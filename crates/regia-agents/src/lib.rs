@@ -31,8 +31,8 @@ mod usage;
 mod wake;
 
 pub use chats::{
-    CHAT_ENTRYPOINT, ChatHost, Known, NoChatHost, OrcaChats, chat_host, chat_wake_command, coordinated_workers, session_by_marker, worker_ids,
-    worker_wake_command,
+    CHAT_ENTRYPOINT, ChatHost, DryMessenger, Known, Messenger, NoChatHost, OrcaChats, WakeChannel, chat_host, chat_wake_command, coordinated_workers,
+    messenger, session_by_marker, worker_ids, worker_wake_command,
 };
 pub use cli::{Cli, ResumeRequest, Resumed, WAKE_PROMPT, Waits};
 pub use gates::{Gate, GateError, Gates};
@@ -41,7 +41,7 @@ pub use launch::{
     Dry, Label, LaunchError, LaunchRequest, LaunchSurface, Receipt, SurfaceKind, launch_with_fallback, read_prompt_file,
 };
 pub use orca::{
-    Auto, Blocked, DispatchRead, DispatchState, Orca, OrcaWaits, OrcaWorkers, PROMPT_IN_ARGV_MAX, SessionCause, TaskDispatches, WAITING_ACTIVITIES, WorkerBeat,
+    Auto, Blocked, DispatchRead, DispatchState, Orca, OrcaWaits, OrcaWorkers, PROMPT_IN_ARGV_MAX, SessionCause, StatusMessage, TaskDispatches, WAITING_ACTIVITIES, WorkerBeat,
     WorkerThresholds, read_dispatches, read_workers, running_dispatches, running_workers, session_cause, surface,
 };
 pub use policy::{Assignment, Diversity, Fallback, Policy, Role, Settings, SettingsError, Tier};

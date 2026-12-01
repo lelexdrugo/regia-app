@@ -8,13 +8,13 @@ use std::collections::BTreeMap;
 use std::io::{BufRead as _, BufReader};
 use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use regex::Regex;
 use regia_exec::{Limits, Pin, Program, Search, Text, neutral_folder, orca};
 use serde_json::Value;
 
-use crate::orca::{first_message_starts_with, holds, session_files, session_of};
+use crate::orca::{OrcaWorkers, StatusMessage, first_message_starts_with, holds, session_files, session_of};
 use crate::suspension::{CONTINUE, modified};
 use crate::{AgentService, Env, ServiceId, children, claude_slug};
 
@@ -196,23 +196,106 @@ pub fn worker_ids(transcript: &Path) -> Option<(String, String)> {
     Some((task, dispatch))
 }
 
+/// Where a status message that wakes a stopped session of the app goes (the prototype's `canale_orca`, #576): a worker
+/// by the dispatch its preamble reports to, with its task, or the chat a step was launched in.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum WakeChannel {
+    Worker { task: String, dispatch: String },
+    Chat(String),
+}
+
+impl WakeChannel {
+    /// A worker's, from the first lines of its transcript: None without the ids.
+    #[must_use]
+    pub fn of_worker(transcript: &Path) -> Option<WakeChannel> {
+        let (task, dispatch) = worker_ids(transcript)?;
+        Some(WakeChannel::Worker { task, dispatch })
+    }
+
+    /// A step's chat: None when the id is not a chat's (a terminal's handle, a structured session's id).
+    #[must_use]
+    pub fn of_chat(chat: &str) -> Option<WakeChannel> {
+        CHAT_ID.is_match(chat).then(|| WakeChannel::Chat(chat.to_owned()))
+    }
+
+    /// What `--to` names.
+    #[must_use]
+    pub fn to(&self) -> String {
+        match self {
+            WakeChannel::Worker { dispatch, .. } => format!("dispatch:{dispatch}"),
+            WakeChannel::Chat(chat) => format!("{COORDINATOR}{chat}"),
+        }
+    }
+
+    /// A worker's task and dispatch, which its message names too.
+    #[must_use]
+    pub fn ids(&self) -> Option<(&str, &str)> {
+        match self {
+            WakeChannel::Worker { task, dispatch } => Some((task, dispatch)),
+            WakeChannel::Chat(_) => None,
+        }
+    }
+
+    /// The command that sends the message by hand, with the words of Claude Code's button.
+    #[must_use]
+    pub fn command(&self) -> String {
+        let command = format!("orca orchestration send --to {} --type status --subject \"{CONTINUE}\" --body \"{CONTINUE}\"", self.to());
+        match self.ids() {
+            Some((task, dispatch)) => format!("{command} --task-id {task} --dispatch-id {dispatch}"),
+            None => command,
+        }
+    }
+}
+
+/// How long the app may take to take a message (the prototype's `TIMEOUT_ORCA_S`); a call has its own cap besides.
+const SEND_TIMEOUT: Duration = Duration::from_secs(30);
+
+/// What sends the status message that wakes a stopped session of the app (#576): the app itself, nothing in a run that
+/// starts nothing, or what a test has.
+pub trait Messenger: Send + Sync {
+    /// Sends `message`: the id the app gave it, when it gives one.
+    ///
+    /// # Errors
+    ///
+    /// The message was not taken: the text that says why.
+    fn send(&self, message: &StatusMessage<'_>) -> Result<Option<String>, String>;
+}
+
+/// A run that starts nothing (the shadow, the fake launcher): nothing is sent, and the message reads as taken.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct DryMessenger;
+
+impl Messenger for DryMessenger {
+    fn send(&self, _message: &StatusMessage<'_>) -> Result<Option<String>, String> {
+        Ok(None)
+    }
+}
+
+impl Messenger for OrcaWorkers {
+    /// [`OrcaWorkers::send_status`], within the prototype's time.
+    fn send(&self, message: &StatusMessage<'_>) -> Result<Option<String>, String> {
+        self.send_status(message, Instant::now() + SEND_TIMEOUT)
+    }
+}
+
+/// The app's messages on this machine, with `orca` as setup finds it.
+#[must_use]
+pub fn messenger() -> Box<dyn Messenger> {
+    Box::new(OrcaWorkers::new())
+}
+
 /// The command that wakes, by hand, a worker of the app with its dispatch still open: a status message to it. None
 /// without the ids. A worker already done has no open dispatch: the message fails, and it stays to resume by hand.
 #[must_use]
 pub fn worker_wake_command(transcript: &Path) -> Option<String> {
-    let (task, dispatch) = worker_ids(transcript)?;
-    Some(format!(
-        "orca orchestration send --to dispatch:{dispatch} --type status --subject \"{CONTINUE}\" --body \"{CONTINUE}\" --task-id {task} --dispatch-id {dispatch}"
-    ))
+    WakeChannel::of_worker(transcript).map(|channel| channel.command())
 }
 
 /// The command that wakes, by hand, a chat of the app a step was launched in: a status message to its session. None
 /// when the id is not a chat's.
 #[must_use]
 pub fn chat_wake_command(chat: &str) -> Option<String> {
-    CHAT_ID
-        .is_match(chat)
-        .then(|| format!("orca orchestration send --to {COORDINATOR}{chat} --type status --subject \"{CONTINUE}\" --body \"{CONTINUE}\""))
+    WakeChannel::of_chat(chat).map(|channel| channel.command())
 }
 
 /// The prototype's search of a step's session by its marker (`sospese.py`): the session file of `folder` changed since `after` (5 s of slack) whose agent got

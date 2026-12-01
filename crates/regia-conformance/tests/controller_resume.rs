@@ -19,11 +19,15 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime};
 
 use chrono::{DateTime, NaiveDateTime};
-use regia_agents::{ChatHost, Dry, Env, Known, LaunchError, LaunchRequest, LaunchSurface, ProbeConsent, Receipt, SurfaceKind, WakeOutcome, WakeUp, claude_slug};
+use regia_agents::{
+    ChatHost, Dry, Env, Known, LaunchError, LaunchRequest, LaunchSurface, Messenger, OrcaWorkers, ProbeConsent, Receipt, StatusMessage, SurfaceKind, WakeOutcome,
+    WakeUp, claude_slug,
+};
 use regia_controller::engine::native::{StoreLock, StoreSignals, StoreSteps, new_record};
-use regia_controller::engine::{Controller, Folders, Host, LaunchedStep, Liveness, Options, Ports, Precheck, PrecheckRun, StepReceipt, Steps};
+use regia_controller::engine::{Controller, Folders, Host, LaunchedStep, Liveness, Options, Ports, Precheck, PrecheckRun, StateError, StepReceipt, Steps};
 use regia_controller::resident::Summary;
-use regia_controller::resume::{OptIn, Resume, ResumeReceipt, Resumer, Settings, read_opt_in, release, releases};
+use regia_controller::resume::{OptIn, Resume, ResumeReceipt, Resumer, Settings, app_sender, read_opt_in, release, releases};
+use regia_exec::{Pin, Program};
 use regia_controller::schedule::{ChatAgent, ChatSurface, Operations, Source, StoreSchedule};
 use regia_store::{Clock as _, CursorName, Holder, LockStatus, ManualClock, ProjectId, Store, Ttl, WallTime};
 use serde_json::{Map, Value, json};
@@ -252,6 +256,10 @@ struct Case {
     liveness: Arc<FakeLiveness>,
     resumer: Arc<FakeResumer>,
     host: Arc<FakeHost>,
+    /// How the resume's messages are sent (#576): nowhere by default.
+    messenger: Option<Arc<dyn Messenger>>,
+    /// The outcomes another writer of the registry meddles with at the next start (#576/V12): none by default.
+    meddling: Vec<&'static str>,
     steps: Option<Arc<StoreSteps>>,
     controller: Option<Controller>,
 }
@@ -274,6 +282,8 @@ impl Case {
             liveness: Arc::new(FakeLiveness::default()),
             resumer: Arc::new(FakeResumer::default()),
             host: Arc::new(FakeHost(Mutex::new(Some(Known::new())))),
+            messenger: None,
+            meddling: Vec::new(),
             steps: None,
             controller: None,
             folder,
@@ -357,6 +367,11 @@ impl Case {
         assert!(self.store.acquire_lock(&reserved(), &self.holder, ttl()).unwrap().is_ok());
         let steps = Arc::new(StoreSteps::new(self.store.clone(), self.holder.clone()));
         steps.load().unwrap();
+        let registry: Arc<dyn Steps> = if self.meddling.is_empty() {
+            steps.clone()
+        } else {
+            Arc::new(Meddling { inner: steps.clone(), store: self.store.clone(), armed: Mutex::new(std::mem::take(&mut self.meddling)) })
+        };
         let ports = Ports {
             clock: Arc::new(self.clock.clone()),
             precheck: self.precheck.clone(),
@@ -365,12 +380,15 @@ impl Case {
             surface: self.surface.clone(),
             lock: Arc::new(StoreLock::new(self.store.clone(), self.holder.clone())),
             signals: Arc::new(StoreSignals::new(self.store.clone(), self.holder.clone())),
-            steps: steps.clone(),
+            steps: registry,
             ids: Arc::new(|| "id-fixed".to_owned()),
         };
         let mut resume = Resume::new(&self.folder, self.env(), self.resumer.clone(), self.host.clone()).with_settings(settings).with_pid(1);
         if let Some(opt_in) = opt_in {
             resume = resume.with_opt_in(opt_in);
+        }
+        if let Some(messenger) = &self.messenger {
+            resume = resume.with_messenger(messenger.clone());
         }
         let mut controller = Controller::new(Options::default(), ports, WakeUp::new(ProbeConsent::Refused)).with_before_precheck(Box::new(resume));
         for hook in more {
@@ -1004,4 +1022,460 @@ fn a_session_stopped_by_the_limit_is_resumed_once_after_its_reset() {
     assert_ne!(decision(&case.tick()), "ripresa", "a restart does not resume it again");
     assert_eq!(case.resumer.calls(), ["s-a"], "resumed once");
     assert_eq!(case.the_record()["stato"], "finito");
+}
+
+// ---------- #576: the message that wakes a session of the app (`test_ripresa_orca.py`) ----------
+
+/// The step's chat in the app, and the worker it started: the prototype's `PASSO_ORCA` and `PREAMBOLO`.
+const STEP_CHAT: &str = "claude_ORC_1";
+const PREAMBLE: &str = "You are a dispatched worker.\nYour coordinator's Orca session ID is: orca_session_id:claude_ORC_1\n\
+                        orca orchestration send --type heartbeat --task-id task_0123456789ab --dispatch-id ctx_0123456789ab";
+const WORKER_TO: &str = "dispatch:ctx_0123456789ab";
+const STEP_TO: &str = "orca_session_id:claude_ORC_1";
+/// The line the app of agents writes in a session for an orchestration message.
+const ORCA_LINE: &str = "You have 1 orchestration message. Run `orca orchestration check`.";
+
+/// A messenger that reads the registry when it is asked to send, then sends through the fake: what the record said of
+/// the message while it was being sent (`test_il_tentativo_e_scritto_nel_registro_prima_dell_invio`).
+struct Watching {
+    inner: OrcaWorkers,
+    store: Store,
+    seen: Mutex<Vec<String>>,
+}
+
+impl Messenger for Watching {
+    fn send(&self, message: &StatusMessage<'_>) -> Result<Option<String>, String> {
+        let doc = self.store.cursor(&reserved(), &registry_name()).unwrap();
+        for record in doc["passi"].as_object().into_iter().flat_map(Map::values) {
+            if let Some(outcome) = record["nudge"].as_array().and_then(|attempts| attempts.last()).and_then(|attempt| attempt["esito"].as_str()) {
+                self.seen.lock().unwrap().push(outcome.to_owned());
+            }
+        }
+        self.inner.send(message)
+    }
+}
+
+/// Another writer of the registry (#576/V12): right before a save of the controller that holds a record whose last
+/// message has an armed outcome, it changes that record as stored, once for each outcome armed. The save's version
+/// check then keeps the stored copy, as when a record changed between the read and the save.
+struct Meddling {
+    inner: Arc<StoreSteps>,
+    store: Store,
+    armed: Mutex<Vec<&'static str>>,
+}
+
+impl Steps for Meddling {
+    fn launched(&self, step: &LaunchedStep<'_>, at: f64) -> Result<String, StateError> {
+        self.inner.launched(step, at)
+    }
+
+    fn finished(&self, key: &str, at: f64) -> Result<(), StateError> {
+        self.inner.finished(key, at)
+    }
+
+    fn suspended_projects(&self) -> BTreeSet<String> {
+        self.inner.suspended_projects()
+    }
+
+    fn records(&self) -> Map<String, Value> {
+        self.inner.records()
+    }
+
+    fn save_records(&self, records: Map<String, Value>, at: f64) -> Result<(), StateError> {
+        let mut armed = self.armed.lock().unwrap();
+        for (key, record) in &records {
+            let last = record["nudge"].as_array().and_then(|attempts| attempts.last()).and_then(|attempt| attempt["esito"].as_str());
+            let Some(place) = last.and_then(|outcome| armed.iter().position(|armed| *armed == outcome)) else { continue };
+            armed.remove(place);
+            let mut doc = self.store.cursor(&reserved(), &registry_name()).unwrap();
+            let stored = &mut doc["passi"][key.as_str()];
+            stored["aggiornato_t"] = json!(stored["aggiornato_t"].as_f64().unwrap_or(T0) + 1.0);
+            self.store.write_cursor(&reserved(), &registry_name(), doc).unwrap();
+        }
+        drop(armed);
+        self.inner.save_records(records, at)
+    }
+}
+
+impl Case {
+    /// The fake `orca` of this case, answering `orca` as the fixture says, its calls in a log beside it: the resume's
+    /// messages go through it. The messenger on it.
+    fn fake_orca(&self, orca: Value) -> OrcaWorkers {
+        let dir = self.folder.join("fake-orca");
+        fs::create_dir_all(&dir).unwrap();
+        let target = dir.join(format!("orca{}", std::env::consts::EXE_SUFFIX));
+        regia_conformance::place_fake(Path::new(env!("CARGO_BIN_EXE_fake-orca")), &target);
+        let answers = dir.join("answers.json");
+        fs::write(&answers, json!({"orca": orca}).to_string()).unwrap();
+        fs::write(dir.join("fixture.json"), json!({"responses": answers, "log": dir.join("calls.log")}).to_string()).unwrap();
+        OrcaWorkers::new().with_pin(Pin::at(Program::Orca, &target).unwrap())
+    }
+
+    /// The messages through the fake: who sent each, and to whom.
+    fn sends(&self) -> Vec<(String, String)> {
+        let log = fs::read_to_string(self.folder.join("fake-orca").join("calls.log")).unwrap_or_default();
+        log.lines()
+            .map(|line| line.split(' ').collect::<Vec<_>>())
+            .filter(|words| words.get(1) == Some(&"send"))
+            .map(|words| {
+                let after = |flag: &str| words.iter().position(|word| *word == flag).and_then(|at| words.get(at + 1)).map(|word| (*word).to_owned()).unwrap_or_default();
+                (after("--from"), after("--to"))
+            })
+            .collect()
+    }
+
+    fn sent_to(&self) -> Vec<String> {
+        self.sends().into_iter().map(|(_, to)| to).collect()
+    }
+
+    /// The run's controller with the app's sender, its messages through the fake.
+    fn nudge_ctl(&mut self) {
+        self.start(Settings { sender: Some(app_sender()), ..Settings::default() }, Some(OptIn::default()), Vec::new());
+    }
+
+    /// The lines of `controller.log` of the messages.
+    fn nudge_lines(&self) -> Vec<Value> {
+        let log = fs::read_to_string(self.folder.join("controller.log")).unwrap_or_default();
+        log.lines().map(|line| serde_json::from_str::<Value>(line).unwrap()).filter(|line| line["decisione"] == "nudge-orca").collect()
+    }
+
+    /// The record of a session, by its id.
+    fn of(&self, session: &str) -> Value {
+        self.registry().values().find(|record| record["sessione_resume"] == session || record["sessione"] == session).cloned().unwrap()
+    }
+
+    /// The prototype's `passo_orca`: the step launched in a chat of the app, stopped by the limit, or already resumed.
+    fn app_step(&self, stopped: bool) -> PathBuf {
+        let of = StepOf { adapter: "orca", surface_session: Some(STEP_CHAT), state: if stopped { "lanciato" } else { "finito" }, ..StepOf::default() };
+        if stopped {
+            self.suspended("s-passo", "a", PAST, &of);
+        } else {
+            self.step("a", "s-passo", &[user(T0 - 4000.0, "prompt", "s-passo", "sdk-ts"), answer(T0 - 3900.0, "fatto", "s-passo", "sdk-ts")], &of);
+        }
+        self.transcript_path("s-passo")
+    }
+
+    /// The prototype's `worker`: a worker that step started (its preamble names the coordinator), stopped by the limit.
+    fn app_worker(&self) -> PathBuf {
+        let path = self.transcript("w-1", &[user(T0 - 3000.0, PREAMBLE, "w-1", "sdk-ts"), answer(LIMIT_T, "fatto", "w-1", "sdk-ts"), limit(LIMIT_T + 5.0, PAST, "w-1", "sdk-ts")]);
+        touch(&path, T0 - 3000.0);
+        path
+    }
+
+    /// The prototype's `riprende`: the session answers `after` seconds past the clock, after `said`.
+    fn answers(&self, path: &Path, session: &str, said: &str, after: f64) {
+        let at = self.clock.now().unix_secs_f64().trunc() + after;
+        append(path, &[user(at, said, session, "sdk-ts"), answer(at + 3.0, "riprendo", session, "sdk-ts")]);
+    }
+
+    fn reasons(&self) -> BTreeMap<String, String> {
+        let sessions = self.to_resume().unwrap()["sessioni"].as_array().cloned().unwrap_or_default();
+        sessions.iter().map(|voice| (voice["sessione"].as_str().unwrap().to_owned(), voice["motivo"].as_str().unwrap().to_owned())).collect()
+    }
+}
+
+/// One message a limit (`controller.py` 1551 and 1580–1583): written in the record before it is sent, none again within
+/// the window, after a restart, or for the same reset written again; past the window without an answer the session is
+/// the owner's, with the command by hand; a new limit is a new message. The prototype's
+/// `test_il_tentativo_e_scritto_nel_registro_prima_dell_invio`, `test_transcript_fermo_la_voce_va_in_da_riprendere_come_oggi_e_non_si_rimanda`,
+/// `test_dopo_il_riavvio_del_controller_nessun_secondo_messaggio_per_lo_stesso_limite` and
+/// `test_un_nuovo_limite_e_un_nuovo_tentativo_lo_stesso_no`.
+#[test]
+fn one_message_a_limit_written_before_it_is_sent() {
+    let mut case = Case::new("nudge-once");
+    case.app_step(false);
+    let worker = case.app_worker();
+    let watching = Arc::new(Watching { inner: case.fake_orca(json!({})), store: case.store.clone(), seen: Mutex::new(Vec::new()) });
+    case.messenger = Some(watching.clone());
+    case.nudge_ctl();
+    let first = case.tick();
+    assert_eq!(case.sends(), [(app_sender(), WORKER_TO.to_owned())]);
+    assert_eq!(*watching.seen.lock().unwrap(), ["in-invio"], "the registry says it while it is sent");
+    assert_eq!(case.to_resume().unwrap()["sessioni"], json!([]));
+    assert!(!["attesa-da-riprendere", "attesa-sospesa"].contains(&decision(&first)), "the tick goes on: {}", decision(&first));
+    // Still at the limit: the app's line, and the limit again with the same reset. The same limit.
+    append(&worker, &[user(T0 + 2.0, "You have 1 orchestration message.", "w-1", "sdk-ts"), limit(T0 + 4.0, PAST, "w-1", "sdk-ts")]);
+    case.advance(300.0);
+    case.tick();
+    assert_eq!(case.sends().len(), 1);
+    assert_eq!(case.to_resume().unwrap()["sessioni"], json!([]), "within the window: nothing listed");
+    // A restart: the memory is the registry.
+    case.nudge_ctl();
+    case.advance(600.0);
+    let past = case.tick();
+    let voice = case.first_to_resume();
+    assert_eq!((&voice["origine"], &voice["sessione"]), (&json!("worker-orca"), &json!("w-1")));
+    assert!(voice["motivo"].as_str().unwrap().contains("nessuna risposta"), "{voice}");
+    assert!(voice["comando_orca"].as_str().unwrap().contains(&format!("--to {WORKER_TO}")), "the way by hand stays open");
+    assert_eq!(decision(&past), "attesa-da-riprendere");
+    case.advance(900.0);
+    case.tick();
+    assert_eq!(case.sends().len(), 1, "one message a limit");
+    assert_eq!(case.of("w-1")["nudge"][0]["esito"], "nessuna-risposta");
+    assert_eq!(case.nudge_lines().iter().map(|line| line["esito"].clone()).collect::<Vec<_>>(), [json!("inviato"), json!("nessuna-risposta")]);
+    // The session goes on, works, and meets a new limit with another reset: a new message.
+    case.answers(&worker, "w-1", ORCA_LINE, 0.0);
+    let now = case.clock.now().unix_secs_f64().trunc();
+    append(&worker, &[limit(now + 3000.0, now - 100.0, "w-1", "sdk-ts")]);
+    case.advance(900.0);
+    case.tick();
+    assert_eq!(case.sends().len(), 2);
+}
+
+/// The step first, then its worker (`controller.py` 1567–1575): while the step is stopped its worker waits, and gets its
+/// message once the step went on. The prototype's `test_passo_e_worker_sullo_stesso_limite_prima_il_passo`.
+#[test]
+fn the_step_first_then_its_worker() {
+    let mut case = Case::new("nudge-step-first");
+    let step = case.app_step(true);
+    let worker = case.app_worker();
+    case.messenger = Some(Arc::new(case.fake_orca(json!({}))));
+    case.nudge_ctl();
+    let first = case.tick();
+    assert_eq!(case.sent_to(), [STEP_TO], "the worker waits");
+    assert_eq!(first["nudge"].as_array().unwrap().iter().map(|n| n["canale"].clone()).collect::<Vec<_>>(), [json!("passo")]);
+    assert_eq!(case.to_resume().unwrap()["sessioni"], json!([]));
+    case.advance(30.0);
+    case.tick();
+    assert_eq!(case.sends().len(), 1, "the step is still in its window: the worker still waits");
+    case.answers(&step, "s-passo", ORCA_LINE, 5.0);
+    case.advance(900.0);
+    let third = case.tick();
+    assert_eq!(case.sent_to(), [STEP_TO, WORKER_TO], "then the worker, still stopped");
+    assert_eq!(third["nudge"].as_array().unwrap().iter().map(|n| n["canale"].clone()).collect::<Vec<_>>(), [json!("worker")]);
+    case.answers(&worker, "w-1", ORCA_LINE, 5.0);
+    case.advance(900.0);
+    case.tick();
+    assert_eq!(case.to_resume().unwrap()["sessioni"], json!([]));
+    assert_eq!((case.of("s-passo")["nudge"][0]["esito"].clone(), case.of("w-1")["nudge"][0]["esito"].clone()), (json!("ripreso"), json!("ripreso")));
+    let channels: Vec<Value> = case.nudge_lines().iter().map(|line| line["canale"].clone()).collect();
+    assert_eq!(channels, [json!("passo"), json!("passo"), json!("worker"), json!("worker")]);
+}
+
+/// `test_il_passo_non_riprende_il_worker_resta_al_titolare_senza_messaggio`: a step that did not answer its message
+/// leaves its worker to the owner, without a message.
+#[test]
+fn a_worker_whose_step_did_not_go_on_is_left_to_the_owner_without_a_message() {
+    let mut case = Case::new("nudge-step-silent");
+    case.app_step(true);
+    case.app_worker();
+    case.messenger = Some(Arc::new(case.fake_orca(json!({}))));
+    case.nudge_ctl();
+    case.tick();
+    case.advance(900.0);
+    case.tick();
+    let reasons = case.reasons();
+    assert!(reasons["s-passo"].contains("nessuna risposta"), "{reasons:?}");
+    assert!(reasons["w-1"].contains("non è ripreso"), "{reasons:?}");
+    assert_eq!(case.sent_to(), [STEP_TO]);
+    let voice = case.to_resume().unwrap()["sessioni"].as_array().unwrap().iter().find(|voice| voice["sessione"] == "s-passo").cloned().unwrap();
+    assert!(voice["comando_orca"].as_str().unwrap().contains(&format!("orca orchestration send --to {STEP_TO}")), "{voice}");
+}
+
+/// At most `MAX_NUDGE_24H` messages to one session within a day (`controller.py` 1576–1577; the prototype has no test
+/// of it): three messages for earlier limits within the day stop the fourth, until the oldest is a day old.
+#[test]
+fn at_most_three_messages_a_day_to_one_session() {
+    let mut case = Case::new("nudge-cap");
+    case.app_step(true);
+    let key = case.registry().keys().next().cloned().unwrap();
+    let mut record = case.registry()[&key].clone();
+    let earlier = |n: f64, at: f64| json!({"limite": iso(T0 - n * 20_000.0), "canale": "passo", "t": at, "inviato": iso(at), "esito": "ripreso"});
+    record["nudge"] = json!([earlier(4.0, T0 - 80_000.0), earlier(3.0, T0 - 7200.0), earlier(2.0, T0 - 3600.0)]);
+    case.put(key, record);
+    case.messenger = Some(Arc::new(case.fake_orca(json!({}))));
+    case.nudge_ctl();
+    let capped = case.tick();
+    assert!(case.sends().is_empty());
+    assert!(case.reasons()["s-passo"].contains("3 messaggi di ripresa in 24 ore"), "{:?}", case.reasons());
+    assert_eq!(decision(&capped), "attesa-da-riprendere");
+    // The oldest is now past a day: two within it, and the message goes.
+    case.advance(7000.0);
+    case.tick();
+    assert_eq!(case.sent_to(), [STEP_TO]);
+}
+
+/// Without a sender nothing is sent (`controller.py` 1563–1566): the session stays to resume by hand as before, no
+/// attempt is spent, and a line of the log says so (#576). Once there is a sender the message goes. The prototype's
+/// `test_senza_mittente_la_voce_e_come_oggi_e_il_tentativo_non_si_consuma`.
+#[test]
+fn without_a_sender_the_session_stays_to_resume_by_hand() {
+    let mut case = Case::new("nudge-no-sender");
+    case.app_step(false);
+    case.app_worker();
+    case.messenger = Some(Arc::new(case.fake_orca(json!({}))));
+    case.ctl();
+    case.tick();
+    let voice = case.first_to_resume();
+    let reason = voice["motivo"].as_str().unwrap();
+    assert!(reason.contains("nessun mittente") && reason.contains("non si riprende via CLI"), "{reason}");
+    assert!(voice["comando_orca"].as_str().unwrap().contains(&format!("--to {WORKER_TO}")));
+    assert!(case.sends().is_empty());
+    assert!(case.of("w-1").get("nudge").is_none(), "no attempt spent");
+    let lines = case.nudge_lines();
+    assert_eq!(lines.len(), 1);
+    assert_eq!((&lines[0]["esito"], &lines[0]["canale"], &lines[0]["sessione"]), (&json!("senza-mittente"), &json!("worker"), &json!("w-1")));
+    // Restarted with a sender.
+    case.nudge_ctl();
+    case.advance(900.0);
+    case.tick();
+    assert_eq!(case.sends(), [(app_sender(), WORKER_TO.to_owned())]);
+}
+
+/// A line of `controller.log` for each message and for its outcome, with the prototype's fields (`controller.py`
+/// 1516–1523, `_log_nudge`): the instant it was sent, the transcript's size before and after, how long the answer took.
+/// The prototype's `test_un_messaggio_poi_transcript_cresciuto_nessuna_voce_e_giro_non_bloccato`.
+#[test]
+fn each_message_and_its_outcome_is_a_line_of_the_log() {
+    let mut case = Case::new("nudge-lines");
+    case.app_step(false);
+    let worker = case.app_worker();
+    case.messenger = Some(Arc::new(case.fake_orca(json!({}))));
+    case.nudge_ctl();
+    let first = case.tick();
+    assert_eq!(first["nudge"], json!([{"progetto": "a", "sessione": "w-1", "canale": "worker", "esito": "inviato", "inviato": iso(T0)}]));
+    assert_eq!(case.of("w-1")["stato"], "sospesa", "the outcome is judged at a later tick");
+    case.answers(&worker, "w-1", ORCA_LINE, 5.0);
+    case.advance(900.0);
+    let second = case.tick();
+    assert_eq!(case.to_resume().unwrap()["sessioni"], json!([]));
+    assert_ne!(decision(&second), "attesa-da-riprendere");
+    let record = case.of("w-1");
+    assert_eq!((&record["stato"], &record["nudge"][0]["esito"], &record["nudge"][0]["causa"]), (&json!("finito"), &json!("ripreso"), &json!("messaggio")));
+    assert_eq!(case.sends().len(), 1);
+    let lines = case.nudge_lines();
+    assert_eq!(lines.len(), 2, "one for the message, one for its outcome");
+    let (sent, outcome) = (&lines[0], &lines[1]);
+    for line in &lines {
+        let mut keys: Vec<&str> = line.as_object().unwrap().keys().map(String::as_str).collect();
+        keys.sort_unstable();
+        let mut prototype = [
+            "v", "t", "giro", "decisione", "progetto", "sessione", "canale", "limite", "esito", "inviato", "messaggio", "errore", "causa", "causa_testo", "dimensione_prima",
+            "dimensione_dopo", "attesa_s",
+        ];
+        prototype.sort_unstable();
+        assert_eq!(keys, prototype, "the fields of `_log_nudge`");
+    }
+    assert_eq!((&sent["esito"], &sent["canale"], &sent["progetto"], &sent["messaggio"]), (&json!("inviato"), &json!("worker"), &json!("a"), &json!("msg-fake")));
+    assert_eq!((&sent["giro"], &outcome["giro"], &sent["limite"]), (&json!(1), &json!(2), &json!(iso(PAST))));
+    assert_eq!((&outcome["esito"], &outcome["attesa_s"]), (&json!("ripreso"), &json!(8)), "the answer came 8 s after the message");
+    assert!(outcome["dimensione_dopo"].as_u64().unwrap() > outcome["dimensione_prima"].as_u64().unwrap());
+    assert_eq!(outcome["inviato"], iso(T0));
+}
+
+/// Only the line the app of agents writes for the message makes it `ripreso` (`controller.py` 1531–1542, `_chiudi_nudge`):
+/// the button or a text of the owner after the message are `ripresa-altrimenti`, with the cause. The prototype's
+/// `CheCosaHaRipreso`.
+#[test]
+fn only_the_line_of_the_message_makes_it_resumed() {
+    let cases = [
+        ("button", "Continue where you left off.", "ripresa-altrimenti", "continue"),
+        ("owner", "Il limite è stato ripristinato. Riprendi tu ed eventuali worker/sottoagenti", "ripresa-altrimenti", "altro"),
+        ("message", ORCA_LINE, "ripreso", "messaggio"),
+    ];
+    for (label, said, outcome, cause) in cases {
+        let mut case = Case::new(&format!("nudge-cause-{label}"));
+        case.app_step(false);
+        let worker = case.app_worker();
+        case.messenger = Some(Arc::new(case.fake_orca(json!({}))));
+        case.nudge_ctl();
+        case.tick();
+        case.answers(&worker, "w-1", said, 5.0);
+        case.advance(900.0);
+        case.tick();
+        let attempt = case.of("w-1")["nudge"][0].clone();
+        let line = case.nudge_lines().last().cloned().unwrap();
+        assert_eq!((&attempt["esito"], &attempt["causa"]), (&json!(outcome), &json!(cause)), "{label}");
+        assert_eq!((&line["esito"], &line["causa"]), (&json!(outcome), &json!(cause)), "{label}");
+        let start: String = said.chars().take(60).collect();
+        assert_eq!(line["causa_testo"], start, "{label}");
+    }
+}
+
+/// A message the app of agents refuses leaves its session to the owner, and the tick goes on (`controller.py`
+/// 1584–1588): the attempt is `errore`, spent for this limit. The refusal is the sender's, as a build of Orca that
+/// checked `--from` would give it (#576/V5). The prototype's `test_errore_di_orca_la_voce_resta_nessuna_eccezione_nessun_secondo_tentativo`.
+#[test]
+fn a_refused_message_leaves_the_session_to_the_owner_and_the_tick_goes_on() {
+    let mut case = Case::new("nudge-refused");
+    case.app_step(false);
+    case.app_worker();
+    case.messenger = Some(Arc::new(case.fake_orca(json!({"send_refused": {app_sender(): "terminal_not_found"}}))));
+    case.nudge_ctl();
+    let record = case.tick();
+    let reason = case.first_to_resume()["motivo"].as_str().unwrap().to_owned();
+    assert!(reason.contains("non inviato") && reason.contains("terminal_not_found"), "{reason}");
+    assert_eq!(record["nudge"][0]["esito"], "errore");
+    assert!(record["nudge"][0]["errore"].as_str().unwrap().contains("terminal_not_found"));
+    assert_eq!(case.of("w-1")["nudge"][0]["esito"], "errore");
+    case.advance(900.0);
+    case.tick();
+    assert_eq!(case.sends().len(), 1, "no second message for this limit");
+    assert!(case.nudge_lines()[0]["errore"].as_str().unwrap().contains("terminal_not_found"));
+    assert!(case.first_to_resume()["motivo"].as_str().unwrap().contains("non inviato"));
+}
+
+/// The outcomes of the lines of `controller.log` of the messages, in order.
+fn outcomes(case: &Case) -> Vec<Value> {
+    case.nudge_lines().iter().map(|line| line["esito"].clone()).collect()
+}
+
+/// A message whose attempt the registry did not keep is not sent (#576/V12; `controller.py` 1580–1583, the attempt saved
+/// before `self.invia`): another writer changed the record between the read and the save, so the save kept the stored
+/// copy. Nothing goes and no line is written; the next tick starts again from the registry and sends one. So with the
+/// outcome `nessuna-risposta` (`_esito_nudge`, 1525–1529: the registry saved, then the line): its line waits for its save.
+#[test]
+fn a_message_the_registry_did_not_keep_is_not_sent_and_the_next_tick_sends_one() {
+    let mut case = Case::new("nudge-not-kept");
+    case.app_step(true);
+    case.messenger = Some(Arc::new(case.fake_orca(json!({}))));
+    case.meddling = vec!["in-invio", "nessuna-risposta"];
+    case.nudge_ctl();
+    let first = case.tick();
+    assert!(case.sends().is_empty(), "the attempt was not kept: nothing is sent");
+    assert!(case.of("s-passo").get("nudge").is_none(), "the registry kept the other writer's copy");
+    assert!(first["nudge"].as_array().is_none_or(Vec::is_empty) && outcomes(&case).is_empty(), "no message, no line");
+    case.advance(60.0);
+    case.tick();
+    assert_eq!(case.sent_to(), [STEP_TO], "the next tick sends it");
+    assert_eq!(case.of("s-passo")["nudge"][0]["esito"], "inviato");
+    case.advance(60.0);
+    case.tick();
+    assert_eq!(case.sends().len(), 1, "one message a limit");
+    // Past the window without an answer, the outcome the registry did not keep: no line yet.
+    case.advance(900.0);
+    case.tick();
+    assert_eq!(case.of("s-passo")["nudge"][0]["esito"], "inviato");
+    assert_eq!(outcomes(&case), [json!("inviato")]);
+    case.advance(60.0);
+    case.tick();
+    assert_eq!(case.of("s-passo")["nudge"][0]["esito"], "nessuna-risposta");
+    assert_eq!(outcomes(&case), [json!("inviato"), json!("nessuna-risposta")], "one line, once it is kept");
+    assert_eq!(case.sends().len(), 1);
+}
+
+/// The line of an outcome closed by reading the transcript again is written only once the registry kept it (#576/V12;
+/// `_esito_nudge`, `controller.py` 1525–1529: the registry saved, then the line): the step went on by the message, but
+/// another writer changed its record meanwhile, so the save kept the stored copy and no line is written; the next tick
+/// closes it again, keeps it, and writes its line once.
+#[test]
+fn the_line_of_an_outcome_the_registry_did_not_keep_is_written_once_it_is_kept() {
+    let mut case = Case::new("nudge-outcome-not-kept");
+    let step = case.app_step(true);
+    case.messenger = Some(Arc::new(case.fake_orca(json!({}))));
+    case.meddling = vec!["ripreso"];
+    case.nudge_ctl();
+    case.tick();
+    assert_eq!(case.sent_to(), [STEP_TO]);
+    case.answers(&step, "s-passo", ORCA_LINE, 5.0);
+    // Within the window: the outcome is the one read again from the transcript.
+    case.advance(300.0);
+    case.tick();
+    assert_eq!(case.of("s-passo")["nudge"][0]["esito"], "inviato", "the other writer's copy");
+    assert_eq!(outcomes(&case), [json!("inviato")], "no line for an outcome not kept");
+    case.advance(60.0);
+    case.tick();
+    assert_eq!(case.of("s-passo")["nudge"][0]["esito"], "ripreso");
+    assert_eq!(outcomes(&case), [json!("inviato"), json!("ripreso")], "one line, once it is kept");
+    assert_eq!(case.sends().len(), 1);
 }

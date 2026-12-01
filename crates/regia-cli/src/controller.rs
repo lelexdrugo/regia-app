@@ -18,11 +18,11 @@ use std::sync::Arc;
 
 use clap::builder::PossibleValuesParser;
 use clap::{Parser, Subcommand};
-use regia_agents::{ChatHost, Cli, Env, Https, LaunchSurface, NoChatHost, Policy, Role, SurfaceKind, UsageProbes, chat_host};
+use regia_agents::{ChatHost, Cli, DryMessenger, Env, Https, LaunchSurface, Messenger, NoChatHost, Policy, Role, SurfaceKind, UsageProbes, chat_host, messenger};
 use regia_controller::engine::native::{NativePrecheck, Processes, TrackerFolders, random_id};
 use regia_controller::interrupt::stop_on_interrupt;
 use regia_controller::resident::{Config, Console, Exit, HostPorts, Notice, Resident, StopSleep, Summary};
-use regia_controller::resume::{CliResumer, DryResumer, Resume, Resumer, Settings};
+use regia_controller::resume::{CliResumer, DryResumer, Resume, Resumer, Settings, app_sender};
 use regia_controller::schedule::{ChatAgent, ChatSurface, Maintenance, Operations, Source, StoreSchedule, chat_surface_kind};
 use regia_controller::shadow;
 use regia_exec::{Effort, ModelId};
@@ -234,15 +234,16 @@ fn controller_run(args: &RunArgs, catalog: &Catalog) -> Result<u8, String> {
 }
 
 /// The resume of the sessions the usage limit stopped (#470), the first hook of a round, on the state folder `folder`. A
-/// run that starts nothing resumes nothing and asks no app: a session the regia did not start stays the owner's.
+/// run that starts nothing resumes nothing, asks no app and sends no message: a session the regia did not start stays
+/// the owner's. A session of the app is woken by a message from the app's own label (#576).
 fn resume_of(args: &RunArgs, folder: &std::path::Path, env: &Env, dry: bool, pid: u32) -> Resume {
-    let (resumer, host): (Arc<dyn Resumer>, Arc<dyn ChatHost>) = if dry {
-        (Arc::new(DryResumer), Arc::new(NoChatHost))
+    let (resumer, host, messenger): (Arc<dyn Resumer>, Arc<dyn ChatHost>, Arc<dyn Messenger>) = if dry {
+        (Arc::new(DryResumer), Arc::new(NoChatHost), Arc::new(DryMessenger))
     } else {
-        (Arc::new(CliResumer::new(Cli::new(env.clone()).with_state(folder.to_path_buf()))), Arc::from(chat_host()))
+        (Arc::new(CliResumer::new(Cli::new(env.clone()).with_state(folder.to_path_buf()))), Arc::from(chat_host()), Arc::from(messenger()))
     };
-    let settings = Settings { opt_in: args.opt_in.clone(), only_project: args.only_project_of_resumed };
-    Resume::new(folder, env.clone(), resumer, host).with_settings(settings).with_pid(pid)
+    let settings = Settings { opt_in: args.opt_in.clone(), only_project: args.only_project_of_resumed, sender: Some(app_sender()) };
+    Resume::new(folder, env.clone(), resumer, host).with_settings(settings).with_messenger(messenger).with_pid(pid)
 }
 
 /// What the user reads of a resident's exit.
