@@ -20,6 +20,8 @@ regia-exec.workspace = true
 # The dossier's warnings (#159 of the dossier), which the precheck keeps compact in its line: local git only.
 regia-git.workspace = true
 regia-github.workspace = true
+# The anchor's errors in the catalog's words and the language the user asked for, as the CLI says them (#750).
+regia-i18n.workspace = true
 regia-identity.workspace = true
 regia-store.workspace = true
 # The shadow run's copy of the state database (ADR 0001 §7): `VACUUM INTO` from a read-only connection, which

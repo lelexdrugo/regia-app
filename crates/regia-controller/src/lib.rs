@@ -21,3 +21,14 @@ pub mod resident;
 pub mod resume;
 pub mod schedule;
 pub mod shadow;
+
+/// An error of the tracker's configuration as the user reads it, as the CLI says it: a `tracker.json` that does not
+/// match the app's anchor, with both sides and what to do, in the catalog's words and in the language the user asked
+/// for, which this crate detects as the CLI does, having no settings of the app; any other error as it is. The
+/// precheck's sources and the tick's folders say it (#750, #685/V2 and V3).
+pub(crate) fn detected(error: &regia_core::V1Error) -> String {
+    regia_i18n::config_message(
+        error,
+        &regia_i18n::Catalog::new(regia_i18n::Language::detect()),
+    )
+}

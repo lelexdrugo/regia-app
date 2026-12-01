@@ -79,8 +79,9 @@ pub fn live_sources(deadline_s: f64, fixed: Option<WallTime>) -> Result<LiveSour
 /// When the tracker's configuration cannot be read.
 pub fn live_sources_in(folder: Option<&Path>, deadline_s: f64, fixed: Option<WallTime>) -> Result<LiveSources, String> {
     let state = folder.map(Path::to_path_buf).or_else(state_dir);
-    let config = TrackerConfigV1::load(state.as_deref(), dossier_dir().as_deref(), config_dir().as_deref()).map_err(|error| error.to_string())?;
-    let binding = TrackerBinding::new(&config).map_err(|error| error.to_string())?;
+    // An anchor that stops the file is said in the catalog's words (#750): the detail of the precheck's error.
+    let config = TrackerConfigV1::load(state.as_deref(), dossier_dir().as_deref(), config_dir().as_deref()).map_err(|error| crate::detected(&error))?;
+    let binding = TrackerBinding::new(&config).map_err(|error| crate::detected(&error))?;
     let store = match folder {
         Some(folder) => Store::at(folder),
         None => Store::open(),

@@ -1,7 +1,7 @@
 //! The composition root shared by the CLI and the app. Only this crate knows which adapter serves which
 //! port, so the two front ends cannot drift apart.
 
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 use regia_core::{
     Brief, BriefOptions, Registry, Tracker, TrackerBinding, TrackerConfigV1, TrackerError, V1Error, build_brief, parse_date,
@@ -13,35 +13,10 @@ use regia_identity::{config_dir, env_var, prototype_env_var, state_dir};
 mod moviola;
 
 pub use moviola::{MoviolaError, moviola_projects, project_links, project_remote, registry_projects, tracker_links};
-
-/// An error of the tracker's configuration as the user reads it, in `catalog`'s language (threat model T08, V17): a
-/// `tracker.json` that names another tracker than the app's anchor, or binds the statuses otherwise, with both sides
-/// and what to do; an anchor that does not read, with what to do; any other as it is. The errors of this crate say it
-/// through here, so the CLI, the app's moviola, `checkpoint` and `step finish` say it alike (#685).
-pub fn config_message(error: &V1Error, catalog: &Catalog) -> String {
-    let both = |head: String, anchor: &Path, found: String, anchored: String| {
-        format!(
-            "{head}{}\n  {}\n  {}\n  {}",
-            catalog.message_with("init-anchor-file", "anchor", &anchor.display().to_string()),
-            catalog.message_with("init-anchor-found", "tracker", &found),
-            catalog.message_with("init-anchor-anchored", "tracker", &anchored),
-            catalog.message("init-anchor-again"),
-        )
-    };
-    let head = |id: &str, file: &Path| catalog.message_with(id, "file", &file.display().to_string());
-    match error {
-        V1Error::AnchorMismatch { file, anchor, found, anchored } => both(head("init-anchor-mismatch", file), anchor, found.to_string(), anchored.to_string()),
-        V1Error::StatusMismatch { file, anchor, found, anchored } => {
-            both(head("init-anchor-status-mismatch", file), anchor, found.to_string(), anchored.to_string())
-        }
-        V1Error::InvalidAnchor { path, problem } => format!(
-            "{}: {problem}\n  {}",
-            catalog.message_with("init-anchor-invalid", "anchor", &path.display().to_string()),
-            catalog.message("init-anchor-rewrite")
-        ),
-        other => other.to_string(),
-    }
-}
+// An error of the tracker's configuration as the user reads it, in a catalog's language: `regia-i18n`'s function, under
+// its name of #685, so the CLI and the app call it as before. The errors of this crate say it through here, so the CLI,
+// the app's moviola, `checkpoint` and `step finish` say it alike; the controller calls it in `regia-i18n` (#750).
+pub use regia_i18n::config_message;
 
 /// [`config_message`] in the language the user asked for, as the CLI detects it.
 fn detected(error: &V1Error) -> String {
@@ -115,6 +90,8 @@ pub fn load_brief(options: &BriefOptions) -> Result<Brief, BriefError> {
 
 #[cfg(test)]
 mod tests {
+    use std::path::Path;
+
     use regia_core::v1::StatusNames;
     use regia_core::{TrackerNames, anchor_file, local_config_file};
 

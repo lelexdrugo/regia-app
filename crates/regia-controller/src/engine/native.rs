@@ -62,8 +62,9 @@ impl Folders for TrackerFolders {
     fn folders(&self) -> Result<BTreeMap<String, Option<String>>, String> {
         let dossier = std::env::var_os(prototype_env_var("HOME")).filter(|value| !value.is_empty()).map(PathBuf::from);
         let state = self.folder.clone().or_else(state_dir);
-        let config = TrackerConfigV1::load(state.as_deref(), dossier.as_deref(), config_dir().as_deref()).map_err(|error| error.to_string())?;
-        let binding = TrackerBinding::new(&config).map_err(|error| error.to_string())?;
+        // An anchor that stops the file is said in the catalog's words (#750): the error of the launch's row.
+        let config = TrackerConfigV1::load(state.as_deref(), dossier.as_deref(), config_dir().as_deref()).map_err(|error| crate::detected(&error))?;
+        let binding = TrackerBinding::new(&config).map_err(|error| crate::detected(&error))?;
         let tracker = GhTracker::new(&config);
         let mut folders = BTreeMap::new();
         for mut issue in tracker.open_issues().map_err(|error| error.to_string())? {

@@ -3043,6 +3043,7 @@ dependencies = [
  "regia-exec",
  "regia-git",
  "regia-github",
+ "regia-i18n",
  "regia-identity",
  "regia-store",
  "rusqlite",
@@ -3120,6 +3121,7 @@ version = "0.0.1"
 dependencies = [
  "fluent-bundle",
  "fluent-syntax",
+ "regia-core",
  "regia-identity",
  "sys-locale",
  "unic-langid",

@@ -9,6 +9,10 @@ publish.workspace = true
 [dependencies]
 fluent-bundle.workspace = true
 fluent-syntax.workspace = true
+# The configuration's errors in the catalog's words, below the composition root, so the controller says them as the
+# CLI and the app do (#750). The dependency points inwards (ADR 0001 §2), and whoever depends on this crate already
+# depends on the core.
+regia-core.workspace = true
 regia-identity.workspace = true
 sys-locale.workspace = true
 unic-langid.workspace = true
