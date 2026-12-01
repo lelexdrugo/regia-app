@@ -276,7 +276,7 @@ pub fn random_id() -> String {
 ///   whole document, and its JSON gives every number back as it was.
 ///
 /// After a save the memory is the document as written; a change the check dropped is counted, by key, in
-/// [`StoreSteps::dropped`].
+/// [`StoreSteps::dropped`], and the save says it in a line of `controller.log` beside the database.
 #[derive(Debug)]
 pub struct StoreSteps {
     store: Store,
@@ -312,6 +312,15 @@ fn stored_records(doc: &Value) -> Map<String, Value> {
 /// way (#764).
 fn read_back(records: &Map<String, Value>) -> Map<String, Value> {
     serde_json::to_string(records).ok().and_then(|text| serde_json::from_str(&text).ok()).unwrap_or_else(|| records.clone())
+}
+
+/// The line of `controller.log` of a save that dropped changes (#764): the tick's version, the instant the save was
+/// given, the format's decision, then each key it dropped with how many saves of it in a row dropped it. A save runs
+/// within a tick, so this line comes before the tick's own, which its host writes once the tick ended.
+fn drop_line(counts: &BTreeMap<String, u32>, dropped: &BTreeSet<String>, at: f64) -> Value {
+    let (head, r) = (&words().record, &words().registry);
+    let keys: Map<String, Value> = dropped.iter().map(|key| (key.clone(), json!(counts.get(key).copied().unwrap_or(1)))).collect();
+    json!({head.v.as_str(): words().version, head.t.as_str(): iso(at), head.decision.as_str(): r.drop_decision, r.dropped.as_str(): keys})
 }
 
 /// The prototype's rule of what a save keeps: the open records, and the finished ones updated within a week.
@@ -355,8 +364,8 @@ impl StoreSteps {
     }
 
     /// The keys whose change a save dropped because the stored record was no longer the version the change started
-    /// from, each with how many saves of it in a row dropped it; a key leaves once a save keeps its change (#764). The
-    /// tick does not read it yet: the line that says it waits for its words (#764/V1).
+    /// from, each with how many saves of it in a row dropped it; a key leaves once a save keeps its change (#764). Each
+    /// save that drops one says it in a line of `controller.log`, with these counts.
     #[must_use]
     pub fn dropped(&self) -> BTreeMap<String, u32> {
         self.memory.lock().map(|memory| memory.dropped.clone()).unwrap_or_default()
@@ -424,6 +433,10 @@ impl StoreSteps {
             } else {
                 memory.dropped.remove(&key);
             }
+        }
+        if !dropped.is_empty() {
+            // Not silent (#764), beside the database as the resume's lines: a log that cannot be written fails no tick.
+            let _ = crate::resident::append_line(self.store.folder(), &drop_line(&memory.dropped, &dropped, at));
         }
         Ok(())
     }

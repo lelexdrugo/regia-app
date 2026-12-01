@@ -22,10 +22,12 @@
 //!   first tick past the format's window: only the line the app of agents writes for the message makes it `ripreso`.
 //!   Each attempt and each outcome is a line of `controller.log`. A failed message never stops the tick: its session
 //!   stays to resume by hand. Without a sender, nothing is sent, and the session is to resume by hand as before.
+//! - **A message the registry did not keep** goes nowhere (#576/V12); after [`NOT_KEPT_TICKS`] ticks in a row of it the
+//!   session is to resume by hand, with the catalog's reason (#764, #576/V15).
 
 mod words;
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -110,6 +112,18 @@ impl Resumer for DryResumer {
 #[must_use]
 pub fn app_sender() -> String {
     words().nudge.sender.clone()
+}
+
+/// How many ticks in a row the registry may drop a message's attempt before its session is to resume by hand (#764,
+/// #576/V15). One or two are the case already seen, another writer's copy of the record, which the next tick gets past;
+/// three, 45 minutes at the resident's interval, are no longer a case. A constant, not a word of the format: its change
+/// was two words only. Provisional, for the gate of names (#223).
+pub const NOT_KEPT_TICKS: u32 = 3;
+
+/// Why a session whose message's attempt the registry dropped `ticks` ticks in a row is to resume by hand (#764): the
+/// catalog's sentence, in the language the user asked for, as this crate says the anchor's errors (#750).
+fn not_kept_reason(ticks: u32) -> String {
+    regia_i18n::Catalog::new(regia_i18n::Language::detect()).message_with("controller-resume-not-kept", "rounds", &ticks.to_string())
 }
 
 /// How the resume runs, by the options of a run.
@@ -371,6 +385,9 @@ pub struct Resume {
     opt_in: Option<OptIn>,
     suspended: Vec<Value>,
     to_resume: Vec<Value>,
+    /// The sessions whose message's attempt the registry did not keep, by key: the last tick it did not, and how many
+    /// ticks in a row (#764).
+    not_kept: BTreeMap<String, (i64, u32)>,
 }
 
 impl Resume {
@@ -390,6 +407,7 @@ impl Resume {
             opt_in: None,
             suspended: Vec::new(),
             to_resume: Vec::new(),
+            not_kept: BTreeMap::new(),
         }
     }
 
@@ -808,7 +826,7 @@ impl Resume {
     /// is the owner's. A worker waits for the step that coordinates it while that one is stopped. A failed message is
     /// no failure of the tick. None while there is nothing to list (a message just sent, its outcome or its step
     /// awaited, an attempt the registry did not keep), else why the session stays to resume by hand.
-    fn nudge(&self, records: &mut Map<String, Value>, key: &str, why: &str, line: &mut Map<String, Value>, tick: &TickContext<'_>, t0: f64) -> Result<Option<String>, TickError> {
+    fn nudge(&mut self, records: &mut Map<String, Value>, key: &str, why: &str, line: &mut Map<String, Value>, tick: &TickContext<'_>, t0: f64) -> Result<Option<String>, TickError> {
         let (e, r) = (engine_words(), words());
         let (w, st, n) = (&e.registry.record, &e.registry.states, &r.nudge);
         let (a, o, reasons) = (&n.attempt, &n.outcomes, &n.reasons);
@@ -891,11 +909,13 @@ impl Resume {
         records.insert(key.to_owned(), Value::Object(record));
         // Written before it is sent: after a restart, no second message for this limit. The registry as saved says
         // whether it was (#576/V12): a save that kept another writer's copy of the record did not write it, and then
-        // nothing goes; the next tick starts again from the registry.
+        // nothing goes; the next tick starts again from the registry. Not past the ticks in a row of #764, though.
         self.save(records, &BTreeSet::from([key.to_owned()]), tick, t0)?;
         if !kept(records, key, &attempt) {
-            return Ok(None);
+            let ticks = self.not_kept_once_more(key, tick.round());
+            return Ok((ticks >= NOT_KEPT_TICKS).then(|| not_kept_reason(ticks)));
         }
+        self.not_kept.remove(key);
         let body = match channel {
             WakeChannel::Worker { .. } => &n.texts.worker,
             WakeChannel::Chat(_) => &n.texts.step,
@@ -936,6 +956,17 @@ impl Resume {
         }
         push(line, &n.line, Value::Object(listed));
         Ok(error.map(|error| reasons.not_sent.replace("{error}", &error)))
+    }
+
+    /// One more tick, `round`, whose message's attempt for the session of `key` the registry did not keep: how many ticks
+    /// in a row, this one counted. A tick in between without it starts the count again (#764).
+    fn not_kept_once_more(&mut self, key: &str, round: i64) -> u32 {
+        let ticks = match self.not_kept.get(key) {
+            Some(&(last, ticks)) if last + 1 == round => ticks + 1,
+            _ => 1,
+        };
+        self.not_kept.insert(key.to_owned(), (round, ticks));
+        ticks
     }
 
     /// F168: a session the controller does not resume, as the brief lists it.

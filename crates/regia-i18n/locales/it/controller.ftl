@@ -40,3 +40,6 @@ controller-shadow-released = nella copia, il lock del controller di { $holder } 
 # "[sospese fino a <istante>]" prima delle operazioni.
 controller-resumes = [ripresa: { $list }]
 controller-suspended-until = [sospese fino a { $until }]
+# Il motivo in da-riprendere.json di una sessione dell'app il cui tentativo di messaggio il registro ha scartato per più
+# giri di fila (#764): il record salvato cambiava fra la lettura e il salvataggio, e il messaggio non partiva.
+controller-resume-not-kept = messaggio di ripresa mai partito: il registro ha scartato il tentativo per { $rounds } giri di fila (il record salvato cambiava fra la lettura e il salvataggio), serve il titolare

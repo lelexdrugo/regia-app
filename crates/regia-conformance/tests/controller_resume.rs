@@ -24,11 +24,14 @@ use regia_agents::{
     WakeUp, claude_slug,
 };
 use regia_controller::engine::native::{StoreLock, StoreSignals, StoreSteps, new_record};
-use regia_controller::engine::{Controller, Folders, Host, LaunchedStep, Liveness, Options, Ports, Precheck, PrecheckRun, StateError, StepReceipt, Steps};
-use regia_controller::resident::Summary;
+use regia_controller::engine::{
+    BeforePrecheck, Controller, Folders, Host, LaunchedStep, Liveness, Options, Ports, Precheck, PrecheckRun, StateError, StepReceipt, Steps, TickContext, TickError,
+};
+use regia_controller::resident::{Config, Console, Exit, HostPorts, Notice, Resident, Sleep, Summary};
 use regia_controller::resume::{OptIn, Resume, ResumeReceipt, Resumer, Settings, app_sender, read_opt_in, release, releases};
 use regia_exec::{Pin, Program};
 use regia_controller::schedule::{ChatAgent, ChatSurface, Operations, Source, StoreSchedule};
+use regia_i18n::{Catalog, Language};
 use regia_store::{Clock as _, CursorName, Holder, LockStatus, ManualClock, ProjectId, Store, Ttl, WallTime};
 use serde_json::{Map, Value, json};
 
@@ -1478,4 +1481,135 @@ fn the_line_of_an_outcome_the_registry_did_not_keep_is_written_once_it_is_kept()
     assert_eq!(case.of("s-passo")["nudge"][0]["esito"], "ripreso");
     assert_eq!(outcomes(&case), [json!("inviato"), json!("ripreso")], "one line, once it is kept");
     assert_eq!(case.sends().len(), 1);
+}
+
+// ---------- #764: a change the registry drops is said, and three ticks in a row of it are the owner's ----------
+
+impl Case {
+    /// The lines of `controller.log` of the registry's drops.
+    fn drop_lines(&self) -> Vec<Value> {
+        let log = fs::read_to_string(self.folder.join("controller.log")).unwrap_or_default();
+        log.lines().map(|line| serde_json::from_str::<Value>(line).unwrap()).filter(|line| line["decisione"] == "registro-scarto").collect()
+    }
+}
+
+/// #576/V15: another writer changes the step's record right before each save of its message's attempt, three ticks in a
+/// row. Each drop is a line of `controller.log` from the first, with its saves in a row; one or two list nothing, the
+/// third lists the session in `da-riprendere.json` with the catalog's reason and every entry's keys, and the tick waits
+/// for it. Once a save keeps the attempt the message goes, once, and the entry leaves.
+#[test]
+fn an_attempt_the_registry_drops_three_ticks_in_a_row_leaves_the_session_to_the_owner() {
+    let mut case = Case::new("nudge-dropped-thrice");
+    case.app_step(true);
+    let key = case.registry().keys().next().cloned().unwrap();
+    case.messenger = Some(Arc::new(case.fake_orca(json!({}))));
+    case.meddling = vec!["in-invio"; 3];
+    case.nudge_ctl();
+    for ticks in 1..=2 {
+        let record = case.tick();
+        assert_eq!(case.to_resume().unwrap()["sessioni"], json!([]), "{ticks} drop(s) in a row list nothing");
+        assert_ne!(decision(&record), "attesa-da-riprendere");
+        assert_eq!(case.drop_lines().last().unwrap()["scartati"], json!({key.as_str(): ticks}));
+        case.advance(60.0);
+    }
+    let third = case.tick();
+    let reason = json!(Catalog::new(Language::detect()).message_with("controller-resume-not-kept", "rounds", "3"));
+    let voice = case.first_to_resume();
+    let mut keys: Vec<&str> = voice.as_object().unwrap().keys().map(String::as_str).collect();
+    keys.sort_unstable();
+    assert_eq!(keys, ["adapter", "agente", "cartella", "comando_orca", "come", "motivo", "origine", "progetto", "riprende", "sessione", "sessione_orca", "transcript"]);
+    assert_eq!((&voice["sessione"], &voice["motivo"]), (&json!("s-passo"), &reason));
+    assert_eq!((decision(&third), &third["attesa_da_riprendere"][0]["motivo"]), ("attesa-da-riprendere", &reason));
+    let lines = case.drop_lines();
+    assert_eq!(lines[0], json!({"v": 1, "t": iso(T0), "decisione": "registro-scarto", "scartati": {key.as_str(): 1}}));
+    assert_eq!((lines.len(), &lines[2]["scartati"]), (3, &json!({key.as_str(): 3})), "the line says it too");
+    assert!(case.sends().is_empty());
+    case.advance(60.0);
+    let fourth = case.tick();
+    assert_eq!(case.sent_to(), [STEP_TO]);
+    assert_eq!(case.to_resume().unwrap()["sessioni"], json!([]));
+    assert_ne!(decision(&fourth), "attesa-da-riprendere");
+    assert_eq!(case.drop_lines().len(), 3, "a kept save adds no line");
+}
+
+/// Two drops in a row, then a save that keeps the attempt: nothing is listed at any tick, each drop is a line, and the
+/// message goes at the third tick.
+#[test]
+fn two_attempts_the_registry_drops_list_nothing_and_the_next_tick_sends() {
+    let mut case = Case::new("nudge-dropped-twice");
+    case.app_step(true);
+    case.messenger = Some(Arc::new(case.fake_orca(json!({}))));
+    case.meddling = vec!["in-invio"; 2];
+    case.nudge_ctl();
+    for _ in 0..3 {
+        let record = case.tick();
+        assert_eq!(case.to_resume().unwrap()["sessioni"], json!([]));
+        assert_ne!(decision(&record), "attesa-da-riprendere");
+        case.advance(60.0);
+    }
+    let counts: Vec<Value> = case.drop_lines().iter().map(|line| line["scartati"]["a/s-passo"].clone()).collect();
+    assert_eq!(counts, [json!(1), json!(2)]);
+    assert_eq!(case.sent_to(), [STEP_TO]);
+}
+
+/// Another writer of the registry within a tick: it changes a record as stored, then the tick's registry saves its own
+/// change of that record, which the version check drops.
+struct OtherWriter {
+    store: Store,
+    key: String,
+}
+
+impl BeforePrecheck for OtherWriter {
+    fn before(&mut self, _record: &mut Map<String, Value>, tick: &TickContext<'_>) -> Result<bool, TickError> {
+        let mut doc = self.store.cursor(&reserved(), &registry_name()).unwrap();
+        doc["passi"][self.key.as_str()]["aggiornato_t"] = json!(tick.now() + 1.0);
+        self.store.write_cursor(&reserved(), &registry_name(), doc).unwrap();
+        let mut ours = tick.steps().records()[&self.key].clone();
+        ours["modello"] = json!("ours");
+        tick.steps().save_records(Map::from_iter([(self.key.clone(), ours)]), tick.now())?;
+        Ok(false)
+    }
+}
+
+struct Quiet;
+
+impl Console for Quiet {
+    fn notice(&self, _notice: &Notice) {}
+}
+
+struct NoSleep;
+
+impl Sleep for NoSleep {
+    fn sleep(&self, _secs: f64) {}
+}
+
+/// The line of a drop is written while the tick runs: the tick's own line, which the resident writes once the tick
+/// ended, stays the log's last, as `controller_resume_cross.rs` and the prototype's readers take it.
+#[test]
+fn the_line_of_a_drop_comes_before_the_tick_s_own_line() {
+    let case = Case::new("drop-line-order");
+    let key = case.step("a", "s-a", &[user(T0 - 60.0, "passo", "s-a", "sdk-cli")], &StepOf { state: "finito", ..StepOf::default() });
+    let idle = PrecheckRun::from_output(Some(3), &json!({"v": 1, "outcome": "idle", "exit": 3, "motivo": "nessun-evento", "payload": {"progetti": []}}).to_string());
+    let mut config = Config::new(&case.folder);
+    config.rounds = 1;
+    let ports = HostPorts {
+        store: case.store.clone(),
+        clock: Arc::new(case.clock.clone()),
+        sleep: Arc::new(NoSleep),
+        precheck: Arc::new(FakePrecheck { answers: Mutex::new(vec![idle]), calls: AtomicUsize::new(0) }),
+        folders: Arc::new(FakeFolders(case.work_text())),
+        liveness: case.liveness.clone(),
+        surface: case.surface.clone(),
+        ids: Arc::new(|| "id-fixed".to_owned()),
+        consent: ProbeConsent::Refused,
+        token_expiry: None,
+        console: Arc::new(Quiet),
+        stop: Arc::new(AtomicBool::new(false)),
+    };
+    let writer = OtherWriter { store: case.store.clone(), key: key.clone() };
+    assert_eq!(Resident::new(config, ports).with_before_precheck(Box::new(writer)).run(), Exit::Done);
+    let log = fs::read_to_string(case.folder.join("controller.log")).unwrap();
+    let lines: Vec<Value> = log.lines().map(|line| serde_json::from_str(line).unwrap()).collect();
+    assert_eq!(lines.iter().map(|line| line["decisione"].clone()).collect::<Vec<_>>(), [json!("registro-scarto"), json!("attesa-idle")], "{log}");
+    assert_eq!(lines[0]["scartati"], json!({key.as_str(): 1}));
 }

@@ -187,8 +187,22 @@ fn a_second_change_of_a_record_with_awkward_numbers_is_saved() {
     );
 }
 
+/// The keys of each line of `controller.log` beside the database, with the saves in a row that dropped each: the line's
+/// one value that is an object (#764). The words of the line are the format's, checked by the conformance's tests.
+fn drop_counts(case: &Case) -> Vec<Value> {
+    let log = fs::read_to_string(case.folder.join("controller.log")).unwrap_or_default();
+    log.lines()
+        .map(|line| serde_json::from_str::<Value>(line).unwrap())
+        .filter_map(|line| {
+            line.as_object()
+                .and_then(|line| line.values().find(|value| value.is_object()).cloned())
+        })
+        .collect()
+}
+
 /// The version check still protects a record another writer changed: its copy stays, this controller's change is
-/// dropped, and the drop is counted by key, saves in a row, until a save keeps the change (#764, Change 3).
+/// dropped, and the drop is counted by key, saves in a row, until a save keeps the change (#764, Change 3). Each drop
+/// is a line of `controller.log` from the first, with that count; a kept change adds none.
 #[test]
 fn a_record_another_writer_changed_stays_and_the_dropped_change_is_counted() {
     let case = Case::new("other-writer");
@@ -227,6 +241,13 @@ fn a_record_another_writer_changed_stays_and_the_dropped_change_is_counted() {
             [(key.clone(), round)].into(),
             "the drop is counted, saves in a row"
         );
+        assert_eq!(
+            drop_counts(&case),
+            (1..=round)
+                .map(|n| json!({ key.as_str(): n }))
+                .collect::<Vec<_>>(),
+            "each drop is a line of the log, with the count"
+        );
     }
     let mut ours = steps.records()[&key].clone();
     ours[CHANGED] = json!("ours, kept");
@@ -235,4 +256,5 @@ fn a_record_another_writer_changed_stays_and_the_dropped_change_is_counted() {
         .unwrap();
     assert_eq!(case.stored()[&key][CHANGED], json!("ours, kept"));
     assert!(steps.dropped().is_empty(), "a kept change ends the count");
+    assert_eq!(drop_counts(&case).len(), 2, "a kept change adds no line");
 }

@@ -40,3 +40,6 @@ controller-shadow-released = in the copy, the controller's lock of { $holder } i
 # "[suspended until <instant>]" before the operations.
 controller-resumes = [resume: { $list }]
 controller-suspended-until = [suspended until { $until }]
+# The reason in da-riprendere.json of a session of the app whose message's attempt the registry dropped for several
+# rounds in a row (#764): the stored record changed between the read and the save, and the message never went.
+controller-resume-not-kept = resume message never sent: the registry dropped its attempt for { $rounds } rounds in a row (the stored record changed between the read and the save), the owner is needed
