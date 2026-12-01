@@ -62,6 +62,14 @@ impl Maintenance {
         self
     }
 
+    /// The work folder `work` in place of the product's cache, which no variable moves on Windows: a test's, so that
+    /// the machine's own is never read (#767).
+    #[must_use]
+    pub fn with_work(mut self, work: PathBuf) -> Maintenance {
+        self.work = Some(work);
+        self
+    }
+
     /// One run at `now`; `dry` unless the operation's last run went well.
     #[must_use]
     pub fn run(&self, now: WallTime, dry: bool) -> MaintenanceRun {
@@ -96,10 +104,11 @@ impl Maintenance {
 }
 
 /// The closed tasks of the tracker, as the checks read them (`closed_issues`): an issue closed without an instant
-/// that reads is left out, so its folder stays.
+/// that reads is left out, so its folder stays. A `tracker.json` that does not match the app's anchor is said in the
+/// catalog's words, as the precheck says it (#767, #750/V2); the tracker's own errors as they are.
 fn closed_tasks(state: &Path) -> Result<BTreeMap<u64, WallTime>, String> {
     let dossier = std::env::var_os(prototype_env_var("HOME")).filter(|value| !value.is_empty()).map(PathBuf::from);
-    let config = TrackerConfigV1::load(Some(state), dossier.as_deref(), config_dir().as_deref()).map_err(|error| error.to_string())?;
+    let config = TrackerConfigV1::load(Some(state), dossier.as_deref(), config_dir().as_deref()).map_err(|error| crate::detected(&error))?;
     let issues = GhTracker::new(&config).closed_issues().map_err(|error| error.to_string())?;
     Ok(issues.into_iter().filter_map(|issue| Some((issue.number, WallTime::parse_iso(issue.closed_at.as_deref()?)?))).collect())
 }

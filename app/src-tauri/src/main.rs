@@ -13,8 +13,9 @@ mod update;
 
 use std::path::PathBuf;
 
-use regia_core::BriefOptions;
-use regia_runtime::load_brief;
+use regia_core::{Brief, BriefOptions};
+use regia_i18n::Catalog;
+use regia_runtime::{BriefError, config_message, load_brief};
 use tauri::webview::NewWindowResponse;
 use tauri::{AppHandle, Manager, Runtime, State, WebviewWindow, WebviewWindowBuilder};
 
@@ -38,8 +39,19 @@ fn get_app_info(store: State<'_, Store>) -> AppInfo {
 
 /// Runs off the main thread: reading the tracker takes seconds.
 #[tauri::command(async)]
-fn get_brief() -> Result<BriefView, String> {
-    load_brief(&BriefOptions::default()).map(|brief| BriefView::from(&brief)).map_err(|error| error.to_string())
+fn get_brief(store: State<'_, Store>) -> Result<BriefView, String> {
+    brief_view(load_brief(&BriefOptions::default()), &store)
+}
+
+/// The brief for the webview, or what it hears of a read that failed: an error of the tracker's configuration, such
+/// as a `tracker.json` that does not match the anchor, in the catalog's words and in the language the app speaks
+/// (`Settings::speaks`), read only then; any other as it is. The pattern of the moviola's `said`, for the brief's own
+/// error (#767, #750/V3); the CLI says it in the system's language.
+fn brief_view(read: Result<Brief, BriefError>, store: &Store) -> Result<BriefView, String> {
+    read.map(|brief| BriefView::from(&brief)).map_err(|error| match error {
+        BriefError::Format(error) => config_message(&error, &Catalog::new(store.load().speaks())),
+        other => other.to_string(),
+    })
 }
 
 /// The direction, the density and the language chosen in the app (`settings.rs`).
@@ -139,6 +151,53 @@ fn main() {
         })
         .run(context)
         .expect("the app runs");
+}
+
+/// #767, #750/V3: the brief says an error of the tracker's configuration in the language of the app's settings.
+#[cfg(test)]
+mod brief_language {
+    use std::path::Path;
+
+    use regia_core::{TrackerNames, V1Error, anchor_file, local_config_file};
+    use regia_i18n::Language;
+
+    use super::*;
+    use crate::settings::{LanguageTag, SettingsChange};
+
+    /// The error of a `tracker.json` that names another tracker than the app's anchor, as the brief's read gives it.
+    fn anchor_error() -> V1Error {
+        let tracker = |owner: &str| {
+            Box::new(TrackerNames { owner: owner.into(), repo: "tracker".into(), project_number: "1".into(), project_id: "PROJECT_FIXTURE".into() })
+        };
+        let (file, anchor) = (local_config_file(Path::new("state")), anchor_file(Path::new("config")));
+        V1Error::AnchorMismatch { file, anchor, found: tracker("example"), anchored: tracker("example-other") }
+    }
+
+    /// With the app's settings in one language and the system's in the other, the brief says an error of the
+    /// tracker's configuration in the settings' language, while the error's own `Display`, the CLI's, stays in the
+    /// system's; any other error as it is. A `<PRODUCT>_LANG` in the environment wins over the settings
+    /// (`Settings::speaks`), and then the two languages are one.
+    #[test]
+    fn the_brief_says_the_anchor_s_error_in_the_language_of_the_settings() {
+        let detected = Language::detect();
+        let chosen = if detected == Language::It { LanguageTag::En } else { LanguageTag::It };
+        let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../target/test-settings/brief-language");
+        let _ = std::fs::remove_dir_all(&dir);
+        let store = Store::new(Some(dir));
+        let spoken = store.change(SettingsChange { language: Some(chosen), ..SettingsChange::default() }).unwrap().speaks();
+        let asked = std::env::var(regia_identity::env_var("LANG")).is_ok_and(|value| !value.is_empty());
+        assert_eq!(spoken == chosen.language(), !asked, "the settings' language, unless the variable asks for one");
+        let expected = config_message(&anchor_error(), &Catalog::new(spoken));
+        if !asked {
+            assert_ne!(expected, BriefError::Format(anchor_error()).to_string(), "the system's language is the other one");
+        }
+
+        let said = brief_view(Err(BriefError::Format(anchor_error())), &store).err();
+        assert_eq!(said.as_deref(), Some(expected.as_str()), "the anchor's error");
+        let today = BriefError::Today { name: regia_identity::env_var("TODAY"), value: "yesterday".to_owned() };
+        let as_it_is = today.to_string();
+        assert_eq!(brief_view(Err(today), &store).err(), Some(as_it_is), "any other error as it is");
+    }
 }
 
 /// V10, on Tauri's mock runtime with this build's real ACL: what the webview may not call, it cannot.
