@@ -270,8 +270,13 @@ pub fn random_id() -> String {
 ///   record is still the version the change started from; where another writer changed it, the stored one stays,
 ///   and so does every record this controller did not change, also one added after the load. Then the
 ///   prototype's rule of what is kept: the open records, and the finished ones of the last week.
+/// - **the version is the state's reading (#764).** A change is checked against the registry as a read of the state
+///   gives it back, not as this controller holds it: a number that does not come back equal from the JSON (a file's
+///   date with 17 digits) would fail the check and drop the next change. The prototype has no check: it writes the
+///   whole document, and its JSON gives every number back as it was.
 ///
-/// After a save the memory is the document as written.
+/// After a save the memory is the document as written; a change the check dropped is counted, by key, in
+/// [`StoreSteps::dropped`].
 #[derive(Debug)]
 pub struct StoreSteps {
     store: Store,
@@ -284,10 +289,13 @@ pub struct StoreSteps {
 struct Memory {
     /// The records, by key.
     records: Map<String, Value>,
-    /// Each record as the state held it at the last load or save: the version a change is checked against.
+    /// Each record as a read of the state gives it back at the last load or save: the version a change is checked
+    /// against.
     bases: Map<String, Value>,
     /// The keys of the records changed since.
     changed: BTreeSet<String>,
+    /// The keys whose change the version check dropped, each with how many saves of it in a row it dropped.
+    dropped: BTreeMap<String, u32>,
 }
 
 fn registry_cursor() -> Result<CursorName, StateError> {
@@ -297,6 +305,13 @@ fn registry_cursor() -> Result<CursorName, StateError> {
 /// The records of a stored registry; none when it is missing or does not read as one.
 fn stored_records(doc: &Value) -> Map<String, Value> {
     doc.get(&words().registry.steps).and_then(Value::as_object).cloned().unwrap_or_default()
+}
+
+/// The records as the next read of the state gives them back: written and read as `regia-store` writes and reads a
+/// cursor, with `serde_json` both ways, so each number is the one that read will give, whatever its digits do on the
+/// way (#764).
+fn read_back(records: &Map<String, Value>) -> Map<String, Value> {
+    serde_json::to_string(records).ok().and_then(|text| serde_json::from_str(&text).ok()).unwrap_or_else(|| records.clone())
 }
 
 /// The prototype's rule of what a save keeps: the open records, and the finished ones updated within a week.
@@ -329,7 +344,7 @@ impl StoreSteps {
         let doc = fenced(self.store.as_holder(&lock, &self.holder).cursor(&lock, &name), "the steps registry")?;
         let records = stored_records(&doc);
         let mut memory = self.memory()?;
-        *memory = Memory { bases: records.clone(), records, changed: BTreeSet::new() };
+        *memory = Memory { bases: records.clone(), records, ..Memory::default() };
         Ok(memory.records.len())
     }
 
@@ -337,6 +352,14 @@ impl StoreSteps {
     #[must_use]
     pub fn records(&self) -> Map<String, Value> {
         self.memory.lock().map(|memory| memory.records.clone()).unwrap_or_default()
+    }
+
+    /// The keys whose change a save dropped because the stored record was no longer the version the change started
+    /// from, each with how many saves of it in a row dropped it; a key leaves once a save keeps its change (#764). The
+    /// tick does not read it yet: the line that says it waits for its words (#764/V1).
+    #[must_use]
+    pub fn dropped(&self) -> BTreeMap<String, u32> {
+        self.memory.lock().map(|memory| memory.dropped.clone()).unwrap_or_default()
     }
 
     /// The steps a controller launched that are still launched, for the tick's memory after a restart, so the
@@ -375,6 +398,7 @@ impl StoreSteps {
         let known: &Memory = memory;
         let written = self.store.as_holder(&lock, &self.holder).write_cursor(&lock, &name, |stored| {
             let mut merged = stored_records(&stored);
+            let mut dropped = BTreeSet::new();
             for key in &known.changed {
                 // The version check: the stored record is still the one this change started from.
                 if merged.get(key) == known.bases.get(key) {
@@ -382,16 +406,25 @@ impl StoreSteps {
                         Some(record) => merged.insert(key.clone(), record.clone()),
                         None => merged.remove(key),
                     };
+                } else {
+                    dropped.insert(key.clone());
                 }
             }
             keep_recent(&mut merged, at);
             let doc = json!({r.v.as_str(): 1, r.steps.as_str(): Value::Object(merged.clone())});
-            (Some(doc), merged)
+            (Some(doc), (merged, dropped))
         });
-        let merged = fenced(written, "the steps registry")?;
-        memory.records = merged.clone();
-        memory.bases = merged;
-        memory.changed.clear();
+        let (merged, dropped) = fenced(written, "the steps registry")?;
+        memory.bases = read_back(&merged);
+        memory.records = merged;
+        let changed = std::mem::take(&mut memory.changed);
+        for key in changed {
+            if dropped.contains(&key) {
+                *memory.dropped.entry(key).or_insert(0) += 1;
+            } else {
+                memory.dropped.remove(&key);
+            }
+        }
         Ok(())
     }
 }
