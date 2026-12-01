@@ -36,9 +36,11 @@ controller-fixed-clock = { $variable } fixes the clock: it holds for a single ro
 # A shadow run.
 controller-shadow = shadow run: a fresh copy of the state in { $folder }, and nothing is launched
 controller-shadow-released = in the copy, the controller's lock of { $holder } is released
-# The sessions the usage limit stopped (#470): "[resume: <session> (<adapter>), ...]" after the launches, and
-# "[suspended until <instant>]" before the operations.
+# The sessions the usage limit stopped (#470): "[resume: <session> (<adapter>), ...]" after the launches, then
+# "[resume message: <session> (<channel>: <outcome>), ...]" when the round tried messages to the app's sessions
+# (#576), and "[suspended until <instant>]" before the operations.
 controller-resumes = [resume: { $list }]
+controller-resume-messages = [resume message: { $list }]
 controller-suspended-until = [suspended until { $until }]
 # The reason in da-riprendere.json of a session of the app whose message's attempt the registry dropped for several
 # rounds in a row (#764): the stored record changed between the read and the save, and the message never went.

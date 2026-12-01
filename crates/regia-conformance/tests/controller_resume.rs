@@ -1613,3 +1613,29 @@ fn the_line_of_a_drop_comes_before_the_tick_s_own_line() {
     assert_eq!(lines.iter().map(|line| line["decisione"].clone()).collect::<Vec<_>>(), [json!("registro-scarto"), json!("attesa-idle")], "{log}");
     assert_eq!(lines[0]["scartati"], json!({key.as_str(): 1}));
 }
+
+/// #765 (#576/V8): the summary of a tick names the messages the tick tried, each with its session, its channel and its
+/// outcome, as the prototype's `[messaggio di ripresa: <sessione> (<canale>: <esito>), …]` (`controller.py` 1667,
+/// from `rec["nudge"]`): the step's message at the first tick; nothing at the next one, within the window, which tries
+/// none; and a message the app refused, with its outcome.
+#[test]
+fn the_summary_of_a_tick_names_the_messages_it_tried() {
+    let mut case = Case::new("nudge-summary");
+    case.app_step(true);
+    case.messenger = Some(Arc::new(case.fake_orca(json!({}))));
+    case.nudge_ctl();
+    let first = case.tick();
+    assert_eq!(case.sent_to(), [STEP_TO]);
+    assert_eq!(Summary::of(&first).messages, [("s-passo".to_owned(), "passo".to_owned(), "inviato".to_owned())]);
+    case.advance(60.0);
+    let second = case.tick();
+    assert_eq!(case.sends().len(), 1, "within the window, no second message");
+    assert_eq!(Summary::of(&second).messages, Vec::new(), "a tick that tries no message names none");
+
+    let mut refused = Case::new("nudge-summary-refused");
+    refused.app_step(true);
+    refused.messenger = Some(Arc::new(refused.fake_orca(json!({"send_refused": {app_sender(): "terminal_not_found"}}))));
+    refused.nudge_ctl();
+    let record = refused.tick();
+    assert_eq!(Summary::of(&record).messages, [("s-passo".to_owned(), "passo".to_owned(), "errore".to_owned())]);
+}

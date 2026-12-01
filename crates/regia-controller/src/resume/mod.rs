@@ -1207,6 +1207,23 @@ pub fn line_resumes(record: &Value) -> Vec<(String, String)> {
         .collect()
 }
 
+/// The messages a tick's line lists, those the tick tried to send to the app's sessions it wakes (#576), as the
+/// prototype's summary of a tick names them: the session, and the format's words of the channel and of the outcome.
+#[must_use]
+pub fn line_messages(record: &Value) -> Vec<(String, String, String)> {
+    let n = &words().nudge;
+    record
+        .get(&n.line)
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .map(|message| {
+            let text = |key: &str| message.get(key).and_then(Value::as_str).unwrap_or_default().to_owned();
+            (text(&n.log.session), text(&n.log.channel), text(&n.log.outcome))
+        })
+        .collect()
+}
+
 /// Until when a tick's line waits for a suspended session, as the summary of a tick names it.
 #[must_use]
 pub fn line_wait(record: &Value) -> Option<String> {

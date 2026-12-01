@@ -681,6 +681,71 @@ mod tests {
         assert_eq!(output["controller"]["budget"]["alarm"], true);
     }
 
+    /// The last standup (#605): its outcome through the prototype's `STANDUP_ESITI`, every value of it, and `audio`,
+    /// null unless the standup is done; an outcome the table does not know fails closed. The folders are made up.
+    #[test]
+    fn the_standup_translates_with_its_outcome() {
+        let table = Table::embedded();
+        let done = json!({"standup": {"data": "2026-01-09", "esito": "fatto", "cartella": "/fake/standup/2026-01-09", "audio": "/fake/standup/2026-01-09/standup.mp3"}});
+        assert_eq!(
+            table.translate_output("brief", &done).unwrap(),
+            json!({"standup": {"date": "2026-01-09", "outcome": "done", "folder": "/fake/standup/2026-01-09", "audio": "/fake/standup/2026-01-09/standup.mp3"}})
+        );
+        let failed = [
+            ("controlli-falliti", "checks_failed"),
+            ("sintesi-fallita", "summary_failed"),
+            ("copione-fallito", "script_failed"),
+            ("raccolta-fallita", "collection_failed"),
+            ("saltato-budget", "skipped_for_budget"),
+        ];
+        assert_eq!(table.enums["standup_outcome"].len(), failed.len() + 1, "the six outcomes of the prototype");
+        for (python, english) in failed {
+            let input = json!({"standup": {"data": "2026-01-09", "esito": python, "cartella": "/fake/standup/2026-01-09", "audio": null}});
+            let output = table.translate_output("brief", &input).unwrap();
+            assert_eq!((&output["standup"]["outcome"], &output["standup"]["audio"]), (&json!(english), &Value::Null), "{python}");
+        }
+        let unknown = json!({"standup": {"data": "2026-01-09", "esito": "rimandato", "cartella": "/fake/standup/2026-01-09", "audio": null}});
+        assert!(matches!(table.translate_output("brief", &unknown), Err(FacadeError::UnknownEnumValue { .. })));
+    }
+
+    /// Codex's token warning (#550): a sentence in the prototype's language, which passes as data under its own name.
+    #[test]
+    fn the_codex_token_warning_passes_as_data() {
+        let input = json!({"token_codex": "token scade tra 2 giorni (il 12/01 10:00): fai girare Codex per rinnovarlo"});
+        assert_eq!(Table::embedded().translate_output("brief", &input).unwrap(), input);
+    }
+
+    /// The scheduled chats of today that did not start because the one before has no closing file (#209): the
+    /// controller's block has the list whenever it is there, empty or not. The list and its `aperta_dal` keep their
+    /// names until #223.
+    #[test]
+    fn the_controller_s_chats_held_by_the_previous_one_translate() {
+        let table = Table::embedded();
+        let held = json!({"controller": {
+            "ultimo_giro": "t", "vecchio": false, "budget": null, "da_aprire": [], "da_riprendere": [],
+            "precedente_aperta": [{"nome": "giornalieri", "giorno": "2026-01-10", "aperta_dal": "2026-01-09T08:00:00Z"}],
+        }});
+        let output = table.translate_output("brief", &held).unwrap();
+        assert_eq!(output["controller"]["precedente_aperta"], json!([{"name": "giornalieri", "day": "2026-01-10", "aperta_dal": "2026-01-09T08:00:00Z"}]));
+        assert_eq!(output["controller"]["last_round"], "t");
+        let none = json!({"controller": {"ultimo_giro": "t", "vecchio": false, "budget": null, "da_aprire": [], "precedente_aperta": [], "da_riprendere": [{"progetto": "x"}]}});
+        assert_eq!(table.translate_output("brief", &none).unwrap()["controller"]["precedente_aperta"], json!([]));
+        let unknown = json!({"controller": {"precedente_aperta": [{"nome": "giornalieri", "chiave_nuova": 1}]}});
+        assert!(matches!(table.translate_output("brief", &unknown), Err(FacadeError::UnknownKey { .. })));
+    }
+
+    /// A product repo without its clone says whether the registry declares where the clone is (#646): `sede` keeps its
+    /// name until #223.
+    #[test]
+    fn a_product_without_its_clone_says_whether_the_registry_declares_the_place() {
+        let input = json!({"dossier": [{
+            "progetto": "x", "cartella": "/fake/x", "problema": "prodotto-senza-clone", "branch": null, "avanti": null, "repo": "o/r", "sede": true, "dettaglio": "d",
+        }]});
+        let output = Table::embedded().translate_output("brief", &input).unwrap();
+        assert_eq!((&output["dossier"][0]["problem"], &output["dossier"][0]["sede"]), (&json!("product_without_clone"), &json!(true)));
+        assert_eq!(output["dossier"][0]["folder"], "/fake/x");
+    }
+
     #[test]
     fn arguments_translate_and_values_do_not() {
         let table = Table::embedded();

@@ -299,7 +299,8 @@ impl Console for Terminal {
 }
 
 /// A round as the prototype's summary line has it: the round and its instant, the precheck, the decision, then the
-/// launches, the operations that did something, the token's wake-up and the wake from a suspension.
+/// launches, the resumes, the resume's messages to the app's sessions, the wait for a suspended session, the
+/// operations that did something, the token's wake-up and the wake from a suspension.
 fn round_line(summary: &Summary, catalog: &Catalog) -> String {
     let text = |value: &Option<String>| value.clone().unwrap_or_else(|| "-".to_owned());
     let mut line = format!("{} {}: ", catalog.message_with("controller-round", "round", &summary.round.to_string()), summary.t);
@@ -319,6 +320,13 @@ fn round_line(summary: &Summary, catalog: &Catalog) -> String {
         let resumes: Vec<String> = summary.resumes.iter().map(|(session, surface)| format!("{session} ({surface})")).collect();
         line.push(' ');
         line.push_str(&catalog.message_with("controller-resumes", "list", &resumes.join(", ")));
+    }
+    // The messages the round tried to send to the app's sessions (#576): after the resumes, and only when it tried
+    // one, where the prototype's summary has them.
+    if !summary.messages.is_empty() {
+        let messages: Vec<String> = summary.messages.iter().map(|(session, channel, outcome)| format!("{session} ({channel}: {outcome})")).collect();
+        line.push(' ');
+        line.push_str(&catalog.message_with("controller-resume-messages", "list", &messages.join(", ")));
     }
     if let Some(until) = &summary.suspended_until {
         line.push(' ');
@@ -418,6 +426,7 @@ mod tests {
             wake: Some(WakeSummary { ok: true, error: None, renewed: true }),
             wakeup: true,
             resumes: Vec::new(),
+            messages: Vec::new(),
             suspended_until: None,
         };
         let english = round_line(&summary, &Catalog::new(Language::En));
@@ -447,6 +456,35 @@ mod tests {
         assert_eq!(
             round_line(&waiting, &Catalog::new(Language::En)),
             "round 3 2026-10-22T07:00:00Z: precheck not run -> attesa-sospesa [suspended until 2026-10-22T07:30:00Z]"
+        );
+    }
+
+    /// The prototype's summary of a round that tried messages to the app's sessions (#576): after the resumes and
+    /// before the wait, each message with its session, its channel and its outcome; a round that tried none says
+    /// nothing of them. The channel and the outcome are the format's words, data: here they stand in English, and the
+    /// line with the prototype's words is a case of the command's test.
+    #[test]
+    fn a_round_with_resume_messages_reads_as_the_prototype_s_summary() {
+        let summary = Summary {
+            round: 4,
+            t: "2026-10-22T07:00:00Z".to_owned(),
+            decision: Some("wait".to_owned()),
+            resumes: vec![("s-a".to_owned(), "cli".to_owned())],
+            messages: vec![("s-b".to_owned(), "step".to_owned(), "sent".to_owned()), ("w-1".to_owned(), "worker".to_owned(), "error".to_owned())],
+            suspended_until: Some("2026-10-22T07:30:00Z".to_owned()),
+            ..Summary::default()
+        };
+        assert_eq!(
+            round_line(&summary, &Catalog::new(Language::En)),
+            "round 4 2026-10-22T07:00:00Z: precheck not run -> wait [resume: s-a (cli)] [resume message: s-b (step: sent), w-1 (worker: error)] \
+             [suspended until 2026-10-22T07:30:00Z]"
+        );
+        let italian = round_line(&summary, &Catalog::new(Language::It));
+        assert!(italian.contains(" [messaggio di ripresa: s-b (step: sent), w-1 (worker: error)] "), "{italian}");
+        let none = Summary { messages: Vec::new(), ..summary };
+        assert_eq!(
+            round_line(&none, &Catalog::new(Language::En)),
+            "round 4 2026-10-22T07:00:00Z: precheck not run -> wait [resume: s-a (cli)] [suspended until 2026-10-22T07:30:00Z]"
         );
     }
 }

@@ -36,9 +36,11 @@ controller-fixed-clock = { $variable } ferma l'orologio: vale per un solo giro (
 # Un giro in ombra.
 controller-shadow = giro in ombra: una copia nuova dello stato in { $folder }, e non si lancia nulla
 controller-shadow-released = nella copia, il lock del controller di { $holder } è rilasciato
-# Le sessioni fermate dal limite d'uso (#470): "[ripresa: <sessione> (<adapter>), ...]" dopo i lanci, e
-# "[sospese fino a <istante>]" prima delle operazioni.
+# Le sessioni fermate dal limite d'uso (#470): "[ripresa: <sessione> (<adapter>), ...]" dopo i lanci, poi
+# "[messaggio di ripresa: <sessione> (<canale>: <esito>), ...]" se il giro ha tentato messaggi alle sessioni dell'app
+# (#576), e "[sospese fino a <istante>]" prima delle operazioni.
 controller-resumes = [ripresa: { $list }]
+controller-resume-messages = [messaggio di ripresa: { $list }]
 controller-suspended-until = [sospese fino a { $until }]
 # Il motivo in da-riprendere.json di una sessione dell'app il cui tentativo di messaggio il registro ha scartato per più
 # giri di fila (#764): il record salvato cambiava fra la lettura e il salvataggio, e il messaggio non partiva.

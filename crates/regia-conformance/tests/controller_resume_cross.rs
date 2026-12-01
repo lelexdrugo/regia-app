@@ -173,14 +173,8 @@ fn the_prototype_s_brief_shows_the_session_to_resume_the_rust_wrote() {
     assert!(voice["comando_orca"].as_str().unwrap_or_default().contains("--to orca_session_id:claude_cross_1"), "{voice}");
     let text = brief["text"].as_str().unwrap_or_default();
     assert!(text.contains("Da riprendere a mano: a, sessione s-app"), "the brief's text names it: {text}");
-    // The brief's JSON, as the facade translates it: every key of the voice is one it knows. The prototype's controller
-    // block also has `precedente_aperta` (#209), which the facade's table does not name yet: that key, not this slice's,
-    // is left out here (a finding of #470 for the gate of names).
-    let mut json = brief["json"].clone();
-    if let Some(Value::Object(controller)) = json.get_mut("controller") {
-        controller.remove("precedente_aperta");
-    }
-    let translated = Table::embedded().translate_output("brief", &json).unwrap_or_else(|error| panic!("{error}"));
+    // The brief's JSON, whole, as the facade translates it: every key of it is one the table knows.
+    let translated = Table::embedded().translate_output("brief", &brief["json"]).unwrap_or_else(|error| panic!("{error}"));
     let to_resume = &translated["controller"]["to_resume"][0];
     assert_eq!((&to_resume["project"], &to_resume["session"], &to_resume["orca_session"]), (&json!("a"), &json!("s-app"), &json!("claude_cross_1")), "{translated}");
 }

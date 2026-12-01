@@ -11,17 +11,23 @@
 //!   and a wrong argument exits 1, not clap's 2 (`test_argomenti_errati_escono_1_non_2`, with its fourth case, the
 //!   parser's own errors).
 //! - The text: a round's line in each language, from the catalogs.
+//! - #576/V9 (#765): with a step of the app stopped by the usage limit, past its hour, a live round sends it the resume's
+//!   message through the fake `orca`; a shadow round of the same state sends nothing, and no registry is left with the
+//!   attempt being sent.
 
 use std::collections::BTreeMap;
 use std::fs;
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::path::{Path, PathBuf};
 
-use regia_conformance::{StateRow, bin_dir, fixture_for_rust, fixtures_root, prepare_state_dir, read_json, regia_binary, write_state};
+use regia_agents::claude_slug;
+use regia_conformance::{FIXTURE_NOW, StateRow, bin_dir, fixture_for_rust, fixtures_root, prepare_state_dir, read_json, regia_binary, write_state};
+use regia_controller::engine::native::new_record;
+use regia_controller::engine::{LaunchedStep, StepReceipt};
 use regia_exec::Program;
 use regia_exec::harness::launch;
 use regia_identity::{env_var, prototype_env_var};
-use regia_store::{LockStatus, ProjectId, Store};
+use regia_store::{CursorName, Holder, LockStatus, ProjectId, Store};
 use serde_json::{Map, Value, json};
 
 const DOSSIER: &str = "{dossier}";
@@ -321,4 +327,130 @@ fn a_round_s_line_in_italian() {
     let out = stdout(&run);
     assert!(out.contains("giro in ombra") && out.contains("giro 1 2026-01-10T09:00:00Z: precheck exit 3 idle/"), "{out}");
     assert!(out.contains("[operazioni: giornalieri lanciata]"), "{out}");
+}
+
+// ---------- #576/V9 (#765): a step of the app stopped by the usage limit, past its hour ----------
+
+/// The session of the step on the app the next cases add, and its chat in the app, which the message goes to.
+const APP_SESSION: &str = "s-passo";
+const APP_CHAT: &str = "claude_shadow_1";
+
+/// The registry of the steps in a state folder, by key: the controller's cursor `passi`.
+fn registry(folder: &Path) -> Map<String, Value> {
+    let doc = Store::at(folder).unwrap().cursor(&ProjectId::new("controller").unwrap(), &CursorName::new("passi").unwrap()).unwrap();
+    doc.get("passi").and_then(Value::as_object).cloned().unwrap_or_default()
+}
+
+/// The outcomes of the resume's messages a record of the registry holds, in order.
+fn outcomes(record: &Value) -> Vec<Value> {
+    record["nudge"].as_array().into_iter().flatten().map(|attempt| attempt["esito"].clone()).collect()
+}
+
+/// The last line of a state folder's `controller.log`: the round's own.
+fn last_line(folder: &Path) -> Value {
+    let log = fs::read_to_string(folder.join("controller.log")).unwrap();
+    serde_json::from_str(log.lines().last().unwrap()).unwrap()
+}
+
+impl Fixture {
+    /// A step the controller launched in a chat of the app, in the live registry: stopped by the usage limit an hour
+    /// before the fixture's instant, its hour ten minutes past, as the prototype's `passo_orca` of `test_ripresa_orca.py`.
+    /// Its transcript is synthetic, with the shape of a real one, in the run's own folder. A live round wakes it with
+    /// the resume's message. Its key in the registry.
+    fn stopped_app_step(&self) -> String {
+        let now = chrono::DateTime::parse_from_rfc3339(FIXTURE_NOW).unwrap().timestamp();
+        let stamp = |at: i64| chrono::DateTime::from_timestamp(at, 0).unwrap().format("%Y-%m-%dT%H:%M:%S.000Z").to_string();
+        let (limit_at, resets) = (now - 3600, now - 600);
+        let work = self.run.join("work");
+        fs::create_dir_all(&work).unwrap();
+        let transcript = self.run.join("claude").join("projects").join(claude_slug(&work)).join(format!("{APP_SESSION}.jsonl"));
+        fs::create_dir_all(transcript.parent().unwrap()).unwrap();
+        let entries = [
+            json!({"type": "user", "timestamp": stamp(limit_at - 60), "sessionId": APP_SESSION, "entrypoint": "sdk-ts",
+                   "message": {"role": "user", "content": "passo"}}),
+            json!({"type": "assistant", "timestamp": stamp(limit_at), "sessionId": APP_SESSION, "entrypoint": "sdk-ts",
+                   "message": {"role": "assistant", "model": "<synthetic>", "content": [{"type": "text", "text": "You've hit your session limit \u{b7} resets 11pm (Europe/Rome)"}]},
+                   "apiError": "usage_limit_reached", "error": "rate_limit", "isApiErrorMessage": true, "apiErrorStatus": 429,
+                   "quotaLimits": {"status": "rejected", "resetsAt": resets, "rateLimitType": "five_hour", "isUsingOverage": false}}),
+        ];
+        fs::write(&transcript, entries.iter().map(|entry| format!("{entry}\n")).collect::<String>()).unwrap();
+        let receipt = StepReceipt {
+            adapter: "orca".to_owned(),
+            agent: "claude".to_owned(),
+            model: None,
+            effort: None,
+            session: Some(APP_SESSION.to_owned()),
+            transcript: Some(transcript.display().to_string()),
+            pid: None,
+            log: None,
+            started: true,
+            surface_session: Some(APP_CHAT.to_owned()),
+            marker: Some("passo".to_owned()),
+        };
+        let folder = work.display().to_string();
+        let (key, record) = new_record(&LaunchedStep { project: "alpha", folder: &folder, prompt: "passo", receipt: &receipt }, (limit_at - 120) as f64);
+        let store = Store::at(&self.live).unwrap();
+        store.write_cursor(&ProjectId::new("controller").unwrap(), &CursorName::new("passi").unwrap(), json!({"v": 1, "passi": {key.as_str(): record}})).unwrap();
+        key
+    }
+
+    /// The live controller of the fixture gone: its lock released, so a run on the live folder takes it.
+    fn without_the_live_controller(&self) {
+        let store = Store::at(&self.live).unwrap();
+        let released = store.release_lock(&ProjectId::new("controller").unwrap(), &Holder::new(LIVE_HOLDER).unwrap()).unwrap();
+        assert!(released.is_ok());
+        assert_eq!(controller_lock(&self.live), LockStatus::Free);
+    }
+}
+
+/// The control: a live round, on the state the shadow round below copies, sends the step of the app its message
+/// (`controller.py` 1580–1583), from the app's own label, through the fake `orca`; the registry has the message the app
+/// took, and the round's summary names it as the prototype's `_chiudi_giro` does (#576/V8). The run starts nothing
+/// else: the launcher `cli` opens no chat, no operation is due, the precheck finds no work and nothing wakes the token.
+#[test]
+fn a_live_round_sends_the_resume_s_message_to_a_stopped_step_of_the_app() {
+    let fixture = Fixture::new("nudge-live");
+    let key = fixture.stopped_app_step();
+    fixture.without_the_live_controller();
+    fs::write(fixture.home.join("config").join("controller.json"), json!({"operazioni": []}).to_string()).unwrap();
+    let run = fixture.command(&["controller", "run", "--once", "--launcher", "cli", "--no-wake"], "it");
+    assert_eq!(run.code, Some(0), "{}\n{}", stdout(&run), stderr(&run));
+    assert_eq!(fixture.orca_sends(), 1, "the message, through the app");
+    let send = fs::read_to_string(&fixture.orca_log).unwrap().lines().find(|line| line.starts_with("orchestration send")).map(str::to_owned).unwrap();
+    assert!(send.contains(&format!("--to orca_session_id:{APP_CHAT}")) && send.contains(&format!("--from {}", regia_controller::resume::app_sender())), "{send}");
+    assert!(!fixture.beat.exists(), "no program a launch starts was started");
+    assert_eq!(fixture.orca_calls_besides_the_reads(), Vec::<String>::new(), "no launch through the agents' app");
+    let record = &registry(&fixture.live)[&key];
+    assert_eq!(outcomes(record), [json!("inviato")], "{record}");
+    assert_eq!(record["nudge"][0]["messaggio"], "msg-fake", "the app's id of the message");
+    let line = last_line(&fixture.live);
+    assert_eq!(line["nudge"], json!([{"progetto": "alpha", "sessione": APP_SESSION, "canale": "passo", "esito": "inviato", "inviato": record["nudge"][0]["inviato"]}]));
+    let out = stdout(&run);
+    assert!(out.contains(&format!("[messaggio di ripresa: {APP_SESSION} (passo: inviato)]")), "the summary names the message: {out}");
+}
+
+/// Change 2 of #765 (#576/V9): the same state in a shadow round. The shadow decides as the live controller would, so
+/// its round goes as far as the message, and sends nothing: no `send` reaches the fake `orca`, the live folder is the
+/// same byte for byte, so its registry has no attempt at all, and the copy's registry has none left being sent. What
+/// the copy keeps is the dry messenger's attempt, closed at once without the app's id, as #576 has it for the runs that
+/// start nothing (whether such a run should spend the attempt is #576/V13's).
+#[test]
+fn a_shadow_round_sends_no_resume_message_to_a_stopped_step_of_the_app() {
+    let fixture = Fixture::new("nudge-shadow");
+    let key = fixture.stopped_app_step();
+    let before = files(&fixture.live);
+    let run = fixture.command(&["controller", "run", "--once", "--shadow"], "en");
+    assert_eq!(run.code, Some(0), "{}\n{}", stdout(&run), stderr(&run));
+    assert_eq!(fixture.orca_sends(), 0, "no message: the shadow's resume is dry");
+    assert_eq!(fixture.orca_calls_besides_the_reads(), Vec::<String>::new());
+    assert!(!fixture.beat.exists());
+    assert!(files(&fixture.live) == before, "the live folder is the same, byte for byte");
+    let live = &registry(&fixture.live)[&key];
+    assert!(live.get("nudge").is_none(), "the live registry has no attempt: {live}");
+    let copy = &registry(&fixture.copy)[&key];
+    assert!(!outcomes(copy).contains(&json!("in-invio")), "no attempt left being sent in the copy: {copy}");
+    assert_eq!((outcomes(copy), copy["nudge"][0]["messaggio"].clone()), (vec![json!("inviato")], Value::Null), "the dry messenger's attempt: {copy}");
+    // The round reached the message, as the live round above: the shadow's zero is not a round that never got there.
+    let line = last_line(&fixture.copy);
+    assert_eq!((line["nudge"][0]["sessione"].clone(), line["nudge"][0]["canale"].clone()), (json!(APP_SESSION), json!("passo")), "{line}");
 }

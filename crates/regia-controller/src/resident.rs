@@ -200,6 +200,9 @@ pub struct Summary {
     pub wakeup: bool,
     /// The sessions the tick resumed (#470): the session, and the surface's word.
     pub resumes: Vec<(String, String)>,
+    /// The messages the tick tried to send to the app's sessions it wakes (#576): the session, and the format's words
+    /// of the channel and of the outcome.
+    pub messages: Vec<(String, String, String)>,
     /// Until when the tick waits for a suspended session (#470).
     pub suspended_until: Option<String>,
 }
@@ -238,6 +241,7 @@ impl Summary {
             wake,
             wakeup: record.get(&r.wakeup).and_then(Value::as_bool).unwrap_or(false),
             resumes: crate::resume::line_resumes(record),
+            messages: crate::resume::line_messages(record),
             suspended_until: crate::resume::line_wait(record),
         }
     }
