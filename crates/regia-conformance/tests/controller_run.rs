@@ -78,8 +78,10 @@ struct Fixture {
     orca_log: PathBuf,
 }
 
-/// The reads of the agents' app the precheck makes (#599): the only calls of the fake `orca` a run may make.
-const ORCA_READS: [&str; 4] = ["worker-list", "task-list", "worker-read", "worker-show"];
+/// The calls of the fake `orca` a run may make: the reads of the agents' app the precheck makes (#599), and the resume's
+/// status message to a stopped session of the app (#576), which launches nothing. A run that starts nothing sends no
+/// message: its resume is dry, and [`Fixture::orca_sends`] counts them apart.
+const ORCA_READS: [&str; 5] = ["worker-list", "task-list", "worker-read", "worker-show", "send"];
 
 /// The fake `orca` of a run's folder, answering that there is no worker, with the log of its calls beside it.
 fn fake_orca(run: &Path) -> (PathBuf, PathBuf) {
@@ -104,6 +106,12 @@ impl Fixture {
             words.first() == Some(&"orchestration") && words.get(1).is_some_and(|verb| ORCA_READS.contains(verb))
         };
         calls.lines().filter(|line| !read(line)).map(str::to_owned).collect()
+    }
+
+    /// The resume's messages through the fake `orca` (#576).
+    fn orca_sends(&self) -> usize {
+        let calls = fs::read_to_string(&self.orca_log).unwrap_or_default();
+        calls.lines().filter(|line| line.split_whitespace().take(2).eq(["orchestration", "send"])).count()
     }
 }
 
@@ -224,6 +232,7 @@ fn a_shadow_round_runs_on_a_fresh_copy_and_launches_nothing() {
     println!("live folder: {} files, digest {} before and {} after", before.len(), digest(&before), digest(&after));
     assert!(!fixture.beat.exists(), "no program a launch starts was started");
     assert_eq!(fixture.orca_calls_besides_the_reads(), Vec::<String>::new(), "no launch through the agents' app");
+    assert_eq!(fixture.orca_sends(), 0, "no message: the shadow's resume is dry");
     match controller_lock(&fixture.live) {
         LockStatus::Held(view) => assert_eq!(view.holder(), Some(LIVE_HOLDER), "the live controller keeps its lock"),
         other => panic!("{other:?}"),
@@ -271,6 +280,7 @@ fn a_second_controller_from_the_command_line_exits_3() {
     assert!(stderr(&italian).contains("un altro controller è attivo"), "{}", stderr(&italian));
     assert!(!fixture.beat.exists());
     assert_eq!(fixture.orca_calls_besides_the_reads(), Vec::<String>::new());
+    assert_eq!(fixture.orca_sends(), 0);
 }
 
 /// `test_argomenti_errati_escono_1_non_2`, with its fourth case: the parser's own errors exit 1 too, and the fixed clock

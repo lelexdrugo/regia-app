@@ -162,3 +162,97 @@ shown = "Orca la mostra come chat"
 opted_in = "opt-in, sconosciuta a Orca"
 failed = "ripresa fallita {n} volte per lo stesso limite"
 how_app = "pulsante Continue nella scheda di Orca (mai `claude --resume` da fuori: due scrittori sul transcript)"
+
+# The message that wakes a stopped session of the app (#576; F285-F290 of the inventory: the prototype's
+# `_ripresa_orca`, `_chiudi_nudge`, `_esito_nudge` and `_log_nudge`, and `invia_orca` of `sospese.py`): one a limit,
+# written in the record before it is sent, the step before its workers, a few a day at most.
+[nudge]
+# After the message its outcome is judged at the first tick past this many seconds (`FINESTRA_NUDGE_S`).
+window_s = 600.0
+# Messages to one session within a day, at most (`MAX_NUDGE_24H`): estimated limits that move.
+max_a_day = 3
+day_s = 86400.0
+# What is kept of a message's error (`[:200]`).
+error_chars = 200
+# The sender the app of agents records for the message: a label of this app's own, which it takes without checking
+# it (the dossier's `.regia/prove/576/prova-mittente.md`, b9 and b11). Provisional, for the gate of names (#223).
+sender = "regia-app"
+# The record's list of the messages, the decision of their lines in `controller.log`, and the tick's list.
+record = "nudge"
+decision = "nudge-orca"
+line = "nudge"
+
+# A message in the record's list.
+[nudge.attempt]
+limit = "limite"
+channel = "canale"
+t = "t"
+sent = "inviato"
+outcome = "esito"
+size = "dimensione"
+message = "messaggio"
+error = "errore"
+send_s = "invio_s"
+outcome_t = "t_esito"
+wait_s = "attesa_s"
+size_after = "dimensione_dopo"
+cause = "causa"
+cause_text = "causa_testo"
+
+# The outcomes of a message. `senza-mittente` is no outcome of the prototype, which logs nothing without a sender: a
+# line of the log says it here, and the record keeps no attempt (#576).
+[nudge.outcomes]
+sending = "in-invio"
+sent = "inviato"
+error = "errore"
+no_answer = "nessuna-risposta"
+resumed = "ripreso"
+otherwise = "ripresa-altrimenti"
+no_sender = "senza-mittente"
+
+[nudge.channels]
+step = "passo"
+worker = "worker"
+
+# What made the session go on (`causa_ripresa`); `sconosciuta` for a session that is not Claude's.
+[nudge.causes]
+message = "messaggio"
+button = "continue"
+other = "altro"
+before = "prima"
+nothing = "nessuna"
+unknown = "sconosciuta"
+
+# A line of `controller.log` (`_log_nudge`) after the tick's `v`, `t`, `giro` and `decisione`; the tick's list names the
+# project, the session, the channel, the outcome, the instant and the error with the same words.
+[nudge.log]
+project = "progetto"
+session = "sessione"
+channel = "canale"
+limit = "limite"
+outcome = "esito"
+sent = "inviato"
+message = "messaggio"
+error = "errore"
+cause = "causa"
+cause_text = "causa_testo"
+size_before = "dimensione_prima"
+size_after = "dimensione_dopo"
+wait_s = "attesa_s"
+
+# The message's body, by channel, as the prototype's `TESTO_NUDGE`: `{c}` is the words of Claude Code's button, which
+# are its subject too.
+[nudge.texts]
+step = "Il limite d'uso è stato ripristinato. {c}: riprendi il passo da dove ti eri fermato. Eventuali worker fermi li riprende il controller."
+worker = "Il limite d'uso è stato ripristinato. {c}: riprendi il lavoro da dove ti eri fermato."
+
+# Why a session of the app stays to resume by hand, in the prototype's words. Without a sender the prototype's advice
+# (a terminal of the app, `--orca-from`) has no counterpart here: the app always sends from its label.
+[nudge.reasons]
+not_sent = "messaggio di ripresa non inviato ({error})"
+no_answer = "messaggio di ripresa inviato alle {sent}, nessuna risposta del transcript in {minutes} minuti"
+tried = "ripresa già tentata per questo limite ({outcome})"
+no_sender = "{why}; nessun mittente per il messaggio di ripresa (Orca lo rifiuta senza mittente)"
+step_not_here = "il passo che lo coordina non si riprende da qui: il worker aspetta il titolare"
+step_not_resumed = "il passo che lo coordina non è ripreso: il worker aspetta il titolare"
+cap = "{max} messaggi di ripresa in 24 ore: il limite si sposta, serve il titolare"

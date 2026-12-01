@@ -16,10 +16,12 @@
 //!   suspended record for its limit; a new limit of the same session opens it again.
 //! - **D1** (ADR 0001 §7): the resume is a launch point, so the tick's guard renews the lock right before it, outside
 //!   the resume's own error handling.
-//!
-//! Not ported: the message that wakes a session of the app by itself (#191, F285–F290 of the inventory, still to be
-//! decided). Such a session goes to the file of the sessions to resume by hand, with the reason the guard gives, as the
-//! prototype's controller does when it has no terminal to send from.
+//! - **The message that wakes a session of the app** (#576, F285–F290 of the inventory): a status message through the
+//!   app of agents, from the run's sender, one a limit, written in the record before it is sent, the step before its
+//!   workers, a few a day at most, the lock renewed before it as before a launch (#507). Its outcome is judged at the
+//!   first tick past the format's window: only the line the app of agents writes for the message makes it `ripreso`.
+//!   Each attempt and each outcome is a line of `controller.log`. A failed message never stops the tick: its session
+//!   stays to resume by hand. Without a sender, nothing is sent, and the session is to resume by hand as before.
 
 mod words;
 
@@ -28,10 +30,10 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use regia_agents::suspension::{self, Analysis, LocalOffset, Reading, Source, State, Zone};
+use regia_agents::suspension::{self, Analysis, CONTINUE, LocalOffset, Reading, ResumeCause, Source, State, Zone};
 use regia_agents::{
-    AgentService, CHAT_ENTRYPOINT, ChatHost, Cli, Env, ResumeRequest, ServiceId, SurfaceKind, chat_wake_command, coordinated_workers, session_by_marker,
-    worker_wake_command,
+    AgentService, CHAT_ENTRYPOINT, ChatHost, Cli, DryMessenger, Env, Messenger, ResumeRequest, ServiceId, StatusMessage, SurfaceKind, WakeChannel,
+    coordinated_workers, session_by_marker, worker_wake_command,
 };
 use regia_exec::{Effort, ModelId};
 use serde_json::{Map, Value, json};
@@ -103,6 +105,13 @@ impl Resumer for DryResumer {
     }
 }
 
+/// The label this app sends its messages from (#576): the app of agents takes it without checking it. Provisional, for
+/// the gate of names (#223).
+#[must_use]
+pub fn app_sender() -> String {
+    words().nudge.sender.clone()
+}
+
 /// How the resume runs, by the options of a run.
 #[derive(Debug, Clone, Default)]
 pub struct Settings {
@@ -110,6 +119,8 @@ pub struct Settings {
     pub opt_in: Option<PathBuf>,
     /// A session to resume by hand holds only its own project, not the whole tick.
     pub only_project: bool,
+    /// What the message to a session of the app is sent from ([`app_sender`] for a run); none sends no message.
+    pub sender: Option<String>,
 }
 
 /// The sessions and the folders the owner allowed to resume besides the regia's steps. None by default.
@@ -354,6 +365,7 @@ pub struct Resume {
     settings: Settings,
     resumer: Arc<dyn Resumer>,
     host: Arc<dyn ChatHost>,
+    messenger: Arc<dyn Messenger>,
     offset: LocalOffset,
     pid: u32,
     opt_in: Option<OptIn>,
@@ -363,7 +375,7 @@ pub struct Resume {
 
 impl Resume {
     /// The resume on the state folder `state`, with the agents' transcripts where `env` says, its sessions resumed by
-    /// `resumer`, and the app asked through `host`.
+    /// `resumer`, and the app asked through `host`. Its messages are sent nowhere until [`Resume::with_messenger`].
     #[must_use]
     pub fn new(state: impl Into<PathBuf>, env: Env, resumer: Arc<dyn Resumer>, host: Arc<dyn ChatHost>) -> Resume {
         Resume {
@@ -372,6 +384,7 @@ impl Resume {
             settings: Settings::default(),
             resumer,
             host,
+            messenger: Arc::new(DryMessenger),
             offset: suspension::system_offset,
             pid: std::process::id(),
             opt_in: None,
@@ -383,6 +396,13 @@ impl Resume {
     #[must_use]
     pub fn with_settings(mut self, settings: Settings) -> Resume {
         self.settings = settings;
+        self
+    }
+
+    /// How the message to a session of the app is sent (#576).
+    #[must_use]
+    pub fn with_messenger(mut self, messenger: Arc<dyn Messenger>) -> Resume {
+        self.messenger = messenger;
         self
     }
 
@@ -534,8 +554,9 @@ impl Resume {
         found
     }
 
-    /// One record of F161, the prototype's `_aggiorna_registro`: read again from its transcript, its state follows.
-    fn read_again(&self, value: &mut Value, tick: &TickContext<'_>, t0: f64) {
+    /// One record of F161, the prototype's `_aggiorna_registro`: read again from its transcript, its state follows. A
+    /// session that went on closes the message of ours that waited for its outcome, whose line goes in `lines`.
+    fn read_again(&self, value: &mut Value, tick: &TickContext<'_>, t0: f64, lines: &mut Vec<Value>) {
         let (e, r) = (engine_words(), words());
         let (w, st) = (&e.registry.record, &e.registry.states);
         let alive = record_alive(value, tick.liveness());
@@ -576,15 +597,20 @@ impl Resume {
             State::Active | State::Empty if was(&st.suspended) || was(&st.resuming) => Some(if alive { &st.launched } else { &st.finished }),
             _ => None,
         };
+        let went_on = matches!(analysis.state, State::Active | State::Empty) && after.is_some();
         if let Some(after) = after {
             record.insert(w.state.clone(), json!(after));
+        }
+        if went_on && let Some(line) = self.close_nudge(record, analysis.last_at, t0, tick) {
+            lines.push(line);
         }
         if text(record, &w.state).map(str::to_owned) != before {
             record.insert(w.updated_t.clone(), json!(t0));
         }
     }
 
-    /// F161: the records of the registry and the new ones read again, then the registry saved.
+    /// F161: the records of the registry and the new ones read again, then the registry saved, then the lines of the
+    /// messages it closed.
     fn update(&self, records: &mut Map<String, Value>, tick: &TickContext<'_>, t0: f64) -> Result<(), TickError> {
         let mut changed = BTreeSet::new();
         for (key, record) in self.discover(records, tick, t0) {
@@ -594,15 +620,109 @@ impl Resume {
             }
         }
         let keys: Vec<String> = records.keys().cloned().collect();
+        let mut lines = Vec::new();
         for key in keys {
             let Some(value) = records.get_mut(&key) else { continue };
             let before = value.clone();
-            self.read_again(value, tick, t0);
+            self.read_again(value, tick, t0, &mut lines);
             if *value != before {
                 changed.insert(key);
             }
         }
-        self.save(records, &changed, tick, t0)
+        self.save(records, &changed, tick, t0)?;
+        for line in &lines {
+            self.log(line);
+        }
+        Ok(())
+    }
+
+    /// The message's line in `controller.log`, beside the tick's: a log that cannot be written is no failure of the
+    /// tick, as the file of the sessions to resume by hand.
+    fn log(&self, line: &Value) {
+        let _ = crate::resident::append_line(&self.state, line);
+    }
+
+    /// F286, the prototype's `_dimensione`: the size of the record's transcript, none without one.
+    fn size(&self, record: &mut Map<String, Value>) -> Value {
+        self.transcript_of(record).and_then(|path| fs::metadata(path).ok()).map_or(Value::Null, |meta| json!(meta.len()))
+    }
+
+    /// F287, the prototype's `_log_nudge`: a line of `controller.log` for each message and for its outcome, with the
+    /// tick's instant and number: the proof of the first real limit (#751).
+    fn nudge_line(record: &Map<String, Value>, attempt: &Map<String, Value>, tick: &TickContext<'_>) -> Value {
+        let (e, n) = (engine_words(), &words().nudge);
+        let (head, w, a, l) = (&e.record, &e.registry.record, &n.attempt, &n.log);
+        let mut line = Map::new();
+        line.insert(head.v.clone(), json!(e.version));
+        line.insert(head.t.clone(), json!(iso(tick.clock())));
+        line.insert(head.round.clone(), json!(tick.round()));
+        line.insert(head.decision.clone(), json!(n.decision));
+        line.insert(l.project.clone(), field(record, &w.project));
+        line.insert(l.session.clone(), json!(text(record, &w.resume).or_else(|| text(record, &w.session))));
+        for (key, from) in [
+            (&l.channel, &a.channel),
+            (&l.limit, &a.limit),
+            (&l.outcome, &a.outcome),
+            (&l.sent, &a.sent),
+            (&l.message, &a.message),
+            (&l.error, &a.error),
+            (&l.cause, &a.cause),
+            (&l.cause_text, &a.cause_text),
+            (&l.size_before, &a.size),
+            (&l.size_after, &a.size_after),
+            (&l.wait_s, &a.wait_s),
+        ] {
+            line.insert(key.clone(), field(attempt, from));
+        }
+        Value::Object(line)
+    }
+
+    /// F288, the prototype's outcome of a message: the outcome of the message at `index`, with its instant, how long after the
+    /// message it came (Python's rounding, to the second), and the transcript's size then.
+    fn judge(&self, record: &mut Map<String, Value>, index: usize, outcome: &str, at: f64) {
+        let a = &words().nudge.attempt;
+        let size = self.size(record);
+        let Some(attempt) = attempt_mut(record, index) else { return };
+        let sent = number(attempt, &a.t).unwrap_or(at);
+        attempt.insert(a.outcome.clone(), json!(outcome));
+        attempt.insert(a.outcome_t.clone(), json!(iso(at)));
+        #[allow(clippy::cast_possible_truncation)]
+        attempt.insert(a.wait_s.clone(), json!((at - sent).round_ties_even() as i64));
+        attempt.insert(a.size_after.clone(), size);
+    }
+
+    /// F289, the prototype's `_chiudi_nudge`: the session went on, with a message of ours waiting for its outcome. What
+    /// made it go on is the first message of the user after the limit: only the line the app of agents writes for the
+    /// message (`causa: messaggio`) makes it `ripreso`; the button or a text of the owner, also after the message, make
+    /// it `ripresa-altrimenti`. The line of the outcome.
+    fn close_nudge(&self, record: &mut Map<String, Value>, last_at: Option<f64>, t0: f64, tick: &TickContext<'_>) -> Option<Value> {
+        let n = &words().nudge;
+        let (a, o, c) = (&n.attempt, &n.outcomes, &n.causes);
+        let index = last_attempt(record, |attempt| text(attempt, &a.outcome).is_some_and(|outcome| outcome == o.sending || outcome == o.sent))?;
+        let sent = attempt_mut(record, index).and_then(|attempt| number(attempt, &a.t));
+        let claude = text(record, &engine_words().registry.record.agent).unwrap_or(ServiceId::Claude.id()) == ServiceId::Claude.id();
+        let (cause, said) = match self.transcript_of(record).filter(|_| claude) {
+            Some(path) => {
+                let (cause, said) = suspension::resume_cause(&path, sent);
+                let word = match cause {
+                    ResumeCause::Message => &c.message,
+                    ResumeCause::Continue => &c.button,
+                    ResumeCause::Other => &c.other,
+                    ResumeCause::Before => &c.before,
+                    ResumeCause::Nothing => &c.nothing,
+                };
+                (word.clone(), said)
+            }
+            None => (c.unknown.clone(), String::new()),
+        };
+        let outcome = if cause == c.message { &o.resumed } else { &o.otherwise };
+        if let Some(attempt) = attempt_mut(record, index) {
+            attempt.insert(a.cause.clone(), json!(cause));
+            attempt.insert(a.cause_text.clone(), json!(said));
+        }
+        self.judge(record, index, outcome, last_at.unwrap_or(t0));
+        let attempt = attempt_mut(record, index)?.clone();
+        Some(Resume::nudge_line(record, &attempt, tick))
     }
 
     /// F166, the prototype's `_applica_rilasci`: each release closes the suspended records it names for their limit;
@@ -655,22 +775,154 @@ impl Resume {
         resumable_from_here(record, self.host.as_ref())
     }
 
-    /// The prototype's channel of a session of the app, whether a way to wake it exists: a worker with its dispatch, or a step's
-    /// chat with an id of a chat. The message itself is not sent (#191).
-    fn wake_command(record: &Map<String, Value>) -> Option<String> {
+    /// F285, the prototype's channel of a session of the app: where the message to a session of the app goes, whether a way to wake it
+    /// exists: a worker with its dispatch, or a step's chat with an id of a chat.
+    fn channel(record: &Map<String, Value>) -> Option<WakeChannel> {
         let (e, r) = (engine_words(), words());
         let w = &e.registry.record;
         if text(record, &w.adapter) != Some(e.adapters.own_sessions.as_str()) && !truthy(record.get(&w.surface_session)) {
             return None;
         }
         if text(record, &w.origin) == Some(r.origins.worker.as_str()) {
-            return text(record, &w.transcript).and_then(|transcript| worker_wake_command(Path::new(transcript)));
+            return text(record, &w.transcript).and_then(|transcript| WakeChannel::of_worker(Path::new(transcript)));
         }
         let agent = agent_or_claude(record).is_some_and(|agent| ServiceId::parse(agent).is_some());
         if text(record, &w.origin) == Some(e.registry.origins.controller.as_str()) && agent {
-            return record.get(&w.surface_session).and_then(Value::as_str).and_then(chat_wake_command);
+            return record.get(&w.surface_session).and_then(Value::as_str).and_then(WakeChannel::of_chat);
         }
         None
+    }
+
+    /// The command that sends the message by hand, for the brief.
+    fn wake_command(record: &Map<String, Value>) -> Option<String> {
+        Resume::channel(record).map(|channel| channel.command())
+    }
+
+    /// F290, the prototype's resume of a session of the app: the message to a session of the app past its hour. One a limit, written in
+    /// the record before it is sent, so a restart never sends a second; past the window without an answer the session
+    /// is the owner's. A worker waits for the step that coordinates it while that one is stopped. A failed message is
+    /// no failure of the tick. None while there is nothing to list (a message just sent, its outcome or its step
+    /// awaited), else why the session stays to resume by hand.
+    fn nudge(&self, records: &mut Map<String, Value>, key: &str, why: &str, line: &mut Map<String, Value>, tick: &TickContext<'_>, t0: f64) -> Result<Option<String>, TickError> {
+        let (e, r) = (engine_words(), words());
+        let (w, st, n) = (&e.registry.record, &e.registry.states, &r.nudge);
+        let (a, o, reasons) = (&n.attempt, &n.outcomes, &n.reasons);
+        let Some(Value::Object(mut record)) = records.get(key).cloned() else { return Ok(None) };
+        let Some(channel) = Resume::channel(&record) else { return Ok(Some(why.to_owned())) };
+        let limit = field(&record, &r.record.resets_iso);
+        if let Some(index) = last_of_limit(&record, &limit) {
+            let attempt = attempt_mut(&mut record, index).map(|attempt| attempt.clone()).unwrap_or_default();
+            let mut outcome = text(&attempt, &a.outcome).unwrap_or_default().to_owned();
+            if outcome == o.sending || outcome == o.sent {
+                if t0 - number(&attempt, &a.t).unwrap_or(t0) < n.window_s {
+                    return Ok(None);
+                }
+                self.judge(&mut record, index, &o.no_answer, t0);
+                records.insert(key.to_owned(), Value::Object(record.clone()));
+                self.save(records, &BTreeSet::from([key.to_owned()]), tick, t0)?;
+                if let Some(judged) = attempt_mut(&mut record, index).map(|judged| judged.clone()) {
+                    self.log(&Resume::nudge_line(&record, &judged, tick));
+                }
+                outcome.clone_from(&o.no_answer);
+            }
+            let said = |key: &str| text(&attempt, key).unwrap_or("None").to_owned();
+            if outcome == o.error {
+                return Ok(Some(reasons.not_sent.replace("{error}", &said(&a.error))));
+            }
+            if outcome == o.no_answer {
+                #[allow(clippy::cast_possible_truncation)]
+                let minutes = (n.window_s / 60.0).floor() as i64;
+                return Ok(Some(reasons.no_answer.replace("{sent}", &said(&a.sent)).replace("{minutes}", &minutes.to_string())));
+            }
+            return Ok(Some(reasons.tried.replace("{outcome}", &outcome)));
+        }
+        let word = match channel {
+            WakeChannel::Worker { .. } => &n.channels.worker,
+            WakeChannel::Chat(_) => &n.channels.step,
+        };
+        let Some(sender) = self.settings.sender.as_deref().map(str::trim).filter(|sender| !sender.is_empty()) else {
+            // Nothing is sent and no attempt is spent: a line says so, the session stays to resume by hand.
+            let mut attempt = Map::new();
+            attempt.insert(a.channel.clone(), json!(word));
+            attempt.insert(a.limit.clone(), limit);
+            attempt.insert(a.outcome.clone(), json!(o.no_sender));
+            self.log(&Resume::nudge_line(&record, &attempt, tick));
+            return Ok(Some(reasons.no_sender.replace("{why}", why)));
+        };
+        if matches!(channel, WakeChannel::Worker { .. }) {
+            // The step that coordinates it first; the worker after, if it is still stopped.
+            let parent = text(&record, &r.record.parent).and_then(|parent| records.get(parent)).and_then(Value::as_object);
+            if let Some(parent) = parent
+                && text(parent, &w.state).is_some_and(|state| state == st.suspended || state == st.resuming)
+            {
+                if Resume::channel(parent).is_none() {
+                    return Ok(Some(reasons.step_not_here.clone()));
+                }
+                let not_resumed = last_of_limit(parent, &field(parent, &r.record.resets_iso))
+                    .and_then(|index| attempts(parent).nth(index))
+                    .and_then(|attempt| text(attempt, &a.outcome))
+                    .is_some_and(|outcome| outcome == o.error || outcome == o.no_answer);
+                return Ok(not_resumed.then(|| reasons.step_not_resumed.clone()));
+            }
+        }
+        let recent = attempts(&record).filter(|attempt| number(attempt, &a.t).is_some_and(|at| t0 - at < n.day_s)).count();
+        if recent >= n.max_a_day {
+            return Ok(Some(reasons.cap.replace("{max}", &n.max_a_day.to_string())));
+        }
+        // #507: the message wakes a session, a launch like the others.
+        tick.guard()?;
+        let at = tick.clock();
+        let mut attempt = Map::new();
+        attempt.insert(a.limit.clone(), limit);
+        attempt.insert(a.channel.clone(), json!(word));
+        attempt.insert(a.t.clone(), json!(at));
+        attempt.insert(a.sent.clone(), json!(iso(at)));
+        attempt.insert(a.outcome.clone(), json!(o.sending));
+        attempt.insert(a.size.clone(), self.size(&mut record));
+        push(&mut record, &n.record, Value::Object(attempt.clone()));
+        records.insert(key.to_owned(), Value::Object(record));
+        // Written before it is sent: after a restart, no second message for this limit.
+        self.save(records, &BTreeSet::from([key.to_owned()]), tick, t0)?;
+        let body = match channel {
+            WakeChannel::Worker { .. } => &n.texts.worker,
+            WakeChannel::Chat(_) => &n.texts.step,
+        }
+        .replace("{c}", CONTINUE);
+        let to = channel.to();
+        let sent = self.messenger.send(&StatusMessage { from: sender, to: &to, subject: CONTINUE, body: &body, ids: channel.ids() });
+        let error = match sent {
+            Ok(id) => {
+                attempt.insert(a.outcome.clone(), json!(o.sent));
+                attempt.insert(a.message.clone(), json!(id));
+                None
+            }
+            Err(error) => {
+                let error: String = error.chars().take(n.error_chars).collect();
+                attempt.insert(a.outcome.clone(), json!(o.error));
+                attempt.insert(a.error.clone(), json!(error));
+                Some(error)
+            }
+        };
+        attempt.insert(a.send_s.clone(), json!(((tick.clock() - at) * 100.0).round_ties_even() / 100.0));
+        let Some(Value::Object(mut record)) = records.get(key).cloned() else { return Ok(None) };
+        if let Some(last) = record.get_mut(&n.record).and_then(Value::as_array_mut).and_then(|attempts| attempts.last_mut()) {
+            *last = Value::Object(attempt.clone());
+        }
+        records.insert(key.to_owned(), Value::Object(record.clone()));
+        self.save(records, &BTreeSet::from([key.to_owned()]), tick, t0)?;
+        self.log(&Resume::nudge_line(&record, &attempt, tick));
+        let l = &n.log;
+        let mut listed = Map::new();
+        listed.insert(l.project.clone(), field(&record, &w.project));
+        listed.insert(l.session.clone(), json!(text(&record, &w.resume).or_else(|| text(&record, &w.session))));
+        listed.insert(l.channel.clone(), json!(word));
+        listed.insert(l.outcome.clone(), field(&attempt, &a.outcome));
+        listed.insert(l.sent.clone(), field(&attempt, &a.sent));
+        if let Some(error) = &error {
+            listed.insert(l.error.clone(), json!(error));
+        }
+        push(line, &n.line, Value::Object(listed));
+        Ok(error.map(|error| reasons.not_sent.replace("{error}", &error)))
     }
 
     /// F168: a session the controller does not resume, as the brief lists it.
@@ -839,18 +1091,21 @@ impl Resume {
                 if chosen.is_none() {
                     chosen = Some(key.clone());
                 }
-            } else if Resume::wake_command(record).is_some() {
+            } else if Resume::channel(record).is_some() {
                 with_a_way.push((key.clone(), why));
             } else {
                 self.to_resume.push(Resume::voice(record, &why));
             }
         }
-        // The app's sessions with a way to wake them come after, the step before its workers, as the prototype lists them.
+        // The app's sessions with a way to wake them, the step before its workers: one message a limit. A session stays to
+        // resume by hand only when its message was not sent or woke nobody; meanwhile it does not hold the tick.
         let worker = |key: &String| records.get(key).and_then(Value::as_object).is_some_and(|record| text(record, &w.origin) == Some(r.origins.worker.as_str()));
         with_a_way.sort_by_key(|(key, _)| worker(key));
         for (key, why) in &with_a_way {
-            if let Some(record) = records.get(key).and_then(Value::as_object) {
-                self.to_resume.push(Resume::voice(record, why));
+            if let Some(reason) = self.nudge(&mut records, key, why, line, tick, t0)?
+                && let Some(record) = records.get(key).and_then(Value::as_object)
+            {
+                self.to_resume.push(Resume::voice(record, &reason));
             }
         }
         self.write_to_resume(t0);
@@ -914,6 +1169,30 @@ pub fn line_wait(record: &Value) -> Option<String> {
     record.get(&words().line.wait).and_then(|wait| wait.get(&words().wait.until)).and_then(Value::as_str).map(str::to_owned)
 }
 
+/// What an entry of a record's messages that is no object reads as: a message without a field.
+static NO_MESSAGE: std::sync::LazyLock<Map<String, Value>> = std::sync::LazyLock::new(Map::new);
+
+/// The messages of a record (#576), in order, each in its place.
+fn attempts(record: &Map<String, Value>) -> impl Iterator<Item = &Map<String, Value>> {
+    record.get(&words().nudge.record).and_then(Value::as_array).into_iter().flatten().map(|attempt| attempt.as_object().unwrap_or(&*NO_MESSAGE))
+}
+
+/// The place of the last message of `record` that `matches`.
+fn last_attempt(record: &Map<String, Value>, matches: impl Fn(&Map<String, Value>) -> bool) -> Option<usize> {
+    attempts(record).collect::<Vec<_>>().into_iter().rposition(matches)
+}
+
+/// The place of the last message of `record` for `limit`, as the prototype compares them: a missing limit is none.
+fn last_of_limit(record: &Map<String, Value>, limit: &Value) -> Option<usize> {
+    let key = &words().nudge.attempt.limit;
+    last_attempt(record, |attempt| attempt.get(key).unwrap_or(&Value::Null) == limit)
+}
+
+/// The message of `record` at `index`, to change.
+fn attempt_mut(record: &mut Map<String, Value>, index: usize) -> Option<&mut Map<String, Value>> {
+    record.get_mut(&words().nudge.record).and_then(Value::as_array_mut).and_then(|attempts| attempts.get_mut(index)).and_then(Value::as_object_mut)
+}
+
 fn push(record: &mut Map<String, Value>, key: &str, value: Value) {
     if let Some(Value::Array(items)) = record.get_mut(key) {
         items.push(value);
@@ -944,6 +1223,10 @@ mod tests {
         let format = words();
         assert_eq!((format.margin_s, format.max_failed, format.stale_s, format.opt_in_days), (60.0, 2, 86_400.0, 14.0));
         assert_eq!(format.version, 1);
+        // `FINESTRA_NUDGE_S`, `MAX_NUDGE_24H`, a day and the error's `[:200]` of the prototype (#576).
+        let n = &format.nudge;
+        assert_eq!((n.window_s, n.max_a_day, n.day_s, n.error_chars), (600.0, 3, 86_400.0, 200));
+        assert!(n.texts.step.contains("{c}") && n.texts.worker.contains("{c}"));
     }
 
     #[test]

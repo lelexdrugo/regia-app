@@ -31,6 +31,114 @@ pub(crate) struct Format {
     pub(crate) opt_in: OptIn,
     pub(crate) release: Release,
     pub(crate) reasons: Reasons,
+    pub(crate) nudge: Nudge,
+}
+
+/// The message that wakes a stopped session of the app (#576).
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct Nudge {
+    pub(crate) window_s: f64,
+    pub(crate) max_a_day: usize,
+    pub(crate) day_s: f64,
+    pub(crate) error_chars: usize,
+    pub(crate) sender: String,
+    pub(crate) record: String,
+    pub(crate) decision: String,
+    pub(crate) line: String,
+    pub(crate) attempt: NudgeAttempt,
+    pub(crate) outcomes: NudgeOutcomes,
+    pub(crate) channels: NudgeChannels,
+    pub(crate) causes: NudgeCauses,
+    pub(crate) log: NudgeLog,
+    pub(crate) texts: NudgeTexts,
+    pub(crate) reasons: NudgeReasons,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct NudgeAttempt {
+    pub(crate) limit: String,
+    pub(crate) channel: String,
+    pub(crate) t: String,
+    pub(crate) sent: String,
+    pub(crate) outcome: String,
+    pub(crate) size: String,
+    pub(crate) message: String,
+    pub(crate) error: String,
+    pub(crate) send_s: String,
+    pub(crate) outcome_t: String,
+    pub(crate) wait_s: String,
+    pub(crate) size_after: String,
+    pub(crate) cause: String,
+    pub(crate) cause_text: String,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct NudgeOutcomes {
+    pub(crate) sending: String,
+    pub(crate) sent: String,
+    pub(crate) error: String,
+    pub(crate) no_answer: String,
+    pub(crate) resumed: String,
+    pub(crate) otherwise: String,
+    pub(crate) no_sender: String,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct NudgeChannels {
+    pub(crate) step: String,
+    pub(crate) worker: String,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct NudgeCauses {
+    pub(crate) message: String,
+    pub(crate) button: String,
+    pub(crate) other: String,
+    pub(crate) before: String,
+    pub(crate) nothing: String,
+    pub(crate) unknown: String,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct NudgeLog {
+    pub(crate) project: String,
+    pub(crate) session: String,
+    pub(crate) channel: String,
+    pub(crate) limit: String,
+    pub(crate) outcome: String,
+    pub(crate) sent: String,
+    pub(crate) message: String,
+    pub(crate) error: String,
+    pub(crate) cause: String,
+    pub(crate) cause_text: String,
+    pub(crate) size_before: String,
+    pub(crate) size_after: String,
+    pub(crate) wait_s: String,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct NudgeTexts {
+    pub(crate) step: String,
+    pub(crate) worker: String,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct NudgeReasons {
+    pub(crate) not_sent: String,
+    pub(crate) no_answer: String,
+    pub(crate) tried: String,
+    pub(crate) no_sender: String,
+    pub(crate) step_not_here: String,
+    pub(crate) step_not_resumed: String,
+    pub(crate) cap: String,
 }
 
 #[derive(Debug, Deserialize)]

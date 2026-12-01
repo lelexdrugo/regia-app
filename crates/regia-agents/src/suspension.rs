@@ -516,6 +516,63 @@ pub fn suspended_subagents(transcript: &Path, reading: &Reading) -> Vec<Subagent
     found
 }
 
+/// What made a stopped Claude session go on (the dossier's #191 and #576): the first message of the user after its
+/// last limit, the automatic notices, which start with `<`, left out.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ResumeCause {
+    /// The line the app of agents writes for an orchestration message, after the message was sent: the only proof that
+    /// the message woke the session.
+    Message,
+    /// The words of Claude Code's own button.
+    Continue,
+    /// Any other text: one written by hand, also with an orchestration message waiting.
+    Other,
+    /// A message older than the one sent.
+    Before,
+    /// No limit, no message of the user after it, or a file that does not read.
+    Nothing,
+}
+
+/// What is kept of the message that says the cause.
+const CAUSE_CHARS: usize = 60;
+
+/// How far into the message the app of agents names an orchestration message.
+const ORCHESTRATION_CHARS: usize = 80;
+
+/// A message more than this much older than the one sent is [`ResumeCause::Before`].
+const BEFORE_SLACK_S: f64 = 5.0;
+
+/// The prototype's `causa_ripresa`: the cause, and the start of the message that says it, from the transcript's end.
+/// `after` is when the message of the resume was sent.
+#[must_use]
+pub fn resume_cause(path: &Path, after: Option<f64>) -> (ResumeCause, String) {
+    let Ok((entries, _)) = tail_entries(path, TAIL) else { return (ResumeCause::Nothing, String::new()) };
+    let kind = |entry: &Map<String, Value>| entry.get("type").and_then(Value::as_str).map(str::to_owned);
+    let Some(last) = entries.iter().rposition(|entry| kind(entry).as_deref() == Some("assistant") && claude_limit(entry).is_some()) else {
+        return (ResumeCause::Nothing, String::new());
+    };
+    for entry in &entries[last + 1..] {
+        let said = if kind(entry).as_deref() == Some("user") { text_of(entry).trim().to_owned() } else { String::new() };
+        if said.is_empty() || said.starts_with('<') {
+            continue;
+        }
+        let start = cut(&said, CAUSE_CHARS);
+        if let (Some(written), Some(after)) = (epoch(entry.get("timestamp")), after)
+            && written < after - BEFORE_SLACK_S
+        {
+            return (ResumeCause::Before, start);
+        }
+        if said.starts_with("You have ") && cut(&said, ORCHESTRATION_CHARS).contains("orchestration message") {
+            return (ResumeCause::Message, start);
+        }
+        if said.starts_with(CONTINUE) {
+            return (ResumeCause::Continue, start);
+        }
+        return (ResumeCause::Other, start);
+    }
+    (ResumeCause::Nothing, String::new())
+}
+
 /// The `.jsonl` files right in `folder`, sorted.
 fn jsonl_files(folder: &Path) -> Vec<PathBuf> {
     children(folder).into_iter().filter(|path| path.is_file() && path.extension().is_some_and(|extension| extension == "jsonl")).collect()
@@ -660,5 +717,31 @@ mod tests {
         assert_eq!(codex_local_hour("Try again at 4:30 am", limit, plus_one), Some(limit + 86_400.0 - 1800.0));
         assert_eq!(codex_local_hour("try again at 5:75 AM", limit, plus_one), None);
         assert_eq!(codex_local_hour("try again later", limit, plus_one), None);
+    }
+
+    /// `test_causa_ignora_le_notifiche_e_il_turno_precedente_al_messaggio` of the prototype's `test_ripresa_orca.py`:
+    /// the notices do not count, an answer alone says nothing, and a message older than the one sent is `Before`.
+    #[test]
+    fn the_cause_of_a_resume_skips_the_notices_and_a_message_older_than_the_one_sent() {
+        let at = |secs: f64| iso(secs).unwrap();
+        let entry = |kind: &str, secs: f64, text: &str| serde_json::json!({"type": kind, "timestamp": at(secs), "message": {"role": kind, "content": [{"type": "text", "text": text}]}});
+        let limit = serde_json::json!({"type": "assistant", "timestamp": at(200.0), "message": {"role": "assistant", "model": "<synthetic>", "content": [{"type": "text", "text": "You've hit your session limit"}]},
+                                       "quotaLimits": {"status": "rejected", "resetsAt": 400}});
+        let base = [entry("assistant", 100.0, "done"), limit, entry("user", 210.0, "<task-notification>x</task-notification>")];
+        let folder = std::env::temp_dir().join(format!("regia-resume-cause-{}", std::process::id()));
+        std::fs::create_dir_all(&folder).unwrap();
+        let cause = |extra: &[serde_json::Value], after: f64| {
+            let path = folder.join("cause.jsonl");
+            let text: String = base.iter().chain(extra).map(|value| format!("{value}\n")).collect();
+            std::fs::write(&path, text).unwrap();
+            resume_cause(&path, Some(after)).0
+        };
+        assert_eq!(cause(&[entry("assistant", 220.0, "on it")], 0.0), ResumeCause::Nothing);
+        assert_eq!(cause(&[entry("user", 230.0, "Continue where you left off."), entry("assistant", 240.0, "on it")], 0.0), ResumeCause::Continue);
+        assert_eq!(cause(&[entry("user", 230.0, "Continue where you left off."), entry("assistant", 240.0, "on it")], 300.0), ResumeCause::Before);
+        assert_eq!(cause(&[entry("user", 230.0, "You have 2 orchestration messages."), entry("assistant", 240.0, "on it")], 0.0), ResumeCause::Message);
+        assert_eq!(cause(&[entry("user", 230.0, "Go on, the limit is reset"), entry("assistant", 240.0, "on it")], 0.0), ResumeCause::Other);
+        assert_eq!(resume_cause(&folder.join("none.jsonl"), None), (ResumeCause::Nothing, String::new()));
+        let _ = std::fs::remove_dir_all(&folder);
     }
 }

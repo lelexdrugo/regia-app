@@ -31,8 +31,8 @@ mod usage;
 mod wake;
 
 pub use chats::{
-    CHAT_ENTRYPOINT, ChatHost, Known, NoChatHost, OrcaChats, chat_host, chat_wake_command, coordinated_workers, session_by_marker, worker_ids,
-    worker_wake_command,
+    CHAT_ENTRYPOINT, ChatHost, DryMessenger, Known, Messenger, NoChatHost, OrcaChats, WakeChannel, chat_host, chat_wake_command, coordinated_workers,
+    messenger, session_by_marker, worker_ids, worker_wake_command,
 };
 pub use cli::{Cli, ResumeRequest, Resumed, WAKE_PROMPT, Waits};
 pub use gates::{Gate, GateError, Gates};
