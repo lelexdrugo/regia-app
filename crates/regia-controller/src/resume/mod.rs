@@ -555,23 +555,23 @@ impl Resume {
     }
 
     /// One record of F161, the prototype's `_aggiorna_registro`: read again from its transcript, its state follows. A
-    /// session that went on closes the message of ours that waited for its outcome, whose line goes in `lines`.
-    fn read_again(&self, value: &mut Value, tick: &TickContext<'_>, t0: f64, lines: &mut Vec<Value>) {
+    /// session that went on closes the message of ours that waited for its outcome: that message, and its line.
+    fn read_again(&self, value: &mut Value, tick: &TickContext<'_>, t0: f64) -> Option<(Map<String, Value>, Value)> {
         let (e, r) = (engine_words(), words());
         let (w, st) = (&e.registry.record, &e.registry.states);
         let alive = record_alive(value, tick.liveness());
-        let Some(record) = value.as_object_mut() else { return };
+        let record = value.as_object_mut()?;
         let before = text(record, &w.state).map(str::to_owned);
         let open = [&st.launched, &st.suspended, &st.resuming, &st.to_resume];
         let is_open = before.as_ref().is_some_and(|state| open.contains(&state));
         if !is_open && t0 - number(record, &w.updated_t).unwrap_or(0.0) > r.stale_s {
-            return;
+            return None;
         }
         if before.as_deref() == Some(st.resuming.as_str()) && alive {
             // Its resume is under way, the process is ours.
-            return;
+            return None;
         }
-        let Some(path) = self.transcript_of(record) else { return };
+        let path = self.transcript_of(record)?;
         let analysis = suspension::analyze(&path, service_of(record), &Reading { now: t0, grace_s: suspension::RESUME_GRACE_S, offset: self.offset });
         record.insert(r.record.analysis.clone(), analysis_value(&analysis));
         record.insert(r.record.resets.clone(), json!(analysis.resets));
@@ -601,16 +601,16 @@ impl Resume {
         if let Some(after) = after {
             record.insert(w.state.clone(), json!(after));
         }
-        if went_on && let Some(line) = self.close_nudge(record, analysis.last_at, t0, tick) {
-            lines.push(line);
-        }
+        let closed = if went_on { self.close_nudge(record, analysis.last_at, t0, tick) } else { None };
         if text(record, &w.state).map(str::to_owned) != before {
             record.insert(w.updated_t.clone(), json!(t0));
         }
+        closed
     }
 
     /// F161: the records of the registry and the new ones read again, then the registry saved, then the lines of the
-    /// messages it closed.
+    /// messages it closed. A line only for an outcome the save kept (#576/V12): where the save kept another writer's
+    /// copy of the record, the next tick closes the message again.
     fn update(&self, records: &mut Map<String, Value>, tick: &TickContext<'_>, t0: f64) -> Result<(), TickError> {
         let mut changed = BTreeSet::new();
         for (key, record) in self.discover(records, tick, t0) {
@@ -620,18 +620,22 @@ impl Resume {
             }
         }
         let keys: Vec<String> = records.keys().cloned().collect();
-        let mut lines = Vec::new();
+        let mut closed = Vec::new();
         for key in keys {
             let Some(value) = records.get_mut(&key) else { continue };
             let before = value.clone();
-            self.read_again(value, tick, t0, &mut lines);
+            if let Some((attempt, line)) = self.read_again(value, tick, t0) {
+                closed.push((key.clone(), attempt, line));
+            }
             if *value != before {
                 changed.insert(key);
             }
         }
         self.save(records, &changed, tick, t0)?;
-        for line in &lines {
-            self.log(line);
+        for (key, attempt, line) in &closed {
+            if kept(records, key, attempt) {
+                self.log(line);
+            }
         }
         Ok(())
     }
@@ -694,8 +698,8 @@ impl Resume {
     /// F289, the prototype's `_chiudi_nudge`: the session went on, with a message of ours waiting for its outcome. What
     /// made it go on is the first message of the user after the limit: only the line the app of agents writes for the
     /// message (`causa: messaggio`) makes it `ripreso`; the button or a text of the owner, also after the message, make
-    /// it `ripresa-altrimenti`. The line of the outcome.
-    fn close_nudge(&self, record: &mut Map<String, Value>, last_at: Option<f64>, t0: f64, tick: &TickContext<'_>) -> Option<Value> {
+    /// it `ripresa-altrimenti`. The message as judged, and the line of its outcome.
+    fn close_nudge(&self, record: &mut Map<String, Value>, last_at: Option<f64>, t0: f64, tick: &TickContext<'_>) -> Option<(Map<String, Value>, Value)> {
         let n = &words().nudge;
         let (a, o, c) = (&n.attempt, &n.outcomes, &n.causes);
         let index = last_attempt(record, |attempt| text(attempt, &a.outcome).is_some_and(|outcome| outcome == o.sending || outcome == o.sent))?;
@@ -722,7 +726,8 @@ impl Resume {
         }
         self.judge(record, index, outcome, last_at.unwrap_or(t0));
         let attempt = attempt_mut(record, index)?.clone();
-        Some(Resume::nudge_line(record, &attempt, tick))
+        let line = Resume::nudge_line(record, &attempt, tick);
+        Some((attempt, line))
     }
 
     /// F166, the prototype's `_applica_rilasci`: each release closes the suspended records it names for their limit;
@@ -802,7 +807,7 @@ impl Resume {
     /// the record before it is sent, so a restart never sends a second; past the window without an answer the session
     /// is the owner's. A worker waits for the step that coordinates it while that one is stopped. A failed message is
     /// no failure of the tick. None while there is nothing to list (a message just sent, its outcome or its step
-    /// awaited), else why the session stays to resume by hand.
+    /// awaited, an attempt the registry did not keep), else why the session stays to resume by hand.
     fn nudge(&self, records: &mut Map<String, Value>, key: &str, why: &str, line: &mut Map<String, Value>, tick: &TickContext<'_>, t0: f64) -> Result<Option<String>, TickError> {
         let (e, r) = (engine_words(), words());
         let (w, st, n) = (&e.registry.record, &e.registry.states, &r.nudge);
@@ -820,7 +825,10 @@ impl Resume {
                 self.judge(&mut record, index, &o.no_answer, t0);
                 records.insert(key.to_owned(), Value::Object(record.clone()));
                 self.save(records, &BTreeSet::from([key.to_owned()]), tick, t0)?;
-                if let Some(judged) = attempt_mut(&mut record, index).map(|judged| judged.clone()) {
+                // Its line once the save kept it (#576/V12); else the next tick judges it again.
+                if let Some(judged) = attempt_mut(&mut record, index).map(|judged| judged.clone())
+                    && kept(records, key, &judged)
+                {
                     self.log(&Resume::nudge_line(&record, &judged, tick));
                 }
                 outcome.clone_from(&o.no_answer);
@@ -881,8 +889,13 @@ impl Resume {
         attempt.insert(a.size.clone(), self.size(&mut record));
         push(&mut record, &n.record, Value::Object(attempt.clone()));
         records.insert(key.to_owned(), Value::Object(record));
-        // Written before it is sent: after a restart, no second message for this limit.
+        // Written before it is sent: after a restart, no second message for this limit. The registry as saved says
+        // whether it was (#576/V12): a save that kept another writer's copy of the record did not write it, and then
+        // nothing goes; the next tick starts again from the registry.
         self.save(records, &BTreeSet::from([key.to_owned()]), tick, t0)?;
+        if !kept(records, key, &attempt) {
+            return Ok(None);
+        }
         let body = match channel {
             WakeChannel::Worker { .. } => &n.texts.worker,
             WakeChannel::Chat(_) => &n.texts.step,
@@ -1175,6 +1188,13 @@ static NO_MESSAGE: std::sync::LazyLock<Map<String, Value>> = std::sync::LazyLock
 /// The messages of a record (#576), in order, each in its place.
 fn attempts(record: &Map<String, Value>) -> impl Iterator<Item = &Map<String, Value>> {
     record.get(&words().nudge.record).and_then(Value::as_array).into_iter().flatten().map(|attempt| attempt.as_object().unwrap_or(&*NO_MESSAGE))
+}
+
+/// Whether the registry as saved holds `attempt` among the messages of the record of `key` (#576/V12). A save keeps a
+/// change only where the stored record is still the one the change started from: where another writer changed it, the
+/// save keeps the stored copy, and the memory after it is that copy, without the message as given.
+fn kept(records: &Map<String, Value>, key: &str, attempt: &Map<String, Value>) -> bool {
+    records.get(key).and_then(Value::as_object).is_some_and(|record| attempts(record).any(|saved| saved == attempt))
 }
 
 /// The place of the last message of `record` that `matches`.

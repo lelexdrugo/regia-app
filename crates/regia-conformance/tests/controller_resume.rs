@@ -24,7 +24,7 @@ use regia_agents::{
     WakeUp, claude_slug,
 };
 use regia_controller::engine::native::{StoreLock, StoreSignals, StoreSteps, new_record};
-use regia_controller::engine::{Controller, Folders, Host, LaunchedStep, Liveness, Options, Ports, Precheck, PrecheckRun, StepReceipt, Steps};
+use regia_controller::engine::{Controller, Folders, Host, LaunchedStep, Liveness, Options, Ports, Precheck, PrecheckRun, StateError, StepReceipt, Steps};
 use regia_controller::resident::Summary;
 use regia_controller::resume::{OptIn, Resume, ResumeReceipt, Resumer, Settings, app_sender, read_opt_in, release, releases};
 use regia_exec::{Pin, Program};
@@ -258,6 +258,8 @@ struct Case {
     host: Arc<FakeHost>,
     /// How the resume's messages are sent (#576): nowhere by default.
     messenger: Option<Arc<dyn Messenger>>,
+    /// The outcomes another writer of the registry meddles with at the next start (#576/V12): none by default.
+    meddling: Vec<&'static str>,
     steps: Option<Arc<StoreSteps>>,
     controller: Option<Controller>,
 }
@@ -281,6 +283,7 @@ impl Case {
             resumer: Arc::new(FakeResumer::default()),
             host: Arc::new(FakeHost(Mutex::new(Some(Known::new())))),
             messenger: None,
+            meddling: Vec::new(),
             steps: None,
             controller: None,
             folder,
@@ -364,6 +367,11 @@ impl Case {
         assert!(self.store.acquire_lock(&reserved(), &self.holder, ttl()).unwrap().is_ok());
         let steps = Arc::new(StoreSteps::new(self.store.clone(), self.holder.clone()));
         steps.load().unwrap();
+        let registry: Arc<dyn Steps> = if self.meddling.is_empty() {
+            steps.clone()
+        } else {
+            Arc::new(Meddling { inner: steps.clone(), store: self.store.clone(), armed: Mutex::new(std::mem::take(&mut self.meddling)) })
+        };
         let ports = Ports {
             clock: Arc::new(self.clock.clone()),
             precheck: self.precheck.clone(),
@@ -372,7 +380,7 @@ impl Case {
             surface: self.surface.clone(),
             lock: Arc::new(StoreLock::new(self.store.clone(), self.holder.clone())),
             signals: Arc::new(StoreSignals::new(self.store.clone(), self.holder.clone())),
-            steps: steps.clone(),
+            steps: registry,
             ids: Arc::new(|| "id-fixed".to_owned()),
         };
         let mut resume = Resume::new(&self.folder, self.env(), self.resumer.clone(), self.host.clone()).with_settings(settings).with_pid(1);
@@ -1047,6 +1055,48 @@ impl Messenger for Watching {
     }
 }
 
+/// Another writer of the registry (#576/V12): right before a save of the controller that holds a record whose last
+/// message has an armed outcome, it changes that record as stored, once for each outcome armed. The save's version
+/// check then keeps the stored copy, as when a record changed between the read and the save.
+struct Meddling {
+    inner: Arc<StoreSteps>,
+    store: Store,
+    armed: Mutex<Vec<&'static str>>,
+}
+
+impl Steps for Meddling {
+    fn launched(&self, step: &LaunchedStep<'_>, at: f64) -> Result<String, StateError> {
+        self.inner.launched(step, at)
+    }
+
+    fn finished(&self, key: &str, at: f64) -> Result<(), StateError> {
+        self.inner.finished(key, at)
+    }
+
+    fn suspended_projects(&self) -> BTreeSet<String> {
+        self.inner.suspended_projects()
+    }
+
+    fn records(&self) -> Map<String, Value> {
+        self.inner.records()
+    }
+
+    fn save_records(&self, records: Map<String, Value>, at: f64) -> Result<(), StateError> {
+        let mut armed = self.armed.lock().unwrap();
+        for (key, record) in &records {
+            let last = record["nudge"].as_array().and_then(|attempts| attempts.last()).and_then(|attempt| attempt["esito"].as_str());
+            let Some(place) = last.and_then(|outcome| armed.iter().position(|armed| *armed == outcome)) else { continue };
+            armed.remove(place);
+            let mut doc = self.store.cursor(&reserved(), &registry_name()).unwrap();
+            let stored = &mut doc["passi"][key.as_str()];
+            stored["aggiornato_t"] = json!(stored["aggiornato_t"].as_f64().unwrap_or(T0) + 1.0);
+            self.store.write_cursor(&reserved(), &registry_name(), doc).unwrap();
+        }
+        drop(armed);
+        self.inner.save_records(records, at)
+    }
+}
+
 impl Case {
     /// The fake `orca` of this case, answering `orca` as the fixture says, its calls in a log beside it: the resume's
     /// messages go through it. The messenger on it.
@@ -1363,4 +1413,69 @@ fn a_refused_message_leaves_the_session_to_the_owner_and_the_tick_goes_on() {
     assert_eq!(case.sends().len(), 1, "no second message for this limit");
     assert!(case.nudge_lines()[0]["errore"].as_str().unwrap().contains("terminal_not_found"));
     assert!(case.first_to_resume()["motivo"].as_str().unwrap().contains("non inviato"));
+}
+
+/// The outcomes of the lines of `controller.log` of the messages, in order.
+fn outcomes(case: &Case) -> Vec<Value> {
+    case.nudge_lines().iter().map(|line| line["esito"].clone()).collect()
+}
+
+/// A message whose attempt the registry did not keep is not sent (#576/V12; `controller.py` 1580–1583, the attempt saved
+/// before `self.invia`): another writer changed the record between the read and the save, so the save kept the stored
+/// copy. Nothing goes and no line is written; the next tick starts again from the registry and sends one. So with the
+/// outcome `nessuna-risposta` (`_esito_nudge`, 1525–1529: the registry saved, then the line): its line waits for its save.
+#[test]
+fn a_message_the_registry_did_not_keep_is_not_sent_and_the_next_tick_sends_one() {
+    let mut case = Case::new("nudge-not-kept");
+    case.app_step(true);
+    case.messenger = Some(Arc::new(case.fake_orca(json!({}))));
+    case.meddling = vec!["in-invio", "nessuna-risposta"];
+    case.nudge_ctl();
+    let first = case.tick();
+    assert!(case.sends().is_empty(), "the attempt was not kept: nothing is sent");
+    assert!(case.of("s-passo").get("nudge").is_none(), "the registry kept the other writer's copy");
+    assert!(first["nudge"].as_array().is_none_or(Vec::is_empty) && outcomes(&case).is_empty(), "no message, no line");
+    case.advance(60.0);
+    case.tick();
+    assert_eq!(case.sent_to(), [STEP_TO], "the next tick sends it");
+    assert_eq!(case.of("s-passo")["nudge"][0]["esito"], "inviato");
+    case.advance(60.0);
+    case.tick();
+    assert_eq!(case.sends().len(), 1, "one message a limit");
+    // Past the window without an answer, the outcome the registry did not keep: no line yet.
+    case.advance(900.0);
+    case.tick();
+    assert_eq!(case.of("s-passo")["nudge"][0]["esito"], "inviato");
+    assert_eq!(outcomes(&case), [json!("inviato")]);
+    case.advance(60.0);
+    case.tick();
+    assert_eq!(case.of("s-passo")["nudge"][0]["esito"], "nessuna-risposta");
+    assert_eq!(outcomes(&case), [json!("inviato"), json!("nessuna-risposta")], "one line, once it is kept");
+    assert_eq!(case.sends().len(), 1);
+}
+
+/// The line of an outcome closed by reading the transcript again is written only once the registry kept it (#576/V12;
+/// `_esito_nudge`, `controller.py` 1525–1529: the registry saved, then the line): the step went on by the message, but
+/// another writer changed its record meanwhile, so the save kept the stored copy and no line is written; the next tick
+/// closes it again, keeps it, and writes its line once.
+#[test]
+fn the_line_of_an_outcome_the_registry_did_not_keep_is_written_once_it_is_kept() {
+    let mut case = Case::new("nudge-outcome-not-kept");
+    let step = case.app_step(true);
+    case.messenger = Some(Arc::new(case.fake_orca(json!({}))));
+    case.meddling = vec!["ripreso"];
+    case.nudge_ctl();
+    case.tick();
+    assert_eq!(case.sent_to(), [STEP_TO]);
+    case.answers(&step, "s-passo", ORCA_LINE, 5.0);
+    // Within the window: the outcome is the one read again from the transcript.
+    case.advance(300.0);
+    case.tick();
+    assert_eq!(case.of("s-passo")["nudge"][0]["esito"], "inviato", "the other writer's copy");
+    assert_eq!(outcomes(&case), [json!("inviato")], "no line for an outcome not kept");
+    case.advance(60.0);
+    case.tick();
+    assert_eq!(case.of("s-passo")["nudge"][0]["esito"], "ripreso");
+    assert_eq!(outcomes(&case), [json!("inviato"), json!("ripreso")], "one line, once it is kept");
+    assert_eq!(case.sends().len(), 1);
 }
