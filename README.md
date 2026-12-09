@@ -1,6 +1,6 @@
 # regia
 
-**An async project manager for your coding agents.** regia keeps the plan of several long projects in GitHub Issues, has Claude Code or Codex turn your raw ideas into proposals and carry out the approved work in short steps, and brings you only the decisions that need you, in one queue across all your projects.
+**An async project manager for your coding agents.** regia keeps the plan of several long projects in GitHub Issues, has Claude Code or Codex turn your raw ideas into proposals and carry out the approved work in short steps, and brings you only the decisions that need you, in one queue across all your projects: the brief.
 
 It is made for one person with several long projects who already works with Claude Code or Codex and keeps losing the thread between sessions. "regia" is Italian for film direction, and the name is provisional.
 
@@ -9,7 +9,7 @@ It is made for one person with several long projects who already works with Clau
 **Pre-v0.1.** This repository is the product, a Rust command line (`regia`) and a Tauri 2 desktop app, ported from a private Python prototype that the author uses every day. The architecture is in [docs/adr/0001-product-architecture.md](docs/adr/0001-product-architecture.md). Today that means:
 
 - **No release is published yet.** Installers and binaries will be on the [Releases](https://github.com/lelexdrugo/regia-app/releases) page. Until the first one is published, the way to try regia is to build it from source.
-- **You can build and run it, but not yet the whole cycle on your own projects.** Most CLI commands run natively. A few are not ported yet (`init apply`, which creates the tracker, is one) and say so when you run them. The instructions the agents follow in each step are not published yet.
+- **You can build and run it, but not yet the whole cycle on your own projects.** Most CLI commands run natively. A few still run only on the prototype (`init apply`, which creates the tracker, is one): on your machine they stop with a message that they are not ported yet. The instructions the agents follow in each step are not published yet.
 - **There is no guided setup.** The tracker is a GitHub repository for the issues plus a GitHub Project with a Status field, set up by hand. `regia init` lists what your machine and your tracker already have and what is missing.
 
 ## Try it today
@@ -21,14 +21,14 @@ You need:
 - To read and write a tracker: git and the [GitHub CLI](https://cli.github.com/) `gh`, signed in with `gh auth login`.
 - To have agents do the work: Claude Code or Codex, on a subscription.
 
-The command line alone needs only Rust:
+To build the command line you need only Rust (and, on Linux, the OpenSSL headers above):
 
 ```sh
 git clone https://github.com/lelexdrugo/regia-app.git
 cd regia-app
 cargo build --release -p regia-cli
 ./target/release/regia --help
-./target/release/regia init --json   # what your machine and the default tracker have, and what is missing
+./target/release/regia init --json   # reads only: what your machine and your tracker have, and what is missing
 ```
 
 The desktop app embeds a frontend that you build first:
@@ -41,7 +41,17 @@ cd ../..
 cargo run --release -p regia-app
 ```
 
-The app shows the same brief as `regia brief`, so it needs the same tracker configuration; without one, it shows the error instead of a brief. To watch it render a brief from synthetic data, with no account at all, see [Build and test](#build-and-test).
+The app shows the same brief as `regia brief`, so it needs the same tracker configuration; without one, it shows the error instead of a brief.
+
+To watch the app render a brief from synthetic data, with no account at all, build the frontend as above, then:
+
+```sh
+cargo build -p regia-cli -p regia-conformance --bin regia --bin fake-gh --bin app-smoke
+cargo build -p regia-app --features smoke
+./target/debug/app-smoke
+```
+
+It opens the app on a fake tracker, once in each language, checks what the window rendered against the CLI, and exits.
 
 ## Reporting a problem
 
@@ -55,10 +65,10 @@ When a release is published, take the file for your system from the [Releases](h
 **The binaries are not code-signed yet.** Windows and macOS will warn you the first time you open them:
 
 - **Windows (SmartScreen):** on "Windows protected your PC", click **More info**, then **Run anyway**. The installer is per user and needs no administrator. A computer managed by an organisation may block unsigned programs altogether; then ask whoever manages it.
-- **macOS (Gatekeeper):** the app is signed ad hoc, not by a registered Apple developer, so the first launch is refused. Open **System Settings → Privacy & Security**, scroll to **Security**, and click **Open Anyway** next to the message about regia; confirm with your password. On macOS 14 and earlier, right-clicking the app in Finder and choosing **Open** does the same. From a terminal, `xattr -d com.apple.quarantine /Applications/regia.app` removes the quarantine flag; do that only on a file whose checksum you have verified.
+- **macOS (Gatekeeper):** the app is signed ad hoc, not by a registered Apple developer, so the first launch is refused. Open **System Settings → Privacy & Security**, scroll to **Security**, and click **Open Anyway** next to the message about regia; confirm with your password. On macOS 14 and earlier, right-clicking the app in Finder and choosing **Open** does the same. From a terminal, `xattr -d com.apple.quarantine /Applications/regia.app` removes the quarantine flag; do that only on an app you downloaded yourself from the Releases page.
 - **Linux:** there is no system warning. Make the AppImage executable (`chmod +x regia_*.AppImage`), or install the package with `sudo apt install ./regia_*_amd64.deb` or `sudo dnf install ./regia-*.x86_64.rpm`.
 
-Every release lists a `SHA256SUMS` file next to the packages. Check your download against it before you open it:
+Every release lists a `SHA256SUMS` file next to the packages. Checking your download against it before you open it catches a damaged or incomplete file:
 
 ```sh
 sha256sum --ignore-missing -c SHA256SUMS        # Linux

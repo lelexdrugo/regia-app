@@ -21,7 +21,7 @@ Out of scope, because this project does not maintain them; please report to thei
 
 - the GitHub CLI `gh`, git, and GitHub itself, including the repositories and Projects that hold your tracker
 - Claude Code, Codex, and the models and services behind them
-- Orca, or any other tool you launch the agents from
+- the terminal or IDE you launch the agents from (Orca, or any other)
 - Tauri, the system webview, and other third-party dependencies, unless the problem comes from how regia uses them
 
 ## Supported versions
