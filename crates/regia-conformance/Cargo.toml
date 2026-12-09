@@ -4,6 +4,7 @@ description = "Dev only. Proves the rewrite right: the same cases on both implem
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
+license.workspace = true
 publish.workspace = true
 
 # Stands in for the real `gh`. It only answers from a fixture file. The prototype finds it first on

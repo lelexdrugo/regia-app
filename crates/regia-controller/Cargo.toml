@@ -4,6 +4,7 @@ description = "The controller engine (ADR 0001, section 7): its precheck, what h
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
+license.workspace = true
 publish.workspace = true
 
 # A test command for the conformance harness: it prints the precheck's outcome line, as the prototype's

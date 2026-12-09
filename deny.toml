@@ -28,8 +28,7 @@ allow = [
     "Zlib",
 ]
 confidence-threshold = 0.93
-# The workspace's own crates are not published and carry no licence yet.
-private = { ignore = true }
+# The workspace's own crates are checked too: MIT OR Apache-2.0, from `[workspace.package]`.
 
 [bans]
 # Tauri's graph has many duplicates, none of them a choice of ours.

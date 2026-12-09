@@ -4,6 +4,7 @@ description = "Dev only. The window the moviola's bench runs in: the product's T
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
+license.workspace = true
 publish.workspace = true
 
 # No unit tests: a test build would link a second Tauri binary on every CI run, for a window with no logic
