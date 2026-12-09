@@ -16,7 +16,7 @@ It is made for one person with several long projects who already works with Clau
 
 You need:
 
-- [git](https://git-scm.com/downloads), to clone the repository. On Windows it also brings Git Bash, a POSIX shell.
+- [git](https://git-scm.com/downloads/), to clone the repository. On Windows it also brings Git Bash, a POSIX shell.
 - [Rust](https://rustup.rs/) 1.90 or later, and the build tools it links with:
   - **Windows:** the Microsoft C++ Build Tools, with the "Desktop development with C++" workload. The Rust installer offers to install them; [rustup's Windows guide](https://rust-lang.github.io/rustup/installation/windows-msvc.html) explains the choices.
   - **macOS:** the Xcode Command Line Tools: run `xcode-select --install`. The full Xcode is not needed.
