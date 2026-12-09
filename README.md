@@ -16,12 +16,17 @@ It is made for one person with several long projects who already works with Clau
 
 You need:
 
-- [Rust](https://rustup.rs/) 1.90 or later. On Linux, also `pkg-config` and the OpenSSL headers (`libssl-dev` on Debian and Ubuntu).
-- For the desktop app: Node.js 22 or later, and [Tauri's system prerequisites](https://v2.tauri.app/start/prerequisites/) (WebKitGTK 4.1 on Linux, WebView2 on Windows, which Windows 11 already has).
+- [Rust](https://rustup.rs/) 1.90 or later, and the build tools it links with:
+  - **Windows:** the Microsoft C++ Build Tools, with the "Desktop development with C++" workload. The Rust installer offers to install them; [rustup's Windows guide](https://rust-lang.github.io/rustup/installation/windows-msvc.html) explains the choices.
+  - **macOS:** the Xcode Command Line Tools: run `xcode-select --install`. The full Xcode is not needed.
+  - **Linux:** a C compiler, `pkg-config` and the OpenSSL headers (`build-essential`, `pkg-config` and `libssl-dev` on Debian and Ubuntu).
+- For the desktop app: Node.js 22 or later, and [Tauri's system prerequisites](https://v2.tauri.app/start/prerequisites/) for your system. On Windows, that means the same C++ Build Tools plus WebView2, which Windows 11, and Windows 10 from version 1803, already have. On macOS, the Xcode Command Line Tools above are enough. On Linux, it means WebKitGTK 4.1 and the other packages that page lists for your distribution.
 - To read and write a tracker: git and the [GitHub CLI](https://cli.github.com/) `gh`, signed in with `gh auth login`.
 - To have agents do the work: Claude Code or Codex, on a subscription.
 
-To build the command line you need only Rust (and, on Linux, the OpenSSL headers above):
+The command blocks below are written for a POSIX shell: a terminal on Linux or macOS, or Git Bash on Windows. Each one is followed by its PowerShell version.
+
+To build the command line you need only Rust and the build tools from the first item above:
 
 ```sh
 git clone https://github.com/lelexdrugo/regia-app.git
@@ -29,6 +34,14 @@ cd regia-app
 cargo build --release -p regia-cli
 ./target/release/regia --help
 ./target/release/regia init --json   # reads only: what your machine and your tracker have, and what is missing
+```
+
+```powershell
+git clone https://github.com/lelexdrugo/regia-app.git
+cd regia-app
+cargo build --release -p regia-cli
+.\target\release\regia.exe --help
+.\target\release\regia.exe init --json   # reads only: what your machine and your tracker have, and what is missing
 ```
 
 The desktop app embeds a frontend that you build first:
@@ -41,6 +54,14 @@ cd ../..
 cargo run --release -p regia-app
 ```
 
+```powershell
+cd app\ui
+npm ci --ignore-scripts
+npm run build
+cd ..\..
+cargo run --release -p regia-app
+```
+
 The app shows the same brief as `regia brief`, so it needs the same tracker configuration; without one, it shows the error instead of a brief.
 
 To watch the app render a brief from synthetic data, with no account at all, build the frontend as above, then:
@@ -49,6 +70,12 @@ To watch the app render a brief from synthetic data, with no account at all, bui
 cargo build -p regia-cli -p regia-conformance --bin regia --bin fake-gh --bin app-smoke
 cargo build -p regia-app --features smoke
 ./target/debug/app-smoke
+```
+
+```powershell
+cargo build -p regia-cli -p regia-conformance --bin regia --bin fake-gh --bin app-smoke
+cargo build -p regia-app --features smoke
+.\target\debug\app-smoke.exe
 ```
 
 It opens the app on a fake tracker, once in each language, checks what the window rendered against the CLI, and exits.
@@ -102,10 +129,17 @@ On Windows, `Get-FileHash .\regia_<version>_x64-setup.exe` in PowerShell prints 
 
 ## Build and test
 
-Rust 1.90 or later, and Node.js 22 or later for the app's frontend, which the workspace build embeds. On Linux, the [Tauri system packages](https://v2.tauri.app/start/prerequisites/) too.
+You need what [Try it today](#try-it-today) lists: Rust 1.90 or later with its build tools (the C++ Build Tools on Windows, the Xcode Command Line Tools on macOS), Node.js 22 or later for the app's frontend, which the workspace build embeds, and [Tauri's system prerequisites](https://v2.tauri.app/start/prerequisites/) for your system. As above, each POSIX block is followed by its PowerShell version.
 
 ```sh
 (cd app/ui && npm ci --ignore-scripts && npm run build)
+cargo build --workspace
+cargo test --workspace
+regia brief --json            # needs an authenticated gh and a tracker.json
+```
+
+```powershell
+Push-Location app\ui; npm ci --ignore-scripts; npm run build; Pop-Location
 cargo build --workspace
 cargo test --workspace
 regia brief --json            # needs an authenticated gh and a tracker.json
@@ -118,11 +152,16 @@ cargo build -p regia-app --features smoke
 ./target/debug/app-smoke
 ```
 
+```powershell
+cargo build -p regia-app --features smoke
+.\target\debug\app-smoke.exe
+```
+
 ## Conformance
 
 The Python prototype is the oracle and lives in a private repo. A fixture case in `fixtures/brief/cases/` holds what the tracker answered and what the prototype printed. The test runs the real `regia` binary against the same answers through a fake `gh`, passes the prototype's output through the facade table, and requires an empty diff. Object key order does not count; array order does.
 
-Fixtures are recorded locally and committed, because CI cannot read the prototype's repo. With a checkout of it, clean in `tools/`:
+Fixtures are recorded locally and committed, because CI cannot read the prototype's repo. With a checkout of it, clean in `tools/`, and in a POSIX shell (Git Bash on Windows):
 
 ```sh
 cargo run -p regia-conformance --bin record -- --dossier <path>
