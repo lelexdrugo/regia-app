@@ -67,7 +67,7 @@ The app shows the same brief as `regia brief`, so it needs the same tracker conf
 
 ### The smoke test
 
-To watch the app render a brief from synthetic data, with no account at all, build the frontend as above, then:
+To watch the app render a brief from synthetic data, with no account at all, build the frontend as above (the lines up to `cd ../..`; the app itself need not run), then:
 
 ```sh
 cargo build --locked -p regia-cli -p regia-conformance --bin regia --bin fake-gh --bin app-smoke
