@@ -16,17 +16,18 @@ It is made for one person with several long projects who already works with Clau
 
 You need:
 
+- [git](https://git-scm.com/downloads), to clone the repository. On Windows it also brings Git Bash, a POSIX shell.
 - [Rust](https://rustup.rs/) 1.90 or later, and the build tools it links with:
   - **Windows:** the Microsoft C++ Build Tools, with the "Desktop development with C++" workload. The Rust installer offers to install them; [rustup's Windows guide](https://rust-lang.github.io/rustup/installation/windows-msvc.html) explains the choices.
   - **macOS:** the Xcode Command Line Tools: run `xcode-select --install`. The full Xcode is not needed.
   - **Linux:** a C compiler, `pkg-config` and the OpenSSL headers (`build-essential`, `pkg-config` and `libssl-dev` on Debian and Ubuntu).
-- For the desktop app: Node.js 22 or later, and [Tauri's system prerequisites](https://v2.tauri.app/start/prerequisites/) for your system. On Windows, that means the same C++ Build Tools plus WebView2, which Windows 11, and Windows 10 from version 1803, already have. On macOS, the Xcode Command Line Tools above are enough. On Linux, it means WebKitGTK 4.1 and the other packages that page lists for your distribution.
-- To read and write a tracker: git and the [GitHub CLI](https://cli.github.com/) `gh`, signed in with `gh auth login`.
+- For the desktop app: [Node.js](https://nodejs.org/en/download) 22 or later, which comes with npm, and [Tauri's system prerequisites](https://v2.tauri.app/start/prerequisites/) for your system. On Windows, that means the same C++ Build Tools plus WebView2, which Windows 11, and Windows 10 from version 1803, already have. On macOS, the Xcode Command Line Tools above are enough. On Linux, it means WebKitGTK 4.1 and the other packages that page lists for your distribution.
+- To read and write a tracker: the [GitHub CLI](https://cli.github.com/) `gh`, signed in with `gh auth login`.
 - To have agents do the work: Claude Code or Codex, on a subscription.
 
 The command blocks below are written for a POSIX shell: a terminal on Linux or macOS, or Git Bash on Windows. Each one is followed by its PowerShell version.
 
-To build the command line you need only Rust and the build tools from the first item above:
+To build the command line you need only git, Rust and Rust's build tools:
 
 ```sh
 git clone https://github.com/lelexdrugo/regia-app.git
@@ -64,21 +65,23 @@ cargo run --release -p regia-app
 
 The app shows the same brief as `regia brief`, so it needs the same tracker configuration; without one, it shows the error instead of a brief.
 
+### The smoke test
+
 To watch the app render a brief from synthetic data, with no account at all, build the frontend as above, then:
 
 ```sh
-cargo build -p regia-cli -p regia-conformance --bin regia --bin fake-gh --bin app-smoke
-cargo build -p regia-app --features smoke
+cargo build --locked -p regia-cli -p regia-conformance --bin regia --bin fake-gh --bin app-smoke
+cargo build --locked -p regia-app --features smoke
 ./target/debug/app-smoke
 ```
 
 ```powershell
-cargo build -p regia-cli -p regia-conformance --bin regia --bin fake-gh --bin app-smoke
-cargo build -p regia-app --features smoke
+cargo build --locked -p regia-cli -p regia-conformance --bin regia --bin fake-gh --bin app-smoke
+cargo build --locked -p regia-app --features smoke
 .\target\debug\app-smoke.exe
 ```
 
-It opens the app on a fake tracker, once in each language, checks what the window rendered against the CLI, and exits.
+It opens the app on a fake tracker, once in each language, checks what the window rendered against the CLI, and exits with 0 if every check passed. These are the commands CI runs. On Linux without a display, as on a CI runner, run the last one as `xvfb-run -a ./target/debug/app-smoke` (`xvfb-run` comes in the `xvfb` package on Debian and Ubuntu).
 
 ## Reporting a problem
 
@@ -129,33 +132,23 @@ On Windows, `Get-FileHash .\regia_<version>_x64-setup.exe` in PowerShell prints 
 
 ## Build and test
 
-You need what [Try it today](#try-it-today) lists: Rust 1.90 or later with its build tools (the C++ Build Tools on Windows, the Xcode Command Line Tools on macOS), Node.js 22 or later for the app's frontend, which the workspace build embeds, and [Tauri's system prerequisites](https://v2.tauri.app/start/prerequisites/) for your system. As above, each POSIX block is followed by its PowerShell version.
+You need what [Try it today](#try-it-today) lists: git, Rust 1.90 or later with its build tools (the C++ Build Tools on Windows, the Xcode Command Line Tools on macOS), Node.js 22 or later for the app's frontend, which the workspace build embeds, and [Tauri's system prerequisites](https://v2.tauri.app/start/prerequisites/) for your system. As above, each POSIX block is followed by its PowerShell version.
 
 ```sh
 (cd app/ui && npm ci --ignore-scripts && npm run build)
 cargo build --workspace
 cargo test --workspace
-regia brief --json            # needs an authenticated gh and a tracker.json
+./target/debug/regia brief --json   # needs an authenticated gh and a tracker.json
 ```
 
 ```powershell
 Push-Location app\ui; npm ci --ignore-scripts; npm run build; Pop-Location
 cargo build --workspace
 cargo test --workspace
-regia brief --json            # needs an authenticated gh and a tracker.json
+.\target\debug\regia.exe brief --json   # needs an authenticated gh and a tracker.json
 ```
 
-The conformance test needs no network, no credentials and no Python: it runs on committed fixtures. To watch the app render the same brief as the CLI, in each language:
-
-```sh
-cargo build -p regia-app --features smoke
-./target/debug/app-smoke
-```
-
-```powershell
-cargo build -p regia-app --features smoke
-.\target\debug\app-smoke.exe
-```
+The conformance test needs no network, no credentials and no Python: it runs on committed fixtures. To watch the app render the same brief as the CLI, in each language, run [the smoke test](#the-smoke-test).
 
 ## Conformance
 
