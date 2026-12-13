@@ -26,4 +26,4 @@ Out of scope, because this project does not maintain them; please report to thei
 
 ## Supported versions
 
-regia is pre-v0.1. Only the latest version receives security fixes: the newest published release, or the tip of `main` until the first release is published.
+regia is in preview (0.0.x releases). Only the latest version receives security fixes: the newest published release and the tip of `main`.
