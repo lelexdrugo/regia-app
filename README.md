@@ -24,6 +24,8 @@
 
 It is built for people who already run Claude Code or Codex on several long projects and keep losing the thread between sessions. Thinkers, researchers, writers, inventors and software engineers: the projects can be papers, books, courses, talks or code.
 
+> **Under active development.** Leave a ⭐ to follow the project and stay updated, and choose **Watch → Custom → Releases** to hear about each new version.
+
 ## Where it comes from
 
 regia was born from a real need: many projects of different kinds, running at once, without losing the thread. Which one was next? Where did that choice get written? In which chat? You reread a whole conversation just to press Yes one more time, and each Yes costs more than the last.
