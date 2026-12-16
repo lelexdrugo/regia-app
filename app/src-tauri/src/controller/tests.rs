@@ -242,6 +242,32 @@ fn pause_runs_no_round_and_resume_starts_one_under_the_lock_rule() {
     assert_eq!(rt::controller_holder(&stand.store()), None);
 }
 
+/// #481 acceptance 8: off, closing the window closes it, and the app exits; on, it hides the window and the rounds go
+/// on, since hiding tells the host nothing; paused, it hides it too; with no icon in the notification area it closes.
+/// «Quit» then stops the resident and releases the lock.
+#[test]
+fn closing_the_window_leaves_a_running_controller_running() {
+    let stand = Arc::new(Stand::new("app-close"));
+    consented(&stand);
+    let host = stand.host();
+    assert!(!crate::hides_on_close("main", true, host.keeps_running()), "off: the window closes");
+    let yes = Answer::new(true);
+    assert_eq!(host.start(yes.as_ref(), &english()).unwrap().state, State::On);
+    assert!(wait_rounds(&stand, 1) >= 1);
+    assert!(crate::hides_on_close("main", true, host.keeps_running()), "on: the window hides");
+    assert!(!crate::hides_on_close("main", false, host.keeps_running()), "with no icon the window closes");
+    assert!(!crate::hides_on_close("another", true, host.keeps_running()), "another window closes");
+    let hidden = stand.rounds();
+    assert!(wait_rounds(&stand, hidden + 2) >= hidden + 2, "the rounds go on with the window hidden");
+    assert_eq!(host.status().state, State::On);
+    host.pause().unwrap();
+    assert!(crate::hides_on_close("main", true, host.keeps_running()), "paused: the window hides too");
+    host.resume(None, &english()).unwrap();
+    host.quit();
+    assert!(host.idle(Duration::from_secs(5)), "«Quit» stops the resident");
+    assert_eq!(rt::controller_holder(&stand.store()), None, "and the lock is released");
+}
+
 /// #481 acceptance 2 and R07: one round is one tick under the lock, and another controller's lock stops a start
 /// and a round before any of it.
 #[test]

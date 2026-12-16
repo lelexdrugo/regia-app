@@ -224,7 +224,7 @@ fn builder<R: Runtime>(builder: tauri::Builder<R>, store: Store, moviola: Moviol
 fn close_to_tray<R: Runtime>(window: &tauri::Window<R>, event: &WindowEvent) {
     let WindowEvent::CloseRequested { api, .. } = event else { return };
     let app = window.app_handle();
-    if window.label() != "main" || app.tray_by_id(tray::ID).is_none() || !app.state::<ControllerHost>().keeps_running() {
+    if !hides_on_close(window.label(), app.tray_by_id(tray::ID).is_some(), app.state::<ControllerHost>().keeps_running()) {
         return;
     }
     api.prevent_close();
@@ -237,6 +237,12 @@ fn close_to_tray<R: Runtime>(window: &tauri::Window<R>, event: &WindowEvent) {
             Native { app: app.clone() }.tell(&words.message("console-confirm-title"), &words.message("console-close-told"));
         });
     }
+}
+
+/// Whether closing the window `label` hides it: the main window, while the controller is on or paused and its icon
+/// is in the notification area. Hiding tells the host nothing, so its rounds go on.
+fn hides_on_close(label: &str, icon: bool, keeps_running: bool) -> bool {
+    label == "main" && icon && keeps_running
 }
 
 fn main() {
