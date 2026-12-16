@@ -45,6 +45,9 @@ serde_json = "1"
 sys-locale = "0.3"
 tauri = { version = "2.12", features = ["custom-protocol"] }
 tauri-build = { version = "2.7", features = [] }
+# The app's entry among the programs the system opens at login (#481), called from Rust only: no capability
+# grants `autostart:*` (threat model V03, as the owner's Decision of 16/12 on #481, question 1 B, updated it).
+tauri-plugin-autostart = "2.7"
 # The system's TLS, as ureq's: the default rustls brings ring, whose licence deny.toml does not list. No zip:
 # the v2 artifacts (the NSIS setup, the AppImage, the deb, the rpm, the app's tar.gz) need none.
 tauri-plugin-updater = { version = "2.14", default-features = false, features = ["native-tls"] }

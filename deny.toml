@@ -28,6 +28,10 @@ allow = [
     "Zlib",
 ]
 confidence-threshold = 0.93
+# One crate, not the licence: the icon in the notification area (the owner's Decision of 16/12 on #481,
+# question 1 B) loads libappindicator on Linux through libloading, under ISC, permissive as MIT. The
+# orchestrator's choice, open to review; the attribution in the Linux packages is #499's.
+exceptions = [{ allow = ["ISC"], crate = "libloading" }]
 # The workspace's own crates are checked too: MIT OR Apache-2.0, from `[workspace.package]`.
 
 [bans]
@@ -48,7 +52,8 @@ deny = [
     { crate = "tauri-plugin-sql", reason = "no secrets in the frontend (threat model §3.9, V03)" },
     { crate = "tauri-plugin-stronghold", reason = "not the system keychain (threat model §3.9, V03)" },
     { crate = "tauri-plugin-deep-link", reason = "no deep links in v0.1 (threat model T09, V03)" },
-    { crate = "tauri-plugin-autostart", reason = "autostart is a gate, outside v0.1 (threat model §3.9, V03)" },
+    # tauri-plugin-autostart is no longer banned: the owner's Decision of 16/12 on #481 (question 1 B) brought
+    # «open at login» into v0.1, from Rust only, with no `autostart:*` capability (threat model V03, ADR 0002).
 ]
 
 [sources]

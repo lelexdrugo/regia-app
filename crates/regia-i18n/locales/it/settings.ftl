@@ -69,6 +69,12 @@ settings-look-help-three = La sala è scura e calda, ed è quella di serie; il f
 settings-save-failed = Non salvato: { $reason }
 settings-language-help-app = Vale subito per l'app, senza ricaricare. La riga di comando segue ancora la lingua del sistema.
 
+## Apri all'accesso (#481).
+
+settings-login = Apri all'accesso
+settings-login-help = Il sistema apre l'app quando accedi. Non accende il controller: per quello serve il tuo consenso nella console.
+settings-login-on = Apri l'app quando accedo
+
 ## Updates, from the settings (#812): the round the app runs at start, run now.
 
 settings-updates = Aggiornamenti

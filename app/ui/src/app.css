@@ -1800,3 +1800,102 @@ a.reel-name:hover {
     border-color: Highlight;
   }
 }
+
+/* The console (#481): the controller's block, its buttons, the quota's windows, the log's tools and details. */
+.console-body {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 6px 8px 10px;
+}
+
+.console-body p {
+  margin: 0;
+}
+
+.console-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.console .btn.primary {
+  background: var(--primary);
+  color: var(--primary-ink);
+  border-color: var(--primary);
+}
+
+.console .btn:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+.console .warning {
+  color: var(--negative);
+}
+
+.console .link {
+  padding: 0;
+  font: inherit;
+  color: inherit;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  background: none;
+  border: 0;
+  cursor: pointer;
+}
+
+.console-mode summary,
+.console-details summary {
+  cursor: pointer;
+  color: var(--muted);
+  font-size: var(--fs-small);
+}
+
+.console-mode .mini li {
+  padding-left: 0;
+}
+
+.console-window {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 10px;
+  min-width: 0;
+  font-size: var(--fs-small);
+  font-variant-numeric: tabular-nums;
+}
+
+.console-window-name {
+  min-width: 9em;
+  color: var(--muted);
+}
+
+.console-window meter {
+  width: 120px;
+  height: 6px;
+}
+
+.console-log-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 16px;
+  padding: 6px 8px;
+}
+
+.console-log-tools .btn {
+  gap: 8px;
+}
+
+.console-details p {
+  margin: 2px 0 0;
+  font-size: var(--fs-small);
+  overflow-wrap: anywhere;
+}
+
+.console-log .mini-detail .project,
+.console-cards .mini-detail time,
+.console-log .mini-head time {
+  margin-right: 6px;
+}

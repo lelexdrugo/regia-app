@@ -3,26 +3,34 @@
 #[cfg(all(feature = "smoke", not(debug_assertions)))]
 compile_error!("the smoke feature lets the webview write a file and quit the app: never in a release build");
 
+mod console;
+mod controller;
 mod ipc;
 mod moviola;
 mod navigation;
 mod settings;
 #[cfg(feature = "smoke")]
 mod smoke;
+#[cfg_attr(feature = "smoke", expect(dead_code, reason = "a smoke run has no icon: only `refresh` runs, and finds none"))]
+mod tray;
 mod update;
 
 use std::path::PathBuf;
+use std::sync::Arc;
 
 use regia_core::{Brief, BriefOptions};
 use regia_i18n::Catalog;
+use regia_runtime::console::Wiring;
 use regia_runtime::{BriefError, config_message, load_brief};
 use tauri::webview::NewWindowResponse;
-use tauri::{AppHandle, Manager, Runtime, State, WebviewWindow, WebviewWindowBuilder};
+use tauri::{AppHandle, Manager, RunEvent, Runtime, State, WebviewWindow, WebviewWindowBuilder, WindowEvent};
 
+use crate::console::ConsoleReads;
+use crate::controller::{Confirm as _, ControllerHost, Machine, Native};
 use crate::ipc::{AppInfo, BriefView, UpdateCheck};
 use crate::moviola::Moviola;
 use crate::navigation::AppOrigin;
-use crate::settings::{Settings, SettingsChange, Store};
+use crate::settings::{Login, Settings, SettingsChange, Store};
 
 /// Product, version, language and system. The webview renders the catalog itself, with Fluent: this
 /// tells it which language.
@@ -68,14 +76,25 @@ fn get_settings(store: State<'_, Store>) -> Settings {
 }
 
 /// Saves the fields of `settings`, none of them sensitive, so no native confirmation (threat model §3.4), and
-/// answers what is saved. The window's own colour and title bar follow the direction.
+/// answers what is saved. The window's own colour and title bar follow the direction. «Open at login» changes the
+/// system's list of programs too, after the file is saved: when the system refuses, the file goes back to what it
+/// said, and the webview hears why. Opening the app never turns the controller on (`ControllerHost::boot`).
 #[tauri::command]
 fn set_settings<R: Runtime>(
+    app: AppHandle<R>,
     window: WebviewWindow<R>,
     store: State<'_, Store>,
+    login: State<'_, Login>,
     settings: SettingsChange,
 ) -> Result<Settings, String> {
+    let (asked, before) = (settings.open_at_login, store.load().open_at_login);
     let saved = store.change(settings)?;
+    if let Some(on) = asked
+        && let Err(error) = login.set(&app, on)
+    {
+        let _ = store.change(SettingsChange { open_at_login: Some(before), ..SettingsChange::default() });
+        return Err(error);
+    }
     // Cosmetic: the page has its colours already, and a system that cannot change these keeps the old ones.
     let _ = window.set_background_color(Some(saved.direction.ground()));
     let _ = window.set_theme(Some(saved.direction.theme()));
@@ -110,11 +129,71 @@ fn open_main_window<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<()> {
     Ok(())
 }
 
+/// What the app manages besides its settings and the moviola: the controller, the console's slow reads, and the
+/// app's entry among the programs opened at login (#481).
+struct Console {
+    host: ControllerHost,
+    reads: ConsoleReads,
+    login: Login,
+}
+
+impl Console {
+    /// The machine's: the resident of `controller run` and its reads. Its folder is the settings', so a smoke run's
+    /// is the run's own.
+    #[cfg(not(feature = "smoke"))]
+    fn of_this_machine() -> Console {
+        Console {
+            host: ControllerHost::new(Arc::new(Machine { wiring: Wiring::Live }), settings_dir()),
+            reads: ConsoleReads::new(Arc::new(console::MachineReads), true),
+            login: Login::system(),
+        }
+    }
+
+    /// A smoke run's: a resident that starts nothing, a confirmation that always says no, so the controller never
+    /// turns on there, no slow read, and a login list the system never hears of.
+    #[cfg(feature = "smoke")]
+    fn of_this_machine() -> Console {
+        let host = ControllerHost::new(Arc::new(Machine { wiring: Wiring::Dry }), settings_dir());
+        Console {
+            host: host.with_confirm(Arc::new(controller::Refuse)),
+            reads: ConsoleReads::new(Arc::new(console::QuietReads), true),
+            login: Login::answered(|_| Err("a smoke run does not change the programs opened at login".to_owned())),
+        }
+    }
+}
+
+#[cfg(test)]
+impl Console {
+    /// A test's: the host on a stand of its own under `target/`, never the machine's state, whose confirmation says
+    /// no; no slow read; no list of programs opened at login.
+    fn quiet() -> Console {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        static NEXT: AtomicUsize = AtomicUsize::new(0);
+        let stand = Arc::new(controller::tests::Stand::new(&format!("app-{}", NEXT.fetch_add(1, Ordering::SeqCst))));
+        let login = Login::answered(|_| Err("a test has no list of programs opened at login".to_owned()));
+        Console::of(&stand, controller::tests::Answer::new(false), login)
+    }
+
+    /// The host on `stand`, whose native confirmation `answer` stands in for; no slow read; `login` in place of the
+    /// system's list of programs opened at login.
+    fn of(stand: &Arc<controller::tests::Stand>, answer: Arc<controller::tests::Answer>, login: Login) -> Console {
+        Console { host: stand.host().with_confirm(answer), reads: ConsoleReads::new(Arc::new(console::QuietReads), false), login }
+    }
+}
+
 /// The updater plugin is registered for the core alone: no capability grants `updater:*`, so the ACL refuses
 /// its four commands to the webview (threat model §3.9), and `update.rs` calls it from Rust. Its default
-/// version comparator stays: none is set, so a lower or equal version is never offered (§3.10 point 5).
-fn builder<R: Runtime>(builder: tauri::Builder<R>, store: Store, moviola: Moviola) -> tauri::Builder<R> {
-    let builder = builder.manage(store).manage(moviola).plugin(tauri_plugin_updater::Builder::new().build());
+/// version comparator stays: none is set, so a lower or equal version is never offered (§3.10 point 5). The
+/// autostart plugin likewise: no capability grants `autostart:*` (V03), and `set_settings` calls it from Rust.
+fn builder<R: Runtime>(builder: tauri::Builder<R>, store: Store, moviola: Moviola, console: Console) -> tauri::Builder<R> {
+    let builder = builder
+        .manage(store)
+        .manage(moviola)
+        .manage(console.host)
+        .manage(console.reads)
+        .manage(console.login)
+        .plugin(tauri_plugin_updater::Builder::new().build())
+        .plugin(tauri_plugin_autostart::init(tauri_plugin_autostart::MacosLauncher::LaunchAgent, None));
     #[cfg(feature = "smoke")]
     let builder = builder.invoke_handler(tauri::generate_handler![
         get_app_info,
@@ -125,6 +204,9 @@ fn builder<R: Runtime>(builder: tauri::Builder<R>, store: Store, moviola: Moviol
         moviola::get_snapshot,
         get_settings,
         set_settings,
+        console::get_controller_status,
+        console::set_controller_state,
+        console::get_console_feed,
         smoke::smoke_report,
         smoke::smoke_corpus
     ]);
@@ -137,9 +219,39 @@ fn builder<R: Runtime>(builder: tauri::Builder<R>, store: Store, moviola: Moviol
         moviola::get_timeline,
         moviola::get_snapshot,
         get_settings,
-        set_settings
+        set_settings,
+        console::get_controller_status,
+        console::set_controller_state,
+        console::get_console_feed
     ]);
     builder
+}
+
+/// Closing the main window while the controller is on or paused hides it, and the controller goes on in the
+/// notification area (ADR 0002); the first time, a native message says so. Off, or without an icon (a smoke run, a
+/// system without a notification area), the window closes and the app exits.
+fn close_to_tray<R: Runtime>(window: &tauri::Window<R>, event: &WindowEvent) {
+    let WindowEvent::CloseRequested { api, .. } = event else { return };
+    let app = window.app_handle();
+    if !hides_on_close(window.label(), app.tray_by_id(tray::ID).is_some(), app.state::<ControllerHost>().keeps_running()) {
+        return;
+    }
+    api.prevent_close();
+    let _ = window.hide();
+    if app.state::<ControllerHost>().first_close() {
+        // Off the main thread: the message waits for its answer, and the main thread shows it.
+        let app = app.clone();
+        std::thread::spawn(move || {
+            let words = Catalog::new(app.state::<Store>().load().speaks());
+            Native { app: app.clone() }.tell(&words.message("console-confirm-title"), &words.message("console-close-told"));
+        });
+    }
+}
+
+/// Whether closing the window `label` hides it: the main window, while the controller is on or paused and its icon
+/// is in the notification area. Hiding tells the host nothing, so its rounds go on.
+fn hides_on_close(label: &str, icon: bool, keeps_running: bool) -> bool {
+    label == "main" && icon && keeps_running
 }
 
 fn main() {
@@ -148,18 +260,33 @@ fn main() {
     let store = Store::new(settings_dir());
     let mut context = tauri::generate_context!();
     settings::draw_first_paint(&mut context, store.clone());
-    builder(tauri::Builder::default(), store, Moviola::default())
+    let app = builder(tauri::Builder::default(), store, Moviola::default(), Console::of_this_machine())
         .setup(|app| {
             #[cfg(feature = "smoke")]
             smoke::start_pings(app.handle().clone());
             open_main_window(app.handle())?;
-            // A smoke run neither asks gh nor opens a dialog: it proves the webview, alone.
+            // A smoke run neither asks gh nor opens a dialog nor shows an icon: it proves the webview, alone.
             #[cfg(not(feature = "smoke"))]
-            update::start(app.handle().clone());
+            {
+                update::start(app.handle().clone());
+                tray::build(app.handle())?;
+            }
+            // A controller left on starts again only with the owner's consent to the current permission mode.
+            if let Err(error) = app.state::<ControllerHost>().boot() {
+                eprintln!("console: {error}");
+            }
+            tray::refresh(app.handle());
             Ok(())
         })
-        .run(context)
-        .expect("the app runs");
+        .on_window_event(close_to_tray)
+        .build(context)
+        .expect("the app builds");
+    app.run(|app, event| {
+        // However the app ends, the resident stops at its round's end and releases the lock.
+        if let RunEvent::Exit = event {
+            app.state::<ControllerHost>().quit();
+        }
+    });
 }
 
 /// #767, #750/V3: the brief says an error of the tracker's configuration in the language of the app's settings.
@@ -219,7 +346,18 @@ mod acl {
     use tauri::webview::InvokeRequest;
     use tauri::{WebviewUrl, WebviewWindow};
 
+    use std::sync::Mutex;
+    use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+    use std::time::Duration;
+
     use super::*;
+    use crate::controller::tests::{Answer, Stand};
+
+    /// A stand of the test's own: a state folder under `target/`, never the machine's state.
+    fn stand() -> Arc<Stand> {
+        static NEXT: AtomicUsize = AtomicUsize::new(0);
+        Arc::new(Stand::new(&format!("acl-{}", NEXT.fetch_add(1, Ordering::SeqCst))))
+    }
 
     /// The settings stay in a folder of the test's own, never the user's configuration.
     fn window_with(dir: Option<PathBuf>) -> WebviewWindow<MockRuntime> {
@@ -227,7 +365,11 @@ mod acl {
     }
 
     fn window_of(store: Store, moviola: Moviola) -> WebviewWindow<MockRuntime> {
-        let app = builder(mock_builder(), store, moviola).build(tauri::generate_context!()).expect("the mock app");
+        window_of_console(store, moviola, Console::quiet())
+    }
+
+    fn window_of_console(store: Store, moviola: Moviola, console: Console) -> WebviewWindow<MockRuntime> {
+        let app = builder(mock_builder(), store, moviola, console).build(tauri::generate_context!()).expect("the mock app");
         WebviewWindowBuilder::new(&app, "main", WebviewUrl::default()).build().expect("the main window")
     }
 
@@ -271,7 +413,75 @@ mod acl {
         // A command without arguments ignores extra fields, and none of this build's commands panics.
         invoke(&window, "get_app_info", json!({ "extra": [1, 2, 3] }), origin()).expect("extra fields are ignored");
         let settings = invoke(&window, "get_settings", json!({}), origin()).expect("get_settings is allowed");
-        assert_eq!(settings, json!({ "direction": "montaggio", "density": "compact", "language": null }));
+        assert_eq!(settings, json!({ "direction": "montaggio", "density": "compact", "language": null, "open_at_login": false }));
+        let status = invoke(&window, "get_controller_status", json!({}), origin()).expect("get_controller_status is allowed");
+        assert_eq!(status["state"], "off", "a fresh install: the controller is off");
+        let feed = invoke(&window, "get_console_feed", json!({ "cursor": 5 }), origin()).expect("get_console_feed is allowed");
+        assert_eq!((feed["status"]["state"].clone(), feed["rounds"].clone()), (json!("off"), json!([])));
+    }
+
+    /// V26 through the IPC (D1, V25): the webview asks for a start, the native confirmation says no, and nothing runs,
+    /// not in an hour either; the journal keeps the refusal. A call of another shape is refused before the host.
+    #[test]
+    fn the_controller_starts_only_after_the_native_yes() {
+        let stand = stand();
+        let answer = Answer::new(false);
+        let console = Console::of(&stand, Arc::clone(&answer), Login::answered(|_| Ok(())));
+        let window = window_of_console(Store::new(None), Moviola::default(), console);
+        let refused = invoke(&window, "set_controller_state", json!({ "action": "start" }), origin()).expect("set_controller_state is allowed");
+        assert_eq!(refused["state"], "off");
+        let asked = answer.asked.lock().unwrap().clone();
+        assert_eq!(asked.len(), 1, "the native confirmation asked once");
+        assert!(asked[0].contains("--dangerously-skip-permissions"), "the question names the permission mode: {}", asked[0]);
+        stand.clock.advance(3600.0);
+        std::thread::sleep(Duration::from_millis(100));
+        assert_eq!(stand.rounds(), 0, "no round without the owner's yes");
+        let feed = invoke(&window, "get_console_feed", json!({}), origin()).unwrap();
+        assert_eq!((feed["journal"][0]["action"].clone(), feed["journal"][0]["outcome"].clone()), (json!("start"), json!("not_confirmed")));
+        for wrong in [json!({ "action": "launch" }), json!({ "action": "Start" }), json!({ "enabled": true }), json!({})] {
+            let outcome = invoke(&window, "set_controller_state", wrong.clone(), origin());
+            assert!(outcome.is_err(), "{wrong} was accepted: {outcome:?}");
+        }
+        for wrong in [json!({ "cursor": -1 }), json!({ "cursor": "all" })] {
+            let outcome = invoke(&window, "get_console_feed", wrong.clone(), origin());
+            assert!(outcome.is_err(), "{wrong} was accepted");
+        }
+        assert_eq!(answer.asked.lock().unwrap().len(), 1, "no other question");
+    }
+
+    /// «Open at login» is off on a fresh install and asks nothing of the system until the owner turns it on; then the
+    /// system's list hears it after the file is saved. When the system refuses, the file says what it said and the
+    /// webview hears why; a change of another field leaves the list alone.
+    #[test]
+    fn open_at_login_is_off_by_default_and_goes_to_the_system() {
+        let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../target/test-settings/open-at-login");
+        let _ = std::fs::remove_dir_all(&dir);
+        let (told, refuse) = (Arc::new(Mutex::new(Vec::new())), Arc::new(AtomicBool::new(false)));
+        let (kept, refuses) = (Arc::clone(&told), Arc::clone(&refuse));
+        let login = Login::answered(move |on| {
+            if refuses.load(Ordering::SeqCst) {
+                return Err("the system refused".to_owned());
+            }
+            kept.lock().unwrap().push(on);
+            Ok(())
+        });
+        let window = window_of_console(Store::new(Some(dir.clone())), Moviola::default(), Console::of(&stand(), Answer::new(false), login));
+        assert_eq!(invoke(&window, "get_settings", json!({}), origin()).unwrap()["open_at_login"], false);
+        assert!(told.lock().unwrap().is_empty(), "nothing asked of the system before the owner");
+        let saved = invoke(&window, "set_settings", json!({ "settings": { "open_at_login": true } }), origin());
+        assert_eq!(saved.expect("saved")["open_at_login"], true);
+        assert_eq!(*told.lock().unwrap(), [true]);
+        assert!(std::fs::read_to_string(dir.join(settings::FILE)).unwrap().contains("open_at_login = true"));
+
+        refuse.store(true, Ordering::SeqCst);
+        let outcome = invoke(&window, "set_settings", json!({ "settings": { "open_at_login": false } }), origin());
+        assert!(outcome.is_err_and(|error| error.to_string().contains("the system refused")));
+        assert_eq!(invoke(&window, "get_settings", json!({}), origin()).unwrap()["open_at_login"], true, "the file says what the system does");
+
+        refuse.store(false, Ordering::SeqCst);
+        invoke(&window, "set_settings", json!({ "settings": { "density": "comfortable" } }), origin()).unwrap();
+        assert_eq!(*told.lock().unwrap(), [true], "another field leaves the list alone");
+        assert!(invoke(&window, "set_settings", json!({ "settings": { "open_at_login": "yes" } }), origin()).is_err());
     }
 
     #[test]
@@ -312,6 +522,13 @@ mod acl {
             ("plugin:updater|download", json!({ "rid": 1 })),
             ("plugin:updater|install", json!({ "rid": 1 })),
             ("plugin:updater|download_and_install", json!({ "rid": 1 })),
+            // The same for «open at login» (V03, #481): the core changes the system's list, from `set_settings`.
+            ("plugin:autostart|enable", json!({})),
+            ("plugin:autostart|disable", json!({})),
+            ("plugin:autostart|is_enabled", json!({})),
+            // The icon and its menu are the core's (#481, ADR 0002): the webview makes neither.
+            ("plugin:tray|new", json!({ "options": {} })),
+            ("plugin:menu|new", json!({ "kind": "Menu", "options": {} })),
             ("bootstrap", json!({})),
             ("read_file", json!({ "path": "/etc/passwd" })),
         ];

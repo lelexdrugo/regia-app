@@ -4,7 +4,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 
-import type { Settings } from "./bindings";
+import type { ConsoleFeedView, ControllerStatusView, Settings } from "./bindings";
 import type { Catalog } from "./i18n";
 import { appRenderer, type Check, type CorpusCase, v07 } from "./v07";
 
@@ -330,6 +330,41 @@ async function events(): Promise<Check[]> {
   return [{ name: "events: listen and unlisten with the two event permissions", ok: received > 0, detail }];
 }
 
+/**
+ * The controller of a fresh run (#481, V25): off before any consent, and a start the system's window refuses (a smoke
+ * run's always does) leaves it off, with no round, and the refusal in the journal. On the Dry engine nothing would
+ * launch even if it started: this proves the consent's gate, on each engine, through the window's commands.
+ */
+async function controller(): Promise<Check[]> {
+  try {
+    const before = await invoke<ControllerStatusView>("get_controller_status");
+    const after = await invoke<ControllerStatusView>("set_controller_state", { action: "start" });
+    await sleep(1000);
+    const feed = await invoke<ConsoleFeedView>("get_console_feed", { cursor: null });
+    const last = feed.journal.at(-1);
+    return [
+      {
+        name: "controller: off before any consent",
+        ok: before.state === "off" && before.consent_at === null,
+        detail: `${before.state}, consent ${before.consent_at ?? "none"}`,
+      },
+      {
+        name: "controller: a start the system's window refuses leaves it off",
+        ok: after.state === "off" && feed.status.state === "off" && feed.status.consent_at === null,
+        detail: `${after.state}, then ${feed.status.state}`,
+      },
+      { name: "controller: no round", ok: feed.rounds.length === 0 && !feed.status.round, detail: `${feed.rounds.length} rounds` },
+      {
+        name: "controller: the refusal in the journal",
+        ok: last?.action === "start" && last.outcome === "not_confirmed",
+        detail: last ? `${last.action} ${last.outcome}` : "no entry",
+      },
+    ];
+  } catch (error) {
+    return [{ name: "controller: the console's commands answer", ok: false, detail: String(error) }];
+  }
+}
+
 export async function runSmoke(strings: Catalog): Promise<void> {
   const report = snapshot(strings.language);
   const ordered = order();
@@ -345,6 +380,7 @@ export async function runSmoke(strings: Catalog): Promise<void> {
   checks.push(...(await navigation()));
   checks.push(...(await acl()));
   checks.push(...(await events()));
+  checks.push(...(await controller()));
 
   for (const probe of expected) {
     const seen = violations.some((violation) => matches(violation, probe));

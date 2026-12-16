@@ -1,4 +1,5 @@
-//! The app's own settings: the design system's direction, the density and the language (#475). One TOML file
+//! The app's own settings: the design system's direction, the density and the language (#475), and whether the
+//! system opens the app at login (#481). One TOML file
 //! in the per-user configuration folder, beside the agents' `agents.toml`, written only by `set_settings` and
 //! read before the first paint: `index.html` is served with them on its root element, so the page is drawn in
 //! them from its first frame, after a restart as after a reload. Every value is a closed enum, so nothing from
@@ -98,6 +99,9 @@ pub struct Settings {
     pub density: Density,
     /// The language chosen in the app, or `null` when none was: then the system's.
     pub language: Option<LanguageTag>,
+    /// The system opens the app at login (#481): off unless the owner turns it on. Opening the app never turns
+    /// the controller on without the owner's consent (`controller.rs`).
+    pub open_at_login: bool,
 }
 
 impl Settings {
@@ -126,6 +130,9 @@ pub struct SettingsChange {
     #[serde(default)]
     #[cfg_attr(test, ts(optional))]
     pub language: Option<LanguageTag>,
+    #[serde(default)]
+    #[cfg_attr(test, ts(optional))]
+    pub open_at_login: Option<bool>,
 }
 
 /// Where the file is. The app manages one: the configuration folder in a release build, the smoke run's own
@@ -163,6 +170,7 @@ impl Store {
             direction: key(&table, "direction").unwrap_or_default(),
             density: key(&table, "density").unwrap_or_default(),
             language: key(&table, "language"),
+            open_at_login: key(&table, "open_at_login").unwrap_or_default(),
         }
     }
 
@@ -179,9 +187,45 @@ impl Store {
         set("direction", change.direction.map(Direction::name));
         set("density", change.density.map(Density::name));
         set("language", change.language.map(|tag| tag.language().tag()));
+        if let Some(on) = change.open_at_login {
+            table.insert("open_at_login".to_owned(), toml::Value::Boolean(on));
+        }
         let text = toml::to_string(&table).map_err(|error| error.to_string())?;
         write(&path, &text).map_err(|error| format!("{}: {error}", path.display()))?;
         Ok(self.load())
+    }
+}
+
+/// The app's entry among the programs the system opens at login: `tauri-plugin-autostart`, called from Rust only.
+/// No capability grants `autostart:*`, so the webview reaches it only through `set_settings` (threat model V03,
+/// updated by the owner's Decision of 16/12 on #481). A test, and a smoke run, answer by themselves.
+pub struct Login {
+    answer: Option<LoginAnswer>,
+}
+
+/// What a test, or a smoke run, answers in place of the system.
+type LoginAnswer = Box<dyn Fn(bool) -> Result<(), String> + Send + Sync>;
+
+impl Login {
+    #[cfg(not(feature = "smoke"))]
+    pub fn system() -> Login {
+        Login { answer: None }
+    }
+
+    #[cfg(any(test, feature = "smoke"))]
+    pub fn answered(answer: impl Fn(bool) -> Result<(), String> + Send + Sync + 'static) -> Login {
+        Login { answer: Some(Box::new(answer)) }
+    }
+
+    /// Adds the app to the programs opened at login, or takes it away.
+    pub fn set<R: Runtime>(&self, app: &tauri::AppHandle<R>, on: bool) -> Result<(), String> {
+        if let Some(answer) = &self.answer {
+            return answer(on);
+        }
+        use tauri_plugin_autostart::ManagerExt as _;
+        let manager = app.autolaunch();
+        let done = if on { manager.enable() } else { manager.disable() };
+        done.map_err(|error| error.to_string())
     }
 }
 
@@ -278,7 +322,7 @@ mod tests {
     #[test]
     fn without_a_file_the_app_is_in_the_defaults() {
         let store = Store::new(Some(folder("none")));
-        assert_eq!(store.load(), Settings { direction: Direction::Montaggio, density: Density::Compact, language: None });
+        assert_eq!(store.load(), Settings { direction: Direction::Montaggio, density: Density::Compact, language: None, open_at_login: false });
         assert_eq!(Store::new(None).load(), Settings::default());
         assert!(Store::new(None).change(SettingsChange::default()).is_err(), "no folder, nothing to write");
     }
@@ -290,13 +334,27 @@ mod tests {
         std::fs::write(dir.join(FILE), "future = \"kept\"\ndensity = \"comfortable\"\n").unwrap();
         let store = Store::new(Some(dir.clone()));
         let saved = store.change(SettingsChange { direction: Some(Direction::Nero), ..Default::default() }).unwrap();
-        assert_eq!(saved, Settings { direction: Direction::Nero, density: Density::Comfortable, language: None });
+        assert_eq!(saved, Settings { direction: Direction::Nero, density: Density::Comfortable, language: None, open_at_login: false });
         let saved = store.change(SettingsChange { language: Some(LanguageTag::It), ..Default::default() }).unwrap();
         assert_eq!(saved.language, Some(LanguageTag::It));
         assert_eq!(saved.direction, Direction::Nero, "a change leaves the other fields as they were");
         let text = std::fs::read_to_string(dir.join(FILE)).unwrap();
         assert!(text.contains("future = \"kept\""), "{text}");
         assert!(!dir.join("interface.toml.partial").exists());
+    }
+
+    /// #481: «open at login» is off without the key, read back once saved, and off for a value that is not a boolean.
+    #[test]
+    fn open_at_login_is_off_unless_saved_on() {
+        let dir = folder("login");
+        let store = Store::new(Some(dir.clone()));
+        assert!(!store.load().open_at_login);
+        let saved = store.change(SettingsChange { open_at_login: Some(true), ..Default::default() }).unwrap();
+        assert!(saved.open_at_login);
+        assert!(std::fs::read_to_string(dir.join(FILE)).unwrap().contains("open_at_login = true"));
+        assert!(store.change(SettingsChange { density: Some(Density::Comfortable), ..Default::default() }).unwrap().open_at_login, "kept");
+        std::fs::write(dir.join(FILE), "open_at_login = \"yes\"\n").unwrap();
+        assert!(!store.load().open_at_login);
     }
 
     #[test]
@@ -336,7 +394,7 @@ mod tests {
             (Direction::Foglio, Density::Comfortable),
             (Direction::Nero, Density::Compact),
         ] {
-            let settings = Settings { direction, density, language: Some(LanguageTag::It) };
+            let settings = Settings { direction, density, language: Some(LanguageTag::It), open_at_login: false };
             let drawn = first_paint(&page, &settings).expect("index.html has a bare <html>");
             let start = drawn.find("<html").unwrap();
             let root = &drawn[start..=start + drawn[start..].find('>').unwrap()];

@@ -69,6 +69,12 @@ settings-look-help-three = The room is dark and warm, and it's the default; the 
 settings-save-failed = Not saved: { $reason }
 settings-language-help-app = It applies to the app at once, without reloading. The command line still follows the system's language.
 
+## Open at login (#481).
+
+settings-login = Open at login
+settings-login-help = The system opens the app when you log in. It does not turn the controller on: that asks for your consent in the console.
+settings-login-on = Open the app when I log in
+
 ## Updates, from the settings (#812): the round the app runs at start, run now.
 
 settings-updates = Updates

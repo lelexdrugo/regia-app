@@ -132,6 +132,8 @@ const PROBLEMS: Record<Exclude<DossierProblem, "not_pushed">, string> = {
   no_upstream: "dossier-no-upstream",
   detached_head: "dossier-detached",
   git_failed: "dossier-git-failed",
+  branch_not_pushed: "dossier-branch-not-pushed",
+  product_without_clone: "dossier-product-without-clone",
 };
 
 /** What is wrong with a dossier, in the catalog's words. */

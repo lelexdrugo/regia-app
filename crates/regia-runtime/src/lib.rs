@@ -10,6 +10,7 @@ use regia_github::GhTracker;
 use regia_i18n::{Catalog, Language};
 use regia_identity::{config_dir, env_var, prototype_env_var, state_dir};
 
+pub mod console;
 mod moviola;
 
 pub use moviola::{MoviolaError, moviola_projects, project_links, project_remote, registry_projects, tracker_links};

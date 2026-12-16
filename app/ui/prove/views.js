@@ -29,6 +29,11 @@ export const VIEWS = [
   // The sidebar's quota on a fixture (#439/D29), under and over the 75 % where nothing starts by itself.
   "#/brief?data=demo&quota=6",
   "#/console?data=demo&quota=82",
+  // The console (#481) in each state of its fixtures: off with the probes refused, paused, blocked by another holder
+  // of the lock, failed, its sources still reading or unread, the worst case, and the first read waiting or refused.
+  ...["empty", "paused", "blocked", "failed", "reading", "unread", "worst", "loading", "error"].map((data) => `#/console?data=${data}`),
+  // The setting «open at login» on (#481).
+  "#/settings?data=demo&login=on",
   ...["demo", "worst", "empty", "one", "huge"].map((data) => `#/document?data=${data}`),
   "#/corpus?data=hostile",
 ];

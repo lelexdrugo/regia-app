@@ -16,6 +16,8 @@ smoke = ["regia-core/corpus"]
 tauri-build.workspace = true
 
 [dependencies]
+# The journal's instants (`controller.rs`).
+chrono.workspace = true
 regia-core.workspace = true
 regia-i18n.workspace = true
 regia-identity.workspace = true
@@ -26,7 +28,10 @@ regia-update.workspace = true
 rfd.workspace = true
 serde.workspace = true
 serde_json.workspace = true
-tauri.workspace = true
+# The icon in the notification area (#481, ADR 0002).
+tauri = { workspace = true, features = ["tray-icon"] }
+# «Open at login» (#481), from Rust only: no capability grants `autostart:*` (threat model V03).
+tauri-plugin-autostart.workspace = true
 tauri-plugin-updater.workspace = true
 toml.workspace = true
 
