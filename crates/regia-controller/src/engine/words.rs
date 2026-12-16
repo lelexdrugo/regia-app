@@ -240,6 +240,9 @@ pub(crate) struct RegistryWords {
     pub(crate) v: String,
     pub(crate) steps: String,
     pub(crate) keep_finished_s: f64,
+    /// The decision of the line of a save that dropped changes, and its key of the keys dropped (#764).
+    pub(crate) drop_decision: String,
+    pub(crate) dropped: String,
     pub(crate) record: RegistryRecord,
     pub(crate) states: RegistryStates,
     pub(crate) origins: RegistryOrigins,

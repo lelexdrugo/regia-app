@@ -198,6 +198,13 @@ pub struct Summary {
     pub wake: Option<WakeSummary>,
     /// The tick followed a suspension of the machine.
     pub wakeup: bool,
+    /// The sessions the tick resumed (#470): the session, and the surface's word.
+    pub resumes: Vec<(String, String)>,
+    /// The messages the tick tried to send to the app's sessions it wakes (#576): the session, and the format's words
+    /// of the channel and of the outcome.
+    pub messages: Vec<(String, String, String)>,
+    /// Until when the tick waits for a suspended session (#470).
+    pub suspended_until: Option<String>,
 }
 
 impl Summary {
@@ -233,6 +240,9 @@ impl Summary {
             operations: crate::schedule::line_operations(record),
             wake,
             wakeup: record.get(&r.wakeup).and_then(Value::as_bool).unwrap_or(false),
+            resumes: crate::resume::line_resumes(record),
+            messages: crate::resume::line_messages(record),
+            suspended_until: crate::resume::line_wait(record),
         }
     }
 }
@@ -419,8 +429,8 @@ fn ascii(value: &Value) -> String {
 }
 
 /// F172: one line at the log's end, after a log past its size moved to the first copy and the older copies one
-/// up, as many as the format keeps.
-fn append_line(folder: &Path, line: &Value) -> io::Result<()> {
+/// up, as many as the format keeps. The resume writes its own lines with it too (#576: the message to a session of the app).
+pub(crate) fn append_line(folder: &Path, line: &Value) -> io::Result<()> {
     let r = &words().resident;
     let path = folder.join(&r.log);
     if fs::metadata(&path).is_ok_and(|meta| meta.len() > r.log_max_bytes) {

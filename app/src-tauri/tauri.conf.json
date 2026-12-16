@@ -30,6 +30,7 @@
     "icon": ["icons/icon.png", "icons/icon.ico"],
     "category": "DeveloperTool",
     "shortDescription": "A control room for projects worked on by coding agents",
+    "license": "MIT OR Apache-2.0",
     "windows": {
       "webviewInstallMode": {
         "type": "downloadBootstrapper",

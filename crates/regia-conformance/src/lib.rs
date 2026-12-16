@@ -58,6 +58,8 @@ pub const FAKE_PYTHON_SIDECAR: &str = "replay.json";
 
 /// The fake interpreter's exit code when it is started with an argv the case does not expect.
 pub const FAKE_PYTHON_WRONG_ARGV: u8 = 99;
+/// What it exits with when it was started in another folder than the one the case expects (#701).
+pub const FAKE_PYTHON_WRONG_CWD: u8 = 98;
 
 /// The day every fixture is recorded and checked on, so due dates mean the same on both sides: the
 /// prototype gets it through `oracle/fixed_now.py`, the product through `REGIA_TODAY`.
@@ -798,7 +800,7 @@ pub fn fixture_for_python(launch: Launch, responses: &Path, state: &Path) -> Lau
 /// beside that path. On Linux it is a hard link, so the state folders of a test run, some four hundred,
 /// share one file on disk: a copy in each filled the Linux runner's disk (#610). Elsewhere it is a copy,
 /// as before.
-fn place_fake(source: &Path, target: &Path) {
+pub fn place_fake(source: &Path, target: &Path) {
     // A link left by an earlier run in the same folder: a copy over it would empty the file it shares.
     let _ = fs::remove_file(target);
     #[cfg(target_os = "linux")]
@@ -993,6 +995,9 @@ pub struct Replay {
     /// The stdout is JSON, with the dossier's placeholder inside its strings.
     #[serde(default)]
     pub json: bool,
+    /// The folder the stand-in must be started in; not checked when absent (#701).
+    #[serde(default)]
+    pub cwd: Option<String>,
 }
 
 impl Replay {
@@ -1005,7 +1010,7 @@ impl Replay {
             Recorded::Text(text) => (text, false),
         };
         let argv = regia_exec::python::FLAGS.iter().map(|flag| (*flag).to_owned()).chain([SCRIPT.to_owned()]).chain(python).collect();
-        Replay { argv, stdout, stderr: case.recorded_stderr(), exit: case.spec.exit, json }
+        Replay { argv, stdout, stderr: case.recorded_stderr(), exit: case.spec.exit, json, cwd: None }
     }
 
     /// The replay of a run whose dossier is `dossier`: its folder where the recording has the placeholder.
@@ -1488,10 +1493,11 @@ const CONNECTIONS: &[(&str, &[&str])] = &[
     ("repository.issues.nodes.timelineItems", &["first:50"]),
     ("repository.issues.nodes.comments", &["last:20"]),
     // One issue's connections, read a page at a time. The comments' cursor is `$c` in the prototype's
-    // `commenti_issue`, `$after` in the product's; `subIssues(first:1)` only counts.
+    // `commenti_issue`, `$after` in the product's; `subIssues(first:1)` only counts. The prototype's precheck reads
+    // an issue's last hundred comments in one go (`TrackerGh.commenti`).
     ("repository.issue.blockedBy", &["first:100,after:$after"]),
     ("repository.issue.subIssues", &["first:100,after:$after", "first:1"]),
-    ("repository.issue.comments", &["first:100,after:$after", "first:100,after:$c"]),
+    ("repository.issue.comments", &["first:100,after:$after", "first:100,after:$c", "last:100"]),
     // `init`: the Projects of an owner, with their fields.
     ("repositoryOwner.projectsV2", &["first:50,after:$after"]),
     ("repositoryOwner.projectsV2.nodes.fields", &["first:50"]),
@@ -1501,6 +1507,11 @@ const CONNECTIONS: &[(&str, &[&str])] = &[
     ("node.items", &["first:100,after:$after"]),
     ("node.items.nodes.content.labels", &["first:30"]),
 ];
+
+/// The connections the prototype reads as one page with no cursor, each with the filter that marks that read: the
+/// precheck's recent comments of a project, the hundred issues updated last (#393 of the dossier). Any other read
+/// of the same path still needs its cursor.
+const ONE_PAGE: &[(&str, &str, &str)] = &[("repository.issues", "first:100", "filterBy:{since:$s,labels:[$e],states:[OPEN,CLOSED]}")];
 
 /// The types a fragment may be on, by the path of the field it is inside. A fragment on another type
 /// selects nothing on the real API, and the fake answers its fields anyway: without this a wrong type
@@ -1571,7 +1582,8 @@ fn check_selections(selections: &[Selection], path: &str) -> Result<(), String> 
         if pagination.is_empty() && allowed.is_some() {
             return Err(format!("`{here}` is a connection read with no pagination, the prototype reads it with {:?}", allowed.unwrap_or_default()));
         }
-        if !pagination.is_empty() {
+        let one_page = ONE_PAGE.iter().any(|(at, form, filter)| *at == here && pagination == *form && selection.arguments.contains(filter));
+        if !pagination.is_empty() && !one_page {
             let Some(forms) = allowed else {
                 return Err(format!("`{here}({pagination})` is a connection the prototype does not read"));
             };

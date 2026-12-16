@@ -4,11 +4,14 @@ description = "The composition root shared by the CLI and the app: from the envi
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
+license.workspace = true
 publish.workspace = true
 
 [dependencies]
 regia-core.workspace = true
 regia-git.workspace = true
 regia-github.workspace = true
+# The catalog says the configuration's errors to the CLI and the app alike (#685, #456/V17).
+regia-i18n.workspace = true
 regia-identity.workspace = true
 thiserror.workspace = true

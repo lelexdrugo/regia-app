@@ -1,9 +1,9 @@
 name: moviola-benchmark
 
 # The moviola's bench (crates/regia-moviola-bench, README.md there) on the runner images: the same `npm ci` and
-# `npm run bench` as on a desktop, with shorter phases. By hand only, never on a push: minutes are a budget on a
-# private repo, and macOS costs about ten times Linux (one run of Linux and macOS is about 0.8 USD of the monthly
-# allowance). Runners are virtual machines without a GPU of their own: their numbers show that the bench runs in
+# `npm run bench` as on a desktop, with shorter phases. By hand only, never on a push: the runs are slow, and on a
+# private repo minutes are a budget where macOS costs about ten times Linux (this repository is public, and its
+# minutes are not billed). Runners are virtual machines without a GPU of their own: their numbers show that the bench runs in
 # each engine, and are recorded without a verdict (the dossier's docs/app/piano/traguardi.md).
 on:
   workflow_dispatch:
@@ -13,6 +13,11 @@ on:
         type: choice
         options: [linux-macos, linux, macos, windows, all]
         default: linux-macos
+      repeat:
+        description: "1: T5 and the sanity check, as npm run bench. 10: the headroom, x100 with every frame drawn 10 times"
+        type: choice
+        options: ["1", "10"]
+        default: "1"
 
 permissions:
   contents: read
@@ -64,9 +69,20 @@ jobs:
         working-directory: crates/regia-moviola-bench
         run: npm test
       # T5 at x1, x10, x100 and x10 dense, three repetitions, then the sanity check: a failed check fails the job.
+      # With repeat 10, the suite's headroom step instead (README.md): x100 with every frame drawn 10 times, the
+      # cost that the refresh interval hides, in phases of 5 s so that a slow zoom still has 30 frames (#398/V5).
       - name: Benchmark
         working-directory: crates/regia-moviola-bench
-        run: npm run bench -- --label ci-${{ matrix.label }} --phase-ms 2000 --warmup-ms 800 --timeout-s 1500
+        env:
+          LABEL: ci-${{ matrix.label }}
+          REPEAT: ${{ inputs.repeat }}
+        run: |
+          if [ "$REPEAT" = 1 ]; then
+            npm run bench -- --label "$LABEL" --phase-ms 2000 --warmup-ms 800 --timeout-s 1500
+          else
+            npm run bench -- --label "$LABEL-headroom" --only main --scales 100 --repeat "$REPEAT" --no-shots \
+              --phase-ms 5000 --warmup-ms 800 --timeout-s 1500
+          fi
       - name: Summary in the job page
         if: always()
         run: |

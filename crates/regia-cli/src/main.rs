@@ -12,6 +12,7 @@ mod reads;
 mod self_update;
 mod state;
 mod task;
+mod workers;
 
 use std::io::Write;
 use std::path::PathBuf;
@@ -22,12 +23,12 @@ use clap::{Parser, Subcommand};
 use regia_agents::{
     Assignment, Diversity, Env, Https, LaunchRequest, Policy, ProbeConsent, Receipt, Role, ServiceId, Settings, SurfaceKind, UsageProbes,
 };
-use regia_core::{Brief, BriefOptions, BriefTask, TrackerConfigV1, V1Error};
+use regia_core::{Brief, BriefOptions, BriefTask, TrackerConfigV1};
 use regia_exec::{Effort, ExecError, ModelId, Program};
 use regia_facade::{Engine, FacadeError, Printed, PythonPrototype, Table};
 use regia_i18n::{Catalog, Language};
 use regia_identity::{BIN_NAME, config_dir, env_var, state_dir};
-use regia_runtime::{BriefError, dossier_dir, load_brief};
+use regia_runtime::{BriefError, config_message, dossier_dir, load_brief};
 use regia_store::{MIN_INTERVAL_S, Reading, Store};
 use serde_json::Value;
 
@@ -65,6 +66,11 @@ enum Commands {
         #[command(subcommand)]
         command: policy::PolicyCommand,
     },
+    /// The workers of the agents' app on the tasks given, read only: when each dispatch in progress last wrote, whether it waits for
+    /// a person, whether it is blocked or stopped by its session. Exits 1 when the app does not answer. Native only: the
+    /// prototype has it in a script of its own, which the facade does not start.
+    #[command(args_override_self = true)]
+    Workers(workers::WorkersArgs),
     /// The resident controller: `controller run`, the prototype's `tools/controller.py`. Its arguments exit 1 when
     /// they do not hold, as the prototype's.
     #[command(disable_help_flag = true)]
@@ -203,7 +209,7 @@ fn run(cli: Cli, catalog: &Catalog) -> Result<ExitCode, String> {
                 return passthrough(&table, &prototype, "brief", &args, catalog);
             }
             let brief = load_brief(&BriefOptions { project, ..BriefOptions::default() }).map_err(|error| match &error {
-                BriefError::Format(error) => config_error(error, catalog),
+                BriefError::Format(error) => config_message(error, catalog),
                 _ => error.to_string(),
             })?;
             eprintln!("{}", catalog.message("brief-partial"));
@@ -253,6 +259,7 @@ fn run(cli: Cli, catalog: &Catalog) -> Result<ExitCode, String> {
             Ok(ExitCode::SUCCESS)
         }
         Commands::Policy { command } => policy::run(command, catalog),
+        Commands::Workers(args) => workers::run(&args, catalog),
         Commands::Controller { args } => controller::run(&args, catalog).map(ExitCode::from),
         Commands::SelfUpdate(args) => self_update::run(&args, catalog),
         Commands::External(argv) => {
@@ -355,28 +362,12 @@ fn settings() -> Result<Settings, String> {
 }
 
 /// The tracker's configuration as every command reads it: the state folder's `tracker.json`, else the dossier's,
-/// checked against the anchor of the configuration folder.
+/// checked against the anchor of the configuration folder. An error says it as the app and `regia-runtime`'s other
+/// callers say it ([`config_message`]), and exits 1, as an invalid local configuration does (`conformita.md` §7.1): 3
+/// is a refusal, which the precheck reads as a lock held.
 fn tracker_config() -> Result<TrackerConfigV1, String> {
     TrackerConfigV1::load(state_dir().as_deref(), dossier_dir().as_deref(), config_dir().as_deref())
-        .map_err(|error| config_error(&error, &Catalog::new(Language::detect())))
-}
-
-/// An error of the tracker's configuration as the user reads it: a `tracker.json` that names another tracker than the
-/// anchor, in the catalog's words, with both trackers (T08, V17); any other as it is. Each exits 1, as an invalid
-/// local configuration does (`conformita.md` §7.1): 3 is a refusal, which the precheck reads as a lock held.
-fn config_error(error: &V1Error, catalog: &Catalog) -> String {
-    let V1Error::AnchorMismatch { file, anchor, found, anchored } = error else { return error.to_string() };
-    format!(
-        "{}{}
-  {}
-  {}
-  {}",
-        catalog.message_with("init-anchor-mismatch", "file", &file.display().to_string()),
-        catalog.message_with("init-anchor-file", "anchor", &anchor.display().to_string()),
-        catalog.message_with("init-anchor-found", "tracker", &found.to_string()),
-        catalog.message_with("init-anchor-anchored", "tracker", &anchored.to_string()),
-        catalog.message("init-anchor-again"),
-    )
+        .map_err(|error| config_message(&error, &Catalog::new(Language::detect())))
 }
 
 /// `agents show`: what `role` gets under `settings`, for work `writer` wrote.
@@ -635,6 +626,20 @@ mod tests {
         }
         assert_eq!(args(&[]).min_interval, 300);
         assert!(parse(&["budget", "--min-interval", "soon"]).is_err());
+    }
+
+    /// `workers` (#744): the help of `--dispatch` speaks of the ids, as the prototype's `test_l_help_di_dispatch_dice_degli_id`;
+    /// `--task` takes one number at least, and only numbers.
+    #[test]
+    fn the_workers_command_takes_its_options() {
+        use clap::CommandFactory;
+        let mut command = Cli::command();
+        let help = command.find_subcommand_mut("workers").expect("the workers command").render_long_help().to_string();
+        assert!(help.contains("--dispatch") && help.contains("ids"), "{help}");
+        assert!(parse(&["workers", "--task", "10", "11", "--json", "--dispatch"]).is_ok());
+        for wrong in [&["workers"][..], &["workers", "--task"], &["workers", "--task", "ten"]] {
+            assert!(parse(wrong).is_err(), "{wrong:?}");
+        }
     }
 
     /// Python's `format(x, "g")`, as Python 3.12 prints these values.

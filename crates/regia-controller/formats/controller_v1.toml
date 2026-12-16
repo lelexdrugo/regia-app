@@ -164,6 +164,13 @@ cursor = "passi"
 v = "v"
 steps = "passi"
 keep_finished_s = 604800.0
+# A save that kept the stored copy of a record over this controller's change (#764): a line of `controller.log` beside
+# the database, with the tick's `v`, the instant the save was given as `t`, this decision, and under the key after it
+# each key whose change the save dropped, with how many saves of it in a row dropped it (one a tick for a message's
+# attempt of the resume). The registry does not know the tick's number: no `giro`. It is written while the tick runs,
+# so the tick's own line stays the log's last. Provisional, for the gate of names (#223).
+drop_decision = "registro-scarto"
+dropped = "scartati"
 
 [registry.record]
 project = "progetto"

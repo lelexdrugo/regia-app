@@ -4,6 +4,7 @@ description = "The CLI: the agents' interface and the only entry point of the En
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
+license.workspace = true
 publish.workspace = true
 
 [[bin]]
