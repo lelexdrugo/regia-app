@@ -2973,6 +2973,7 @@ name = "regia-app"
 version = "0.0.4"
 dependencies = [
  "base64 0.23.1",
+ "chrono",
  "minisign",
  "regia-core",
  "regia-i18n",

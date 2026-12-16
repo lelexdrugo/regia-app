@@ -16,6 +16,8 @@ smoke = ["regia-core/corpus"]
 tauri-build.workspace = true
 
 [dependencies]
+# The journal's instants (`controller.rs`).
+chrono.workspace = true
 regia-core.workspace = true
 regia-i18n.workspace = true
 regia-identity.workspace = true

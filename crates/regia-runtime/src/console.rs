@@ -34,7 +34,8 @@ use regia_core::{Registry, Status, Tracker, TrackerBinding, TrackerConfigV1};
 use regia_git::{DossierProject, WarningsRequest, dossier_warnings};
 use regia_github::GhTracker;
 use regia_identity::{config_dir, state_dir};
-use regia_store::{CursorName, LockStatus, MIN_INTERVAL_S, ProjectId, Store, SystemClock};
+pub use regia_store::Store;
+use regia_store::{CursorName, LockStatus, MIN_INTERVAL_S, ProjectId, SystemClock};
 use serde_json::{Map, Value};
 use toml::Table;
 
@@ -240,6 +241,15 @@ impl ResidentSpec {
             interval_s: None,
         }
     }
+}
+
+/// The state folder of this machine, as every command finds it: the environment's, or the platform's.
+///
+/// # Errors
+///
+/// A system with no such folder, or one the store refuses, as inside the temporary folder.
+pub fn state_folder() -> Result<PathBuf, String> {
+    regia_store::default_folder().map_err(|error| error.to_string())
 }
 
 /// The agents' settings as the CLI reads them: the configuration folder's, or the defaults without one.
@@ -1065,6 +1075,24 @@ pub fn idle_precheck_line(t: &str) -> (i32, String) {
         i32::try_from(exit).unwrap_or(3),
         Value::Object(line).to_string(),
     )
+}
+
+/// Takes the controller's lock as `holder` for ten minutes, as another controller of this machine would, or
+/// releases it: for a test. Whether it was taken.
+///
+/// # Errors
+///
+/// A holder that is blank, or a state the store cannot use.
+#[doc(hidden)]
+pub fn hold_controller_lock(store: &Store, holder: &str, take: bool) -> Result<bool, String> {
+    let holder = regia_store::Holder::new(holder).map_err(|error| error.to_string())?;
+    let outcome = if take {
+        let ttl = regia_store::Ttl::from_secs(600).map_err(|error| error.to_string())?;
+        store.acquire_lock(&reserved()?, &holder, ttl)
+    } else {
+        store.release_lock(&reserved()?, &holder)
+    };
+    outcome.map(|outcome| outcome.is_ok()).map_err(|error| error.to_string())
 }
 
 /// A precheck that answers the same line at every round: idle, nothing new.

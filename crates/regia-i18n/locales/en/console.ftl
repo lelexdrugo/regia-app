@@ -29,3 +29,18 @@ console-locks-empty = No step open.
 console-locks-until = until { $when }
 console-log = Log
 console-log-empty = Empty log.
+
+## The controller in the app (#481): its native questions and its icon in the notification area.
+
+console-confirm-title = { -product }: the controller
+console-confirm-start = Turn the controller on? It runs a round every { $minutes } minutes and starts a step for each project with work, until you pause it or turn it off.
+console-confirm-resume = Resume the controller? The next round starts now, unless another controller holds the lock.
+console-confirm-round = Run one round now? If a project has work, a step starts.
+console-permission-mode = The workers start without asking for approvals and without a sandbox: they can read and change every file your user can, run any program and use the network.
+console-permission-flags = In technical terms: { $flags }.
+console-consent-first = This is the controller's first start on this computer: your yes is kept as your consent to this permission mode. If the mode changes, the app asks again.
+console-close-told = The window closes and the controller keeps running: it is the icon in the notification area. To stop it, choose «Quit» from that icon's menu.
+console-tray-open = Open
+console-tray-pause = Pause
+console-tray-resume = Resume
+console-tray-quit = Quit
