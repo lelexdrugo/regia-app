@@ -247,3 +247,45 @@ moviola-groups = { $moments ->
            *[other] { $groups } gruppi
         } per corsia: ingrandisci per vederli uno per uno, con i loro anelli.
     }
+moviola-list-group = Gruppo { $position } di { $total }
+moviola-list-moments = { $n ->
+        [one] un momento
+       *[other] { $n } momenti
+    }
+moviola-list-span = da { $from } a { $to }
+moviola-list-kind = { $kind }: { $n }
+moviola-list-at-risk = { $n ->
+        [one] uno a rischio
+       *[other] { $n } a rischio
+    }
+moviola-list-waiting = { $n ->
+        [one] uno aspetta te
+       *[other] { $n } aspettano te
+    }
+moviola-list-level-groups = Da lontano: i momenti sono disegnati in gruppi per corsia, e l'elenco va di gruppo in gruppo.
+moviola-list-level-detail = Da vicino: ogni momento è disegnato, e l'elenco va da un momento all'altro nel tempo.
+moviola-keys-pages = Sul palco: dieci momenti indietro o avanti; da lontano, il gruppo prima o dopo
+moviola-text-title = La storia come testo
+moviola-text-lead = { $n ->
+        [one] Un momento
+       *[other] { $n } momenti
+    } su { $lanes ->
+        [one] una corsia
+       *[other] { $lanes } corsie
+    }: prima in ordine di tempo, poi direzione per direzione. La storia che il palco disegna, da leggere riga per riga.
+moviola-text-index = In ordine di tempo
+moviola-text-direction = Direzione:
+moviola-text-state = Stato
+moviola-text-reason = Perché
+moviola-text-label = M{ $n }
+
+## `moviola consolidate` (#491): ciò che dice su stderr, con exit 1. Il suo JSON su stdout è il contratto. Un messaggio
+## prende al più una variabile: il codice aggiunge il motivo del lettore dopo ": ". Le frasi sono quelle del prototipo.
+
+moviola-error = errore: { $reason }
+moviola-unknown-project = progetto sconosciuto o senza cartella: { $project }
+moviola-registry-unreadable = registro dei progetti illeggibile ({ $file })
+moviola-registry-not-a-list = il registro dei progetti deve essere una lista
+moviola-registry-tracker = non riesco a leggere il registro dei progetti: { $reason }
+moviola-store-temporary = lo store non può stare in { $folder }: Storage Sense lo svuota
+moviola-store-no-folder = nessuna cartella per lo store dell'attività: imposta { $variable }

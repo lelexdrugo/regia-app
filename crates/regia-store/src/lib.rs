@@ -9,17 +9,23 @@
 
 mod budget;
 mod clock;
+mod compaction;
 mod cursor;
 mod db;
+mod declaration_reader;
 mod declarations;
 mod folder;
+mod held;
 mod lease;
 mod lock;
+#[cfg(test)]
+mod prototype_cases;
 mod state_file;
 mod step;
 mod time;
 mod usage;
 mod v1;
+mod work;
 
 use std::fmt;
 use std::path::{Path, PathBuf};
@@ -33,8 +39,11 @@ pub use budget::{BudgetError, MIN_INTERVAL_S, NO_VALUE, NOTE_OVERTAKEN, NOTE_RUN
 pub use clock::{Clock, ManualClock, SystemClock};
 pub use cursor::CursorName;
 pub use db::{BUSY_WAIT, Row, SqliteError};
+pub use compaction::{Compacted, CompactionError, CompactionPolicy, compact_declarations, log_folder};
+pub use declaration_reader::{LogReadError, LoggedDeclaration, declared_instant, read_declarations, split_lines};
 pub use declarations::{Declaration, DeclarationError, Declared, SessionIds, declarations_folder, step_role, write_declaration};
 pub use folder::{database_name, default_folder, is_within, temporary_folder};
+pub use held::{AsHolder, Fenced};
 pub use lease::{LeaseEntry, TaskNumber};
 pub use lock::{LockOutcome, LockState, LockStatus, LockView, ViewField};
 pub use state_file::{read_state_file, remove_state_file, write_state_file};
@@ -43,6 +52,7 @@ pub use step::{
     step_commit_message,
 };
 pub use time::{Precision, WallTime};
+pub use work::{WorkCleaned, WorkError, WorkPolicy, clean_work, work_folder};
 pub use usage::{CacheInfo, NO_DATA, ProviderUsage, Reading, Served, TokenState, TokenStatus, UsageStatus, Window, round_to_tenth};
 
 /// The state database of one folder, and the clock its expiries are read on.
@@ -134,6 +144,10 @@ pub enum StoreError {
         #[source]
         source: SqliteError,
     },
+    /// The database is not in the rollback journal (`delete`) the lock depends on, and SQLite did not put it
+    /// back: it is in `mode` still, because another connection holds it or for another reason.
+    #[error("the state database {} is in journal mode `{mode}`, not `delete`, and could not be put back", file.display())]
+    JournalMode { file: PathBuf, mode: String },
     #[error("the state is in use by another process")]
     InUse,
     #[error("cannot read the state database")]

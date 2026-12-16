@@ -19,22 +19,31 @@ use std::path::{Path, PathBuf};
 use regia_exec::{ExecError, ModelId, Pin, Program};
 use serde::{Deserialize, Serialize};
 
+mod chats;
 mod cli;
 mod gates;
 mod https;
 mod launch;
 mod orca;
 mod policy;
+pub mod suspension;
 mod usage;
 mod wake;
 
-pub use cli::{Cli, WAKE_PROMPT, Waits};
+pub use chats::{
+    CHAT_ENTRYPOINT, ChatHost, DryMessenger, Known, Messenger, NoChatHost, OrcaChats, WakeChannel, chat_host, chat_wake_command, coordinated_workers,
+    messenger, session_by_marker, worker_ids, worker_wake_command,
+};
+pub use cli::{Cli, ResumeRequest, Resumed, WAKE_PROMPT, Waits};
 pub use gates::{Gate, GateError, Gates};
 pub use https::{Https, TIMEOUT};
 pub use launch::{
     Dry, Label, LaunchError, LaunchRequest, LaunchSurface, Receipt, SurfaceKind, launch_with_fallback, read_prompt_file,
 };
-pub use orca::{Auto, Orca, OrcaWaits, PROMPT_IN_ARGV_MAX, surface};
+pub use orca::{
+    Auto, Blocked, DispatchRead, DispatchState, Orca, OrcaWaits, OrcaWorkers, PROMPT_IN_ARGV_MAX, SessionCause, StatusMessage, TaskDispatches, WAITING_ACTIVITIES, WorkerBeat,
+    WorkerThresholds, read_dispatches, read_workers, running_dispatches, running_workers, session_cause, surface,
+};
 pub use policy::{Assignment, Diversity, Fallback, Policy, Role, Settings, SettingsError, Tier};
 pub use usage::{
     Bearer, CLAUDE_URL, CODEX_URL, MACOS_CLAUDE, PROBES_OFF, Platform, ProbeConsent, TOKEN_WARNING_S, Transport, TransportError,

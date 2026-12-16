@@ -13,6 +13,9 @@ pub(crate) struct Format {
     pub(crate) outcomes: Outcomes,
     pub(crate) payload: PayloadWords,
     pub(crate) project: ProjectWords,
+    pub(crate) dossier: DossierWords,
+    pub(crate) workers: WorkersWords,
+    pub(crate) answers: AnswersWords,
     pub(crate) backlog: BacklogWords,
     pub(crate) cursor: CursorWords,
     pub(crate) events: EventsWords,
@@ -135,6 +138,48 @@ pub(crate) struct ProjectWords {
     pub(crate) tasks: String,
     pub(crate) max_tasks: usize,
     pub(crate) backlog_tasks: String,
+    pub(crate) blocked: String,
+    pub(crate) silent_tasks: String,
+    pub(crate) blocked_tasks: String,
+    pub(crate) answer_tasks: String,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct DossierWords {
+    pub(crate) key: String,
+    pub(crate) problem: String,
+    pub(crate) branch: String,
+    pub(crate) ahead: String,
+    pub(crate) task: String,
+    pub(crate) repo: String,
+    pub(crate) expected: String,
+    pub(crate) others: String,
+    pub(crate) branch_not_pushed: String,
+    pub(crate) max_branches: usize,
+    pub(crate) repo_key: String,
+    pub(crate) products_key: String,
+    pub(crate) sites_key: String,
+    /// Below this many seconds before the tick's deadline the dossier is not read.
+    pub(crate) left_min_s: f64,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct WorkersWords {
+    pub(crate) read_s: f64,
+    pub(crate) margin_s: f64,
+    pub(crate) grace_s: f64,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct AnswersWords {
+    pub(crate) consultation: String,
+    pub(crate) stale_margin_s: f64,
+    pub(crate) recent_s: f64,
+    pub(crate) recent_total_s: f64,
+    pub(crate) recent_margin_s: f64,
 }
 
 #[derive(Debug, Deserialize)]
@@ -245,6 +290,8 @@ pub(crate) struct SeriesWords {
     pub(crate) contended: String,
     pub(crate) events: String,
     pub(crate) backlog: String,
+    pub(crate) silent: String,
+    pub(crate) blocked: String,
     pub(crate) digest_length: usize,
 }
 

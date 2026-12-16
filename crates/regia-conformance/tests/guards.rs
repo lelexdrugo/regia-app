@@ -57,7 +57,7 @@ fn only_the_identity_crate_spells_the_name_in_a_string() {
 /// prototype's output does, and they may be in the sources. Every other word of the table that is four letters
 /// or more is Italian, and guarded (#559, #435/V9). Each is a word of the table today: a word no longer
 /// there is a stale exception, and a test says so.
-const ALSO_ENGLISH: [&str; 7] = ["closedat", "come", "createdat", "orca", "statereason", "tracker", "updatedat"];
+const ALSO_ENGLISH: [&str; 8] = ["closedat", "come", "createdat", "data", "orca", "statereason", "tracker", "updatedat"];
 
 /// Where a word of the brief's table is also the prototype's field of another command, read as data: the
 /// budget's, the policy's, the moviola's and the agents' files. They are outside the brief, and outside the

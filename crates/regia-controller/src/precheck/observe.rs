@@ -1,8 +1,9 @@
 //! A tick of the precheck: the registry of the active projects, each project observed, and the decision
 //! among them. The order of the reads is the prototype's, so the first fault is the same one.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
+use regia_agents::{WorkerBeat, WorkerThresholds};
 use regia_core::{GraphOrder, IssueState, Lever, LeverValue, Local, LocalStatus, Origin, Policy, Status, Task, graph_order, signature_role};
 use regia_store::WallTime;
 
@@ -12,7 +13,7 @@ use super::series;
 use super::cursor::{self, Since};
 use super::line::{Json, Reason};
 use super::v1::format;
-use super::{Fault, Issue, Options, Sources, Verdict};
+use super::{DossierRequest, DossierWarning, Fault, Issue, Options, Sources, Verdict};
 
 /// The statuses of an active project's Objective.
 const ACTIVE: [Status; 3] = [Status::Approved, Status::InProgress, Status::Decision];
@@ -26,6 +27,9 @@ struct Project<'a> {
     id: String,
     wip: Option<&'a str>,
     folder: Option<&'a str>,
+    repo: Option<&'a str>,
+    products: Option<&'a str>,
+    sites: Option<&'a str>,
 }
 
 /// What a project's observation found: its reason, the instant of its cursor as the line writes it, and
@@ -38,6 +42,12 @@ struct Observation {
     tasks: Vec<u64>,
     /// The first numbers of the backlog to formulate, in the graph's order.
     backlog: Vec<u64>,
+    /// The tasks whose worker went silent, then blocked, in a new episode (#210, #641): their numbers only, the app's
+    /// ids stay in its adapter.
+    silent_tasks: Vec<u64>,
+    blocked_tasks: Vec<u64>,
+    /// The first tasks of the owner's answers outside Decision and Proposal (#393), by number.
+    answer_tasks: Vec<u64>,
     /// Whether the tick counts towards a stall: new activity, or a held lock (#466).
     countable: bool,
     /// The digest of what a countable tick observed.
@@ -46,13 +56,15 @@ struct Observation {
     objective_in_decision: bool,
     /// The series after this tick.
     accounted: series::Accounted,
+    /// The dossier's warnings, `None` when they were not read.
+    dossier: Option<Vec<DossierWarning>>,
 }
 
 impl Observation {
-    /// The number of events: the counts written before the first optional one.
+    /// The number of events: the counts written before the first optional one, the workers' included.
     fn events(&self) -> i64 {
         let words = &format().project;
-        let events = [&words.ready, &words.reports, &words.answers, &words.inbox, &words.leases, &words.silent];
+        let events = [&words.ready, &words.reports, &words.answers, &words.inbox, &words.leases, &words.silent, &words.blocked];
         self.counts.iter().filter(|(key, _)| events.iter().any(|event| event.as_str() == *key)).map(|(_, count)| count).sum()
     }
 
@@ -72,14 +84,21 @@ impl Observation {
         if !self.backlog.is_empty() {
             fields.push((words.backlog_tasks.clone(), numbers(&self.backlog)));
         }
-        // #466: the silent workers' tasks follow the backlog's, each only when it applies.
+        // The workers' tasks, then the answers', each only when it applies.
+        for (key, list) in [(&words.silent_tasks, &self.silent_tasks), (&words.blocked_tasks, &self.blocked_tasks), (&words.answer_tasks, &self.answer_tasks)] {
+            if !list.is_empty() {
+                fields.push((key.clone(), numbers(list)));
+            }
+        }
         if self.accounted.count > 0 {
             fields.push((format().series.key.clone(), Json::Int(self.accounted.count)));
         }
         if self.accounted.postponed {
             fields.push((format().series.postponed.clone(), Json::Bool(true)));
         }
-        // #466: the dossier's warnings follow here.
+        if let Some(warnings) = self.dossier.as_ref().filter(|warnings| !warnings.is_empty()) {
+            fields.push((format().dossier.key.clone(), compact_dossier(warnings)));
+        }
         Json::Object(fields)
     }
 }
@@ -107,6 +126,21 @@ fn signed_by_the_regia(body: &str) -> bool {
     signature_role(body).is_some_and(|role| role != regia_core::SignatureRole::Owner.word())
 }
 
+/// A consultation (#68 of the dossier): a comment whose text starts with its word, after the blanks Python's
+/// `lstrip` takes, is context and never wakes, whoever signs it.
+fn consultation(body: &str) -> bool {
+    body.trim_start_matches(|c: char| c.is_whitespace() || ('\u{1c}'..='\u{1f}').contains(&c)).starts_with(&format().answers.consultation)
+}
+
+/// An issue that waits for the owner and did not change since the cursor (#589 of the dossier): its `updatedAt`
+/// no later than the step's instant less the margin. A new or edited comment moves `updatedAt`, so a stale issue
+/// has no answer to read. Without a cursor, without `updatedAt` or with one that does not read it is not stale: in
+/// doubt it is read.
+fn stale(task: &Task, t: Option<WallTime>) -> bool {
+    let (Some(t), Some(updated)) = (t, WallTime::parse_iso(&task.updated_at)) else { return false };
+    t.checked_add_secs(-format().answers.stale_margin_s).is_some_and(|limit| updated <= limit)
+}
+
 /// Whether an item can be drained from the backlog (#211): not a parent with open sub-issues, not blocked
 /// nor with its dependencies read only in part, and not parked. A new Inbox item must be so too to be an
 /// event (#393): one born parked or blocked wakes nobody.
@@ -117,14 +151,50 @@ fn drainable(task: &Task) -> bool {
         && !task.labels.iter().any(|label| *label == format().backlog.parked)
 }
 
-/// Observes one active project. `issues` are every open issue, of every project.
+/// Episodes of the workers: each a task, with the instant its threshold passed.
+type Episodes = Vec<(u64, WallTime)>;
+
+/// The episodes of the workers of the project's tasks in progress (#210, #641), each a task with the instant its
+/// threshold passed: the silent ones, which wait for nobody and are not blocked, then the blocked ones. An episode
+/// counts once its instant is past `now` and after the cursor's `t`: the step that looks moves `t`, and the same
+/// episode wakes no more; a worker that writes again and stops is another instant. Of several dispatches of a task
+/// the most recent counts.
+fn episodes(beats: Option<Vec<WorkerBeat>>, wanted: &BTreeSet<u64>, in_progress: &BTreeSet<u64>, now: WallTime, t: Option<WallTime>, thresholds: WorkerThresholds) -> (Episodes, Episodes) {
+    let mut last: BTreeMap<u64, WorkerBeat> = BTreeMap::new();
+    for beat in beats.into_iter().flatten().filter(|beat| wanted.contains(&beat.task)) {
+        if last.get(&beat.task).is_none_or(|seen| beat.last > seen.last) {
+            last.insert(beat.task, beat);
+        }
+    }
+    let (mut silent, mut blocked) = (Vec::new(), Vec::new());
+    for (task, beat) in last.iter().filter(|(task, _)| in_progress.contains(task)) {
+        let new = |threshold: f64| beat.last.checked_add_secs(threshold).filter(|at| now > *at && t.is_none_or(|t| *at > t));
+        if !beat.waiting && beat.blocked.is_none()
+            && let Some(at) = new(thresholds.silence_s)
+        {
+            silent.push((*task, at));
+        }
+        if beat.blocked.is_some()
+            && let Some(at) = new(thresholds.block_s)
+        {
+            blocked.push((*task, at));
+        }
+    }
+    (silent, blocked)
+}
+
+/// Observes one active project at `now`. `issues` are every open issue, of every project, and `in_progress_all`
+/// their tasks in progress, whose workers are read once a tick.
+#[allow(clippy::too_many_arguments)]
 fn observe(
     sources: &dyn Sources,
     project: &Project<'_>,
     issues: &[Issue],
+    in_progress_all: &BTreeSet<u64>,
     graph: &GraphOrder,
     leases: &[super::ExpiredLease],
     policy: &Policy,
+    now: WallTime,
 ) -> Result<Observation, Fault> {
     let wip = registry_number(project.wip, "wip", DEFAULT_WIP)?;
     let mine: Vec<&Task> = issues.iter().map(|issue| &issue.task).filter(|task| task.project.as_deref() == Some(project.id.as_str())).collect();
@@ -150,10 +220,14 @@ fn observe(
             counts: Vec::new(),
             tasks: Vec::new(),
             backlog: Vec::new(),
+            silent_tasks: Vec::new(),
+            blocked_tasks: Vec::new(),
+            answer_tasks: Vec::new(),
             countable: true,
             digest: Some(series::digest(&Json::List(facts))),
             objective_in_decision,
             accounted: series::Accounted::default(),
+            dossier: None,
         });
     }
 
@@ -192,12 +266,23 @@ fn observe(
         .collect();
     new_reports.sort_unstable();
     let reports = new_reports.len();
+    if !in_progress.is_empty() {
+        // While the comments are read (#210).
+        sources.start_workers(in_progress_all, now);
+    }
     let waiting: Vec<&Task> = mine.iter().copied().filter(|task| task.status.is_some_and(Status::waits_on_owner)).collect();
     let mut answer_ids: Vec<i64> = Vec::new();
+    // The issues whose comments this loop read: a stale one (#589) is left to the read of the recent comments,
+    // which goes by `updatedAt` too.
+    let mut read: BTreeSet<u64> = BTreeSet::new();
     for task in &waiting {
+        if stale(task, t) {
+            continue;
+        }
+        read.insert(task.number);
         for comment in sources.comments(task.number).map_err(Fault::tracker)? {
-            // A comment the step wrote itself, then one the regia signed, is not an answer.
-            if comment.id.is_some_and(|id| own_comments.contains(&i128::from(id))) || signed_by_the_regia(&comment.body) {
+            // A comment the step wrote itself, then one the regia signed or a consultation, is not an answer.
+            if comment.id.is_some_and(|id| own_comments.contains(&i128::from(id))) || signed_by_the_regia(&comment.body) || consultation(&comment.body) {
                 continue;
             }
             let new = match t {
@@ -212,9 +297,33 @@ fn observe(
             }
         }
     }
+    // The owner's answers outside Decision and Proposal (#393): who answers and changes the status at once takes the
+    // issue off the list above, and steering on an Objective, an approved task, one in progress or one just closed
+    // was never on it. The same rule as above, once a comment, one read a project; an instant that does not read
+    // skips its comment, as nothing of this read fails the tick.
+    let mut answer_tasks: BTreeSet<u64> = BTreeSet::new();
+    if let Some(t) = t {
+        for comment in sources.recent_comments(&project.id, t).unwrap_or_default() {
+            let id = i64::try_from(comment.id).unwrap_or(i64::MAX);
+            if read.contains(&comment.number)
+                || own_comments.contains(&i128::from(comment.id))
+                || answer_ids.contains(&id)
+                || signed_by_the_regia(&comment.body)
+                || consultation(&comment.body)
+            {
+                continue;
+            }
+            if WallTime::parse_iso(&comment.created_at).is_some_and(|created| created > t) {
+                answer_ids.push(id);
+                answer_tasks.insert(comment.number);
+            }
+        }
+    }
     answer_ids.sort_unstable();
     let answers = answer_ids.len();
-    // #466: the silent workers of the tasks in progress are read here, after the comments.
+    // After the comments of the tracker: the read of the workers started before them.
+    let beats = if in_progress.is_empty() { None } else { sources.workers() };
+    let (silent, blocked) = episodes(beats, in_progress_all, &in_progress, now, t, sources.worker_thresholds());
 
     let words = &format().project;
     let count = |n: usize| i64::try_from(n).unwrap_or(i64::MAX);
@@ -225,6 +334,11 @@ fn observe(
         (words.inbox.as_str(), count(inbox)),
         (words.leases.as_str(), count(expired)),
     ];
+    for (key, episodes) in [(&words.silent, &silent), (&words.blocked, &blocked)] {
+        if !episodes.is_empty() {
+            counts.push((key.as_str(), count(episodes.len())));
+        }
+    }
     if ready_all.len() > ready.len() {
         counts.push((words.blocked_by_wip.as_str(), count(ready_all.len() - ready.len())));
     }
@@ -251,6 +365,8 @@ fn observe(
         Reason::Answers => answers,
         Reason::Reports => reports,
         Reason::Leases => expired,
+        // The blocked first, then the silent: one reason.
+        Reason::SilentWorkers => blocked.len() + silent.len(),
         Reason::Ready => ready.len(),
         Reason::Inbox if !at_cap => inbox,
         _ => 0,
@@ -295,6 +411,13 @@ fn observe(
             numbers(&inbox_items),
             numbers(&expired_tasks),
         ];
+        // An episode is its task and the instant its threshold passed.
+        for (tag, episodes) in [(&series.silent, &silent), (&series.blocked, &blocked)] {
+            if !episodes.is_empty() {
+                let pairs = episodes.iter().map(|(task, at)| Json::List(vec![Json::Int(i64::try_from(*task).unwrap_or(i64::MAX)), Json::Str(at.to_iso_seconds())]));
+                facts.extend([Json::Str(tag.clone()), Json::List(pairs.collect())]);
+            }
+        }
         if !backlog.is_empty() {
             let mut sorted = backlog.clone();
             sorted.sort_unstable();
@@ -311,11 +434,71 @@ fn observe(
         counts,
         tasks,
         backlog,
+        silent_tasks: silent.iter().map(|(task, _)| *task).collect(),
+        blocked_tasks: blocked.iter().map(|(task, _)| *task).collect(),
+        answer_tasks: answer_tasks.into_iter().take(words.max_tasks).collect(),
         countable,
         digest,
         objective_in_decision,
         accounted: series::Accounted::default(),
+        dossier: None,
     })
+}
+
+/// Python's `str.strip()` leaves nothing of `text`: its blanks, `\x1c` to `\x1f` included.
+fn blank(text: &str) -> bool {
+    text.trim_matches(|c: char| c.is_whitespace() || ('\u{1c}'..='\u{1f}').contains(&c)).is_empty()
+}
+
+/// The prototype's reading of a project's dossier in `osserva`: the warnings of its dossier, asked after the reads of its
+/// events, so that a slow git does not delay them. Without a folder they are not asked; the products and their
+/// sites go with the question only when the registry names products, and the tasks in progress only when there are
+/// some (#549, #646).
+fn dossier_of(sources: &dyn Sources, project: &Project<'_>, in_progress_all: &BTreeSet<u64>) -> Option<Vec<DossierWarning>> {
+    let folder = project.folder?;
+    let products = project.products.filter(|products| !blank(products));
+    let request = DossierRequest {
+        folder: folder.to_owned(),
+        repo: project.repo.map(str::to_owned),
+        products: products.map(str::to_owned),
+        sites: products.and(project.sites).filter(|sites| !blank(sites)).map(str::to_owned),
+        in_progress: in_progress_all.clone(),
+    };
+    sources.dossier_warnings(&request)
+}
+
+/// The prototype's `_dossier_compatto`: of each warning its problem, branch, commits ahead and repo; of a worker's
+/// branch not pushed its task and whether a gate holds it too, the first few, then one entry with how many others.
+fn compact_dossier(warnings: &[DossierWarning]) -> Json {
+    let words = &format().dossier;
+    let entry = |warning: &DossierWarning, of_branch: bool| {
+        let mut fields = vec![(words.problem.clone(), Json::Str(warning.problem.clone()))];
+        if let Some(branch) = &warning.branch {
+            fields.push((words.branch.clone(), Json::Str(branch.clone())));
+        }
+        if let Some(ahead) = warning.ahead {
+            fields.push((words.ahead.clone(), Json::Int(ahead)));
+        }
+        if let Some(task) = warning.task.filter(|_| of_branch) {
+            fields.push((words.task.clone(), Json::Int(task)));
+        }
+        if let Some(repo) = &warning.repo {
+            fields.push((words.repo.clone(), Json::Str(repo.clone())));
+        }
+        if of_branch && warning.expected {
+            fields.push((words.expected.clone(), Json::Bool(true)));
+        }
+        Json::Object(fields)
+    };
+    let of_branch = |warning: &&DossierWarning| warning.problem == words.branch_not_pushed;
+    let branches: Vec<&DossierWarning> = warnings.iter().filter(of_branch).collect();
+    let mut out: Vec<Json> = warnings.iter().filter(|warning| !of_branch(warning)).map(|warning| entry(warning, false)).collect();
+    out.extend(branches.iter().take(words.max_branches).map(|warning| entry(warning, true)));
+    if branches.len() > words.max_branches {
+        let others = i64::try_from(branches.len() - words.max_branches).unwrap_or(i64::MAX);
+        out.push(Json::Object(vec![(words.problem.clone(), Json::Str(words.branch_not_pushed.clone())), (words.others.clone(), Json::Int(others))]));
+    }
+    Json::List(out)
 }
 
 /// The policy's source as the prototype names it: `file` or `default`, with `+locale` when an override
@@ -458,7 +641,18 @@ fn tick(sources: &dyn Sources, options: &Options, now: WallTime) -> Result<Verdi
         if status.is_some_and(|status| ACTIVE.contains(&status)) && (options.projects.is_empty() || options.projects.contains(id)) {
             let fields = issue.registry.as_ref();
             let priority = registry_number(fields.and_then(|fields| fields.priority.as_deref()), "priority", DEFAULT_PRIORITY)?;
-            active.push((priority, Project { id: id.clone(), wip: fields.and_then(|fields| fields.wip.as_deref()), folder: fields.and_then(|fields| fields.folder.as_deref()) }));
+            let field = |pick: fn(&super::ObjectiveRegistry) -> &Option<String>| fields.and_then(|fields| pick(fields).as_deref());
+            active.push((
+                priority,
+                Project {
+                    id: id.clone(),
+                    wip: field(|fields| &fields.wip),
+                    folder: field(|fields| &fields.folder),
+                    repo: field(|fields| &fields.repo),
+                    products: field(|fields| &fields.products),
+                    sites: field(|fields| &fields.sites),
+                },
+            ));
         }
     }
     active.sort_by(|(a, left), (b, right)| (a, &left.id).cmp(&(b, &right.id)));
@@ -471,11 +665,16 @@ fn tick(sources: &dyn Sources, options: &Options, now: WallTime) -> Result<Verdi
     // The graph's measures, once a tick, on every open issue of every project.
     let tasks: Vec<Task> = issues.iter().map(|issue| issue.task.clone()).filter(|task| task.state == IssueState::Open).collect();
     let graph = graph_order(&tasks);
+    // The tasks in progress of every project, whose workers are read once a tick.
+    let in_progress_all: BTreeSet<u64> =
+        issues.iter().map(|issue| &issue.task).filter(|task| !task.objective && task.status == Some(Status::InProgress)).map(|task| task.number).collect();
 
     let policy = sources.policy();
     let mut observations = Vec::new();
     for (_, project) in &active {
-        observations.push(observe(sources, project, &issues, &graph, &leases, &policy)?);
+        let mut observation = observe(sources, project, &issues, &in_progress_all, &graph, &leases, &policy, now)?;
+        observation.dossier = dossier_of(sources, project, &in_progress_all);
+        observations.push(observation);
     }
     let max = options.budget_max.unwrap_or(policy.automatic_max_pct);
     let budget = budget_gate(sources, &mut observations, &policy, max, now)?;
@@ -530,13 +729,13 @@ mod tests {
     use std::cell::RefCell;
     use std::collections::BTreeMap;
 
-    use regia_agents::{Platform, ProbeConsent};
+    use regia_agents::{Platform, ProbeConsent, WorkerBeat, WorkerThresholds};
     use regia_core::{Maturity, RawComment, SignatureRole, sign};
     use regia_store::{ProviderUsage, Served, Window};
     use serde_json::{Value, json};
 
     use super::*;
-    use crate::precheck::{ExpiredLease, ObjectiveRegistry, Report};
+    use crate::precheck::{DossierRequest, DossierWarning, ExpiredLease, ObjectiveRegistry, RecentComment, Report};
 
     /// Claude's reading as the cache gives it: `pct` of the 5-hour window, read `age_s` ago.
     fn usage(pct: f64, age_s: i64) -> ProviderUsage {
@@ -561,11 +760,26 @@ mod tests {
         detectors: RefCell<BTreeMap<String, Value>>,
         /// The cursors of the controller and of the alerting step, by `<project>:<name>`.
         signals: BTreeMap<String, Value>,
+        /// The answer of the read of the recent comments, `None` for no answer; and the projects it was asked for.
+        recent: Option<Vec<RecentComment>>,
+        recent_asked: RefCell<Vec<String>>,
+        /// What the agents' app answers, and the reads it was asked for.
+        beats: Option<Vec<WorkerBeat>>,
+        started: RefCell<Vec<BTreeSet<u64>>>,
+        /// The dossier's warnings it answers, and what it was asked.
+        dossier: Option<Vec<DossierWarning>>,
+        dossier_asked: RefCell<Vec<DossierRequest>>,
     }
 
     impl Default for Fake {
         fn default() -> Fake {
             Fake {
+                recent: Some(Vec::new()),
+                recent_asked: RefCell::default(),
+                beats: None,
+                started: RefCell::default(),
+                dossier: None,
+                dossier_asked: RefCell::default(),
                 issues: Vec::new(),
                 comments: BTreeMap::new(),
                 cursors: BTreeMap::new(),
@@ -589,6 +803,30 @@ mod tests {
         fn comments(&self, number: u64) -> Result<Vec<RawComment>, String> {
             self.read.borrow_mut().push(number);
             Ok(self.comments.get(&number).cloned().unwrap_or_default())
+        }
+
+        fn recent_comments(&self, project: &str, _since: WallTime) -> Option<Vec<RecentComment>> {
+            self.recent_asked.borrow_mut().push(project.to_owned());
+            self.recent.clone()
+        }
+
+        fn worker_thresholds(&self) -> WorkerThresholds {
+            WorkerThresholds::from_policy(None)
+        }
+
+        fn start_workers(&self, wanted: &BTreeSet<u64>, _now: WallTime) {
+            if self.started.borrow().is_empty() {
+                self.started.borrow_mut().push(wanted.clone());
+            }
+        }
+
+        fn dossier_warnings(&self, request: &DossierRequest) -> Option<Vec<DossierWarning>> {
+            self.dossier_asked.borrow_mut().push(request.clone());
+            self.dossier.clone()
+        }
+
+        fn workers(&self) -> Option<Vec<WorkerBeat>> {
+            if self.started.borrow().is_empty() { None } else { self.beats.clone() }
         }
 
         fn events_cursor(&self, project: &str) -> Result<Value, String> {
@@ -669,7 +907,7 @@ mod tests {
     fn objective(number: u64, project: &str, status: Status, wip: &str, priority: &str) -> Issue {
         let mut task = task(number, project, status);
         (task.objective, task.maturity) = (true, None);
-        let registry = ObjectiveRegistry { wip: Some(wip.to_owned()), priority: Some(priority.to_owned()), folder: None };
+        let registry = ObjectiveRegistry { wip: Some(wip.to_owned()), priority: Some(priority.to_owned()), ..ObjectiveRegistry::default() };
         Issue { task, registry: Some(registry) }
     }
 
@@ -732,6 +970,162 @@ mod tests {
         let line = line(&fake);
         assert_eq!(line[&format().line.keys.reason], Reason::Answers.word());
         assert_eq!(project_of(&line, "p")[&format().project.answers], 1);
+    }
+
+    /// `test_precheck_ferme.py` and `test_precheck_risposte.py` of the prototype (#589, #393, #68): a stale issue
+    /// is not read, a consultation never wakes, and the owner's comment outside Decision and Proposal is an answer,
+    /// once, with its task; an instant that does not read skips its comment, and without a cursor nothing is asked.
+    #[test]
+    fn stale_issues_consultations_and_the_answers_outside_the_gates() {
+        let at = |minutes: i64| format!("2026-01-10T08:{minutes:02}:00Z");
+        let raw = |id: u64, created: &str, body: &str| RawComment { id: Some(id), created_at: created.to_owned(), url: String::new(), body: body.to_owned() };
+        let recent = |number: u64, id: u64, created: &str, body: &str| RecentComment { number, id, created_at: created.to_owned(), body: body.to_owned() };
+        let waiting = |number: u64, updated: &str| {
+            let mut task = task(number, "p", Status::Decision);
+            task.updated_at = updated.to_owned();
+            issue(task)
+        };
+        let cursor = BTreeMap::from([("p".to_owned(), json!({format().events.t.as_str(): "2026-01-10T08:00:00Z"}))]);
+        // #2 did not change since two minutes before the cursor: not read. #3 moved: read, and its consultation
+        // does not wake.
+        let issues = vec![objective(1, "p", Status::Approved, "2", "3"), waiting(2, "2026-01-10T07:58:00Z"), waiting(3, &at(30))];
+        let fake = Fake {
+            issues: issues.clone(),
+            comments: BTreeMap::from([(3, vec![raw(30, &at(31), "  Consultazione: and if?")])]),
+            cursors: cursor.clone(),
+            ..Fake::default()
+        };
+        let line = line(&fake);
+        assert_eq!((line[&format().line.keys.reason].clone(), fake.read.borrow().clone()), (json!(Reason::WaitingOnOwner.word()), vec![3]));
+        // The owner's comment on an approved task, on a stale issue and once only for a comment already counted;
+        // the regia's, a consultation, one before the cursor and one whose instant does not read are not answers.
+        let regia = sign("Done.", SignatureRole::Orchestrator, Some("s"));
+        let fake = Fake {
+            issues: [issues, vec![issue(task(4, "p", Status::Approved))]].concat(),
+            comments: BTreeMap::from([(3, vec![raw(31, &at(31), "Decision: A")])]),
+            recent: Some(vec![
+                recent(4, 40, &at(10), "Decision: go"),
+                recent(4, 40, &at(10), "Decision: go"),
+                recent(2, 41, &at(11), "A line"),
+                recent(3, 31, &at(31), "Decision: A"),
+                recent(4, 42, &at(12), &regia),
+                recent(4, 43, &at(13), "Consultazione: maybe"),
+                recent(9, 44, "2026-01-10T07:00:00Z", "Too early"),
+                recent(9, 45, "yesterday", "Unreadable"),
+            ]),
+            cursors: cursor,
+            ..Fake::default()
+        };
+        let line = super::tests::line(&fake);
+        let project = project_of(&line, "p");
+        assert_eq!(line[&format().line.keys.reason], Reason::Answers.word());
+        assert_eq!((project[&format().project.answers].clone(), project[&format().project.answer_tasks].clone()), (json!(3), json!([2, 4])));
+        assert_eq!(*fake.recent_asked.borrow(), ["p"]);
+        // Without a cursor every issue is read, and the recent comments are not asked.
+        let fake = Fake { issues: vec![objective(1, "p", Status::Approved, "2", "3"), waiting(2, "2026-01-01T00:00:00Z")], ..Fake::default() };
+        let _ = super::tests::line(&fake);
+        assert_eq!((fake.read.borrow().clone(), fake.recent_asked.borrow().len()), (vec![2], 0));
+    }
+
+    /// `test_precheck_worker.py` and `test_precheck_blocco.py` of the prototype (#210, #641): a worker silent past 30
+    /// minutes wakes, once an episode, unless it waits for a person; one blocked past 180 minutes is in its own list and
+    /// not among the silent; the events come after the reports and before the ready; the app is asked once a tick, for
+    /// the tasks in progress of every project, and only when a project has some.
+    #[test]
+    fn the_silent_and_the_blocked_workers_wake_once_an_episode() {
+        let ago = |minutes: f64| now().checked_add_secs(-minutes * 60.0).unwrap();
+        let beat = |task: u64, minutes: f64, waiting: bool, blocked: Option<regia_agents::Blocked>| WorkerBeat { task, last: ago(minutes), waiting, blocked };
+        let issues = vec![
+            objective(1, "p", Status::Approved, "5", "3"),
+            issue(task(2, "p", Status::InProgress)),
+            issue(task(3, "p", Status::InProgress)),
+            issue(task(4, "p", Status::InProgress)),
+            issue(task(5, "p", Status::InProgress)),
+            issue(task(6, "p", Status::Approved)),
+            issue(task(9, "q", Status::InProgress)),
+        ];
+        let beats = vec![
+            beat(2, 31.0, false, None),
+            beat(3, 29.0, false, None),
+            beat(4, 200.0, false, Some(regia_agents::Blocked::OpenCall)),
+            beat(5, 40.0, true, None),
+            beat(5, 45.0, false, None),
+        ];
+        let fake = Fake { issues: issues.clone(), beats: Some(beats.clone()), ..Fake::default() };
+        let line = line(&fake);
+        let project = project_of(&line, "p");
+        let words = &format().project;
+        assert_eq!(line[&format().line.keys.reason], Reason::SilentWorkers.word(), "before the ready");
+        assert_eq!((project[&words.silent].clone(), project[&words.blocked].clone(), project[&words.events].clone()), (json!(1), json!(1), json!(3)));
+        assert_eq!((project[&words.silent_tasks].clone(), project[&words.blocked_tasks].clone()), (json!([2]), json!([4])));
+        assert_eq!(*fake.started.borrow(), [BTreeSet::from([2, 3, 4, 5, 9])], "every project's tasks in progress, once");
+        // The step looked after both thresholds passed: the same episodes wake no more, and the ready task does.
+        let cursors = BTreeMap::from([("p".to_owned(), json!({format().events.t.as_str(): ago(0.5).to_iso_seconds()}))]);
+        let fake = Fake { issues: issues.clone(), beats: Some(beats), cursors, ..Fake::default() };
+        let project = project_of(&super::tests::line(&fake), "p");
+        assert_eq!((project[&words.reason].clone(), project.get(&words.silent_tasks)), (json!(Reason::Ready.word()), None));
+        // No data is no silence; and without tasks in progress the app is not asked.
+        let fake = Fake { issues: issues.clone(), ..Fake::default() };
+        assert_eq!(project_of(&super::tests::line(&fake), "p")[&words.reason], Reason::Ready.word());
+        let fake = Fake { issues: vec![objective(1, "p", Status::Approved, "2", "3")], beats: Some(Vec::new()), ..Fake::default() };
+        let _ = super::tests::line(&fake);
+        assert!(fake.started.borrow().is_empty());
+    }
+
+    /// The prototype's reading of a dossier's warnings and `_dossier_compatto` (#159, #158, #549, #646): asked with the
+    /// registry's folder, repo, products and sites and every task in progress, even of a project held by its lock; the
+    /// line keeps a few fields, a worker's branch its task and whether a gate holds it, five branches and then the count of the others;
+    /// no folder, nothing read or nothing to say is no key.
+    #[test]
+    fn the_dossier_s_warnings_are_asked_and_kept_compact() {
+        let words = &format().dossier;
+        let mut with_registry = objective(1, "p", Status::Approved, "2", "3");
+        let registry = with_registry.registry.as_mut().unwrap();
+        (registry.folder, registry.repo, registry.products, registry.sites) =
+            (Some("f".to_owned()), Some("o/d".to_owned()), Some(" o/x ".to_owned()), Some("o/x=alias/x".to_owned()));
+        let warning = |problem: &str, branch: Option<&str>, task: Option<i64>| DossierWarning {
+            problem: problem.to_owned(),
+            branch: branch.map(str::to_owned),
+            ahead: branch.map(|_| 2),
+            task,
+            ..DossierWarning::default()
+        };
+        let mut warnings = vec![warning("senza-upstream", Some("main"), Some(4))];
+        for n in 0..7 {
+            let mut branch = warning(&words.branch_not_pushed, Some(&format!("o/regia-{n}-x")), Some(n));
+            (branch.expected, branch.repo) = (n == 1, (n == 2).then(|| "o/x".to_owned()));
+            warnings.push(branch);
+        }
+        let issues = vec![with_registry, issue(task(2, "p", Status::InProgress)), issue(task(9, "q", Status::InProgress))];
+        let fake = Fake { issues: issues.clone(), dossier: Some(warnings), busy: vec!["p".to_owned()], ..Fake::default() };
+        let project = project_of(&line(&fake), "p");
+        let (problem, branch, ahead) = (words.problem.as_str(), words.branch.as_str(), words.ahead.as_str());
+        let of_branch = |n: i64| json!({problem: words.branch_not_pushed.as_str(), branch: format!("o/regia-{n}-x"), ahead: 2, words.task.as_str(): n});
+        let mut expected = vec![json!({problem: "senza-upstream", branch: "main", ahead: 2})];
+        expected.extend((0..5).map(of_branch));
+        (expected[2][&words.expected], expected[3][&words.repo]) = (json!(true), json!("o/x"));
+        expected.push(json!({problem: words.branch_not_pushed.as_str(), words.others.as_str(): 2}));
+        assert_eq!(project[&words.key], json!(expected), "the last key, of a held project too");
+        let request = fake.dossier_asked.borrow()[0].clone();
+        let asked = DossierRequest {
+            folder: "f".to_owned(),
+            repo: Some("o/d".to_owned()),
+            products: Some(" o/x ".to_owned()),
+            sites: Some("o/x=alias/x".to_owned()),
+            in_progress: BTreeSet::from([2, 9]),
+        };
+        assert_eq!(request, asked);
+        // Blank products take their sites away; no folder, no question; none to say or none read, no key.
+        let mut bare = issues.clone();
+        bare[0].registry.as_mut().unwrap().products = Some("  ".to_owned());
+        let fake = Fake { issues: bare, dossier: Some(Vec::new()), ..Fake::default() };
+        assert!(project_of(&super::tests::line(&fake), "p").get(&words.key).is_none());
+        assert_eq!((fake.dossier_asked.borrow()[0].products.clone(), fake.dossier_asked.borrow()[0].sites.clone()), (None, None));
+        let fake = Fake { issues: vec![issues[0].clone()], ..Fake::default() };
+        assert!(project_of(&super::tests::line(&fake), "p").get(&words.key).is_none());
+        let fake = Fake { issues: vec![objective(1, "p", Status::Approved, "2", "3")], dossier: Some(vec![warning("senza-remoto", None, None)]), ..Fake::default() };
+        let _ = super::tests::line(&fake);
+        assert!(fake.dossier_asked.borrow().is_empty(), "no folder");
     }
 
     #[test]

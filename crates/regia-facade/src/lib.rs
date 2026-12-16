@@ -6,7 +6,7 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use regia_exec::{DossierPath, ExecError, Launch, Limits, Pin, Program, Search};
+use regia_exec::{AbsolutePath, DossierPath, ExecError, Launch, Limits, Pin, Program, Search};
 use serde::Deserialize;
 use serde_json::{Map, Value};
 
@@ -47,6 +47,8 @@ pub enum FacadeError {
     NoPrototype(String),
     #[error("the prototype could not run: {0}")]
     Exec(#[from] ExecError),
+    #[error("the caller's folder or the prototype's path cannot be read: {0}")]
+    CallersPath(std::io::Error),
     #[error("the prototype ended without an exit code ({0})")]
     NoExitCode(String),
     #[error("the prototype printed invalid JSON: {0}")]
@@ -552,7 +554,7 @@ impl Table {
     pub fn run_prototype(&self, prototype: &PythonPrototype, command: &str, args: &[String]) -> Result<Run, FacadeError> {
         let argv = self.python_argv(command, args)?;
         let json = argv.first().is_some_and(|arg| arg == "--json") && self.command(command)?.output.is_some();
-        let output = prototype.launch(&argv)?.run()?;
+        let output = if reads_the_callers_folder(command, args) { prototype.launch_in_callers_folder(&argv)? } else { prototype.launch(&argv)? }.run()?;
         let exit = output
             .status
             .code()
@@ -566,6 +568,13 @@ impl Table {
         };
         Ok(Run { exit, stdout, stderr: output.stderr })
     }
+}
+
+/// Whether the prototype's answer to `command` depends on the folder it starts in: `path` with no `--project`
+/// resolves a reference in the working folder, which must then be the caller's, as it is for the native `path`
+/// (#448/V3, #701). No other command is started anywhere but the dossier's root.
+fn reads_the_callers_folder(command: &str, args: &[String]) -> bool {
+    command == "path" && !args.iter().any(|arg| arg == "--project" || arg.starts_with("--project="))
 }
 
 /// Where the prototype lives: `tools/regia.py` of the dossier.
@@ -601,6 +610,16 @@ impl PythonPrototype {
         let script = DossierPath::parse(SCRIPT).map_err(ExecError::from)?;
         let args = regia_exec::python::prototype(&script, argv).map_err(ExecError::from)?;
         Ok(self.interpreter()?.launch(args, &self.dossier).limits(PROTOTYPE_LIMITS))
+    }
+
+    /// As [`launch`](Self::launch), but started in the folder of the caller, with the script named in full: for
+    /// the commands that read their working folder (see `reads_the_callers_folder`).
+    pub fn launch_in_callers_folder(&self, argv: &[String]) -> Result<Launch, FacadeError> {
+        let here = std::env::current_dir().map_err(FacadeError::CallersPath)?;
+        let script = std::path::absolute(&self.script).map_err(FacadeError::CallersPath)?;
+        let script = AbsolutePath::new(&script).map_err(ExecError::from)?;
+        let args = regia_exec::python::prototype_at(&script, argv).map_err(ExecError::from)?;
+        Ok(self.interpreter()?.launch(args, &here).limits(PROTOTYPE_LIMITS))
     }
 }
 
@@ -660,6 +679,71 @@ mod tests {
         assert_eq!(output["controller"]["to_open"][0]["attempts"], 2);
         assert_eq!(output["controller"]["to_resume"][0]["orca_session"], "so");
         assert_eq!(output["controller"]["budget"]["alarm"], true);
+    }
+
+    /// The last standup (#605): its outcome through the prototype's `STANDUP_ESITI`, every value of it, and `audio`,
+    /// null unless the standup is done; an outcome the table does not know fails closed. The folders are made up.
+    #[test]
+    fn the_standup_translates_with_its_outcome() {
+        let table = Table::embedded();
+        let done = json!({"standup": {"data": "2026-01-09", "esito": "fatto", "cartella": "/fake/standup/2026-01-09", "audio": "/fake/standup/2026-01-09/standup.mp3"}});
+        assert_eq!(
+            table.translate_output("brief", &done).unwrap(),
+            json!({"standup": {"date": "2026-01-09", "outcome": "done", "folder": "/fake/standup/2026-01-09", "audio": "/fake/standup/2026-01-09/standup.mp3"}})
+        );
+        let failed = [
+            ("controlli-falliti", "checks_failed"),
+            ("sintesi-fallita", "summary_failed"),
+            ("copione-fallito", "script_failed"),
+            ("raccolta-fallita", "collection_failed"),
+            ("saltato-budget", "skipped_for_budget"),
+        ];
+        assert_eq!(table.enums["standup_outcome"].len(), failed.len() + 1, "the six outcomes of the prototype");
+        for (python, english) in failed {
+            let input = json!({"standup": {"data": "2026-01-09", "esito": python, "cartella": "/fake/standup/2026-01-09", "audio": null}});
+            let output = table.translate_output("brief", &input).unwrap();
+            assert_eq!((&output["standup"]["outcome"], &output["standup"]["audio"]), (&json!(english), &Value::Null), "{python}");
+        }
+        let unknown = json!({"standup": {"data": "2026-01-09", "esito": "rimandato", "cartella": "/fake/standup/2026-01-09", "audio": null}});
+        assert!(matches!(table.translate_output("brief", &unknown), Err(FacadeError::UnknownEnumValue { .. })));
+    }
+
+    /// Codex's token warning (#550): a sentence in the prototype's language, which passes as data under its own name.
+    #[test]
+    fn the_codex_token_warning_passes_as_data() {
+        let input = json!({"token_codex": "token scade tra 2 giorni (il 12/01 10:00): fai girare Codex per rinnovarlo"});
+        assert_eq!(Table::embedded().translate_output("brief", &input).unwrap(), input);
+    }
+
+    /// The scheduled chats of today that did not start because the one before has no closing file (#209): the
+    /// controller's block has the list whenever it is there, empty or not. The list and its `aperta_dal` keep their
+    /// names until #223.
+    #[test]
+    fn the_controller_s_chats_held_by_the_previous_one_translate() {
+        let table = Table::embedded();
+        let held = json!({"controller": {
+            "ultimo_giro": "t", "vecchio": false, "budget": null, "da_aprire": [], "da_riprendere": [],
+            "precedente_aperta": [{"nome": "giornalieri", "giorno": "2026-01-10", "aperta_dal": "2026-01-09T08:00:00Z"}],
+        }});
+        let output = table.translate_output("brief", &held).unwrap();
+        assert_eq!(output["controller"]["precedente_aperta"], json!([{"name": "giornalieri", "day": "2026-01-10", "aperta_dal": "2026-01-09T08:00:00Z"}]));
+        assert_eq!(output["controller"]["last_round"], "t");
+        let none = json!({"controller": {"ultimo_giro": "t", "vecchio": false, "budget": null, "da_aprire": [], "precedente_aperta": [], "da_riprendere": [{"progetto": "x"}]}});
+        assert_eq!(table.translate_output("brief", &none).unwrap()["controller"]["precedente_aperta"], json!([]));
+        let unknown = json!({"controller": {"precedente_aperta": [{"nome": "giornalieri", "chiave_nuova": 1}]}});
+        assert!(matches!(table.translate_output("brief", &unknown), Err(FacadeError::UnknownKey { .. })));
+    }
+
+    /// A product repo without its clone says whether the registry declares where the clone is (#646): `sede` keeps its
+    /// name until #223.
+    #[test]
+    fn a_product_without_its_clone_says_whether_the_registry_declares_the_place() {
+        let input = json!({"dossier": [{
+            "progetto": "x", "cartella": "/fake/x", "problema": "prodotto-senza-clone", "branch": null, "avanti": null, "repo": "o/r", "sede": true, "dettaglio": "d",
+        }]});
+        let output = Table::embedded().translate_output("brief", &input).unwrap();
+        assert_eq!((&output["dossier"][0]["problem"], &output["dossier"][0]["sede"]), (&json!("product_without_clone"), &json!(true)));
+        assert_eq!(output["dossier"][0]["folder"], "/fake/x");
     }
 
     #[test]

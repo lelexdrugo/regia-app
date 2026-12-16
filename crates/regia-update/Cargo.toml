@@ -4,6 +4,7 @@ description = "The update channel shared by the app and the CLI: the private rel
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
+license.workspace = true
 publish.workspace = true
 
 [dependencies]

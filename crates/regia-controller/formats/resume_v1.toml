@@ -1,0 +1,258 @@
+# Format v1 of the resume of the sessions a usage limit stopped (F121, F151, F158, F159, F161-F163, F165-F170 of the
+# dossier's inventory; #132 of the dossier): the words of the prototype's `tools/sospese.py` and of its controller's
+# methods in the steps registry, in the line of `controller.log`, in `controller-stato.json` and in the files beside the
+# state database. The Python controller, its brief and its dailies read them, so they are data, and stay out of the Rust
+# sources. Both controllers write the same words while they coexist on one state folder.
+
+version = 1
+
+# An hour has passed this long before its session resumes (`MARGINE_S`).
+margin_s = 60.0
+# A resume of one limit is tried this many times, then it is the owner's (`MAX_RIPRESE_PER_LIMITE`).
+max_failed = 2
+# A record that is not open and has not changed for this long is not read again.
+stale_s = 86400.0
+# The opt-in by folder looks this many days back; a release that matches no session is kept this long.
+opt_in_days = 14.0
+release_kept_s = 86400.0
+# What is kept of an error's text.
+error_chars = 300
+
+# The files beside the state database.
+[files]
+to_resume = "da-riprendere.json"
+opt_in = "ripresa-optin.json"
+releases = "rilasci"
+
+# What the resume adds to a record of the steps registry, besides the keys of `controller_v1.toml`.
+[record]
+analysis = "analisi"
+resets = "riprende"
+resets_iso = "riprende_iso"
+failed = "ripresa_fallita"
+released = "rilasciata_limite"
+resumed_t = "ripreso_t"
+parent = "padre"
+
+# The record's `analisi`: what its transcript said at the last tick.
+[analysis]
+state = "stato"
+resets_iso = "riprende_iso"
+source = "fonte"
+zone = "fuso"
+estimated = "stimata"
+limit_iso = "t_limite_iso"
+entrypoint = "entrypoint"
+
+[analysis.states]
+suspended = "sospesa"
+resuming = "ripresa-in-corso"
+active = "attiva"
+empty = "vuota"
+unreadable = "illeggibile"
+
+[analysis.sources]
+quota_limits = "quotaLimits"
+api_error_params = "apiErrorParams"
+text = "testo"
+task_error = "task_complete.error"
+
+[analysis.zones]
+local = "locale"
+
+# An attempt of a resume, in the record's `riprese`.
+[attempt]
+limit = "limite"
+effective = "effettivo"
+pid = "pid"
+log = "log"
+new_session = "sessione_nuova"
+error = "errore"
+
+[origins]
+worker = "worker-orca"
+opt_in = "optin"
+
+# What a tick's line adds.
+[line]
+suspended = "sospese"
+resumes = "riprese"
+resume_error = "ripresa_errore"
+releases = "rilasci"
+wait = "attesa"
+waiting_to_resume = "attesa_da_riprendere"
+
+# A suspended session, in the line and in the state file.
+[suspended]
+project = "progetto"
+session = "sessione"
+adapter = "adapter"
+origin = "origine"
+resets = "riprende"
+due = "scaduta"
+
+# A resume, in the line; and its error.
+[resume]
+session = "sessione"
+project = "progetto"
+adapter = "adapter"
+agent = "agente"
+expected = "attesa"
+effective = "effettivo"
+pid = "pid"
+log = "log"
+new_session = "sessione_nuova"
+error = "errore"
+
+# A tick that waits for a suspended session: until when, and for how many.
+[wait]
+until = "fino_a"
+sessions = "sessioni"
+
+# A session to resume by hand in the line, and a release.
+[waiting]
+project = "progetto"
+session = "sessione"
+reason = "motivo"
+
+[decisions]
+resumed = "ripresa"
+resume_error = "ripresa-errore"
+suspended = "attesa-sospesa"
+to_resume = "attesa-da-riprendere"
+
+# `da-riprendere.json`: the sessions the controller does not resume, which the brief and the dailies read.
+[to_resume]
+v = "v"
+updated = "aggiornato"
+sessions = "sessioni"
+project = "progetto"
+folder = "cartella"
+origin = "origine"
+adapter = "adapter"
+agent = "agente"
+session = "sessione"
+surface_session = "sessione_orca"
+transcript = "transcript"
+resets = "riprende"
+reason = "motivo"
+how = "come"
+command = "comando_orca"
+
+# `ripresa-optin.json`, written by hand: the sessions and the folders allowed to resume besides the regia's steps.
+[opt_in]
+sessions = "sessioni"
+folders = "cartelle"
+
+# A release, `rilasci/<name>.json`: a session the owner closed without resuming it, or every one.
+[release]
+session = "sessione"
+t = "t"
+all = "*"
+
+# Why a session is resumed or not, and how its owner resumes it, in the prototype's words.
+[reasons]
+agent = "agente non supportato: {agent}"
+app_session = "sessione di Orca: non si riprende via CLI (due scrittori sul transcript)"
+app_chat = "transcript di una chat di Orca (entrypoint sdk-ts)"
+no_session = "id di sessione sconosciuto"
+launched = "lanciata dall'adapter cli"
+no_answer = "Orca non risponde: non si può escludere che la sessione sia aperta in una scheda"
+shown = "Orca la mostra come chat"
+opted_in = "opt-in, sconosciuta a Orca"
+failed = "ripresa fallita {n} volte per lo stesso limite"
+how_app = "pulsante Continue nella scheda di Orca (mai `claude --resume` da fuori: due scrittori sul transcript)"
+
+# The message that wakes a stopped session of the app (#576; F285-F290 of the inventory: the prototype's
+# `_ripresa_orca`, `_chiudi_nudge`, `_esito_nudge` and `_log_nudge`, and `invia_orca` of `sospese.py`): one a limit,
+# written in the record before it is sent, the step before its workers, a few a day at most.
+[nudge]
+# After the message its outcome is judged at the first tick past this many seconds (`FINESTRA_NUDGE_S`).
+window_s = 600.0
+# Messages to one session within a day, at most (`MAX_NUDGE_24H`): estimated limits that move.
+max_a_day = 3
+day_s = 86400.0
+# What is kept of a message's error (`[:200]`).
+error_chars = 200
+# The sender the app of agents records for the message: a label of this app's own, which it takes without checking
+# it (the dossier's `.regia/prove/576/prova-mittente.md`, b9 and b11). Provisional, for the gate of names (#223).
+sender = "regia-app"
+# The record's list of the messages, the decision of their lines in `controller.log`, and the tick's list.
+record = "nudge"
+decision = "nudge-orca"
+line = "nudge"
+
+# A message in the record's list.
+[nudge.attempt]
+limit = "limite"
+channel = "canale"
+t = "t"
+sent = "inviato"
+outcome = "esito"
+size = "dimensione"
+message = "messaggio"
+error = "errore"
+send_s = "invio_s"
+outcome_t = "t_esito"
+wait_s = "attesa_s"
+size_after = "dimensione_dopo"
+cause = "causa"
+cause_text = "causa_testo"
+
+# The outcomes of a message. `senza-mittente` is no outcome of the prototype, which logs nothing without a sender: a
+# line of the log says it here, and the record keeps no attempt (#576).
+[nudge.outcomes]
+sending = "in-invio"
+sent = "inviato"
+error = "errore"
+no_answer = "nessuna-risposta"
+resumed = "ripreso"
+otherwise = "ripresa-altrimenti"
+no_sender = "senza-mittente"
+
+[nudge.channels]
+step = "passo"
+worker = "worker"
+
+# What made the session go on (`causa_ripresa`); `sconosciuta` for a session that is not Claude's.
+[nudge.causes]
+message = "messaggio"
+button = "continue"
+other = "altro"
+before = "prima"
+nothing = "nessuna"
+unknown = "sconosciuta"
+
+# A line of `controller.log` (`_log_nudge`) after the tick's `v`, `t`, `giro` and `decisione`; the tick's list names the
+# project, the session, the channel, the outcome, the instant and the error with the same words.
+[nudge.log]
+project = "progetto"
+session = "sessione"
+channel = "canale"
+limit = "limite"
+outcome = "esito"
+sent = "inviato"
+message = "messaggio"
+error = "errore"
+cause = "causa"
+cause_text = "causa_testo"
+size_before = "dimensione_prima"
+size_after = "dimensione_dopo"
+wait_s = "attesa_s"
+
+# The message's body, by channel, as the prototype's `TESTO_NUDGE`: `{c}` is the words of Claude Code's button, which
+# are its subject too.
+[nudge.texts]
+step = "Il limite d'uso è stato ripristinato. {c}: riprendi il passo da dove ti eri fermato. Eventuali worker fermi li riprende il controller."
+worker = "Il limite d'uso è stato ripristinato. {c}: riprendi il lavoro da dove ti eri fermato."
+
+# Why a session of the app stays to resume by hand, in the prototype's words. Without a sender the prototype's advice
+# (a terminal of the app, `--orca-from`) has no counterpart here: the app always sends from its label.
+[nudge.reasons]
+not_sent = "messaggio di ripresa non inviato ({error})"
+no_answer = "messaggio di ripresa inviato alle {sent}, nessuna risposta del transcript in {minutes} minuti"
+tried = "ripresa già tentata per questo limite ({outcome})"
+no_sender = "{why}; nessun mittente per il messaggio di ripresa (Orca lo rifiuta senza mittente)"
+step_not_here = "il passo che lo coordina non si riprende da qui: il worker aspetta il titolare"
+step_not_resumed = "il passo che lo coordina non è ripreso: il worker aspetta il titolare"
+cap = "{max} messaggi di ripresa in 24 ore: il limite si sposta, serve il titolare"

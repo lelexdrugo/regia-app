@@ -6,8 +6,10 @@
 //! `regia-identity` (#226).
 
 use std::fmt;
+use std::path::Path;
 
 use fluent_bundle::{FluentArgs, FluentBundle, FluentResource};
+use regia_core::V1Error;
 use unic_langid::LanguageIdentifier;
 
 include!(concat!(env!("OUT_DIR"), "/sources.rs"));
@@ -102,6 +104,36 @@ impl Catalog {
 
     pub fn ids(&self) -> &[String] {
         &self.ids
+    }
+}
+
+/// An error of the tracker's configuration as the user reads it, in `catalog`'s language (threat model T08, V17): a
+/// `tracker.json` that names another tracker than the app's anchor, or binds the statuses otherwise, with both sides
+/// and what to do; an anchor that does not read, with what to do; any other as it is. It lives here, below the
+/// composition root, so the controller says it as the CLI and the app do (#750); `regia-runtime` re-exports it under
+/// the same name (#685).
+pub fn config_message(error: &V1Error, catalog: &Catalog) -> String {
+    let both = |head: String, anchor: &Path, found: String, anchored: String| {
+        format!(
+            "{head}{}\n  {}\n  {}\n  {}",
+            catalog.message_with("init-anchor-file", "anchor", &anchor.display().to_string()),
+            catalog.message_with("init-anchor-found", "tracker", &found),
+            catalog.message_with("init-anchor-anchored", "tracker", &anchored),
+            catalog.message("init-anchor-again"),
+        )
+    };
+    let head = |id: &str, file: &Path| catalog.message_with(id, "file", &file.display().to_string());
+    match error {
+        V1Error::AnchorMismatch { file, anchor, found, anchored } => both(head("init-anchor-mismatch", file), anchor, found.to_string(), anchored.to_string()),
+        V1Error::StatusMismatch { file, anchor, found, anchored } => {
+            both(head("init-anchor-status-mismatch", file), anchor, found.to_string(), anchored.to_string())
+        }
+        V1Error::InvalidAnchor { path, problem } => format!(
+            "{}: {problem}\n  {}",
+            catalog.message_with("init-anchor-invalid", "anchor", &path.display().to_string()),
+            catalog.message("init-anchor-rewrite")
+        ),
+        other => other.to_string(),
     }
 }
 

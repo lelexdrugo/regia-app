@@ -15,9 +15,9 @@
 //! the resume of a suspended session (#470) call the same guard before their own effect.
 //!
 //! What the tick does not do, by the plan: the lock's taking and release, the log file, the state file
-//! on disk, the wait between ticks and the restart (#468); the scheduled operations (#469); the resume of
-//! suspended sessions (#470). The tick returns its line, and [`Controller::status`] the state document, for
-//! the host that writes them.
+//! on disk, the wait between ticks and the restart, which are its host's, [`crate::resident`] (#468); the
+//! scheduled operations (#469); the resume of suspended sessions (#470). The tick returns its line, and
+//! [`Controller::status`] the state document, for the host that writes them.
 
 use std::collections::BTreeSet;
 use std::fmt;
@@ -35,7 +35,7 @@ use crate::precheck::v1::format as precheck_words;
 
 pub mod native;
 mod prompt;
-mod words;
+pub(crate) mod words;
 
 pub use prompt::prompt;
 use words::format as words;
@@ -185,15 +185,95 @@ pub trait Steps: Send + Sync {
 
     /// The projects with a session suspended or resuming: their work is half done.
     fn suspended_projects(&self) -> BTreeSet<String>;
+
+    /// The records, by key, as this controller knows them: what the resume of suspended sessions reads (#470). None by
+    /// default.
+    fn records(&self) -> Map<String, Value> {
+        Map::new()
+    }
+
+    /// Writes `records` over the ones of the same keys, then saves at `at`, as the registry saves: what the resume of
+    /// suspended sessions changed (#470). Nothing by default.
+    ///
+    /// # Errors
+    ///
+    /// The lock is lost, or the registry cannot be written.
+    fn save_records(&self, _records: Map<String, Value>, _at: f64) -> Result<(), StateError> {
+        Ok(())
+    }
 }
 
-/// What runs before the precheck (the resume of suspended sessions, #470): true when the tick ends there,
-/// with its decision written in the record.
+/// What runs before the precheck: the resume of suspended sessions (#470) and the scheduled operations (#469).
+/// True when the tick ends there, with its decision written in the record.
 pub trait BeforePrecheck: Send {
     /// # Errors
     ///
     /// As a tick's.
-    fn before(&mut self, record: &mut Map<String, Value>, now: f64) -> Result<bool, TickError>;
+    fn before(&mut self, record: &mut Map<String, Value>, tick: &TickContext<'_>) -> Result<bool, TickError>;
+
+    /// What it adds to the state document after a tick, by the document's keys: the operations and their chats
+    /// to open (#469), the sessions to resume (#470). Nothing by default.
+    fn status(&self, _status: &mut Map<String, Value>) {}
+}
+
+/// What a hook before the precheck gets of its tick: the tick's instant and number, the tick's own guard of D1,
+/// and the projects whose session is suspended or resuming. A hook with an effect (a chat, a resume) calls
+/// [`TickContext::guard`] right before it, outside its own error handling, as the tick's launch points do.
+pub struct TickContext<'a> {
+    controller: &'a Controller,
+    now: f64,
+}
+
+impl TickContext<'_> {
+    /// The tick's instant, in seconds since the epoch.
+    #[must_use]
+    pub fn now(&self) -> f64 {
+        self.now
+    }
+
+    #[must_use]
+    pub fn round(&self) -> i64 {
+        self.controller.round
+    }
+
+    /// The tick's guard of D1, [`Controller::guard`].
+    ///
+    /// # Errors
+    ///
+    /// The lock is lost, or the state cannot be written.
+    pub fn guard(&self) -> Result<(), TickError> {
+        self.controller.guard()
+    }
+
+    /// The projects with a session suspended or resuming, from the steps registry.
+    #[must_use]
+    pub fn suspended_projects(&self) -> BTreeSet<String> {
+        self.controller.ports.steps.suspended_projects()
+    }
+
+    /// The clock now, which may have moved since the tick began: a resume waits for its session.
+    #[must_use]
+    pub fn clock(&self) -> f64 {
+        self.controller.now()
+    }
+
+    /// The tick's steps registry, which the resume of suspended sessions reads and writes (#470).
+    #[must_use]
+    pub fn steps(&self) -> &dyn Steps {
+        self.controller.ports.steps.as_ref()
+    }
+
+    /// The tick's liveness of a process: a resume's process is adopted, so its host reaps it.
+    #[must_use]
+    pub fn liveness(&self) -> &dyn Liveness {
+        self.controller.ports.liveness.as_ref()
+    }
+
+    /// The tick's projects' folders.
+    #[must_use]
+    pub fn folders(&self) -> &dyn Folders {
+        self.controller.ports.folders.as_ref()
+    }
 }
 
 /// A launch's receipt as the prototype's launcher gives it, whatever the surface.
@@ -333,14 +413,14 @@ pub struct Controller {
     options: Options,
     ports: Ports,
     wake_up: WakeUp,
-    before_precheck: Option<Box<dyn BeforePrecheck>>,
+    before_precheck: Vec<Box<dyn BeforePrecheck>>,
     round: i64,
     alive: Vec<AliveStep>,
     unknown_budget: UnknownBudget,
 }
 
 /// An instant of the clock as the prototype writes it: UTC, to the second, the second truncated.
-fn iso(secs: f64) -> String {
+pub(crate) fn iso(secs: f64) -> String {
     WallTime::from_unix_secs_f64(secs).map(WallTime::to_iso_seconds).unwrap_or_default()
 }
 
@@ -405,13 +485,13 @@ fn wake_value(attempt: &WakeAttempt) -> Value {
 impl Controller {
     #[must_use]
     pub fn new(options: Options, ports: Ports, wake_up: WakeUp) -> Controller {
-        Controller { options, ports, wake_up, before_precheck: None, round: 0, alive: Vec::new(), unknown_budget: UnknownBudget::default() }
+        Controller { options, ports, wake_up, before_precheck: Vec::new(), round: 0, alive: Vec::new(), unknown_budget: UnknownBudget::default() }
     }
 
-    /// What runs before the precheck, and may end the tick there.
+    /// What runs before the precheck, and may end the tick there: after the hooks given before it.
     #[must_use]
     pub fn with_before_precheck(mut self, hook: Box<dyn BeforePrecheck>) -> Controller {
-        self.before_precheck = Some(hook);
+        self.before_precheck.push(hook);
         self
     }
 
@@ -501,13 +581,14 @@ impl Controller {
         record.insert(r.launched.clone(), json!([]));
         record.insert(r.budget.clone(), Value::Null);
         self.guard()?;
-        // The resume of suspended sessions (#470) and the scheduled operations (#469) go here, in this order.
-        let mut hook = self.before_precheck.take();
-        let ended = match hook.as_mut() {
-            Some(hook) => hook.before(&mut record, t0),
-            None => Ok(false),
+        // The resume of suspended sessions (#470) and the scheduled operations (#469) go here, in this order: each
+        // runs, the tick ends here when one says so, and the first error stops the others, as the prototype's.
+        let mut hooks = std::mem::take(&mut self.before_precheck);
+        let ended = {
+            let context = TickContext { controller: self, now: t0 };
+            hooks.iter_mut().try_fold(false, |ended, hook| Ok::<bool, TickError>(hook.before(&mut record, &context)? || ended))
         };
-        self.before_precheck = hook;
+        self.before_precheck = hooks;
         if ended? {
             self.guard()?;
             // No precheck in this tick, so no tick of the series of a stall: the signal says so to every project.
@@ -811,7 +892,7 @@ impl Controller {
     }
 
     /// The state document after the tick of `record`, as the prototype's state file of the controller: the host
-    /// writes it (#468). The sessions to resume and the scheduled operations are empty until #469 and #470.
+    /// writes it (#468). The hooks before the precheck fill their keys (#469, #470); without them they are empty.
     #[must_use]
     pub fn status(&self, record: &Value, host: &Host) -> Value {
         let (s, r, b) = (&words().status, &words().record, &words().budget);
@@ -840,6 +921,9 @@ impl Controller {
         status.insert(s.to_open.clone(), json!([]));
         status.insert(s.operations.clone(), json!({}));
         status.insert(s.wake.clone(), self.wake_up.last().map_or(Value::Null, wake_value));
+        for hook in &self.before_precheck {
+            hook.status(&mut status);
+        }
         Value::Object(status)
     }
 }
