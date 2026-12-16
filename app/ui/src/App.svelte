@@ -5,12 +5,14 @@
 
   import type { BriefView, LanguageTag, Settings as Saved, SettingsChange } from "./lib/bindings";
   import type { Done } from "./lib/brief";
+  import type { ConsoleSource } from "./lib/console";
   import type { Catalog } from "./lib/i18n";
   import { draw, type Look, type Saving } from "./lib/look";
   import type { ListMode } from "./lib/moviola/listbox";
   import type { MoviolaSource } from "./lib/moviola/types";
   import { href, parse, type Route, same, type Section } from "./lib/route";
   import Brief from "./screens/Brief.svelte";
+  import Console from "./screens/Console.svelte";
   import Later from "./screens/Later.svelte";
   import Moviola from "./screens/Moviola.svelte";
   import Settings from "./screens/Settings.svelte";
@@ -35,6 +37,8 @@
     quota?: Quota | null;
     /** The moviola's portfolio and timelines: the app's commands, or the harness's fixtures. */
     moviola: MoviolaSource;
+    /** The console's feed and the controller's actions: the app's commands, or the harness's fixtures. */
+    consoleSource: ConsoleSource;
     /** Off only for the harness's negative control: a moviola that does not redraw on a new direction. */
     observeTheme?: boolean;
     /** The list of moments as the product has it, or a negative control of the harness (lib/moviola/listbox.ts). */
@@ -43,13 +47,15 @@
     onsettled?: () => void;
   }
 
-  let { strings, catalogFor, product, load, done = [], settings, save, quota = null, moviola, observeTheme = true, listMode = "window", onsettled }: Props =
+  let { strings, catalogFor, product, load, done = [], settings, save, quota = null, moviola, consoleSource, observeTheme = true, listMode = "window", onsettled }: Props =
     $props();
 
   let route: Route = $state(parse(location.hash));
   let main: HTMLElement | undefined = $state();
   let look: Look = $state(untrack(() => ({ direction: settings.direction, density: settings.density })));
   let saving: Saving = $state({ kind: "idle" });
+  // «Open at login», as saved: the core changes the system's list with it, or refuses and says why.
+  let login: boolean = $state(untrack(() => settings.open_at_login));
   // The catalog every screen reads: a new one redraws their text, and nothing else.
   let words: Catalog = $state.raw(untrack(() => strings));
 
@@ -91,10 +97,22 @@
     draw(look);
   }
 
-  const LATER: Record<string, string> = { daily: "nav-daily", console: "nav-console" };
+  /** On at once, then saved; a save the system refuses puts the switch back, and says why. */
+  async function changeLogin(on: boolean): Promise<void> {
+    login = on;
+    try {
+      login = (await save({ open_at_login: on })).open_at_login;
+      saving = { kind: "saved" };
+    } catch (error) {
+      login = !on;
+      saving = { kind: "failed", reason: String(error) };
+    }
+  }
+
+  const LATER: Record<string, string> = { daily: "nav-daily" };
 
   /** The screens that say themselves when they have drawn: their data comes later than the frame. */
-  const SELF_SETTLING: readonly Section[] = ["brief", "moviola"];
+  const SELF_SETTLING: readonly Section[] = ["brief", "moviola", "console"];
 
   function heading(): HTMLElement | null {
     return main?.querySelector<HTMLElement>("h1") ?? null;
@@ -212,8 +230,10 @@
         {listMode}
         {...onsettled ? { onsettled } : {}}
       />
+    {:else if route.section === "console"}
+      <Console strings={words} source={consoleSource} {...onsettled ? { onsettled } : {}} />
     {:else if route.section === "settings"}
-      <Settings strings={words} {catalogFor} {look} {saving} onlook={changeLook} onlanguage={changeLanguage} />
+      <Settings strings={words} {catalogFor} {look} {saving} {login} onlook={changeLook} onlanguage={changeLanguage} onlogin={changeLogin} />
     {:else}
       <Later strings={words} title={LATER[route.section] ?? "nav-brief"} />
     {/if}

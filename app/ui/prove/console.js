@@ -1,0 +1,336 @@
+// The console (#481): what it shows of the core's feed, read on the page against harness/console.json. The log is
+// the rounds and the owner's actions newest first, in the order they happened, each saying who did it: a new entry
+// goes on top and nothing else moves, and a filter keeps one or the other (N19); the count of failures shows only
+// them, at one click (N20); a round says what it did and why in the catalog's words, and a word the catalog does not
+// know as the controller wrote it (N21); the quota says what is left and when it resets, and «not measured» when the
+// probes are refused, never a missing value (N11); a project's card shows its dossier (N1); the warnings are the
+// brief's, with the same causes (#476/V11); each state has its buttons, and an action goes through the system's
+// window, whose no starts nothing; hostile text stays text. Each check has its negative control: the same check on a
+// page that must fail it.
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+
+import { format, messages } from "./messages.js";
+import { open, show } from "./views.js";
+
+const READ = `(() => {
+  const text = (node) => (node?.textContent ?? "").replace(/\\s+/g, " ").trim();
+  const console_ = document.querySelector("[data-console]");
+  const inside = (selector) => [...(console_?.querySelectorAll(selector) ?? [])];
+  return {
+    marker: console_?.dataset.console ?? null,
+    state: console_?.querySelector(".qgroup-head [data-state]")?.dataset.state ?? null,
+    actions: inside("button[data-action]").map((button) => button.dataset.action),
+    entries: inside("li[data-by]").map((entry) => ({
+      key: entry.dataset.key,
+      by: entry.dataset.by,
+      failure: entry.dataset.failure === "true",
+      round: entry.dataset.round ? Number(entry.dataset.round) : null,
+      outcome: entry.dataset.outcome ?? null,
+      text: text(entry),
+    })),
+    failures: console_?.querySelector("button[data-failures]")?.dataset.failures ?? null,
+    warnings: inside("[data-warnings] .alert").map(text),
+    briefWarnings: console_ ? [] : [...document.querySelectorAll(".alert")].map(text),
+    providers: inside("li[data-provider]").map((provider) => ({
+      name: provider.dataset.provider,
+      usage: provider.dataset.usage,
+      meters: [...provider.querySelectorAll("meter")].map((meter) => Number(meter.value)),
+      text: text(provider),
+    })),
+    cards: Object.fromEntries(inside("li[data-project]").map((card) => [card.dataset.project, {
+      problems: [...card.querySelectorAll("[data-dossier]")].map((line) => line.dataset.dossier),
+      text: text(card),
+    }])),
+    status: text(console_?.querySelector("[role=status]")),
+    alert: text(console_?.querySelector("[role=alert]")),
+    buttons: inside("button").map(text),
+    pwned: window.__pwned ?? null,
+    markup: inside("img, script, svg, iframe, object, embed").length,
+    all: console_?.innerText ?? "",
+    acted: window.harnessActed ?? null,
+  };
+})()`;
+
+/** The variants of a select message of the console's catalog, by key. */
+function variants(ui, language, id) {
+  const source = readFileSync(join(ui, "../../crates/regia-i18n/locales", language, "console.ftl"), "utf8");
+  const block = source.split(`\n${id} = `)[1]?.split(/\n(?=\S)/)[0] ?? "";
+  return Object.fromEntries([...block.matchAll(/\*?\[([\w-]+)\] (.+)/g)].map((match) => [match[1], match[2].trim()]));
+}
+
+function same(a, b, name) {
+  return JSON.stringify(a) === JSON.stringify(b) ? [] : [`${name}: ${JSON.stringify(a)?.slice(0, 160)} for ${JSON.stringify(b)?.slice(0, 160)}`];
+}
+
+/** The order the console must show, written again here: newest first; a round without its time at the place of the
+ * round before it; at the same moment a round before an action; within one source, the later first. */
+function expected(feed) {
+  const time = (value) => (value && !Number.isNaN(Date.parse(value)) ? Date.parse(value) : -Infinity);
+  let last = -Infinity;
+  const entries = feed.rounds.map((round, index) => {
+    const at = time(round.t);
+    last = at === -Infinity ? last : at;
+    return { key: `controller-${index}`, at: last, by: 0, index };
+  });
+  feed.journal.forEach((action, index) => entries.push({ key: `you-${index}`, at: time(action.t), by: 1, index }));
+  entries.sort((a, b) => (a.at !== b.at ? (a.at > b.at ? -1 : 1) : a.by !== b.by ? a.by - b.by : b.index - a.index));
+  return entries.map((entry) => entry.key);
+}
+
+/** N19: the rows in the order they happened. */
+function inOrder(page, feed) {
+  return same(page.entries.map((entry) => entry.key), expected(feed), "order");
+}
+
+/** N19: after an action, the new entry on top and the others where they were. */
+function stable(before, after) {
+  const kept = after.entries.map((entry) => entry.key).filter((key) => before.entries.some((entry) => entry.key === key));
+  return [
+    ...same(kept, before.entries.map((entry) => entry.key), "the entries that were there"),
+    ...(after.entries[0]?.by === "you" && !before.entries.some((entry) => entry.key === after.entries[0]?.key) ? [] : ["the new action is not on top"]),
+  ];
+}
+
+/** N20: only failures, as many as the count says. */
+function onlyFailures(page, count) {
+  return [
+    ...(page.entries.length === count ? [] : [`${page.entries.length} entries for ${count} failures`]),
+    ...page.entries.filter((entry) => !entry.failure).map((entry) => `not a failure: ${entry.key}`),
+  ];
+}
+
+/** N21: each round in the catalog's words, a word it does not know as the controller wrote it. */
+function inWords(ui, language, page, demo) {
+  const words = messages(ui, language);
+  const decisions = variants(ui, language, "console-decision");
+  const reasons = variants(ui, language, "console-reason");
+  const actions = variants(ui, language, "console-row-action");
+  const round = (number) => demo.rounds.find((entry) => entry.round === number);
+  const shown = Object.fromEntries(page.entries.filter((entry) => entry.round !== null).map((entry) => [entry.round, entry.text]));
+  const wanted = [
+    [41, decisions["no_launch"]],
+    [41, reasons["idle-wip_limit"]],
+    [42, decisions["launch"]],
+    [42, reasons["new_activity-ready"]],
+    [42, actions["launched"]],
+    [42, actions["skipped_alive"]],
+    [43, decisions["precheck_broken"]],
+    [43, reasons["error-tracker"]],
+    [44, words["console-round-failed"]],
+    [44, round(44)?.error],
+    [45, words["console-round-wakeup"]],
+    [46, actions["launch_error"]],
+    [47, decisions["other"]],
+    [47, round(47)?.decision?.word],
+    [47, round(47)?.precheck?.reason?.word],
+    [48, words["console-round-budget"]],
+    [48, reasons["idle-budget"]],
+  ];
+  return wanted.filter(([number, text]) => !text || !shown[number]?.includes(text)).map(([number, text]) => `round ${number} lacks "${text}"`);
+}
+
+/** N11: the 5-hour window says what is left and when it resets, with its meter; the week not open says so. */
+function leftAndReset(page, en) {
+  const claude = page.providers.find((provider) => provider.name === "claude");
+  const reset = en["console-budget-reset-in"]?.split("{")[0] ?? "";
+  return [
+    ...(claude?.meters.includes(62) ? [] : [`meters ${JSON.stringify(claude?.meters)}`]),
+    ...(claude?.text.includes(format(en["console-budget-left"], { left: 62 })) ? [] : ["no «62 % left»"]),
+    ...(reset && claude?.text.includes(reset) ? [] : ["no reset"]),
+    ...(claude?.text.includes(en["console-budget-not-open"]) ? [] : ["the week not open is not said"]),
+  ];
+}
+
+/** N11: refused probes read as not measured, with no meter and no missing value. */
+function notMeasured(page, en) {
+  return [
+    ...(page.providers.length > 0 ? [] : ["no service"]),
+    ...page.providers
+      .filter((provider) => provider.usage !== "probe_off" || !provider.text.includes(en["console-budget-not-measured"]) || provider.meters.length > 0)
+      .map((provider) => `${provider.name}: ${provider.text.slice(0, 80)}`),
+    ...["null", "undefined", "NaN"].filter((raw) => page.all.includes(raw)).map((raw) => `«${raw}» on screen`),
+  ];
+}
+
+/** N1: each card with its dossier, from the brief's source. */
+function dossiers(page, en) {
+  return [
+    ...same(page.cards.alpha?.problems, ["not_pushed", "branch_not_pushed"], "alpha"),
+    ...(page.cards.alpha?.text.includes(en["dossier-branch-not-pushed"]) ? [] : ["alpha: the branch not pushed is not said"]),
+    ...(page.cards.beta?.text.includes(en["console-dossier-ok"]) ? [] : ["beta: not in order"]),
+    ...same(page.cards.gamma?.problems, ["folder_missing"], "gamma"),
+  ];
+}
+
+/** #476/V11: the console's warnings are the brief's, with the same causes, in the same order. */
+function parity(briefPage, consolePage) {
+  return briefPage.briefWarnings.length === 0 ? ["the brief shows no warning"] : same(consolePage.warnings, briefPage.briefWarnings, "the console's warnings");
+}
+
+/** Clicks the button of `action`, and waits until `until` holds; false if it never does. */
+async function click(page, action, until) {
+  await page.evaluate(`document.querySelector('[data-console] button[data-action="${action}"]')?.click()`);
+  return page.waitFor(until, 3000).then(
+    () => true,
+    () => false,
+  );
+}
+
+const stateIs = (state) => `document.querySelector("[data-console] .qgroup-head [data-state]")?.dataset.state === ${JSON.stringify(state)}`;
+
+export const console_ = {
+  browser: true,
+  async run({ ui, page, harness }) {
+    const fixtures = JSON.parse(readFileSync(join(ui, "harness/console.json"), "utf8"));
+    const demo = fixtures.demo;
+    const en = messages(ui, "en");
+    const errors = page.consoleErrors.length;
+    const results = [];
+    const controls = [];
+    const check = (name, problems) => results.push([name, problems]);
+    const control = (name, problems) => controls.push([name, problems]);
+    const read = async (route) => {
+      await show(page, route);
+      return page.evaluate(READ);
+    };
+    await open(page, harness, "#/console?data=demo&lang=en");
+    const first = await page.evaluate(READ);
+
+    // N19: the order they happened in, newest first, the same once drawn again; a new action on top, nothing moves.
+    check("demo: the rounds and the actions newest first, in the order they happened", inOrder(first, demo));
+    control("the order of the rows read backwards", inOrder({ entries: [...first.entries].reverse() }, demo));
+    await read("#/console?data=demo&lang=it");
+    check("demo: the same order drawn again", same((await read("#/console?data=demo&lang=en")).entries.map((entry) => entry.key), first.entries.map((entry) => entry.key), "order"));
+    const before = await read("#/console?data=demo&confirm=yes&lang=en");
+    const paused = await click(page, "pause", `${stateIs("paused")} && document.querySelectorAll("[data-console] li[data-by=you]").length === ${demo.journal.length + 1}`);
+    const after = await page.evaluate(READ);
+    check("demo: a new action goes on top, and nothing else moves", [...(paused ? [] : ["the pause did not show"]), ...stable(before, after)]);
+    control("an order that moves", stable(before, { entries: [...after.entries].reverse() }));
+
+    // N19: the filter keeps who did it; N20: the count of failures, and at one click only them.
+    await read("#/console?data=demo&lang=en");
+    for (const [filter, count] of [["controller", demo.rounds.length], ["you", demo.journal.length]]) {
+      await page.evaluate(`document.querySelector('[data-console] input[name="console-log-filter"][value="${filter}"]').click()`);
+      const filtered = await page.evaluate(READ);
+      check(`demo: the filter «${filter}» keeps only its entries`, [
+        ...filtered.entries.filter((entry) => entry.by !== filter).map((entry) => `another's entry: ${entry.key}`),
+        ...(filtered.entries.length === count ? [] : [`${filtered.entries.length} entries for ${count}`]),
+      ]);
+    }
+    await page.evaluate(`document.querySelector('[data-console] input[name="console-log-filter"][value="all"]').click()`);
+    const failures = demo.rounds.filter((round) => round.failure).length + demo.journal.filter((action) => action.outcome === "failed").length;
+    await page.evaluate(`document.querySelector("[data-console] button[data-failures]")?.click()`);
+    const failedOnly = await page.evaluate(READ);
+    check("demo: the count of failures, and only them at one click", [
+      ...same(Number(first.failures), failures, "the count"),
+      ...onlyFailures(failedOnly, failures),
+    ]);
+    control("every entry taken for the failures", onlyFailures(first, failures));
+
+    // N21: what a round did and why, in the catalog's words; a word it does not know, as the controller wrote it.
+    check("demo, en: each round in the catalog's words, an unknown word as written", inWords(ui, "en", first, demo));
+    const italian = await read("#/console?data=demo&lang=it");
+    check("demo, it: each round in the catalog's words, an unknown word as written", inWords(ui, "it", italian, demo));
+    control("the rounds of the English page in the Italian words", inWords(ui, "it", first, demo));
+
+    // N11: what is left, its meter and when it resets; «not measured» when the probes are refused, no missing value.
+    check("demo: the 5-hour window says what is left and when it resets, with its meter", leftAndReset(first, en));
+    const empty = await read("#/console?data=empty&lang=en");
+    check("empty: the refused probes read as not measured, with no meter and no missing value", notMeasured(empty, en));
+    control("the demo's measured quota taken for not measured", notMeasured(first, en));
+    control("the refused probes taken for a measure", leftAndReset(empty, en));
+
+    // N1: a project's card shows its dossier, from the brief's source.
+    check("demo: each card with its dossier", dossiers(first, en));
+    control("a console with no project", dossiers(empty, en));
+
+    // #476/V11: the same warning, the same cause, in the brief and in the console.
+    const briefDemo = await read("#/brief?data=demo&lang=en");
+    check("demo: the console's warnings are the brief's", parity(briefDemo, await read("#/console?data=demo&lang=en")));
+    const briefWorst = await read("#/brief?data=worst&lang=en");
+    const worst = await read("#/console?data=worst&lang=en");
+    check("worst: the console's warnings are the brief's", parity(briefWorst, worst));
+    control("a console with warnings of another cause than the brief's", parity(briefDemo, await read("#/console?data=demo&cause=other&lang=en")));
+
+    // Each state, its pill and its buttons; the holder of the lock and the error as text of their own.
+    const STATES = [
+      ["demo", "on", ["pause", "stop"]],
+      ["empty", "off", ["start", "round"]],
+      ["paused", "paused", ["resume", "stop", "round"]],
+      ["blocked", "blocked", ["resume", "stop"]],
+      ["failed", "failed", ["resume", "stop"]],
+      ["worst", "on", ["pause", "stop"]],
+    ];
+    for (const [data, state, actions] of STATES) {
+      const seen = await read(`#/console?data=${data}&lang=en`);
+      check(`${data}: ${state}, with its buttons`, [...same(seen.state, state, "state"), ...same(seen.actions, actions, "buttons")]);
+    }
+    const blocked = await read("#/console?data=blocked&lang=en");
+    check("blocked: the holder of the lock is named", blocked.all.includes(fixtures.blocked.status.blocked_by) ? [] : ["no holder"]);
+    const failedState = await read("#/console?data=failed&lang=en");
+    check("failed: what happened is said", failedState.all.includes(fixtures.failed.status.error) ? [] : ["no error"]);
+    control("the control page has a console", (await read("#/control?lang=en")).marker === null ? ["no console"] : []);
+
+    // The markers, the first read's error and Retry.
+    const loading = await read("#/console?data=loading&lang=en");
+    check("loading: marked loading, and said", [...same(loading.marker, "loading", "marker"), ...same(loading.status, en["console-loading"], "status")]);
+    const error = await read("#/console?data=error&lang=en");
+    check("error: marked failed, the reason as text of its own, and Retry", [
+      ...same(error.marker, "failed", "marker"),
+      ...(error.alert.startsWith(en["console-error"]) ? [] : [`alert "${error.alert.slice(0, 60)}"`]),
+      ...(error.buttons.includes(en["error-retry"]) ? [] : ["no Retry"]),
+    ]);
+
+    // An action goes through the system's window: its no starts nothing, and the journal says so; its yes moves the
+    // state as the core does, the first start with the consent, and each action is in the journal.
+    const notConfirmed = variants(ui, "en", "console-journal-outcome")["not_confirmed"];
+    await read("#/console?data=empty&lang=en");
+    const said = await click(page, "start", `document.querySelector('[data-console] li[data-by=you][data-outcome=not_confirmed]') !== null`);
+    const declined = await page.evaluate(READ);
+    check("empty: a start the system's window declines starts nothing", [
+      ...(said ? [] : ["the journal does not say it"]),
+      ...same(declined.acted, ["start"], "asked"),
+      ...same(declined.state, "off", "state"),
+      ...(declined.entries.some((entry) => entry.by === "you" && entry.text.includes(notConfirmed)) ? [] : ["not confirmed is not said"]),
+      ...(declined.all.includes(en["console-consent-missing"]) ? [] : ["the consent missing is not said"]),
+    ]);
+    await read("#/console?data=empty&confirm=yes&lang=en");
+    const moved = [];
+    for (const [action, state] of [["start", "on"], ["pause", "paused"], ["resume", "on"], ["stop", "off"]]) {
+      moved.push((await click(page, action, stateIs(state))) ? state : `not ${state}`);
+    }
+    const yes = await page.evaluate(READ);
+    const journal = yes.entries.filter((entry) => entry.by === "you");
+    check("empty, yes: start, pause, resume and stop move the state, and the journal keeps each", [
+      ...same(moved, ["on", "paused", "on", "off"], "states"),
+      ...same(yes.acted, ["start", "pause", "resume", "stop"], "asked"),
+      ...same(journal.length, 4, "the journal's entries"),
+      ...(journal.at(-1)?.text.includes(en["console-journal-consent"]) ? [] : ["the first start does not carry the consent"]),
+      ...(yes.all.includes(en["console-consent-missing"]) ? ["the consent is still missing"] : []),
+    ]);
+
+    // Hostile text stays text: on screen as written, nothing run, no element from it.
+    const hostile = fixtures.worst.journal.find((action) => action.detail?.includes("<script>"))?.detail ?? "";
+    check("worst: hostile text stays text", [
+      ...(worst.pwned === null ? [] : ["a script ran"]),
+      ...(worst.markup === 0 ? [] : [`${worst.markup} elements from markup`]),
+      ...(hostile && worst.all.includes(hostile) ? [] : ["the hostile text is not on screen as written"]),
+      ...(worst.entries.length > 100 ? [] : [`${worst.entries.length} entries`]),
+    ]);
+
+    let failed = 0;
+    for (const [name, problems] of results) {
+      console.log(`${problems.length === 0 ? "ok  " : "FAIL"} ${name}${problems.length ? `: ${problems.slice(0, 3).join("; ")}` : ""}`);
+      failed += problems.length === 0 ? 0 : 1;
+    }
+    console.log(`console checks: ${results.length}; failed: ${failed}`);
+    const missed = controls.filter(([, problems]) => problems.length === 0).map(([name]) => name);
+    console.log(`negative controls, ${controls.length}: ${missed.length === 0 ? "all caught" : `missed ${JSON.stringify(missed)}`}`);
+    for (const [name, problems] of controls) console.log(`  ${name}: ${problems.slice(0, 2).join("; ")}`);
+    const newErrors = page.consoleErrors.slice(errors);
+    console.log(`errors in the console: ${newErrors.length}`);
+    for (const message of [...new Set(newErrors)].slice(0, 10)) console.log(`  ${message}`);
+    return failed === 0 && missed.length === 0 && newErrors.length === 0;
+  },
+};

@@ -2,7 +2,7 @@
 // command that is not here is not called: the capability allows exactly these (V02).
 import { invoke } from "@tauri-apps/api/core";
 
-import type { AppInfo, BriefView, Settings, SettingsChange } from "./bindings";
+import type { AppInfo, BriefView, ConsoleFeedView, ControllerAction, ControllerStatusView, Settings, SettingsChange } from "./bindings";
 import type { ProjectSummary, Snapshot, Timeline } from "./moviola/types";
 
 export function getAppInfo(): Promise<AppInfo> {
@@ -37,4 +37,21 @@ export function getSettings(): Promise<Settings> {
 /** Saves the fields given and answers what is saved; rejects with the reason, as text. */
 export function setSettings(settings: SettingsChange): Promise<Settings> {
   return invoke<Settings>("set_settings", { settings });
+}
+
+/** The controller's state, as the console shows it. */
+export function getControllerStatus(): Promise<ControllerStatusView> {
+  return invoke<ControllerStatusView>("get_controller_status");
+}
+
+/** An action of the owner on the controller. Starting, resuming and one round ask the system's confirmation first;
+ * the answer is the state after it. Rejects with the reason, as text. */
+export function setControllerState(action: ControllerAction): Promise<ControllerStatusView> {
+  return invoke<ControllerStatusView>("set_controller_state", { action });
+}
+
+/** The console: the state, the newest `cursor` rounds of the log (the core's default without one), the owner's
+ * actions, the steps, the locks, the quota, the projects. Rejects with the core's error, as text. */
+export function getConsoleFeed(cursor: number | null = null): Promise<ConsoleFeedView> {
+  return invoke<ConsoleFeedView>("get_console_feed", { cursor });
 }

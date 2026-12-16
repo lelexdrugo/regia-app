@@ -1,0 +1,338 @@
+<script lang="ts">
+  // The console (#481): the controller's state and what the owner can do with it, what the controller left for the
+  // owner (the brief's own warnings, with the same causes), the quota, the projects with their dossiers, the steps,
+  // the locks, and the log of the controller's rounds and of the owner's actions. The state is the core's: a button
+  // asks, the core decides, and the system's own window asks before anything starts (threat model §3.8). Text from
+  // the machine, the tracker and the agents sits in elements marked data-raw, never as markup (§3.7).
+  //
+  // One read fills every block, and the console reads again every few seconds while it is shown; a read that fails
+  // after one that worked keeps what was shown, and says so. `data-console` marks the first read on screen.
+  import { onMount, tick } from "svelte";
+
+  import type { ConsoleFeedView, ControllerAction, ControllerStatusView, DossierView } from "../lib/bindings";
+  import { clock, moment, problem } from "../lib/brief";
+  import { type ConsoleSource, duration, PAGE, REFRESH_MS, said } from "../lib/console";
+  import type { Catalog } from "../lib/i18n";
+  import Controller from "./brief/Controller.svelte";
+  import Budget from "./console/Budget.svelte";
+  import Log from "./console/Log.svelte";
+
+  interface Props {
+    strings: Catalog;
+    source: ConsoleSource;
+    /** Called once the first read, or its error, is in the DOM. */
+    onsettled?: () => void;
+  }
+
+  let { strings, source, onsettled }: Props = $props();
+
+  let feed: ConsoleFeedView | null = $state.raw(null);
+  let failure: string | null = $state(null);
+  let read: Date | null = $state(null);
+  let rounds: number | null = $state(null);
+  let acting: ControllerAction | null = $state(null);
+  let refused: string | null = $state(null);
+  let opened: string | null = $state(null);
+  let marker = $derived(feed ? "ready" : failure !== null ? "failed" : "loading");
+
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  let settled = false;
+  let gone = false;
+
+  async function refresh(): Promise<void> {
+    if (timer !== null) {
+      clearTimeout(timer);
+      timer = null;
+    }
+    try {
+      feed = await source.feed(rounds);
+      failure = null;
+      read = new Date();
+    } catch (error) {
+      failure = String(error);
+    }
+    await tick();
+    if (!settled) {
+      settled = true;
+      onsettled?.();
+    }
+    if (!gone) {
+      timer = setTimeout(() => void refresh(), REFRESH_MS);
+    }
+  }
+
+  /** The state answered at once, then the whole feed: the journal has the action now. */
+  async function act(action: ControllerAction): Promise<void> {
+    acting = action;
+    refused = null;
+    try {
+      const status: ControllerStatusView = await source.act(action);
+      if (feed) {
+        feed = { ...feed, status };
+      }
+    } catch (error) {
+      refused = String(error);
+    }
+    acting = null;
+    await refresh();
+  }
+
+  async function older(): Promise<void> {
+    rounds = (rounds ?? PAGE) + PAGE;
+    await refresh();
+  }
+
+  /** The buttons each state has: what turns on, what lessens what runs, one round when nothing runs. */
+  function actions(status: ControllerStatusView): ControllerAction[] {
+    const round: ControllerAction[] = status.round ? [] : ["round"];
+    switch (status.state) {
+      case "off":
+        return status.round ? ["start"] : ["start", "round"];
+      case "on":
+        return ["pause", "stop"];
+      case "paused":
+        return ["resume", "stop", ...round];
+      default:
+        return ["resume", "stop"];
+    }
+  }
+
+  const BUTTONS: Record<ControllerAction, string> = {
+    start: "console-start",
+    pause: "console-pause",
+    resume: "console-resume",
+    stop: "console-stop",
+    round: "console-round",
+  };
+  /** The actions the system's window asks about first. */
+  const ASKED: readonly ControllerAction[] = ["start", "resume", "round"];
+  const PILL: Record<ControllerStatusView["state"], string> = { on: "positive", paused: "neutral", off: "neutral", blocked: "negative", failed: "negative" };
+
+  function dossierLine(warning: DossierView): string {
+    return problem(warning.problem, warning.ahead, strings);
+  }
+
+  onMount(() => {
+    void refresh();
+    return () => {
+      gone = true;
+      if (timer !== null) {
+        clearTimeout(timer);
+      }
+    };
+  });
+</script>
+
+<div class="screen console" data-console={marker} aria-busy={marker === "loading"}>
+  <header class="titlerow">
+    <div class="titlerow-main">
+      <h1 tabindex="-1">{strings.message("console-title")}</h1>
+      {#if marker === "loading"}
+        <p class="titlerow-sub" role="status">{strings.message("console-loading")}</p>
+      {:else if feed}
+        <p class="titlerow-sub">{strings.message("console-state", { state: feed.status.state, minutes: feed.status.minutes })}</p>
+      {/if}
+    </div>
+    {#if read}
+      <p class="stamp">{strings.message("console-updated", { when: clock(read, strings) })}</p>
+    {/if}
+  </header>
+
+  {#if failure !== null}
+    <div class="error-box" role="alert">
+      <span class="alert-icon" aria-hidden="true"></span>
+      <p>
+        <span>{strings.message("console-error")}</span>
+        <span data-raw>{failure}</span>
+      </p>
+      <button type="button" class="btn" onclick={() => void refresh()}>{strings.message("error-retry")}</button>
+    </div>
+  {/if}
+
+  {#if feed}
+    {@const status = feed.status}
+    <div class="queue">
+      <section class="qgroup" aria-labelledby="console-controller">
+        <header class="qgroup-head">
+          <h2 id="console-controller">{strings.message("console-state-label")}</h2>
+          <span class="pill {PILL[status.state]}" data-state={status.state}>{strings.message("console-state", { state: status.state, minutes: status.minutes })}</span>
+        </header>
+        <div class="console-body">
+          {#if status.stopping}<p class="note">{strings.message("console-stopping")}</p>{/if}
+          {#if status.round}<p class="note">{strings.message("console-round-running")}</p>{/if}
+          {#if status.blocked_by}
+            <p class="note">{strings.message("console-blocked-by")} <span class="mono" data-raw>{status.blocked_by}</span></p>
+          {/if}
+          {#if status.error}
+            <p class="note warning">{strings.message("console-error-lead")} <span data-raw>{status.error}</span></p>
+          {/if}
+          <div class="console-actions">
+            {#each actions(status) as action (action)}
+              <button type="button" class="btn" class:primary={action === "start" || action === "resume"} disabled={acting !== null} data-action={action} onclick={() => void act(action)}>
+                {strings.message(BUTTONS[action])}
+              </button>
+            {/each}
+          </div>
+          <p class="note" role="status">
+            {#if acting !== null && ASKED.includes(acting)}
+              {strings.message("console-acting")}
+            {:else if refused !== null}
+              <span class="warning">{strings.message("console-act-failed")}</span> <span data-raw>{refused}</span>
+            {/if}
+          </p>
+          <p class="note">
+            {#if status.consent_at}
+              {strings.message("console-consent-given", { when: moment(status.consent_at, strings) ?? status.consent_at })}
+            {:else}
+              {strings.message("console-consent-missing")}
+            {/if}
+          </p>
+          <details class="console-mode">
+            <summary>{strings.message("console-mode")}</summary>
+            <p class="note">{strings.message("console-permission-mode")}</p>
+            <ul class="mini">
+              {#each status.permissions as permission (permission.service)}
+                <li><span class="mini-head"><span class="project" data-raw>{permission.service}</span> <code class="mono" data-raw>{permission.flag}</code></span></li>
+              {/each}
+            </ul>
+          </details>
+          {#if status.agent}
+            <p class="note">
+              {strings.message("console-agent")}
+              <span class="mono" data-raw>{[status.agent.service, status.agent.model, status.agent.effort].filter(Boolean).join(" · ")}</span>
+            </p>
+          {/if}
+          <p class="note">{strings.message("console-close-note")}</p>
+          {#if feed.project_url}
+            {@const url = feed.project_url}
+            <p><button type="button" class="link" data-url={url} onclick={() => (opened = url)}>{strings.message("console-project")}</button></p>
+            {#if opened}
+              <p class="frame-note" role="status">
+                <span>{strings.message("moviola-link-note")}</span>
+                <span class="mono frame-address" data-raw>{opened}</span>
+              </p>
+            {/if}
+          {/if}
+        </div>
+      </section>
+
+      {#if feed.warnings}
+        <section class="qgroup" aria-labelledby="console-warnings" data-warnings>
+          <header class="qgroup-head"><h2 id="console-warnings">{strings.message("brief-controller")}</h2></header>
+          <Controller {strings} controller={feed.warnings} link={false} />
+        </section>
+      {/if}
+
+      <section class="qgroup" aria-labelledby="console-budget">
+        <header class="qgroup-head"><h2 id="console-budget">{strings.message("console-budget")}</h2></header>
+        <Budget {strings} budget={feed.budget} />
+      </section>
+
+      <section class="qgroup" aria-labelledby="console-projects">
+        <header class="qgroup-head">
+          <h2 id="console-projects">{strings.message("console-projects")}</h2>
+          {#if feed.projects.cards.length > 0}<span class="count">{feed.projects.cards.length}</span>{/if}
+        </header>
+        {#if feed.projects.error}
+          <p class="note warning">{strings.message("console-projects-error")} <span data-raw>{feed.projects.error}</span></p>
+        {:else if !feed.projects.read}
+          <p class="note">{strings.message("console-projects-reading")}</p>
+        {/if}
+        {#if feed.projects.cards.length > 0}
+          <ul class="mini console-cards">
+            {#each feed.projects.cards as card (card.project)}
+              <li data-project={card.project}>
+                <span class="mini-head">
+                  <span class="project" data-raw title={card.project}>{card.project}</span>
+                  {#if card.dossier.length === 0 && feed.projects.read && !feed.projects.error}
+                    <span class="pill positive">{strings.message("console-dossier-ok")}</span>
+                  {/if}
+                </span>
+                {#each card.dossier as warning, index (index)}
+                  <span class="mini-what" data-dossier={warning.problem}>
+                    {dossierLine(warning)}
+                    {#if warning.branch}
+                      {strings.message("dossier-on-branch")} <span class="mono" data-raw>{warning.branch}</span>
+                    {/if}
+                    {#if warning.detail}<span class="mini-detail" data-raw>{warning.detail}</span>{/if}
+                  </span>
+                {/each}
+                {#if card.last}
+                  {@const action = said("console-row-action", card.last.action, strings)}
+                  <span class="mini-detail">
+                    {strings.message("console-project-last", { what: action.text })}
+                    {#if action.raw}<span class="mono" data-raw>{action.raw}</span>{/if}
+                    {#if card.last_t}<time data-raw datetime={card.last_t}>{moment(card.last_t, strings) ?? card.last_t}</time>{/if}
+                  </span>
+                {/if}
+              </li>
+            {/each}
+          </ul>
+        {:else if feed.projects.read && !feed.projects.error}
+          <p class="empty">{strings.message("console-projects-empty")}</p>
+        {/if}
+      </section>
+
+      <section class="qgroup" aria-labelledby="console-steps">
+        <header class="qgroup-head">
+          <h2 id="console-steps">{strings.message("console-workers")}</h2>
+          {#if feed.steps.length > 0}<span class="count">{feed.steps.length}</span>{/if}
+        </header>
+        {#if feed.steps.length > 0}
+          <ul class="mini">
+            {#each feed.steps as step, index (index)}
+              <li>
+                <span class="mini-head">
+                  <span class="project" data-raw>{step.project ?? ""}</span>
+                  <span class="mono" data-raw>{[step.agent, step.model, step.effort].filter(Boolean).join(" · ")}</span>
+                  <span class="mono" data-raw>{step.state?.word ?? ""}</span>
+                </span>
+                {#if step.started}
+                  <span class="mini-detail">
+                    {strings.message("console-steps-col-started")}
+                    <time data-raw datetime={step.started}>{moment(step.started, strings) ?? step.started}</time>
+                  </span>
+                {/if}
+              </li>
+            {/each}
+          </ul>
+        {:else}
+          <p class="empty">{strings.message("console-workers-empty")}</p>
+        {/if}
+      </section>
+
+      <section class="qgroup" aria-labelledby="console-locks">
+        <header class="qgroup-head"><h2 id="console-locks">{strings.message("console-locks")}</h2></header>
+        {#if feed.locks.some((lock) => lock.state !== "free")}
+          <ul class="mini">
+            {#each feed.locks.filter((lock) => lock.state !== "free") as lock (lock.project)}
+              <li data-lock={lock.state}>
+                <span class="mini-head">
+                  {#if lock.controller}
+                    <span>{strings.message("console-lock-controller")}</span>
+                  {:else}
+                    <span class="project" data-raw>{lock.project}</span>
+                  {/if}
+                  <span>{strings.message("console-lock-state", { state: lock.state })}</span>
+                  {#if lock.holder}<span class="mono" data-raw>{lock.holder}</span>{/if}
+                </span>
+                {#if lock.expires_in_s !== null && lock.state === "held"}
+                  <span class="mini-detail">{strings.message("console-lock-expires", { in: duration(lock.expires_in_s, strings) })}</span>
+                {/if}
+              </li>
+            {/each}
+          </ul>
+        {:else}
+          <p class="empty">{strings.message("console-locks-empty")}</p>
+        {/if}
+      </section>
+
+      <section class="qgroup" aria-labelledby="console-log">
+        <header class="qgroup-head"><h2 id="console-log">{strings.message("console-log")}</h2></header>
+        <Log {strings} {feed} onmore={older} />
+      </section>
+    </div>
+  {:else if marker === "loading"}
+    <div class="skeleton" aria-hidden="true"><div class="bar"></div><div class="bar"></div><div class="bar"></div></div>
+  {/if}
+</div>

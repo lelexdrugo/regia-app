@@ -11,9 +11,11 @@
   interface Props {
     strings: Catalog;
     controller: ControllerView;
+    /** The link to the console under the warnings: the console itself shows them without it. */
+    link?: boolean;
   }
 
-  let { strings, controller }: Props = $props();
+  let { strings, controller, link = true }: Props = $props();
 
   interface Field {
     label: string;
@@ -88,4 +90,6 @@
     </li>
   {/each}
 </ul>
-<p class="more-line"><a href={href("console")}>{strings.message("brief-stopped-link")}</a></p>
+{#if link}
+  <p class="more-line"><a href={href("console")}>{strings.message("brief-stopped-link")}</a></p>
+{/if}

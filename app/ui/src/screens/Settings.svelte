@@ -14,9 +14,12 @@
     saving: Saving;
     onlook: (change: Partial<Look>) => void;
     onlanguage: (language: LanguageTag) => void;
+    /** «Open at login» (#481), off unless the owner turns it on. */
+    login: boolean;
+    onlogin: (on: boolean) => void;
   }
 
-  let { strings, catalogFor, look, saving, onlook, onlanguage }: Props = $props();
+  let { strings, catalogFor, look, saving, onlook, onlanguage, login, onlogin }: Props = $props();
 
   const DIRECTION_NAMES: Record<Direction, string> = {
     montaggio: "dir-montaggio",
@@ -59,6 +62,24 @@
             <span>{strings.message(DIRECTION_NAMES[direction])}</span>
           </label>
         {/each}
+      </div>
+    </section>
+    <section class="setting" aria-labelledby="setting-login">
+      <div class="setting-label">
+        <h2 id="setting-login">{strings.message("settings-login")}</h2>
+        <p class="note" id="setting-login-help">{strings.message("settings-login-help")}</p>
+      </div>
+      <div class="choices">
+        <label class="choice">
+          <input
+            type="checkbox"
+            name="open-at-login"
+            checked={login}
+            aria-describedby="setting-login-help"
+            onchange={(event) => onlogin(event.currentTarget.checked)}
+          />
+          <span>{strings.message("settings-login-on")}</span>
+        </label>
       </div>
     </section>
     <section class="setting" aria-labelledby="setting-density">

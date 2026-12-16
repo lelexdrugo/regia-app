@@ -9,8 +9,9 @@ import "../src/app.css";
 import { mount, tick, unmount } from "svelte";
 
 import tauri from "../../src-tauri/tauri.conf.json";
-import type { BriefView, Document, Settings, SettingsChange } from "../src/lib/bindings";
+import type { BriefView, ConsoleFeedView, ControllerAction, ControllerStateView, Document, JournalView, Settings, SettingsChange } from "../src/lib/bindings";
 import type { Done } from "../src/lib/brief";
+import type { ConsoleSource } from "../src/lib/console";
 import DocumentView from "../src/lib/content/Document.svelte";
 import { type Catalog, catalog } from "../src/lib/i18n";
 import { DENSITIES, DIRECTIONS, draw } from "../src/lib/look";
@@ -21,6 +22,7 @@ import { SECTIONS } from "../src/lib/route";
 import { appRenderer, type Check, type CorpusCase, loadFonts, type Renderer, v07 } from "../src/lib/v07";
 import App from "../src/App.svelte";
 import briefs from "./brief.json";
+import consoles from "./console.json";
 import Control from "./Control.svelte";
 import corpusFile from "./corpus.json";
 import documentsFile from "./documents.json";
@@ -37,6 +39,8 @@ declare global {
     harnessSaved?: SettingsChange[];
     /** What the bench of the list of moments measured (#490), for prove/bench.mjs --list. */
     benchList?: ListBench;
+    /** Every action the console asked of the controller, in order, for prove/console.js. */
+    harnessActed?: ControllerAction[];
   }
 }
 
@@ -47,7 +51,7 @@ declare global {
 function settingsOf(params: URLSearchParams): { settings: Settings; save: (change: SettingsChange) => Promise<Settings> } {
   const direction = DIRECTIONS.find((name) => name === params.get("dir")) ?? "montaggio";
   const density = DENSITIES.find((name) => name === params.get("density")) ?? "compact";
-  let settings: Settings = { direction, density, language: null };
+  let settings: Settings = { direction, density, language: null, open_at_login: params.get("login") === "on" };
   draw(settings);
   window.harnessSaved = [];
   const save = (change: SettingsChange) => {
@@ -113,16 +117,19 @@ function brief(data: string, params: URLSearchParams): () => Promise<BriefView> 
     // The app's command rejects with the core's error, as text.
     return () => Promise.reject(fixtures.error);
   }
-  let view = fixtureOf(data);
-  if (params.get("sort") === "number") {
-    const sorted = (tasks: BriefView["ready"]) => [...tasks].sort((a, b) => a.number - b.number);
-    view = { ...view, waiting_on_owner: sorted(view.waiting_on_owner), session: sorted(view.session), ready: sorted(view.ready), in_progress: sorted(view.in_progress) };
-  }
-  if (params.get("ported") === "all") {
-    view = { ...view, not_ported: [] };
-  }
-  const answer = view;
-  return () => Promise.resolve(answer);
+  // The fixture is looked up when the brief asks for it: the console's own states (paused, blocked…) have no brief,
+  // and the console never asks.
+  return () => {
+    let view = fixtureOf(data);
+    if (params.get("sort") === "number") {
+      const sorted = (tasks: BriefView["ready"]) => [...tasks].sort((a, b) => a.number - b.number);
+      view = { ...view, waiting_on_owner: sorted(view.waiting_on_owner), session: sorted(view.session), ready: sorted(view.ready), in_progress: sorted(view.in_progress) };
+    }
+    if (params.get("ported") === "all") {
+      view = { ...view, not_ported: [] };
+    }
+    return Promise.resolve(view);
+  };
 }
 
 // The moviola's fixtures, recorded by prove/moviola-record.mjs: fixtures/moviola's portfolio and timelines as the
@@ -172,6 +179,50 @@ function moviolaOf(data: string, params: URLSearchParams): MoviolaSource {
   };
 }
 
+// Written by hand in the shape of ipc.rs's ConsoleFeedView, synthetic: JSON widens its enums to strings.
+const consoleFixtures = consoles as unknown as Record<string, ConsoleFeedView>;
+
+/**
+ * The console's answers for the address. The warnings are the brief's fixture's own, so the console and the brief
+ * show the same warnings, with the same causes (#476/V11): `demo` and `worst` take theirs. An action changes the
+ * state as the core would after the system's window: `confirm=yes` says yes, else no, as a smoke run. The negative
+ * control `cause=other` gives the console warnings of another cause than the brief's.
+ */
+function consoleOf(data: string, params: URLSearchParams): ConsoleSource {
+  if (data === "loading") {
+    const pending = () => new Promise<never>(() => {});
+    return { feed: pending, act: pending };
+  }
+  if (data === "error") {
+    const refused = () => Promise.reject(fixtures.error);
+    return { feed: refused, act: refused };
+  }
+  const found = consoleFixtures[data] ?? consoleFixtures["demo"];
+  if (!found) {
+    throw new Error(`no console fixture named ${data}`);
+  }
+  const brief = BRIEFS[data]?.controller ?? null;
+  const warnings =
+    brief && params.get("cause") === "other"
+      ? { ...brief, to_open: brief.to_open.map((open) => ({ ...open, reason: "another cause" })), to_resume: brief.to_resume.map((stop) => ({ ...stop, reason: "another cause" })) }
+      : brief;
+  let feed: ConsoleFeedView = { ...found, warnings };
+  const yes = params.get("confirm") === "yes";
+  window.harnessActed = [];
+  const NEXT: Record<ControllerAction, ControllerStateView | null> = { start: "on", resume: "on", pause: "paused", stop: "off", round: null };
+  const act = (action: ControllerAction) => {
+    window.harnessActed?.push(action);
+    const asked = action === "start" || action === "resume" || action === "round";
+    const done = !asked || yes;
+    const state = done ? (NEXT[action] ?? feed.status.state) : feed.status.state;
+    const entry: JournalView = { t: new Date().toISOString(), action, outcome: done ? "done" : "not_confirmed", detail: null, consent: done && asked && feed.status.consent_at === null };
+    const status = { ...feed.status, state, blocked_by: null, error: null, consent_at: entry.consent ? entry.t : feed.status.consent_at };
+    feed = { ...feed, status, journal: [...feed.journal, entry] };
+    return Promise.resolve(status);
+  };
+  return { feed: () => Promise.resolve(feed), act };
+}
+
 function documentOf(data: string): Document {
   if (data === "huge") {
     // A document past the core's cap of 256 KiB arrives cut, and flagged.
@@ -217,7 +268,7 @@ let mounts = 0;
 function parts(route: string) {
   const [path = "", query = ""] = route.replace(/^#\/?/, "").split("?");
   const params = new URLSearchParams(query);
-  const fixture = ["data", "lang", "dir", "density", "save", "help", "quota", "sort", "ported", "theme", "notes", "list", "text"].map((name) => params.get(name)).join("&");
+  const fixture = ["data", "lang", "dir", "density", "save", "help", "quota", "sort", "ported", "theme", "notes", "list", "text", "confirm", "cause", "login"].map((name) => params.get(name)).join("&");
   return { view: path.split("/")[0] ?? "", query, params, fixture };
 }
 
@@ -296,13 +347,14 @@ async function show(): Promise<void> {
       ...settingsOf(params),
       quota,
       moviola: moviolaOf(data, params),
+      consoleSource: consoleOf(data, params),
       observeTheme,
       listMode,
       onsettled,
     };
     mounted.push(mount(App, { target: root, props }));
     // A screen whose answer never comes has drawn its waiting state.
-    if ((view === "brief" || view === "moviola") && data === "loading") {
+    if ((view === "brief" || view === "moviola" || view === "console") && data === "loading") {
       await tick();
       drawn();
     }
