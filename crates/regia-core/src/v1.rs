@@ -239,9 +239,32 @@ struct Vocabulary {
 /// A label `setup` and `init` create on the tracker, with its color and description.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 pub struct BaseLabel {
+    /// The canonical id, in English: a label named so is this label on any tracker, as one with the v1 name is.
+    pub id: String,
+    /// The v1 name, the prototype's: the label of the owner's tracker.
     pub name: String,
     pub color: String,
+    /// The v1 description, the prototype's.
     pub description: String,
+}
+
+/// The names a label of the format is recognized by: its v1 name, which it is written with, and its id.
+#[derive(Debug, Clone)]
+struct LabelNames {
+    v1: String,
+    id: String,
+}
+
+impl LabelNames {
+    /// The label of `v1`'s name, with the id of the base label of that name.
+    fn of(v1: String, base: &[BaseLabel]) -> Self {
+        let id = base.iter().find(|label| label.name == v1).map(|label| label.id.clone());
+        Self { id: id.unwrap_or_else(|| panic!("the format gives `{v1}` no id among its base labels")), v1 }
+    }
+
+    fn names(&self, label: &str) -> bool {
+        label == self.v1 || label == self.id
+    }
 }
 
 #[derive(Debug, Deserialize)]
@@ -434,17 +457,18 @@ impl TrackerConfigV1 {
     }
 }
 
-/// Binds option ids to canonical statuses and gives labels their meaning.
+/// Binds option ids to canonical statuses and gives labels their meaning. The labels of the objective, of the session
+/// and of the two maturities are recognized by their v1 name or by their id (#452), and written with their v1 name.
 #[derive(Debug, Clone)]
 pub struct TrackerBinding {
     by_option: BTreeMap<String, Status>,
     /// The options' names, as a change of Status writes them.
     by_name: BTreeMap<String, Status>,
     project_prefix: String,
-    objective: String,
-    session: String,
-    draft: String,
-    ready: String,
+    objective: LabelNames,
+    session: LabelNames,
+    draft: LabelNames,
+    ready: LabelNames,
     project_field: String,
     due: DueRule,
 }
@@ -460,23 +484,23 @@ impl TrackerBinding {
                 .ok_or(V1Error::MissingStatus(status.id()))?;
             by_option.insert(option.clone(), *status);
         }
-        let labels = vocabulary.labels;
+        let (labels, base) = (vocabulary.labels, vocabulary.base_labels);
         Ok(Self {
             by_option,
             by_name: vocabulary.status_labels,
             project_prefix: labels.project_prefix,
-            objective: labels.objective,
-            session: labels.session,
-            draft: labels.maturity.draft,
-            ready: labels.maturity.ready,
+            objective: LabelNames::of(labels.objective, &base),
+            session: LabelNames::of(labels.session, &base),
+            draft: LabelNames::of(labels.maturity.draft, &base),
+            ready: LabelNames::of(labels.maturity.ready, &base),
             project_field: vocabulary.fields.project,
             due: DueRule::new(&vocabulary.body.due_key, &vocabulary.body.due_placeholder),
         })
     }
 
-    /// The tracker label that marks a task as needing a working session with the owner.
+    /// The tracker label that marks a task as needing a working session with the owner, by its v1 name or its id.
     pub fn is_session_label(&self, label: &str) -> bool {
-        label == self.session
+        self.session.names(label)
     }
 
     /// The name of the Project field that mirrors the project label.
@@ -489,16 +513,16 @@ impl TrackerBinding {
         format!("{}{project}", self.project_prefix)
     }
 
-    /// The label of an Objective.
+    /// The label of an Objective, as it is written: its v1 name.
     pub fn objective_label(&self) -> &str {
-        &self.objective
+        &self.objective.v1
     }
 
-    /// The label of `maturity`.
+    /// The label of `maturity`, as it is written: its v1 name.
     pub fn maturity_label(&self, maturity: Maturity) -> &str {
         match maturity {
-            Maturity::Draft => &self.draft,
-            Maturity::Ready => &self.ready,
+            Maturity::Draft => &self.draft.v1,
+            Maturity::Ready => &self.ready.v1,
         }
     }
 
@@ -535,15 +559,15 @@ impl TrackerBinding {
             .find_map(|label| label.strip_prefix(self.project_prefix.as_str()))
             .map(str::to_owned);
         let maturity = raw.labels.iter().find_map(|label| {
-            if *label == self.draft {
+            if self.draft.names(label) {
                 Some(Maturity::Draft)
-            } else if *label == self.ready {
+            } else if self.ready.names(label) {
                 Some(Maturity::Ready)
             } else {
                 None
             }
         });
-        let objective = raw.labels.contains(&self.objective);
+        let objective = raw.labels.iter().any(|label| self.objective.names(label));
         // The last value wins, as for the status.
         let project_field = raw
             .field_values
@@ -703,6 +727,38 @@ mod tests {
         assert_eq!(names.len(), 5);
         assert_eq!([&names[0], &names[1], &names[2], &names[4]], [&labels.objective, &labels.maturity.draft, &labels.maturity.ready, &labels.session]);
         assert!(base_labels().iter().all(|label| label.color.len() == 6 && label.color.chars().all(|c| c.is_ascii_hexdigit())));
+        let ids: Vec<String> = base_labels().into_iter().map(|label| label.id).collect();
+        assert_eq!(ids, ["type:objective", "maturity:draft", "maturity:ready", "parked", "session"], "the canonical ids, in English");
+        assert!(ids.iter().all(|id| !names.contains(id)), "no id is a v1 name: {ids:?}");
+    }
+
+    /// #452: a label is recognized by its id as by its v1 name, the owner's tracker's, and the two read the same; a
+    /// label is written with its v1 name.
+    #[test]
+    fn a_label_is_recognized_by_its_id_and_by_its_v1_name() {
+        let binding = TrackerBinding::new(&config()).unwrap();
+        let base = base_labels();
+        let (objective, draft, ready, session) = (&base[0], &base[1], &base[2], &base[4]);
+        let picks: [fn(&BaseLabel) -> String; 2] = [|label| label.name.clone(), |label| label.id.clone()];
+        for pick in picks {
+            for (maturity, label) in [(Maturity::Draft, draft), (Maturity::Ready, ready)] {
+                let mut issue = raw(None);
+                issue.labels = vec![binding.project_label("alpha"), pick(label), pick(objective)];
+                let task = binding.resolve(issue).unwrap();
+                assert_eq!((task.project.as_deref(), task.maturity, task.objective), (Some("alpha"), Some(maturity), true), "{}", pick(label));
+            }
+            assert!(binding.is_session_label(&pick(session)));
+        }
+        let mut issue = raw(None);
+        issue.labels = ["maturity", "ready", "type:", "objective", "Session", "sessions"].map(str::to_owned).to_vec();
+        let task = binding.resolve(issue).unwrap();
+        assert_eq!((task.maturity, task.objective), (None, false), "only the whole id or the whole v1 name");
+        assert!(!binding.is_session_label("Session") && !binding.is_session_label(""));
+        assert_eq!(
+            [binding.objective_label(), binding.maturity_label(Maturity::Draft), binding.maturity_label(Maturity::Ready)],
+            [objective.name.as_str(), draft.name.as_str(), ready.name.as_str()],
+            "written with the v1 names"
+        );
     }
 
     /// A folder of its own under `target/`, beside the test's executable.

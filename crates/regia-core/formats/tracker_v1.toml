@@ -84,27 +84,37 @@ summary_max = 240
 
 # The labels `setup` and `init` create on the tracker, in this order, each with a fixed color and description (T6 of
 # the dossier's conformance study). The first three and the last are the labels of `[labels]`.
+#
+# `id` is the label's canonical id, in English (#452): regia recognizes a label by its id or by its v1 `name`. `name`
+# and `description` are format v1, as the prototype writes them and `init` checks them. `setup` takes the name and the
+# description from the catalog of the user's language (`labels.ftl`): in Italian they are the v1 ones, byte for byte,
+# and in English the name is the id itself, so a tracker set up in either language reads the same.
 [[base_labels]]
+id = "type:objective"
 name = "tipo:obiettivo"
 color = "0e8a16"
 description = "Issue Obiettivo di un progetto (contiene il registro)"
 
 [[base_labels]]
+id = "maturity:draft"
 name = "maturità:abbozzo"
 color = "c5def5"
 description = "Segnaposto: spec da scrivere"
 
 [[base_labels]]
+id = "maturity:ready"
 name = "maturità:pronto"
 color = "1d76db"
 description = "Spec completa: eseguibile se Approvato e sbloccato"
 
 [[base_labels]]
+id = "parked"
 name = "parcheggiato"
 color = "fbca04"
 description = "Fuori dall'arretrato da scodare: il motivo sta in un commento"
 
 [[base_labels]]
+id = "session"
 name = "sessione"
 color = "d93f0b"
 description = "Il memo propone una sessione di approfondimento con il titolare"
