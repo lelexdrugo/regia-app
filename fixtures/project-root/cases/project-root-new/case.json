@@ -1,0 +1,77 @@
+{
+  "_note": "Synthetic. A folder with neither file: `AGENTS.md` is the field «Where the truth lives» alone, filled, without the products' line since there are no products, and `CLAUDE.md` is its one line. Both listed after the models.",
+  "scenario": "tracker",
+  "args": [
+    "project",
+    "new",
+    "--id",
+    "delta",
+    "--title",
+    "a scaffolded project",
+    "--folder",
+    "{dossier}",
+    "--objective",
+    "An objective.",
+    "--definition-of-done",
+    "Done when it is done.",
+    "--json"
+  ],
+  "python": [
+    "--json",
+    "progetto",
+    "new",
+    "--id",
+    "delta",
+    "--titolo",
+    "a scaffolded project",
+    "--cartella",
+    "{dossier}",
+    "--obiettivo",
+    "An objective.",
+    "--fatto",
+    "Done when it is done."
+  ],
+  "dossier": {
+    "git": false,
+    "files": {
+      "notes.md": "Notes from before the project.\n"
+    }
+  },
+  "gh": {
+    "cli": {
+      "issue create": "https://tracker.invalid/issues/10\n"
+    },
+    "issues": {
+      "10": {
+        "id": "ISSUE_10",
+        "state": "OPEN",
+        "subIssues": {
+          "totalCount": 0
+        }
+      }
+    },
+    "nodes": {
+      "ISSUE_10": {
+        "projectItems": {
+          "nodes": [
+            {
+              "id": "ITEM_10",
+              "project": {
+                "id": "PROJECT_FIXTURE"
+              }
+            }
+          ]
+        }
+      }
+    }
+  },
+  "written": [
+    ".regia/decisioni.md",
+    ".regia/LEGGIMI.md",
+    ".regia/mappa.md",
+    ".regia/stato.md",
+    ".regia/moviola/.gitignore",
+    "AGENTS.md",
+    "CLAUDE.md"
+  ]
+}

@@ -9,6 +9,7 @@ mod init;
 mod moviola;
 mod plan;
 mod policy;
+mod project;
 mod reads;
 mod self_update;
 mod state;
@@ -146,7 +147,7 @@ struct BudgetArgs {
 }
 
 /// The commands of the table this binary implements besides its own subcommands.
-const NATIVE_THROUGH_THE_TABLE: [&str; 30] = [
+const NATIVE_THROUGH_THE_TABLE: [&str; 33] = [
     "check",
     "checkpoint",
     "comment",
@@ -155,6 +156,9 @@ const NATIVE_THROUGH_THE_TABLE: [&str; 30] = [
     "init plan",
     "init derive",
     "projects",
+    "project new",
+    "project set",
+    "setup",
     "task show",
     "task list",
     "task status",
@@ -304,6 +308,9 @@ fn native_command(command: &str, args: &[String], catalog: &Catalog) -> Result<u
         return outcome;
     }
     if let Some(outcome) = init::run(command, args, catalog) {
+        return outcome;
+    }
+    if let Some(outcome) = project::run(command, args, catalog) {
         return outcome;
     }
     if let Some(outcome) = plan::run(command, args, catalog) {

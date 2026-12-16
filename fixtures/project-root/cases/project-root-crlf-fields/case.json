@@ -1,0 +1,78 @@
+{
+  "_note": "Synthetic. An `AGENTS.md` with CRLF ends and no end at its last line, whose fields are out of order: `## Commands` after `## Definition of done`, and the field itself only inside a fenced block, which hides it. The field goes after the last field before it in the fields' order, `Commands`, with a blank line and CRLF ends; the rest stays byte for byte. A `CLAUDE.md` with CRLF and no last end gets the line.",
+  "scenario": "tracker",
+  "args": [
+    "project",
+    "new",
+    "--id",
+    "delta",
+    "--title",
+    "a scaffolded project",
+    "--folder",
+    "{dossier}",
+    "--objective",
+    "An objective.",
+    "--definition-of-done",
+    "Done when it is done.",
+    "--json"
+  ],
+  "python": [
+    "--json",
+    "progetto",
+    "new",
+    "--id",
+    "delta",
+    "--titolo",
+    "a scaffolded project",
+    "--cartella",
+    "{dossier}",
+    "--obiettivo",
+    "An objective.",
+    "--fatto",
+    "Done when it is done."
+  ],
+  "dossier": {
+    "git": false,
+    "files": {
+      "AGENTS.md": "# Agents\r\n\r\n## What this is\r\nA synthetic dossier.\r\n\r\n## Definition of done\r\nDone when it is done.\r\n\r\n## Commands\r\n- `make check`\r\n```\r\n## Where the truth lives\r\n```\r\n## Notes\r\n- keep it short",
+      "CLAUDE.md": "# Claude\r\nSee the rules."
+    }
+  },
+  "gh": {
+    "cli": {
+      "issue create": "https://tracker.invalid/issues/10\n"
+    },
+    "issues": {
+      "10": {
+        "id": "ISSUE_10",
+        "state": "OPEN",
+        "subIssues": {
+          "totalCount": 0
+        }
+      }
+    },
+    "nodes": {
+      "ISSUE_10": {
+        "projectItems": {
+          "nodes": [
+            {
+              "id": "ITEM_10",
+              "project": {
+                "id": "PROJECT_FIXTURE"
+              }
+            }
+          ]
+        }
+      }
+    }
+  },
+  "written": [
+    ".regia/decisioni.md",
+    ".regia/LEGGIMI.md",
+    ".regia/mappa.md",
+    ".regia/stato.md",
+    ".regia/moviola/.gitignore",
+    "AGENTS.md",
+    "CLAUDE.md"
+  ]
+}

@@ -1,0 +1,77 @@
+{
+  "_note": "Synthetic. A folder with neither file and two products, one bare: the products' line names both, between backticks, the bare one with the tracker's owner. Text, so the lines `creato` name the two files too.",
+  "scenario": "tracker",
+  "args": [
+    "project",
+    "new",
+    "--id",
+    "delta",
+    "--title",
+    "a scaffolded project",
+    "--folder",
+    "{dossier}",
+    "--objective",
+    "An objective.",
+    "--definition-of-done",
+    "Done when it is done.",
+    "--products",
+    "a-app, example/b-lib"
+  ],
+  "python": [
+    "progetto",
+    "new",
+    "--id",
+    "delta",
+    "--titolo",
+    "a scaffolded project",
+    "--cartella",
+    "{dossier}",
+    "--obiettivo",
+    "An objective.",
+    "--fatto",
+    "Done when it is done.",
+    "--prodotti",
+    "a-app, example/b-lib"
+  ],
+  "dossier": {
+    "git": false,
+    "files": {}
+  },
+  "gh": {
+    "cli": {
+      "issue create": "https://tracker.invalid/issues/10\n"
+    },
+    "issues": {
+      "10": {
+        "id": "ISSUE_10",
+        "state": "OPEN",
+        "subIssues": {
+          "totalCount": 0
+        }
+      }
+    },
+    "nodes": {
+      "ISSUE_10": {
+        "projectItems": {
+          "nodes": [
+            {
+              "id": "ITEM_10",
+              "project": {
+                "id": "PROJECT_FIXTURE"
+              }
+            }
+          ]
+        }
+      }
+    }
+  },
+  "written": [
+    ".regia/decisioni.md",
+    ".regia/LEGGIMI.md",
+    ".regia/mappa.md",
+    ".regia/stato.md",
+    ".regia/moviola/.gitignore",
+    "AGENTS.md",
+    "CLAUDE.md"
+  ]
+}
