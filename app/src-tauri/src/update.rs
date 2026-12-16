@@ -1,13 +1,16 @@
-//! Updates from the private releases (threat model §3.9 and §3.10, T07, V21; the dossier's `rilascio.md` §4.4).
+//! Updates from the public releases (threat model §3.9 and §3.10, T07, V21; the dossier's `rilascio.md` §4.4).
 //!
-//! At start, in a thread of its own, the core reads the newest release with the token `gh` keeps and its
-//! `latest.json` (`regia-update`). `tauri-plugin-updater` restores the update from that manifest, which keeps
+//! At start, in a thread of its own, and again when the person asks (`check_for_update`), the core reads the
+//! newest release and its `latest.json` (`regia-update`), without any token: a published release is public, and
+//! updating needs neither `gh` nor an account (#812). Only a draft named by `REGIA_UPDATE_TAG` reads with gh's. `tauri-plugin-updater` restores the update from that manifest, which keeps
 //! the target for this system and binds the signature to the announced version. The package is the release's
 //! asset the manifest's URL names, downloaded through the API, and the plugin checks it again, with the key
 //! of `tauri.conf.json`, before it installs.
 //!
 //! Nothing happens without a native confirmation, which the webview can neither read nor answer (§3.8). The
-//! webview takes no part at all: it has no `updater:*` permission and no command of this module.
+//! webview has no `updater:*` permission. Its one command, `check_for_update`, takes nothing and hears only
+//! what the round did (`UpdateCheck`): it starts the same round as at start, native question included, so the
+//! model's `install_update` is not needed. One round runs at a time (`Turn`).
 //!
 //! The spec of #495 names `download_and_install`. That call would download with the plugin's own client, which
 //! sends the token to wherever the API redirects and leaves its removal to reqwest. `Update::install` on bytes
@@ -16,6 +19,8 @@
 // A smoke build registers the plugin and never starts a round, so the round is not called there.
 #![cfg_attr(feature = "smoke", allow(dead_code))]
 
+use std::sync::atomic::{AtomicBool, Ordering};
+
 use regia_update::{Asset, Channel, PACKAGE_LIMIT, Release, Selector, Token, Transport, asset_for};
 use serde_json::Value;
 use tauri::{AppHandle, Runtime, Url};
@@ -23,7 +28,31 @@ use tauri_plugin_updater::{Update, UpdaterExt};
 
 /// A smoke build has no round at start: it proves the webview alone, and must not ask gh or open a dialog.
 #[cfg(not(feature = "smoke"))]
-pub use native::start;
+pub use native::{check, start};
+
+/// A smoke build answers the check without the network or a dialog.
+#[cfg(feature = "smoke")]
+pub async fn check<R: Runtime>(_app: AppHandle<R>) -> crate::ipc::UpdateCheck {
+    crate::ipc::UpdateCheck::Unavailable
+}
+
+/// True while a round runs: the one at start, or one the person asked for.
+static RUNNING: AtomicBool = AtomicBool::new(false);
+
+/// The right to run a round, until dropped: a second round would ask the same question twice.
+pub struct Turn(());
+
+impl Turn {
+    pub fn take() -> Option<Turn> {
+        RUNNING.compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire).ok().map(|_| Turn(()))
+    }
+}
+
+impl Drop for Turn {
+    fn drop(&mut self) {
+        RUNNING.store(false, Ordering::Release);
+    }
+}
 
 /// The native questions of an update (§3.8). The real one is a system dialog; the tests answer by themselves.
 pub trait Confirm {
@@ -71,11 +100,11 @@ pub fn offered<R: Runtime>(
 }
 
 /// One round: the release, its manifest, the offer, the confirmation, the package and the install. Before the
-/// confirmation a failure is quiet; after it, the user is told.
+/// confirmation a failure is quiet; after it, the user is told. `token` is `None` for a published release.
 pub fn round<R: Runtime, T: Transport>(
     app: &AppHandle<R>,
     channel: &Channel<T>,
-    token: &Token,
+    token: Option<&Token>,
     selector: &Selector,
     pubkey: &str,
     confirm: &dyn Confirm,
@@ -108,29 +137,63 @@ mod native {
     use regia_update::{Channel, Selector, Token};
     use tauri::{AppHandle, Manager, Runtime};
 
-    use super::{Confirm, Outcome, round};
+    use super::{Confirm, Outcome, Turn, round};
+    use crate::ipc::UpdateCheck;
     use crate::settings::Store;
 
-    /// At start: one round off the main thread, unless this build has no update key. A newer release is
-    /// installed only if the user says yes; then the app starts again (Windows: the installer starts it).
+    /// At start: one round off the main thread, unless this build has no update key or a round runs already.
     pub fn start<R: Runtime>(app: AppHandle<R>) {
         let Some(pubkey) = regia_update::pubkey() else {
             return;
         };
-        let language = app.state::<Store>().load().speaks();
+        let Some(turn) = Turn::take() else {
+            return;
+        };
         std::thread::spawn(move || {
-            let confirm = Native { app: app.clone(), catalog: Catalog::new(language) };
-            let outcome = Selector::from_env()
-                .and_then(|selector| Token::from_gh().map(|token| (selector, token)))
-                .map_err(|error| error.to_string())
-                .and_then(|(selector, token)| round(&app, &Channel::github(), &token, &selector, pubkey, &confirm));
-            match outcome {
-                Ok(Outcome::Installed) => app.restart(),
-                Ok(_) => {}
-                // No window for a failure the user did not ask about: gh missing, offline, no release yet.
-                Err(reason) => eprintln!("update: {reason}"),
+            let _turn = turn;
+            // No window for a failure the user did not ask about: offline, no release yet, the hourly limit.
+            if let Err(reason) = run(&app, pubkey) {
+                eprintln!("update: {reason}");
             }
         });
+    }
+
+    /// The round the person asked for (`check_for_update`), off the main thread, where the native question
+    /// waits for its answer. A failure before the question is said in the settings, not in a dialog.
+    pub async fn check<R: Runtime>(app: AppHandle<R>) -> UpdateCheck {
+        let Some(pubkey) = regia_update::pubkey() else {
+            return UpdateCheck::Unavailable;
+        };
+        let Some(turn) = Turn::take() else {
+            return UpdateCheck::Busy;
+        };
+        let ran = tauri::async_runtime::spawn_blocking(move || {
+            let _turn = turn;
+            run(&app, pubkey)
+        })
+        .await;
+        match ran {
+            Ok(Ok(Outcome::UpToDate)) => UpdateCheck::UpToDate,
+            Ok(Ok(Outcome::Declined)) => UpdateCheck::Declined,
+            Ok(Ok(Outcome::Installed)) => UpdateCheck::Installed,
+            Ok(Err(reason)) => UpdateCheck::Failed { reason },
+            Err(error) => UpdateCheck::Failed { reason: error.to_string() },
+        }
+    }
+
+    /// One round in the language of the app's settings. A newer release is installed only if the user says yes;
+    /// then the app starts again (Windows: the installer has started it already).
+    fn run<R: Runtime>(app: &AppHandle<R>, pubkey: &str) -> Result<Outcome, String> {
+        let language = app.state::<Store>().load().speaks();
+        let confirm = Native { app: app.clone(), catalog: Catalog::new(language) };
+        let outcome = Selector::from_env()
+            .and_then(|selector| Token::for_selector(&selector).map(|token| (selector, token)))
+            .map_err(|error| error.to_string())
+            .and_then(|(selector, token)| round(app, &Channel::github(), token.as_ref(), &selector, pubkey, &confirm));
+        if outcome == Ok(Outcome::Installed) {
+            app.restart();
+        }
+        outcome
     }
 
     /// The system's dialog, from the core, modal on the main window (§3.8): on the main thread, as the dialog

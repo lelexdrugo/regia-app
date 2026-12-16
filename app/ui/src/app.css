@@ -831,6 +831,12 @@ h1 {
   gap: 6px 18px;
 }
 
+/* The check for updates (#812): the button waits while the core asks its own question. */
+.setting .btn:disabled {
+  opacity: 0.6;
+  cursor: progress;
+}
+
 .choice {
   display: inline-flex;
   align-items: center;
