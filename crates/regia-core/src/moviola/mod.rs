@@ -15,11 +15,15 @@
 //! - titles and texts are normalized (threat model T19);
 //! - a link in the way to a file is refused, not followed (`files.rs`).
 
+mod collect;
 mod consolidate;
+mod due;
 mod files;
 mod format;
 mod links;
+mod lock;
 pub mod pyjson;
+mod record;
 mod records;
 mod registry;
 mod report;
@@ -30,8 +34,17 @@ use std::path::{Path, PathBuf};
 use chrono::{DateTime, Duration, Utc};
 use serde::Serialize;
 
+pub use collect::{
+    COMMIT_LIMIT, CollectError, CommitFact, Commits, DecisionFact, Facts, IssueFact, Issues, ReportFact, Since, SinceFrom, collect,
+    commits_since, issue_record, issues_variable,
+};
 pub use consolidate::{Consolidated, aggregates_file, consolidate};
+pub use due::{Due, DueKind, DueReason, DueSettings, Exception, due, due_variables};
 pub use links::{CommitLink, IssueLink, LinkSettings, Links, ReportKind, ReportLink, links, normalize_remote};
+pub use record::{
+    DirectionOutcome, MAX_TEXT, MilestoneRequest, Problem, ProblemKind, RecordError, RecordedDirection, RecordedMilestone, Undone, new_id,
+    random_bits, record_direction, record_milestone, undo,
+};
 pub use records::{
     Aggregate, AggregateDefects, Author, Check, Deviation, Direction, DirectionStatus, Health, Milestone, MilestoneKind, ModelUse,
     Process, ProcessDefects, Refs, Snapshot, Tokens,
@@ -61,6 +74,19 @@ pub enum MoviolaError {
     NotAFile(String),
     #[error("milestone {id}: `{ts}` is not an instant")]
     NotAnInstant { id: String, ts: String },
+    #[error("{file}: another writer of the moviola holds it ({holder})")]
+    Busy { file: String, holder: String },
+}
+
+/// What the moviola's writers ask of the git of a project's dossier, which the caller runs: this crate runs no
+/// process. A git that cannot answer gives nothing, as the prototype's `_git` does for a failed command.
+pub trait ProjectGit {
+    /// `git log --format=%H%x09%cI` in `folder`: one commit a line, its hash and its instant, newest first.
+    fn log(&self, folder: &Path) -> Option<String>;
+    /// Whether `hash` names a commit of `folder`'s repository (`git cat-file -e <hash>^{commit}`).
+    fn has_commit(&self, folder: &Path, hash: &str) -> bool;
+    /// The full hash of the commit `hash` names (`git rev-parse --verify --quiet <hash>^{commit}`).
+    fn full_hash(&self, folder: &Path, hash: &str) -> Option<String>;
 }
 
 /// A project as the caller knows it: its id, the folder of its dossier, and its title when the registry gives one.

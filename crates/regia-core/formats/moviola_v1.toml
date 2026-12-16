@@ -18,8 +18,30 @@ main_direction = "principale"
 # report's session field brought.
 aggregate_schema = "moviola.aggregato/v0"
 via_report = "report"
+# The closed list of an author's role (§5.3), in the prototype's order: `record` names them in this order.
+roles = ["orchestratore", "worker", "cronista", "revisore", "sottoagente", "interattiva"]
+# The lock of the moviola's writers (threat model T12, V15): a file of the moviola's folder while a writer holds it,
+# removed when it lets it go. Not one of the prototype's: the prototype has no lock.
+lock = ".write.lock"
+
+# The schemas of what `record` writes (§5.3–§5.5) and of the facts `collect` gives the chronicler (§7).
+[schemas]
+milestone = "moviola.milestone/v0"
+snapshot = "moviola.snapshot/v0"
+direction = "moviola.direzione/v0"
+facts = "moviola.fatti/v0"
+
+# The closed lists of the tables below in the prototype's order (`TIPI_MILESTONE`, `SALUTE`, `STATI_DIREZIONE`), by
+# the product's ids: `record` names their words in this order.
+[order]
+kinds = ["milestone", "decision", "gate", "exception", "exploration", "rejoin", "abandonment"]
+health = ["healthy", "at_risk", "waiting_on_owner"]
+direction_status = ["active", "abandoned", "rejoined"]
 
 [milestone]
+schema = "schema"
+project = "progetto"
+snapshot = "snapshot"
 id = "id"
 ts = "ts"
 kind = "tipo"
@@ -54,6 +76,7 @@ model = "modello"
 session = "sessione"
 
 [direction]
+schema = "schema"
 id = "id"
 title = "titolo"
 opened_by = "aperta_da"
@@ -92,7 +115,9 @@ cache_read = "cache_lettura"
 cache_write = "cache_scrittura"
 
 [snapshot]
+schema = "schema"
 id = "id"
+project = "progetto"
 ts = "ts"
 changed = "cambiato"
 direction = "direzione"
@@ -185,3 +210,37 @@ session = "sessione"
 subagents = "sottoagenti"
 checks = "controlli"
 closed_defects = "difetti_chiusi"
+# A report of this kind is an exception for `due`.
+failed = "failed"
+
+# An issue of the tracker's list as the prototype's `regia --json task list --progetto <id> --anche-chiusi --obiettivi`
+# gives it, the shape of the file `due` and `collect` read in its place (`--tracker`, or the prototype's variable): its
+# keys, and the two words of its state.
+[issue]
+variable = "MOVIOLA_TASKS"
+number = "number"
+url = "url"
+status = "stato"
+state = "state"
+updated = "updatedAt"
+objective = "obiettivo"
+subs = "sub"
+open = "OPEN"
+closed = "CLOSED"
+
+# `due` (§7): the exceptions it reads, with the prototype's variables and defaults. A check with this outcome is an
+# exception; so is an issue in progress with no update for the hours of the stall, and a task at the cap of rounds.
+[due]
+defects = "difetti"
+stall_variable = "MOVIOLA_ORE_STALLO"
+stall_hours = 24
+round_cap_variable = "MOVIOLA_TETTO_ROUND"
+round_cap = 3
+
+# The decisions `collect` points to (#36 of the dossier): `.regia/decisioni.md`, after the archives
+# `.regia/decisioni-*.md` by name, each entry a line that starts `- YYYY-MM-DD ·`.
+[decisions]
+folder = ".regia"
+file = "decisioni.md"
+archive_prefix = "decisioni-"
+archive_suffix = ".md"

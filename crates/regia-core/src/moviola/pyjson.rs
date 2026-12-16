@@ -480,11 +480,26 @@ fn write_compact(value: &Json, out: &mut String) {
 /// the keys in order, every character outside printable ASCII escaped.
 pub fn dumps_sorted(value: &Json) -> String {
     let mut out = String::new();
-    write_sorted(value, 0, &mut out);
+    write_indented(value, 0, Indent { sort: true, ascii: true }, &mut out);
     out
 }
 
-fn write_sorted(value: &Json, level: usize, out: &mut String) {
+/// `json.dumps(value, ensure_ascii=False, indent=1)`: as [`dumps_sorted`] lays it out, with the keys in their order
+/// and every character as it is but the quote, the backslash and the controls. The sidecars of the milestones.
+pub fn dumps_indented(value: &Json) -> String {
+    let mut out = String::new();
+    write_indented(value, 0, Indent { sort: false, ascii: false }, &mut out);
+    out
+}
+
+/// How [`write_indented`] writes: the keys sorted or in their order, the characters outside ASCII escaped or not.
+#[derive(Clone, Copy)]
+struct Indent {
+    sort: bool,
+    ascii: bool,
+}
+
+fn write_indented(value: &Json, level: usize, how: Indent, out: &mut String) {
     let indent = |level: usize, out: &mut String| {
         out.push('\n');
         out.push_str(&" ".repeat(level));
@@ -499,28 +514,68 @@ fn write_sorted(value: &Json, level: usize, out: &mut String) {
                     out.push(',');
                 }
                 indent(level + 1, out);
-                write_sorted(item, level + 1, out);
+                write_indented(item, level + 1, how, out);
             }
             indent(level, out);
             out.push(']');
         }
         Json::Object(object) => {
             let mut entries: Vec<(&str, &Json)> = object.iter().collect();
-            entries.sort_by(|a, b| a.0.cmp(b.0));
+            if how.sort {
+                entries.sort_by(|a, b| a.0.cmp(b.0));
+            }
             out.push('{');
             for (n, (key, item)) in entries.into_iter().enumerate() {
                 if n > 0 {
                     out.push(',');
                 }
                 indent(level + 1, out);
-                write_str(key, true, out);
+                write_str(key, how.ascii, out);
                 out.push_str(": ");
-                write_sorted(item, level + 1, out);
+                write_indented(item, level + 1, how, out);
             }
             indent(level, out);
             out.push('}');
         }
-        scalar => write_scalar(scalar, true, out),
+        scalar => write_scalar(scalar, how.ascii, out),
+    }
+}
+
+/// A value as `serde` writes it: an object's keys in their order, a float that is not finite as `null`, an integer
+/// past 64 bits as the nearest float. For an answer that carries records as they were read.
+impl serde::Serialize for Json {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        use serde::ser::SerializeSeq;
+        match self {
+            Json::Null => serializer.serialize_unit(),
+            Json::Bool(value) => serializer.serialize_bool(*value),
+            Json::Int(value) => match i64::try_from(*value) {
+                Ok(value) => serializer.serialize_i64(value),
+                Err(_) => serializer.serialize_f64(*value as f64),
+            },
+            Json::Float(value) if value.is_finite() => serializer.serialize_f64(*value),
+            Json::Float(_) => serializer.serialize_unit(),
+            Json::Str(text) => serializer.serialize_str(text),
+            Json::List(items) => {
+                let mut seq = serializer.serialize_seq(Some(items.len()))?;
+                for item in items {
+                    seq.serialize_element(item)?;
+                }
+                seq.end()
+            }
+            Json::Object(object) => object.serialize(serializer),
+        }
+    }
+}
+
+impl serde::Serialize for Object {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        use serde::ser::SerializeMap;
+        let mut map = serializer.serialize_map(Some(self.len()))?;
+        for (key, value) in self.iter() {
+            map.serialize_entry(key, value)?;
+        }
+        map.end()
     }
 }
 

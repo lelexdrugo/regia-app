@@ -35,6 +35,7 @@ use regex::Regex;
 use super::MoviolaError;
 use super::files::read_regular;
 use super::format::format;
+use super::lock::WriteLock;
 use super::pyjson::{self, Json, Object};
 use super::report::{Report, read_reports};
 use super::store::{ActivityStore, Pruned, needs_consolidation, write_atomic};
@@ -117,13 +118,13 @@ fn walk(value: &Json, place: &str, key: &str) -> Result<Vec<Json>, MoviolaError>
 
 /// A sum as Python's `sum` makes it of integers, booleans and floats, from 0.
 #[derive(Clone, Copy)]
-enum Sum {
+pub(crate) enum Sum {
     Int(i128),
     Float(f64),
 }
 
 impl Sum {
-    fn add(self, value: &Json) -> Option<Sum> {
+    pub(crate) fn add(self, value: &Json) -> Option<Sum> {
         let value = match value {
             Json::Bool(value) => Sum::Int(i128::from(*value)),
             Json::Int(value) => Sum::Int(*value),
@@ -138,7 +139,7 @@ impl Sum {
         })
     }
 
-    fn json(self) -> Json {
+    pub(crate) fn json(self) -> Json {
         match self {
             Sum::Int(value) => Json::Int(value),
             Sum::Float(value) => Json::Float(value),
@@ -454,7 +455,7 @@ fn read_rows(folder: &Path, shown: &str) -> Result<BTreeMap<i128, Object>, Movio
 
 /// The moviola's folder of the dossier, created where it is missing, never through a link. A dossier's folder that
 /// is not there is made too, as the prototype's `mkdir(parents=True)` makes it.
-fn moviola_dir_for_writing(folder: &Path) -> Result<PathBuf, MoviolaError> {
+pub(crate) fn moviola_dir_for_writing(folder: &Path) -> Result<PathBuf, MoviolaError> {
     if fs::symlink_metadata(folder).is_err_and(|error| error.kind() == ErrorKind::NotFound) {
         fs::create_dir_all(folder).map_err(|source| MoviolaError::Write { file: folder.display().to_string(), source })?;
     }
@@ -511,9 +512,11 @@ pub fn consolidate(project: &str, folder: &Path, store: &ActivityStore, now: Dat
     let of_task = |task: i128| reports.iter().filter(|report| report.task == task).collect::<Vec<&Report>>();
 
     let file = aggregates_file(folder);
-    let mut shown: Vec<&str> = format().folder.iter().map(String::as_str).collect();
-    shown.push(&format().aggregates);
-    let shown = shown.join("/");
+    let dir_shown = format().folder.join("/");
+    let shown = format!("{dir_shown}/{}", format().aggregates);
+    // The rows are read, changed and written whole: one writer of the moviola at a time, from here to the write (V15).
+    let dir = moviola_dir_for_writing(folder)?;
+    let _lock = WriteLock::take(&dir, &dir_shown)?;
     let mut rows = read_rows(folder, &shown)?;
 
     for (task, records) in &per_task {
@@ -548,7 +551,6 @@ pub fn consolidate(project: &str, folder: &Path, store: &ActivityStore, now: Dat
     }
 
     let text: String = rows.values().map(|row| format!("{}\n", pyjson::dumps_object(row))).collect();
-    let dir = moviola_dir_for_writing(folder)?;
     let path = dir.join(&format().aggregates);
     if read_regular(&path, &shown)?.as_deref() != Some(text.as_str()) {
         write_atomic(&path, &text).map_err(|source| MoviolaError::Write { file: shown.clone(), source })?;

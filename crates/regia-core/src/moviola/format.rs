@@ -20,17 +20,20 @@ macro_rules! keys {
     };
 }
 
-keys!(MilestoneKeys { id, ts, kind, title, direction, parents, health, opens_direction, refs, process, author });
+keys!(MilestoneKeys { schema, project, snapshot, id, ts, kind, title, direction, parents, health, opens_direction, refs, process, author });
 keys!(RefsKeys { issue, commit, report });
 keys!(ProcessKeys { round, checks, defects });
 keys!(DefectsKeys { found, closed, closes });
 keys!(AuthorKeys { role, agent, model, session });
-keys!(DirectionKeys { id, title, opened_by, status, reason });
+keys!(DirectionKeys { schema, id, title, opened_by, status, reason });
 keys!(AggregateKeys { schema, project, task, window, round, declared_subagents, models, checks, defects, tokens });
 keys!(ModelKeys { agent, model, effort, sessions, via });
 keys!(CheckKeys { kind, outcome, defects, model });
 keys!(TokensKeys { input, output, cache_read, cache_write });
-keys!(SnapshotKeys { id, ts, changed, direction, open_decisions, risks, next, in_brief, changed_claims, deviations, process });
+keys!(SnapshotKeys { schema, id, project, ts, changed, direction, open_decisions, risks, next, in_brief, changed_claims, deviations, process });
+keys!(SchemaKeys { milestone, snapshot, direction, facts });
+keys!(IssueKeys { variable, number, url, status, state, updated, objective, subs, open, closed });
+keys!(DecisionsKeys { folder, file, archive_prefix, archive_suffix });
 keys!(DeviationKeys { plan, deviation, reason, impact });
 keys!(RecordKeys { start, end, project, task, agent, model, effort, session, source, dispatch, attribution, tokens, outcome, running });
 keys!(RegistryKeys { variable, id, folder });
@@ -49,6 +52,27 @@ pub(crate) struct StoreFormat {
     pub stamp: String,
 }
 
+/// `due`'s exceptions: the outcome of a check that found defects, and the variables and defaults of the stall's
+/// hours and the cap of rounds.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct DueFormat {
+    pub defects: String,
+    pub stall_variable: String,
+    pub stall_hours: i64,
+    pub round_cap_variable: String,
+    pub round_cap: i64,
+}
+
+/// The closed lists in the prototype's order, by the product's ids.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct Order {
+    pub kinds: Vec<String>,
+    pub health: Vec<String>,
+    pub direction_status: Vec<String>,
+}
+
 /// The worker's report: where the reports are, and the fields of its front matter the moviola reads.
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -63,6 +87,7 @@ pub(crate) struct ReportFormat {
     pub subagents: String,
     pub checks: String,
     pub closed_defects: String,
+    pub failed: String,
 }
 
 impl ReportFormat {
@@ -89,6 +114,10 @@ pub(crate) struct Format {
     pub main_direction: String,
     pub aggregate_schema: String,
     pub via_report: String,
+    pub roles: Vec<String>,
+    pub lock: String,
+    pub schemas: SchemaKeys,
+    pub order: Order,
     pub milestone: MilestoneKeys,
     pub refs: RefsKeys,
     pub process: ProcessKeys,
@@ -109,6 +138,9 @@ pub(crate) struct Format {
     pub registry: RegistryKeys,
     pub record: RecordKeys,
     pub report: ReportFormat,
+    pub issue: IssueKeys,
+    pub due: DueFormat,
+    pub decisions: DecisionsKeys,
 }
 
 pub(crate) fn format() -> &'static Format {
