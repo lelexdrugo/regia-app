@@ -147,6 +147,29 @@ pub fn sync(request: &Checkpoint) -> DossierSync {
 
 /// [`sync`] with the git it is given, or the reason there is none.
 pub fn sync_with(git: Result<Git, ExecError>, request: &Checkpoint) -> DossierSync {
+    sync_paths(git, request, &named_paths, &|_| false)
+}
+
+/// The files given alone, committed and pushed as [`sync`] does, and none of the named ones: the moviola's
+/// versioning (#492 of the dossier), where a step of the orchestrator may be writing the named files at the same
+/// moment. A folder stands for every file under it, the deleted ones included. A changed file for which `transient`
+/// says yes, as git names it, stays out: a writer's lock or the file it is writing. No file given is an outcome
+/// `unavailable`, never a commit of the whole repo. Never an error: a failure is in the outcome.
+pub fn sync_only(request: &Checkpoint, transient: &dyn Fn(&str) -> bool) -> DossierSync {
+    sync_only_with(Git::resolve(), request, transient)
+}
+
+/// [`sync_only`] with the git it is given, or the reason there is none.
+pub fn sync_only_with(git: Result<Git, ExecError>, request: &Checkpoint, transient: &dyn Fn(&str) -> bool) -> DossierSync {
+    sync_paths(git, request, &given_paths, transient)
+}
+
+/// The files a sync looks at, from the project's folder and the files given, or why it looks at none.
+type PathsOf = dyn Fn(&Path, &[String]) -> Result<Vec<DossierPath>, String>;
+
+/// What [`sync_with`] and [`sync_only_with`] share: `paths` names the files to look at, and `transient` the changed
+/// ones to leave out.
+fn sync_paths(git: Result<Git, ExecError>, request: &Checkpoint, paths: &PathsOf, transient: &dyn Fn(&str) -> bool) -> DossierSync {
     let mut out = DossierSync::of(Some(request.folder.to_owned()));
     let folder = Path::new(request.folder);
     if !folder.is_dir() {
@@ -162,7 +185,7 @@ pub fn sync_with(git: Result<Git, ExecError>, request: &Checkpoint) -> DossierSy
         let reason = if top.ok() { "the folder is not the root of a git repo".to_owned() } else { format!("git: {}", last_line(&top.stderr)) };
         return out.done(Outcome::Unavailable, Some(reason));
     }
-    let paths = match named_paths(folder, request.files) {
+    let paths = match paths(folder, request.files) {
         Ok(paths) => paths,
         Err(reason) => return out.done(Outcome::Unavailable, Some(reason)),
     };
@@ -193,7 +216,7 @@ pub fn sync_with(git: Result<Git, ExecError>, request: &Checkpoint) -> DossierSy
     if !status.ok() {
         return out.done(Outcome::Unavailable, Some(format!("git status: {}", last_line(&status.stderr))));
     }
-    let changed = changed(&status.stdout);
+    let changed: Vec<(String, String)> = changed(&status.stdout).into_iter().filter(|(_, path)| !transient(path)).collect();
     out.files = changed.iter().map(|(_, path)| path.clone()).collect();
     if upstream {
         let ahead = at(call::ahead());
@@ -326,13 +349,31 @@ pub fn named_paths(folder: &Path, files: &[String]) -> Result<Vec<DossierPath>, 
     let root = canonical(folder).map_err(|error| format!("the project's folder cannot be read: {error}"))?;
     let mut out = named_files();
     out.extend(archives(&root));
+    add_given(&root, files, &mut out)?;
+    Ok(out)
+}
+
+/// Each of `files` as [`named_paths`] takes it, and none of the named files: at least one, or git would look at the
+/// whole repo.
+pub fn given_paths(folder: &Path, files: &[String]) -> Result<Vec<DossierPath>, String> {
+    let root = canonical(folder).map_err(|error| format!("the project's folder cannot be read: {error}"))?;
+    let mut out = Vec::new();
+    add_given(&root, files, &mut out)?;
+    if out.is_empty() {
+        return Err("no file given: nothing to commit".to_owned());
+    }
+    Ok(out)
+}
+
+/// Adds each of `files` to `out`, once, as the prototype's `_percorsi_nominati` takes it, or says why one is refused.
+fn add_given(root: &Path, files: &[String], out: &mut Vec<DossierPath>) -> Result<(), String> {
     for given in files {
         let path = Path::new(given);
         if path.is_absolute() {
             return Err(format!("--file '{given}': must be relative to the project's folder"));
         }
         let resolved = resolve(&root.join(path));
-        let Ok(relative) = resolved.strip_prefix(&root) else {
+        let Ok(relative) = resolved.strip_prefix(root) else {
             return Err(format!("--file '{given}': leaves the project's folder"));
         };
         let parts: Vec<String> = relative.components().map(|part| part.as_os_str().to_string_lossy().into_owned()).collect();
@@ -344,7 +385,7 @@ pub fn named_paths(folder: &Path, files: &[String]) -> Result<Vec<DossierPath>, 
             out.push(typed);
         }
     }
-    Ok(out)
+    Ok(())
 }
 
 /// `path` as Python's non-strict `resolve` gives it: `.` and `..` removed, then the longest part that

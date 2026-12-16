@@ -40,6 +40,7 @@ pub use collect::{
 };
 pub use consolidate::{Consolidated, aggregates_file, consolidate};
 pub use due::{Due, DueKind, DueReason, DueSettings, Exception, due, due_variables};
+pub use lock::{is_transient, versioned_folder};
 pub use links::{CommitLink, IssueLink, LinkSettings, Links, ReportKind, ReportLink, links, normalize_remote};
 pub use record::{
     DirectionOutcome, MAX_TEXT, MilestoneRequest, Problem, ProblemKind, RecordError, RecordedDirection, RecordedMilestone, Undone, new_id,

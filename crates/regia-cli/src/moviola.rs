@@ -1,6 +1,7 @@
 //! The moviola's commands that write, natively: `moviola consolidate`, the prototype's `python -m tools.moviola
 //! consolida`, with the names the owner decided on #491 of the dossier; and `moviola due`, `moviola collect` and
-//! `moviola record`, its `due`, `raccogli` and `registra`, with provisional names (#492, `writers.rs`). It is a subcommand of the CLI's parser, as
+//! `moviola record`, its `due`, `raccogli` and `registra`, and `moviola commit`, the chronicler's commit of the moviola
+//! alone, with provisional names (#492, `writers.rs`). It is a subcommand of the CLI's parser, as
 //! `policy` and `workers` are, with no row in the facade table: the facade starts only the prototype's
 //! `tools/regia.py`, and the moviola is a module of its own there. The JSON on stdout is the contract, printed always,
 //! as the prototype prints it; an error is the catalog's sentence on stderr with exit 1; a wrong argument exits 2, as
@@ -85,6 +86,20 @@ pub(crate) enum MoviolaCommand {
         #[command(subcommand)]
         what: RecordCommand,
     },
+    /// Commits and pushes the moviola's files alone, as `checkpoint` commits the dossier's: the chronicler's last step.
+    /// The dossier's other files stay as they are, whoever is writing them.
+    #[command(args_override_self = true)]
+    Commit {
+        /// The project, by its id in the registry.
+        #[arg(long)]
+        project: String,
+        /// The projects' JSON in place of the tracker's registry: a file, read without the network.
+        #[arg(long)]
+        registry: Option<PathBuf>,
+        /// The commit's message; by default it names the project and its last milestone.
+        #[arg(long)]
+        message: Option<String>,
+    },
 }
 
 #[derive(Subcommand)]
@@ -149,6 +164,7 @@ pub(crate) fn run(command: MoviolaCommand, catalog: &Catalog) -> Result<ExitCode
             writers::record_direction(&project, registry.as_deref(), &file, catalog)
         }
         MoviolaCommand::Record { what: RecordCommand::Undo { project, registry, id } } => writers::undo(&project, registry.as_deref(), &id, catalog),
+        MoviolaCommand::Commit { project, registry, message } => writers::commit(&project, registry.as_deref(), message.as_deref(), catalog),
     };
     match outcome {
         Ok(text) => {

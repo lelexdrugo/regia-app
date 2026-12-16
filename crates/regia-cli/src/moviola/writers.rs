@@ -1,6 +1,7 @@
-//! `moviola due`, `moviola collect` and `moviola record` (#492 of the dossier): the prototype's `due`, `raccogli` and
-//! `registra`, with names that stay provisional until the gate of the names (#223). Each prints its JSON on stdout, or
-//! says why it did nothing in the catalog's words on stderr, with exit 1, as `consolidate` does.
+//! `moviola due`, `moviola collect`, `moviola record` and `moviola commit` (#492 of the dossier): the prototype's
+//! `due`, `raccogli` and `registra`, and the chronicler's commit, with names that stay provisional until the gate of the
+//! names (#223). Each prints its JSON on stdout, or says why it did nothing in the catalog's words on stderr, with
+//! exit 1, as `consolidate` does.
 //!
 //! In the prototype's order:
 //! - **the project's folder**: as for `consolidate`, `--registry`, else the prototype's variable, else the tracker's
@@ -28,7 +29,7 @@ use regia_core::moviola::{
     self, CollectError, DueReason, DueSettings, Exception, LinkSettings, MilestoneRequest, Problem, ProblemKind, ProjectGit, RecordError,
 };
 use regia_core::{Tracker, TrackerBinding};
-use regia_git::Git;
+use regia_git::{Checkpoint, Git, Outcome};
 use regia_github::GhTracker;
 use regia_i18n::Catalog;
 use serde_json::json;
@@ -169,6 +170,32 @@ pub(super) fn record_direction(project: &str, registry: Option<&Path>, file: &Pa
 pub(super) fn undo(project: &str, registry: Option<&Path>, id: &str, catalog: &Catalog) -> Result<String, String> {
     let folder = folder(project, registry, catalog)?;
     json_text!(moviola::undo(project, &folder, id).map_err(|error| record_error(&error, catalog))?)
+}
+
+/// `moviola commit`: the chronicler's last step (S3 of the dossier's `da-decidere.md`). The moviola's folder alone,
+/// committed and pushed as `checkpoint` commits the dossier's named files, with its fetch, fast-forward and push, and
+/// without them: a step of the orchestrator may be writing the dossier's state or decisions at that moment, which is why
+/// the prototype's chronicler never runs `checkpoint`. A writer's lock or temporary file stays out. The outcome is in
+/// `checkpoint`'s keys, and one that is not a commit is not an error: exit 0, as `checkpoint`'s.
+pub(super) fn commit(project: &str, registry: Option<&Path>, message: Option<&str>, catalog: &Catalog) -> Result<String, String> {
+    let folder = folder(project, registry, catalog)?;
+    let clock = Clock::read()?;
+    let message = match message {
+        Some(message) => message.to_owned(),
+        None => {
+            let last = moviola::read_milestones(&folder).ok().and_then(|milestones| milestones.last().map(|milestone| milestone.id.clone()));
+            match last {
+                Some(id) => format!("{project}: moviola {id}"),
+                None => format!("{project}: moviola"),
+            }
+        }
+    };
+    let files = [moviola::versioned_folder()];
+    let shown = folder.display().to_string();
+    let request = Checkpoint { folder: &shown, message: &message, files: &files, date: clock.commit_date() };
+    let dossier = regia_git::sync_only(&request, &moviola::is_transient);
+    let ok = dossier.outcome != Outcome::Unavailable;
+    json_text!(json!({"ok": ok, "project": project, "dossier": dossier}))
 }
 
 /// The record in `file`, or on stdin for `-`, as Python's `json.loads` reads it.

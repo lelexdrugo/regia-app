@@ -64,3 +64,84 @@ milestone|direction|undo`, `--progetto` → `--project`, `--registro` → `--reg
 → `--since`, and `--adesso` → the variable `REGIA_NOW`. The JSON keys the product prints are mapped back to the
 prototype's by the test's table before the comparison. A milestone's id is random there: the test maps the product's
 id to the recorded one after checking that they share their instant, the first ten characters.
+
+## Beyond the recording
+
+Three tests of `moviola_write.rs` have no case of the prototype, which has neither a lock nor a commit of the moviola:
+
+- `after_the_chronicler_s_commit_the_moviola_s_folder_is_clean`: #492, Acceptance 2. A milestone recorded through the
+  command line, `stato.md` modified meanwhile, then `moviola commit`: the moviola's folder is clean, its files are on
+  the dossier's remote in a commit that names the milestone and holds nothing else, and `stato.md` is still modified.
+  `crates/regia-git/tests/sync.rs` proves the same on `sync_only` alone, with a deleted sidecar and a writer's lock.
+- `v15_writers_of_the_aggregates_at_the_same_time_lose_no_row`: V15 (b) of the threat model. Six processes of the
+  product run `moviola consolidate` at once, each with a raw store of its own: every row is there and whole.
+- `v15_writers_of_the_milestones_at_the_same_time_lose_no_line`: six processes record a milestone each at once.
+
+Differences, declared:
+
+- **The lock** (`.regia/moviola/.write.lock`): the product's writers hold it from their read to their write, and
+  wait for it up to 30 seconds; the prototype has none. A writer that died holding it leaves it, and the next one
+  fails with a sentence that names it.
+- **The clock**: `--adesso` is the variable `REGIA_NOW`.
+- **The links** of the issues that carry no URL: the tracker's configuration, read before the facts, where the
+  prototype reads it while it gathers them. The answer is the same.
+- **A cap of `due` that is not a whole number** (`MOVIOLA_ORE_STALLO`, `MOVIOLA_TETTO_ROUND`): the product says so
+  on stderr with exit 1, when the command runs; the prototype stops with a traceback when it loads the module.
+- **A stall whose hours overflow the date** (`OverflowError` in the prototype) is skipped by the product.
+- **`NaN` or `Infinity` in a record**, which Python's `json` reads, is a record that is not JSON for the product.
+- **A hash of `rif.commit`** that is no value of an argument (a space, a letter outside ASCII) names no commit for
+  the product, as an unknown hash for the prototype: the record is refused the same.
+- **Without `--tracker` and `MOVIOLA_TASKS`** both read the tracker; no case covers it, since the oracle gives every
+  command an issues' file.
+- **The JSON** is the same document: the product prints it with two spaces, the prototype with its own indentation and
+  key order; the files of the moviola are the same bytes.
+
+## The functions of the prototype's modules, and the tests that cover them
+
+| Python | Rust | Covered by |
+|---|---|---|
+| `due.ORE_STALLO`, `due.TETTO_ROUND` | `DueSettings` (its default from the format), `due_variables` | `due-a-stall-once`, `due-the-cap-of-rounds-from-the-aggregates`, `cli-own-due-caps-from-the-environment` |
+| `due._esito` | `Due` and `DueReason`; the sentence in `writers::reason` (CLI) | every `due-*` case; through the command, the sentence word for word |
+| `due._eccezioni` | `due::due` (the exceptions), `due::at_cap` | `due-an-exception-passes-the-cap`, `due-a-failed-report-once-cited-does-not-return`, `due-a-stall-once`, `due-the-cap-of-rounds-from-the-aggregates` |
+| `due.due` | `due` | every `due-*` case, `cli-due-from-the-command-line` |
+| `util.oggi_utc` | the day of `now` in UTC, in `due` | `due-daily-cap-and-the-next-day` |
+| `raccogli.SCHEMA` | the format's `schemas` | every `collect-*` case |
+| `raccogli._DECISIONE` | `collect::decision_line` | `collect-pointers-since-the-last-milestone`, `collect-a-decision-moved-to-the-archive` |
+| `raccogli.risolvi_dal` | `collect::resolve_since` | `collect-since-a-date-and-without-a-milestone`, `cli-collect-since-not-valid` |
+| `raccogli._decisioni` | `collect::decisions`, `collect::is_archive` | `collect-a-decision-moved-to-the-archive`; unit test `an_archive_of_the_decisions_is_the_prototype_s_glob` |
+| `raccogli.raccogli` | `collect` | every `collect-*` case, `cli-collect-from-the-command-line` |
+| `registra`'s constants (`TIPI_MILESTONE`, `STATI_DIREZIONE`, `SALUTE`, `RUOLI`, `SEZIONI_*`, `CHIAVI_DEVIAZIONE`, `RIPRODOTTE`, `PRINCIPALE`) | the format (`formats/moviola_v1.toml`) | `record-refuses-what-the-schema-does-not-allow`, `record-in-brief-*` |
+| `registra.MAX_TESTO` | `MAX_TEXT` | `record-refuses-what-the-schema-does-not-allow` |
+| `registra._ID_DIREZIONE`, `_COMMIT`, `_URL` | `record::direction_slug`, `record::commit_hash`, `record::url` | `record-refuses-urls-in-text`, `record-refuses-missing-references`; unit test `a_slug_and_a_hash_end_where_python_s_dollar_does` |
+| `registra._CROCKFORD`, `nuovo_id` | `new_id`, `random_bits` | unit test `an_id_is_a_ulid_of_the_instant_and_the_random_bits`; every recorded milestone's id |
+| `registra.ErroreValidazione` | `RecordError::Invalid` with its `Problem`s | every refused record; through the command, the lines word for word |
+| `registra._numeri_e_url` | `Check::numbers_and_urls` | `record-refuses-numeric-fields`, `record-refuses-urls-in-text` |
+| `registra._nome` | `record::under` | every refused record (the problems' paths) |
+| `registra._chiavi` | `Check::keys` | `record-refuses-what-the-schema-does-not-allow` |
+| `registra._testo`, `_lista_testi` | `Check::text`, `Check::texts` | `record-in-brief-of-the-wrong-type`, `record-refuses-what-the-schema-does-not-allow` |
+| `registra._valida_snapshot` | `record::validate_snapshot` | `record-in-brief-*`, `record-refuses-what-the-schema-does-not-allow` |
+| `registra._valida_rif` | `record::validate_refs`, `record::report_exists` | `record-refuses-missing-references` |
+| `registra._valida_autore` | `record::validate_author` | `record-refuses-what-the-schema-does-not-allow` |
+| `registra._valida_apre` | `record::validate_opens` | `record-opens-a-direction-and-records-a-direction` |
+| `registra.valida_milestone` | `record::validate_milestone` | every `record-*` case |
+| `registra.valida_direzione` | `record::validate_direction` | `record-opens-a-direction-and-records-a-direction`, `own-a-direction-created-then-its-opener-undone` |
+| `registra.calcola_processo` | `record::process` | `record-writes-milestone-sidecar-and-process`, `record-process-null-without-aggregates` |
+| `registra._riga`, `_scrivi_jsonl` | `record::jsonl`, `record::write` (atomic, under the lock) | the files of every `record-*` case, byte for byte; the V15 tests |
+| `registra.registra_milestone` | `record_milestone` | every `record-*` case; the V15 and commit tests |
+| `registra.registra_direzione` | `record_direction` | `record-opens-a-direction-and-records-a-direction`, `own-a-direction-created-then-its-opener-undone` |
+| `registra.annulla` | `undo` | `undo-removes-everything-and-refuses-parents`, `own-a-direction-created-then-its-opener-undone`, `cli-own-errors-of-the-writers` |
+| `fonti._git` | the trait `ProjectGit`; `DossierGit` in the CLI over `regia_git::Git` | every case with a commit |
+| `fonti.commit_dal` | `commits_since`, `regia_git::Git::commit_log` | `collect-pointers-since-the-last-milestone`; unit test `commits_after_the_start_oldest_first_and_the_last_ones_only` |
+| `fonti.commit_esiste` | `regia_git::Git::has_commit` | `record-refuses-missing-references` |
+| `fonti.commit_completo` | `regia_git::Git::commit_hash` | the record cases with `rif.commit` |
+| `fonti.carica_issue` | `writers::issues` (CLI): `--tracker`, `MOVIOLA_TASKS`, else the tracker with `issue_record` | every `due-*` and `collect-*` case, by the file |
+| `cli._adesso` | `Clock::read` (`REGIA_NOW`) | `cli-due-from-the-command-line` |
+| `cli.cmd_due`, `cmd_raccogli` | `writers::due`, `writers::collect` | `through_the_command::*` |
+| `cli._leggi_record`, `cmd_registra` | `writers::read_record`, `record_milestone`, `record_direction`, `undo` | `cli-record-a-clear-message-and-exit-1`, `cli-own-errors-of-the-writers`, `through_the_command::*` |
+| `cli.costruisci_parser`, `main` (these subcommands) | `MoviolaCommand`, `RecordCommand` | unit test `the_writers_take_their_provisional_names` |
+| none | `versioned_folder`, `is_transient`, `regia_git::sync_only`, `writers::commit` | `after_the_chronicler_s_commit_the_moviola_s_folder_is_clean`; `sync.rs`; unit test `the_writers_own_files_are_transient_and_the_moviola_s_are_not` |
+| none | `WriteLock` | the V15 tests; unit test `one_writer_at_a_time_and_nothing_left_behind` |
+
+Not in this slice: `util.norm_path`, `util.dentro`, `util.percorso_di_worktree` and `util.ts_utc` serve only the store's
+adapters (`alias.py`, `attribuzione.py`, `orca.py`), which `sync` runs and which are not ported; `util.mese` is
+`store::month` (#491); `cli.cmd_build` is not ported (DD2).

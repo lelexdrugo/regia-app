@@ -785,3 +785,181 @@ fn the_prototype_gives_the_recorded_answers() {
     let kept: Value = serde_json::from_str(&fs::read_to_string(&recorded).unwrap()).unwrap();
     assert_eq!(answers, kept, "the prototype's answers changed: record them again");
 }
+
+/// #492, Acceptance 2, through the product's command line: a milestone recorded with `moviola record milestone`, the
+/// state file modified meanwhile by a step of the orchestrator that is not over, then the chronicler's commit,
+/// `moviola commit`. After it the moviola's folder is clean, its files are on the dossier's remote, the commit names
+/// the milestone and holds nothing else, and the state file is still modified, out of the commit.
+#[test]
+fn after_the_chronicler_s_commit_the_moviola_s_folder_is_clean() {
+    let root = case_folder("chronicler-s-commit");
+    let (project, remote) = (root.join("project"), root.join("remote.git"));
+    fs::create_dir_all(&remote).unwrap();
+    fs::create_dir_all(project.join(".regia")).unwrap();
+    let remote_path = remote.display().to_string();
+    for (folder, args) in [(&remote, &["init", "-q", "--bare", "-b", "main"][..]), (&project, &["init", "-q", "-b", "main"])] {
+        assert!(git(folder, args, None).status.success(), "git {args:?}");
+    }
+    // The product's git passes on no identity of the environment: the dossier's own configuration gives it, with no
+    // signing, no hooks and no line-break conversion, as in regia-git's tests.
+    for (key, value) in [
+        ("user.name", "t"),
+        ("user.email", "t@example.invalid"),
+        ("commit.gpgsign", "false"),
+        ("core.autocrlf", "false"),
+        ("core.hooksPath", ".git/no-hooks"),
+    ] {
+        assert!(git(&project, &["config", key, value], None).status.success(), "git config {key}");
+    }
+    fs::write(project.join(".regia").join("stato.md"), "v0\n").unwrap();
+    commit_all(&project, "first", FIRST_COMMIT);
+    for args in [&["remote", "add", "origin", remote_path.as_str()][..], &["push", "-q", "-u", "origin", "main"]] {
+        let output = git(&project, args, None);
+        assert!(output.status.success(), "git {args:?}: {}", String::from_utf8_lossy(&output.stderr));
+    }
+    fs::write(registry_file(&root), json!([{"id": PROJECT, "cartella": project.display().to_string()}]).to_string()).unwrap();
+    let recording = recording();
+    let case = cases(&recording)
+        .iter()
+        .map(|case| case.as_object().unwrap())
+        .find(|case| case.value("name").as_str() == Some("record-process-null-without-aggregates"))
+        .unwrap();
+    let step = case.value("steps").as_list().unwrap().iter().map(|step| step.as_object().unwrap()).find(|step| text(step, "op") == "registra").unwrap();
+    let record = root.join("m.json");
+    fs::write(&record, value(step.value("record")).to_string()).unwrap();
+    let now = "2026-10-20T12:00:00Z";
+
+    let recorded = launch(&words(&["moviola", "record", "milestone", "--project", PROJECT, "--file", &record.display().to_string()]), &root, now, None, &[]);
+    assert_eq!(recorded.exit, Some(0), "{}", recorded.stderr);
+    let id = serde_json::from_str::<Value>(&recorded.stdout).unwrap()["id"].as_str().unwrap().to_owned();
+    fs::write(project.join(".regia").join("stato.md"), "v1: a step is writing it\n").unwrap();
+    let committed = launch(&words(&["moviola", "commit", "--project", PROJECT]), &root, now, None, &[]);
+    assert_eq!(committed.exit, Some(0), "{}", committed.stderr);
+    let out: Value = serde_json::from_str(&committed.stdout).unwrap();
+    assert_eq!((&out["ok"], &out["project"], &out["dossier"]["outcome"], &out["dossier"]["ahead"]), (&json!(true), &json!(PROJECT), &json!("pushed"), &json!(0)), "{out}");
+
+    let read = |args: &[&str]| stdout_of(git(&project, args, None)).unwrap();
+    assert_eq!(read(&["status", "--porcelain", "--untracked-files=all", "--", ".regia/moviola"]), "", "the moviola's folder is clean");
+    assert_eq!(read(&["status", "--porcelain", "--untracked-files=all"]), " M .regia/stato.md\n", "the state file stays as the step left it");
+    let mut files: Vec<String> = read(&["show", "--name-only", "--format=", "HEAD"]).lines().map(str::to_owned).collect();
+    files.sort();
+    assert_eq!(files, [".regia/moviola/milestones.jsonl".to_owned(), format!(".regia/moviola/snapshot/{id}.json")]);
+    assert_eq!(out["dossier"]["files"], json!([".regia/moviola/milestones.jsonl", format!(".regia/moviola/snapshot/{id}.json")]));
+    assert_eq!(read(&["log", "-1", "--format=%s"]).trim_end(), format!("{PROJECT}: moviola {id}"));
+    assert_eq!(read(&["rev-parse", "HEAD"]), stdout_of(git(&remote, &["rev-parse", "main"], None)).unwrap(), "on the remote");
+    assert_eq!(out["dossier"]["sha"], json!(read(&["rev-parse", "HEAD"]).trim_end()));
+
+    let again = launch(&words(&["moviola", "commit", "--project", PROJECT]), &root, now, None, &[]);
+    let again: Value = serde_json::from_str(&again.stdout).unwrap();
+    assert_eq!(again["dossier"]["outcome"], json!("nothing"), "nothing left to commit: {again}");
+}
+
+// ---------------------------------------------------------------- V15: writers at the same time
+
+/// How many processes of the product write the moviola at once.
+const WRITERS: u32 = 6;
+
+/// One record of the raw store for `task`, in the prototype's keys (`fixtures/moviola-consolidate`).
+fn activity(task: u32) -> Value {
+    json!({
+        "schema": "moviola.attivita/v0", "ts_inizio": "2026-10-14T17:43:17Z", "ts_fine": "2026-10-14T17:46:53Z",
+        "progetto": PROJECT, "attribuzione": "dispatch", "task": task, "ruolo": "worker", "agente": "claude",
+        "modello": "sonnet", "effort": "high", "sessione": format!("orca-ctx_{task}"), "lanciata_da": "orch-1",
+        "fonte": "orca-dispatch", "dispatch": format!("ctx_{task}"), "transcript": format!("t{task}.jsonl"),
+        "token": {"in": 10, "out": 100}, "esito": "done", "retry_of": null
+    })
+}
+
+/// Each line of `file`, which must be a whole JSON object: none split, none half written.
+fn whole_lines(file: &Path) -> Vec<Value> {
+    let text = fs::read_to_string(file).unwrap();
+    text.lines().map(|line| serde_json::from_str::<Value>(line).unwrap_or_else(|error| panic!("a broken line {line:?}: {error}"))).collect()
+}
+
+/// Nothing of a writer is left in the moviola's folder: no lock, no file half written.
+fn no_writer_left(moviola: &Path) {
+    for path in walk(moviola) {
+        let name = path.file_name().unwrap().to_string_lossy().into_owned();
+        assert!(!moviola::is_transient(&name), "left behind: {}", path.display());
+    }
+}
+
+/// V15 (b) of the threat model, T12: processes of the product write `aggregati.jsonl` at the same time, each from a
+/// raw store of its own with one task, and each the store's own state file. With the moviola's lock each reads,
+/// changes and writes the rows in turn: no row is lost, none is split, and no lock or temporary file is left.
+#[test]
+fn v15_writers_of_the_aggregates_at_the_same_time_lose_no_row() {
+    let root = case_folder("v15-aggregates");
+    fs::create_dir_all(root.join("project").join(".regia")).unwrap();
+    fs::write(registry_file(&root), json!([{"id": PROJECT, "cartella": root.join("project").display().to_string()}]).to_string()).unwrap();
+    for task in 1..=WRITERS {
+        let store = root.join(format!("store-{task}"));
+        fs::create_dir_all(&store).unwrap();
+        fs::write(store.join("2026-10.jsonl"), format!("{}\n", activity(task))).unwrap();
+    }
+    common::built(&BINARIES);
+    let args = words(&["moviola", "consolidate", "--project", PROJECT]);
+    let runs: Vec<Ran> = std::thread::scope(|scope| {
+        let writers: Vec<_> = (1..=WRITERS)
+            .map(|task| {
+                let env = vec![(moviola::folder_variable().to_owned(), root.join(format!("store-{task}")).display().to_string())];
+                let (args, root) = (&args, &root);
+                scope.spawn(move || launch(args, root, "2026-10-19T00:00:00Z", None, &env))
+            })
+            .collect();
+        writers.into_iter().map(|writer| writer.join().unwrap()).collect()
+    });
+    for ran in &runs {
+        assert_eq!(ran.exit, Some(0), "{}", ran.stderr);
+    }
+    let moviola = root.join("project").join(".regia").join("moviola");
+    let mut tasks: Vec<u64> = whole_lines(&moviola.join("aggregati.jsonl")).iter().map(|row| row["task"].as_u64().unwrap()).collect();
+    tasks.sort_unstable();
+    assert_eq!(tasks, (1..=u64::from(WRITERS)).collect::<Vec<_>>(), "a row of each writer");
+    no_writer_left(&moviola);
+}
+
+/// V15 on the milestones: processes of the product record a milestone each at the same time, after the first. Each
+/// line is there and whole, each milestone has its notes, and no lock or temporary file is left.
+#[test]
+fn v15_writers_of_the_milestones_at_the_same_time_lose_no_line() {
+    let root = case_folder("v15-milestones");
+    fs::create_dir_all(root.join("project").join(".regia")).unwrap();
+    fs::write(registry_file(&root), json!([{"id": PROJECT, "cartella": root.join("project").display().to_string()}]).to_string()).unwrap();
+    let recording = recording();
+    let case = cases(&recording)
+        .iter()
+        .map(|case| case.as_object().unwrap())
+        .find(|case| case.value("name").as_str() == Some("record-process-null-without-aggregates"))
+        .unwrap();
+    let step = case.value("steps").as_list().unwrap().iter().map(|step| step.as_object().unwrap()).find(|step| text(step, "op") == "registra").unwrap();
+    let mut record = value(step.value("record"));
+    let now = "2026-10-20T12:00:00Z";
+    let file = root.join("first.json");
+    fs::write(&file, record.to_string()).unwrap();
+    let first = launch(&words(&["moviola", "record", "milestone", "--project", PROJECT, "--file", &file.display().to_string()]), &root, now, None, &[]);
+    assert_eq!(first.exit, Some(0), "{}", first.stderr);
+    let first = serde_json::from_str::<Value>(&first.stdout).unwrap()["id"].clone();
+    record["genitori"] = json!([first]);
+    let file = root.join("next.json");
+    fs::write(&file, record.to_string()).unwrap();
+    let args = words(&["moviola", "record", "milestone", "--project", PROJECT, "--file", &file.display().to_string()]);
+    let runs: Vec<Ran> = std::thread::scope(|scope| {
+        let writers: Vec<_> = (1..=WRITERS).map(|_| scope.spawn(|| launch(&args, &root, now, None, &[]))).collect();
+        writers.into_iter().map(|writer| writer.join().unwrap()).collect()
+    });
+    let mut ids = vec![first.as_str().unwrap().to_owned()];
+    for ran in &runs {
+        assert_eq!(ran.exit, Some(0), "{}", ran.stderr);
+        ids.push(serde_json::from_str::<Value>(&ran.stdout).unwrap()["id"].as_str().unwrap().to_owned());
+    }
+    let moviola = root.join("project").join(".regia").join("moviola");
+    let mut written: Vec<String> = whole_lines(&moviola.join("milestones.jsonl")).iter().map(|line| line["id"].as_str().unwrap().to_owned()).collect();
+    written.sort();
+    ids.sort();
+    assert_eq!(written, ids, "a line of each writer");
+    for id in &ids {
+        assert!(moviola.join("snapshot").join(format!("{id}.json")).is_file(), "the notes of {id}");
+    }
+    no_writer_left(&moviola);
+}

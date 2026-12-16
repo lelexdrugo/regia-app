@@ -120,6 +120,9 @@ fn cut(now: DateTime<Utc>) -> String {
     (now - Duration::days(format().store.retention_days)).format(INSTANT).to_string()
 }
 
+/// The end of the name of a file being written, beside its target.
+pub(crate) const TEMPORARY: &str = ".tmp";
+
 /// Writes `text` to `path` as the prototype does (`_scrivi_atomico`): a file beside it named for this process,
 /// flushed to the disk, then moved over the old one. The folder is created if it is missing.
 pub(crate) fn write_atomic(path: &Path, text: &str) -> std::io::Result<()> {
@@ -127,7 +130,7 @@ pub(crate) fn write_atomic(path: &Path, text: &str) -> std::io::Result<()> {
         fs::create_dir_all(parent)?;
     }
     let mut name = path.file_name().unwrap_or_default().to_os_string();
-    name.push(format!(".{}.tmp", std::process::id()));
+    name.push(format!(".{}{TEMPORARY}", std::process::id()));
     let temporary = path.with_file_name(name);
     let mut file = fs::File::create(&temporary)?;
     file.write_all(text.as_bytes())?;

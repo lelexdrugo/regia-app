@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use regia_exec::{Args, Pin, Program, Text};
-use regia_git::{Checkpoint, DossierSync, GitDate, Outcome, named_files, sync};
+use regia_git::{Checkpoint, DossierSync, GitDate, Outcome, named_files, sync, sync_only};
 
 static NEXT: AtomicUsize = AtomicUsize::new(0);
 
@@ -495,4 +495,90 @@ fn the_outcome_has_every_key_of_the_contract() {
     for (outcome, name) in [(Outcome::Pushed, "pushed"), (Outcome::LocalCommit, "local_commit"), (Outcome::NoRemote, "no_remote"), (Outcome::Unavailable, "unavailable")] {
         assert_eq!(serde_json::to_value(outcome).unwrap(), name);
     }
+}
+
+/// The moviola's folder and the chronicler's rule for a writer's files, written here by hand: regia-git does not read
+/// the moviola's format, its caller gives both (#492).
+const MOVIOLA: &str = ".regia/moviola";
+
+fn transient(path: &str) -> bool {
+    path.ends_with("/.write.lock") || path.ends_with(".tmp")
+}
+
+fn sync_moviola(repo: &Repo, files: &[&str]) -> DossierSync {
+    let files: Vec<String> = files.iter().map(|file| (*file).to_owned()).collect();
+    let message = "p: moviola 01M5AN40800000000000000001";
+    sync_only(&Checkpoint { folder: repo.work.to_str().unwrap(), message, files: &files, date: None }, &transient)
+}
+
+fn status_of(repo: &Repo, path: &str) -> Vec<String> {
+    let mut lines: Vec<String> = git(&repo.work, &["status", "--porcelain", "--untracked-files=all", "--"], &[path]).lines().map(str::to_owned).collect();
+    lines.sort();
+    lines
+}
+
+/// #492, Acceptance 2: the chronicler's commit takes the moviola's folder alone, a file it removed included, and
+/// pushes it; the state file a step of the orchestrator is writing stays modified and out of the commit, and the
+/// moviola's folder is clean after it.
+#[test]
+fn the_moviola_alone_is_committed_and_a_state_file_being_written_stays_out() {
+    let repo = Repo::new();
+    repo.commit_here(".regia/moviola/snapshot/01M5AN40800000000000000000.json", "{\n \"cambiato\": []\n}\n");
+    git(&repo.work, &["push", "-q", "origin", "main"], &[]);
+    write(&repo.work, ".regia/moviola/milestones.jsonl", "{\"id\": \"01M5AN40800000000000000001\"}\n");
+    write(&repo.work, ".regia/moviola/snapshot/01M5AN40800000000000000001.json", "{\n \"cambiato\": []\n}\n");
+    fs::remove_file(repo.work.join(".regia/moviola/snapshot/01M5AN40800000000000000000.json")).unwrap();
+    write(&repo.work, &state_file(), "v1: a step is writing it\n");
+    let out = sync_moviola(&repo, &[MOVIOLA]);
+    assert_eq!((out.outcome, out.ahead), (Outcome::Pushed, Some(0)), "{}", reason(&out));
+    // Each change by itself: the new notes have the removed ones' bytes, which git would show as a rename.
+    let mut changes: Vec<String> =
+        git(&repo.work, &["show", "--name-status", "--no-renames", "--format=", "HEAD"], &[]).lines().map(|line| line.replace('\t', " ")).collect();
+    changes.sort();
+    assert_eq!(
+        changes,
+        [
+            "A .regia/moviola/milestones.jsonl",
+            "A .regia/moviola/snapshot/01M5AN40800000000000000001.json",
+            "D .regia/moviola/snapshot/01M5AN40800000000000000000.json",
+        ]
+    );
+    assert!(status_of(&repo, MOVIOLA).is_empty(), "the moviola's folder is clean");
+    assert_eq!(repo.status(), [format!(" M {}", state_file())], "the state file stays as the step left it");
+    let (here, there) = repo.heads();
+    assert_eq!(here, there);
+    assert_eq!(git(&repo.work, &["log", "-1", "--format=%s"], &[]), "p: moviola 01M5AN40800000000000000001");
+}
+
+/// A writer's lock and the file it is writing stay out of the commit and in the folder, untracked: a lock in the
+/// repo would stop every writer of every clone.
+#[test]
+fn a_writer_s_lock_and_temporary_file_stay_out() {
+    let repo = Repo::new();
+    write(&repo.work, ".regia/moviola/milestones.jsonl", "{}\n");
+    write(&repo.work, ".regia/moviola/.write.lock", "pid 7\n");
+    write(&repo.work, ".regia/moviola/snapshot/01M5AN40800000000000000001.json.7.tmp", "{\n");
+    let out = sync_moviola(&repo, &[MOVIOLA]);
+    assert_eq!((out.outcome, out.files.clone()), (Outcome::Pushed, vec![".regia/moviola/milestones.jsonl".to_owned()]), "{}", reason(&out));
+    assert_eq!(repo.committed(), [".regia/moviola/milestones.jsonl"]);
+    assert_eq!(
+        status_of(&repo, MOVIOLA),
+        ["?? .regia/moviola/.write.lock", "?? .regia/moviola/snapshot/01M5AN40800000000000000001.json.7.tmp"]
+    );
+}
+
+/// With only a writer's files changed there is nothing to commit; with no file given nothing is even looked at, never
+/// the whole repo.
+#[test]
+fn nothing_of_the_moviola_changed_or_no_file_given_commits_nothing() {
+    let repo = Repo::new();
+    let before = repo.heads();
+    write(&repo.work, ".regia/moviola/.write.lock", "pid 7\n");
+    write(&repo.work, &state_file(), "v1\n");
+    let out = sync_moviola(&repo, &[MOVIOLA]);
+    assert_eq!((out.outcome, out.files.clone()), (Outcome::Nothing, Vec::<String>::new()));
+    let out = sync_moviola(&repo, &[]);
+    assert_eq!((out.outcome, reason(&out)), (Outcome::Unavailable, "no file given: nothing to commit"));
+    assert_eq!(repo.heads(), before);
+    assert_eq!(status_of(&repo, "."), [format!(" M {}", state_file()), "?? .regia/moviola/.write.lock".to_owned()]);
 }

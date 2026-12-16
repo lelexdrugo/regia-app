@@ -66,6 +66,22 @@ impl Drop for WriteLock {
     }
 }
 
+/// The moviola's folder in the project's, as git names it: what the chronicler's commit takes, and nothing else
+/// (#492 of the dossier, S3 of `da-decidere.md`).
+#[must_use]
+pub fn versioned_folder() -> String {
+    format().folder.join("/")
+}
+
+/// Whether a file of the moviola, as git names it, is a writer's while it writes: this lock, or the file a writer
+/// fills beside its target before it moves it there (`<name>.<process>.tmp`). The chronicler's commit leaves them out:
+/// a lock in the repo would stop every writer of every clone.
+#[must_use]
+pub fn is_transient(path: &str) -> bool {
+    let name = path.rsplit('/').next().unwrap_or(path);
+    name == format().lock || name.ends_with(super::store::TEMPORARY)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -75,6 +91,20 @@ mod tests {
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
         dir
+    }
+
+    /// The chronicler's commit takes the moviola's folder and leaves out the files a writer holds while it writes.
+    #[test]
+    fn the_writers_own_files_are_transient_and_the_moviola_s_are_not() {
+        let dir = versioned_folder();
+        assert_eq!(dir, ".regia/moviola");
+        let snapshots = format!("{dir}/{}", format().snapshots);
+        assert!(is_transient(&format!("{dir}/{}", format().lock)));
+        assert!(is_transient(&format!("{snapshots}/01M5AN40800000000000000001.json.7{}", super::super::store::TEMPORARY)));
+        assert!(is_transient(&format!("{dir}/{}.7{}", format().milestones, super::super::store::TEMPORARY)));
+        for kept in [format!("{dir}/{}", format().milestones), format!("{dir}/{}", format().directions), format!("{snapshots}/01M5AN40800000000000000001.json")] {
+            assert!(!is_transient(&kept), "{kept}");
+        }
     }
 
     #[test]
