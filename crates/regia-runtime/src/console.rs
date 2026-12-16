@@ -1,0 +1,1092 @@
+//! The app's controller and its console (#481, F38 of the dossier's plan): the resident controller on a thread of
+//! the app, wired as `controller run` wires it, and the readers of what the controller leaves on this machine.
+//!
+//! - **The composition** is the command's (`regia-cli`'s `controller.rs`): [`Wiring::Live`] is `controller run`,
+//!   [`Wiring::Dry`] is `controller run --launcher fake`, which starts nothing, resumes nothing and sends nothing. A
+//!   test replaces the precheck, the registry's folders, the clock and the wait ([`ResidentSpec`]); nothing else.
+//! - **The readers** turn the controller's files into typed values: the log's rounds ([`rounds`]), the warnings of
+//!   its state file as the brief has them ([`controller_warnings`], the prototype's `avvisi_controller`), the steps
+//!   registry ([`steps`]), the locks ([`locks`]), the budget ([`budget`]) and the dossiers' state ([`dossier`]).
+//! - **The format's words are data.** They come from the controller's own format files, read here as they are, so
+//!   these sources name none of them; a reader gives the format's English name of each word ([`Word`]), which the
+//!   console says through its catalog, and the word itself for the details.
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::AtomicBool;
+use std::sync::{Arc, OnceLock};
+use std::time::{Duration, Instant};
+
+use regia_agents::{
+    ChatHost, Cli, DryMessenger, Env, Https, LaunchSurface, Messenger, NoChatHost, Policy, Role,
+    SurfaceKind, UsageProbes, chat_host, messenger,
+};
+use regia_controller::engine::native::{NativePrecheck, Processes, TrackerFolders, random_id};
+use regia_controller::resident::{Config, HostPorts, Resident, StopSleep};
+use regia_controller::resume::{
+    CliResumer, DryResumer, Resume, Resumer, Settings as ResumeSettings, app_sender,
+};
+use regia_controller::schedule::{
+    ChatAgent, ChatSurface, Maintenance, Operations, Source, StoreSchedule, chat_surface_kind,
+};
+use regia_core::{Registry, Status, Tracker, TrackerBinding, TrackerConfigV1};
+use regia_git::{DossierProject, WarningsRequest, dossier_warnings};
+use regia_github::GhTracker;
+use regia_identity::{config_dir, state_dir};
+use regia_store::{CursorName, LockStatus, MIN_INTERVAL_S, ProjectId, Store, SystemClock};
+use serde_json::{Map, Value};
+use toml::Table;
+
+pub use regia_agents::{ProbeConsent, Settings as AgentSettings};
+pub use regia_controller::engine::{Folders, Precheck, PrecheckRun};
+pub use regia_controller::resident::{Console, Exit, Notice, Sleep};
+pub use regia_git::{Problem, Warning};
+pub use regia_store::{ManualClock, Reading, UsageStatus, WallTime, Window};
+
+use crate::dossier_dir;
+
+// ---------------------------------------------------------------------------------------------------------------
+// The format's words.
+
+/// The controller's four format files, as its crate reads them.
+struct Format {
+    controller: Table,
+    precheck: Table,
+    operations: Table,
+    resume: Table,
+}
+
+fn format() -> &'static Format {
+    static FORMAT: OnceLock<Format> = OnceLock::new();
+    FORMAT.get_or_init(|| Format {
+        controller: parse(include_str!(
+            "../../regia-controller/formats/controller_v1.toml"
+        )),
+        precheck: parse(include_str!(
+            "../../regia-controller/formats/precheck_v1.toml"
+        )),
+        operations: parse(include_str!(
+            "../../regia-controller/formats/operations_v1.toml"
+        )),
+        resume: parse(include_str!(
+            "../../regia-controller/formats/resume_v1.toml"
+        )),
+    })
+}
+
+/// A format that does not read is an empty one: every word reads as absent, and the console shows the raw lines.
+fn parse(text: &str) -> Table {
+    text.parse::<Table>().unwrap_or_default()
+}
+
+/// The value at `path`, the tables' names joined by dots.
+fn at<'a>(table: &'a Table, path: &str) -> Option<&'a toml::Value> {
+    let mut parts = path.split('.');
+    let first = table.get(parts.next()?)?;
+    parts.try_fold(first, |value, part| value.as_table()?.get(part))
+}
+
+/// A word no file of the controller holds: what a path the format lacks reads as, so its field reads as absent.
+const ABSENT: &str = "\u{0}";
+
+/// The word at `path`, or [`ABSENT`].
+fn word<'a>(table: &'a Table, path: &str) -> &'a str {
+    at(table, path)
+        .and_then(toml::Value::as_str)
+        .unwrap_or(ABSENT)
+}
+
+fn number(table: &Table, path: &str) -> Option<f64> {
+    at(table, path).and_then(|value| {
+        value
+            .as_float()
+            .or_else(|| value.as_integer().map(|n| n as f64))
+    })
+}
+
+/// The format's own name of `found` among the words of the table at `path`.
+fn name_in(table: &Table, path: &str, found: &str) -> Option<String> {
+    let words = at(table, path)?.as_table()?;
+    words
+        .iter()
+        .find(|(_, value)| value.as_str() == Some(found))
+        .map(|(name, _)| name.clone())
+}
+
+/// A word of the controller's files: the format's English name of it, when the format knows it, and the word as
+/// written. The console says the name through its catalog and shows the word only in the details.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct Word {
+    pub name: Option<String>,
+    pub word: String,
+}
+
+impl Word {
+    fn of(name: Option<String>, word: &str) -> Word {
+        Word {
+            name,
+            word: word.to_owned(),
+        }
+    }
+}
+
+fn controller(path: &str) -> &'static str {
+    word(&format().controller, path)
+}
+
+/// The decision of a round: the tick's, or the resume's, which ends a round before the precheck.
+fn decision(found: &str) -> Word {
+    let f = format();
+    let name = name_in(&f.controller, "decisions", found)
+        .or_else(|| name_in(&f.resume, "decisions", found));
+    Word::of(name, found)
+}
+
+/// The precheck's outcome, by its word, and the name of its table.
+fn outcome(found: &str) -> Word {
+    let outcomes = at(&format().precheck, "outcomes").and_then(toml::Value::as_table);
+    let name = outcomes.and_then(|outcomes| {
+        outcomes
+            .iter()
+            .find(|(_, table)| at_value(table, "word") == Some(found))
+            .map(|(name, _)| name.clone())
+    });
+    Word::of(name, found)
+}
+
+fn at_value<'a>(value: &'a toml::Value, key: &str) -> Option<&'a str> {
+    value.as_table()?.get(key)?.as_str()
+}
+
+/// A reason of the precheck: among the reasons of its outcome when the outcome is known, else among all of them.
+/// Its name is `<outcome>.<reason>`, so two outcomes' reasons never meet.
+fn reason(outcome: &Word, found: &str) -> Word {
+    let outcomes = at(&format().precheck, "outcomes").and_then(toml::Value::as_table);
+    let name = outcomes.and_then(|outcomes| {
+        outcomes
+            .iter()
+            .filter(|(name, _)| {
+                outcome
+                    .name
+                    .as_deref()
+                    .is_none_or(|known| known == name.as_str())
+            })
+            .find_map(|(name, table)| {
+                let reasons = table.as_table()?.get("reasons")?.as_table()?;
+                reasons
+                    .iter()
+                    .find(|(_, word)| word.as_str() == Some(found))
+                    .map(|(reason, _)| format!("{name}.{reason}"))
+            })
+    });
+    Word::of(name, found)
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// The composition.
+
+/// How the app's resident starts its steps.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Wiring {
+    /// On the agents' surfaces, as `controller run` starts them.
+    Live,
+    /// On nothing: `controller run --launcher fake`. Nothing is resumed and no message is sent.
+    Dry,
+}
+
+/// What the app's resident runs on. The parts a test replaces are `None` on the machine.
+pub struct ResidentSpec {
+    /// The state folder: the database, the log and the state file.
+    pub folder: PathBuf,
+    pub wiring: Wiring,
+    /// The rounds before it exits: 0 for ever, 1 for a single round.
+    pub rounds: u64,
+    /// The flag that asks it to stop, looked at during the wait.
+    pub stop: Arc<AtomicBool>,
+    /// Where its notices go.
+    pub console: Arc<dyn Console>,
+    /// The regia's home, whose configuration has the scheduled operations; `None` runs none.
+    pub home: Option<PathBuf>,
+    pub precheck: Option<Arc<dyn Precheck>>,
+    pub folders: Option<Arc<dyn Folders>>,
+    /// A clock that moves only when told, for the store and the ticks alike.
+    pub clock: Option<ManualClock>,
+    pub sleep: Option<Arc<dyn Sleep>>,
+    /// Seconds between two rounds; `None` is the format's.
+    pub interval_s: Option<f64>,
+}
+
+impl ResidentSpec {
+    /// The machine's: the regia's home of this process, its precheck, its clock and the wait the flag cuts short.
+    #[must_use]
+    pub fn new(
+        folder: PathBuf,
+        wiring: Wiring,
+        stop: Arc<AtomicBool>,
+        console: Arc<dyn Console>,
+    ) -> ResidentSpec {
+        ResidentSpec {
+            folder,
+            wiring,
+            rounds: 0,
+            stop,
+            console,
+            home: dossier_dir(),
+            precheck: None,
+            folders: None,
+            clock: None,
+            sleep: None,
+            interval_s: None,
+        }
+    }
+}
+
+/// The agents' settings as the CLI reads them: the configuration folder's, or the defaults without one.
+///
+/// # Errors
+///
+/// A settings file that does not read.
+pub fn agent_settings() -> Result<AgentSettings, String> {
+    match config_dir() {
+        Some(dir) => AgentSettings::load(&dir).map_err(|error| error.to_string()),
+        None => Ok(AgentSettings::default()),
+    }
+}
+
+/// The agent of a step, as the policy assigns the `replanning` role: its service, model and effort.
+///
+/// # Errors
+///
+/// A policy the settings make invalid.
+pub fn step_agent(
+    settings: AgentSettings,
+) -> Result<(String, Option<String>, Option<String>), String> {
+    let policy = Policy::new(settings).map_err(|error| error.to_string())?;
+    let options = Config::new(PathBuf::new())
+        .options
+        .assigned(&policy.assign(Role::Replanning, None));
+    Ok((
+        options.service.id().to_owned(),
+        options
+            .model
+            .as_ref()
+            .map(|model| model.as_str().to_owned()),
+        options.effort.map(|effort| effort.as_str().to_owned()),
+    ))
+}
+
+/// The flag each service's workers start with, as `regia-exec` builds their command lines: the permission mode the
+/// controller's first start shows in plain words (D1 of the threat model). A test checks them against `regia-exec`.
+pub const WORKER_PERMISSIONS: [(&str, &str); 2] = [
+    ("claude", "--dangerously-skip-permissions"),
+    ("codex", "--dangerously-bypass-approvals-and-sandbox"),
+];
+
+fn surface_of(kind: SurfaceKind, env: &Env) -> Arc<dyn LaunchSurface + Send + Sync> {
+    Arc::from(regia_agents::surface(kind, env.clone()))
+}
+
+/// The command's rule: a scheduled chat opens on nothing with `Dry`, and on the format's surface otherwise.
+fn chat_kind(kind: SurfaceKind) -> Option<SurfaceKind> {
+    match kind {
+        SurfaceKind::Dry => Some(SurfaceKind::Dry),
+        SurfaceKind::Cli => None,
+        _ => chat_surface_kind(),
+    }
+}
+
+/// The resident of `spec`, with the hooks of `controller run`: the resume of the sessions the usage limit stopped,
+/// then the scheduled operations. It reads and writes nothing until it runs.
+///
+/// # Errors
+///
+/// A policy the settings make invalid, or a state folder the store refuses.
+pub fn resident(spec: ResidentSpec, settings: AgentSettings) -> Result<Resident, String> {
+    let consent = settings.probe_consent();
+    let policy = Policy::new(settings).map_err(|error| error.to_string())?;
+    let folder = spec.folder.clone();
+    let mut config = Config::new(folder.clone());
+    config.rounds = spec.rounds;
+    config.interval_s = spec.interval_s.unwrap_or(config.interval_s);
+    config.options = config
+        .options
+        .clone()
+        .assigned(&policy.assign(Role::Replanning, None));
+    let dry = spec.wiring == Wiring::Dry;
+    let env = Env::of_this_process();
+    let kind = if dry {
+        SurfaceKind::Dry
+    } else {
+        SurfaceKind::Auto
+    };
+    let chat = chat_kind(kind).map_or(ChatSurface::None, |chat| {
+        ChatSurface::Open(surface_of(chat, &env))
+    });
+    let token_expiry: Option<Arc<dyn Fn() -> Option<String> + Send + Sync>> = (!dry).then(|| {
+        let env = env.clone();
+        Arc::new(move || UsageProbes::new(consent, env.clone(), Https::new()).claude_token_expiry())
+            as Arc<dyn Fn() -> Option<String> + Send + Sync>
+    });
+    let store = Store::at(&folder).map_err(|error| error.to_string())?;
+    let (store, clock): (Store, Arc<dyn regia_store::Clock>) = match &spec.clock {
+        Some(clock) => (store.with_clock(clock.clone()), Arc::new(clock.clone())),
+        None => (store, Arc::new(SystemClock)),
+    };
+    let sleep = spec
+        .sleep
+        .unwrap_or_else(|| Arc::new(StopSleep::new(Arc::clone(&spec.stop))));
+    let precheck = spec.precheck.unwrap_or_else(|| {
+        Arc::new(NativePrecheck {
+            fixed: None,
+            folder: Some(folder.clone()),
+        })
+    });
+    let folders = spec.folders.unwrap_or_else(|| {
+        Arc::new(TrackerFolders {
+            folder: Some(folder.clone()),
+        })
+    });
+    let agent = ChatAgent {
+        service: config.options.service,
+        model: config.options.model.clone(),
+        effort: config.options.effort,
+    };
+    let ports = HostPorts {
+        store: store.clone(),
+        clock,
+        sleep,
+        precheck,
+        folders,
+        liveness: Arc::new(Processes::new()),
+        surface: surface_of(kind, &env),
+        ids: Arc::new(random_id),
+        consent,
+        token_expiry,
+        console: spec.console,
+        stop: spec.stop,
+    };
+    let pid = config.pid;
+    let resident = Resident::new(config, ports)
+        .with_before_precheck(Box::new(resume_of(&folder, &env, dry, pid)));
+    let state = Arc::new(StoreSchedule::new(store, resident.holder().clone()));
+    let source = Source::of_home(spec.home.as_deref());
+    let maintenance = if dry {
+        Maintenance::live(&folder).always_dry()
+    } else {
+        Maintenance::live(&folder)
+    };
+    let operations = Operations::new(source, state, chat)
+        .with_home(spec.home)
+        .with_agent(agent)
+        .with_maintenance(maintenance);
+    Ok(resident.with_before_precheck(Box::new(operations)))
+}
+
+/// The command's resume, with the opt-in file beside the state and the app's own label for its messages.
+fn resume_of(folder: &Path, env: &Env, dry: bool, pid: u32) -> Resume {
+    let (resumer, host, messenger): (Arc<dyn Resumer>, Arc<dyn ChatHost>, Arc<dyn Messenger>) =
+        if dry {
+            (
+                Arc::new(DryResumer),
+                Arc::new(NoChatHost),
+                Arc::new(DryMessenger),
+            )
+        } else {
+            (
+                Arc::new(CliResumer::new(
+                    Cli::new(env.clone()).with_state(folder.to_path_buf()),
+                )),
+                Arc::from(chat_host()),
+                Arc::from(messenger()),
+            )
+        };
+    let settings = ResumeSettings {
+        opt_in: None,
+        only_project: false,
+        sender: Some(app_sender()),
+    };
+    Resume::new(folder, env.clone(), resumer, host)
+        .with_settings(settings)
+        .with_messenger(messenger)
+        .with_pid(pid)
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// The log.
+
+/// What a line of the log is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RoundKind {
+    /// A round of the tick, whatever it decided.
+    Tick,
+    /// A round that failed; the next one ran as usual.
+    Failed,
+    /// The machine was suspended, and a round ran at once.
+    Wakeup,
+}
+
+/// What the precheck said in a round.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct PrecheckSeen {
+    pub exit: Option<i64>,
+    pub outcome: Option<Word>,
+    pub reason: Option<Word>,
+    pub error: Option<String>,
+}
+
+/// A project the round looked at, and what it did with it.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct ProjectSeen {
+    pub project: String,
+    pub outcome: Option<Word>,
+    pub reason: Option<Word>,
+    pub action: Option<Word>,
+    pub error: Option<String>,
+}
+
+/// A step the round launched, with its agent.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct LaunchSeen {
+    pub project: Option<String>,
+    pub adapter: Option<String>,
+    pub agent: Option<String>,
+    pub model: Option<String>,
+    pub effort: Option<String>,
+}
+
+/// A line of the log, read.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Round {
+    pub kind: RoundKind,
+    pub t: Option<String>,
+    pub round: Option<i64>,
+    pub decision: Option<Word>,
+    pub precheck: Option<PrecheckSeen>,
+    pub projects: Vec<ProjectSeen>,
+    pub launched: Vec<LaunchSeen>,
+    /// A failed round's error, as the log keeps it.
+    pub error: Option<String>,
+    /// The budget nobody could read reached the alarm at this round.
+    pub budget_alarm: bool,
+    /// The line as written, for the details.
+    pub line: String,
+}
+
+fn text(object: &Map<String, Value>, key: &str) -> Option<String> {
+    match object.get(key)? {
+        Value::String(text) if !text.is_empty() => Some(text.clone()),
+        Value::Number(number) => Some(number.to_string()),
+        _ => None,
+    }
+}
+
+/// A line of the log as a round; `None` for a line that is not one: the registry's, or one that does not read.
+fn round_of(line: &str) -> Option<Round> {
+    let object = serde_json::from_str::<Value>(line)
+        .ok()?
+        .as_object()?
+        .clone();
+    let found = text(&object, controller("record.decision"));
+    let kind = match found.as_deref() {
+        Some(word) if word == controller("resident.line.tick_failed") => RoundKind::Failed,
+        Some(word) if word == controller("resident.line.wakeup") => RoundKind::Wakeup,
+        Some(word) if word == controller("registry.drop_decision") => return None,
+        _ => RoundKind::Tick,
+    };
+    let decision = match kind {
+        RoundKind::Tick => found.as_deref().map(decision),
+        RoundKind::Failed | RoundKind::Wakeup => None,
+    };
+    let precheck = object
+        .get(controller("record.precheck"))
+        .and_then(Value::as_object)
+        .map(|seen| {
+            let outcome =
+                text(seen, controller("record.precheck_keys.outcome")).map(|found| outcome(&found));
+            let reason = text(seen, controller("record.precheck_keys.reason"))
+                .map(|found| reason(outcome.as_ref().unwrap_or(&Word::default()), &found));
+            PrecheckSeen {
+                exit: seen
+                    .get(controller("record.precheck_keys.exit"))
+                    .and_then(Value::as_i64),
+                outcome,
+                reason,
+                error: text(seen, controller("record.precheck_keys.error")),
+            }
+        });
+    let rows = object
+        .get(controller("record.projects"))
+        .and_then(Value::as_array);
+    let projects = rows.map_or_else(Vec::new, |rows| {
+        rows.iter()
+            .filter_map(Value::as_object)
+            .map(project_seen)
+            .collect()
+    });
+    let launches = object
+        .get(controller("record.launched"))
+        .and_then(Value::as_array);
+    let launched = launches.map_or_else(Vec::new, |launches| {
+        launches
+            .iter()
+            .filter_map(Value::as_object)
+            .map(launch_seen)
+            .collect()
+    });
+    let error = match kind {
+        RoundKind::Failed => text(&object, controller("resident.line.error")),
+        _ => None,
+    };
+    let alarm = controller("budget.alarm");
+    let budget_alarm = object
+        .get(controller("record.budget"))
+        .and_then(|budget| budget.get(alarm))
+        == Some(&Value::Bool(true));
+    Some(Round {
+        kind,
+        t: text(&object, controller("record.t")),
+        round: object
+            .get(controller("record.round"))
+            .and_then(Value::as_i64),
+        decision,
+        precheck,
+        projects,
+        launched,
+        error,
+        budget_alarm,
+        line: line.to_owned(),
+    })
+}
+
+fn project_seen(row: &Map<String, Value>) -> ProjectSeen {
+    let outcome = text(row, controller("row.outcome")).map(|found| outcome(&found));
+    let reason = text(row, controller("row.reason"))
+        .map(|found| reason(outcome.as_ref().unwrap_or(&Word::default()), &found));
+    let action = text(row, controller("row.action"))
+        .map(|found| Word::of(name_in(&format().controller, "actions", &found), &found));
+    ProjectSeen {
+        project: text(row, controller("row.project")).unwrap_or_default(),
+        outcome,
+        reason,
+        action,
+        error: text(row, controller("row.error")),
+    }
+}
+
+fn launch_seen(launch: &Map<String, Value>) -> LaunchSeen {
+    LaunchSeen {
+        project: text(launch, controller("launched.project")),
+        adapter: text(launch, controller("launched.adapter")),
+        agent: text(launch, controller("launched.agent")),
+        model: text(launch, controller("launched.model")),
+        effort: text(launch, controller("launched.effort")),
+    }
+}
+
+/// The log's last `limit` rounds, oldest first, from the log and the copies it moved aside, as many as it takes.
+/// The order is the log's: the order the rounds ran in.
+#[must_use]
+pub fn rounds(folder: &Path, limit: usize) -> Vec<Round> {
+    let log = controller("resident.log");
+    let copies = number(&format().controller, "resident.log_copies").unwrap_or(0.0) as u32;
+    let files = std::iter::once(folder.join(log))
+        .chain((1..=copies).map(|n| folder.join(format!("{log}.{n}"))));
+    let mut newest_first: Vec<Round> = Vec::new();
+    for file in files {
+        let Ok(content) = fs::read_to_string(&file) else {
+            continue;
+        };
+        newest_first.extend(content.lines().rev().filter_map(round_of));
+        if newest_first.len() >= limit {
+            break;
+        }
+    }
+    newest_first.truncate(limit);
+    newest_first.reverse();
+    newest_first
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// The state file: what the controller left for the owner, as the brief says it.
+
+/// The budget nobody could read for `rounds` rounds: nothing starts by itself until it is read.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct UnknownBudget {
+    pub rounds: u64,
+    pub since: Option<String>,
+    pub reason: Option<String>,
+}
+
+/// An operation of today the controller could not open by itself.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ToOpen {
+    pub name: String,
+    pub folder: Option<String>,
+    pub prompt: Option<String>,
+    pub reason: Option<String>,
+}
+
+/// A stopped session the controller will not resume by itself.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ToResume {
+    pub project: Option<String>,
+    pub session: Option<String>,
+    pub resumes: Option<String>,
+    pub how: Option<String>,
+    pub reason: Option<String>,
+}
+
+/// The prototype's `avvisi_controller`: what the resident left for the owner, and how old it is.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ControllerWarnings {
+    pub last_round: Option<String>,
+    /// The last round is older than three intervals: a controller stopped since then.
+    pub stale: bool,
+    pub budget: Option<UnknownBudget>,
+    pub to_open: Vec<ToOpen>,
+    pub to_resume: Vec<ToResume>,
+}
+
+fn read_json(path: &Path) -> Option<Map<String, Value>> {
+    serde_json::from_str::<Value>(&fs::read_to_string(path).ok()?)
+        .ok()?
+        .as_object()
+        .cloned()
+}
+
+/// What the state file and the sessions to resume say to the owner at `now`, the prototype's rules: the alarm of
+/// the unknown budget only once raised, the operations to open of `today` only, every session to resume. `None`
+/// when there is nothing to say, or nothing to read.
+#[must_use]
+pub fn controller_warnings(
+    folder: &Path,
+    now: chrono::DateTime<chrono::FixedOffset>,
+) -> Option<ControllerWarnings> {
+    let status = read_json(&folder.join(controller("resident.status"))).unwrap_or_default();
+    let last_round = text(&status, controller("status.last_round"));
+    let interval = status
+        .get(controller("status.interval"))
+        .and_then(Value::as_f64)
+        .unwrap_or(900.0);
+    let stale = last_round
+        .as_deref()
+        .and_then(|t| chrono::DateTime::parse_from_rfc3339(&t.replace('Z', "+00:00")).ok())
+        .is_some_and(|last| (now - last).num_milliseconds() as f64 / 1000.0 > 3.0 * interval);
+    let unknown = status
+        .get(controller("status.unknown_budget"))
+        .and_then(Value::as_object);
+    let raised = |budget: &&Map<String, Value>| {
+        budget
+            .get(controller("budget.alarm"))
+            .and_then(Value::as_bool)
+            == Some(true)
+    };
+    let budget = unknown.filter(raised).map(|budget| UnknownBudget {
+        rounds: budget
+            .get(controller("budget.rounds"))
+            .and_then(Value::as_u64)
+            .unwrap_or(0),
+        since: text(budget, controller("budget.since")),
+        reason: text(budget, controller("budget.reason")),
+    });
+    let today = now.date_naive().to_string();
+    let open = |path: &str| word(&format().operations, path).to_owned();
+    let entries = status
+        .get(controller("status.to_open"))
+        .and_then(Value::as_array)
+        .cloned()
+        .unwrap_or_default();
+    let to_open = entries
+        .iter()
+        .filter_map(Value::as_object)
+        .filter(|entry| text(entry, &open("to_open.day")).as_deref() == Some(today.as_str()))
+        .map(|entry| ToOpen {
+            name: text(entry, &open("to_open.name")).unwrap_or_default(),
+            folder: text(entry, &open("to_open.folder")),
+            prompt: text(entry, &open("to_open.prompt")),
+            reason: text(entry, &open("to_open.reason")),
+        })
+        .collect();
+    let resume = |path: &str| word(&format().resume, path).to_owned();
+    let file = word(&format().resume, "files.to_resume");
+    let sessions = read_json(&folder.join(file)).and_then(|file| {
+        file.get(&resume("to_resume.sessions"))
+            .and_then(Value::as_array)
+            .cloned()
+    });
+    let to_resume = sessions
+        .unwrap_or_default()
+        .iter()
+        .filter_map(Value::as_object)
+        .map(|entry| ToResume {
+            project: text(entry, &resume("to_resume.project")),
+            session: text(entry, &resume("to_resume.session")),
+            resumes: text(entry, &resume("to_resume.resets")),
+            how: text(entry, &resume("to_resume.how")),
+            reason: text(entry, &resume("to_resume.reason")),
+        })
+        .collect();
+    let warnings = ControllerWarnings {
+        last_round,
+        stale,
+        budget,
+        to_open,
+        to_resume,
+    };
+    let any =
+        warnings.budget.is_some() || !warnings.to_open.is_empty() || !warnings.to_resume.is_empty();
+    any.then_some(warnings)
+}
+
+/// The resident that wrote the state file last: its holder and process, and when its last round ran.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct LastResident {
+    pub holder: Option<String>,
+    pub pid: Option<u64>,
+    pub last_round: Option<String>,
+    pub interval_s: Option<u64>,
+}
+
+#[must_use]
+pub fn last_resident(folder: &Path) -> Option<LastResident> {
+    let status = read_json(&folder.join(controller("resident.status")))?;
+    Some(LastResident {
+        holder: text(&status, controller("status.holder")),
+        pid: status.get(controller("status.pid")).and_then(Value::as_u64),
+        last_round: text(&status, controller("status.last_round")),
+        interval_s: status
+            .get(controller("status.interval"))
+            .and_then(Value::as_f64)
+            .map(|s| s as u64),
+    })
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// The steps registry and the locks.
+
+/// A step of the registry: the project, its agent and its state.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Step {
+    pub project: Option<String>,
+    pub agent: Option<String>,
+    pub model: Option<String>,
+    pub effort: Option<String>,
+    pub adapter: Option<String>,
+    pub state: Option<Word>,
+    pub started: Option<String>,
+    pub updated: Option<String>,
+}
+
+fn reserved() -> Result<ProjectId, String> {
+    ProjectId::new(controller("reserved_project")).map_err(|error| error.to_string())
+}
+
+/// The steps of the registry, in the registry's order of keys.
+///
+/// # Errors
+///
+/// A state the store cannot read.
+pub fn steps(store: &Store) -> Result<Vec<Step>, String> {
+    let cursor =
+        CursorName::new(controller("registry.cursor")).map_err(|error| error.to_string())?;
+    let registry = store
+        .cursor(&reserved()?, &cursor)
+        .map_err(|error| error.to_string())?;
+    let records = registry
+        .get(controller("registry.steps"))
+        .and_then(Value::as_object)
+        .cloned()
+        .unwrap_or_default();
+    let field = |record: &Map<String, Value>, name: &str| {
+        text(record, controller(&format!("registry.record.{name}")))
+    };
+    Ok(records
+        .values()
+        .filter_map(Value::as_object)
+        .map(|record| Step {
+            project: field(record, "project"),
+            agent: field(record, "agent"),
+            model: field(record, "model"),
+            effort: field(record, "effort"),
+            adapter: field(record, "adapter"),
+            state: field(record, "state").map(|found| {
+                Word::of(
+                    name_in(&format().controller, "registry.states", &found),
+                    &found,
+                )
+            }),
+            started: field(record, "started_t"),
+            updated: field(record, "updated_t"),
+        })
+        .collect())
+}
+
+/// A lock as the console shows it: whose project, who holds it and until when.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LockRow {
+    pub project: String,
+    /// The controller's own lock.
+    pub controller: bool,
+    pub state: LockState,
+    pub holder: Option<String>,
+    pub expires_in_s: Option<i64>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LockState {
+    Free,
+    Held,
+    Expired,
+    /// Another process was writing it: read again later.
+    Busy,
+    Unreadable,
+}
+
+/// The controller's lock, then each of `projects`' in the order given.
+///
+/// # Errors
+///
+/// A state the store cannot read.
+pub fn locks(store: &Store, projects: &BTreeSet<String>) -> Result<Vec<LockRow>, String> {
+    let reserved = reserved()?;
+    let mut rows = Vec::new();
+    let ids = std::iter::once(reserved.clone()).chain(
+        projects
+            .iter()
+            .filter_map(|project| ProjectId::new(project.clone()).ok()),
+    );
+    for id in ids {
+        let status = store.lock_status(&id).map_err(|error| error.to_string())?;
+        let (state, view) = match &status {
+            LockStatus::Free => (LockState::Free, None),
+            LockStatus::Held(view) => (LockState::Held, Some(view)),
+            LockStatus::Expired(view) => (LockState::Expired, Some(view)),
+            LockStatus::Contended => (LockState::Busy, None),
+            LockStatus::Unreadable => (LockState::Unreadable, None),
+        };
+        rows.push(LockRow {
+            project: id.as_str().to_owned(),
+            controller: id == reserved,
+            state,
+            holder: view.and_then(|view| view.holder()).map(str::to_owned),
+            expires_in_s: view.map(|view| view.expires_in_s()),
+        });
+    }
+    Ok(rows)
+}
+
+/// The holder of the controller's lock, when one holds it and it has not expired.
+#[must_use]
+pub fn controller_holder(store: &Store) -> Option<String> {
+    let status = store.lock_status(&reserved().ok()?).ok()?;
+    match status {
+        LockStatus::Held(view) => view.holder().map(str::to_owned),
+        _ => None,
+    }
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// The budget and the dossiers.
+
+/// The budget as `budget --cache` reads it: from the store's cache, which a probe refreshes past its age. With the
+/// probes refused nothing is read, not even the cache, and each provider says so ([`UsageStatus::ProbeOff`]).
+///
+/// # Errors
+///
+/// A state the store cannot use.
+pub fn budget(store: &Store, consent: ProbeConsent) -> Result<Reading, String> {
+    let probes = UsageProbes::new(consent, Env::of_this_process(), Https::new());
+    if probes.consent() == ProbeConsent::Refused {
+        return Ok(probes.read());
+    }
+    store
+        .budget(MIN_INTERVAL_S, false, || {
+            Ok::<_, std::convert::Infallible>(probes.read())
+        })
+        .map_err(|error| error.to_string())
+}
+
+/// The budget with the probes refused: what [`budget`] answers then, without a store.
+#[must_use]
+pub fn budget_refused() -> Reading {
+    UsageProbes::new(ProbeConsent::Refused, Env::of_this_process(), Https::new()).read()
+}
+
+/// The state of each project's dossier: the warnings of `regia-git` for the registry's projects, the same source
+/// the brief's «Dossier da sistemare» reads (#450), within `deadline`. The tasks in progress keep their workers'
+/// branches out of the warnings.
+///
+/// # Errors
+///
+/// A tracker's configuration or a tracker that does not read.
+pub fn dossier(deadline: Duration) -> Result<(Vec<String>, Vec<Warning>), String> {
+    let config = TrackerConfigV1::load(
+        state_dir().as_deref(),
+        dossier_dir().as_deref(),
+        config_dir().as_deref(),
+    )
+    .map_err(|error| {
+        crate::config_message(
+            &error,
+            &regia_i18n::Catalog::new(regia_i18n::Language::detect()),
+        )
+    })?;
+    let binding = TrackerBinding::new(&config).map_err(|error| error.to_string())?;
+    let issues = GhTracker::new(&config)
+        .open_issues()
+        .map_err(|error| error.to_string())?;
+    let (projects, in_progress) = registry_dossiers(issues, &binding);
+    let ids = projects
+        .iter()
+        .filter_map(|project| project.id.clone())
+        .collect();
+    let request = WarningsRequest {
+        projects,
+        deadline: Instant::now().checked_add(deadline),
+        in_progress,
+        owner: Some(config.owner.clone()),
+    };
+    Ok((ids, dossier_warnings(&request)))
+}
+
+/// The dossiers of the registry's Objectives, with the keys the precheck reads of each (`[dossier]` of its format),
+/// and the tasks in progress. An issue whose status the binding does not know counts as not in progress.
+fn registry_dossiers(
+    issues: Vec<regia_core::RawIssue>,
+    binding: &TrackerBinding,
+) -> (Vec<DossierProject>, BTreeSet<u64>) {
+    let (mut projects, mut in_progress) = (Vec::new(), BTreeSet::new());
+    let key = |path: &str| word(&format().precheck, path).to_owned();
+    for mut issue in issues {
+        let body = std::mem::take(&mut issue.body);
+        let mut plain = issue.clone();
+        plain.status_option_id = None;
+        if binding
+            .resolve(issue)
+            .is_ok_and(|task| task.status == Some(Status::InProgress))
+        {
+            in_progress.insert(plain.number);
+        }
+        let Ok(task) = binding.resolve(plain) else {
+            continue;
+        };
+        if !task.objective {
+            continue;
+        }
+        let registry = Registry::parse(&body);
+        let raw = |name: &str| {
+            registry
+                .entries()
+                .iter()
+                .find(|(entry, _)| entry == name)
+                .map(|(_, value)| value.clone())
+        };
+        let id = task.project.clone().filter(|id| !id.is_empty());
+        if id.as_ref().is_some_and(|id| {
+            projects
+                .iter()
+                .any(|project: &DossierProject| project.id.as_ref() == Some(id))
+        }) {
+            continue;
+        }
+        projects.push(DossierProject {
+            id,
+            folder: registry.folder().map(str::to_owned),
+            repo: raw(&key("dossier.repo_key")),
+            products: raw(&key("dossier.products_key")),
+            sites: raw(&key("dossier.sites_key")),
+        });
+    }
+    (projects, in_progress)
+}
+
+/// The step registry's projects and the last rounds', for the locks to look at.
+#[must_use]
+pub fn known_projects(steps: &[Step], rounds: &[Round]) -> BTreeSet<String> {
+    let from_steps = steps.iter().filter_map(|step| step.project.clone());
+    let from_rounds = rounds
+        .iter()
+        .flat_map(|round| round.projects.iter().map(|row| row.project.clone()));
+    from_steps
+        .chain(from_rounds)
+        .filter(|project| !project.is_empty())
+        .collect()
+}
+
+/// The format's words this module reads, by name, for a test that builds the controller's files from them.
+#[doc(hidden)]
+#[must_use]
+pub fn format_word(file: &str, path: &str) -> Option<String> {
+    let f = format();
+    let table = match file {
+        "controller" => &f.controller,
+        "precheck" => &f.precheck,
+        "operations" => &f.operations,
+        "resume" => &f.resume,
+        _ => return None,
+    };
+    at(table, path).map(|value| {
+        value
+            .as_str()
+            .map_or_else(|| value.to_string(), str::to_owned)
+    })
+}
+
+/// Everything a test needs to fake a round's precheck: the line of an idle precheck with no new event, by the
+/// format's words, and its exit.
+#[doc(hidden)]
+#[must_use]
+pub fn idle_precheck_line(t: &str) -> (i32, String) {
+    let p = &format().precheck;
+    let exit = at(p, "outcomes.idle.exit")
+        .and_then(toml::Value::as_integer)
+        .unwrap_or(3);
+    let mut line = Map::new();
+    line.insert(
+        word(p, "line.keys.version").to_owned(),
+        Value::from(
+            at(p, "line.version")
+                .and_then(toml::Value::as_integer)
+                .unwrap_or(1),
+        ),
+    );
+    line.insert(
+        word(p, "line.keys.outcome").to_owned(),
+        Value::from(word(p, "outcomes.idle.word")),
+    );
+    line.insert(word(p, "line.keys.exit").to_owned(), Value::from(exit));
+    line.insert(
+        word(p, "line.keys.reason").to_owned(),
+        Value::from(word(p, "outcomes.idle.reasons.no_event")),
+    );
+    line.insert(word(p, "line.keys.t").to_owned(), Value::from(t));
+    (
+        i32::try_from(exit).unwrap_or(3),
+        Value::Object(line).to_string(),
+    )
+}
+
+/// A precheck that answers the same line at every round: idle, nothing new.
+#[doc(hidden)]
+pub struct IdlePrecheck;
+
+impl Precheck for IdlePrecheck {
+    fn run(&self, _projects: &[String], _timeout_s: f64) -> PrecheckRun {
+        let (exit, line) = idle_precheck_line("2026-01-01T00:00:00Z");
+        PrecheckRun::from_output(Some(exit), &line)
+    }
+}
+
+/// A registry with no project.
+#[doc(hidden)]
+pub struct NoFolders;
+
+impl Folders for NoFolders {
+    fn folders(&self) -> Result<BTreeMap<String, Option<String>>, String> {
+        Ok(BTreeMap::new())
+    }
+}
+
+#[cfg(test)]
+mod tests;

@@ -3146,12 +3146,19 @@ dependencies = [
 name = "regia-runtime"
 version = "0.0.4"
 dependencies = [
+ "chrono",
+ "regia-agents",
+ "regia-controller",
  "regia-core",
+ "regia-exec",
  "regia-git",
  "regia-github",
  "regia-i18n",
  "regia-identity",
+ "regia-store",
+ "serde_json",
  "thiserror 2.0.21",
+ "toml 1.1.8+spec-1.1.0",
 ]
 
 [[package]]
