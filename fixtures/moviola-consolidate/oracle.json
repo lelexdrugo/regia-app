@@ -5046,6 +5046,643 @@
      }
     }
    ]
+  },
+  {
+   "name": "cli-consolidate-from-the-command-line",
+   "from": "TestCli.test_sync_e_consolida_da_riga_di_comando",
+   "steps": [
+    {
+     "op": "mkdir",
+     "path": "project",
+     "expected": {
+      "result": null,
+      "files": {}
+     }
+    },
+    {
+     "op": "upsert",
+     "store": "store",
+     "records": [
+      {
+       "schema": "moviola.attivita/v0",
+       "ts_inizio": "2026-10-14T17:43:17Z",
+       "ts_fine": "2026-10-14T17:46:53Z",
+       "progetto": "alpha",
+       "attribuzione": "dispatch",
+       "task": 2,
+       "ruolo": "worker",
+       "agente": "claude",
+       "modello": "sonnet",
+       "effort": "high",
+       "sessione": "orca-ctx_1",
+       "lanciata_da": "orch-1",
+       "fonte": "orca-dispatch",
+       "dispatch": "ctx_1",
+       "transcript": "C:\\u\\.claude\\projects\\x\\a1.jsonl",
+       "token": {
+        "in": 10,
+        "out": 100
+       },
+       "esito": "done",
+       "retry_of": null
+      }
+     ],
+     "now": "2026-10-19T00:00:00Z",
+     "expected": {
+      "result": {
+       "nuovi": 1,
+       "aggiornati": 0,
+       "invariati": 0,
+       "saltati": 0,
+       "rimossi": 0
+      },
+      "files": {
+       "store/2026-10.jsonl": "{\"schema\":\"moviola.attivita/v0\",\"ts_inizio\":\"2026-10-14T17:43:17Z\",\"ts_fine\":\"2026-10-14T17:46:53Z\",\"progetto\":\"alpha\",\"attribuzione\":\"dispatch\",\"task\":2,\"ruolo\":\"worker\",\"agente\":\"claude\",\"modello\":\"sonnet\",\"effort\":\"high\",\"sessione\":\"orca-ctx_1\",\"lanciata_da\":\"orch-1\",\"fonte\":\"orca-dispatch\",\"dispatch\":\"ctx_1\",\"transcript\":\"C:\\\\u\\\\.claude\\\\projects\\\\x\\\\a1.jsonl\",\"token\":{\"in\":10,\"out\":100},\"esito\":\"done\",\"retry_of\":null}\n"
+      }
+     }
+    },
+    {
+     "op": "upsert",
+     "store": "store",
+     "records": [
+      {
+       "schema": "moviola.attivita/v0",
+       "ts_inizio": "2026-10-14T17:43:17Z",
+       "ts_fine": "2026-10-14T17:46:53Z",
+       "progetto": "alpha",
+       "attribuzione": "dispatch",
+       "task": 2,
+       "ruolo": "worker",
+       "agente": "claude",
+       "modello": "sonnet",
+       "effort": "high",
+       "sessione": "orca-ctx_1",
+       "lanciata_da": "orch-1",
+       "fonte": "orca-dispatch",
+       "dispatch": "ctx_1",
+       "transcript": "C:\\u\\.claude\\projects\\x\\a1.jsonl",
+       "token": {
+        "in": 10,
+        "out": 100
+       },
+       "esito": "done",
+       "retry_of": null
+      }
+     ],
+     "now": "2026-10-19T00:00:00Z",
+     "expected": {
+      "result": {
+       "nuovi": 0,
+       "aggiornati": 0,
+       "invariati": 1,
+       "saltati": 0,
+       "rimossi": 0
+      },
+      "files": {
+       "store/2026-10.jsonl": "{\"schema\":\"moviola.attivita/v0\",\"ts_inizio\":\"2026-10-14T17:43:17Z\",\"ts_fine\":\"2026-10-14T17:46:53Z\",\"progetto\":\"alpha\",\"attribuzione\":\"dispatch\",\"task\":2,\"ruolo\":\"worker\",\"agente\":\"claude\",\"modello\":\"sonnet\",\"effort\":\"high\",\"sessione\":\"orca-ctx_1\",\"lanciata_da\":\"orch-1\",\"fonte\":\"orca-dispatch\",\"dispatch\":\"ctx_1\",\"transcript\":\"C:\\\\u\\\\.claude\\\\projects\\\\x\\\\a1.jsonl\",\"token\":{\"in\":10,\"out\":100},\"esito\":\"done\",\"retry_of\":null}\n"
+      }
+     }
+    },
+    {
+     "op": "registry",
+     "entries": [
+      [
+       "alpha",
+       "elsewhere"
+      ],
+      [
+       "beta",
+       "project"
+      ]
+     ],
+     "expected": {
+      "result": null,
+      "files": {
+       "store/2026-10.jsonl": "{\"schema\":\"moviola.attivita/v0\",\"ts_inizio\":\"2026-10-14T17:43:17Z\",\"ts_fine\":\"2026-10-14T17:46:53Z\",\"progetto\":\"alpha\",\"attribuzione\":\"dispatch\",\"task\":2,\"ruolo\":\"worker\",\"agente\":\"claude\",\"modello\":\"sonnet\",\"effort\":\"high\",\"sessione\":\"orca-ctx_1\",\"lanciata_da\":\"orch-1\",\"fonte\":\"orca-dispatch\",\"dispatch\":\"ctx_1\",\"transcript\":\"C:\\\\u\\\\.claude\\\\projects\\\\x\\\\a1.jsonl\",\"token\":{\"in\":10,\"out\":100},\"esito\":\"done\",\"retry_of\":null}\n"
+      }
+     }
+    },
+    {
+     "op": "command",
+     "args": [
+      "consolida",
+      "--progetto",
+      "beta"
+     ],
+     "store": "store",
+     "now": "2026-10-19T00:00:00Z",
+     "expected": {
+      "result": {
+       "exit": 0,
+       "stdout": {
+        "progetto": "beta",
+        "aggregati": 0,
+        "ricalcolati": [],
+        "rinviati_in_corso": [],
+        "solo_report": [],
+        "senza_campi_di_processo": [],
+        "file": "<root>/project/.regia/moviola/aggregati.jsonl",
+        "potatura": {
+         "eliminati": 0,
+         "trattenuti_non_consolidati": 0
+        }
+       },
+       "stderr": ""
+      },
+      "files": {
+       "project/.regia/moviola/aggregati.jsonl": "",
+       "store/2026-10.jsonl": "{\"schema\":\"moviola.attivita/v0\",\"ts_inizio\":\"2026-10-14T17:43:17Z\",\"ts_fine\":\"2026-10-14T17:46:53Z\",\"progetto\":\"alpha\",\"attribuzione\":\"dispatch\",\"task\":2,\"ruolo\":\"worker\",\"agente\":\"claude\",\"modello\":\"sonnet\",\"effort\":\"high\",\"sessione\":\"orca-ctx_1\",\"lanciata_da\":\"orch-1\",\"fonte\":\"orca-dispatch\",\"dispatch\":\"ctx_1\",\"transcript\":\"C:\\\\u\\\\.claude\\\\projects\\\\x\\\\a1.jsonl\",\"token\":{\"in\":10,\"out\":100},\"esito\":\"done\",\"retry_of\":null}\n"
+      }
+     }
+    },
+    {
+     "op": "read",
+     "store": "store",
+     "expected": {
+      "result": [
+       [
+        "dispatch:ctx_1",
+        {
+         "schema": "moviola.attivita/v0",
+         "ts_inizio": "2026-10-14T17:43:17Z",
+         "ts_fine": "2026-10-14T17:46:53Z",
+         "progetto": "alpha",
+         "attribuzione": "dispatch",
+         "task": 2,
+         "ruolo": "worker",
+         "agente": "claude",
+         "modello": "sonnet",
+         "effort": "high",
+         "sessione": "orca-ctx_1",
+         "lanciata_da": "orch-1",
+         "fonte": "orca-dispatch",
+         "dispatch": "ctx_1",
+         "transcript": "C:\\u\\.claude\\projects\\x\\a1.jsonl",
+         "token": {
+          "in": 10,
+          "out": 100
+         },
+         "esito": "done",
+         "retry_of": null
+        }
+       ]
+      ],
+      "files": {
+       "project/.regia/moviola/aggregati.jsonl": "",
+       "store/2026-10.jsonl": "{\"schema\":\"moviola.attivita/v0\",\"ts_inizio\":\"2026-10-14T17:43:17Z\",\"ts_fine\":\"2026-10-14T17:46:53Z\",\"progetto\":\"alpha\",\"attribuzione\":\"dispatch\",\"task\":2,\"ruolo\":\"worker\",\"agente\":\"claude\",\"modello\":\"sonnet\",\"effort\":\"high\",\"sessione\":\"orca-ctx_1\",\"lanciata_da\":\"orch-1\",\"fonte\":\"orca-dispatch\",\"dispatch\":\"ctx_1\",\"transcript\":\"C:\\\\u\\\\.claude\\\\projects\\\\x\\\\a1.jsonl\",\"token\":{\"in\":10,\"out\":100},\"esito\":\"done\",\"retry_of\":null}\n"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "name": "cli-unknown-project",
+   "from": "TestCli.test_progetto_sconosciuto",
+   "steps": [
+    {
+     "op": "registry",
+     "text": "[]",
+     "expected": {
+      "result": null,
+      "files": {}
+     }
+    },
+    {
+     "op": "command",
+     "args": [
+      "consolida",
+      "--progetto",
+      "nobody"
+     ],
+     "store": "store",
+     "now": "2026-10-19T00:00:00Z",
+     "same_up_to": "\n",
+     "expected": {
+      "result": {
+       "exit": 1,
+       "stdout": null,
+       "stderr": "errore: progetto sconosciuto o senza cartella: nobody\n"
+      },
+      "files": {}
+     }
+    }
+   ]
+  },
+  {
+   "name": "cli-own-no-store-reports-only",
+   "from": "Acceptance 2 of #491 through the command: no raw store, no error",
+   "steps": [
+    {
+     "op": "mkdir",
+     "path": "project/.regia/report",
+     "expected": {
+      "result": null,
+      "files": {}
+     }
+    },
+    {
+     "op": "report",
+     "name": "2026-11-02-7-a.md",
+     "text": "---\ntipo: done\ntask: 7\nround: 2\n---\n",
+     "expected": {
+      "result": null,
+      "files": {
+       "project/.regia/report/2026-11-02-7-a.md": "---\ntipo: done\ntask: 7\nround: 2\n---\n"
+      }
+     }
+    },
+    {
+     "op": "registry",
+     "entries": [
+      [
+       "beta",
+       "project"
+      ]
+     ],
+     "expected": {
+      "result": null,
+      "files": {
+       "project/.regia/report/2026-11-02-7-a.md": "---\ntipo: done\ntask: 7\nround: 2\n---\n"
+      }
+     }
+    },
+    {
+     "op": "command",
+     "args": [
+      "consolida",
+      "--progetto",
+      "beta"
+     ],
+     "store": "missing",
+     "now": "2026-11-26T00:00:00Z",
+     "expected": {
+      "result": {
+       "exit": 0,
+       "stdout": {
+        "progetto": "beta",
+        "aggregati": 1,
+        "ricalcolati": [],
+        "rinviati_in_corso": [],
+        "solo_report": [
+         7
+        ],
+        "senza_campi_di_processo": [],
+        "file": "<root>/project/.regia/moviola/aggregati.jsonl",
+        "potatura": {
+         "eliminati": 0,
+         "trattenuti_non_consolidati": 0
+        }
+       },
+       "stderr": ""
+      },
+      "files": {
+       "project/.regia/moviola/aggregati.jsonl": "{\"schema\":\"moviola.aggregato/v0\",\"progetto\":\"beta\",\"task\":7,\"finestra\":[\"2026-11-02T00:00:00Z\",\"2026-11-02T23:59:59Z\"],\"round\":2,\"sottoagenti_dichiarati\":null,\"modelli\":[],\"controlli\":[],\"difetti\":{\"trovati\":null,\"chiusi\":null},\"token\":null}\n",
+       "project/.regia/report/2026-11-02-7-a.md": "---\ntipo: done\ntask: 7\nround: 2\n---\n"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "name": "cli-own-the-registry-s-errors",
+   "from": "carica_registro and cartella_di: what they refuse, and a wrong argument",
+   "steps": [
+    {
+     "op": "registry",
+     "text": "{}",
+     "expected": {
+      "result": null,
+      "files": {}
+     }
+    },
+    {
+     "op": "command",
+     "args": [
+      "consolida",
+      "--progetto",
+      "beta"
+     ],
+     "store": "store",
+     "now": "2026-10-19T00:00:00Z",
+     "same_up_to": "\n",
+     "expected": {
+      "result": {
+       "exit": 1,
+       "stdout": null,
+       "stderr": "errore: il registro dei progetti deve essere una lista\n"
+      },
+      "files": {}
+     }
+    },
+    {
+     "op": "registry",
+     "text": "[",
+     "expected": {
+      "result": null,
+      "files": {}
+     }
+    },
+    {
+     "op": "command",
+     "args": [
+      "consolida",
+      "--progetto",
+      "beta"
+     ],
+     "store": "store",
+     "now": "2026-10-19T00:00:00Z",
+     "same_up_to": "): ",
+     "expected": {
+      "result": {
+       "exit": 1,
+       "stdout": null,
+       "stderr": "errore: registro dei progetti illeggibile (<registry>): Expecting value: line 1 column 2 (char 1)\n"
+      },
+      "files": {}
+     }
+    },
+    {
+     "op": "registry",
+     "entries": [
+      [
+       "beta",
+       null
+      ],
+      [
+       "beta",
+       "project"
+      ]
+     ],
+     "expected": {
+      "result": null,
+      "files": {}
+     }
+    },
+    {
+     "op": "command",
+     "args": [
+      "consolida",
+      "--progetto",
+      "beta"
+     ],
+     "store": "store",
+     "now": "2026-10-19T00:00:00Z",
+     "same_up_to": "\n",
+     "expected": {
+      "result": {
+       "exit": 1,
+       "stdout": null,
+       "stderr": "errore: progetto sconosciuto o senza cartella: beta\n"
+      },
+      "files": {}
+     }
+    },
+    {
+     "op": "registry",
+     "entries": [
+      [
+       "beta",
+       "project"
+      ]
+     ],
+     "expected": {
+      "result": null,
+      "files": {}
+     }
+    },
+    {
+     "op": "command",
+     "args": [
+      "consolida"
+     ],
+     "store": "store",
+     "now": "2026-10-19T00:00:00Z",
+     "expected": {
+      "result": {
+       "exit": 2,
+       "stdout": null,
+       "stderr": "usage: python -m tools.moviola consolida [-h] --progetto PROGETTO [--registro REGISTRO]\npython -m tools.moviola consolida: error: the following arguments are required: --progetto\n"
+      },
+      "files": {}
+     }
+    },
+    {
+     "op": "command",
+     "args": [
+      "consolida",
+      "--progetto",
+      "beta",
+      "--json"
+     ],
+     "store": "store",
+     "now": "2026-10-19T00:00:00Z",
+     "expected": {
+      "result": {
+       "exit": 2,
+       "stdout": null,
+       "stderr": "usage: python -m tools.moviola [-h] {sync,consolida,due,raccogli,registra,build,esporta,serve} ...\npython -m tools.moviola: error: unrecognized arguments: --json\n"
+      },
+      "files": {}
+     }
+    }
+   ]
+  },
+  {
+   "name": "cli-own-the-store-in-the-state-folder",
+   "from": "cartella_store: with MOVIOLA_ATTIVITA not set, under REGIA_RUNTIME",
+   "steps": [
+    {
+     "op": "mkdir",
+     "path": "project/.regia/report",
+     "expected": {
+      "result": null,
+      "files": {}
+     }
+    },
+    {
+     "op": "upsert",
+     "store": "rt/attivita",
+     "records": [
+      {
+       "schema": "moviola.attivita/v0",
+       "ts_inizio": "2026-10-14T10:00:00Z",
+       "ts_fine": "2026-10-14T11:00:00Z",
+       "progetto": "alpha",
+       "task": 3,
+       "ruolo": "worker",
+       "agente": "claude",
+       "modello": "sonnet",
+       "effort": "high",
+       "sessione": "sq1",
+       "lanciata_da": null,
+       "fonte": "orca-dispatch",
+       "dispatch": "q1",
+       "transcript": null,
+       "token": null,
+       "esito": "done"
+      }
+     ],
+     "now": "2026-10-19T00:00:00Z",
+     "expected": {
+      "result": {
+       "nuovi": 1,
+       "aggiornati": 0,
+       "invariati": 0,
+       "saltati": 0,
+       "rimossi": 0
+      },
+      "files": {
+       "rt/attivita/2026-10.jsonl": "{\"schema\":\"moviola.attivita/v0\",\"ts_inizio\":\"2026-10-14T10:00:00Z\",\"ts_fine\":\"2026-10-14T11:00:00Z\",\"progetto\":\"alpha\",\"task\":3,\"ruolo\":\"worker\",\"agente\":\"claude\",\"modello\":\"sonnet\",\"effort\":\"high\",\"sessione\":\"sq1\",\"lanciata_da\":null,\"fonte\":\"orca-dispatch\",\"dispatch\":\"q1\",\"transcript\":null,\"token\":null,\"esito\":\"done\"}\n"
+      }
+     }
+    },
+    {
+     "op": "registry",
+     "entries": [
+      [
+       "alpha",
+       "project"
+      ]
+     ],
+     "expected": {
+      "result": null,
+      "files": {
+       "rt/attivita/2026-10.jsonl": "{\"schema\":\"moviola.attivita/v0\",\"ts_inizio\":\"2026-10-14T10:00:00Z\",\"ts_fine\":\"2026-10-14T11:00:00Z\",\"progetto\":\"alpha\",\"task\":3,\"ruolo\":\"worker\",\"agente\":\"claude\",\"modello\":\"sonnet\",\"effort\":\"high\",\"sessione\":\"sq1\",\"lanciata_da\":null,\"fonte\":\"orca-dispatch\",\"dispatch\":\"q1\",\"transcript\":null,\"token\":null,\"esito\":\"done\"}\n"
+      }
+     }
+    },
+    {
+     "op": "command",
+     "args": [
+      "consolida",
+      "--progetto",
+      "alpha"
+     ],
+     "store": null,
+     "now": "2026-10-19T00:00:00Z",
+     "expected": {
+      "result": {
+       "exit": 0,
+       "stdout": {
+        "progetto": "alpha",
+        "aggregati": 1,
+        "ricalcolati": [
+         3
+        ],
+        "rinviati_in_corso": [],
+        "solo_report": [],
+        "senza_campi_di_processo": [],
+        "file": "<root>/project/.regia/moviola/aggregati.jsonl",
+        "potatura": {
+         "eliminati": 0,
+         "trattenuti_non_consolidati": 0
+        }
+       },
+       "stderr": ""
+      },
+      "files": {
+       "project/.regia/moviola/aggregati.jsonl": "{\"schema\":\"moviola.aggregato/v0\",\"progetto\":\"alpha\",\"task\":3,\"finestra\":[\"2026-10-14T10:00:00Z\",\"2026-10-14T11:00:00Z\"],\"round\":1,\"sottoagenti_dichiarati\":null,\"modelli\":[{\"agente\":\"claude\",\"modello\":\"sonnet\",\"effort\":\"high\",\"sessioni\":1}],\"controlli\":[],\"difetti\":{\"trovati\":null,\"chiusi\":null},\"token\":null}\n",
+       "rt/attivita/2026-10.jsonl": "{\"schema\":\"moviola.attivita/v0\",\"ts_inizio\":\"2026-10-14T10:00:00Z\",\"ts_fine\":\"2026-10-14T11:00:00Z\",\"progetto\":\"alpha\",\"task\":3,\"ruolo\":\"worker\",\"agente\":\"claude\",\"modello\":\"sonnet\",\"effort\":\"high\",\"sessione\":\"sq1\",\"lanciata_da\":null,\"fonte\":\"orca-dispatch\",\"dispatch\":\"q1\",\"transcript\":null,\"token\":null,\"esito\":\"done\"}\n",
+       "rt/attivita/consolidati.json": "{\n \"alpha#3\": {\n  \"impronta\": \"c68e5361894390e722f5c8f6ff8cfe77afa14ad6dbaa9ca387e3179ce2dc0051\",\n  \"ts\": \"<ts>\"\n }\n}\n"
+      }
+     }
+    },
+    {
+     "op": "read",
+     "store": "rt/attivita",
+     "expected": {
+      "result": [
+       [
+        "dispatch:q1",
+        {
+         "schema": "moviola.attivita/v0",
+         "ts_inizio": "2026-10-14T10:00:00Z",
+         "ts_fine": "2026-10-14T11:00:00Z",
+         "progetto": "alpha",
+         "task": 3,
+         "ruolo": "worker",
+         "agente": "claude",
+         "modello": "sonnet",
+         "effort": "high",
+         "sessione": "sq1",
+         "lanciata_da": null,
+         "fonte": "orca-dispatch",
+         "dispatch": "q1",
+         "transcript": null,
+         "token": null,
+         "esito": "done"
+        }
+       ]
+      ],
+      "files": {
+       "project/.regia/moviola/aggregati.jsonl": "{\"schema\":\"moviola.aggregato/v0\",\"progetto\":\"alpha\",\"task\":3,\"finestra\":[\"2026-10-14T10:00:00Z\",\"2026-10-14T11:00:00Z\"],\"round\":1,\"sottoagenti_dichiarati\":null,\"modelli\":[{\"agente\":\"claude\",\"modello\":\"sonnet\",\"effort\":\"high\",\"sessioni\":1}],\"controlli\":[],\"difetti\":{\"trovati\":null,\"chiusi\":null},\"token\":null}\n",
+       "rt/attivita/2026-10.jsonl": "{\"schema\":\"moviola.attivita/v0\",\"ts_inizio\":\"2026-10-14T10:00:00Z\",\"ts_fine\":\"2026-10-14T11:00:00Z\",\"progetto\":\"alpha\",\"task\":3,\"ruolo\":\"worker\",\"agente\":\"claude\",\"modello\":\"sonnet\",\"effort\":\"high\",\"sessione\":\"sq1\",\"lanciata_da\":null,\"fonte\":\"orca-dispatch\",\"dispatch\":\"q1\",\"transcript\":null,\"token\":null,\"esito\":\"done\"}\n",
+       "rt/attivita/consolidati.json": "{\n \"alpha#3\": {\n  \"impronta\": \"c68e5361894390e722f5c8f6ff8cfe77afa14ad6dbaa9ca387e3179ce2dc0051\",\n  \"ts\": \"<ts>\"\n }\n}\n"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "name": "cli-own-a-store-in-the-temporary-folder",
+   "from": "_rifiuta_temp: Storage Sense empties it, nothing is written",
+   "steps": [
+    {
+     "op": "mkdir",
+     "path": "project/.regia/report",
+     "expected": {
+      "result": null,
+      "files": {}
+     }
+    },
+    {
+     "op": "report",
+     "name": "2026-11-02-7-a.md",
+     "text": "---\ntipo: done\ntask: 7\nround: 2\n---\n",
+     "expected": {
+      "result": null,
+      "files": {
+       "project/.regia/report/2026-11-02-7-a.md": "---\ntipo: done\ntask: 7\nround: 2\n---\n"
+      }
+     }
+    },
+    {
+     "op": "registry",
+     "entries": [
+      [
+       "beta",
+       "project"
+      ]
+     ],
+     "expected": {
+      "result": null,
+      "files": {
+       "project/.regia/report/2026-11-02-7-a.md": "---\ntipo: done\ntask: 7\nround: 2\n---\n"
+      }
+     }
+    },
+    {
+     "op": "command",
+     "args": [
+      "consolida",
+      "--progetto",
+      "beta"
+     ],
+     "store": "<temp>",
+     "now": "2026-10-19T00:00:00Z",
+     "same_up_to": "\n",
+     "expected": {
+      "result": {
+       "exit": 1,
+       "stdout": null,
+       "stderr": "errore: lo store non può stare in <temp>: Storage Sense lo svuota\n"
+      },
+      "files": {
+       "project/.regia/report/2026-11-02-7-a.md": "---\ntipo: done\ntask: 7\nround: 2\n---\n"
+      }
+     }
+    }
+   ]
   }
  ]
 }

@@ -6,6 +6,7 @@ mod controller;
 mod declare;
 mod dossier;
 mod init;
+mod moviola;
 mod plan;
 mod policy;
 mod reads;
@@ -77,6 +78,12 @@ enum Commands {
     Controller {
         #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
         args: Vec<String>,
+    },
+    /// The moviola's commands that write: `moviola consolidate`. Native only: the prototype has them in a module of its
+    /// own, which the facade does not start. The JSON is printed always; an error exits 1, a wrong argument 2.
+    Moviola {
+        #[command(subcommand)]
+        command: moviola::MoviolaCommand,
     },
     /// Replaces this command line with the one of the newest release, once its signature verifies. A copy
     /// that came with the app is the app's to update. Native only: the prototype has no updater.
@@ -261,6 +268,7 @@ fn run(cli: Cli, catalog: &Catalog) -> Result<ExitCode, String> {
         Commands::Policy { command } => policy::run(command, catalog),
         Commands::Workers(args) => workers::run(&args, catalog),
         Commands::Controller { args } => controller::run(&args, catalog).map(ExitCode::from),
+        Commands::Moviola { command } => moviola::run(command, catalog),
         Commands::SelfUpdate(args) => self_update::run(&args, catalog),
         Commands::External(argv) => {
             let Some((command, args)) = table.split_command(&argv) else {

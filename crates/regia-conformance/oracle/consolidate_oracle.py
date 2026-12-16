@@ -6,17 +6,22 @@ nothing there.
 
 Each case is a list of steps, run in a folder of its own under the work folder: a dossier (`project/`) and stores
 named by the step. The cases are the prototype's tests of `test_moviola.py` (`TestReport`, `TestStore`,
-`TestConsolida`) and `test_moviola_viewer.py` (`TestSessioneCitata`), with invented projects, sessions and
+`TestConsolida`, `TestCli`) and `test_moviola_viewer.py` (`TestSessioneCitata`), with invented projects, sessions and
 folders, then cases of this port's own: the edges of the reader of reports, of the store's files and of the rows
-already written. After each step the case records what the step gave (or the name of the exception it raised, and
-then it stops) and every file of its folder, as text. The instants the store writes from its clock (`ts` in
-`consolidati.json`) are written `<ts>`; paths are relative to the case's folder, with `/`. It prints one JSON document.
+already written, and of the command line. After each step the case records what the step gave (or the name of the
+exception it raised, and then it stops) and every file of its folder, as text. The instants the store writes from its
+clock (`ts` in `consolidati.json`) are written `<ts>`; paths are relative to the case's folder, with `/`. A command
+step runs the prototype's `cli.main` in this process with its clock fixed, and records its exit, its JSON and its
+stderr. It prints one JSON document.
 """
+import io
 import json
 import os
 import re
 import shutil
 import sys
+import tempfile
+from contextlib import redirect_stderr, redirect_stdout
 from datetime import datetime
 from pathlib import Path
 
@@ -90,6 +95,28 @@ def prune(now=DAY, store_name="store"):
 
 def mark(task, records, store_name="store", project="alpha"):
     return {"op": "mark", "store": store_name, "project": project, "task": task, "records": records}
+
+
+def registry(entries=None, text=None):
+    """The projects' registry in a file beside the case's folder, out of its files: `entries` as [id, folder under
+    the case's folder, or None for an entry with no folder], or the file's `text` as it is."""
+    return {"op": "registry", "entries": entries} if entries is not None else {"op": "registry", "text": text}
+
+
+TEMPORARY = "<temp>"
+"""A command's store in the temporary folder, which the store refuses: `REFUSED` there, never made."""
+REFUSED = "regia-moviola-refused-store"
+
+
+def command(*args, now=DAY, store_name="store", same_up_to=None):
+    """`python -m tools.moviola <args>`, as `TestCli` runs it: the registry beside the case's folder in
+    MOVIOLA_PROGETTI, the store in MOVIOLA_ATTIVITA (`None`: not set, and the store is the state folder's, under
+    REGIA_RUNTIME; `TEMPORARY`: in the temporary folder), the clock at `now`. With `same_up_to` the product must say on
+    stderr, in Italian, the prototype's words up to the first `same_up_to` and with it: "\\n" for the whole sentence."""
+    step = {"op": "command", "args": list(args), "store": store_name, "now": now}
+    if same_up_to is not None:
+        step["same_up_to"] = same_up_to
+    return step
 
 
 REPORTS = {"op": "mkdir", "path": "project/.regia/report"}
@@ -463,6 +490,34 @@ CASES = [
      "steps": [REPORTS, {"op": "write", "path": "store/2026-10.jsonl",
                          "text": '{"ts_inizio": "2026-10-01T00:00:00Z", "progetto": "alpha", "task": 4, "fonte": "f", "sessione": "s"}\n'},
                consolidate()]},
+
+    # ---------- the command line (`TestCli` of test_moviola.py), and this port's own ----------
+    # `sync` is not ported: its two runs are the store's upsert of the record the adapter gives, which is what they
+    # count (new 1, then unchanged 1). The dispatch is alpha's: consolidating beta finds nothing.
+    {"name": "cli-consolidate-from-the-command-line", "from": "TestCli.test_sync_e_consolida_da_riga_di_comando",
+     "steps": [{"op": "mkdir", "path": "project"}, upsert(SYNC[:1]), upsert(SYNC[:1]),
+               registry([["alpha", "elsewhere"], ["beta", "project"]]),
+               command("consolida", "--progetto", "beta"), read()]},
+    {"name": "cli-unknown-project", "from": "TestCli.test_progetto_sconosciuto",
+     "steps": [registry(text="[]"), command("consolida", "--progetto", "nobody", same_up_to="\n")]},
+    {"name": "cli-own-no-store-reports-only", "from": "Acceptance 2 of #491 through the command: no raw store, no error",
+     "steps": [REPORTS, front("2026-11-02-7-a.md", "tipo: done\ntask: 7\nround: 2"),
+               registry([["beta", "project"]]),
+               command("consolida", "--progetto", "beta", now="2026-11-26T00:00:00Z", store_name="missing")]},
+    {"name": "cli-own-the-registry-s-errors", "from": "carica_registro and cartella_di: what they refuse, and a wrong argument",
+     "steps": [registry(text="{}"), command("consolida", "--progetto", "beta", same_up_to="\n"),
+               registry(text="["), command("consolida", "--progetto", "beta", same_up_to="): "),
+               registry([["beta", None], ["beta", "project"]]), command("consolida", "--progetto", "beta", same_up_to="\n"),
+               registry([["beta", "project"]]), command("consolida"),
+               command("consolida", "--progetto", "beta", "--json")]},
+    {"name": "cli-own-the-store-in-the-state-folder", "from": "cartella_store: with MOVIOLA_ATTIVITA not set, under REGIA_RUNTIME",
+     "steps": [REPORTS, upsert([rec("q1", 3, "2026-10-14T10:00:00Z", ts_fine="2026-10-14T11:00:00Z")],
+                               store_name="rt/attivita"),
+               registry([["alpha", "project"]]), command("consolida", "--progetto", "alpha", store_name=None),
+               read("rt/attivita")]},
+    {"name": "cli-own-a-store-in-the-temporary-folder", "from": "_rifiuta_temp: Storage Sense empties it, nothing is written",
+     "steps": [REPORTS, front("2026-11-02-7-a.md", "tipo: done\ntask: 7\nround: 2"), registry([["beta", "project"]]),
+               command("consolida", "--progetto", "beta", store_name=TEMPORARY, same_up_to="\n")]},
 ]
 
 
@@ -492,12 +547,90 @@ def instant(text):
     return datetime.fromisoformat(text)
 
 
+def registry_file(root):
+    """Beside the case's folder: its absolute folders stay out of the case's files."""
+    return root.parent / (root.name + ".registry.json")
+
+
+def scrub(text, root):
+    """What the command said, with the registry's file, the case's folder and the temporary folder by name: the
+    recording holds no folder of the machine that made it."""
+    temporary = str(Path(tempfile.gettempdir()).resolve())
+    return text.replace(str(registry_file(root)), "<registry>").replace(str(root), "<root>").replace(temporary, TEMPORARY)
+
+
+def store_folder(step, root):
+    """The command's MOVIOLA_ATTIVITA: under the case's folder, in the temporary folder, or `None`, not set."""
+    if step["store"] is None:
+        return None
+    if step["store"] == TEMPORARY:
+        return Path(tempfile.gettempdir()) / REFUSED
+    return root / step["store"]
+
+
+def fixed_clock(at):
+    """`datetime` with its clock at `at`, for the store's module, which takes the instant of what it marks consolidated
+    and of its pruning from it when the command passes none."""
+    class Fixed(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return at.astimezone(tz) if tz is not None else at.replace(tzinfo=None)
+    return Fixed
+
+
+def command_line(step, root):
+    """`python -m tools.moviola <args>` in this process, as `TestCli.lancia` runs it, with the clock fixed: its exit,
+    its JSON and its stderr."""
+    from moviola import cli
+    # COLUMNS: argparse wraps its usage at the terminal's width, which is the machine's.
+    folder = store_folder(step, root)
+    env = {"MOVIOLA_PROGETTI": str(registry_file(root)), "MOVIOLA_ATTIVITA": None if folder is None else str(folder),
+           "REGIA_RUNTIME": str(root / "rt"), "COLUMNS": "100"}
+    saved = {name: os.environ.get(name) for name in env}
+    clock = store.datetime
+    out, err = io.StringIO(), io.StringIO()
+    for name, value in env.items():
+        if value is None:
+            os.environ.pop(name, None)
+        else:
+            os.environ[name] = value
+    store.datetime = fixed_clock(instant(step["now"]))
+    try:
+        with redirect_stdout(out), redirect_stderr(err):
+            try:
+                code = cli.main(step["args"])
+            except SystemExit as stop:  # the parser's refusal of an argument
+                code = stop.code
+    finally:
+        store.datetime = clock
+        for name, value in saved.items():
+            if value is None:
+                os.environ.pop(name, None)
+            else:
+                os.environ[name] = value
+    printed = out.getvalue()
+    if folder is not None and step["store"] == TEMPORARY:
+        assert not folder.exists(), f"the prototype made {folder}"
+    return {"exit": code, "stdout": rel(json.loads(printed), str(root)) if printed.strip() else None,
+            "stderr": scrub(err.getvalue(), root)}
+
+
 def execute(step, root, project):
     op = step["op"]
     the_store = lambda: store.Store(root / step["store"])  # noqa: E731
     if op == "mkdir":
         (root / step["path"]).mkdir(parents=True, exist_ok=True)
         return None
+    if op == "registry":
+        if "entries" in step:
+            entries = [{"id": id_, "cartella": str(root / folder)} if folder else {"id": id_} for id_, folder in step["entries"]]
+            text = json.dumps(entries, ensure_ascii=False)
+        else:
+            text = step["text"]
+        registry_file(root).write_bytes(text.encode("utf-8"))
+        return None
+    if op == "command":
+        return command_line(step, root)
     if op in ("write", "report"):
         path = root / step["path"] if op == "write" else project / ".regia" / "report" / step["name"]
         path.parent.mkdir(parents=True, exist_ok=True)

@@ -1,8 +1,10 @@
 //! The moviola, read: the files a project's dossier keeps in `.regia/moviola/` (the dossier's
 //! `tools/moviola/dati.py`) and the three answers the app asks for in place of the prototype's local viewer
 //! (`serve.py`, which the product does not port: ADR 0001 §9). They are the portfolio of the projects (L0), the
-//! timeline of one project (L1 to L3, without the sidecars) and one sidecar on demand. It reads the disk and
-//! writes nothing; the links it builds come from what the caller passes, never from a process or the network.
+//! timeline of one project (L1 to L3, without the sidecars) and one sidecar on demand. Those reads write nothing;
+//! the links they build come from what the caller passes, never from a process or the network. The one writer is
+//! [`consolidate`] (#491 of the dossier), with the raw activity store it reads and prunes ([`ActivityStore`]) and the
+//! projects' registry it finds a dossier in ([`registry_folder`]).
 //!
 //! The records' keys and the words of their closed lists are the prototype's, in `formats/moviola_v1.toml`; the
 //! answers carry the product's names, provisional until the gate of the names (#223 of the dossier). A record
@@ -19,6 +21,7 @@ mod format;
 mod links;
 pub mod pyjson;
 mod records;
+mod registry;
 mod report;
 mod store;
 
@@ -33,6 +36,7 @@ pub use records::{
     Aggregate, AggregateDefects, Author, Check, Deviation, Direction, DirectionStatus, Health, Milestone, MilestoneKind, ModelUse,
     Process, ProcessDefects, Refs, Snapshot, Tokens,
 };
+pub use registry::{RegistryError, registry_folder, registry_variable};
 pub use report::{Report, front_matter, read_reports};
 pub use store::{ActivityStore, Pruned, Upserted, fingerprint, folder_rule, folder_variable, key, line, needs_consolidation, task_key};
 

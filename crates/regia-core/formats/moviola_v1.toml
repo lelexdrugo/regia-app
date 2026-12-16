@@ -145,6 +145,14 @@ consolidated = "consolidati.json"
 fingerprint = "impronta"
 stamp = "ts"
 
+# The projects' registry from a file, which the moviola's commands read without the network (`--registry`, or
+# the prototype's variable below, which both implementations read): a JSON list of entries as the prototype's
+# `projects` gives them, each with its project's id and the folder of its dossier, in the prototype's keys.
+[registry]
+variable = "MOVIOLA_PROGETTI"
+id = "id"
+folder = "cartella"
+
 # The keys of a raw record (§5.1, §5.6) that the store and `consolidate` read.
 [record]
 start = "ts_inizio"

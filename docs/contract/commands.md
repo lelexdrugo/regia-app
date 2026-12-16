@@ -6,9 +6,11 @@ table in `crates/regia-facade/table/` states them, one file per group of command
 `fixtures/` prove them against the Python prototype. This page explains the table and gives, for every name
 whose English is not obvious, the alternative left out and why.
 
-**Nothing here is decided.** Every name is a proposal for the gate of the names (#223, ✋C), which takes the
-map as a whole. The proposals start from the conformance study of the dossier (`docs/app/architettura/conformita.md`
-§8); the names it marks ⚠ are listed again below with the choice made.
+**Nothing here is decided**, but for one command. Every name is a proposal for the gate of the names (#223, ✋C),
+which takes the map as a whole. The proposals start from the conformance study of the dossier
+(`docs/app/architettura/conformita.md` §8); the names it marks ⚠ are listed again below with the choice made. The
+exception is [`moviola consolidate`](#moviola-consolidate): its names the owner decided on #491 (Decision A, 16/12),
+and they are not a proposal.
 
 ## Who fills which section
 
@@ -18,6 +20,7 @@ map as a whole. The proposals start from the conformance study of the dossier (`
 | [Tracker commands](#tracker-commands) | `brief`, `projects`, `project *`, `task *`, `plan`, `comment`, `setup`, `init` | #441 (F6) |
 | [State, dossier and budget](#state-dossier-and-budget) | `lock *`, `lease *`, `step *`, `checkpoint`, `declare`, `check`, `budget` | #442 (F7) |
 | [Names with no Python equivalent](#names-with-no-python-equivalent) | `controller run`, `moviola export`, `agents show`, `launch` | #442 (F7), with the names of #460 (F19) |
+| [`moviola consolidate`](#moviola-consolidate) | `moviola consolidate` | #491, names decided (Decision A, 16/12) |
 
 Of the two commands of the facade's engine (#440), `lock renew` is in its group here and `task maturity` in
 #441's.
@@ -59,6 +62,7 @@ in Python past v0.1, uses 3 for *nothing to do*. The facade passes every exit co
 | `REGIA_NOW` | the instant the product's clock reads, ISO 8601 with its offset; set by the harness to the fixtures' instant, `2026-01-10T09:00:00Z` | **new** (#440/V3): the harness sets it on every run; a native lock, lease or step must read it, and none does yet |
 | `REGIA_TODAY` | the day the brief counts due dates from | existing |
 | `REGIA_HOME`, `REGIA_RUNTIME`, `REGIA_PYTHON`, `REGIA_CLAUDE_CREDENTIALS`, `REGIA_CODEX_AUTH` | the prototype's, unchanged | prototype |
+| `MOVIOLA_ATTIVITA`, `MOVIOLA_PROGETTI` | the raw activity store's folder and the projects' registry of [`moviola consolidate`](#moviola-consolidate) | prototype, kept by #491 (Decision A) |
 
 The prefix follows the product's name (ADR 0017 §6); the prototype's own variables keep `REGIA_`.
 
@@ -465,6 +469,41 @@ Arguments: `--project`, `--folder` (`--cartella`), `--from` (`--dal`), `--to` (`
 (`--direzione`), `--output` (`--uscita`). `moviola serve`, the viewer on localhost, is not ported: the app and
 its IPC commands replace it (ADR 0001 §9).
 
+### `moviola consolidate`
+
+**Decided**, not proposed: the owner chose these names on #491 (Decision A, 16/12 of the dossier). The prototype's
+`python -m tools.moviola consolida`: it writes a project's aggregates by task, `.regia/moviola/aggregati.jsonl` of its
+dossier, from the raw activity store and the reports, then applies the store's retention. Like `moviola export`, it
+is a subcommand of the binary with no line in the facade table, which starts only the prototype's `tools/regia.py`.
+
+`moviola consolidate --project <id> [--registry <file>]`
+
+| Name | Prototype | Meaning |
+|---|---|---|
+| `moviola consolidate` | `consolida` | the command |
+| `--project <id>` | `--progetto` | the project, by its id in the registry |
+| `--registry <file>` | `--registro` | the projects' JSON, a list of entries with the prototype's keys `id` and `cartella`, in place of the tracker's registry; without it `MOVIOLA_PROGETTI`, then the tracker |
+
+The JSON is printed always, with no `--json`:
+
+| Key | Prototype | Meaning |
+|---|---|---|
+| `project` | `progetto` | the project |
+| `aggregates` | `aggregati` | the rows of the aggregates' file, one per task, those kept from earlier runs included |
+| `recomputed` | `ricalcolati` | the tasks whose row was computed again from the raw store |
+| `deferred_in_progress` | `rinviati_in_corso` | the tasks left for a later run: a dispatch of theirs is still in progress |
+| `report_only` | `solo_report` | the tasks whose row comes from their reports alone |
+| `without_process_fields` | `senza_campi_di_processo` | the tasks with reports but no process fields in them, and no row |
+| `file` | `file` | the aggregates' file |
+| `pruning` | `potatura` | the store's retention: `removed` (`eliminati`), the records it deleted; `kept_unconsolidated` (`trattenuti_non_consolidati`), the expired ones it kept because no run consolidated them |
+
+Exit: 0 done, also with no raw store, when the rows come from the reports alone and no store is made; 1 an error,
+the catalog's sentence on stderr (an unknown project, a registry that does not read, a store folder inside the
+temporary folder, which Storage Sense empties); 2 a wrong argument, the parser's. The files keep the prototype's
+names (`attivita/AAAA-MM.jsonl`, `consolidati.json`, `aggregati.jsonl`) and so do the variables
+(`MOVIOLA_ATTIVITA`, `MOVIOLA_PROGETTI`): Decision A keeps them. The cases, and what differs from the prototype, are
+in `fixtures/moviola-consolidate/CASES.md`.
+
 ### `agents show` and `launch`
 
 The names #460 (F19) chose to write its code, provisional, in its report: `.regia/report/2026-11-10-460-servizi-agenti.md`
@@ -510,6 +549,7 @@ if it comes, is #460's.
 | `controller --giri` | `--rounds` | `--ticks`, `--cycles` | a round of the controller as its user sees it; `tick` is the engine's method (F25) |
 | `controller --lancio finto` | `--launcher fake` | `--launcher dry` | `dry` is a surface of `launch` (#460) with another meaning: a request not sent |
 | `moviola esporta` | `moviola export` | `moviola dump` | the history as a document |
+| `moviola consolida` | `moviola consolidate`, **decided** (#491, Decision A) | `moviola aggregate`; `--folder <dir>` as in `moviola export` | the prototype word for word, as `esporta` → `export`, and the word of the moviola's contract; the prototype has no `--folder`, which comes when it is needed |
 
 ## Known limits
 

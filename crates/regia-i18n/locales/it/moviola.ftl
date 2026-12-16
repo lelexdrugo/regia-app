@@ -278,3 +278,14 @@ moviola-text-direction = Direzione:
 moviola-text-state = Stato
 moviola-text-reason = Perché
 moviola-text-label = M{ $n }
+
+## `moviola consolidate` (#491): ciò che dice su stderr, con exit 1. Il suo JSON su stdout è il contratto. Un messaggio
+## prende al più una variabile: il codice aggiunge il motivo del lettore dopo ": ". Le frasi sono quelle del prototipo.
+
+moviola-error = errore: { $reason }
+moviola-unknown-project = progetto sconosciuto o senza cartella: { $project }
+moviola-registry-unreadable = registro dei progetti illeggibile ({ $file })
+moviola-registry-not-a-list = il registro dei progetti deve essere una lista
+moviola-registry-tracker = non riesco a leggere il registro dei progetti: { $reason }
+moviola-store-temporary = lo store non può stare in { $folder }: Storage Sense lo svuota
+moviola-store-no-folder = nessuna cartella per lo store dell'attività: imposta { $variable }

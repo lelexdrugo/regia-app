@@ -33,6 +33,7 @@ keys!(TokensKeys { input, output, cache_read, cache_write });
 keys!(SnapshotKeys { id, ts, changed, direction, open_decisions, risks, next, in_brief, changed_claims, deviations, process });
 keys!(DeviationKeys { plan, deviation, reason, impact });
 keys!(RecordKeys { start, end, project, task, agent, model, effort, session, source, dispatch, attribution, tokens, outcome, running });
+keys!(RegistryKeys { variable, id, folder });
 
 /// The raw activity store: where it is, its files, and its record of what `consolidate` protected.
 #[derive(Debug, Deserialize)]
@@ -105,6 +106,7 @@ pub(crate) struct Format {
     pub health: BTreeMap<String, String>,
     pub direction_status: BTreeMap<String, String>,
     pub store: StoreFormat,
+    pub registry: RegistryKeys,
     pub record: RecordKeys,
     pub report: ReportFormat,
 }
