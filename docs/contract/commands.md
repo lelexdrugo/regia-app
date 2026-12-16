@@ -215,6 +215,14 @@ step of the issue's project, then `--role`, then `chat` (M3).
 `init` alone is `init plan` and takes no option. The prototype's `init` exits with 2 on a wrong argument
 (argparse of `inizializza`); through the facade a wrong argument is refused before, with 1.
 
+**`setup`** creates the five base labels, or updates them in place, in the prototype's order and colors. Each
+has a canonical id, in English: `type:objective`, `maturity:draft`, `maturity:ready`, `parked`, `session`
+(`[[base_labels]]` of `formats/tracker_v1.toml`). The name and the description are those of the user's
+language (`labels.ftl`; `REGIA_LANG`, then the system's locale): in Italian the prototype's, byte for byte
+(`tipo:obiettivo`, `maturità:abbozzo`, `maturità:pronto`, `parcheggiato`, `sessione`); in English the name is
+the id. A label is recognized by its id or by its Italian name; the other writes of the tracker still write
+the Italian name (#452). ⚠ The English names and descriptions are provisional, for #223.
+
 **`init plan`**: `owner`, `repo`, `project_title`, `ready` (`pronto`: every item of the environment and of the
 tracker is present), `items` (`voci`), `gh_calls` (`chiamate_gh`, the calls made, as command lines). **An
 item**: `item` (`voce`), `scope` (`ambito`: `environment`, `tracker`, `local`, `manual`), `outcome` (`esito`:

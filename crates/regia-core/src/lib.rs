@@ -41,7 +41,7 @@ pub use reads::{BodyEdit, ListOptions, ListedTask, ShownTask, task_list};
 pub use reference::{NotAPathForm, Reference, ReferenceKind, Unresolved, data_root, resolve};
 pub use project::{
     LeverError, ObjectiveWords, ProjectLever, ScaffoldFile, ScaffoldValues, default_playbook, no_products_word, objective_body, products_list,
-    registry_key_count, repo_argument, scaffold_files, scaffold_folder, scaffold_folders,
+    registry_key_count, repo_argument, scaffold_agents, scaffold_claude, scaffold_files, scaffold_folder, scaffold_folders, scaffold_root_files,
 };
 pub use registry::{EntryError, Registry, full_repo, project_entry, registry_key, registry_marker, registry_with};
 pub use text::{Normalized, normalize, normalize_document, normalize_title};

@@ -114,3 +114,32 @@ Prima ripianificazione: proporre il mandato e i primi task.
 - `.regia/decisioni.md`: decisioni prese e perché
 - `.regia/mappa.md`: mappa del progetto
 '''
+
+# The dossier's own `AGENTS.md` and `CLAUDE.md`, in its root (`_scaffold_radice` of the prototype, #539 of the dossier,
+# agents-md.md §2 and §6): never overwritten. A file that is missing is made; one that is there gets only what it
+# lacks, the field `field` in `AGENTS.md` where agents-md.md §3 puts it among `fields`, or the line `claude_line` in
+# `CLAUDE.md`, with the file's own line ends; a complete one is not touched, so a second run changes no byte. Both
+# come after the folders, and are listed after the models.
+#
+# `agents` is `templates/dossier/AGENTS.md` of the dossier and `claude` is `templates/dossier/CLAUDE.md`, both copied
+# byte for byte at commit 8afaef2116dc932637f6dd696c91d9e489b45a64 (2026-11-26), the one that added them: rows F321 and F322 of the dossier's inventory.
+# `agents` is the field `field`: its placeholders are the models', then the line with `products` gets the products,
+# each between backticks and separated by `, `, or goes when there are none. `claude` is what a missing `CLAUDE.md`
+# gets: the line alone, which the prototype writes from its own constant.
+[scaffold.root]
+agents_file = "AGENTS.md"
+claude_file = "CLAUDE.md"
+claude_line = "@AGENTS.md"
+products = "{{PRODOTTI}}"
+field = "Where the truth lives"
+fields = ["What this is", "Commands", "External constraints", "Decisions and invariants", "Don'ts", "Where the truth lives", "Definition of done"]
+agents = '''
+## Where the truth lives
+- Il piano sta solo nel tracker {{REPO}}, etichetta `progetto:{{ID}}`; l'obiettivo è {{OBIETTIVO}}. Non aprire un secondo piano (liste di cose da fare in un file): un'idea nuova è un'issue in Inbox.
+- Prima di lavorare leggi `.regia/stato.md` (situazione e prossimi passi) e `.regia/decisioni.md` (decisioni, con il perché).
+- I prodotti stanno in repo separati: {{PRODOTTI}}. Prima di modificarne uno leggi il suo `AGENTS.md`.
+- Senza la skill regia: il risultato di un lavoro va in un report in `.regia/report/`, e lo stato dei task non si cambia (#518; protocollo della regia, §2 punti 4 e 6).
+'''
+claude = '''
+@AGENTS.md
+'''

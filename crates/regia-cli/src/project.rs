@@ -13,9 +13,10 @@ use std::path::{Component, Path, PathBuf};
 
 use clap::Parser;
 use regia_core::{
-    ObjectiveWords, ProjectLever, Registry, ScaffoldValues, SignatureRole, Status, Task, Tracker, TrackerBinding, TrackerConfigV1, base_labels,
+    BaseLabel, ObjectiveWords, ProjectLever, Registry, ScaffoldValues, SignatureRole, Status, Task, Tracker, TrackerBinding, TrackerConfigV1, base_labels,
     comment_id, created_issue_number, default_playbook, no_products_word, objective_body, products_list, project_of_labels, pystr, registry_key,
-    registry_key_count, registry_marker, registry_with, repo_argument, scaffold_files, scaffold_folder, scaffold_folders, sign,
+    registry_key_count, registry_marker, registry_with, repo_argument, scaffold_agents, scaffold_claude, scaffold_files, scaffold_folder,
+    scaffold_folders, scaffold_root_files, sign,
 };
 use regia_exec::{DossierPath, Text};
 use regia_facade::Table;
@@ -123,16 +124,24 @@ pub(crate) fn run(command: &str, args: &[String], catalog: &Catalog) -> Option<R
     Some(outcome.unwrap_or_else(Ok))
 }
 
-/// `setup`: the base labels, in their order, each created or updated in place with its color and description; nothing
-/// is read.
+/// `setup`: the base labels, in their order, each created or updated in place with its color, and with the name and the
+/// description of the user's language (#452): in Italian the prototype's, byte for byte; in English the name is the
+/// label's id. Nothing is read.
 fn setup(catalog: &Catalog) -> Result<u8, String> {
     let config = crate::tracker_config()?;
     let tracker = GhTracker::new(&config);
     for label in base_labels() {
-        tracker.create_label(&label.name, &label.color, &label.description).map_err(tracker_error)?;
+        let (name, description) = label_words(catalog, &label);
+        tracker.create_label(&name, &label.color, &description).map_err(tracker_error)?;
     }
     println!("{}", catalog.message("setup-labels-ready"));
     Ok(0)
+}
+
+/// The name and the description of a base label in `catalog`'s language, by its id (`labels.ftl`).
+fn label_words(catalog: &Catalog, label: &BaseLabel) -> (String, String) {
+    let key = label.id.replace(':', "-");
+    (catalog.message(&format!("label-{key}-name")), catalog.message(&format!("label-{key}-description")))
 }
 
 /// The tracker's configuration, its binding, and the tracker it names.
@@ -252,7 +261,7 @@ fn new(args: &NewArgs, catalog: &Catalog) -> Result<u8, String> {
         let tracker_repo = format!("{}/{}", config.owner, config.repo);
         let date = clock.local_day().format("%Y-%m-%d").to_string();
         let values = ScaffoldValues { id: &id, title: &args.title, objective: number, repo: &tracker_repo, date: &date };
-        write_scaffold(&args.folder, &values)?
+        write_scaffold(&args.folder, &values, products.as_deref().unwrap_or_default())?
     };
     let mut linked = None;
     if let Some(full) = &repo {
@@ -332,34 +341,47 @@ fn pathlib(folder: &str) -> PathBuf {
 }
 
 /// The scaffold written in `folder`, as the prototype writes it: each model only where nothing is at its path, its
-/// folder made first; then the prototype's empty folders and the moviola's, then the moviola's rule. Each file written,
-/// as the prototype names it and as a path of the dossier.
-fn write_scaffold(folder: &str, values: &ScaffoldValues<'_>) -> Result<Vec<(String, DossierPath)>, String> {
-    let base = pathlib(folder).join(scaffold_folder());
+/// folder made first; then the prototype's empty folders and the moviola's; then the dossier's `AGENTS.md` and
+/// `CLAUDE.md` in its root, made or given what they lack, never overwritten (#539 of the dossier); then the moviola's
+/// rule. Each file written, as the prototype names it and as a path of the dossier.
+fn write_scaffold(folder: &str, values: &ScaffoldValues<'_>, products: &[String]) -> Result<Vec<(String, DossierPath)>, String> {
+    let root = pathlib(folder);
+    let base = root.join(scaffold_folder());
     let files = scaffold_files(values);
-    let mut written = Vec::new();
-    let mut write = |file: &regia_core::ScaffoldFile| -> Result<(), String> {
+    let listed = |path: &Path, relative: &str| -> Result<(String, DossierPath), String> {
+        Ok((path.display().to_string(), DossierPath::parse(relative).map_err(|error| error.to_string())?))
+    };
+    let write = |file: &regia_core::ScaffoldFile| -> Result<Option<(String, DossierPath)>, String> {
         let path = file.segments.iter().fold(base.clone(), |path, segment| path.join(segment));
         if path.exists() {
-            return Ok(());
+            return Ok(None);
         }
         if let Some(parent) = path.parent() {
             fs::create_dir_all(parent).map_err(|error| format!("{}: {error}", parent.display()))?;
         }
         fs::write(&path, &file.text).map_err(|error| format!("{}: {error}", path.display()))?;
-        let relative = format!("{}/{}", scaffold_folder(), file.segments.join("/"));
-        written.push((path.display().to_string(), DossierPath::parse(&relative).map_err(|error| error.to_string())?));
-        Ok(())
+        listed(&path, &format!("{}/{}", scaffold_folder(), file.segments.join("/"))).map(Some)
     };
+    let mut written = Vec::new();
     for file in files.iter().filter(|file| !file.added) {
-        write(file)?;
+        written.extend(write(file)?);
     }
     for name in scaffold_folders() {
         let path = base.join(&name);
         fs::create_dir_all(&path).map_err(|error| format!("{}: {error}", path.display()))?;
     }
+    let [agents, claude] = scaffold_root_files();
+    for name in [agents, claude] {
+        let path = root.join(name);
+        let existing = if path.exists() { Some(fs::read(&path).map_err(|error| format!("{}: {error}", path.display()))?) } else { None };
+        let made = if name == agents { scaffold_agents(existing.as_deref(), values, products) } else { scaffold_claude(existing.as_deref()) };
+        if let Some(bytes) = made {
+            fs::write(&path, bytes).map_err(|error| format!("{}: {error}", path.display()))?;
+            written.push(listed(&path, name)?);
+        }
+    }
     for file in files.iter().filter(|file| file.added) {
-        write(file)?;
+        written.extend(write(file)?);
     }
     Ok(written)
 }
@@ -532,14 +554,14 @@ mod tests {
         let existing = root.join(scaffold_folder()).join(&scaffold_files(&values())[2].segments[0]);
         fs::create_dir_all(existing.parent().unwrap()).unwrap();
         fs::write(&existing, "mine\n").unwrap();
-        let first = write_scaffold(&folder, &values()).unwrap();
-        assert_eq!(first.len(), 4, "three models and the moviola's rule");
+        let first = write_scaffold(&folder, &values(), &[]).unwrap();
+        assert_eq!(first.len(), 6, "three models, the root's two files and the moviola's rule");
         assert_eq!(fs::read_to_string(&existing).unwrap(), "mine\n");
         assert_eq!(first.last().unwrap().1.as_str(), format!("{}/moviola/.gitignore", scaffold_folder()));
         for name in scaffold_folders() {
             assert!(root.join(scaffold_folder()).join(name).is_dir());
         }
-        assert!(write_scaffold(&folder, &values()).unwrap().is_empty(), "nothing the second time");
+        assert!(write_scaffold(&folder, &values(), &[]).unwrap().is_empty(), "nothing the second time");
         let project = regia_core::moviola::Project { id: "gamma".to_owned(), folder: root.clone(), title: None };
         let summary = regia_core::moviola::portfolio(&[project]).unwrap();
         assert_eq!((summary[0].milestones, summary[0].directions, summary[0].last.is_none()), (0, 0, true));
@@ -552,5 +574,36 @@ mod tests {
         assert_eq!(pathlib("./proj"), PathBuf::from("proj"));
         assert_eq!(pathlib("proj/./x/"), Path::new("proj").join("x"));
         assert_eq!(pathlib("."), PathBuf::new());
+    }
+
+    /// #452, T3: the labels `setup` writes in Italian are format v1's, name and description byte for byte, the
+    /// prototype's; in English the name is the id, which the binding recognizes, and the description is English. Every
+    /// word is in the catalog: none is its key, empty, or longer than GitHub takes.
+    #[test]
+    fn the_labels_are_the_catalog_s_italian_the_prototype_s_and_english_their_ids() {
+        use regia_i18n::Language;
+        let (it, en) = (Catalog::new(Language::It), Catalog::new(Language::En));
+        let binding = TrackerBinding::new(&TrackerConfigV1 {
+            owner: "o".into(),
+            repo: "r".into(),
+            project_id: "p".into(),
+            status_field_id: "f".into(),
+            status_options: regia_core::status_option_names().into_iter().map(|name| (name.clone(), format!("opt-{name}"))).collect(),
+            project_url: None,
+            project_field_configured: false,
+        })
+        .unwrap();
+        for label in base_labels() {
+            assert_eq!(label_words(&it, &label), (label.name.clone(), label.description.clone()), "{}", label.id);
+            let (name, description) = label_words(&en, &label);
+            assert_eq!(name, label.id, "the English name is the id");
+            assert_ne!(description, label.description, "{}: the English description is English", label.id);
+            for word in [&name, &description] {
+                assert!(!word.is_empty() && !word.starts_with("label-") && word.chars().count() <= LABEL_DESCRIPTION, "{}: {word:?}", label.id);
+                assert_eq!(word.trim(), word.as_str());
+            }
+        }
+        let session = &base_labels()[4];
+        assert!(binding.is_session_label(&label_words(&en, session).0) && binding.is_session_label(&label_words(&it, session).0));
     }
 }

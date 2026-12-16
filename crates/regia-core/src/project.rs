@@ -38,6 +38,20 @@ struct ScaffoldFormat {
     placeholders: Placeholders,
     added: Added,
     files: Vec<Model>,
+    root: Root,
+}
+
+/// The dossier's `AGENTS.md` and `CLAUDE.md`, in its root (`[scaffold.root]` of the format).
+#[derive(Deserialize)]
+struct Root {
+    agents_file: String,
+    claude_file: String,
+    claude_line: String,
+    products: String,
+    field: String,
+    fields: Vec<String>,
+    agents: String,
+    claude: String,
 }
 
 #[derive(Deserialize)]
@@ -288,6 +302,140 @@ fn lf(text: &str) -> String {
     text.replace("\r\n", "\n").replace('\r', "\n")
 }
 
+/// The dossier's two files in its root, in the order the scaffold writes them: `AGENTS.md`, then `CLAUDE.md`.
+#[must_use]
+pub fn scaffold_root_files() -> [&'static str; 2] {
+    let root = &format().scaffold.root;
+    [root.agents_file.as_str(), root.claude_file.as_str()]
+}
+
+/// The dossier's `AGENTS.md` as the scaffold leaves it (`_scaffold_radice`), from its bytes when it is there: the field
+/// «Where the truth lives» alone when it is not; the file with the field where agents-md.md §3 puts it when the file
+/// lacks it, in the file's line ends and with the rest byte for byte; `None` when it has it, and stays as it is.
+#[must_use]
+pub fn scaffold_agents(existing: Option<&[u8]>, values: &ScaffoldValues<'_>, products: &[String]) -> Option<Vec<u8>> {
+    let field = truth_field(values, products);
+    match existing {
+        None => Some(field.into_bytes()),
+        Some(text) => with_truth_field(text, &field),
+    }
+}
+
+/// The dossier's `CLAUDE.md` as the scaffold leaves it, from its bytes when it is there: the line `@AGENTS.md` alone
+/// when it is not; the file with the line at its end when no line of it is that one; `None` when one is.
+#[must_use]
+pub fn scaffold_claude(existing: Option<&[u8]>) -> Option<Vec<u8>> {
+    let root = &format().scaffold.root;
+    let Some(text) = existing else { return Some(lf(&root.claude).into_bytes()) };
+    let line = regex::bytes::Regex::new(&format!(r"(?m-u)^[ \t]*{}[ \t]*\r?$", regex::escape(&root.claude_line))).expect("a valid pattern");
+    if line.is_match(text) {
+        return None;
+    }
+    let end = line_end(text);
+    let mut out = text.to_vec();
+    if !text.is_empty() && !text.ends_with(b"\n") {
+        out.extend_from_slice(end);
+    }
+    out.extend_from_slice(root.claude_line.as_bytes());
+    out.extend_from_slice(end);
+    Some(out)
+}
+
+/// The field «Where the truth lives» of the model, filled (`_blocco_dossier`): the products' line gets the products,
+/// each between backticks, or goes when there are none.
+fn truth_field(values: &ScaffoldValues<'_>, products: &[String]) -> String {
+    let root = &format().scaffold.root;
+    let listed: Vec<String> = products.iter().map(|product| format!("`{product}`")).collect();
+    let listed = listed.join(", ");
+    fill(&lf(&root.agents), values)
+        .split_inclusive('\n')
+        .filter(|line| !products.is_empty() || !line.contains(root.products.as_str()))
+        .map(|line| line.replace(root.products.as_str(), &listed))
+        .collect()
+}
+
+/// `text`, an `AGENTS.md` that is there, with `field` added (`_con_campo_verita`): after the last of the fields before it
+/// that the file has, in the fields' order; without one, before the field after it; without that either, at the end.
+/// A blank line comes before the field when the line above it is not blank, and the file's line end after it when
+/// something follows. `None` when the file has the field already.
+fn with_truth_field(text: &[u8], field: &str) -> Option<Vec<u8>> {
+    let root = &format().scaffold.root;
+    let lines: Vec<&[u8]> = text.split_inclusive(|byte| *byte == b'\n').collect();
+    let headings = headings(&lines);
+    let section = |title: &str| section_of(&headings, lines.len(), title);
+    if section(&root.field).is_some() {
+        return None;
+    }
+    let end = line_end(text);
+    let field = field.replace('\n', std::str::from_utf8(end).expect("an ASCII line end"));
+    let at = root.fields.iter().position(|title| *title == root.field).expect("the field is one of the fields");
+    let before = root.fields[..at].iter().rev().find_map(|title| section(title));
+    let after = root.fields.get(at + 1).and_then(|title| section(title));
+    let pos = match (before, after) {
+        (Some((_, stop)), _) => stop,
+        (None, Some((start, _))) => start,
+        (None, None) => lines.len(),
+    };
+    let (mut out, rest) = (lines[..pos].concat(), lines[pos..].concat());
+    if !out.is_empty() && !out.ends_with(b"\n") {
+        out.extend_from_slice(end);
+    }
+    if !out.is_empty() && !pystr::strip(&String::from_utf8_lossy(lines[pos - 1])).is_empty() {
+        out.extend_from_slice(end);
+    }
+    out.extend_from_slice(field.as_bytes());
+    if !rest.is_empty() {
+        out.extend_from_slice(end);
+        out.extend_from_slice(&rest);
+    }
+    Some(out)
+}
+
+/// The line end of a file the scaffold adds to: `\r\n` when it has one anywhere, `\n` otherwise (`_fine_riga`).
+fn line_end(text: &[u8]) -> &'static [u8] {
+    if text.windows(2).any(|pair| pair == b"\r\n") { b"\r\n" } else { b"\n" }
+}
+
+/// A heading of level 1 or 2 (`_intestazioni`): its line, its level, and its title stripped as Python strips it; `None`
+/// for a title that is not UTF-8, which no field's title is.
+type Heading = (usize, usize, Option<String>);
+
+/// The headings of level 1 and 2 of `lines`, outside fenced code blocks, as the prototype finds them: a fence opens on
+/// three or more backticks or tildes after at most three spaces, and closes on the same mark at least as long.
+fn headings(lines: &[&[u8]]) -> Vec<Heading> {
+    static FENCE: OnceLock<regex::bytes::Regex> = OnceLock::new();
+    static HEADING: OnceLock<regex::bytes::Regex> = OnceLock::new();
+    let fence = FENCE.get_or_init(|| regex::bytes::Regex::new(r"(?-u)^ {0,3}(`{3,}|~{3,})").expect("a valid pattern"));
+    let heading = HEADING.get_or_init(|| regex::bytes::Regex::new(r"(?-u)^ {0,3}(#{1,2})[ \t]+(.+?)[ \t]*\r?\n?$").expect("a valid pattern"));
+    let mut out = Vec::new();
+    let mut open: Option<&[u8]> = None;
+    for (index, line) in lines.iter().enumerate() {
+        if let Some(found) = fence.captures(line) {
+            let mark = found.get(1).expect("the fence's group").as_bytes();
+            match open {
+                None => open = Some(mark),
+                Some(opened) if mark[0] == opened[0] && mark.len() >= opened.len() => open = None,
+                Some(_) => {}
+            }
+            continue;
+        }
+        if open.is_none()
+            && let Some(found) = heading.captures(line)
+        {
+            let title = std::str::from_utf8(&found[2]).ok().map(|title| pystr::strip(title).to_owned());
+            out.push((index, found[1].len(), title));
+        }
+    }
+    out
+}
+
+/// The lines of the section `## <title>` (`_sezione_campo`), from its heading to the next heading of level 1 or 2 or
+/// the end; `None` when there is none.
+fn section_of(headings: &[Heading], count: usize, title: &str) -> Option<(usize, usize)> {
+    let at = headings.iter().position(|(_, level, found)| *level == 2 && found.as_deref() == Some(title))?;
+    Some((headings[at].0, headings.get(at + 1).map_or(count, |(next, _, _)| *next)))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -350,6 +498,20 @@ mod tests {
         assert!(body.ends_with("## O\n\nobj\n\n## D\n\ndone\n\n## M\n\nlater\n"), "{body}");
         let registry = Registry::parse(&body);
         assert_eq!((registry.get("id"), registry.wip()), (Some("gamma"), Some("2")));
+    }
+
+    /// A heading of level three is no field's heading (`_intestazioni` reads levels one and two): the field is still
+    /// missing, and goes before the field after it.
+    #[test]
+    fn a_level_three_heading_is_no_field_s_heading() {
+        let lines: Vec<&[u8]> = vec![b"Rules.\n", b"### Where the truth lives\n", b"text\n", b"## Definition of done\n", b"- x\n"];
+        let found = headings(&lines);
+        assert_eq!(found, vec![(3, 2, Some("Definition of done".to_owned()))]);
+        let text = b"Rules.\n### Where the truth lives\ntext\n## Definition of done\n- x\n";
+        let made = scaffold_agents(Some(text), &values(), &[]).expect("the field is missing");
+        let made = String::from_utf8(made).unwrap();
+        assert!(made.starts_with("Rules.\n### Where the truth lives\ntext\n\n## Where the truth lives\n"), "{made}");
+        assert!(made.ends_with("\n\n## Definition of done\n- x\n"), "{made}");
     }
 
     /// The models are filled one placeholder after the other, so a title that holds a later placeholder has it

@@ -11,6 +11,10 @@
 //!     mirror succeeded (`project-new-repo`) its stderr is empty and the product's is that warning;
 //!   - the scaffold has two additions of #452, the moviola's folder and its rule: one more file written and listed,
 //!     and one more line in `git status`;
+//!   - the dossier's `AGENTS.md` and `CLAUDE.md` in its root (#539 of the dossier) are newer than the recordings of
+//!     the families of [`RECORDED_BEFORE_THE_ROOT`]: there the product's are taken out of its list, its lines and its
+//!     `git status`. The family `project-root`, recorded after, compares them byte for byte, with no `lf`: the
+//!     prototype writes their bytes as they are;
 //!   - the paths of the scaffold are compared with `/`: Python's `pathlib` writes `\` on Windows;
 //!   - a body on stdin is compared as the product sent it: the recording's `lf` undoes the prototype's text mode on
 //!     Windows, and the product writes the body's bytes, CRLF included.
@@ -35,8 +39,10 @@ use regia_conformance::{
     prepare_case_state, prepare_dossier, prepare_state_dir, regia_binary, run_case_on_dossier, translate_python, unplace_json, unplace_text,
     writes_log, writes_of_run, written_files,
 };
+use regia_core::{base_labels, scaffold_root_files};
 use regia_exec::{Pin, Program, python};
 use regia_facade::PROTOTYPE_LIMITS;
+use regia_i18n::{Catalog, Language};
 use regia_identity::{env_var, prototype_env_var};
 use serde_json::{Value, json};
 
@@ -51,6 +57,10 @@ const PROJECT_FIELD: &str = "FIELD_PROJECT_FIXTURE";
 
 /// The rule of the moviola, the scaffold's last file, under the dossier.
 const MOVIOLA_RULE: &str = ".regia/moviola/.gitignore";
+
+/// The families recorded before the prototype's scaffold wrote the dossier's `AGENTS.md` and `CLAUDE.md` in its root
+/// (#539 of the dossier, 26/11): their recordings have neither file.
+const RECORDED_BEFORE_THE_ROOT: [&str; 2] = ["project-writes", "project"];
 
 /// The calls to `gh` of some cases, reads included, by kind as the fake logs them: what the prototype made, up to
 /// its mirror. The cross test checks every case against the prototype's own.
@@ -70,8 +80,14 @@ const CALLS: [(&str, &[&str]); 8] = [
 
 fn cases() -> Vec<Case> {
     let mut cases = Case::of_family("project-writes");
+    cases.extend(Case::of_family("project-root"));
     cases.extend(RECORDED_BEFORE.iter().map(|name| Case::named(name)));
     cases
+}
+
+/// Whether a path of the scaffold, as listed or as `git status` names it, is one of the dossier's root files.
+fn is_root_file(path: &str) -> bool {
+    scaffold_root_files().iter().any(|name| path == *name || path.ends_with(&format!("/{name}")) || path.ends_with(&format!(" {name}")))
 }
 
 /// The real binary on `case`, natively, in Italian, the prototype's language.
@@ -128,6 +144,7 @@ fn differences(case: &Case, run: &CliRun) -> Vec<String> {
         out.push(format!("exit: rust {:?}, python {}; stderr: {}", run.exit, case.spec.exit, run.stderr.trim()));
     }
     let added = run.exit == Some(0) && case.command_name() == "project new" && run.dossier.is_some();
+    let before_the_root = added && RECORDED_BEFORE_THE_ROOT.contains(&case.family.as_str());
     let raw = lf(&String::from_utf8_lossy(&run.stdout));
     let stdout = run.dossier.as_ref().map_or_else(|| raw.clone(), |dossier| unplace_text(&raw, dossier));
     match case.recorded() {
@@ -141,6 +158,9 @@ fn differences(case: &Case, run: &CliRun) -> Vec<String> {
                     if !last.as_ref().and_then(Value::as_str).is_some_and(|last| last.ends_with(MOVIOLA_RULE)) {
                         out.push(format!("stdout: the scaffold's last file is not the moviola's rule: {last:?}"));
                     }
+                }
+                if before_the_root && let Some(Value::Array(paths)) = rust.get_mut("scaffold") {
+                    paths.retain(|path| !path.as_str().is_some_and(is_root_file));
                 }
                 out.extend(json_diff(&rust, &python).into_iter().map(|line| format!("stdout {line}")));
             }
@@ -158,6 +178,9 @@ fn differences(case: &Case, run: &CliRun) -> Vec<String> {
                     Some(at) => drop(rust.remove(at)),
                     None => out.push("stdout: no line for the moviola's rule".to_owned()),
                 }
+            }
+            if before_the_root {
+                rust.retain(|line| !(line.starts_with("  creato ") && is_root_file(line)));
             }
             if rust != created(&python) {
                 out.push(format!("stdout: rust {rust:?}, python {:?}", created(&python)));
@@ -177,6 +200,9 @@ fn differences(case: &Case, run: &CliRun) -> Vec<String> {
     if let (Some(python), Some(mut rust)) = (case.dossier_after(), run.dossier_after.clone()) {
         if added && let Some(Value::Array(status)) = rust.get_mut("status") {
             status.retain(|line| line.as_str() != Some(&format!("?? {MOVIOLA_RULE}")));
+            if before_the_root {
+                status.retain(|line| !line.as_str().is_some_and(is_root_file));
+            }
         }
         out.extend(json_diff(&rust, &python).into_iter().map(|line| format!("dossier {line}")));
     }
@@ -187,6 +213,10 @@ fn differences(case: &Case, run: &CliRun) -> Vec<String> {
             if path == MOVIOLA_RULE {
                 if !python.is_null() || !rust.as_str().is_some_and(|text| text.ends_with("snapshot/*.html\nsnapshot/*.svg\n")) {
                     out.push(format!("{path}: the prototype has {python}, the product {rust}"));
+                }
+            } else if is_root_file(path) {
+                if rust != python {
+                    out.push(format!("{path}, byte for byte: rust {rust}, python {python}"));
                 }
             } else if rust.as_str().map(lf) != python.as_str().map(lf) {
                 out.push(format!("{path}: rust {rust}, python {python}"));
@@ -279,6 +309,33 @@ fn a_dossier_s_repo_is_only_ever_private() {
     assert!(private_only(&public).is_err(), "a public repo must fail the check");
 }
 
+/// #452, T3: `setup` in English creates the five labels with the names and descriptions of the English catalog, the
+/// names being the labels' ids, with the prototype's colors, in its order; in Italian, the case's recording, the
+/// prototype's own. The language is the product's: the variable here, as on a machine whose locale says another.
+#[test]
+fn setup_in_english_creates_the_english_catalog_s_labels() {
+    let case = Case::named("setup-labels-json");
+    let english = Catalog::new(Language::En);
+    let run = run_case_on_dossier("native-setup-en", &case, |_| vec![(env_var("LANG"), "en".into())]);
+    assert_eq!(run.exit, Some(0), "{}", run.stderr);
+    assert_eq!(String::from_utf8_lossy(&run.stdout).trim(), english.message("setup-labels-ready"));
+    let recorded = case.writes();
+    let written = raw_writes(&run);
+    assert_eq!(written.len(), 5);
+    for ((write, python), label) in written.iter().zip(&recorded).zip(base_labels()) {
+        let key = label.id.replace(':', "-");
+        let (name, description) = (english.message(&format!("label-{key}-name")), english.message(&format!("label-{key}-description")));
+        assert_eq!(name, label.id, "the English name is the id");
+        let mut expected = python.clone();
+        expected["argv"][2] = json!(name);
+        expected["argv"][8] = json!(description);
+        assert_eq!(write, &expected, "{}: the prototype's call with the English words", label.id);
+        assert_eq!(python["argv"][2], json!(label.name), "the recording is the v1 name");
+    }
+    let italian = native("native-setup-it", &case);
+    assert_eq!(raw_writes(&italian), recorded, "in Italian, the prototype's labels byte for byte");
+}
+
 /// #445/V5: `project new` records its line with the id as given, even when it then refuses the id; `project set`
 /// and `setup` record none, as in the prototype.
 #[test]
@@ -348,7 +405,7 @@ fn a_folder_made_a_repo_gets_the_scaffold_pushed_with_its_upstream() {
         assert_eq!(git(&folder, &["symbolic-ref", "--short", "HEAD"]), "main");
         assert_eq!(git(&folder, &["remote", "get-url", "origin"]), url);
         let committed = git(&folder, &["ls-files"]);
-        assert_eq!(committed.lines().count(), 5, "the scaffold alone, the moviola's rule with it: {committed}");
+        assert_eq!(committed.lines().count(), 7, "the scaffold alone, the root's two files and the moviola's rule with it: {committed}");
         assert_eq!(git(&folder, &["status", "--porcelain"]), "", "{label}");
         if reachable {
             let sha = first.strip_prefix("pushato ").unwrap_or_else(|| panic!("{first}"));
