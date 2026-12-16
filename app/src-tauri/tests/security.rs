@@ -658,8 +658,9 @@ fn npm_plugin_problems(manifest: &Value, lock: &Value) -> Vec<String> {
 }
 
 /// The plugins of V03, in the Rust graph: `deny.toml` bans them in CI, and this keeps the same rule in
-/// every `cargo test`, as the conformance guards did before it.
-const FORBIDDEN_PLUGINS: [&str; 11] = [
+/// every `cargo test`, as the conformance guards did before it. `tauri-plugin-autostart` left the list with the
+/// owner's Decision of 16/12 on #481 (question 1 B): the core calls it, and no capability names `autostart:`.
+const FORBIDDEN_PLUGINS: [&str; 10] = [
     "tauri-plugin-shell",
     "tauri-plugin-fs",
     "tauri-plugin-http",
@@ -670,7 +671,6 @@ const FORBIDDEN_PLUGINS: [&str; 11] = [
     "tauri-plugin-sql",
     "tauri-plugin-stronghold",
     "tauri-plugin-deep-link",
-    "tauri-plugin-autostart",
 ];
 
 #[test]

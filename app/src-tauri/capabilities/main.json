@@ -10,6 +10,9 @@
     "allow-get-timeline",
     "allow-get-snapshot",
     "allow-get-settings",
-    "allow-set-settings"
+    "allow-set-settings",
+    "allow-get-controller-status",
+    "allow-set-controller-state",
+    "allow-get-console-feed"
   ]
 }

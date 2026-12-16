@@ -46,7 +46,7 @@ const PACKAGE: &str = "app_9.9.9_x64-setup.exe";
 const BASE: &str = "https://api.github.test";
 
 fn app() -> App<MockRuntime> {
-    crate::builder(mock_builder(), Store::new(None), Moviola::default()).build(tauri::generate_context!()).expect("the mock app")
+    crate::builder(mock_builder(), Store::new(None), Moviola::default(), crate::Console::quiet()).build(tauri::generate_context!()).expect("the mock app")
 }
 
 fn url() -> String {

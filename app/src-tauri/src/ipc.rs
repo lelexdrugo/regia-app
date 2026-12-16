@@ -107,8 +107,8 @@ pub use sections::*;
 
 /// The three sections the brief reads from this machine, in the contract's shape (`brief.toml` of the facade).
 /// The core produces none of them yet, and names them in `not_ported`; #450 (F15) ports them. The view keeps only
-/// the fields it shows.
-#[expect(dead_code, reason = "nothing builds these until the core reads the sections, #450 (F15)")]
+/// the fields it shows. The console builds the controller's and the dossiers' already, from the same sources (#481).
+#[expect(dead_code, reason = "nothing builds the outside-tracker section until the core reads it, #450 (F15)")]
 mod sections {
     use serde::Serialize;
 
@@ -177,6 +177,10 @@ mod sections {
         DetachedHead,
         GitFailed,
         NotPushed,
+        /// A worker's branch with commits neither the remote nor the main branch has.
+        BranchNotPushed,
+        /// A product the registry names with no clone on this machine.
+        ProductWithoutClone,
     }
 
     /// A project's commitments that seem to be outside the tracker: the first `items`, of `total`.
@@ -200,6 +204,311 @@ mod sections {
         pub why: Option<String>,
     }
 }
+
+/// The console (#481, F38): the controller's state, what it did, and what it left for the owner.
+mod console_views {
+    use serde::{Deserialize, Serialize};
+
+    use super::{ControllerView, DossierView};
+
+    /// The controller as the console shows it: `get_controller_status`, and the head of every `get_console_feed`.
+    #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+    #[cfg_attr(test, derive(ts_rs::TS))]
+    pub struct ControllerStatusView {
+        pub state: ControllerStateView,
+        /// A single round is running.
+        pub round: bool,
+        /// The controller was asked to stop and finishes its round: then it releases the lock.
+        pub stopping: bool,
+        /// When the owner consented to the workers' permission mode; `null` without a consent to the current one.
+        pub consent_at: Option<String>,
+        /// The workers' permission mode: each service and the flag it starts with.
+        pub permissions: Vec<PermissionView>,
+        /// The other controller whose lock stopped the last start.
+        pub blocked_by: Option<String>,
+        /// Why the controller stopped by itself, or what it could not write.
+        pub error: Option<String>,
+        /// Minutes between two rounds.
+        pub minutes: u64,
+        /// The agent of a step, as the policy assigns it; `null` when the settings do not read.
+        pub agent: Option<AgentView>,
+    }
+
+    #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+    #[cfg_attr(test, derive(ts_rs::TS))]
+    #[serde(rename_all = "snake_case")]
+    pub enum ControllerStateView {
+        Off,
+        On,
+        Paused,
+        /// On, but another controller holds the lock: nothing runs here.
+        Blocked,
+        /// On, but it stopped with an error.
+        Failed,
+    }
+
+    #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+    #[cfg_attr(test, derive(ts_rs::TS))]
+    pub struct PermissionView {
+        pub service: String,
+        pub flag: String,
+    }
+
+    #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+    #[cfg_attr(test, derive(ts_rs::TS))]
+    pub struct AgentView {
+        pub service: String,
+        pub model: Option<String>,
+        pub effort: Option<String>,
+    }
+
+    /// What `set_controller_state` asks. Starting, resuming and a round ask the native confirmation first.
+    #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+    #[cfg_attr(test, derive(ts_rs::TS))]
+    #[serde(rename_all = "snake_case")]
+    pub enum ControllerAction {
+        Start,
+        Pause,
+        Resume,
+        Stop,
+        Round,
+    }
+
+    /// A word of the controller's files: the format's English name of it, which the console says through its
+    /// catalog, and the word as written, for the details. A word the format does not know has no name.
+    #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+    #[cfg_attr(test, derive(ts_rs::TS))]
+    pub struct WordView {
+        pub name: Option<String>,
+        pub word: String,
+    }
+
+    #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+    #[cfg_attr(test, derive(ts_rs::TS))]
+    #[serde(rename_all = "snake_case")]
+    pub enum RoundKind {
+        Tick,
+        Failed,
+        Wakeup,
+    }
+
+    /// A line of the controller's log.
+    #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+    #[cfg_attr(test, derive(ts_rs::TS))]
+    pub struct RoundView {
+        pub kind: RoundKind,
+        pub t: Option<String>,
+        pub round: Option<i64>,
+        pub decision: Option<WordView>,
+        pub precheck: Option<PrecheckView>,
+        pub projects: Vec<ProjectRowView>,
+        pub launched: Vec<LaunchView>,
+        pub error: Option<String>,
+        pub budget_alarm: bool,
+        /// A round that failed, or whose precheck or launch did: the failures' badge counts it (N20).
+        pub failure: bool,
+    }
+
+    #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+    #[cfg_attr(test, derive(ts_rs::TS))]
+    pub struct PrecheckView {
+        pub exit: Option<i64>,
+        pub outcome: Option<WordView>,
+        pub reason: Option<WordView>,
+        pub error: Option<String>,
+    }
+
+    /// A project a round looked at, and what it did with it.
+    #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+    #[cfg_attr(test, derive(ts_rs::TS))]
+    pub struct ProjectRowView {
+        pub project: String,
+        pub outcome: Option<WordView>,
+        pub reason: Option<WordView>,
+        pub action: Option<WordView>,
+        pub error: Option<String>,
+    }
+
+    #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+    #[cfg_attr(test, derive(ts_rs::TS))]
+    pub struct LaunchView {
+        pub project: Option<String>,
+        pub adapter: Option<String>,
+        pub agent: Option<String>,
+        pub model: Option<String>,
+        pub effort: Option<String>,
+    }
+
+    /// What the owner did to the controller, as the journal keeps it (#439/D14).
+    #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+    #[cfg_attr(test, derive(ts_rs::TS))]
+    pub struct JournalView {
+        pub t: String,
+        pub action: JournalAction,
+        pub outcome: JournalOutcome,
+        pub detail: Option<String>,
+        /// The consent was given with this action.
+        pub consent: bool,
+    }
+
+    #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+    #[cfg_attr(test, derive(ts_rs::TS))]
+    #[serde(rename_all = "snake_case")]
+    pub enum JournalAction {
+        Start,
+        Pause,
+        Resume,
+        Stop,
+        Round,
+        Quit,
+    }
+
+    #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+    #[cfg_attr(test, derive(ts_rs::TS))]
+    #[serde(rename_all = "snake_case")]
+    pub enum JournalOutcome {
+        Done,
+        NotConfirmed,
+        Blocked,
+        NotNow,
+        Failed,
+    }
+
+    /// A step of the controller's registry, with its agent.
+    #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+    #[cfg_attr(test, derive(ts_rs::TS))]
+    pub struct StepView {
+        pub project: Option<String>,
+        pub agent: Option<String>,
+        pub model: Option<String>,
+        pub effort: Option<String>,
+        pub adapter: Option<String>,
+        pub state: Option<WordView>,
+        pub started: Option<String>,
+        pub updated: Option<String>,
+    }
+
+    #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+    #[cfg_attr(test, derive(ts_rs::TS))]
+    pub struct LockRowView {
+        pub project: String,
+        /// The controller's own lock.
+        pub controller: bool,
+        pub state: LockState,
+        pub holder: Option<String>,
+        pub expires_in_s: Option<i64>,
+    }
+
+    #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+    #[cfg_attr(test, derive(ts_rs::TS))]
+    #[serde(rename_all = "snake_case")]
+    pub enum LockState {
+        Free,
+        Held,
+        Expired,
+        Busy,
+        Unreadable,
+    }
+
+    /// The quota of each service: what is left and when it resets (N11). A probe the owner refused reads
+    /// `probe_off`, and the console says «not measured».
+    #[derive(Debug, Clone, PartialEq, Serialize)]
+    #[cfg_attr(test, derive(ts_rs::TS))]
+    pub struct BudgetView {
+        /// `false` until the first read ends.
+        pub read: bool,
+        pub generated: Option<String>,
+        pub providers: Vec<ProviderBudgetView>,
+        pub error: Option<String>,
+    }
+
+    #[derive(Debug, Clone, PartialEq, Serialize)]
+    #[cfg_attr(test, derive(ts_rs::TS))]
+    pub struct ProviderBudgetView {
+        pub provider: String,
+        pub status: UsageState,
+        pub plan: Option<String>,
+        pub reason: Option<String>,
+        pub windows: Vec<WindowView>,
+    }
+
+    #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+    #[cfg_attr(test, derive(ts_rs::TS))]
+    #[serde(rename_all = "snake_case")]
+    pub enum UsageState {
+        Ok,
+        Unknown,
+        ProbeOff,
+    }
+
+    /// A window of a quota: the five-hour one or the seven-day one.
+    #[derive(Debug, Clone, PartialEq, Serialize)]
+    #[cfg_attr(test, derive(ts_rs::TS))]
+    pub struct WindowView {
+        pub name: String,
+        pub state: WindowState,
+        pub used_pct: Option<f64>,
+        pub remaining_pct: Option<f64>,
+        /// When it resets, local time to the minute, and in how many seconds from the reading.
+        pub reset: Option<String>,
+        pub reset_in_s: Option<i64>,
+        pub reason: Option<String>,
+    }
+
+    #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+    #[cfg_attr(test, derive(ts_rs::TS))]
+    #[serde(rename_all = "snake_case")]
+    pub enum WindowState {
+        Open,
+        /// After its reset, until the first message: no reset yet.
+        NotOpen,
+        Unknown,
+    }
+
+    /// A project's card (N1): its dossier's state, from the same source as the brief's «Dossier da sistemare»,
+    /// and what the last round did with it.
+    #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+    #[cfg_attr(test, derive(ts_rs::TS))]
+    pub struct ProjectCardView {
+        pub project: String,
+        pub dossier: Vec<DossierView>,
+        pub last: Option<ProjectRowView>,
+        pub last_t: Option<String>,
+    }
+
+    #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+    #[cfg_attr(test, derive(ts_rs::TS))]
+    pub struct ProjectsView {
+        /// `false` until the first read of the dossiers ends.
+        pub read: bool,
+        pub error: Option<String>,
+        /// By project, in the order of their names: never by activity (N19).
+        pub cards: Vec<ProjectCardView>,
+    }
+
+    /// `get_console_feed`: everything the console shows, read again at each call.
+    #[derive(Debug, Clone, PartialEq, Serialize)]
+    #[cfg_attr(test, derive(ts_rs::TS))]
+    pub struct ConsoleFeedView {
+        pub status: ControllerStatusView,
+        /// The log's last rounds, oldest first: the order they ran in (N19).
+        pub rounds: Vec<RoundView>,
+        /// Older rounds exist: a larger cursor shows them.
+        pub more: bool,
+        /// The owner's actions, oldest first.
+        pub journal: Vec<JournalView>,
+        pub steps: Vec<StepView>,
+        pub locks: Vec<LockRowView>,
+        pub budget: BudgetView,
+        /// What the controller left for the owner, in the brief's shape: the same warning, the same cause (#476/V11).
+        pub warnings: Option<ControllerView>,
+        pub projects: ProjectsView,
+        /// The tracker's Project, when the configuration names one.
+        pub project_url: Option<String>,
+    }
+}
+
+pub use console_views::*;
 
 /// One line, capped, nothing hidden: titles and labels are written by people and by agents (threat model T19).
 fn line(text: &str) -> String {
@@ -289,6 +598,31 @@ mod tests {
             DossierProblem::decl(&config),
             OutsideTrackerView::decl(&config),
             OutsideTrackerItemView::decl(&config),
+            ControllerStatusView::decl(&config),
+            ControllerStateView::decl(&config),
+            PermissionView::decl(&config),
+            AgentView::decl(&config),
+            ControllerAction::decl(&config),
+            WordView::decl(&config),
+            RoundKind::decl(&config),
+            RoundView::decl(&config),
+            PrecheckView::decl(&config),
+            ProjectRowView::decl(&config),
+            LaunchView::decl(&config),
+            JournalView::decl(&config),
+            JournalAction::decl(&config),
+            JournalOutcome::decl(&config),
+            StepView::decl(&config),
+            LockRowView::decl(&config),
+            LockState::decl(&config),
+            BudgetView::decl(&config),
+            ProviderBudgetView::decl(&config),
+            UsageState::decl(&config),
+            WindowView::decl(&config),
+            WindowState::decl(&config),
+            ProjectCardView::decl(&config),
+            ProjectsView::decl(&config),
+            ConsoleFeedView::decl(&config),
             Document::decl(&config),
             Block::decl(&config),
             Inline::decl(&config),

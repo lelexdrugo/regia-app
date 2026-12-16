@@ -65,7 +65,7 @@ pub struct Prefs {
 }
 
 /// The minutes between two rounds, as the format of the controller sets them.
-fn minutes() -> u64 {
+pub fn minutes() -> u64 {
     let seconds = rt::format_word("controller", "resident.interval_s").and_then(|value| value.parse::<f64>().ok()).unwrap_or(900.0);
     (seconds / 60.0).round() as u64
 }
@@ -274,10 +274,18 @@ impl ControllerHost {
         self
     }
 
-    #[cfg(test)]
-    pub fn with_clock(mut self, now: Arc<dyn Fn() -> String + Send + Sync>) -> ControllerHost {
-        self.now = now;
-        self
+    /// The state folder.
+    pub fn folder(&self) -> Result<PathBuf, String> {
+        self.engine.folder()
+    }
+
+    /// The state's store, on the engine's clock.
+    pub fn store(&self, folder: &std::path::Path) -> Result<rt::Store, String> {
+        self.engine.store(folder)
+    }
+
+    pub fn settings(&self) -> Result<AgentSettings, String> {
+        self.engine.settings()
     }
 
     /// The questions' answerer this host was given, in place of the caller's native dialog.
@@ -315,10 +323,10 @@ impl ControllerHost {
 
     /// Joins the residents that ended by themselves, and keeps why a continuous one ended.
     fn reap(inner: &mut Inner) {
-        if inner.stopping.as_ref().is_some_and(|running| running.handle.is_finished()) {
-            if let Some(stopped) = inner.stopping.take() {
-                let _ = stopped.handle.join();
-            }
+        if inner.stopping.as_ref().is_some_and(|running| running.handle.is_finished())
+            && let Some(stopped) = inner.stopping.take()
+        {
+            let _ = stopped.handle.join();
         }
         if inner.running.as_ref().is_some_and(|running| running.handle.is_finished()) {
             let Some(ended) = inner.running.take() else { return };
