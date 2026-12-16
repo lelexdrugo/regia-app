@@ -1,12 +1,17 @@
 //! The update channel the app and the CLI share (dossier: `docs/app/architettura/rilascio.md` §4.4; threat
-//! model §3.10, T07, V21). The releases are private and no package holds a token, so:
+//! model §3.10, T07, V21). The releases are public, so:
 //!
-//! - **The token** is the one `gh` keeps for github.com, read when an update is looked for and held in memory
-//!   only ([`Token::from_gh`]). It goes to `api.github.com` and nowhere else.
+//! - **No token** is needed for the latest published release: the channel reads it anonymously, and an update
+//!   works without `gh` (#812 of the dossier's tracker). The signature, not the account, is what makes a
+//!   package trusted.
+//! - **The token** is needed only to read a draft, which a release named by its tag may be (the owner's test
+//!   of a release before it is published). It is the one `gh` keeps for github.com, read when such an update is
+//!   looked for and held in memory only ([`Token::from_gh`], [`Token::for_selector`]). It goes to
+//!   `api.github.com` and nowhere else.
 //! - **Discovery** reads the release (the latest published one, or one named by its tag, drafts included, for
 //!   the owner's test), then downloads its `latest.json` through the API with `Accept: application/octet-stream`.
 //!   The API answers with a redirect to a signed URL of GitHub's storage, which is followed here, over https,
-//!   without the token ([`Channel::download`]).
+//!   without any token ([`Channel::download`]).
 //! - **The package** a manifest names is fetched by the file name its URL ends with, as the release's asset of
 //!   that name ([`asset_for`]): no URL written in the manifest is ever requested, and one that is not https is
 //!   refused (V21).
@@ -29,7 +34,8 @@ use serde_json::Value;
 use ureq::Agent;
 use ureq::tls::{RootCerts, TlsConfig, TlsProvider};
 
-/// The repository whose releases are the update channel. A release here is private: it needs a token.
+/// The repository whose releases are the update channel. Its published releases are public; a draft needs a
+/// token of an account that can write to it.
 pub const OWNER: &str = "lelexdrugo";
 pub const REPO: &str = "regia-app";
 /// The manifest's asset on a release, as `release.yml` uploads it.
@@ -61,6 +67,8 @@ pub enum UpdateError {
     BadTag(String),
     #[error("GitHub answered HTTP {0}")]
     Status(u16),
+    #[error("GitHub limits how often a computer without an account may ask: try again within the hour")]
+    RateLimited,
     #[error("GitHub could not be reached")]
     Unreachable,
     #[error("GitHub did not answer in time")]
@@ -140,6 +148,15 @@ impl Token {
             return Err(UpdateError::NotSignedIn);
         }
         Token::parse(&output.stdout)
+    }
+
+    /// The token a read of `selector` needs: none for the latest published release, which is public, and
+    /// `gh`'s for a release named by its tag, which may be a draft. `gh` is asked only in that second case.
+    pub fn for_selector(selector: &Selector) -> Result<Option<Token>> {
+        match selector {
+            Selector::Latest => Ok(None),
+            Selector::Tag(_) => Token::from_gh().map(Some),
+        }
     }
 
     fn bearer(&self) -> String {
@@ -334,17 +351,18 @@ impl<T: Transport> Channel<T> {
         self.repo(&format!("/releases/assets/{}", asset.id))
     }
 
-    fn api_json(&self, token: &Token, url: &str) -> Result<Option<Vec<u8>>> {
-        let answer = self.transport.get(url, Some(token), JSON, MANIFEST_LIMIT)?;
+    fn api_json(&self, token: Option<&Token>, url: &str) -> Result<Option<Vec<u8>>> {
+        let answer = self.transport.get(url, token, JSON, MANIFEST_LIMIT)?;
         match answer.status {
             200 => Ok(Some(answer.body)),
             404 => Ok(None),
-            status => Err(UpdateError::Status(status)),
+            status => Err(refusal(status, token)),
         }
     }
 
-    /// The release `selector` names.
-    pub fn release(&self, token: &Token, selector: &Selector) -> Result<Release> {
+    /// The release `selector` names. The latest published one reads without a token; a draft needs one
+    /// ([`Token::for_selector`]).
+    pub fn release(&self, token: Option<&Token>, selector: &Selector) -> Result<Release> {
         match selector {
             Selector::Latest => {
                 let body = self.api_json(token, &self.repo("/releases/latest"))?.ok_or(UpdateError::NoRelease)?;
@@ -362,8 +380,8 @@ impl<T: Transport> Channel<T> {
 
     /// An asset's bytes. The API answers 200 with them, or a redirect to a signed URL of the storage, which is
     /// followed once, over https and without the token.
-    pub fn download(&self, token: &Token, asset: &Asset, limit: u64) -> Result<Vec<u8>> {
-        let first = self.transport.get(&self.asset_url(asset), Some(token), OCTET, limit)?;
+    pub fn download(&self, token: Option<&Token>, asset: &Asset, limit: u64) -> Result<Vec<u8>> {
+        let first = self.transport.get(&self.asset_url(asset), token, OCTET, limit)?;
         match first.status {
             200 => Ok(first.body),
             301 | 302 | 303 | 307 | 308 => {
@@ -378,14 +396,23 @@ impl<T: Transport> Channel<T> {
                     status => Err(UpdateError::Status(status)),
                 }
             }
-            status => Err(UpdateError::Status(status)),
+            status => Err(refusal(status, token)),
         }
     }
 
     /// The release's `latest.json`, as JSON: what the app hands to the plugin and the CLI reads.
-    pub fn manifest(&self, token: &Token, release: &Release) -> Result<Value> {
+    pub fn manifest(&self, token: Option<&Token>, release: &Release) -> Result<Value> {
         let bytes = self.download(token, release.asset(MANIFEST)?, MANIFEST_LIMIT)?;
         serde_json::from_slice(&bytes).map_err(|error| UpdateError::BadAnswer(format!("{MANIFEST}: {error}")))
+    }
+}
+
+/// What a refusal of the API means. Without a token, GitHub answers 403 or 429 when this computer has asked
+/// too often (60 requests an hour): that is said as such, not as a bare status.
+fn refusal(status: u16, token: Option<&Token>) -> UpdateError {
+    match (status, token) {
+        (403 | 429, None) => UpdateError::RateLimited,
+        _ => UpdateError::Status(status),
     }
 }
 

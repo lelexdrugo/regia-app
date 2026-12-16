@@ -21,6 +21,26 @@ pub struct AppInfo {
     pub smoke: bool,
 }
 
+/// What a round of updates the person asked for did (`check_for_update`, #812). The webview hears no URL, no
+/// manifest and no package: the core asks the native question itself.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum UpdateCheck {
+    /// No release newer than this build.
+    UpToDate,
+    /// A newer release, and the person said no to the native question.
+    Declined,
+    /// Installed: the app starts again, so the webview seldom hears it.
+    Installed,
+    /// A round was running already: the one at start, or an earlier click.
+    Busy,
+    /// This build has no update key, as a development or smoke build.
+    Unavailable,
+    /// The check or the install did not happen, in the core's words.
+    Failed { reason: String },
+}
+
 /// The contract's status ids, as the core names them.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[cfg_attr(test, derive(ts_rs::TS))]
@@ -276,6 +296,7 @@ mod tests {
         let config = Config::new().with_large_int("number");
         let declarations = [
             AppInfo::decl(&config),
+            UpdateCheck::decl(&config),
             BriefView::decl(&config),
             TaskView::decl(&config),
             StatusView::decl(&config),

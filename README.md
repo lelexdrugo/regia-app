@@ -69,7 +69,7 @@ The full method, with all ten principles, is on the [website](https://regia.gsca
 - **Your quota at a glance.** How much of your Claude and Codex usage windows is left, read only after you consent.
 - **The `regia` command line.** The interface the agents work through: the brief, the plan as a tree, the budget and its policy, the agents assigned to each role, the launch of an agent session on a step, and the resident controller that starts each round.
 - **English and Italian**, with a light and a dark look and two densities.
-- **Signed updates.** The app and the command line update themselves from this repository's releases, after checking the signature of every download.
+- **Signed updates.** The app and the command line update themselves from this repository's releases, with no account needed, after checking the signature of every download. Settings has a **Check for updates** button.
 
 ### Coming soon
 

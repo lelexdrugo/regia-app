@@ -13,7 +13,7 @@
   import Brief from "./screens/Brief.svelte";
   import Later from "./screens/Later.svelte";
   import Moviola from "./screens/Moviola.svelte";
-  import Settings from "./screens/Settings.svelte";
+  import Settings, { type Updates } from "./screens/Settings.svelte";
   import Help from "./shell/Help.svelte";
   import type { Quota } from "./shell/Quota.svelte";
   import Sidebar from "./shell/Sidebar.svelte";
@@ -33,6 +33,8 @@
     save: (change: SettingsChange) => Promise<Saved>;
     /** The principal service's quota for the sidebar, or none: no command of this version gives it. */
     quota?: Quota | null;
+    /** This build's version and its round of updates (`check_for_update`), or none: the harness has no updates. */
+    updates?: Updates | null;
     /** The moviola's portfolio and timelines: the app's commands, or the harness's fixtures. */
     moviola: MoviolaSource;
     /** Off only for the harness's negative control: a moviola that does not redraw on a new direction. */
@@ -43,7 +45,7 @@
     onsettled?: () => void;
   }
 
-  let { strings, catalogFor, product, load, done = [], settings, save, quota = null, moviola, observeTheme = true, listMode = "window", onsettled }: Props =
+  let { strings, catalogFor, product, load, done = [], settings, save, quota = null, updates = null, moviola, observeTheme = true, listMode = "window", onsettled }: Props =
     $props();
 
   let route: Route = $state(parse(location.hash));
@@ -213,7 +215,7 @@
         {...onsettled ? { onsettled } : {}}
       />
     {:else if route.section === "settings"}
-      <Settings strings={words} {catalogFor} {look} {saving} onlook={changeLook} onlanguage={changeLanguage} />
+      <Settings strings={words} {catalogFor} {look} {saving} {updates} onlook={changeLook} onlanguage={changeLanguage} />
     {:else}
       <Later strings={words} title={LATER[route.section] ?? "nav-brief"} />
     {/if}

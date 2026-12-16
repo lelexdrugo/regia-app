@@ -68,3 +68,16 @@ settings-about-network-help = L'app parla solo con GitHub e con i servizi che ha
 settings-look-help-three = La sala è scura e calda, ed è quella di serie; il foglio serve di giorno, con molta luce; il nero è nero puro, con tratti bianchi.
 settings-save-failed = Non salvato: { $reason }
 settings-language-help-app = Vale subito per l'app, senza ricaricare. La riga di comando segue ancora la lingua del sistema.
+
+## Updates, from the settings (#812): the round the app runs at start, run now.
+
+settings-updates = Aggiornamenti
+settings-updates-help = Questa è la versione { $version }. Gli aggiornamenti arrivano dalle release pubbliche dell'app su GitHub, senza bisogno di un account, e niente si installa finché non dici di sì.
+settings-updates-check = Cerca aggiornamenti
+settings-updates-checking = Controllo in corso…
+settings-updates-current = È l'ultima versione.
+settings-updates-declined = Non installato. L'app lo chiede di nuovo al prossimo avvio.
+settings-updates-installed = Installato: l'app riparte.
+settings-updates-busy = Un controllo è già in corso.
+settings-updates-unavailable = Questa build non si aggiorna da sola.
+settings-updates-failed = Controllo non riuscito: { $reason }
