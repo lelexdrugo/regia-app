@@ -354,10 +354,10 @@ fn truth_field(values: &ScaffoldValues<'_>, products: &[String]) -> String {
         .collect()
 }
 
-/// `text`, an `AGENTS.md` that is there, with `field` added (`_con_campo_verita`): after the last of the fields before it
-/// that the file has, in the fields' order; without one, before the field after it; without that either, at the end.
-/// A blank line comes before the field when the line above it is not blank, and the file's line end after it when
-/// something follows. `None` when the file has the field already.
+/// `text`, an `AGENTS.md` that is there, with `field` added as the prototype adds it: after the last of the fields
+/// before it that the file has, in the fields' order; without one, before the field after it; without that either, at
+/// the end. A blank line comes before the field when the line above it is not blank, and the file's line end after it
+/// when something follows. `None` when the file has the field already.
 fn with_truth_field(text: &[u8], field: &str) -> Option<Vec<u8>> {
     let root = &format().scaffold.root;
     let lines: Vec<&[u8]> = text.split_inclusive(|byte| *byte == b'\n').collect();
@@ -429,8 +429,8 @@ fn headings(lines: &[&[u8]]) -> Vec<Heading> {
     out
 }
 
-/// The lines of the section `## <title>` (`_sezione_campo`), from its heading to the next heading of level 1 or 2 or
-/// the end; `None` when there is none.
+/// The lines of the section `## <title>`, as the prototype finds a field's section: from its heading to the next
+/// heading of level 1 or 2 or the end; `None` when there is none.
 fn section_of(headings: &[Heading], count: usize, title: &str) -> Option<(usize, usize)> {
     let at = headings.iter().position(|(_, level, found)| *level == 2 && found.as_deref() == Some(title))?;
     Some((headings[at].0, headings.get(at + 1).map_or(count, |(next, _, _)| *next)))
