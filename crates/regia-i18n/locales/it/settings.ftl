@@ -74,3 +74,16 @@ settings-language-help-app = Vale subito per l'app, senza ricaricare. La riga di
 settings-login = Apri all'accesso
 settings-login-help = Il sistema apre l'app quando accedi. Non accende il controller: per quello serve il tuo consenso nella console.
 settings-login-on = Apri l'app quando accedo
+
+## Updates, from the settings (#812): the round the app runs at start, run now.
+
+settings-updates = Aggiornamenti
+settings-updates-help = Questa è la versione { $version }. Gli aggiornamenti arrivano dalle release pubbliche dell'app su GitHub, senza bisogno di un account, e niente si installa finché non dici di sì.
+settings-updates-check = Cerca aggiornamenti
+settings-updates-checking = Controllo in corso…
+settings-updates-current = È l'ultima versione.
+settings-updates-declined = Non installato. L'app lo chiede di nuovo al prossimo avvio.
+settings-updates-installed = Installato: l'app riparte.
+settings-updates-busy = Un controllo è già in corso.
+settings-updates-unavailable = Questa build non si aggiorna da sola.
+settings-updates-failed = Controllo non riuscito: { $reason }

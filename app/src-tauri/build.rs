@@ -6,8 +6,8 @@ use tauri_build::{AppManifest, Attributes};
 /// allows cannot be called from the webview. `tests/security.rs` (V02) keeps this list, the handlers in
 /// `main.rs` and `capabilities/main.json` equal.
 const COMMANDS: &[&str] = &[
-    "get_app_info", "get_brief", "list_projects", "get_timeline", "get_snapshot", "get_settings", "set_settings",
-    "get_controller_status", "set_controller_state", "get_console_feed",
+    "get_app_info", "check_for_update", "get_brief", "list_projects", "get_timeline", "get_snapshot", "get_settings",
+    "set_settings", "get_controller_status", "set_controller_state", "get_console_feed",
 ];
 
 /// Test only: compiled in with the `smoke` feature, never in a release build (see `main.rs`).

@@ -278,3 +278,14 @@ moviola-text-direction = Direction:
 moviola-text-state = State
 moviola-text-reason = Why
 moviola-text-label = M{ $n }
+
+## `moviola consolidate` (#491): what it says on stderr, with exit 1. Its JSON on stdout is the contract. A message
+## takes one variable at most: the code adds the reader's reason after ": ".
+
+moviola-error = error: { $reason }
+moviola-unknown-project = unknown project or with no folder: { $project }
+moviola-registry-unreadable = the projects' registry does not read ({ $file })
+moviola-registry-not-a-list = the projects' registry must be a list
+moviola-registry-tracker = the projects' registry could not be read: { $reason }
+moviola-store-temporary = the store cannot be in { $folder }: Storage Sense empties it
+moviola-store-no-folder = no folder for the activity store: set { $variable }

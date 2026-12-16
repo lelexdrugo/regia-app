@@ -2,11 +2,25 @@
 // command that is not here is not called: the capability allows exactly these (V02).
 import { invoke } from "@tauri-apps/api/core";
 
-import type { AppInfo, BriefView, ConsoleFeedView, ControllerAction, ControllerStatusView, Settings, SettingsChange } from "./bindings";
+import type {
+  AppInfo,
+  BriefView,
+  ConsoleFeedView,
+  ControllerAction,
+  ControllerStatusView,
+  Settings,
+  SettingsChange,
+  UpdateCheck,
+} from "./bindings";
 import type { ProjectSummary, Snapshot, Timeline } from "./moviola/types";
 
 export function getAppInfo(): Promise<AppInfo> {
   return invoke<AppInfo>("get_app_info");
+}
+
+/** The round of updates, now (#812): the core asks the native question itself, and this hears what it did. */
+export function checkForUpdate(): Promise<UpdateCheck> {
+  return invoke<UpdateCheck>("check_for_update");
 }
 
 /** Rejects with the core's error, as text. */

@@ -254,9 +254,9 @@ fn the_token_goes_to_the_api_and_the_storage_gets_none() {
         .answer(&repo("/releases/assets/11"), 302, Some(storage), b"")
         .answer(storage, 200, None, br#"{ "version": "9.9.9", "platforms": {} }"#);
     let channel = Channel::at(BASE, transport);
-    let release = channel.release(&token(), &Selector::Latest).unwrap();
+    let release = channel.release(Some(&token()), &Selector::Latest).unwrap();
     assert_eq!(release.tag_name, "v9.9.9");
-    let manifest = channel.manifest(&token(), &release).unwrap();
+    let manifest = channel.manifest(Some(&token()), &release).unwrap();
     assert_eq!(manifest_version(&manifest).unwrap(), version("9.9.9"));
     let seen = channel.transport.seen.borrow();
     assert_eq!(
@@ -276,8 +276,8 @@ fn a_redirect_to_plain_http_is_refused() {
         .answer(&repo("/releases/latest"), 200, None, &release_json())
         .answer(&repo("/releases/assets/11"), 302, Some("http://storage.github.test/x"), b"");
     let channel = Channel::at(BASE, transport);
-    let release = channel.release(&token(), &Selector::Latest).unwrap();
-    assert!(matches!(channel.manifest(&token(), &release), Err(UpdateError::Insecure(_))));
+    let release = channel.release(Some(&token()), &Selector::Latest).unwrap();
+    assert!(matches!(channel.manifest(Some(&token()), &release), Err(UpdateError::Insecure(_))));
     assert_eq!(channel.transport.seen.borrow().len(), 2, "the http target was not asked");
 }
 
@@ -289,21 +289,65 @@ fn a_tag_finds_a_draft_in_the_listing_and_its_absence_says_why() {
     ]))
     .unwrap();
     let channel = Channel::at(BASE, Recorded::default().answer(&repo("/releases?per_page=100"), 200, None, &listing));
-    let draft = channel.release(&token(), &Selector::Tag("v9.9.9".to_owned())).unwrap();
+    let draft = channel.release(Some(&token()), &Selector::Tag("v9.9.9".to_owned())).unwrap();
     assert!(draft.draft);
-    let missing = channel.release(&token(), &Selector::Tag("v1.0.0".to_owned()));
+    let missing = channel.release(Some(&token()), &Selector::Tag("v1.0.0".to_owned()));
     assert!(matches!(missing, Err(UpdateError::NoSuchTag(_))));
     let none = Channel::at(BASE, Recorded::default().answer(&repo("/releases/latest"), 404, None, b""));
-    assert!(matches!(none.release(&token(), &Selector::Latest), Err(UpdateError::NoRelease)));
+    assert!(matches!(none.release(Some(&token()), &Selector::Latest), Err(UpdateError::NoRelease)));
     let refused = Channel::at(BASE, Recorded::default().answer(&repo("/releases/latest"), 401, None, b""));
-    assert!(matches!(refused.release(&token(), &Selector::Latest), Err(UpdateError::Status(401))));
+    assert!(matches!(refused.release(Some(&token()), &Selector::Latest), Err(UpdateError::Status(401))));
 }
 
 #[test]
 fn a_release_without_its_manifest_is_named_so() {
     let release = Release { assets: vec![], ..self::release() };
     let channel = Channel::at(BASE, Recorded::default());
-    assert!(matches!(channel.manifest(&token(), &release), Err(UpdateError::MissingAsset(_))));
+    assert!(matches!(channel.manifest(Some(&token()), &release), Err(UpdateError::MissingAsset(_))));
+}
+
+/// #812: the releases are public, so the latest one, its manifest and its packages read with no token at all,
+/// and an update needs no `gh`.
+#[test]
+fn the_latest_release_reads_without_any_token() {
+    let storage = "https://storage.github.test/signed?sig=abc";
+    let transport = Recorded::default()
+        .answer(&repo("/releases/latest"), 200, None, &release_json())
+        .answer(&repo("/releases/assets/11"), 302, Some(storage), b"")
+        .answer(storage, 200, None, br#"{ "version": "9.9.9", "platforms": {} }"#);
+    let channel = Channel::at(BASE, transport);
+    let release = channel.release(None, &Selector::Latest).unwrap();
+    let manifest = channel.manifest(None, &release).unwrap();
+    assert_eq!(manifest_version(&manifest).unwrap(), version("9.9.9"));
+    let seen = channel.transport.seen.borrow();
+    assert_eq!(
+        *seen,
+        [
+            (repo("/releases/latest"), false, JSON),
+            (repo("/releases/assets/11"), false, OCTET),
+            (storage.to_owned(), false, OCTET),
+        ]
+    );
+}
+
+/// #812: the latest release needs no token, so `gh` is not even asked; a tag, which may name a draft, does.
+#[test]
+fn only_a_tag_asks_for_a_token() {
+    assert!(Token::for_selector(&Selector::Latest).unwrap().is_none());
+}
+
+/// #812: without a token GitHub allows 60 requests an hour; past that it answers 403 or 429, which is said as
+/// the limit it is. With a token, a 403 stays a bare status: it means something else.
+#[test]
+fn without_a_token_a_refusal_is_the_rate_limit() {
+    for status in [403, 429] {
+        let channel = Channel::at(BASE, Recorded::default().answer(&repo("/releases/latest"), status, None, b""));
+        assert!(matches!(channel.release(None, &Selector::Latest), Err(UpdateError::RateLimited)), "{status}");
+        let asset = Channel::at(BASE, Recorded::default().answer(&repo("/releases/assets/12"), status, None, b""));
+        assert!(matches!(asset.download(None, &self::asset(12, "package"), PACKAGE_LIMIT), Err(UpdateError::RateLimited)));
+    }
+    let with_token = Channel::at(BASE, Recorded::default().answer(&repo("/releases/latest"), 403, None, b""));
+    assert!(matches!(with_token.release(Some(&token()), &Selector::Latest), Err(UpdateError::Status(403))));
 }
 
 // The real transport, on a local server -------------------------------------------------------------------
@@ -344,7 +388,7 @@ fn over_the_wire_the_storage_never_sees_the_token() {
         "HTTP/1.1 302 Found\r\nLocation: {target}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
     )]);
     let channel = Channel::at(&api, Https::plain_for_tests());
-    let bytes = channel.download(&token(), &asset(11, MANIFEST), MANIFEST_LIMIT).unwrap();
+    let bytes = channel.download(Some(&token()), &asset(11, MANIFEST), MANIFEST_LIMIT).unwrap();
     assert_eq!(bytes, body.as_bytes());
     let first = api_requests.recv().unwrap().to_ascii_lowercase();
     assert!(first.starts_with(&format!("get /repos/{OWNER}/{REPO}/releases/assets/11 http/1.1")), "{first}");
@@ -387,18 +431,35 @@ fn what_the_tauri_cli_signs_verifies_here() {
 fn github_answers_the_channel() {
     let token = Token::from_gh().expect("gh auth token");
     let channel = Channel::github();
-    let latest = channel.release(&token, &Selector::Latest);
+    let latest = channel.release(Some(&token), &Selector::Latest);
     eprintln!("latest: {:?}", latest.as_ref().map(|release| &release.tag_name));
     assert!(matches!(latest, Ok(_) | Err(UpdateError::NoRelease)), "{latest:?}");
-    let missing = channel.release(&token, &Selector::Tag("v0.0.0-none".to_owned()));
+    let missing = channel.release(Some(&token), &Selector::Tag("v0.0.0-none".to_owned()));
     assert!(matches!(missing, Err(UpdateError::NoSuchTag(_))), "{missing:?}");
+}
+
+/// By hand, with the network and no `gh` at all (#812): the latest public release, its manifest and this
+/// system's command line, read anonymously from GitHub and checked with the key compiled into this build.
+/// This is the path of everyone who downloaded the app from the releases page.
+#[test]
+#[ignore = "needs the network"]
+fn github_answers_without_a_token_and_the_package_verifies() {
+    let channel = Channel::github();
+    let release = channel.release(None, &Selector::Latest).expect("the latest public release");
+    let manifest = channel.manifest(None, &release).expect("its latest.json");
+    let announced = manifest_version(&manifest).unwrap();
+    let key = cli_key().expect("a system with a command line");
+    let offered = offer(&manifest, &release, &version("0.0.0"), &key).unwrap().expect("an entry for this system");
+    let bytes = channel.download(None, &offered.asset, PACKAGE_LIMIT).expect("the package");
+    verify(&bytes, &offered.signature, pubkey().expect("the build key"), &announced).expect("the signature verifies");
+    eprintln!("{} {}: {} ({} bytes) verifies, without a token", release.tag_name, key, offered.asset.name, bytes.len());
 }
 
 #[test]
 fn the_product_transport_refuses_plain_http() {
     let (address, _requests) = server(vec![]);
     let channel = Channel::at(&address, Https::new());
-    let error = channel.release(&token(), &Selector::Latest).unwrap_err();
+    let error = channel.release(Some(&token()), &Selector::Latest).unwrap_err();
     assert!(!format!("{error:?}").contains(CANARY));
     assert!(matches!(error, UpdateError::Insecure(_) | UpdateError::Unreachable), "{error}");
 }

@@ -205,7 +205,7 @@ fn nothing_is_downloaded_until_the_user_says_yes() {
     let bytes = b"a package".to_vec();
     let channel = served(&manifest("9.9.9", &url(), &key.sign(&bytes, Some("9.9.9"))), &bytes);
     let no = Answering::new(false);
-    let outcome = round(app.handle(), &channel, &token(), &Selector::Latest, &key.public(), &no);
+    let outcome = round(app.handle(), &channel, Some(&token()), &Selector::Latest, &key.public(), &no);
     assert_eq!(outcome, Ok(Outcome::Declined));
     assert_eq!(no.asked.get(), 1);
     assert!(!channel_asked(&channel).iter().any(|url| url.ends_with("/assets/12")), "the package was downloaded");
@@ -218,7 +218,7 @@ fn an_accepted_package_that_does_not_verify_is_not_installed_and_the_user_is_tol
     let bytes = b"a package".to_vec();
     let channel = served(&manifest("9.9.9", &url(), &theirs.sign(&bytes, Some("9.9.9"))), &bytes);
     let yes = Answering::new(true);
-    let outcome = round(app.handle(), &channel, &token(), &Selector::Latest, &ours.public(), &yes);
+    let outcome = round(app.handle(), &channel, Some(&token()), &Selector::Latest, &ours.public(), &yes);
     assert!(outcome.is_err(), "{outcome:?}");
     assert!(channel_asked(&channel).iter().any(|url| url.ends_with("/assets/12")), "the package was read");
     assert_eq!(yes.told.borrow().len(), 1, "the user was not told");
@@ -230,10 +230,18 @@ fn an_older_release_asks_nothing() {
     let key = TestKey::new();
     let channel = served(&manifest("0.0.0", &url(), &key.sign(b"x", Some("0.0.0"))), b"x");
     let silent = Answering::new(true);
-    assert_eq!(round(app.handle(), &channel, &token(), &Selector::Latest, &key.public(), &silent), Ok(Outcome::UpToDate));
+    assert_eq!(round(app.handle(), &channel, None, &Selector::Latest, &key.public(), &silent), Ok(Outcome::UpToDate));
     assert_eq!(silent.asked.get(), 0);
 }
 
 fn channel_asked(channel: &Channel<Served>) -> Vec<String> {
     channel.transport().asked.borrow().clone()
+}
+
+#[test]
+fn one_round_runs_at_a_time() {
+    let first = Turn::take().expect("no round runs");
+    assert!(Turn::take().is_none(), "a second round started beside the first");
+    drop(first);
+    assert!(Turn::take().is_some(), "the turn was not given back");
 }

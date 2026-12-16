@@ -15,7 +15,7 @@
   import Console from "./screens/Console.svelte";
   import Later from "./screens/Later.svelte";
   import Moviola from "./screens/Moviola.svelte";
-  import Settings from "./screens/Settings.svelte";
+  import Settings, { type Updates } from "./screens/Settings.svelte";
   import Help from "./shell/Help.svelte";
   import type { Quota } from "./shell/Quota.svelte";
   import Sidebar from "./shell/Sidebar.svelte";
@@ -35,6 +35,8 @@
     save: (change: SettingsChange) => Promise<Saved>;
     /** The principal service's quota for the sidebar, or none: no command of this version gives it. */
     quota?: Quota | null;
+    /** This build's version and its round of updates (`check_for_update`), or none: the harness has no updates. */
+    updates?: Updates | null;
     /** The moviola's portfolio and timelines: the app's commands, or the harness's fixtures. */
     moviola: MoviolaSource;
     /** The console's feed and the controller's actions: the app's commands, or the harness's fixtures. */
@@ -47,7 +49,7 @@
     onsettled?: () => void;
   }
 
-  let { strings, catalogFor, product, load, done = [], settings, save, quota = null, moviola, consoleSource, observeTheme = true, listMode = "window", onsettled }: Props =
+  let { strings, catalogFor, product, load, done = [], settings, save, quota = null, updates = null, moviola, consoleSource, observeTheme = true, listMode = "window", onsettled }: Props =
     $props();
 
   let route: Route = $state(parse(location.hash));
@@ -233,7 +235,7 @@
     {:else if route.section === "console"}
       <Console strings={words} source={consoleSource} {...onsettled ? { onsettled } : {}} />
     {:else if route.section === "settings"}
-      <Settings strings={words} {catalogFor} {look} {saving} {login} onlook={changeLook} onlanguage={changeLanguage} onlogin={changeLogin} />
+      <Settings strings={words} {catalogFor} {look} {saving} {login} {updates} onlook={changeLook} onlanguage={changeLanguage} onlogin={changeLogin} />
     {:else}
       <Later strings={words} title={LATER[route.section] ?? "nav-brief"} />
     {/if}

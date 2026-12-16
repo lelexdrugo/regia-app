@@ -27,7 +27,7 @@ use tauri::{AppHandle, Manager, RunEvent, Runtime, State, WebviewWindow, Webview
 
 use crate::console::ConsoleReads;
 use crate::controller::{Confirm as _, ControllerHost, Machine, Native};
-use crate::ipc::{AppInfo, BriefView};
+use crate::ipc::{AppInfo, BriefView, UpdateCheck};
 use crate::moviola::Moviola;
 use crate::navigation::AppOrigin;
 use crate::settings::{Login, Settings, SettingsChange, Store};
@@ -43,6 +43,13 @@ fn get_app_info(store: State<'_, Store>) -> AppInfo {
         os: std::env::consts::OS.to_owned(),
         smoke: cfg!(feature = "smoke"),
     }
+}
+
+/// The round of updates the start runs, now (#812): a newer release is installed only after the native question.
+/// Async, so the main thread stays free to show that question.
+#[tauri::command]
+async fn check_for_update<R: Runtime>(app: AppHandle<R>) -> UpdateCheck {
+    update::check(app).await
 }
 
 /// Runs off the main thread: reading the tracker takes seconds.
@@ -190,6 +197,7 @@ fn builder<R: Runtime>(builder: tauri::Builder<R>, store: Store, moviola: Moviol
     #[cfg(feature = "smoke")]
     let builder = builder.invoke_handler(tauri::generate_handler![
         get_app_info,
+        check_for_update,
         get_brief,
         moviola::list_projects,
         moviola::get_timeline,
@@ -205,6 +213,7 @@ fn builder<R: Runtime>(builder: tauri::Builder<R>, store: Store, moviola: Moviol
     #[cfg(not(feature = "smoke"))]
     let builder = builder.invoke_handler(tauri::generate_handler![
         get_app_info,
+        check_for_update,
         get_brief,
         moviola::list_projects,
         moviola::get_timeline,

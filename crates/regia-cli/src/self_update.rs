@@ -1,6 +1,6 @@
 //! `self-update`: this command line, replaced by the one of a newer release (the dossier's `rilascio.md` §4.4
-//! point 6). The same channel as the app's (`regia-update`): the release read with the token gh keeps, its
-//! `latest.json`, the entry `cli-<os>-<arch>` and its asset, then minisign with the key of this build and the
+//! point 6). The same channel as the app's (`regia-update`): the latest public release, read without any token
+//! (#812: no `gh` needed; a draft named by `REGIA_UPDATE_TAG` still reads with gh's token), its `latest.json`, the entry `cli-<os>-<arch>` and its asset, then minisign with the key of this build and the
 //! version the signature carries. A copy that came with the app is left to the app's updater: replacing it
 //! alone would break the bundle's seal on macOS and split the versions of app and CLI elsewhere.
 //!
@@ -64,10 +64,10 @@ fn update(check: bool, exe: &Path, catalog: &Catalog) -> Result<Report, String> 
     let pubkey = regia_update::pubkey().ok_or(UpdateError::NoKey).map_err(fail)?;
     let key = regia_update::cli_key().ok_or("the releases have no command line for this system")?;
     let selector = Selector::from_env().map_err(fail)?;
-    let token = Token::from_gh().map_err(fail)?;
+    let token = Token::for_selector(&selector).map_err(fail)?;
     let channel = Channel::github();
-    let release = channel.release(&token, &selector).map_err(fail)?;
-    let manifest = channel.manifest(&token, &release).map_err(fail)?;
+    let release = channel.release(token.as_ref(), &selector).map_err(fail)?;
+    let manifest = channel.manifest(token.as_ref(), &release).map_err(fail)?;
     let Some(offer) = regia_update::offer(&manifest, &release, &current, &key).map_err(fail)? else {
         return Ok(Report { current, available: None, installed: false });
     };
@@ -77,7 +77,7 @@ fn update(check: bool, exe: &Path, catalog: &Catalog) -> Result<Report, String> 
     if came_with_the_app(exe) {
         return Err(catalog.message("update-with-the-app"));
     }
-    let bytes = channel.download(&token, &offer.asset, PACKAGE_LIMIT).map_err(fail)?;
+    let bytes = channel.download(token.as_ref(), &offer.asset, PACKAGE_LIMIT).map_err(fail)?;
     regia_update::verify(&bytes, &offer.signature, pubkey, &offer.version).map_err(fail)?;
     replace(exe, &bytes).map_err(|error| format!("{}: {error}", exe.display()))?;
     Ok(Report { current, available: Some(offer.version), installed: true })

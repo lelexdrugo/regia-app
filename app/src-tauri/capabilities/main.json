@@ -5,6 +5,7 @@
   "windows": ["main"],
   "permissions": [
     "allow-get-app-info",
+    "allow-check-for-update",
     "allow-get-brief",
     "allow-list-projects",
     "allow-get-timeline",

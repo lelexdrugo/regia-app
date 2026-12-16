@@ -8,7 +8,18 @@ import { mount } from "svelte";
 
 import App from "./App.svelte";
 import { catalog } from "./lib/i18n";
-import { getAppInfo, getBrief, getConsoleFeed, getSettings, getSnapshot, getTimeline, listProjects, setControllerState, setSettings } from "./lib/ipc";
+import {
+  checkForUpdate,
+  getAppInfo,
+  getBrief,
+  getConsoleFeed,
+  getSettings,
+  getSnapshot,
+  getTimeline,
+  listProjects,
+  setControllerState,
+  setSettings,
+} from "./lib/ipc";
 import { draw } from "./lib/look";
 
 async function start(): Promise<void> {
@@ -35,6 +46,7 @@ async function start(): Promise<void> {
       load: getBrief,
       settings,
       save: setSettings,
+      updates: { version: info.version, check: checkForUpdate },
       moviola: { projects: listProjects, timeline: (project: string) => getTimeline(project), snapshot: getSnapshot },
       consoleSource: { feed: getConsoleFeed, act: setControllerState },
       onsettled: () => {
