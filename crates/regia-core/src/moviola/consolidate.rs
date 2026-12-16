@@ -464,17 +464,28 @@ pub(crate) fn moviola_dir_for_writing(folder: &Path) -> Result<PathBuf, MoviolaE
     for segment in &format().folder {
         dir.push(segment);
         walked.push(segment);
-        match fs::symlink_metadata(&dir) {
-            Err(error) if error.kind() == ErrorKind::NotFound => {
-                fs::create_dir(&dir).map_err(|source| MoviolaError::Write { file: walked.join("/"), source })?;
-            }
-            Err(source) => return Err(MoviolaError::Read { file: walked.join("/"), source }),
-            Ok(metadata) if metadata.file_type().is_symlink() => return Err(MoviolaError::Link(walked.join("/"))),
-            Ok(metadata) if !metadata.is_dir() => return Err(MoviolaError::NotAFile(walked.join("/"))),
-            Ok(_) => {}
-        }
+        folder_segment(&dir, &walked.join("/"))?;
     }
     Ok(dir)
+}
+
+/// One folder of the moviola's path, made when it is missing. Another writer may make it between the look and the
+/// make (V15): then it is looked at again and taken as found, a folder and not a link, as one that was there.
+fn folder_segment(dir: &Path, shown: &str) -> Result<(), MoviolaError> {
+    let mut made_by_another = false;
+    loop {
+        match fs::symlink_metadata(dir) {
+            Err(error) if error.kind() == ErrorKind::NotFound && !made_by_another => match fs::create_dir(dir) {
+                Ok(()) => return Ok(()),
+                Err(error) if error.kind() == ErrorKind::AlreadyExists => made_by_another = true,
+                Err(source) => return Err(MoviolaError::Write { file: shown.to_owned(), source }),
+            },
+            Err(source) => return Err(MoviolaError::Read { file: shown.to_owned(), source }),
+            Ok(metadata) if metadata.file_type().is_symlink() => return Err(MoviolaError::Link(shown.to_owned())),
+            Ok(metadata) if !metadata.is_dir() => return Err(MoviolaError::NotAFile(shown.to_owned())),
+            Ok(_) => return Ok(()),
+        }
+    }
 }
 
 /// Writes the aggregates of `project`, whose dossier is `folder`, from `store` and the reports, then prunes the
@@ -576,6 +587,31 @@ pub fn consolidate(project: &str, folder: &Path, store: &ActivityStore, now: Dat
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// V15: writers that find no moviola's folder all make it at once, and none fails because another made it first.
+    #[test]
+    fn writers_that_make_the_moviola_s_folder_at_once_all_find_it() {
+        let root = std::env::temp_dir().join(format!("regia-core-moviola-folder-{}", std::process::id()));
+        for round in 0..20 {
+            let folder = root.join(round.to_string());
+            let start = std::sync::Barrier::new(8);
+            let made: Vec<Result<PathBuf, MoviolaError>> = std::thread::scope(|scope| {
+                let writers: Vec<_> = (0..8)
+                    .map(|_| {
+                        scope.spawn(|| {
+                            start.wait();
+                            moviola_dir_for_writing(&folder)
+                        })
+                    })
+                    .collect();
+                writers.into_iter().map(|writer| writer.join().unwrap()).collect()
+            });
+            for dir in made {
+                assert!(dir.unwrap().is_dir());
+            }
+        }
+        let _ = fs::remove_dir_all(&root);
+    }
 
     #[test]
     fn a_reference_reads_with_or_without_its_hash_and_is_normalized_where_it_closes() {
