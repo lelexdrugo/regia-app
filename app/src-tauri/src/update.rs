@@ -176,9 +176,15 @@ mod native {
             Ok(Ok(Outcome::UpToDate)) => UpdateCheck::UpToDate,
             Ok(Ok(Outcome::Declined)) => UpdateCheck::Declined,
             Ok(Ok(Outcome::Installed)) => UpdateCheck::Installed,
-            Ok(Err(reason)) => UpdateCheck::Failed { reason },
-            Err(error) => UpdateCheck::Failed { reason: error.to_string() },
+            Ok(Err(reason)) => failed(reason),
+            Err(error) => failed(error.to_string()),
         }
+    }
+
+    /// The reason goes to the log: the settings say that the check failed, in the person's language, not why.
+    fn failed(reason: String) -> UpdateCheck {
+        eprintln!("update: {reason}");
+        UpdateCheck::Failed { reason }
     }
 
     /// One round in the language of the app's settings. A newer release is installed only if the user says yes;
@@ -237,7 +243,8 @@ mod native {
         }
 
         fn failed(&self, reason: &str) {
-            let message = self.catalog.message_with("update-failed", "reason", reason);
+            eprintln!("update: {reason}");
+            let message = self.catalog.message("update-failed");
             self.show(rfd::MessageLevel::Error, message, rfd::MessageButtons::Ok);
         }
     }

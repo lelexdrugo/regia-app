@@ -14,7 +14,6 @@ import { all, find, focus, focused, named } from "./roles.js";
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 const GO = [
-  ["d", "#/daily", "Dailies"],
   ["m", "#/moviola", "Moviola"],
   ["c", "#/console", "Console"],
   ["s", "#/settings", "Settings: General"],
@@ -102,10 +101,10 @@ export const keyboard = {
       const heading = await focused(page);
       check(`g ${letter} opens ${to}, the focus on its heading`, after.hash === to && heading?.role === "heading" && heading.name === title, named(heading));
     }
-    check("Ctrl+g Ctrl+d goes nowhere", (await go(page, "d", 2)).hash === "#/brief");
+    check("Ctrl+g Ctrl+m goes nowhere", (await go(page, "m", 2)).hash === "#/brief");
     await page.press("g");
     await sleep(1_400);
-    await page.press("d");
+    await page.press("m");
     await sleep(150);
     check("g, then a letter after 1.2 s, goes nowhere", (await hash(page)) === "#/brief");
 
@@ -135,12 +134,13 @@ export const keyboard = {
     check("the help has #439/D31's words, in Italian", italianMissing.length === 0, JSON.stringify(italianMissing));
     await page.press("Escape");
 
-    // Tab from the top: the skip link first, then the sidebar in order, a ring on every stop.
+    // Tab from the top: the skip link first, then the sidebar in order, a ring on every stop. The language is chosen
+    // in the settings only (#824), so the sidebar ends with the help.
     await fresh(page, harness, "#/brief?data=demo&lang=en");
-    const stops = await tabs(page, 9);
+    const stops = await tabs(page, 7);
     const order = stops.map(({ node }) => named(node));
-    const expected = ['link "Skip to content"', 'link "regia: go to the brief"', 'link "Brief"', 'link "Dailies"', 'link "Moviola"', 'link "Console"', 'link "Settings"', 'button "Help"', 'radio "English"'];
-    check("Tab: the skip link, the sidebar in order, then the language", expected.every((stop, index) => order[index] === stop), order.join(" · "));
+    const expected = ['link "Skip to content"', 'link "regia: go to the brief"', 'link "Brief"', 'link "Moviola"', 'link "Console"', 'link "Settings"', 'button "Help"'];
+    check("Tab: the skip link, then the sidebar in order", expected.every((stop, index) => order[index] === stop), order.join(" · "));
     check("Tab: a visible ring on every stop", stops.every((stop) => stop.ring), stops.filter((stop) => !stop.ring).map(({ node }) => named(node)).join(", "));
 
     // The skip link leads to the screen's heading.

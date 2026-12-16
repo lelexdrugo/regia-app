@@ -4,7 +4,7 @@
 
 /** A key's description, and the keys as they are typed. */
 export const KEYS: readonly [string, string][] = [
-  ["keys-g", "g b · g d · g m · g c · g s"],
+  ["keys-g", "g b · g m · g c · g s"],
   ["keys-help", "?"],
   ["keys-escape", "Esc"],
 ];

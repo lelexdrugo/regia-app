@@ -77,16 +77,14 @@
     <section class="setting" aria-labelledby="setting-language">
       <div class="setting-label">
         <h2 id="setting-language">{strings.message("settings-language")}</h2>
-        <p class="note">{strings.message("settings-language-help-app")}</p>
       </div>
       <LanguageSwitch {strings} {catalogFor} name="language-settings" labelledby="setting-language" {onlanguage} />
     </section>
     <section class="setting" aria-labelledby="setting-look">
       <div class="setting-label">
         <h2 id="setting-look">{strings.message("settings-look")}</h2>
-        <p class="note" id="setting-look-help">{strings.message("settings-look-help-three")}</p>
       </div>
-      <div class="choices" role="radiogroup" aria-labelledby="setting-look" aria-describedby="setting-look-help">
+      <div class="choices" role="radiogroup" aria-labelledby="setting-look">
         {#each DIRECTIONS as direction (direction)}
           <label class="choice">
             <input
@@ -104,7 +102,6 @@
     <section class="setting" aria-labelledby="setting-login">
       <div class="setting-label">
         <h2 id="setting-login">{strings.message("settings-login")}</h2>
-        <p class="note" id="setting-login-help">{strings.message("settings-login-help")}</p>
       </div>
       <div class="choices">
         <label class="choice">
@@ -112,7 +109,6 @@
             type="checkbox"
             name="open-at-login"
             checked={login}
-            aria-describedby="setting-login-help"
             onchange={(event) => onlogin(event.currentTarget.checked)}
           />
           <span>{strings.message("settings-login-on")}</span>
@@ -122,9 +118,8 @@
     <section class="setting" aria-labelledby="setting-density">
       <div class="setting-label">
         <h2 id="setting-density">{strings.message("settings-density")}</h2>
-        <p class="note" id="setting-density-help">{strings.message("settings-density-help")}</p>
       </div>
-      <div class="choices" role="radiogroup" aria-labelledby="setting-density" aria-describedby="setting-density-help">
+      <div class="choices" role="radiogroup" aria-labelledby="setting-density">
         {#each DENSITIES as density (density)}
           <label class="choice">
             <input
@@ -152,7 +147,7 @@
           </button>
           <p class="note" role="status">
             {#if heard?.kind === "failed"}
-              <span class="warning">{strings.message("settings-updates-failed", { reason: heard.reason })}</span>
+              <span class="warning">{strings.message("settings-updates-failed")}</span>
             {:else if heard}
               {strings.message(HEARD[heard.kind])}
             {/if}

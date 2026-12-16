@@ -39,7 +39,6 @@ settings-jobs-other = a service other than the writer
 settings-language = Language
 settings-language-help = It applies to the app and the CLI. Agents answer in your language.
 settings-density = Density
-settings-density-help = Compact shows more on a screen; comfortable has more air, for occasional use.
 settings-density-compact = Compact
 settings-density-comfortable = Comfortable
 settings-look = Appearance
@@ -65,25 +64,22 @@ settings-about-network-help = The app only talks to GitHub and the services you 
 
 ## The shell of #475: the three directions, and a save that did not happen.
 
-settings-look-help-three = The room is dark and warm, and it's the default; the sheet is for daytime, with a lot of light; black is pure black, with white strokes.
 settings-save-failed = Not saved: { $reason }
-settings-language-help-app = It applies to the app at once, without reloading. The command line still follows the system's language.
 
 ## Open at login (#481).
 
 settings-login = Open at login
-settings-login-help = The system opens the app when you log in. It does not turn the controller on: that asks for your consent in the console.
-settings-login-on = Open the app when I log in
+settings-login-on = Open { -product } when I log in
 
 ## Updates, from the settings (#812): the round the app runs at start, run now.
 
 settings-updates = Updates
-settings-updates-help = This is version { $version }. Updates come from the app's public releases on GitHub, with no account needed, and nothing installs until you say yes.
+settings-updates-help = Version { $version }
 settings-updates-check = Check for updates
-settings-updates-checking = Checking…
-settings-updates-current = This is the latest version.
-settings-updates-declined = Not installed. The app asks again at the next start.
-settings-updates-installed = Installed: the app starts again.
-settings-updates-busy = A check is running already.
-settings-updates-unavailable = This build doesn't update itself.
-settings-updates-failed = Couldn't check: { $reason }
+settings-updates-checking = Checking for updates…
+settings-updates-current = You're up to date.
+settings-updates-declined = { -product } will ask again the next time it starts.
+settings-updates-installed = Installing the update…
+settings-updates-busy = Already checking for updates…
+settings-updates-unavailable = Updates aren't available for this build.
+settings-updates-failed = Couldn't check for updates. Try again later.

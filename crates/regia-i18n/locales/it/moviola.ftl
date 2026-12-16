@@ -142,7 +142,7 @@ moviola-tracker-project = Il Project del tracker
 moviola-notes-loading = Leggo le note del momento…
 moviola-notes-failed = Le note del momento non si leggono:
 moviola-notes-none = Il cronista non ha scritto note per questo momento.
-moviola-link-note = Questa versione non apre ancora il browser. L'indirizzo:
+moviola-link-note = Copia l'indirizzo per aprirlo nel browser:
 
 ## La ricerca di un momento (#487): una parola, un #numero; Esc la svuota, Invio apre il primo trovato.
 
@@ -164,7 +164,7 @@ moviola-pack-more = … e altri { $n }
 moviola-pack-question = Domanda: <da completare>
 moviola-pack-skill = Carica la skill { -product } e leggi i riferimenti prima di rispondere.
 moviola-pack-label = Il pacchetto per la chat
-moviola-pack-note = Il pacchetto è selezionato: copialo e incollalo in una chat. L'app non scrive ancora negli appunti.
+moviola-pack-note = Il testo è selezionato: copialo e incollalo in una chat.
 
 ## La parte della moviola nell'aiuto su ? (#487): i suoi tasti e i segni del palco, come li aveva la guida del prototipo.
 

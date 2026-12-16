@@ -69,11 +69,6 @@ queue-overdue = overdue since { $day }
 queue-unlocks-total = unblocks { $n } ({ $total } with Inbox and Proposals)
 queue-cycle = in a cycle
 brief-due-ignored = #{ $n }: the due date is not a date YYYY-MM-DD, so it is ignored:
-brief-not-ported = { $section ->
-        [controller] This version does not read the controller's warnings yet.
-        [dossier] This version does not check the dossiers yet.
-       *[other] This version does not look for commitments outside the tracker yet.
-    }
 brief-controller = From the controller
 brief-controller-round = Its last round: { $when }.
 brief-controller-stale = Its last round was { $when }, and it has not gone round since: this may be old.

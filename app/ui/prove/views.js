@@ -2,7 +2,7 @@
 // proofs render. A new view adds its routes here.
 export const VIEWS = [
   ...["demo", "worst", "empty", "one", "huge", "loading", "error"].map((data) => `#/brief?data=${data}`),
-  ...["daily", "moviola", "console", "settings"].map((section) => `#/${section}?data=demo`),
+  ...["moviola", "console", "settings"].map((section) => `#/${section}?data=demo`),
   // The moviola: the portfolio in each state, then each project's lanes, one with no milestone, one unknown.
   ...["empty", "error", "loading"].map((data) => `#/moviola?data=${data}`),
   ...["alpha", "beta", "gamma", "viewer", "frame", "nowhere"].map((project) => `#/moviola/${project}?data=demo`),

@@ -6,7 +6,6 @@ nav-home = { -product }: go to the brief
 nav-main = Sections
 nav-other = More
 nav-brief = Brief
-nav-daily = Dailies
 nav-moviola = Moviola
 nav-console = Console
 nav-settings = Settings
@@ -21,7 +20,6 @@ lang-en = English
 
 ## The shell of #475: what a section says before its screen comes.
 
-shell-later = This screen is not in this version yet: it comes with one of the next.
 
 ## Each language by its own name, in the choice of the language.
 

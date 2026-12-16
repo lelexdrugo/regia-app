@@ -69,11 +69,6 @@ queue-overdue = scaduto il { $day }
 queue-unlocks-total = sblocca { $n } ({ $total } con Inbox e Proposte)
 queue-cycle = in ciclo
 brief-due-ignored = #{ $n }: la scadenza non è una data AAAA-MM-GG, quindi è ignorata:
-brief-not-ported = { $section ->
-        [controller] Questa versione non legge ancora gli avvisi del controller.
-        [dossier] Questa versione non controlla ancora i dossier.
-       *[other] Questa versione non cerca ancora gli impegni fuori dal tracker.
-    }
 brief-controller = Dal controller
 brief-controller-round = Il suo ultimo giro: { $when }.
 brief-controller-stale = Il suo ultimo giro è del { $when }, e da allora è fermo: questo può essere vecchio.

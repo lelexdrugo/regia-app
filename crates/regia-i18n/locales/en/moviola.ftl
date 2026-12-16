@@ -142,7 +142,7 @@ moviola-tracker-project = The tracker's Project
 moviola-notes-loading = Reading the moment's notes…
 moviola-notes-failed = The moment's notes could not be read:
 moviola-notes-none = The chronicler wrote no notes for this moment.
-moviola-link-note = This version does not open the browser yet. The address:
+moviola-link-note = Copy the address to open it in your browser:
 
 ## The search of a moment (#487): a word, a #number; Esc empties it, Enter opens the first found.
 
@@ -164,7 +164,7 @@ moviola-pack-more = … and { $n } more
 moviola-pack-question = Question: <to complete>
 moviola-pack-skill = Load the { -product } skill and read the references before answering.
 moviola-pack-label = The package for the chat
-moviola-pack-note = The package is selected: copy it and paste it into a chat. The app does not write to the clipboard yet.
+moviola-pack-note = The text is selected: copy it and paste it into a chat.
 
 ## The moviola's part of the help on ? (#487): its keys and the signs of its stage, as the prototype's guide had them.
 

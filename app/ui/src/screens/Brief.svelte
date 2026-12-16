@@ -4,8 +4,8 @@
   // reasons are written by people and by agents, and are untrusted (threat model §3.7). They sit in elements marked
   // data-raw, so the catalog proof can tell them from the catalog's strings (app/ui/prove).
   //
-  // One answer of the core fills every block, and each block says its own state: waiting, not read, empty, not
-  // read by this version (`not_ported`), or its rows. `data-brief` on the screen is the marker of the first brief
+  // One answer of the core fills every block, and each block says its own state: waiting, not read, empty, or its
+  // rows. A block this version does not read (`not_ported`) is not drawn: the app shows what it has (#824). `data-brief` on the screen is the marker of the first brief
   // on screen (lib/brief.ts).
   import { onMount, tick } from "svelte";
 
@@ -40,10 +40,6 @@
     }
     await tick();
     onsettled?.();
-  }
-
-  function unported(brief: BriefView, section: string): boolean {
-    return brief.not_ported.includes(section);
   }
 
   function numbers(list: number[]): string {
@@ -87,10 +83,6 @@
   </section>
 {/snippet}
 
-{#snippet notPorted(section: string)}
-  <p class="note">{strings.message("brief-not-ported", { section })}</p>
-{/snippet}
-
 <div class="screen" data-brief={marker} aria-busy={view.kind === "loading"}>
   <header class="titlerow">
     <div class="titlerow-main">
@@ -120,14 +112,10 @@
 
     {#if view.kind === "ready"}
       {@const brief = view.brief}
-      {#if brief.controller || unported(brief, "controller")}
+      {#if brief.controller}
         <section class="qgroup">
           <header class="qgroup-head"><h2>{strings.message("brief-controller")}</h2></header>
-          {#if brief.controller}
-            <Controller {strings} controller={brief.controller} />
-          {:else}
-            {@render notPorted("controller")}
-          {/if}
+          <Controller {strings} controller={brief.controller} />
         </section>
       {/if}
       {#if brief.graph || brief.due_ignored.length > 0}
@@ -183,14 +171,13 @@
 
     {#if view.kind === "ready"}
       {@const brief = view.brief}
-      {#if brief.dossier.length > 0 || unported(brief, "dossier")}
+      {#if brief.dossier.length > 0}
         <section class="qgroup">
           <header class="qgroup-head">
             <h2>{strings.message("brief-dossiers")}</h2>
-            {#if brief.dossier.length > 0}<span class="count">{count(brief.dossier.length)}</span>{/if}
+            <span class="count">{count(brief.dossier.length)}</span>
           </header>
-          {#if brief.dossier.length > 0}
-            <ul class="mini">
+          <ul class="mini">
               {#each brief.dossier as warning, index (index)}
                 <li>
                   <span class="mini-head">
@@ -206,23 +193,17 @@
                   {#if warning.detail}<span class="mini-detail" data-raw>{warning.detail}</span>{/if}
                 </li>
               {/each}
-            </ul>
-          {:else}
-            {@render notPorted("dossier")}
-          {/if}
+          </ul>
         </section>
       {/if}
-      {#if outside(brief).length > 0 || unported(brief, "outside_tracker")}
+      {#if outside(brief).length > 0}
         {@const projects = outside(brief)}
         <section class="qgroup">
           <header class="qgroup-head">
             <h2>{strings.message("brief-offtracker")}</h2>
-            {#if projects.length > 0}
-              <span class="count">{count(projects.reduce((sum, [, entry]) => sum + entry.total, 0))}</span>
-            {/if}
+            <span class="count">{count(projects.reduce((sum, [, entry]) => sum + entry.total, 0))}</span>
           </header>
-          {#if projects.length > 0}
-            <ul class="mini">
+          <ul class="mini">
               {#each projects as [project, entry] (project)}
                 {#each entry.items as item, index (index)}
                   <li>
@@ -240,11 +221,8 @@
                   </li>
                 {/if}
               {/each}
-            </ul>
-            <p class="more-line note">{strings.message("brief-offtracker-note")}</p>
-          {:else}
-            {@render notPorted("outside_tracker")}
-          {/if}
+          </ul>
+          <p class="more-line note">{strings.message("brief-offtracker-note")}</p>
         </section>
       {/if}
     {/if}

@@ -1,6 +1,6 @@
 <script lang="ts">
   // The app's shell: the skip link, the sidebar and the section the address names (lib/route.ts). The screens come
-  // with their slices; the ones that are not here yet say so (Later.svelte).
+  // with their slices, and a section appears only once its screen exists.
   import { onMount, tick, untrack } from "svelte";
 
   import type { BriefView, LanguageTag, Settings as Saved, SettingsChange } from "./lib/bindings";
@@ -13,7 +13,6 @@
   import { href, parse, type Route, same, type Section } from "./lib/route";
   import Brief from "./screens/Brief.svelte";
   import Console from "./screens/Console.svelte";
-  import Later from "./screens/Later.svelte";
   import Moviola from "./screens/Moviola.svelte";
   import Settings, { type Updates } from "./screens/Settings.svelte";
   import Help from "./shell/Help.svelte";
@@ -111,8 +110,6 @@
     }
   }
 
-  const LATER: Record<string, string> = { daily: "nav-daily" };
-
   /** The screens that say themselves when they have drawn: their data comes later than the frame. */
   const SELF_SETTLING: readonly Section[] = ["brief", "moviola", "console"];
 
@@ -138,7 +135,7 @@
 
   // The keyboard: g and a letter goes to a section within 1.2 s, ? opens the help (its Esc is the dialog's own).
   // A letter acts only when no field holds the focus and no modifier is held; Esc leaves a field.
-  const GO: Record<string, Section> = { b: "brief", d: "daily", m: "moviola", c: "console", s: "settings" };
+  const GO: Record<string, Section> = { b: "brief", m: "moviola", c: "console", s: "settings" };
   let going: ReturnType<typeof setTimeout> | null = null;
   let help = $state(false);
   let opener: HTMLElement | null = null;
@@ -207,11 +204,8 @@
   <a class="skip" href="#main" onclick={skip}>{words.message("nav-skip")}</a>
   <Sidebar
     strings={words}
-    {catalogFor}
     {product}
-    {saving}
     current={route.section}
-    onlanguage={changeLanguage}
     onhelp={openHelp}
     {quota}
   />
@@ -236,8 +230,6 @@
       <Console strings={words} source={consoleSource} {...onsettled ? { onsettled } : {}} />
     {:else if route.section === "settings"}
       <Settings strings={words} {catalogFor} {look} {saving} {login} {updates} onlook={changeLook} onlanguage={changeLanguage} onlogin={changeLogin} />
-    {:else}
-      <Later strings={words} title={LATER[route.section] ?? "nav-brief"} />
     {/if}
   </main>
   {#if help}

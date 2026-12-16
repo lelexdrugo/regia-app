@@ -1,7 +1,7 @@
 // Where the app is: the address after #, and nothing else. The sidebar, the keyboard and a reload agree on it,
 // and a query after ? is left to whoever wrote it (the harness's fixtures).
 
-export const SECTIONS = ["brief", "daily", "moviola", "console", "settings"] as const;
+export const SECTIONS = ["brief", "moviola", "console", "settings"] as const;
 export type Section = (typeof SECTIONS)[number];
 
 /** The areas of the settings this version has. */
