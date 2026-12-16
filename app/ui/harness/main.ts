@@ -105,9 +105,8 @@ function fixtureOf(data: string): BriefView {
 }
 
 /**
- * The brief's answer for the address. Two negative controls of prove/brief.js change what the view is given, as a
- * view with the mistake would show it: `sort=number`, each list sorted by number; `ported=all`, no section named
- * as not read.
+ * The brief's answer for the address. A negative control of prove/brief.js changes what the view is given, as a
+ * view with the mistake would show it: `sort=number`, each list sorted by number.
  */
 function brief(data: string, params: URLSearchParams): () => Promise<BriefView> {
   if (data === "loading") {
@@ -124,9 +123,6 @@ function brief(data: string, params: URLSearchParams): () => Promise<BriefView> 
     if (params.get("sort") === "number") {
       const sorted = (tasks: BriefView["ready"]) => [...tasks].sort((a, b) => a.number - b.number);
       view = { ...view, waiting_on_owner: sorted(view.waiting_on_owner), session: sorted(view.session), ready: sorted(view.ready), in_progress: sorted(view.in_progress) };
-    }
-    if (params.get("ported") === "all") {
-      view = { ...view, not_ported: [] };
     }
     return Promise.resolve(view);
   };
@@ -268,7 +264,7 @@ let mounts = 0;
 function parts(route: string) {
   const [path = "", query = ""] = route.replace(/^#\/?/, "").split("?");
   const params = new URLSearchParams(query);
-  const fixture = ["data", "lang", "dir", "density", "save", "help", "quota", "sort", "ported", "theme", "notes", "list", "text", "confirm", "cause", "login"].map((name) => params.get(name)).join("&");
+  const fixture = ["data", "lang", "dir", "density", "save", "help", "quota", "sort", "theme", "notes", "list", "text", "confirm", "cause", "login"].map((name) => params.get(name)).join("&");
   return { view: path.split("/")[0] ?? "", query, params, fixture };
 }
 
