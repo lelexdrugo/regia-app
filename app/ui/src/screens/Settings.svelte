@@ -9,9 +9,10 @@
 </script>
 
 <script lang="ts">
-  // The settings this version has, in their general area: how the app looks and how dense it is. Each choice is
-  // a group of radio buttons, so the arrow keys move within it, and each saves itself. Then the updates: a
-  // button that runs the round of the start now, whose question is the system's, not the page's (#812).
+  // The settings this version has, in their general area: how the app looks and how dense it is, each a group of
+  // radio buttons, so the arrow keys move within it; whether the system opens the app at login (#481), a checkbox.
+  // Each saves itself. Then the updates: a button that runs the round of the start now, whose question is the
+  // system's, not the page's (#812).
   import type { Density, Direction, LanguageTag } from "../lib/bindings";
   import type { Catalog } from "../lib/i18n";
   import { DENSITIES, DIRECTIONS, type Look, type Saving } from "../lib/look";
