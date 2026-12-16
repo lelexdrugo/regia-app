@@ -25,7 +25,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use chrono::{DateTime, Utc};
-use regia_conformance::{lf, regia_binary, workspace_root};
+use regia_conformance::{lf, own_folders, regia_binary, workspace_root};
 use regia_core::moviola::pyjson::{self, Json, Object};
 use regia_core::moviola::{self, ActivityStore, Consolidated, Pruned, Report, Upserted};
 use regia_exec::{Pin, Program, python};
@@ -265,13 +265,12 @@ fn command_store(step: &Object, root: &Path) -> Option<PathBuf> {
 }
 
 /// The product's binary on `args`, as the oracle runs the prototype's `cli.main`: the store in the prototype's variable
-/// or not set, the state folder in the case's `rt/`, the clock at the step's instant and the catalog in Italian; the
-/// registry in the prototype's variable when `registry` names one, the variable out of the environment otherwise.
-/// Nothing of the machine's dossier or engine.
+/// or not set, the state folder (and the home and the configuration's folder, `own_folders`) in the case's `rt/`, the
+/// clock at the step's instant and the catalog in Italian; the registry in the prototype's variable when `registry`
+/// names one, the variable out of the environment otherwise. Nothing of the machine's dossier or engine.
 fn launch(args: &[String], step: &Object, root: &Path, registry: Option<&Path>) -> Ran {
     common::built(&BINARIES);
-    let launch = regia_exec::harness::launch(&regia_binary(), args, root)
-        .env(&prototype_env_var("RUNTIME"), root.join("rt"))
+    let launch = own_folders(regia_exec::harness::launch(&regia_binary(), args, root), &root.join("rt"))
         .env(&env_var("NOW"), text(step, "now"))
         .env(&env_var("LANG"), "it")
         .without(&env_var("ENGINE"))
