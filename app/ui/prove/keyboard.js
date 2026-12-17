@@ -217,7 +217,7 @@ export const keyboard = {
     const nothing = await page.evaluate(`document.querySelector(".noresult")?.textContent.trim() ?? ""`);
     // One «Clear the filters» for the search and the filters (#598), right after the field.
     const clears = await all(page, "button", moviola["moviola-filter-clear"]);
-    check("a search with no moment says why, and offers one «Clear the filters»", nothing.includes("«zzzz»") && clears.length === 1, `${nothing.slice(0, 70)} · ${clears.length}`);
+    check("a search with no moment says why, and offers one «Clear the filters»", nothing.includes("“zzzz”") && clears.length === 1, `${nothing.slice(0, 70)} · ${clears.length}`);
     await page.press("Tab");
     await page.press("Tab");
     const clearing = await focused(page);
