@@ -19,6 +19,7 @@ import type { ListMode } from "../src/lib/moviola/listbox";
 import type { MoviolaSource, ProjectSummary, Snapshot, Timeline } from "../src/lib/moviola/types";
 import { benchList, type ListBench } from "./bench";
 import { SECTIONS } from "../src/lib/route";
+import { Updates } from "../src/lib/updates.svelte";
 import { appRenderer, type Check, type CorpusCase, loadFonts, type Renderer, v07 } from "../src/lib/v07";
 import App from "../src/App.svelte";
 import briefs from "./brief.json";
@@ -102,6 +103,26 @@ function fixtureOf(data: string): BriefView {
     throw new Error(`no brief fixture named ${data}`);
   }
   return view;
+}
+
+/**
+ * The app's updates on a fixture (#834): `update=ready` has a release waiting, so the notice shows in the corner and
+ * Settings offers the restart; `update=failed` is an install that failed. None otherwise, as in a smoke build.
+ */
+function updatesOf(params: URLSearchParams): Updates | null {
+  const kind = params.get("update");
+  if (kind !== "ready" && kind !== "failed") {
+    return null;
+  }
+  const updates = new Updates({
+    version: "0.0.6",
+    check: () => Promise.resolve(kind === "ready" ? { kind: "ready", version: "0.0.7" } : { kind: "up_to_date" }),
+    install: () => Promise.reject(new Error("the harness installs nothing")),
+  });
+  if (kind === "failed") {
+    updates.installFailed = true;
+  }
+  return updates;
 }
 
 /**
@@ -264,7 +285,7 @@ let mounts = 0;
 function parts(route: string) {
   const [path = "", query = ""] = route.replace(/^#\/?/, "").split("?");
   const params = new URLSearchParams(query);
-  const fixture = ["data", "lang", "dir", "density", "save", "help", "quota", "sort", "theme", "notes", "list", "text", "confirm", "cause", "login"].map((name) => params.get(name)).join("&");
+  const fixture = ["data", "lang", "dir", "density", "save", "help", "quota", "sort", "theme", "notes", "list", "text", "confirm", "cause", "login", "update"].map((name) => params.get(name)).join("&");
   return { view: path.split("/")[0] ?? "", query, params, fixture };
 }
 
@@ -342,6 +363,7 @@ async function show(): Promise<void> {
       done,
       ...settingsOf(params),
       quota,
+      updates: updatesOf(params),
       moviola: moviolaOf(data, params),
       consoleSource: consoleOf(data, params),
       observeTheme,

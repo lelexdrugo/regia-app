@@ -15,7 +15,7 @@ os: string,
  */
 smoke: boolean, };
 
-export type UpdateCheck = { "kind": "up_to_date" } | { "kind": "declined" } | { "kind": "installed" } | { "kind": "busy" } | { "kind": "unavailable" } | { "kind": "failed", reason: string, };
+export type UpdateCheck = { "kind": "up_to_date" } | { "kind": "ready", version: string, } | { "kind": "busy" } | { "kind": "unavailable" } | { "kind": "failed", reason: string, };
 
 export type BriefView = { waiting_on_owner: Array<TaskView>, 
 /**

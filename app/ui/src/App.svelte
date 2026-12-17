@@ -14,10 +14,12 @@
   import Brief from "./screens/Brief.svelte";
   import Console from "./screens/Console.svelte";
   import Moviola from "./screens/Moviola.svelte";
-  import Settings, { type Updates } from "./screens/Settings.svelte";
+  import type { Updates } from "./lib/updates.svelte";
+  import Settings from "./screens/Settings.svelte";
   import Help from "./shell/Help.svelte";
   import type { Quota } from "./shell/Quota.svelte";
   import Sidebar from "./shell/Sidebar.svelte";
+  import UpdateNotice from "./shell/UpdateNotice.svelte";
 
   interface Props {
     /** The catalog the app opened in. */
@@ -34,7 +36,7 @@
     save: (change: SettingsChange) => Promise<Saved>;
     /** The principal service's quota for the sidebar, or none: no command of this version gives it. */
     quota?: Quota | null;
-    /** This build's version and its round of updates (`check_for_update`), or none: the harness has no updates. */
+    /** This build's updates (lib/updates.svelte.ts), checked once at start, or none where nothing updates. */
     updates?: Updates | null;
     /** The moviola's portfolio and timelines: the app's commands, or the harness's fixtures. */
     moviola: MoviolaSource;
@@ -191,6 +193,8 @@
 
   onMount(() => {
     addEventListener("hashchange", follow);
+    // Quietly: a failure at start shows nothing; a release ready shows its notice.
+    void updates?.check();
     if (!SELF_SETTLING.includes(route.section)) {
       void tick().then(() => onsettled?.());
     }
@@ -232,6 +236,9 @@
       <Settings strings={words} {catalogFor} {look} {saving} {login} {updates} onlook={changeLook} onlanguage={changeLanguage} onlogin={changeLogin} />
     {/if}
   </main>
+  {#if updates}
+    <UpdateNotice strings={words} {updates} />
+  {/if}
   {#if help}
     <Help strings={words} onclose={closeHelp} />
   {/if}

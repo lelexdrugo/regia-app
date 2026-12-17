@@ -45,11 +45,18 @@ fn get_app_info(store: State<'_, Store>) -> AppInfo {
     }
 }
 
-/// The round of updates the start runs, now (#812): a newer release is installed only after the native question.
-/// Async, so the main thread stays free to show that question.
+/// The check for updates (#812, #834): the webview runs it at start and from Settings. A newer release is
+/// downloaded in the background and waits for `install_update`.
 #[tauri::command]
 async fn check_for_update<R: Runtime>(app: AppHandle<R>) -> UpdateCheck {
     update::check(app).await
+}
+
+/// «Restart to update» (#834): installs the release `check_for_update` downloaded, after the plugin has verified
+/// it, and starts the app again. Takes nothing: what is installed is the core's choice, never the webview's.
+#[tauri::command]
+async fn install_update<R: Runtime>(app: AppHandle<R>) -> Result<(), String> {
+    update::install(app).await
 }
 
 /// Runs off the main thread: reading the tracker takes seconds.
@@ -192,12 +199,14 @@ fn builder<R: Runtime>(builder: tauri::Builder<R>, store: Store, moviola: Moviol
         .manage(console.host)
         .manage(console.reads)
         .manage(console.login)
+        .manage(update::Pending::default())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_autostart::init(tauri_plugin_autostart::MacosLauncher::LaunchAgent, None));
     #[cfg(feature = "smoke")]
     let builder = builder.invoke_handler(tauri::generate_handler![
         get_app_info,
         check_for_update,
+        install_update,
         get_brief,
         moviola::list_projects,
         moviola::get_timeline,
@@ -214,6 +223,7 @@ fn builder<R: Runtime>(builder: tauri::Builder<R>, store: Store, moviola: Moviol
     let builder = builder.invoke_handler(tauri::generate_handler![
         get_app_info,
         check_for_update,
+        install_update,
         get_brief,
         moviola::list_projects,
         moviola::get_timeline,
@@ -265,12 +275,9 @@ fn main() {
             #[cfg(feature = "smoke")]
             smoke::start_pings(app.handle().clone());
             open_main_window(app.handle())?;
-            // A smoke run neither asks gh nor opens a dialog nor shows an icon: it proves the webview, alone.
+            // A smoke run shows no icon in the tray: it proves the webview, alone.
             #[cfg(not(feature = "smoke"))]
-            {
-                update::start(app.handle().clone());
-                tray::build(app.handle())?;
-            }
+            tray::build(app.handle())?;
             // A controller left on starts again only with the owner's consent to the current permission mode.
             if let Err(error) = app.state::<ControllerHost>().boot() {
                 eprintln!("console: {error}");

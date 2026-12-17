@@ -733,6 +733,58 @@ h1 {
   transform: translateY(1px);
 }
 
+/* A quiet button: the second action beside a button, with no outline until hovered. */
+.btn.quiet {
+  border-color: transparent;
+  color: var(--muted);
+}
+
+.btn.quiet:hover {
+  color: var(--text);
+}
+
+/* The notices' corner (docs/design/patterns.md, «Notices»): bottom right, above the screen, out of its flow. */
+.corner {
+  position: fixed;
+  right: var(--gap);
+  bottom: var(--gap);
+  z-index: 20;
+  width: min(340px, calc(100vw - 2 * var(--gap)));
+  pointer-events: none;
+}
+
+/* A notice floats, so it has the help's shadow; it appears without an entrance, as everything here. */
+.notice-float {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: var(--card-pad);
+  background: var(--surface);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-card);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.4);
+  pointer-events: auto;
+}
+
+.notice-title {
+  margin: 0;
+  font: 600 var(--fs-body) / var(--lh-body) var(--font);
+  overflow-wrap: anywhere;
+}
+
+.notice-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.notice-actions .btn:disabled {
+  opacity: 0.6;
+  cursor: progress;
+}
+
 /* The help: keys, then words. It floats, so it alone has a shadow. */
 .help {
   max-width: min(640px, 92vw);

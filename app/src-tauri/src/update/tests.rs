@@ -2,7 +2,7 @@
 //! it, on Tauri's mock runtime, with keys made in the test. No install ever succeeds here: on Windows a
 //! successful one starts an installer and ends the process.
 
-use std::cell::{Cell, RefCell};
+use std::cell::RefCell;
 use std::io::Cursor;
 
 use base64::Engine;
@@ -169,69 +169,50 @@ fn served(manifest: &Value, package: &[u8]) -> Channel<Served> {
     Channel::at(BASE, Served { answers, asked: RefCell::new(Vec::new()) })
 }
 
-/// The test's own answers to the native questions (§3.8): compiled in tests only, never in a build (V26).
-struct Answering {
-    yes: bool,
-    asked: Cell<u32>,
-    told: RefCell<Vec<String>>,
-}
-
-impl Answering {
-    fn new(yes: bool) -> Answering {
-        Answering { yes, asked: Cell::new(0), told: RefCell::new(Vec::new()) }
-    }
-}
-
-impl Confirm for Answering {
-    fn install(&self, offered: &str) -> bool {
-        assert_eq!(offered, "9.9.9");
-        self.asked.set(self.asked.get() + 1);
-        self.yes
-    }
-
-    fn failed(&self, reason: &str) {
-        self.told.borrow_mut().push(reason.to_owned());
-    }
-}
-
 fn token() -> Token {
     Token::parse(b"canary-bearer-7f3a-not-a-real-token\n").unwrap()
 }
 
 #[test]
-fn nothing_is_downloaded_until_the_user_says_yes() {
+fn a_newer_release_is_downloaded_and_waits_for_the_click() {
     let app = app();
     let key = TestKey::new();
     let bytes = b"a package".to_vec();
     let channel = served(&manifest("9.9.9", &url(), &key.sign(&bytes, Some("9.9.9"))), &bytes);
-    let no = Answering::new(false);
-    let outcome = round(app.handle(), &channel, Some(&token()), &Selector::Latest, &key.public(), &no);
-    assert_eq!(outcome, Ok(Outcome::Declined));
-    assert_eq!(no.asked.get(), 1);
-    assert!(!channel_asked(&channel).iter().any(|url| url.ends_with("/assets/12")), "the package was downloaded");
+    let Found::Ready(ready) = fetch(app.handle(), &channel, None, &Selector::Latest, &key.public()).unwrap() else {
+        panic!("a newer release was not found");
+    };
+    assert_eq!(ready.version(), "9.9.9");
+    assert!(channel_asked(&channel).iter().any(|url| url.ends_with("/assets/12")), "the package was not downloaded");
+    // It waits, uninstalled, until «Restart to update» takes it, once.
+    let pending = Pending::default();
+    pending.put(ready);
+    assert_eq!(pending.version().as_deref(), Some("9.9.9"));
+    assert!(pending.take().is_some());
+    assert!(pending.take().is_none(), "the same package could be installed twice");
 }
 
 #[test]
-fn an_accepted_package_that_does_not_verify_is_not_installed_and_the_user_is_told() {
+fn a_package_that_does_not_verify_is_not_installed() {
     let app = app();
     let (ours, theirs) = (TestKey::new(), TestKey::new());
     let bytes = b"a package".to_vec();
     let channel = served(&manifest("9.9.9", &url(), &theirs.sign(&bytes, Some("9.9.9"))), &bytes);
-    let yes = Answering::new(true);
-    let outcome = round(app.handle(), &channel, Some(&token()), &Selector::Latest, &ours.public(), &yes);
-    assert!(outcome.is_err(), "{outcome:?}");
-    assert!(channel_asked(&channel).iter().any(|url| url.ends_with("/assets/12")), "the package was read");
-    assert_eq!(yes.told.borrow().len(), 1, "the user was not told");
+    // A draft named by its tag reads with the token: the same round, the same check at install.
+    let Found::Ready(ready) = fetch(app.handle(), &channel, Some(&token()), &Selector::Latest, &ours.public()).unwrap() else {
+        panic!("a newer release was not found");
+    };
+    assert!(ready.install().is_err(), "a package signed by another key was installed");
 }
 
 #[test]
-fn an_older_release_asks_nothing() {
+fn an_older_release_downloads_nothing() {
     let app = app();
     let key = TestKey::new();
     let channel = served(&manifest("0.0.0", &url(), &key.sign(b"x", Some("0.0.0"))), b"x");
-    let silent = Answering::new(true);
-    assert_eq!(round(app.handle(), &channel, None, &Selector::Latest, &key.public(), &silent), Ok(Outcome::UpToDate));
-    assert_eq!(silent.asked.get(), 0);
+    let found = fetch(app.handle(), &channel, None, &Selector::Latest, &key.public()).unwrap();
+    assert!(matches!(found, Found::UpToDate));
+    assert!(!channel_asked(&channel).iter().any(|url| url.ends_with("/assets/12")), "a package was downloaded");
 }
 
 fn channel_asked(channel: &Channel<Served>) -> Vec<String> {

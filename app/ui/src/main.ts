@@ -16,11 +16,13 @@ import {
   getSettings,
   getSnapshot,
   getTimeline,
+  installUpdate,
   listProjects,
   setControllerState,
   setSettings,
 } from "./lib/ipc";
 import { draw } from "./lib/look";
+import { Updates } from "./lib/updates.svelte";
 
 async function start(): Promise<void> {
   const [info, settings] = await Promise.all([getAppInfo(), getSettings()]);
@@ -46,7 +48,7 @@ async function start(): Promise<void> {
       load: getBrief,
       settings,
       save: setSettings,
-      updates: { version: info.version, check: checkForUpdate },
+      updates: new Updates({ version: info.version, check: checkForUpdate, install: installUpdate }),
       moviola: { projects: listProjects, timeline: (project: string) => getTimeline(project), snapshot: getSnapshot },
       consoleSource: { feed: getConsoleFeed, act: setControllerState },
       onsettled: () => {

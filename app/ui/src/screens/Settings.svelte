@@ -1,21 +1,12 @@
-<script module lang="ts">
-  import type { UpdateCheck } from "../lib/bindings";
-
-  /** This build's version, and the round of updates the core runs at start, run now (`check_for_update`). */
-  export interface Updates {
-    version: string;
-    check: () => Promise<UpdateCheck>;
-  }
-</script>
-
 <script lang="ts">
   // The settings this version has, in their general area: how the app looks and how dense it is, each a group of
   // radio buttons, so the arrow keys move within it; whether the system opens the app at login (#481), a checkbox.
-  // Each saves itself. Then the updates: a button that runs the round of the start now, whose question is the
-  // system's, not the page's (#812).
-  import type { Density, Direction, LanguageTag } from "../lib/bindings";
+  // Each saves itself. Then the updates (#834): the version, and «Check for updates», or «Restart to update» when a
+  // newer release is ready, the same offer as the notice in the corner.
+  import type { Density, Direction, LanguageTag, UpdateCheck } from "../lib/bindings";
   import type { Catalog } from "../lib/i18n";
   import { DENSITIES, DIRECTIONS, type Look, type Saving } from "../lib/look";
+  import type { Updates } from "../lib/updates.svelte";
   import LanguageSwitch from "../shell/LanguageSwitch.svelte";
 
   interface Props {
@@ -35,27 +26,17 @@
 
   let { strings, catalogFor, look, saving, onlook, onlanguage, login, onlogin, updates = null }: Props = $props();
 
-  let checking = $state(false);
-  let heard: UpdateCheck | null = $state(null);
-
-  const HEARD: Record<Exclude<UpdateCheck["kind"], "failed">, string> = {
+  /** What a check the person asked for found, when it is not a release to install. */
+  const HEARD: Record<Exclude<UpdateCheck["kind"], "ready">, string> = {
     up_to_date: "settings-updates-current",
-    declined: "settings-updates-declined",
-    installed: "settings-updates-installed",
     busy: "settings-updates-busy",
     unavailable: "settings-updates-unavailable",
+    failed: "settings-updates-failed",
   };
 
-  async function check(run: Updates): Promise<void> {
-    checking = true;
-    heard = null;
-    try {
-      heard = await run.check();
-    } catch (error) {
-      heard = { kind: "failed", reason: String(error) };
-    } finally {
-      checking = false;
-    }
+  /** The message of what a check found; a release ready has its own line, with its version, above. */
+  function heardKey(kind: UpdateCheck["kind"]): string {
+    return kind === "ready" ? "settings-updates-check" : HEARD[kind];
   }
 
   const DIRECTION_NAMES: Record<Direction, string> = {
@@ -142,14 +123,26 @@
           <p class="note" id="setting-updates-help">{strings.message("settings-updates-help", { version: run.version })}</p>
         </div>
         <div class="choices">
-          <button type="button" class="btn" disabled={checking} aria-describedby="setting-updates-help" onclick={() => check(run)}>
-            {strings.message(checking ? "settings-updates-checking" : "settings-updates-check")}
-          </button>
+          {#if run.ready}
+            <button type="button" class="btn" disabled={run.installing} aria-describedby="setting-updates-help" onclick={() => run.install()}>
+              {strings.message(run.installing ? "update-installing" : "update-restart")}
+            </button>
+          {:else}
+            <button type="button" class="btn" disabled={run.checking} aria-describedby="setting-updates-help" onclick={() => run.check(true)}>
+              {strings.message(run.checking ? "settings-updates-checking" : "settings-updates-check")}
+            </button>
+          {/if}
           <p class="note" role="status">
-            {#if heard?.kind === "failed"}
-              <span class="warning">{strings.message("settings-updates-failed")}</span>
-            {:else if heard}
-              {strings.message(HEARD[heard.kind])}
+            {#if run.ready}
+              {strings.message("settings-updates-ready", { version: run.ready })}
+            {:else if run.installFailed}
+              <span class="warning">{strings.message("update-install-failed")}</span>
+            {:else if run.asked && run.heard && !run.checking}
+              {#if run.heard.kind === "failed"}
+                <span class="warning">{strings.message(HEARD.failed)}</span>
+              {:else}
+                {strings.message(heardKey(run.heard.kind))}
+              {/if}
             {/if}
           </p>
         </div>

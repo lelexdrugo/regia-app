@@ -24,6 +24,10 @@ export const VIEWS = [
   // The comfortable density is larger in every measure, and the setup may choose it (#483).
   "#/brief?data=worst&density=comfortable",
   "#/settings?data=demo&density=comfortable&dir=nero",
+  // The notice of an update in the corner, over a screen, and Settings offering it (#834); an install that failed.
+  "#/brief?data=demo&update=ready",
+  "#/settings?data=demo&update=ready",
+  "#/brief?data=worst&update=failed",
   // The help, open over a screen: the keys and the words.
   "#/settings?data=demo&help=1",
   // The sidebar's quota on a fixture (#439/D29), under and over the 75 % where nothing starts by itself.

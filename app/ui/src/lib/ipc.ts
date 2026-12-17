@@ -18,9 +18,14 @@ export function getAppInfo(): Promise<AppInfo> {
   return invoke<AppInfo>("get_app_info");
 }
 
-/** The round of updates, now (#812): the core asks the native question itself, and this hears what it did. */
+/** Checks for a newer release; the core downloads it and answers whether one is ready (#812, #834). */
 export function checkForUpdate(): Promise<UpdateCheck> {
   return invoke<UpdateCheck>("check_for_update");
+}
+
+/** «Restart to update»: installs the release the check downloaded; the app closes. Rejects when it couldn't. */
+export function installUpdate(): Promise<void> {
+  return invoke<void>("install_update");
 }
 
 /** Rejects with the core's error, as text. */
