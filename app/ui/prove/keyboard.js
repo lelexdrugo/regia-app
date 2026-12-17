@@ -151,9 +151,9 @@ export const keyboard = {
     const skipped = await focused(page);
     check("the skip link puts the focus on the screen's heading", skipped?.role === "heading" && skipped.name === "Brief", named(skipped));
 
-    // The settings, with the arrow keys: Black after Room and Sheet, then the comfortable density, each saved.
+    // The settings, with the arrow keys: Black after Dark and Light, then the comfortable density, each saved.
     await fresh(page, harness, "#/settings?data=demo&lang=en");
-    await focus(page, await find(page, "radio", "Room"));
+    await focus(page, await find(page, "radio", "Dark"));
     await page.press("ArrowRight");
     await page.press("ArrowRight");
     await focus(page, await find(page, "radio", "Compact"));

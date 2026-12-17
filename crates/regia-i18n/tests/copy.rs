@@ -11,10 +11,6 @@ const PROMISES: &[(&str, &[&str])] = &[
     ("it", &["questa versione", "prossima versione", "prossime versioni", "una prossima", "non ancora portat", "in arrivo"]),
 ];
 
-/// Messages only the command line prints, while it still runs commands through the prototype. They go when the
-/// last command is native (issue 833 tracks the command line's wording).
-const COMMAND_LINE_ONLY: &[&str] = &["facade-not-ported", "brief-partial"];
-
 fn locales() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("locales")
 }
@@ -46,9 +42,6 @@ fn promises(language: &str, phrases: &[&str]) -> Vec<String> {
     for file in files.into_iter().filter(|path| path.extension().is_some_and(|ext| ext == "ftl")) {
         let source = fs::read_to_string(&file).unwrap();
         for (id, value) in messages(&source) {
-            if COMMAND_LINE_ONLY.contains(&id.as_str()) {
-                continue;
-            }
             let lower = value.to_lowercase();
             for phrase in phrases.iter().filter(|phrase| lower.contains(*phrase)) {
                 found.push(format!("{}: {id}: «{phrase}»", file.file_name().unwrap().to_string_lossy()));

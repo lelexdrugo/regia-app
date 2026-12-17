@@ -6,12 +6,12 @@ content-origin = { $origin ->
         [owner] Scritto da te
        *[unknown] Autore sconosciuto
     }
-content-image = Immagine omessa ({ $host })
-content-image-nohost = Immagine omessa
+content-image = Immagine non mostrata ({ $host })
+content-image-nohost = Immagine non mostrata
 content-link-refused = { $reason ->
         [scheme] collegamento non aperto: non è https
         [credentials] collegamento non aperto: contiene una password
         [too_long] collegamento non aperto: troppo lungo
        *[invalid] collegamento non aperto
     }
-content-truncated = Il testo continua oltre { $limit }: qui ne vedi l'inizio.
+content-truncated = Qui si vedono solo i primi { $limit } del testo.

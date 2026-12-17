@@ -1,7 +1,7 @@
 ### Settings.
 
 settings-title = Settings: { $area }
-settings-saved = Saved
+settings-saved = Saved.
 settings-saved-fallback = Saved. The fallback is now { $service }, because a service can't be its own fallback.
 settings-services-quota-line = { $service } has used { $pct } % of the 5-hour window: above 75 % nothing starts automatically, and the fallback starts.
 settings-services-running = It applies from the next start: agents already at work finish with the service they started on.
@@ -10,10 +10,10 @@ settings-area-general = General
 settings-area-github = GitHub
 settings-area-projects = Projects
 settings-area-about = About
-settings-services-lead = The principal is the service the orchestrator starts. The fallback starts when the principal doesn't answer before the deadline.
-settings-services-legend = Choose the principal service
-settings-services-make = Make { $service } the principal service
-settings-services-principal = principal
+settings-services-lead = The main service is the one the orchestrator starts. The fallback starts when the main service doesn't answer before the deadline.
+settings-services-legend = Choose the main service
+settings-services-make = Make { $service } the main service
+settings-services-principal = main
 settings-services-status-ready = ready
 settings-services-status-noauth = needs sign-in
 settings-services-status-missing = not installed
@@ -23,7 +23,7 @@ settings-services-quota = { $service } is over the threshold: the fallback would
 settings-services-fallback = Fallback
 settings-services-fallback-none = None: I stop and tell you
 settings-services-fallback-none-short = none
-settings-services-fallback-help = It starts if the principal doesn't answer or has passed 75 % of the 5-hour window.
+settings-services-fallback-help = It starts if the main service doesn't answer or has passed 75 % of the 5-hour window.
 settings-services-timeout = Deadline
 settings-services-timeout-help = It also applies to review with another model.
 settings-services-produces = What changes
@@ -34,7 +34,7 @@ settings-jobs = Who does what
 settings-jobs-orchestrator = Orchestrator
 settings-jobs-writing = Writing and code
 settings-jobs-review = Review with another model
-settings-jobs-principal = the principal
+settings-jobs-principal = the main service
 settings-jobs-other = a service other than the writer
 settings-language = Language
 settings-language-help = It applies to the app and the CLI. Agents answer in your language.
@@ -42,9 +42,9 @@ settings-density = Density
 settings-density-compact = Compact
 settings-density-comfortable = Comfortable
 settings-look = Appearance
-settings-look-help = The room is dark; the sheet is for daytime, with a lot of light.
-dir-montaggio = Room
-dir-foglio = Sheet
+settings-look-help = Dark is for dim rooms; Light is for bright daylight.
+dir-montaggio = Dark
+dir-foglio = Light
 dir-nero = Black
 settings-github-account = Account
 settings-github-account-help = Sign-in is gh's on this machine.
@@ -64,7 +64,7 @@ settings-about-network-help = The app only talks to GitHub and the services you 
 
 ## The shell of #475: the three directions, and a save that did not happen.
 
-settings-save-failed = Not saved: { $reason }
+settings-save-failed = Couldn't save: { $reason }
 
 ## Open at login (#481).
 
@@ -79,6 +79,6 @@ settings-updates-check = Check for updates
 settings-updates-checking = Checking for updates…
 settings-updates-current = You're up to date.
 settings-updates-busy = Already checking for updates…
-settings-updates-unavailable = Updates aren't available for this build.
+settings-updates-unavailable = This copy of { -product } can't check for updates.
 settings-updates-failed = Couldn't check for updates. Try again later.
 settings-updates-ready = { -product } { $version } is ready to install.

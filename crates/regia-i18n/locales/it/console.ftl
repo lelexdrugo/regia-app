@@ -25,7 +25,7 @@ console-budget-week = Settimana
 console-budget-reset = riparte { $when }
 console-policy = Sopra il { $pct } % della finestra di 5 ore nessun avvio automatico.
 console-locks = Lock
-console-locks-empty = Nessun passo aperto.
+console-locks-empty = Nessun lock attivo.
 console-locks-until = fino alle { $when }
 console-log = Registro
 console-log-empty = Registro vuoto.
@@ -33,13 +33,13 @@ console-log-empty = Registro vuoto.
 ## The controller in the app (#481): its native questions and its icon in the notification area.
 
 console-confirm-title = { -product }: il controller
-console-confirm-start = Accendere il controller? Fa un giro ogni { $minutes } minuti e avvia un passo per ogni progetto con del lavoro, finché non lo metti in pausa o lo spegni.
+console-confirm-start = Accendere il controller? Ogni { $minutes } minuti cerca del lavoro e avvia un passo per ogni progetto che ne ha, finché non lo metti in pausa o lo spegni.
 console-confirm-resume = Riprendere il controller? Il prossimo giro parte adesso, se nessun altro controller tiene il lock.
 console-confirm-round = Fare un giro adesso? Se un progetto ha del lavoro, parte un passo.
 console-permission-mode = I worker partono senza chiedere approvazioni e senza sandbox: possono leggere e modificare ogni file che il tuo utente può toccare, eseguire qualunque programma e usare la rete.
 console-permission-flags = In termini tecnici: { $flags }.
-console-consent-first = È la prima accensione del controller su questo computer: il tuo sì resta come consenso a questa modalità dei permessi. Se la modalità cambia, l'app lo chiede di nuovo.
-console-close-told = La finestra si chiude e il controller continua: è l'icona nell'area di notifica. Per fermarlo, scegli «Esci» dal menu di quell'icona.
+console-consent-first = È la prima accensione del controller su questo computer: confermando, dai il consenso a questa modalità dei permessi. Se la modalità cambia, l'app lo chiede di nuovo.
+console-close-told = La finestra si chiude e il controller continua nell'area di notifica. Per fermarlo, scegli «Esci» dal menu della sua icona.
 console-tray-open = Apri
 console-tray-pause = Pausa
 console-tray-resume = Riprendi
@@ -56,31 +56,31 @@ console-state = { $state ->
    *[off] Spento: nessun giro parte finché non lo accendi.
 }
 console-state-label = Controller
-console-stopping = Finisce il giro in corso, poi rilascia il lock.
+console-stopping = Finisce il giro in corso, poi si ferma.
 console-round-running = È in corso un giro.
-console-blocked-by = Chi tiene il lock:
+console-blocked-by = Lock tenuto da:
 console-error-lead = Che cosa è successo:
 console-pause = Pausa
 console-resume = Riprendi
 console-round = Fai un giro
-console-acting = Aspetto la tua risposta nella finestra del sistema…
+console-acting = In attesa della tua risposta nella finestra di sistema…
 console-act-failed = Il controller non ha risposto:
 console-consent-given = Hai dato il consenso a questa modalità dei permessi il { $when }.
-console-consent-missing = Nessun consenso per ora: la prima accensione lo chiede, in una finestra del sistema.
-console-mode = La modalità dei permessi dei worker
-console-agent = L'agente dei passi:
+console-consent-missing = Nessun consenso per ora: ti verrà chiesto alla prima accensione.
+console-mode = Modalità dei permessi dei worker
+console-agent = I passi usano:
 console-close-note = Mentre il controller è acceso o in pausa, chiudere la finestra non lo ferma: l'app resta nell'area di notifica.
-console-loading = Leggo la console…
-console-error = La console non si è letta:
+console-loading = Caricamento della console…
+console-error = Impossibile leggere la console:
 console-updated = Aggiornata alle { $when }
 console-budget-not-measured = non misurata
-console-budget-probe-off = Le sonde dell'uso sono spente nelle impostazioni degli agenti: non si chiede niente, quindi non si misura niente.
+console-budget-probe-off = Il rilevamento dell'uso è spento nelle impostazioni degli agenti, quindi non si misura niente.
 console-budget-left = { $left } % rimasto
 console-budget-reset-in = riparte alle { $when }, fra { $in }
-console-budget-not-open = non aperta: parte con il primo messaggio
+console-budget-not-open = non ancora iniziata: parte con il primo messaggio
 console-budget-unknown = sconosciuta:
-console-budget-reading = Leggo la quota…
-console-budget-error = La quota non si è letta:
+console-budget-reading = Caricamento della quota…
+console-budget-error = Impossibile leggere la quota:
 console-budget-plan = piano { $plan }
 console-steps-col-agent = Agente
 console-steps-col-state = Stato
@@ -95,16 +95,16 @@ console-lock-state = { $state ->
 console-lock-controller = il lock del controller
 console-lock-expires = scade fra { $in }
 console-projects = Progetti
-console-projects-empty = Nessun progetto conosciuto per ora.
-console-projects-reading = Leggo i dossier…
-console-projects-error = I dossier non si sono letti:
-console-dossier-ok = dossier in ordine
-console-project-last = L'ultimo giro: { $what }
-dossier-branch-not-pushed = un branch di worker non pushato
-dossier-product-without-clone = un prodotto senza clone qui
+console-projects-empty = Ancora nessun progetto.
+console-projects-reading = Caricamento dei progetti…
+console-projects-error = Impossibile leggere i progetti:
+console-dossier-ok = tutto in ordine
+console-project-last = Ultimo giro: { $what }
+dossier-branch-not-pushed = un branch di un worker non inviato
+dossier-product-without-clone = un repository di prodotto non clonato su questo computer
 console-log-filter = Mostra
 console-log-all = Tutto
-console-log-controller = I giri del controller
+console-log-controller = Giri del controller
 console-log-you = Le tue azioni
 console-log-failures = { $n ->
     [one] 1 fallimento
@@ -120,49 +120,49 @@ console-log-by-controller = controller
 console-log-by-you = tu
 console-decision = { $name ->
     [launch] Ha avviato un passo.
-    [no_launch] Non ha avviato passi.
-    [precheck_broken] Il precheck si è rotto: non è partito niente.
+    [no_launch] Nessun passo avviato.
+    [precheck_broken] Il precheck non è riuscito: non è partito niente.
     [idle] Niente da fare.
     [error] Il precheck ha risposto con un errore: non è partito niente.
-    [unexpected_exit] Il precheck è finito come non doveva: non è partito niente.
+    [unexpected_exit] Il precheck si è interrotto in modo inatteso: non è partito niente.
     [incoherent] La risposta del precheck non tornava: non è partito niente.
     [truncated] La risposta del precheck è arrivata tagliata: non è partito niente.
     [resumed] Ha ripreso una sessione ferma.
-    [resume_error] Una ripresa non è riuscita.
-    [suspended] Aspetta: una sessione è sospesa finché la sua quota non riparte.
-    [to_resume] Aspetta: una sessione ferma la riprendi tu.
+    [resume_error] Impossibile riprendere una sessione.
+    [suspended] In attesa: una sessione è sospesa finché la sua quota non riparte.
+    [to_resume] In attesa: una sessione ferma la riprendi tu.
    *[other] Il giro è finito, nelle parole del controller:
 }
 console-round-failed = Il giro non è riuscito:
-console-round-wakeup = Al ritorno da una sospensione del computer: subito un giro.
-console-round-budget = La quota non si è letta: niente parte da solo finché non si legge.
+console-round-wakeup = Giro subito dopo il risveglio del computer.
+console-round-budget = Impossibile leggere la quota: niente parte da solo finché non si legge.
 console-why = Perché:
 console-reason = { $name ->
     [new_activity-ready] ci sono task pronti
     [new_activity-reports] sono arrivati report nuovi
     [new_activity-answers] hai risposto a una decisione
     [new_activity-inbox] ci sono idee nuove nell'Inbox
-    [new_activity-leases] alcune lease sono scadute
+    [new_activity-leases] alcune prenotazioni di task sono scadute
     [new_activity-backlog] ci sono idee da formulare
     [new_activity-silent_workers] un worker tace
     [idle-no_event] niente di nuovo dall'ultimo giro
     [idle-busy] un passo è già in corso
     [idle-wip_limit] i progetti sono al limite del lavoro in corso
-    [idle-budget] la quota ha passato la soglia degli avvii automatici
-    [idle-proposals_exhausted] il tetto delle proposte è raggiunto
+    [idle-budget] la quota ha passato il limite degli avvii automatici
+    [idle-proposals_exhausted] il limite delle proposte è raggiunto
     [idle-waiting_on_owner] tutto aspetta te
     [idle-work_in_progress] c'è lavoro in corso
     [terminal_state-objective_done] l'obiettivo è fatto
     [terminal_state-stall] il progetto è in stallo
     [error-tracker] il tracker non ha risposto: il computer può essere offline
     [error-runtime] il runtime non è riuscito
-    [error-unreadable] un file non si è letto
+    [error-unreadable] un file non si è potuto leggere
     [error-internal] un errore interno
    *[other] nelle parole del controller
 }
 console-row-action = { $name ->
     [launched] passo avviato
-    [skipped_alive] saltato: il suo passo è ancora vivo
+    [skipped_alive] saltato: il suo passo è ancora in corso
     [skipped_suspended] saltato: sospeso
     [postponed] rinviato: il giro ha raggiunto il suo limite di passi
     [launch_error] l'avvio non è riuscito
@@ -183,4 +183,4 @@ console-journal-outcome = { $outcome ->
     [failed] Non è riuscito:
    *[done] Fatto.
 }
-console-journal-consent = Con questo, il tuo consenso alla modalità dei permessi.
+console-journal-consent = Hai dato anche il consenso alla modalità dei permessi.

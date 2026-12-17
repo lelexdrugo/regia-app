@@ -103,7 +103,7 @@ This file is the visual system of the desktop app, for anyone who adds or change
 - [`docs/design/writing.md`](docs/design/writing.md): how the app speaks, every string in both languages.
 - [`docs/design/patterns.md`](docs/design/patterns.md): how the app behaves as a desktop app (notices, dialogs, updates, states, keyboard).
 
-The tokens above are the default look, *Room*. The values of all three looks live in [`app/ui/src/tokens.css`](app/ui/src/tokens.css), which is the normative source; `prove/contrast.js` checks every pair in every look.
+The tokens above are the default look, *Dark* (in the code, `montaggio`: the editing room). The values of all three looks live in [`app/ui/src/tokens.css`](app/ui/src/tokens.css), which is the normative source; `prove/contrast.js` checks every pair in every look.
 
 ## Overview
 
@@ -111,7 +111,7 @@ The tokens above are the default look, *Room*. The values of all three looks liv
 
 regia is an editing table in a dark room with a single lamp. Everything is warm black; the lamp marks only three things: what asks for your decision, what is selected, and time. The person who opens it several times a day comes to decide in minutes, often early or late, so the room is quiet and the lamp is found from across it.
 
-It is a working tool, not a showcase. Fast scanning and trust in what you read come first, so the surfaces are flat, the radii tight, the type a newspaper grotesk that stays crisp at 13 px, and nothing performs an entrance. Two other looks exist for other light: *Sheet*, a neutral paper with dark amber for bright days, and *Black*, pure black with white strokes and a cool accent.
+It is a working tool, not a showcase. Fast scanning and trust in what you read come first, so the surfaces are flat, the radii tight, the type a newspaper grotesk that stays crisp at 13 px, and nothing performs an entrance. Two other looks exist for other light: *Light* (`foglio`), a neutral paper with dark amber for bright days, and *Black* (`nero`), pure black with white strokes and a cool accent.
 
 **Key Characteristics:**
 - Warm blacks, one hue: the lamp.

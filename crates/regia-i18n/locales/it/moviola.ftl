@@ -5,7 +5,7 @@ moviola-sub = { $n ->
         [one] { $n } momento su { $p } progetti, in sola lettura.
        *[other] { $n } momenti su { $p } progetti.
     }
-moviola-sub-empty = Ancora nessun momento: il cronista scrive il primo a fine giornata.
+moviola-sub-empty = Ancora nessun momento. Il primo compare a fine giornata.
 moviola-readonly = Sola lettura. Scritta dal cronista ogni sera: ultimo giro { $when }
 moviola-lanes-note = Più larga è la corsia, più worker lavoravano insieme quel giorno. Il puntino accanto a un segno: difetti aperti (rosso) o tutti chiusi (verde).
 moviola-search-clear = Svuota la ricerca
@@ -25,7 +25,7 @@ moviola-noresult = Nessun momento corrisponde. Prova una parola sola.
 moviola-empty-table = Nessun momento ancora.
 moviola-detail = Momento scelto
 moviola-nothing-title = Scegli un momento
-moviola-nothing-body = Clicca un segno sulle corsie o una riga dell'elenco: qui leggi prima il perché, poi i numeri.
+moviola-nothing-body = Clicca un segno sulle corsie o una riga dell'elenco per vederne il perché e i numeri.
 moviola-why = Perché
 moviola-numbers = I numeri
 moviola-health = Salute
@@ -67,7 +67,7 @@ moviola-projects-sub = { $n ->
     }
 moviola-projects-empty = Nessun progetto ha ancora una cartella su questo computer.
 moviola-projects-note = Apri un progetto per vederne la storia: una corsia per ogni direzione presa.
-moviola-error-lead = Non riesco a leggere la moviola:
+moviola-error-lead = Impossibile leggere la moviola:
 moviola-project-none = ancora nessun momento
 moviola-project-counts = { $milestones ->
         [one] un momento
@@ -103,7 +103,7 @@ moviola-changed = Che cosa è cambiato
 moviola-open-decisions = Decisioni aperte
 moviola-risks = Rischi
 moviola-next-step = Prossimo passo
-moviola-claims = Claim cambiati
+moviola-claims = Affermazioni cambiate
 moviola-deviations = Deviazioni dal piano
 moviola-deviation = { $plan } → { $deviation }: { $reason } ({ $impact })
 moviola-none = nessuna voce
@@ -115,33 +115,33 @@ moviola-checks = Controlli
 moviola-found = Difetti trovati
 moviola-closed = Chiusi
 moviola-work = Come ci si è arrivati
-moviola-work-sub = Chi ha lavorato, per task, dagli aggregati della moviola.
+moviola-work-sub = Chi ha lavorato, task per task.
 moviola-no-tasks = Il momento non cita nessun task.
-moviola-no-aggregate = Nessun aggregato per questo task: il suo processo non è dichiarato.
+moviola-no-aggregate = Nessuna traccia del lavoro su questo task: il suo processo non è dichiarato.
 moviola-task-head = #{ $task } · round { $round } · sottoagenti { $subagents }
 moviola-model-use = { $agent } · { $model } · effort { $effort } · { $sessions ->
-        [one] un dispatch
-       *[other] { $sessions } dispatch
+        [one] un avvio
+       *[other] { $sessions } avvii
     }
 moviola-model-cited = { $agent } · { $model } · effort { $effort } · { $sessions ->
         [one] una sessione citata dal report, lavoro in sessione
        *[other] { $sessions } sessioni citate dal report, lavoro in sessione
     }
-moviola-no-session = Nessuna sessione registrata qui: chi ha lavorato non si sa su questa macchina.
+moviola-no-session = Nessuna sessione registrata su questo computer: chi ha lavorato non si sa.
 moviola-check = controllo { $kind }: { $outcome }
 moviola-check-model = controllo { $kind }: { $outcome } · { $model }
 moviola-task-defects = difetti trovati { $found } · chiusi { $closed }
 moviola-task-closes = chiude { $refs }
 moviola-tokens = token: in { $input } · out { $output } · cache letta { $read } · cache scritta { $written }
-moviola-no-tokens = Token non registrati qui: vengono dalle sessioni che questa macchina legge.
+moviola-no-tokens = Nessun conteggio di token qui: vengono dalle sessioni registrate su questo computer.
 moviola-issues = Issue
 moviola-commits = Commit
 moviola-reports = Report
-moviola-not-here = non presente su questa macchina
+moviola-not-here = non presente su questo computer
 moviola-tracker-project = Il Project del tracker
-moviola-notes-loading = Leggo le note del momento…
-moviola-notes-failed = Le note del momento non si leggono:
-moviola-notes-none = Il cronista non ha scritto note per questo momento.
+moviola-notes-loading = Caricamento delle note…
+moviola-notes-failed = Impossibile leggere le note:
+moviola-notes-none = Nessuna nota per questo momento.
 moviola-link-note = Copia l'indirizzo per aprirlo nel browser:
 
 ## La ricerca di un momento (#487): una parola, un #numero; Esc la svuota, Invio apre il primo trovato.
@@ -151,7 +151,7 @@ moviola-search-count = { $n ->
        *[other] { $n } momenti su { $total }
     }
 moviola-results = Momenti trovati
-moviola-search-none = Nessun momento corrisponde a «{ $query }». La ricerca vuole ogni parola nel titolo, nel tipo o nella corsia di un momento, e ogni #numero fra i task che cita.
+moviola-search-none = Nessun momento corrisponde a «{ $query }». Ogni parola deve comparire nel titolo, nel tipo o nella corsia di un momento, e ogni #numero fra i task che cita.
 moviola-search-none-task = Nessun momento cita il task #{ $task }.
 
 ## «Copia per la chat» nel fotogramma (#487): cinque righe, solo puntatori, sotto i 1.500 caratteri.
@@ -174,11 +174,11 @@ moviola-keys-lanes = Sul palco: il momento più vicino nella corsia sopra o sott
 moviola-keys-ends = Sul palco: il primo o l'ultimo momento
 moviola-keys-zoom = Sul palco: avvicina, allontana, tutta la storia
 moviola-keys-enter = Nella ricerca: apre il primo momento trovato
-moviola-keys-escape = Svuota la ricerca; sul palco o nel fotogramma, lascia il momento
+moviola-keys-escape = Svuota la ricerca; sul palco o nel fotogramma, deseleziona il momento
 moviola-word-kinds-term = I sette tipi
 moviola-word-kinds = Un cerchio pieno è un traguardo, un rombo una decisione presa, un quadrato ambra una decisione che aspetta te, un triangolo rosso un'eccezione, un cerchio tratteggiato un'esplorazione, una punta di freccia un rientro nella linea principale, una croce una strada abbandonata.
 moviola-word-health-term = Salute
-moviola-word-health = Un alone attorno a un momento a rischio, o che aspetta te. Un momento in salute non ne ha: il colore segnala, non decora.
+moviola-word-health = Un alone attorno a un momento a rischio, o che aspetta te. Un momento in salute non ne ha.
 moviola-word-rings-term = Anelli
 moviola-word-rings = Un anello per ogni round di ciascun task che il momento cita, sopra e sotto il segno; tratteggiato quando il task non dichiara il round. Il lavoro in parallelo allarga la corsia.
 moviola-word-badges-term = Badge
@@ -217,7 +217,7 @@ moviola-at-counts = { $before } prima · { $after } dopo
 moviola-at-none = Ancora nessun momento
 moviola-at-last = Ultimo momento
 moviola-at-open = Direzioni aperte
-moviola-at-open-hint = Derivato: una direzione si chiude al primo abbandono o rientro con un genitore nella sua corsia.
+moviola-at-open-hint = Una direzione si chiude al primo abbandono o rientro.
 moviola-at-open-none = nessuna
 moviola-at-decisions = Decisioni aperte nelle sue note
 moviola-at-decisions-count = { $n ->
@@ -225,8 +225,8 @@ moviola-at-decisions-count = { $n ->
        *[other] { $n } · la prima: { $first }
     }
 moviola-at-decisions-none = nessuna nelle sue note
-moviola-at-decisions-reading = leggo le sue note…
-moviola-at-decisions-failed = le sue note non si sono potute leggere
+moviola-at-decisions-reading = caricamento delle note…
+moviola-at-decisions-failed = impossibile leggere le sue note
 moviola-directions = Direzioni
 moviola-direction-main-title = Linea principale
 moviola-direction-main = La linea del progetto: le altre corsie se ne staccano e vi rientrano.
@@ -238,7 +238,7 @@ moviola-direction-opened = Aperta da
 moviola-direction-abandoned = Abbandonata con
 moviola-direction-rejoined = Rientrata con
 moviola-direction-no-reason = Nessun motivo registrato.
-moviola-direction-no-record = Nessun record nomina questa corsia: solo i suoi momenti.
+moviola-direction-no-record = Questa corsia si conosce solo dai suoi momenti.
 moviola-direction-empty = Ancora nessun momento su questa corsia.
 moviola-groups = { $moments ->
         [one] Un momento in vista, disegnato come gruppo: ingrandisci per vederlo con i suoi anelli.
@@ -272,7 +272,7 @@ moviola-text-lead = { $n ->
     } su { $lanes ->
         [one] una corsia
        *[other] { $lanes } corsie
-    }: prima in ordine di tempo, poi direzione per direzione. La storia che il palco disegna, da leggere riga per riga.
+    }: prima in ordine di tempo, poi direzione per direzione.
 moviola-text-index = In ordine di tempo
 moviola-text-direction = Direzione:
 moviola-text-state = Stato

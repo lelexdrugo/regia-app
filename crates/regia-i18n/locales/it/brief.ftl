@@ -2,16 +2,16 @@
 
 ## Shared with the CLI, which prints the same brief.
 
-brief-waiting = Aspetta te (proposta, decisione)
+brief-waiting = Ti aspettano
 brief-session = Serve una sessione con te
 brief-ready = Pronti da eseguire
 brief-in-progress = In corso
 brief-by-project = Per progetto
 brief-nothing = (niente)
-brief-loading = Sto leggendo il brief…
-brief-error = Non riesco a leggere il brief: { $reason }
-brief-partial = Non ancora portati: gli avvisi del controller, dei dossier e di ciò che è fuori dal tracker non si vedono.
-brief-cycle = Dipendenze in ciclo, senza ordine del grafo: { $reason }
+brief-loading = Caricamento del brief…
+brief-error = Impossibile leggere il brief: { $reason }
+brief-partial = Qui non si vedono gli avvisi del controller, dei dossier e di ciò che è fuori dal tracker.
+brief-cycle = Task che dipendono l'uno dall'altro in un ciclo: { $reason }
 brief-truncated = Dipendenze lette solo in parte: { $reason }
 
 ## The app's own.
@@ -19,17 +19,23 @@ brief-truncated = Dipendenze lette solo in parte: { $reason }
 brief-title = Brief
 brief-finding = { $n ->
         [0] Niente ti aspetta. Gli agenti proseguono da soli.
-        [one] { $n } voce ti aspetta. Comincia da #{ $top }: sblocca { $unlocks } task.
-       *[other] { $n } voci ti aspettano. Comincia da #{ $top }: sblocca { $unlocks } task.
+        [one] { $n } voce ti aspetta. Comincia da #{ $top }{ $unlocks ->
+            [0] .
+           *[other] : sblocca { $unlocks } task.
+        }
+       *[other] { $n } voci ti aspettano. Comincia da #{ $top }{ $unlocks ->
+            [0] .
+           *[other] : sblocca { $unlocks } task.
+        }
     }
-brief-updated = Tracker letto alle { $when }
+brief-updated = Aggiornato alle { $when }
 brief-to-daily = Fai i giornalieri
 brief-ready-empty = Nessun task pronto.
 brief-running-empty = Nessun agente al lavoro.
-brief-dossiers = Dossier da sistemare
+brief-dossiers = Cartelle dei progetti da sistemare
 brief-offtracker = Fuori dal tracker
 brief-offtracker-more = … e altre { $n }
-brief-offtracker-note = Segnalazioni con falsi positivi noti, non decisioni.
+brief-offtracker-note = Indizi, non decisioni: alcuni possono essere sbagliati.
 brief-range = { $from }–{ $to } di { $total }
 brief-more = Mostra altre
 brief-empty = Nessuna decisione in attesa.
@@ -53,8 +59,8 @@ brief-empty-moviola = Rivedi la moviola
 queue-unlocks = sblocca { $n }
 queue-chain = catena { $n }
 dossier-unpushed = { $n ->
-        [one] { $n } commit non pushato
-       *[other] { $n } commit non pushati
+        [one] { $n } commit non inviato
+       *[other] { $n } commit non inviati
     }
 dossier-noremote = senza remoto
 dossier-missing = cartella mancante
@@ -62,19 +68,19 @@ dossier-missing = cartella mancante
 ## The app's queue, its blocks and their states. What others wrote (titles, projects, reasons, folders) is
 ## shown next to these words, never inside them.
 
-brief-error-lead = Non riesco a leggere il brief:
-brief-not-read = Non letto: il brief non si è potuto leggere.
+brief-error-lead = Impossibile leggere il brief:
+brief-not-read = Non disponibile.
 queue-due = entro il { $day }
 queue-overdue = scaduto il { $day }
 queue-unlocks-total = sblocca { $n } ({ $total } con Inbox e Proposte)
 queue-cycle = in ciclo
-brief-due-ignored = #{ $n }: la scadenza non è una data AAAA-MM-GG, quindi è ignorata:
+brief-due-ignored = #{ $n }: la scadenza non è una data valida AAAA-MM-GG, quindi è ignorata:
 brief-controller = Dal controller
-brief-controller-round = Il suo ultimo giro: { $when }.
-brief-controller-stale = Il suo ultimo giro è del { $when }, e da allora è fermo: questo può essere vecchio.
+brief-controller-round = Ultimo giro: { $when }.
+brief-controller-stale = Ultimo giro: { $when }. Da allora è fermo, quindi queste informazioni potrebbero essere vecchie.
 brief-controller-budget = { $rounds ->
-        [one] Il budget è sconosciuto da { $rounds } giro: non parte nulla da solo finché non si legge.
-       *[other] Il budget è sconosciuto da { $rounds } giri: non parte nulla da solo finché non si legge.
+        [one] La quota è sconosciuta da { $rounds } giro: niente parte da solo finché non si legge.
+       *[other] La quota è sconosciuta da { $rounds } giri: niente parte da solo finché non si legge.
     }
 brief-controller-budget-since = Sconosciuto dal { $when }.
 brief-controller-open = Da aprire a mano, oggi:

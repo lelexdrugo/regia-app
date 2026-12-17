@@ -1,7 +1,7 @@
 ### Settings.
 
 settings-title = Impostazioni: { $area }
-settings-saved = Salvato
+settings-saved = Salvato.
 settings-saved-fallback = Salvato. Il ripiego ora è { $service }, perché un servizio non può fare da ripiego a sé stesso.
 settings-services-quota-line = { $service } ha usato il { $pct } % della finestra di 5 ore: oltre il 75 % nessun avvio automatico, e parte il ripiego.
 settings-services-running = Vale dal prossimo avvio: gli agenti già al lavoro finiscono con il servizio con cui sono partiti.
@@ -42,9 +42,9 @@ settings-density = Densità
 settings-density-compact = Compatta
 settings-density-comfortable = Comoda
 settings-look = Aspetto
-settings-look-help = La sala è scura; il foglio serve di giorno, con molta luce.
-dir-montaggio = Sala
-dir-foglio = Foglio
+settings-look-help = Scuro per le stanze in penombra; Chiaro per la luce del giorno.
+dir-montaggio = Scuro
+dir-foglio = Chiaro
 dir-nero = Nero
 settings-github-account = Account
 settings-github-account-help = L'accesso è quello di gh su questa macchina.
@@ -64,7 +64,7 @@ settings-about-network-help = L'app parla solo con GitHub e con i servizi che ha
 
 ## The shell of #475: the three directions, and a save that did not happen.
 
-settings-save-failed = Non salvato: { $reason }
+settings-save-failed = Impossibile salvare: { $reason }
 
 ## Apri all'accesso (#481).
 
@@ -79,6 +79,6 @@ settings-updates-check = Cerca aggiornamenti
 settings-updates-checking = Ricerca di aggiornamenti…
 settings-updates-current = Hai l'ultima versione.
 settings-updates-busy = Ricerca di aggiornamenti già in corso…
-settings-updates-unavailable = Gli aggiornamenti non sono disponibili per questa build.
+settings-updates-unavailable = Questa copia di { -product } non può cercare aggiornamenti.
 settings-updates-failed = Impossibile cercare aggiornamenti. Riprova più tardi.
 settings-updates-ready = { -product } { $version } è pronta da installare.
