@@ -122,7 +122,7 @@
           <h2 id="setting-updates">{strings.message("settings-updates")}</h2>
           <p class="note" id="setting-updates-help">{strings.message("settings-updates-help", { version: run.version })}</p>
         </div>
-        <div class="choices">
+        <div class="choices update-row">
           {#if run.ready}
             <button type="button" class="btn" disabled={run.installing} aria-describedby="setting-updates-help" onclick={() => run.install()}>
               {strings.message(run.installing ? "update-installing" : "update-restart")}

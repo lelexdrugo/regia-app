@@ -733,6 +733,11 @@ h1 {
   transform: translateY(1px);
 }
 
+/* Settings › Updates: the button and what the check found, on one line. */
+.update-row {
+  align-items: center;
+}
+
 /* A quiet button: the second action beside a button, with no outline until hovered. */
 .btn.quiet {
   border-color: transparent;
