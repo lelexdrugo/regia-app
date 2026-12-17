@@ -21,6 +21,7 @@ and they are not a proposal.
 | [State, dossier and budget](#state-dossier-and-budget) | `lock *`, `lease *`, `step *`, `checkpoint`, `declare`, `check`, `budget` | #442 (F7) |
 | [Names with no Python equivalent](#names-with-no-python-equivalent) | `controller run`, `moviola export`, `agents show`, `launch` | #442 (F7), with the names of #460 (F19) |
 | [`moviola consolidate`](#moviola-consolidate) | `moviola consolidate` | #491, names decided (Decision A, 16/12) |
+| [`moviola due`, `collect`, `record`, `commit`](#moviola-due-moviola-collect-moviola-record-and-moviola-commit) | `moviola due`, `moviola collect`, `moviola record *`, `moviola commit` | #492, names proposed |
 
 Of the two commands of the facade's engine (#440), `lock renew` is in its group here and `task maturity` in
 #441's.
@@ -63,6 +64,7 @@ in Python past v0.1, uses 3 for *nothing to do*. The facade passes every exit co
 | `REGIA_TODAY` | the day the brief counts due dates from | existing |
 | `REGIA_HOME`, `REGIA_RUNTIME`, `REGIA_PYTHON`, `REGIA_CLAUDE_CREDENTIALS`, `REGIA_CODEX_AUTH` | the prototype's, unchanged | prototype |
 | `MOVIOLA_ATTIVITA`, `MOVIOLA_PROGETTI` | the raw activity store's folder and the projects' registry of [`moviola consolidate`](#moviola-consolidate) | prototype, kept by #491 (Decision A) |
+| `MOVIOLA_TASKS`, `MOVIOLA_ORE_STALLO`, `MOVIOLA_TETTO_ROUND` | the issues' file, the hours of a stall and the cap of rounds of [`moviola due` and `collect`](#moviola-due-moviola-collect-moviola-record-and-moviola-commit) | prototype, kept by #492 as a proposal |
 
 The prefix follows the product's name (ADR 0017 §6); the prototype's own variables keep `REGIA_`.
 
@@ -511,6 +513,58 @@ temporary folder, which Storage Sense empties); 2 a wrong argument, the parser's
 names (`attivita/AAAA-MM.jsonl`, `consolidati.json`, `aggregati.jsonl`) and so do the variables
 (`MOVIOLA_ATTIVITA`, `MOVIOLA_PROGETTI`): Decision A keeps them. The cases, and what differs from the prototype, are
 in `fixtures/moviola-consolidate/CASES.md`.
+
+### `moviola due`, `moviola collect`, `moviola record` and `moviola commit`
+
+**Proposed**, provisional for the gate of the names (#223, ✋C): the names #492 used to write its code, listed in its
+report («Nomi nuovi»). The prototype's `python -m tools.moviola due`, `raccogli` and `registra milestone|direzione|annulla`,
+and the chronicler's commit of the moviola alone, which the prototype's chronicler makes by hand (phase 7 of
+`skills/regia/references/cronista.md`). Subcommands of the binary with no line in the facade table, as
+[`moviola consolidate`](#moviola-consolidate). Each prints its JSON always, with no `--json`.
+
+| Name | Prototype | Meaning |
+|---|---|---|
+| `moviola due --project <id> [--registry <file>] [--manual] [--tracker <file>]` | `due --progetto … [--manuale]` | whether a snapshot is due, and why |
+| `moviola collect --project <id> [--registry <file>] [--since <id or date>] [--tracker <file>]` | `raccogli --progetto … [--dal …]` | the facts since the last milestone, as pointers |
+| `moviola record milestone --project <id> [--registry <file>] --file <file or -> [--ts <instant>]` | `registra milestone` | records a milestone and its notes, checked against the schema `/v0` |
+| `moviola record direction --project <id> [--registry <file>] --file <file or ->` | `registra direzione` | records a direction, or changes its status and reason |
+| `moviola record undo --project <id> [--registry <file>] <id>` | `registra annulla` | removes a milestone and the files it made |
+| `moviola commit --project <id> [--registry <file>] [--message <text>]` | none: `git add`, `commit` and `push` by hand | commits and pushes the moviola's folder alone |
+| `--tracker <file>` | `--tracker` | the issues' JSON in place of the tracker's, in the keys of `task list`; without it `MOVIOLA_TASKS`, then the tracker |
+| `REGIA_NOW` | `--adesso` | the instant `due` and `collect` ask at, and a milestone's when `--ts` gives none: the product's clock, not an argument |
+
+The answers, in the product's keys (the prototype's in brackets):
+
+- `due`: `due` (`dovuto`), `reason` (`motivo`, the sentence in the catalog's language), `kind` (`tipo`):
+  `manual`, `exception`, `end_of_phase`, `periodic` (`manuale`, `eccezione`, `fine-fase`, `periodico`), or `null`.
+- `collect`: `schema` (the value stays `moviola.fatti/v0`), `project`, `since` (`dal`) with `from` (`da`:
+  `last_milestone`, `milestone`, `date`, `start`), `value` (`valore`) and `ts`; `until` (`fino_a`), `last_milestone`
+  (`ultima_milestone`); `issues` (`issue`) with `closed` and `changed` (`chiuse`, `cambiate`), each issue `number`,
+  `url`, `status`, `updated`, `objective`, `parent` (`numero`, `url`, `stato`, `aggiornata`, `obiettivo`, `padre`);
+  `reports` (`report`), each `path`, `task`, `kind`, `date`, `check_outcomes` (`percorso`, `task`, `tipo`, `data`,
+  `controlli_esito`); `commits` (`commit`) with `list` (`elenco`) of `hash` and `ts`, and `truncated` (`troncati`);
+  `decisions` (`decisioni`), each `file`, `line`, `date` (`riga`, `data`); `aggregates` (`aggregati`), the rows as
+  written.
+- `record milestone`: `id`, `ts`, `file`, `snapshot`, `process` (`processo`, in the format's keys),
+  `opened_direction` (`direzione_aperta`).
+- `record direction`: `id`, `outcome` (`esito`: `created`, `updated`; `creata`, `aggiornata`), `file`.
+- `record undo`: `undone` (`annullata`), `removed` (`rimossi`), `directions_removed` (`direzioni_tolte`).
+- `commit`: `checkpoint`'s: `ok`, `project`, `dossier` with the keys and outcomes of [`checkpoint`](#checkpoint).
+
+The records `record` reads keep the prototype's keys: they are the moviola's format, which the files store as they
+are. The variables stay the prototype's: `MOVIOLA_TASKS` (the issues' file), `MOVIOLA_ORE_STALLO` (the hours of a
+stall, 24) and `MOVIOLA_TETTO_ROUND` (the cap of rounds, 3), with `MOVIOLA_PROGETTI` for the registry.
+
+`moviola commit` takes `.regia/moviola/` alone, with `checkpoint`'s fetch, fast-forward, commit and push, and never
+the named files of `checkpoint` (`stato.md`, `decisioni.md`, `journal/`), which a step of the orchestrator may be
+writing at that moment: the reason the prototype's chronicler never runs `checkpoint`. A writer's lock and its
+temporary files stay out. The message names the project and the last milestone unless `--message` gives one.
+
+Exit: 0 done, `moviola commit` also when its outcome is not a commit, as `checkpoint`; 1 an error, the catalog's
+sentence on stderr (an unknown project, a record that does not read, a refused record with its problems one a line,
+a milestone not found, an undo refused); 2 a wrong argument, the parser's. The writers hold the moviola's write lock,
+`.regia/moviola/.write.lock`, from their read to their write; a second one waits up to 30 seconds, then fails. The
+cases, and what differs from the prototype, are in `fixtures/moviola-write/CASES.md`.
 
 ### `agents show` and `launch`
 

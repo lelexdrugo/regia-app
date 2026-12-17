@@ -15,6 +15,7 @@ use serde_json::{Map, Value};
 
 use super::MoviolaError;
 use super::format::format;
+use super::pyjson::{self, Json, Object};
 use crate::pystr;
 
 /// A record and where it was read.
@@ -109,6 +110,31 @@ pub(crate) fn read_lines(dir: Option<&Path>, name: &str) -> Result<Vec<Record>, 
         let record = match serde_json::from_str::<Value>(line) {
             Ok(Value::Object(record)) => record,
             Ok(_) => return Err(place.invalid("not a JSON object")),
+            Err(error) => return Err(place.invalid(format!("invalid JSON ({error})"))),
+        };
+        records.push((place, record));
+    }
+    Ok(records)
+}
+
+/// The records of a JSONL file of the moviola as its writers read them, in Python's JSON ([`pyjson`]): what they
+/// write back keeps its keys, their order and its numbers, as the prototype's `json.loads` and `json.dumps` keep
+/// them. Lines are split and skipped as in [`read_lines`]; each is one JSON object.
+pub(crate) fn read_objects(dir: Option<&Path>, name: &str) -> Result<Vec<(Place, Object)>, MoviolaError> {
+    let Some(dir) = dir else { return Ok(Vec::new()) };
+    let shown = relative(&[name]);
+    let Some(text) = read_regular(&dir.join(name), &shown)? else { return Ok(Vec::new()) };
+    let file = Place::file(shown);
+    let mut records = Vec::new();
+    for (index, line) in pystr::split_lines(&text).into_iter().enumerate() {
+        if pystr::strip(line).is_empty() {
+            continue;
+        }
+        let place = file.at(index + 1);
+        let record = match pyjson::loads(line) {
+            Ok(Json::Object(record)) => record,
+            Ok(_) => return Err(place.invalid("not a JSON object")),
+            Err(_) if pyjson::past_the_limits(line) => return Err(place.invalid("a line that Python reads and this port cannot read")),
             Err(error) => return Err(place.invalid(format!("invalid JSON ({error})"))),
         };
         records.push((place, record));

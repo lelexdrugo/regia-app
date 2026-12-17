@@ -96,6 +96,28 @@ impl Git {
         self.run(folder, call::last_two_commits_of(path), None)
     }
 
+    /// The commits of the repo in `folder`, newest first, one a line: its hash, a tab, its committer's instant (`git log
+    /// --format=%H%x09%cI`), as the moviola's `commit_dal` reads them. `None` when git fails, `folder` is no repo or the
+    /// repo has no commit: the prototype's `_git` gives nothing then.
+    pub fn commit_log(&self, folder: &Path) -> Option<String> {
+        let run = self.run(folder, call::commit_log(), None);
+        run.ok().then_some(run.stdout)
+    }
+
+    /// Whether `name` names a commit of the repo in `folder` (`git cat-file -e <name>^{commit}`), as the moviola's
+    /// `commit_esiste` asks. A name that is no value of an argument names none.
+    pub fn has_commit(&self, folder: &Path, name: &str) -> bool {
+        Text::parse(&format!("{name}^{{commit}}")).is_ok_and(|spec| self.run(folder, call::object_exists(&spec), None).ok())
+    }
+
+    /// The full hash of the commit `name` names (`git rev-parse --verify --quiet <name>^{commit}`), as the moviola's
+    /// `commit_completo` asks; `None` when it names none.
+    pub fn commit_hash(&self, folder: &Path, name: &str) -> Option<String> {
+        let spec = Text::parse(&format!("{name}^{{commit}}")).ok()?;
+        let run = self.run(folder, call::verify(&spec), None);
+        Some(run.stdout.trim().to_owned()).filter(|hash| run.ok() && !hash.is_empty())
+    }
+
     /// Runs `args` in `folder`. `date`, when given, is the date of the commit the call makes.
     pub(crate) fn run(&self, folder: &Path, args: Args, date: Option<GitDate>) -> Run {
         self.run_within(folder, args, date, TIMEOUT)
@@ -219,6 +241,21 @@ pub(crate) mod call {
     /// A file at a commit, `<rev>:<path>`: a read.
     pub fn show_file(spec: &Text) -> Args {
         Args::new().word("show").value(spec)
+    }
+
+    /// Every commit with its committer's instant, newest first: a read.
+    pub fn commit_log() -> Args {
+        Args::new().word("log").word("--format=%H%x09%cI")
+    }
+
+    /// Whether an object exists: a read.
+    pub fn object_exists(spec: &Text) -> Args {
+        Args::new().word("cat-file").word("-e").value(spec)
+    }
+
+    /// The object a name gives, checked, and nothing on stderr when there is none: a read.
+    pub fn verify(spec: &Text) -> Args {
+        Args::new().word("rev-parse").word("--verify").word("--quiet").value(spec)
     }
 
     /// The last two commits that touched `path`: a read.

@@ -314,6 +314,13 @@ pub fn status_option_names() -> Vec<String> {
         .collect()
 }
 
+/// The name of the option of `status` in the Project's status field: the status an issue carries in the prototype's
+/// lists (`regia --json task list`), which the moviola reads.
+#[must_use]
+pub fn status_label(status: Status) -> Option<String> {
+    vocabulary().status_labels.into_iter().find(|(_, bound)| *bound == status).map(|(name, _)| name)
+}
+
 /// The name of the Project's field that mirrors the project label.
 #[must_use]
 pub fn project_field_name() -> String {

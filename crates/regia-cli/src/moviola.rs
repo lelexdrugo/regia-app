@@ -1,5 +1,7 @@
 //! The moviola's commands that write, natively: `moviola consolidate`, the prototype's `python -m tools.moviola
-//! consolida`, with the names the owner decided on #491 of the dossier. It is a subcommand of the CLI's parser, as
+//! consolida`, with the names the owner decided on #491 of the dossier; and `moviola due`, `moviola collect` and
+//! `moviola record`, its `due`, `raccogli` and `registra`, and `moviola commit`, the chronicler's commit of the moviola
+//! alone, with provisional names (#492, `writers.rs`). It is a subcommand of the CLI's parser, as
 //! `policy` and `workers` are, with no row in the facade table: the facade starts only the prototype's
 //! `tools/regia.py`, and the moviola is a module of its own there. The JSON on stdout is the contract, printed always,
 //! as the prototype prints it; an error is the catalog's sentence on stderr with exit 1; a wrong argument exits 2, as
@@ -26,7 +28,8 @@ use regia_store::{is_within, temporary_folder};
 use serde_json::{Number, Value, json};
 
 use crate::clock::Clock;
-use crate::print_json;
+
+mod writers;
 
 /// The exit of an error, as the prototype's.
 const ERROR: u8 = 1;
@@ -44,16 +47,128 @@ pub(crate) enum MoviolaCommand {
         #[arg(long)]
         registry: Option<PathBuf>,
     },
+    /// Whether a snapshot of the project is due, and why: asked by hand, an exception, the end of a phase, the period,
+    /// in this order, and one a day but for the first two.
+    #[command(args_override_self = true)]
+    Due {
+        /// The project, by its id in the registry.
+        #[arg(long)]
+        project: String,
+        /// The projects' JSON in place of the tracker's registry: a file, read without the network.
+        #[arg(long)]
+        registry: Option<PathBuf>,
+        /// The owner asks for one: it is due, whatever the cap.
+        #[arg(long)]
+        manual: bool,
+        /// The issues' JSON in place of the tracker's: a file, read without the network.
+        #[arg(long)]
+        tracker: Option<PathBuf>,
+    },
+    /// The facts since the last milestone, as pointers, for the chronicler: issues, reports, commits, decisions and the
+    /// tasks' aggregates.
+    #[command(args_override_self = true)]
+    Collect {
+        /// The project, by its id in the registry.
+        #[arg(long)]
+        project: String,
+        /// The projects' JSON in place of the tracker's registry: a file, read without the network.
+        #[arg(long)]
+        registry: Option<PathBuf>,
+        /// Where the facts start: a milestone's id, or a date (YYYY-MM-DD or ISO 8601). The last milestone by default.
+        #[arg(long)]
+        since: Option<String>,
+        /// The issues' JSON in place of the tracker's: a file, read without the network.
+        #[arg(long)]
+        tracker: Option<PathBuf>,
+    },
+    /// Writes milestones, directions and their notes, checked against the moviola's schema `/v0`.
+    Record {
+        #[command(subcommand)]
+        what: RecordCommand,
+    },
+    /// Commits and pushes the moviola's files alone, as `checkpoint` commits the dossier's: the chronicler's last step.
+    /// The dossier's other files stay as they are, whoever is writing them.
+    #[command(args_override_self = true)]
+    Commit {
+        /// The project, by its id in the registry.
+        #[arg(long)]
+        project: String,
+        /// The projects' JSON in place of the tracker's registry: a file, read without the network.
+        #[arg(long)]
+        registry: Option<PathBuf>,
+        /// The commit's message; by default it names the project and its last milestone.
+        #[arg(long)]
+        message: Option<String>,
+    },
+}
+
+#[derive(Subcommand)]
+pub(crate) enum RecordCommand {
+    /// Records a milestone and its notes, and the direction it opens.
+    #[command(args_override_self = true)]
+    Milestone {
+        /// The project, by its id in the registry.
+        #[arg(long)]
+        project: String,
+        /// The projects' JSON in place of the tracker's registry: a file, read without the network.
+        #[arg(long)]
+        registry: Option<PathBuf>,
+        /// The record's JSON: a file, or `-` for stdin.
+        #[arg(long)]
+        file: PathBuf,
+        /// The milestone's instant, ISO 8601; now by default. It rebuilds a story after the fact.
+        #[arg(long)]
+        ts: Option<String>,
+    },
+    /// Records a direction, or changes the status and the reason of one.
+    #[command(args_override_self = true)]
+    Direction {
+        /// The project, by its id in the registry.
+        #[arg(long)]
+        project: String,
+        /// The projects' JSON in place of the tracker's registry: a file, read without the network.
+        #[arg(long)]
+        registry: Option<PathBuf>,
+        /// The record's JSON: a file, or `-` for stdin.
+        #[arg(long)]
+        file: PathBuf,
+    },
+    /// Removes a milestone and the files it made; refused while another milestone has it as a parent, or uses the
+    /// direction it opened.
+    #[command(args_override_self = true)]
+    Undo {
+        /// The project, by its id in the registry.
+        #[arg(long)]
+        project: String,
+        /// The projects' JSON in place of the tracker's registry: a file, read without the network.
+        #[arg(long)]
+        registry: Option<PathBuf>,
+        /// The milestone's id.
+        id: String,
+    },
 }
 
 /// `moviola`: the command's JSON on stdout and exit 0, or the catalog's sentence on stderr and exit 1.
 pub(crate) fn run(command: MoviolaCommand, catalog: &Catalog) -> Result<ExitCode, String> {
     let outcome = match command {
-        MoviolaCommand::Consolidate { project, registry } => consolidate(&project, registry.as_deref(), catalog).map(|outcome| contract(&outcome)),
+        MoviolaCommand::Consolidate { project, registry } => consolidate(&project, registry.as_deref(), catalog)
+            .and_then(|outcome| serde_json::to_string_pretty(&contract(&outcome)).map_err(|error| error.to_string())),
+        MoviolaCommand::Due { project, registry, manual, tracker } => writers::due(&project, registry.as_deref(), manual, tracker.as_deref(), catalog),
+        MoviolaCommand::Collect { project, registry, since, tracker } => {
+            writers::collect(&project, registry.as_deref(), since.as_deref(), tracker.as_deref(), catalog)
+        }
+        MoviolaCommand::Record { what: RecordCommand::Milestone { project, registry, file, ts } } => {
+            writers::record_milestone(&project, registry.as_deref(), &file, ts.as_deref(), catalog)
+        }
+        MoviolaCommand::Record { what: RecordCommand::Direction { project, registry, file } } => {
+            writers::record_direction(&project, registry.as_deref(), &file, catalog)
+        }
+        MoviolaCommand::Record { what: RecordCommand::Undo { project, registry, id } } => writers::undo(&project, registry.as_deref(), &id, catalog),
+        MoviolaCommand::Commit { project, registry, message } => writers::commit(&project, registry.as_deref(), message.as_deref(), catalog),
     };
     match outcome {
-        Ok(value) => {
-            print_json(&value)?;
+        Ok(text) => {
+            println!("{text}");
             Ok(ExitCode::SUCCESS)
         }
         Err(reason) => {
@@ -166,11 +281,52 @@ mod tests {
     /// parser's error, which exits 2 as argparse's; an option given twice keeps its last value, as argparse keeps it.
     #[test]
     fn the_command_takes_the_decided_names() {
-        let MoviolaCommand::Consolidate { project, registry } = parse(&["consolidate", "--project", "alpha", "--registry", "r.json"]).unwrap();
+        let Ok(MoviolaCommand::Consolidate { project, registry }) = parse(&["consolidate", "--project", "alpha", "--registry", "r.json"]) else {
+            panic!("not consolidate");
+        };
         assert_eq!((project.as_str(), registry), ("alpha", Some(PathBuf::from("r.json"))));
-        let MoviolaCommand::Consolidate { project, registry } = parse(&["consolidate", "--project", "a", "--project", "b"]).unwrap();
+        let Ok(MoviolaCommand::Consolidate { project, registry }) = parse(&["consolidate", "--project", "a", "--project", "b"]) else {
+            panic!("not consolidate");
+        };
         assert_eq!((project.as_str(), registry), ("b", None));
         for wrong in [&["consolidate"][..], &["consolidate", "--project"], &["consolidate", "--project", "a", "--json"], &["consolida"]] {
+            let error = parse(wrong).err().unwrap_or_else(|| panic!("{wrong:?} parsed"));
+            assert_eq!(error.exit_code(), 2, "{wrong:?}");
+        }
+    }
+
+    /// The writers' provisional names (#492): `due`, `collect` and `record milestone|direction|undo`, each option given
+    /// twice keeping its last value; a missing `--project` or `--file`, or an undo without its id, is the parser's exit 2.
+    #[test]
+    fn the_writers_take_their_provisional_names() {
+        let Ok(MoviolaCommand::Due { project, manual, tracker, .. }) =
+            parse(&["due", "--project", "a", "--manual", "--tracker", "i.json", "--tracker", "j.json"])
+        else {
+            panic!("not due");
+        };
+        assert_eq!((project.as_str(), manual, tracker), ("a", true, Some(PathBuf::from("j.json"))));
+        let Ok(MoviolaCommand::Collect { since, .. }) = parse(&["collect", "--project", "a", "--since", "2026-10-01"]) else {
+            panic!("not collect");
+        };
+        assert_eq!(since.as_deref(), Some("2026-10-01"));
+        let Ok(MoviolaCommand::Record { what: RecordCommand::Milestone { file, ts, .. } }) =
+            parse(&["record", "milestone", "--project", "a", "--file", "-", "--ts", "2026-10-19T18:00:00Z"])
+        else {
+            panic!("not record milestone");
+        };
+        assert_eq!((file, ts.as_deref()), (PathBuf::from("-"), Some("2026-10-19T18:00:00Z")));
+        let Ok(MoviolaCommand::Record { what: RecordCommand::Undo { id, .. } }) = parse(&["record", "undo", "--project", "a", "01J"]) else {
+            panic!("not record undo");
+        };
+        assert_eq!(id, "01J");
+        for wrong in [
+            &["due"][..],
+            &["collect", "--project"],
+            &["record", "milestone", "--project", "a"],
+            &["record", "direction", "--file", "d.json"],
+            &["record", "undo", "--project", "a"],
+            &["record"],
+        ] {
             let error = parse(wrong).err().unwrap_or_else(|| panic!("{wrong:?} parsed"));
             assert_eq!(error.exit_code(), 2, "{wrong:?}");
         }

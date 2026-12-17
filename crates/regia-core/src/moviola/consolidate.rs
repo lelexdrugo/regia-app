@@ -35,6 +35,7 @@ use regex::Regex;
 use super::MoviolaError;
 use super::files::read_regular;
 use super::format::format;
+use super::lock::WriteLock;
 use super::pyjson::{self, Json, Object};
 use super::report::{Report, read_reports};
 use super::store::{ActivityStore, Pruned, needs_consolidation, write_atomic};
@@ -117,13 +118,13 @@ fn walk(value: &Json, place: &str, key: &str) -> Result<Vec<Json>, MoviolaError>
 
 /// A sum as Python's `sum` makes it of integers, booleans and floats, from 0.
 #[derive(Clone, Copy)]
-enum Sum {
+pub(crate) enum Sum {
     Int(i128),
     Float(f64),
 }
 
 impl Sum {
-    fn add(self, value: &Json) -> Option<Sum> {
+    pub(crate) fn add(self, value: &Json) -> Option<Sum> {
         let value = match value {
             Json::Bool(value) => Sum::Int(i128::from(*value)),
             Json::Int(value) => Sum::Int(*value),
@@ -138,7 +139,7 @@ impl Sum {
         })
     }
 
-    fn json(self) -> Json {
+    pub(crate) fn json(self) -> Json {
         match self {
             Sum::Int(value) => Json::Int(value),
             Sum::Float(value) => Json::Float(value),
@@ -454,7 +455,7 @@ fn read_rows(folder: &Path, shown: &str) -> Result<BTreeMap<i128, Object>, Movio
 
 /// The moviola's folder of the dossier, created where it is missing, never through a link. A dossier's folder that
 /// is not there is made too, as the prototype's `mkdir(parents=True)` makes it.
-fn moviola_dir_for_writing(folder: &Path) -> Result<PathBuf, MoviolaError> {
+pub(crate) fn moviola_dir_for_writing(folder: &Path) -> Result<PathBuf, MoviolaError> {
     if fs::symlink_metadata(folder).is_err_and(|error| error.kind() == ErrorKind::NotFound) {
         fs::create_dir_all(folder).map_err(|source| MoviolaError::Write { file: folder.display().to_string(), source })?;
     }
@@ -463,17 +464,28 @@ fn moviola_dir_for_writing(folder: &Path) -> Result<PathBuf, MoviolaError> {
     for segment in &format().folder {
         dir.push(segment);
         walked.push(segment);
-        match fs::symlink_metadata(&dir) {
-            Err(error) if error.kind() == ErrorKind::NotFound => {
-                fs::create_dir(&dir).map_err(|source| MoviolaError::Write { file: walked.join("/"), source })?;
-            }
-            Err(source) => return Err(MoviolaError::Read { file: walked.join("/"), source }),
-            Ok(metadata) if metadata.file_type().is_symlink() => return Err(MoviolaError::Link(walked.join("/"))),
-            Ok(metadata) if !metadata.is_dir() => return Err(MoviolaError::NotAFile(walked.join("/"))),
-            Ok(_) => {}
-        }
+        folder_segment(&dir, &walked.join("/"))?;
     }
     Ok(dir)
+}
+
+/// One folder of the moviola's path, made when it is missing. Another writer may make it between the look and the
+/// make (V15): then it is looked at again and taken as found, a folder and not a link, as one that was there.
+fn folder_segment(dir: &Path, shown: &str) -> Result<(), MoviolaError> {
+    let mut made_by_another = false;
+    loop {
+        match fs::symlink_metadata(dir) {
+            Err(error) if error.kind() == ErrorKind::NotFound && !made_by_another => match fs::create_dir(dir) {
+                Ok(()) => return Ok(()),
+                Err(error) if error.kind() == ErrorKind::AlreadyExists => made_by_another = true,
+                Err(source) => return Err(MoviolaError::Write { file: shown.to_owned(), source }),
+            },
+            Err(source) => return Err(MoviolaError::Read { file: shown.to_owned(), source }),
+            Ok(metadata) if metadata.file_type().is_symlink() => return Err(MoviolaError::Link(shown.to_owned())),
+            Ok(metadata) if !metadata.is_dir() => return Err(MoviolaError::NotAFile(shown.to_owned())),
+            Ok(_) => return Ok(()),
+        }
+    }
 }
 
 /// Writes the aggregates of `project`, whose dossier is `folder`, from `store` and the reports, then prunes the
@@ -511,9 +523,11 @@ pub fn consolidate(project: &str, folder: &Path, store: &ActivityStore, now: Dat
     let of_task = |task: i128| reports.iter().filter(|report| report.task == task).collect::<Vec<&Report>>();
 
     let file = aggregates_file(folder);
-    let mut shown: Vec<&str> = format().folder.iter().map(String::as_str).collect();
-    shown.push(&format().aggregates);
-    let shown = shown.join("/");
+    let dir_shown = format().folder.join("/");
+    let shown = format!("{dir_shown}/{}", format().aggregates);
+    // The rows are read, changed and written whole: one writer of the moviola at a time, from here to the write (V15).
+    let dir = moviola_dir_for_writing(folder)?;
+    let _lock = WriteLock::take(&dir, &dir_shown)?;
     let mut rows = read_rows(folder, &shown)?;
 
     for (task, records) in &per_task {
@@ -548,7 +562,6 @@ pub fn consolidate(project: &str, folder: &Path, store: &ActivityStore, now: Dat
     }
 
     let text: String = rows.values().map(|row| format!("{}\n", pyjson::dumps_object(row))).collect();
-    let dir = moviola_dir_for_writing(folder)?;
     let path = dir.join(&format().aggregates);
     if read_regular(&path, &shown)?.as_deref() != Some(text.as_str()) {
         write_atomic(&path, &text).map_err(|source| MoviolaError::Write { file: shown.clone(), source })?;
@@ -574,6 +587,31 @@ pub fn consolidate(project: &str, folder: &Path, store: &ActivityStore, now: Dat
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// V15: writers that find no moviola's folder all make it at once, and none fails because another made it first.
+    #[test]
+    fn writers_that_make_the_moviola_s_folder_at_once_all_find_it() {
+        let root = std::env::temp_dir().join(format!("regia-core-moviola-folder-{}", std::process::id()));
+        for round in 0..20 {
+            let folder = root.join(round.to_string());
+            let start = std::sync::Barrier::new(8);
+            let made: Vec<Result<PathBuf, MoviolaError>> = std::thread::scope(|scope| {
+                let writers: Vec<_> = (0..8)
+                    .map(|_| {
+                        scope.spawn(|| {
+                            start.wait();
+                            moviola_dir_for_writing(&folder)
+                        })
+                    })
+                    .collect();
+                writers.into_iter().map(|writer| writer.join().unwrap()).collect()
+            });
+            for dir in made {
+                assert!(dir.unwrap().is_dir());
+            }
+        }
+        let _ = fs::remove_dir_all(&root);
+    }
 
     #[test]
     fn a_reference_reads_with_or_without_its_hash_and_is_normalized_where_it_closes() {
