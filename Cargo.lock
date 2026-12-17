@@ -3031,7 +3031,7 @@ checksum = "d6f6ff9a378485b298a5286656da665ba74413d36db0979633275d2e708145d4"
 
 [[package]]
 name = "regia-agents"
-version = "0.0.6"
+version = "0.0.7"
 dependencies = [
  "chrono",
  "jiff",
@@ -3049,7 +3049,7 @@ dependencies = [
 
 [[package]]
 name = "regia-app"
-version = "0.0.6"
+version = "0.0.7"
 dependencies = [
  "base64 0.23.1",
  "chrono",
@@ -3072,7 +3072,7 @@ dependencies = [
 
 [[package]]
 name = "regia-cli"
-version = "0.0.6"
+version = "0.0.7"
 dependencies = [
  "chrono",
  "clap",
@@ -3094,7 +3094,7 @@ dependencies = [
 
 [[package]]
 name = "regia-conformance"
-version = "0.0.6"
+version = "0.0.7"
 dependencies = [
  "chrono",
  "proptest",
@@ -3115,7 +3115,7 @@ dependencies = [
 
 [[package]]
 name = "regia-controller"
-version = "0.0.6"
+version = "0.0.7"
 dependencies = [
  "chrono",
  "libc",
@@ -3137,7 +3137,7 @@ dependencies = [
 
 [[package]]
 name = "regia-core"
-version = "0.0.6"
+version = "0.0.7"
 dependencies = [
  "chrono",
  "fancy-regex",
@@ -3154,7 +3154,7 @@ dependencies = [
 
 [[package]]
 name = "regia-exec"
-version = "0.0.6"
+version = "0.0.7"
 dependencies = [
  "directories",
  "libc",
@@ -3166,7 +3166,7 @@ dependencies = [
 
 [[package]]
 name = "regia-facade"
-version = "0.0.6"
+version = "0.0.7"
 dependencies = [
  "regia-exec",
  "serde",
@@ -3177,7 +3177,7 @@ dependencies = [
 
 [[package]]
 name = "regia-git"
-version = "0.0.6"
+version = "0.0.7"
 dependencies = [
  "proptest",
  "regia-exec",
@@ -3188,7 +3188,7 @@ dependencies = [
 
 [[package]]
 name = "regia-github"
-version = "0.0.6"
+version = "0.0.7"
 dependencies = [
  "chrono",
  "regia-core",
@@ -3199,7 +3199,7 @@ dependencies = [
 
 [[package]]
 name = "regia-i18n"
-version = "0.0.6"
+version = "0.0.7"
 dependencies = [
  "fluent-bundle",
  "fluent-syntax",
@@ -3211,14 +3211,14 @@ dependencies = [
 
 [[package]]
 name = "regia-identity"
-version = "0.0.6"
+version = "0.0.7"
 dependencies = [
  "directories",
 ]
 
 [[package]]
 name = "regia-moviola-bench"
-version = "0.0.6"
+version = "0.0.7"
 dependencies = [
  "tauri",
  "tauri-build",
@@ -3226,7 +3226,7 @@ dependencies = [
 
 [[package]]
 name = "regia-runtime"
-version = "0.0.6"
+version = "0.0.7"
 dependencies = [
  "chrono",
  "regia-agents",
@@ -3245,7 +3245,7 @@ dependencies = [
 
 [[package]]
 name = "regia-store"
-version = "0.0.6"
+version = "0.0.7"
 dependencies = [
  "chrono",
  "libc",
@@ -3259,7 +3259,7 @@ dependencies = [
 
 [[package]]
 name = "regia-update"
-version = "0.0.6"
+version = "0.0.7"
 dependencies = [
  "base64 0.23.1",
  "minisign",
