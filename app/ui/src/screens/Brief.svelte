@@ -100,7 +100,7 @@
 
   function doneState(row: Done): string {
     const left = decisions.left(row);
-    if (left !== null && (row.state === "waiting" || row.state === "deferred")) {
+    if (left !== null && row.state === "waiting") {
       return strings.message("toast-seconds", { s: left });
     }
     return row.state === "deferred" ? strings.message("brief-done-deferred") : strings.message(`brief-done-${row.state}`);
