@@ -29,6 +29,11 @@
 //! path, and the Projects of an owner from its `owner`. A method other than GET is a write, logged by
 //! its argv. An answer of the fixture can be a failure, which it prints as `gh` would, with its exit
 //! code; the Projects can also be refused by GraphQL, with `errors`.
+//!
+//! A fixture whose `seen_env` lists names of variables has, for every call, a JSON line appended to
+//! `seen-env.jsonl` beside the calls log: the call's first words and the value of each variable, null
+//! when it is not set. It is what the environment of the program that started the fake let reach `gh`
+//! (V18).
 
 use std::fs::OpenOptions;
 use std::io::{Read, Write};
@@ -238,6 +243,21 @@ fn subcommand(args: &[String], responses: &Value, fixture: &Fixture) -> Result<S
 fn answer(args: &[String]) -> Result<Reply, String> {
     let fixture = fixture()?;
     let responses: Value = read_json(&fixture.responses);
+    if let (Some(names), Some(log)) = (responses["seen_env"].as_array(), fixture.log.as_ref()) {
+        let seen: Map<String, Value> = names
+            .iter()
+            .filter_map(Value::as_str)
+            .map(|name| {
+                let value = std::env::var(name).map_or(Value::Null, Value::String);
+                (name.to_owned(), value)
+            })
+            .collect();
+        let words: Vec<&String> = args.iter().take(4).collect();
+        append(
+            Some(&log.with_file_name("seen-env.jsonl")),
+            &json!({"args": words, "env": seen}).to_string(),
+        )?;
+    }
     // A tracker that does not answer: every call fails, as `gh` does without a network.
     if let Some(error) = responses["fail"]["error"].as_str() {
         append(fixture.log.as_ref(), "api fail")?;

@@ -151,7 +151,7 @@ struct BudgetArgs {
 }
 
 /// The commands of the table this binary implements besides its own subcommands.
-const NATIVE_THROUGH_THE_TABLE: [&str; 33] = [
+const NATIVE_THROUGH_THE_TABLE: [&str; 34] = [
     "check",
     "checkpoint",
     "comment",
@@ -159,6 +159,7 @@ const NATIVE_THROUGH_THE_TABLE: [&str; 33] = [
     "init",
     "init plan",
     "init derive",
+    "init apply",
     "projects",
     "project new",
     "project set",
