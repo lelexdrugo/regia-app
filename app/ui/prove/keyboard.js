@@ -320,11 +320,13 @@ export const keyboard = {
     await sleep(100);
     const nowhere = (await focused(page))?.role !== "searchbox";
 
-    // The decisions (#477), the UX prototype's scenarios 1 to 3 and the cases of #439/D8–D10 and D21, on roles: j and k
-    // walk the memos; a digit chooses an option, a radio, and the arrows move between them; Enter confirms and goes to
-    // the first memo left; nothing is sent for eight seconds, z undoes and goes back to the memo, z with nothing left
-    // says so; another notice leaves the seconds alone; a second decision is undone alone; Enter alone decides nothing;
-    // r defers, keeps the due date and is undone by z; a decided task offers no deferral.
+    // The decisions (#477), the UX prototype's scenarios 1 to 3 and the cases of #439/D8–D12, D21 and D27, on roles: j
+    // and k walk the memos, and a digit and Enter still decide after them (D12); a digit chooses an option, a radio, and
+    // the arrows move between them; «What it will write» is the core's comment; Enter confirms and goes to the first
+    // memo left; nothing is sent for eight seconds, z undoes and goes back to the memo, z with nothing left says so; z
+    // on a memo reopened at its own address draws it again; another notice leaves the seconds alone; a second decision
+    // is undone alone; Enter alone decides nothing; r defers, keeps the due date and is undone by z; a decided task
+    // offers no deferral.
     const en = catalogs.en;
     const decided = `JSON.stringify(window.harnessDecided ?? [])`;
     const settledAt = (route) => page.waitFor(`document.documentElement.dataset.settled === ${JSON.stringify(route)}`, 5_000).catch(() => {});
@@ -373,6 +375,22 @@ export const keyboard = {
     await go(page, "b");
     await settledAt("#/brief");
     check("the undone task is back in the queue", (await all(page, "link")).some((node) => node.name.startsWith("Choose the default colour direction")), "");
+
+    // #439/D11: decided, reopened at once at its own address, and undone there. No navigation happens, and the pane
+    // draws the choice again all the same, because it reads the decisions and not the address.
+    await page.evaluate(`location.hash = "#/brief/101"`);
+    await settledAt("#/brief/101");
+    await page.evaluate("document.activeElement?.blur(), true");
+    await page.press("2");
+    await page.press("Enter");
+    await settledAt("#/brief/102");
+    await page.evaluate(`location.hash = "#/brief/101"`);
+    await settledAt("#/brief/101");
+    const heldThere = await page.evaluate(`document.querySelector(".memo-held") !== null`);
+    await page.press("z");
+    await sleep(200);
+    const drawnAgain = await page.evaluate(`document.querySelector(".memo-held") === null && document.querySelectorAll('input[name="memo-choice"]').length === 4`);
+    check("z on the memo reopened at its own address draws the choice again (#439/D11)", heldThere && drawnAgain && (await hash(page)) === "#/brief/101" && (await page.evaluate(decided)) === "[]", `held ${heldThere} · drawn ${drawnAgain} · ${await hash(page)} · ${await page.evaluate(decided)}`);
 
     // Acceptance 3 and #439/D8: decided again, then another notice (Copy for chat on the next memo); the seconds go on,
     // and only after them the decision is sent, once, and «Done today» says it is written.
