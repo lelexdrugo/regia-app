@@ -5,6 +5,9 @@ use tauri_build::{AppManifest, Attributes};
 /// The commands of a release build. Declaring them turns on Tauri's ACL for them: a command no capability
 /// allows cannot be called from the webview. `tests/security.rs` (V02) keeps this list, the handlers in
 /// `main.rs` and `capabilities/main.json` equal.
+// Kept as written: that test cuts one name out of the text of this list to prove it notices a drift, and rustfmt
+// would put each name on its own line (#649).
+#[rustfmt::skip]
 const COMMANDS: &[&str] = &[
     "get_app_info", "check_for_update", "install_update", "get_brief", "list_projects", "get_timeline", "get_snapshot", "get_settings",
     "set_settings", "get_controller_status", "set_controller_state", "get_console_feed",
