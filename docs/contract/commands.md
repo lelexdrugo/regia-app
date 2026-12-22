@@ -227,8 +227,9 @@ has a canonical id, in English: `type:objective`, `maturity:draft`, `maturity:re
 (`[[base_labels]]` of `formats/tracker_v1.toml`). The name and the description are those of the user's
 language (`labels.ftl`; `REGIA_LANG`, then the system's locale): in Italian the prototype's, byte for byte
 (`tipo:obiettivo`, `maturità:abbozzo`, `maturità:pronto`, `parcheggiato`, `sessione`); in English the name is
-the id. A label is recognized by its id or by its Italian name; the other writes of the tracker still write
-the Italian name (#452). ⚠ The English names and descriptions are provisional, for #223.
+the id. A label is recognized by its id or by its Italian name, by `init plan` and `init apply` too; the other
+writes of the tracker still write the Italian name (#452), and so does `init apply` when it creates a missing
+label. ⚠ The English names and descriptions are provisional, for #223.
 
 **`init plan`**: `owner`, `repo`, `project_title`, `ready` (`pronto`: every item of the environment and of the
 tracker is present), `items` (`voci`), `gh_calls` (`chiamate_gh`, the calls made, as command lines). **An
@@ -239,6 +240,15 @@ item**: `item` (`voce`), `scope` (`ambito`: `environment`, `tracker`, `local`, `
 `project_title`, `dry_run` (`a_secco`), `writes` (`scritture`: `item`, `command`), `config` (`configurazione`:
 `destination`, `outcome`, also `after_the_writes`), `ready`, `items`, `gh_calls`, `exit_code` (`esito`, an
 integer), and `error` after a failed write.
+
+**`init apply`** creates what the plan finds missing, in the prototype's order: the repo, the labels, the Project,
+the options of `Status`, the field `Progetto` (only when the repo has `progetto:*` labels already); then it
+derives as `init derive` does. It exits with 4 and writes nothing while an item blocks every write (`gh` without
+the scope `project`, a public repo, an item to do by hand); a second run on a tracker it completed writes nothing.
+It stops at the first write that fails, exits with 5 and prints the plan computed again, so the next run
+completes the rest. `--dry-run` lists the writes, with placeholders for the ids they would create, and makes
+none. Like `init derive`, it anchors the app to the tracker only without `--destination`, and never in a dry run
+(T08).
 
 ### The ratified names of the tracker commands
 

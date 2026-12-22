@@ -1,10 +1,11 @@
-//! #456: `init`, `init plan` and `init derive` in the binary, against the prototype (`tools/inizializza.py` of the
-//! dossier).
+//! #456 and #458: `init`, `init plan`, `init derive` and `init apply` in the binary, against the prototype
+//! (`tools/inizializza.py` of the dossier).
 //!
-//! - **The cases** (Acceptance 1 and 2): the binary with no prototype, so the native engine answers, on each case of
-//!   those commands in the `setup` family, gives the prototype's exit code; its JSON through the table, every key and
-//!   none more, or its Italian text; stderr when the prototype wrote some; the calls to `gh` the prototype made, reads
-//!   all, as its `chiamate_gh` lists them; no write to the tracker; and the files the case names, byte for byte.
+//! - **The cases** (Acceptance 1 and 2 of #456): the binary with no prototype, so the native engine answers, on each
+//!   case of those commands in the `setup` family, gives the prototype's exit code; its JSON through the table, every
+//!   key and none more, or its Italian text; stderr when the prototype wrote some; the calls to `gh` the prototype
+//!   made, as its `chiamate_gh` lists them; the writes to the tracker the prototype made, none but for `apply`, each
+//!   as the fake `gh` logs it; and the files the case names, byte for byte.
 //! - **The controls**: a key the prototype did not print, or one byte of the written file, is a difference.
 //! - **What the fixtures cannot hold**, with the prototype's expectations (`test_inizializza.py`,
 //!   `test_config_locale.py`): the skills against their copies, a `gh` that is not there, a wrong argument, the
@@ -20,6 +21,7 @@
 //! - **The skills and the exits**: on the same copies of the same skills both sides print the same plan; without `gh`
 //!   both exit 1, on a wrong argument both exit 2.
 
+use std::collections::BTreeMap;
 use std::ffi::OsString;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -28,7 +30,7 @@ use regia_conformance::{
     Case, CliRun, FIXTURE_NOW, Recorded, app_config_dir, fixed_now_driver, fixture_for_python,
     fixture_for_rust, fixtures_dir, json_diff, lf, log_var, place_args, prepare_case_state,
     prepare_dossier, prepare_state_dir, regia_binary, run_case_on_dossier, translate_python,
-    unplace_json, unplace_text, written_files,
+    unplace_json, unplace_text, writes_of_run, written_files,
 };
 use regia_core::init::{default_project_title, default_repo};
 use regia_core::v1::StatusAnchor;
@@ -38,8 +40,8 @@ use regia_facade::PROTOTYPE_LIMITS;
 use regia_identity::{PROTOTYPE_NAME, env_var, prototype_env_var};
 use serde_json::{Value, json};
 
-/// The commands of `init` this binary runs natively; `init apply` stays with the prototype.
-const PORTED: [&str; 3] = ["init", "init plan", "init derive"];
+/// The commands of `init` this binary runs natively.
+const PORTED: [&str; 4] = ["init", "init plan", "init derive", "init apply"];
 
 /// The cases of the ported commands.
 fn cases() -> Vec<Case> {
@@ -105,10 +107,24 @@ fn gh_calls(state: &Path, file: &str) -> Vec<String> {
         .collect()
 }
 
-/// The kind the fake `gh` logs a call by, from the line the prototype lists it with in `chiamate_gh`.
+/// The kind the fake `gh` logs a call by, from the line the prototype lists it with in `chiamate_gh`: a mutation by its
+/// name, a REST write by its method and path, the Projects read as `owner`, a REST read by its path.
 fn kind_of(call: &str) -> String {
-    if call.starts_with("gh api graphql ") {
+    if let Some(query) = call.strip_prefix("gh api graphql -f query=") {
+        if let Some(mutation) = query.strip_prefix("mutation{") {
+            let name: String = mutation
+                .chars()
+                .take_while(|c| c.is_ascii_alphanumeric())
+                .collect();
+            return format!("mutation {name}");
+        }
         return "owner".to_owned();
+    }
+    if let Some(write) = call.strip_prefix("gh api -X ") {
+        let mut words = write.split(' ');
+        let method = words.next().unwrap_or_default();
+        let path = words.next().unwrap_or_default();
+        return format!("api {method} {path}");
     }
     let path = call
         .strip_prefix("gh api -i ")
@@ -186,8 +202,13 @@ fn differences(case: &Case, run: &CliRun, written: Option<&Value>) -> Vec<String
             case.recorded_stderr()
         ));
     }
-    if !run.writes.is_empty() {
-        out.push(format!("writes to the tracker: {:?}", run.writes));
+    // Only `apply` writes to the tracker: the writes the prototype made, in order, as the fake `gh` logs both sides'.
+    let expected = case.writes();
+    if run.writes != expected {
+        out.push(format!(
+            "writes to the tracker: rust {:?}, python {expected:?}",
+            run.writes
+        ));
     }
     if let Some(written) = written {
         let dossier = run
@@ -204,7 +225,8 @@ fn differences(case: &Case, run: &CliRun, written: Option<&Value>) -> Vec<String
     out
 }
 
-/// Acceptance 1 and 2: each case of `init` alone, `plan` and `derive`, natively, is what the prototype did.
+/// Acceptance 1 and 2 of #456, and the cases of `apply` for #458: each case of `init` alone, `plan`, `derive` and
+/// `apply`, natively, is what the prototype did.
 #[test]
 fn every_plan_and_derive_case_natively_gives_the_prototype_s_outcome() {
     let cases = cases();
@@ -213,6 +235,11 @@ fn every_plan_and_derive_case_natively_gives_the_prototype_s_outcome() {
         "the cases of the plan and of derive are missing: {}",
         cases.len()
     );
+    let applies = cases
+        .iter()
+        .filter(|case| case.command_name() == "init apply")
+        .count();
+    assert!(applies >= 3, "the cases of apply are missing: {applies}");
     for case in &cases {
         let run = native(&format!("native-{}", case.name), case);
         let diff = differences(case, &run, case.written().as_ref());
@@ -382,6 +409,428 @@ fn derive_anchors_the_app_in_the_configuration_folder_of_its_run() {
     }
 }
 
+/// `init apply` on the recorded cases' tracker, with `extra` after the tracker's arguments.
+fn apply_args<'a>(extra: &[&'a str]) -> Vec<&'a str> {
+    [
+        "init",
+        "apply",
+        "--owner",
+        "example",
+        "--repo",
+        "tracker",
+        "--project-title",
+        "Fixture",
+    ]
+    .into_iter()
+    .chain(extra.iter().copied())
+    .collect()
+}
+
+/// The responses of the case `name`, changed by `change`.
+fn responses_changed(name: &str, change: impl FnOnce(&mut Value)) -> Value {
+    let mut responses = responses_of(name);
+    change(&mut responses);
+    responses
+}
+
+/// #458 (#685/V5, #456/V21; threat model T08, V17): on a complete tracker `apply` with no destination writes this
+/// machine's configuration and anchors the app to the tracker, its status field and options included, as the file
+/// has them; at a `--destination` it leaves the anchor as it was; a dry run writes neither the file nor the anchor.
+#[test]
+fn apply_anchors_the_app_only_without_a_destination_and_not_in_a_dry_run() {
+    let responses = responses_of("init-apply-complete");
+    let args = apply_args(&["--overwrite", "--json"]);
+    let (output, state) = run_with("native-apply-anchor", &args, &responses, |_| Vec::new());
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    let printed: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(
+        (output.status.code(), &printed["config"]["outcome"]),
+        (Some(0), &json!("written")),
+        "{stderr}"
+    );
+    assert_eq!(printed["writes"], json!([]), "a complete tracker");
+    let local = state.join("tracker.json");
+    assert_eq!(
+        printed["config"]["destination"],
+        json!(local.display().to_string())
+    );
+    let derived: Value = serde_json::from_str(&fs::read_to_string(&local).unwrap()).unwrap();
+    let anchor = TrackerAnchor::read(&anchor_file(&app_config_dir(&state)))
+        .unwrap()
+        .expect("an anchor");
+    assert_eq!(
+        (
+            anchor.owner.as_str(),
+            anchor.repo.as_str(),
+            anchor.project_number
+        ),
+        ("example", "tracker", 1)
+    );
+    let statuses = anchor.statuses.expect("the statuses anchored");
+    assert_eq!(
+        statuses.field_id,
+        derived["status_field_id"].as_str().unwrap()
+    );
+    let options: Vec<(String, String)> = derived["status_options"]
+        .as_object()
+        .unwrap()
+        .iter()
+        .map(|(name, id)| (name.clone(), id.as_str().unwrap().to_owned()))
+        .collect();
+    assert_eq!(
+        statuses.options,
+        options.into_iter().collect::<BTreeMap<_, _>>()
+    );
+    let _ = fs::remove_dir_all(&state);
+
+    let other = TrackerAnchor {
+        owner: "example-other".into(),
+        repo: "tracker".into(),
+        project_number: 1,
+        project_id: "PROJECT_FIXTURE".into(),
+        statuses: None,
+    };
+    let args = apply_args(&["--destination", "out.json", "--json"]);
+    let (output, state) = run_with(
+        "native-apply-anchor-elsewhere",
+        &args,
+        &responses,
+        |state| {
+            let config = app_config_dir(state);
+            fs::create_dir_all(&config).unwrap();
+            fs::write(anchor_file(&config), other.file_text()).unwrap();
+            Vec::new()
+        },
+    );
+    assert_eq!(
+        output.status.code(),
+        Some(0),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert!(
+        state.join("out.json").is_file(),
+        "the file for another machine"
+    );
+    assert_eq!(
+        fs::read_to_string(anchor_file(&app_config_dir(&state))).unwrap(),
+        other.file_text(),
+        "the anchor stays"
+    );
+    let _ = fs::remove_dir_all(&state);
+
+    let args = apply_args(&["--overwrite", "--dry-run", "--json"]);
+    let (output, state) = run_with("native-apply-anchor-dry", &args, &responses, |_| Vec::new());
+    let printed: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(
+        (output.status.code(), &printed["config"]["outcome"]),
+        (Some(0), &json!("would_write"))
+    );
+    assert!(
+        !anchor_file(&app_config_dir(&state)).exists(),
+        "a dry run anchors nothing"
+    );
+    assert_eq!(
+        fs::read(state.join("tracker.json")).unwrap(),
+        fs::read(fixtures_dir().join("tracker.json")).unwrap(),
+        "nor writes the file"
+    );
+    let _ = fs::remove_dir_all(&state);
+}
+
+/// Acceptance 2 of #458, `test_gh_senza_scope_project_blocca_ogni_scrittura` and
+/// `test_applica_con_read_project_rifiuta_e_chiede_project`: a token without the scope `project`, even with
+/// `read:project`, stops every write, in a dry run too: exit 4, the catalog's message in the user's language with the
+/// command that adds the scope, and no write reaches `gh`, on a tracker where much is missing.
+#[test]
+fn without_the_scope_project_apply_writes_nothing_and_says_so() {
+    let responses = responses_changed("init-apply-dry-run", |responses| {
+        responses["rest"]["GET user"]["headers"]["X-Oauth-Scopes"] = json!("read:project, repo");
+    });
+    for (language, refusal) in [
+        ("it", "niente da scrivere: gh: "),
+        ("en", "nothing to write: gh: "),
+    ] {
+        for extra in [&["--json"][..], &["--dry-run", "--json"]] {
+            let (output, state) =
+                run_with("native-apply-scope", &apply_args(extra), &responses, |_| {
+                    vec![(env_var("LANG"), language.into())]
+                });
+            let stderr = String::from_utf8_lossy(&output.stderr);
+            assert_eq!(
+                output.status.code(),
+                Some(4),
+                "{language} {extra:?}: {stderr}"
+            );
+            assert!(
+                stderr.starts_with(refusal) && stderr.contains("`gh auth refresh -s project`"),
+                "{language} {extra:?}: {stderr}"
+            );
+            let printed: Value = serde_json::from_slice(&output.stdout).unwrap();
+            assert_eq!(
+                (
+                    &printed["writes"],
+                    &printed["config"],
+                    &printed["exit_code"]
+                ),
+                (&json!([]), &Value::Null, &json!(4))
+            );
+            assert_eq!(printed["ready"], json!(false));
+            assert!(writes_of_run(&state).is_empty(), "{language} {extra:?}");
+            let calls = gh_calls(&state, "fake-gh/calls.log");
+            assert!(
+                calls
+                    .iter()
+                    .all(|call| call.starts_with("api GET ") || call == "owner"),
+                "reads only: {calls:?}"
+            );
+            let _ = fs::remove_dir_all(&state);
+        }
+    }
+}
+
+/// #452/V10 for `init plan` and `init apply`: a tracker set up in English has the base labels by their canonical ids;
+/// both find each of them, the tracker is ready, and `apply` writes nothing to it.
+#[test]
+fn labels_of_a_tracker_set_up_in_english_are_found_by_plan_and_apply() {
+    let ids = json!([
+        {"name": "type:objective"},
+        {"name": "maturity:draft"},
+        {"name": "maturity:ready"},
+        {"name": "parked"},
+        {"name": "session"},
+        {"name": "progetto:alpha"}
+    ]);
+    let responses = responses_changed("init-apply-complete", |responses| {
+        responses["rest"]["GET repos/example/tracker/labels?per_page=100&page=1"]["body"] = ids;
+    });
+    let plan_args = [
+        "init",
+        "plan",
+        "--owner",
+        "example",
+        "--repo",
+        "tracker",
+        "--project-title",
+        "Fixture",
+        "--json",
+    ];
+    let apply_args = apply_args(&["--destination", "out.json", "--json"]);
+    for args in [&plan_args[..], &apply_args] {
+        let (output, state) = run_with("native-english-labels", args, &responses, |_| Vec::new());
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert_eq!(output.status.code(), Some(0), "{args:?}: {stderr}");
+        let printed: Value = serde_json::from_slice(&output.stdout).unwrap();
+        assert_eq!(printed["ready"], json!(true), "{args:?}: {printed}");
+        let labels: Vec<&Value> = printed["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|item| item["item"].as_str().unwrap().starts_with("etichetta:"))
+            .collect();
+        assert_eq!(labels.len(), 5);
+        for label in labels {
+            assert_eq!(
+                (&label["outcome"], &label["action"]),
+                (&json!("present"), &json!("none")),
+                "{label}"
+            );
+        }
+        assert!(writes_of_run(&state).is_empty(), "{args:?}");
+        if args[1] == "apply" {
+            assert_eq!(printed["writes"], json!([]));
+            assert_eq!(printed["config"]["outcome"], json!("written"));
+        }
+        let _ = fs::remove_dir_all(&state);
+    }
+}
+
+/// `test_a_secco_non_chiama_la_porta_di_scrittura_e_elenca_le_scritture`, `test_la_skill_non_si_tocca_e_si_segnala_il_comando`
+/// and `test_le_voci_manuali_si_stampano_e_basta`, in text: a dry run prints each write it would make with its command
+/// line, as the prototype recorded them, then each step left to the user, the skill's included, and nothing else.
+#[test]
+fn apply_in_text_says_each_write_then_what_is_left_by_hand() {
+    let case = Case::named("init-apply-dry-run");
+    let recorded = match case.recorded() {
+        Recorded::Json(python) => python,
+        Recorded::Text(_) => panic!("the case is recorded in JSON"),
+    };
+    let args = apply_args(&["--destination", "out.json", "--dry-run"]);
+    let (output, state) = run_with(
+        "native-apply-text",
+        &args,
+        &responses_of("init-apply-dry-run"),
+        |_| Vec::new(),
+    );
+    let stdout = lf(&String::from_utf8_lossy(&output.stdout));
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert_eq!(output.status.code(), Some(0), "{stderr}");
+    assert!(stderr.trim().is_empty(), "{stderr}");
+    let expected: Vec<String> = recorded["scritture"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|write| {
+            format!(
+                "sarebbe scritto: {}\n    {}",
+                write["voce"].as_str().unwrap(),
+                write["comando"].as_str().unwrap()
+            )
+        })
+        .collect();
+    assert_eq!(expected.len(), 4);
+    let skill = format!("skill:{PROTOTYPE_NAME}");
+    let lines: Vec<&str> = stdout.lines().collect();
+    assert_eq!(
+        lines.len(),
+        10,
+        "four writes of two lines, two steps: {stdout}"
+    );
+    let (writes, by_hand) = lines.split_at(8);
+    assert_eq!(writes.join("\n"), expected.join("\n"));
+    assert!(
+        by_hand[0].starts_with(&format!("da fare a mano ({skill}): ")),
+        "{stdout}"
+    );
+    let manual = recorded["voci"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|item| item["voce"] == "manuale:viste-del-project")
+        .unwrap();
+    assert_eq!(
+        by_hand[1],
+        format!(
+            "da fare a mano (manuale:viste-del-project): {}",
+            manual["dettaglio"].as_str().unwrap()
+        )
+    );
+    assert!(writes_of_run(&state).is_empty(), "a dry run");
+    assert!(!state.join("out.json").exists(), "nor the file");
+    let _ = fs::remove_dir_all(&state);
+}
+
+/// `test_destinazione_diversa_senza_sovrascrivi_esce_con_3`: on a complete tracker, a destination that says something
+/// else stays as it is without `--overwrite`, and `apply` exits with 3.
+#[test]
+fn apply_leaves_a_different_file_without_overwrite_and_exits_3() {
+    let args = apply_args(&["--destination", "out.json", "--json"]);
+    let (output, state) = run_with(
+        "native-apply-different",
+        &args,
+        &responses_of("init-apply-complete"),
+        |state| {
+            fs::write(state.join("out.json"), "{}\n").unwrap();
+            Vec::new()
+        },
+    );
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert_eq!(output.status.code(), Some(3), "{stderr}");
+    assert!(!stderr.trim().is_empty(), "the refusal is said");
+    let printed: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(
+        (
+            &printed["writes"],
+            &printed["config"]["outcome"],
+            &printed["exit_code"]
+        ),
+        (&json!([]), &json!("different"), &json!(3))
+    );
+    assert_eq!(fs::read_to_string(state.join("out.json")).unwrap(), "{}\n");
+    let _ = fs::remove_dir_all(&state);
+}
+
+/// V18 and T22 for the writes of `apply`: the core's environment holds tokens, a foreign host, a browser, a pager and
+/// debugging, and none of them reaches `gh` on any call, the writes included, REST and GraphQL: each gets github.com
+/// and no prompt. The fake `gh` keeps no state, so after the writes the plan computed again still lacks them, and
+/// `apply` ends with 4.
+#[test]
+fn the_writes_of_apply_reach_gh_without_the_secrets_around_the_core() {
+    let canaries = [
+        ("GH_TOKEN", "canary-gh"),
+        ("GITHUB_TOKEN", "canary-github"),
+        ("GH_ENTERPRISE_TOKEN", "canary-enterprise"),
+        ("GH_HOST", "evil.example"),
+        ("GH_BROWSER", "canary-browser"),
+        ("GH_EDITOR", "canary-editor"),
+        ("GH_PAGER", "canary-pager"),
+        ("GH_DEBUG", "api"),
+        ("GH_PATH", "canary-path"),
+    ];
+    let responses = responses_changed("init-apply-dry-run", |responses| {
+        responses["rest"]["POST repos/example/tracker/labels"] = json!({"body": {}});
+        responses["mutations"] = json!({
+            "updateProjectV2Field": {"updateProjectV2Field": {"projectV2Field": {"id": "FIELD_FIXTURE"}}},
+            "createProjectV2Field": {"createProjectV2Field": {"projectV2Field": {"id": "FIELD_NEW"}}}
+        });
+        let mut names: Vec<&str> = canaries.iter().map(|(name, _)| *name).collect();
+        names.push("GH_PROMPT_DISABLED");
+        responses["seen_env"] = json!(names);
+    });
+    let args = apply_args(&["--destination", "out.json", "--json"]);
+    let (output, state) = run_with("native-apply-environment", &args, &responses, |_| {
+        canaries
+            .iter()
+            .map(|(name, value)| ((*name).to_owned(), OsString::from(value)))
+            .collect()
+    });
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert_eq!(output.status.code(), Some(4), "{stderr}");
+    let printed: Value = serde_json::from_slice(&output.stdout).unwrap();
+    let items: Vec<&str> = printed["writes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|write| write["item"].as_str().unwrap())
+        .collect();
+    assert_eq!(
+        items,
+        [
+            "etichetta:parcheggiato",
+            "etichetta:sessione",
+            "status",
+            "progetto"
+        ]
+    );
+    assert_eq!(writes_of_run(&state).len(), 4, "made, through the fake");
+    let seen: Vec<Value> = fs::read_to_string(state.join("fake-gh").join("seen-env.jsonl"))
+        .unwrap()
+        .lines()
+        .map(|line| serde_json::from_str(line).unwrap())
+        .collect();
+    let posts = seen
+        .iter()
+        .filter(|call| call["args"][1] == "-X" && call["args"][2] == "POST")
+        .count();
+    let queries = seen
+        .iter()
+        .filter(|call| call["args"][1] == "graphql")
+        .count();
+    assert_eq!(posts, 2, "{seen:?}");
+    assert!(
+        queries >= 4,
+        "two reads of the Projects and two mutations: {seen:?}"
+    );
+    for call in &seen {
+        let env = &call["env"];
+        for name in [
+            "GH_TOKEN",
+            "GITHUB_TOKEN",
+            "GH_ENTERPRISE_TOKEN",
+            "GH_BROWSER",
+            "GH_EDITOR",
+            "GH_DEBUG",
+            "GH_PATH",
+        ] {
+            assert_eq!(env[name], Value::Null, "{name} reached gh: {call}");
+        }
+        assert_eq!(env["GH_HOST"], json!("github.com"), "{call}");
+        assert_eq!(env["GH_PROMPT_DISABLED"], json!("1"), "{call}");
+        assert_ne!(env["GH_PAGER"], json!("canary-pager"), "{call}");
+    }
+    let _ = fs::remove_dir_all(&state);
+}
+
 /// The plan of `init-plan-ready`, natively, with `prepare` run on the state folder first.
 fn ready_plan(label: &str, prepare: impl FnOnce(&Path)) -> Value {
     let case = Case::named("init-plan-ready");
@@ -543,13 +992,16 @@ fn a_folder_without_a_skill_is_named_in_its_item() {
     );
 }
 
-/// `test_gh_assente`: without `gh` there is no plan: exit 1, nothing on stdout, for `plan` and for `derive`.
+/// `test_gh_assente`, of the plan and of `applica`: without `gh` there is no plan: exit 1, nothing on stdout, for
+/// `plan`, `derive` and `apply`.
 #[test]
 fn without_gh_there_is_no_plan() {
     for args in [
         &["init", "plan", "--json"][..],
         &["init", "derive", "--destination", "out.json"],
         &["init"],
+        &["init", "apply", "--destination", "out.json"],
+        &["init", "apply", "--dry-run", "--json"],
     ] {
         let (output, state) = run_with("native-no-gh", args, &json!({}), |state| {
             vec![(Program::Gh.env_name(), state.join("no-such-gh").into())]
@@ -568,13 +1020,15 @@ fn without_gh_there_is_no_plan() {
 /// that is no owner or repo of GitHub, which the prototype would pass to `gh` (a declared divergence).
 #[test]
 fn a_wrong_argument_exits_2_before_any_call() {
-    let cases: [&[&str]; 6] = [
+    let cases: [&[&str]; 8] = [
         &["init", "plan", "--bogus"],
         &["init", "--owner", "x"],
         &["init", "derive", "--overwrite=yes"],
         &["init", "plan", "--owner=-x"],
         &["init", "plan", "--repo", "a b"],
         &["init", "derive", "--destination"],
+        &["init", "apply", "--dry-run=yes"],
+        &["init", "apply", "--repo", "a b"],
     ];
     for args in cases {
         let (output, state) = run_with("native-wrong-argument", args, &json!({}), |_| Vec::new());
