@@ -6,20 +6,28 @@
 use std::io::Write;
 use std::process::ExitCode;
 
-use regia_conformance::{FAKE_PYTHON_SIDECAR, FAKE_PYTHON_WRONG_ARGV, FAKE_PYTHON_WRONG_CWD, Replay, read_json};
+use regia_conformance::{
+    FAKE_PYTHON_SIDECAR, FAKE_PYTHON_WRONG_ARGV, FAKE_PYTHON_WRONG_CWD, Replay, read_json,
+};
 
 fn main() -> ExitCode {
     let exe = std::env::current_exe().expect("own path");
     let replay: Replay = read_json(&exe.with_file_name(FAKE_PYTHON_SIDECAR));
     let argv: Vec<String> = std::env::args().skip(1).collect();
     if argv != replay.argv {
-        eprintln!("fake python: started with {argv:?}, the case expects {:?}", replay.argv);
+        eprintln!(
+            "fake python: started with {argv:?}, the case expects {:?}",
+            replay.argv
+        );
         return ExitCode::from(FAKE_PYTHON_WRONG_ARGV);
     }
     if let Some(expected) = &replay.cwd {
         let here = std::env::current_dir().and_then(std::fs::canonicalize);
         if here.ok() != std::fs::canonicalize(expected).ok() {
-            eprintln!("fake python: started in {:?}, the case expects {expected:?}", std::env::current_dir());
+            eprintln!(
+                "fake python: started in {:?}, the case expects {expected:?}",
+                std::env::current_dir()
+            );
             return ExitCode::from(FAKE_PYTHON_WRONG_CWD);
         }
     }

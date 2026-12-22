@@ -17,7 +17,8 @@ use std::path::{Path, PathBuf};
 
 use chrono::{DateTime, Utc};
 use regia_core::{
-    CloseReason, ClosedIssue, IssueRef, IssueState, RawComment, RawIssue, RecentComments, StatusHistory, Tracker, TrackerConfigV1, TrackerError,
+    CloseReason, ClosedIssue, IssueRef, IssueState, RawComment, RawIssue, RecentComments,
+    StatusHistory, Tracker, TrackerConfigV1, TrackerError,
 };
 use regia_exec::{ExecError, Output, Pin, Program};
 use serde::Deserialize;
@@ -111,7 +112,10 @@ impl GhTracker {
     /// sent them: what an `errors` means is for the caller to say (`data_of` for the reads, `write::answer`
     /// for the writes).
     fn envelope(&self, query: &str, variables: &Map<String, Value>) -> Result<Value, TrackerError> {
-        let gh = self.gh.as_ref().map_err(|error| TrackerError::Unavailable(error.clone()))?;
+        let gh = self
+            .gh
+            .as_ref()
+            .map_err(|error| TrackerError::Unavailable(error.clone()))?;
         self.envelope_through(query, variables, |body| {
             graphql_launch(gh, &self.work_dir, body)
                 .map_err(|error| TrackerError::Unavailable(error.to_string()))
@@ -200,7 +204,11 @@ fn envelope_of(reply: &Reply) -> Result<Value, TrackerError> {
     if !reply.success {
         let text = |bytes: &[u8]| String::from_utf8_lossy(bytes).trim().to_owned();
         let stderr = text(&reply.stderr);
-        let said = if stderr.is_empty() { text(&reply.stdout) } else { stderr };
+        let said = if stderr.is_empty() {
+            text(&reply.stdout)
+        } else {
+            stderr
+        };
         return Err(TrackerError::Unavailable(format!("gh api graphql: {said}")));
     }
     parse_envelope(&reply.stdout)
@@ -213,7 +221,8 @@ fn parse_envelope(stdout: &[u8]) -> Result<Value, TrackerError> {
 
 impl read::Wire for GhTracker {
     fn list(&self, states: &str, after: Option<&str>) -> Result<IssueConnection, TrackerError> {
-        let data: IssuesData = self.graphql(&ISSUES_QUERY.replace("{STATES}", states), None, after)?;
+        let data: IssuesData =
+            self.graphql(&ISSUES_QUERY.replace("{STATES}", states), None, after)?;
         Ok(data.repository.issues)
     }
 
@@ -222,7 +231,12 @@ impl read::Wire for GhTracker {
         Ok(data.repository.issues.page_info)
     }
 
-    fn connection(&self, connection: read::Connection, number: u64, after: Option<&str>) -> Result<PagedConnection, TrackerError> {
+    fn connection(
+        &self,
+        connection: read::Connection,
+        number: u64,
+        after: Option<&str>,
+    ) -> Result<PagedConnection, TrackerError> {
         let query = match connection {
             read::Connection::Blockers => BLOCKERS_QUERY,
             read::Connection::SubIssues => SUB_ISSUES_QUERY,
@@ -236,7 +250,10 @@ impl GhTracker {
     /// The issues `states` lets through, in tracker order, each with its blockers and sub-issues read in
     /// full where the list cuts them.
     fn issues(&self, states: &str) -> Result<Vec<RawIssue>, TrackerError> {
-        let project = read::Project { id: &self.project_id, status_field_id: &self.status_field_id };
+        let project = read::Project {
+            id: &self.project_id,
+            status_field_id: &self.status_field_id,
+        };
         read::issues(self, &project, states)
     }
 }
@@ -254,8 +271,11 @@ impl Tracker for GhTracker {
         let mut comments = Vec::new();
         let mut after: Option<String> = None;
         loop {
-            let data: CommentsData = self.graphql(COMMENTS_QUERY, Some(number), after.as_deref())?;
-            let Some(issue) = data.repository.issue else { return Ok(None) };
+            let data: CommentsData =
+                self.graphql(COMMENTS_QUERY, Some(number), after.as_deref())?;
+            let Some(issue) = data.repository.issue else {
+                return Ok(None);
+            };
             let page = issue.comments;
             comments.extend(page.nodes.into_iter().map(|node| RawComment {
                 id: node.database_id,
@@ -275,7 +295,11 @@ impl Tracker for GhTracker {
         Ok(data.repository.issue.map(|issue| issue.last_edited_at))
     }
 
-    fn status_histories(&self, label: &str, since: DateTime<Utc>) -> Result<Vec<StatusHistory>, TrackerError> {
+    fn status_histories(
+        &self,
+        label: &str,
+        since: DateTime<Utc>,
+    ) -> Result<Vec<StatusHistory>, TrackerError> {
         self.read_status_histories(label, since)
     }
 
@@ -319,7 +343,12 @@ impl Tracker for GhTracker {
         self.reopen(issue)
     }
 
-    fn add_sub_issue(&self, parent: &str, child: &str, replace_parent: bool) -> Result<(), TrackerError> {
+    fn add_sub_issue(
+        &self,
+        parent: &str,
+        child: &str,
+        replace_parent: bool,
+    ) -> Result<(), TrackerError> {
         self.sub_issue(parent, child, replace_parent)
     }
 
@@ -339,11 +368,21 @@ impl Tracker for GhTracker {
         self.sub_issues_of_issue(number)
     }
 
-    fn create_issue(&self, title: &str, body: &str, labels: &[String]) -> Result<String, TrackerError> {
+    fn create_issue(
+        &self,
+        title: &str,
+        body: &str,
+        labels: &[String],
+    ) -> Result<String, TrackerError> {
         self.issue_create(title, body, labels)
     }
 
-    fn edit_labels(&self, number: u64, add: &str, remove: Option<&str>) -> Result<(), TrackerError> {
+    fn edit_labels(
+        &self,
+        number: u64,
+        add: &str,
+        remove: Option<&str>,
+    ) -> Result<(), TrackerError> {
         self.issue_edit_labels(number, add, remove)
     }
 
@@ -364,7 +403,10 @@ impl Tracker for GhTracker {
     }
 
     fn issue_url(&self, number: u64) -> Option<String> {
-        Some(format!("https://github.com/{}/{}/issues/{number}", self.owner, self.repo))
+        Some(format!(
+            "https://github.com/{}/{}/issues/{number}",
+            self.owner, self.repo
+        ))
     }
 }
 
@@ -617,10 +659,24 @@ mod tests {
     /// does not read is a bad response, for both sides.
     #[test]
     fn the_transport_gives_the_envelope_and_judges_no_errors() {
-        let envelope = envelope_of(&reply(true, r#"{"data":{"x":1},"errors":[{"message":"m"}]}"#, "")).unwrap();
-        assert_eq!(envelope, json!({"data": {"x": 1}, "errors": [{"message": "m"}]}));
-        assert!(matches!(envelope_of(&reply(true, "<html>", "")), Err(TrackerError::BadResponse(_))));
-        assert!(matches!(envelope_of(&reply(true, "", "")), Err(TrackerError::BadResponse(_))));
+        let envelope = envelope_of(&reply(
+            true,
+            r#"{"data":{"x":1},"errors":[{"message":"m"}]}"#,
+            "",
+        ))
+        .unwrap();
+        assert_eq!(
+            envelope,
+            json!({"data": {"x": 1}, "errors": [{"message": "m"}]})
+        );
+        assert!(matches!(
+            envelope_of(&reply(true, "<html>", "")),
+            Err(TrackerError::BadResponse(_))
+        ));
+        assert!(matches!(
+            envelope_of(&reply(true, "", "")),
+            Err(TrackerError::BadResponse(_))
+        ));
     }
 
     /// Difference 2 and 4 of #595, the reads' side: `errors` is a bad response with the errors as JSON, and
@@ -634,12 +690,22 @@ mod tests {
             read(json!({"data": null, "errors": errors})),
             Err(TrackerError::BadResponse(text)) if text == as_json
         ));
-        assert!(matches!(read(json!({"data": {}, "errors": []})), Err(TrackerError::BadResponse(text)) if text == "[]"));
-        assert!(matches!(read(json!({"data": {}, "errors": {}})), Err(TrackerError::BadResponse(text)) if text == "{}"));
-        assert_eq!(read(json!({"data": {"x": 1}, "errors": null})).unwrap(), json!({"x": 1}));
+        assert!(
+            matches!(read(json!({"data": {}, "errors": []})), Err(TrackerError::BadResponse(text)) if text == "[]")
+        );
+        assert!(
+            matches!(read(json!({"data": {}, "errors": {}})), Err(TrackerError::BadResponse(text)) if text == "{}")
+        );
+        assert_eq!(
+            read(json!({"data": {"x": 1}, "errors": null})).unwrap(),
+            json!({"x": 1})
+        );
         assert_eq!(read(json!({"data": {"x": 1}})).unwrap(), json!({"x": 1}));
         assert_eq!(read(json!({"errors": null})).unwrap(), Value::Null);
-        assert!(matches!(GhTracker::data_of::<u64>(json!({"data": "text"})), Err(TrackerError::BadResponse(_))));
+        assert!(matches!(
+            GhTracker::data_of::<u64>(json!({"data": "text"})),
+            Err(TrackerError::BadResponse(_))
+        ));
     }
 
     /// Difference 1 of #595: a call takes a place among the running ones, as every call to `gh` does, writes
@@ -661,14 +727,22 @@ mod tests {
                     Ok(reply(true, r#"{"data":null}"#, ""))
                 })
             });
-            assert!(hear.recv_timeout(Duration::from_millis(50)).is_err(), "the call ran without a place");
+            assert!(
+                hear.recv_timeout(Duration::from_millis(50)).is_err(),
+                "the call ran without a place"
+            );
             drop(place);
             let body = hear.recv().expect("the call runs once it has a place");
-            assert_eq!(serde_json::from_str::<Value>(&body).unwrap(), json!({"query": "query{x}", "variables": {}}));
+            assert_eq!(
+                serde_json::from_str::<Value>(&body).unwrap(),
+                json!({"query": "query{x}", "variables": {}})
+            );
             assert_eq!(call.join().unwrap().unwrap(), json!({"data": null}));
         });
         // The place was given back, even by a call whose launch failed: taking it again would wait for ever otherwise.
-        let failed = tracker.envelope_through("q", &Map::new(), |_| Err(TrackerError::Unavailable("down".to_owned())));
+        let failed = tracker.envelope_through("q", &Map::new(), |_| {
+            Err(TrackerError::Unavailable("down".to_owned()))
+        });
         assert!(matches!(failed, Err(TrackerError::Unavailable(_))));
         drop(tracker.calls.start());
     }
@@ -690,6 +764,9 @@ mod tests {
             "projectItems": {"nodes": []},
         });
         let node: IssueNode = serde_json::from_value(node).expect("a node without the dates");
-        assert_eq!((node.number, node.created_at, node.closed_at), (8, None, None));
+        assert_eq!(
+            (node.number, node.created_at, node.closed_at),
+            (8, None, None)
+        );
     }
 }

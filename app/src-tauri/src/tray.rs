@@ -23,9 +23,27 @@ fn catalog<R: Runtime>(app: &AppHandle<R>) -> Catalog {
 
 pub fn build<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<()> {
     let words = catalog(app);
-    let open_item = MenuItem::with_id(app, "open", words.message("console-tray-open"), true, None::<&str>)?;
-    let toggle_item = MenuItem::with_id(app, "toggle", words.message("console-tray-pause"), false, None::<&str>)?;
-    let quit_item = MenuItem::with_id(app, "quit", words.message("console-tray-quit"), true, None::<&str>)?;
+    let open_item = MenuItem::with_id(
+        app,
+        "open",
+        words.message("console-tray-open"),
+        true,
+        None::<&str>,
+    )?;
+    let toggle_item = MenuItem::with_id(
+        app,
+        "toggle",
+        words.message("console-tray-pause"),
+        false,
+        None::<&str>,
+    )?;
+    let quit_item = MenuItem::with_id(
+        app,
+        "quit",
+        words.message("console-tray-quit"),
+        true,
+        None::<&str>,
+    )?;
     let menu = Menu::with_items(app, &[&open_item, &toggle_item, &quit_item])?;
     let mut tray = TrayIconBuilder::with_id(ID)
         .tooltip(regia_identity::PRODUCT_NAME)
@@ -85,7 +103,9 @@ pub fn quit<R: Runtime>(app: &AppHandle<R>) {
 
 /// The toggle's words and whether it does anything, after a change of the controller.
 pub fn refresh<R: Runtime>(app: &AppHandle<R>) {
-    let Some(toggle) = app.try_state::<TrayToggle<R>>() else { return };
+    let Some(toggle) = app.try_state::<TrayToggle<R>>() else {
+        return;
+    };
     let (id, enabled) = match app.state::<ControllerHost>().status().state {
         State::On => ("console-tray-pause", true),
         State::Paused | State::Blocked | State::Failed => ("console-tray-resume", true),

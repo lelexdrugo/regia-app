@@ -27,7 +27,8 @@ pub mod v1;
 pub use brief::{Brief, BriefOptions, BriefTask, GraphWarnings, UNSET_STATUS, build_brief};
 pub use checks::{CheckId, Finding, Thresholds};
 pub use comment::{
-    Comment, InstantError, SignatureRole, comment_id, comments, marker_role, parse_instant, sign, signature_role, summary_line, without_signature,
+    Comment, InstantError, SignatureRole, comment_id, comments, marker_role, parse_instant, sign,
+    signature_role, summary_line, without_signature,
 };
 pub use deadline::{Deadline, FallbackReason, JobState, Verdict};
 pub use due::{DueMark, IgnoredDue, parse_date};
@@ -35,20 +36,30 @@ pub use graph::{GraphOrder, Metrics, graph_order};
 pub use link::{LinkRefusal, LinkTarget, check_link};
 pub use markdown::{Block, Document, Inline, parse_document};
 pub use model::{CloseReason, DueDate, IssueState, Maturity, Status, Task};
-pub use plan::{Issues, Note, PlanGraph, PlanNode, PlanOutput, Quoted, Scope, TreeLine, TreeTask, plan_graph};
-pub use policy::{Lever, LeverValue, Local, LocalStatus, Origin, Policy, PolicyError, Room, Values};
+pub use plan::{
+    Issues, Note, PlanGraph, PlanNode, PlanOutput, Quoted, Scope, TreeLine, TreeTask, plan_graph,
+};
+pub use policy::{
+    Lever, LeverValue, Local, LocalStatus, Origin, Policy, PolicyError, Room, Values,
+};
+pub use project::{
+    LeverError, ObjectiveWords, ProjectLever, ScaffoldFile, ScaffoldValues, default_playbook,
+    no_products_word, objective_body, products_list, registry_key_count, repo_argument,
+    scaffold_agents, scaffold_claude, scaffold_files, scaffold_folder, scaffold_folders,
+    scaffold_root_files,
+};
 pub use reads::{BodyEdit, ListOptions, ListedTask, ShownTask, task_list};
 pub use reference::{NotAPathForm, Reference, ReferenceKind, Unresolved, data_root, resolve};
-pub use project::{
-    LeverError, ObjectiveWords, ProjectLever, ScaffoldFile, ScaffoldValues, default_playbook, no_products_word, objective_body, products_list,
-    registry_key_count, repo_argument, scaffold_agents, scaffold_claude, scaffold_files, scaffold_folder, scaffold_folders, scaffold_root_files,
+pub use registry::{
+    EntryError, Registry, full_repo, project_entry, registry_key, registry_marker, registry_with,
 };
-pub use registry::{EntryError, Registry, full_repo, project_entry, registry_key, registry_marker, registry_with};
 pub use text::{Normalized, normalize, normalize_document, normalize_title};
 pub use tracker::{
-    ClosedIssue, IssueRef, RawComment, RawIssue, RecentComments, StatusHistory, Tracker, TrackerError, add_children_from_parents, created_issue_number,
+    ClosedIssue, IssueRef, RawComment, RawIssue, RecentComments, StatusHistory, Tracker,
+    TrackerError, add_children_from_parents, created_issue_number,
 };
 pub use v1::{
-    ANCHOR_FILE, BaseLabel, TrackerAnchor, TrackerBinding, TrackerConfigV1, TrackerNames, V1Error, anchor_file, base_labels, local_config_file,
-    project_field_name, project_label_prefix, project_of_labels, status_option_names,
+    ANCHOR_FILE, BaseLabel, TrackerAnchor, TrackerBinding, TrackerConfigV1, TrackerNames, V1Error,
+    anchor_file, base_labels, local_config_file, project_field_name, project_label_prefix,
+    project_of_labels, status_option_names,
 };

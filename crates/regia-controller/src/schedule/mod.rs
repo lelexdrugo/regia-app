@@ -44,7 +44,9 @@ pub use config::{Action, Operation, load, normalize, parse_days};
 pub use maintenance::{ClosedTasks, Maintenance, MaintenanceRun};
 
 use crate::engine::words::format as engine_words;
-use crate::engine::{BeforePrecheck, LockLost, StateError, StepReceipt, TickContext, TickError, iso};
+use crate::engine::{
+    BeforePrecheck, LockLost, StateError, StepReceipt, TickContext, TickError, iso,
+};
 use words::format as words;
 
 /// Where the configuration comes from: a file, read at every tick; none, so no operation runs; or a document
@@ -60,7 +62,9 @@ impl Source {
     /// The configuration of the regia's home `home`, when there is one: the prototype's file there.
     #[must_use]
     pub fn of_home(home: Option<&Path>) -> Source {
-        home.map_or(Source::None, |home| Source::File(home.join(&words().config)))
+        home.map_or(Source::None, |home| {
+            Source::File(home.join(&words().config))
+        })
     }
 
     fn operations(&self) -> (Vec<Operation>, Vec<String>) {
@@ -82,7 +86,12 @@ pub fn line_operations(record: &Value) -> Vec<(String, String)> {
         .and_then(Value::as_array)
         .into_iter()
         .flatten()
-        .filter_map(|voice| Some((voice.get(&v.name)?.as_str()?.to_owned(), voice.get(&v.action)?.as_str()?.to_owned())))
+        .filter_map(|voice| {
+            Some((
+                voice.get(&v.name)?.as_str()?.to_owned(),
+                voice.get(&v.action)?.as_str()?.to_owned(),
+            ))
+        })
         .filter(|(_, action)| *action != v.actions.already_done)
         .collect()
 }
@@ -176,14 +185,19 @@ impl StoreSchedule {
 
     fn names(name: &str) -> Result<(ProjectId, CursorName), StateError> {
         let failed = |error: String| StateError::Failed(error);
-        let lock = ProjectId::new(engine_words().reserved_project.clone()).map_err(|error| failed(error.to_string()))?;
+        let lock = ProjectId::new(engine_words().reserved_project.clone())
+            .map_err(|error| failed(error.to_string()))?;
         let name = CursorName::new(name).map_err(|error| failed(error.to_string()))?;
         Ok((lock, name))
     }
 
     fn read(&self, name: &str) -> Result<Value, StateError> {
         let (lock, name) = Self::names(name)?;
-        fenced(self.store.as_holder(&lock, &self.holder).cursor(&lock, &name))
+        fenced(
+            self.store
+                .as_holder(&lock, &self.holder)
+                .cursor(&lock, &name),
+        )
     }
 }
 
@@ -192,8 +206,13 @@ fn fenced<T>(outcome: Result<Fenced<T>, regia_store::StoreError>) -> Result<T, S
     match outcome {
         Ok(Fenced::Done(value)) => Ok(value),
         Ok(Fenced::LockLost { holder }) => {
-            let now = holder.map_or_else(|| "nobody holds it".to_owned(), |holder| format!("{} holds it", holder.as_str().unwrap_or("?")));
-            Err(StateError::LockLost(LockLost(format!("the controller's lock is no longer ours ({now}): the operations are left alone"))))
+            let now = holder.map_or_else(
+                || "nobody holds it".to_owned(),
+                |holder| format!("{} holds it", holder.as_str().unwrap_or("?")),
+            );
+            Err(StateError::LockLost(LockLost(format!(
+                "the controller's lock is no longer ours ({now}): the operations are left alone"
+            ))))
         }
         Err(error) => Err(StateError::Failed(error.to_string())),
     }
@@ -203,7 +222,13 @@ fn fenced<T>(outcome: Result<Fenced<T>, regia_store::StoreError>) -> Result<T, S
 fn objects(value: Option<&Value>) -> Map<String, Value> {
     value
         .and_then(Value::as_object)
-        .map(|entries| entries.iter().filter(|(_, entry)| entry.is_object()).map(|(name, entry)| (name.clone(), entry.clone())).collect())
+        .map(|entries| {
+            entries
+                .iter()
+                .filter(|(_, entry)| entry.is_object())
+                .map(|(name, entry)| (name.clone(), entry.clone()))
+                .collect()
+        })
         .unwrap_or_default()
 }
 
@@ -214,20 +239,35 @@ impl ScheduleState for StoreSchedule {
     }
 
     fn started_by_hand(&self) -> Result<Map<String, Value>, StateError> {
-        Ok(self.read(&words().cursor.started)?.as_object().cloned().unwrap_or_default())
+        Ok(self
+            .read(&words().cursor.started)?
+            .as_object()
+            .cloned()
+            .unwrap_or_default())
     }
 
     fn write(&self, operations: &Map<String, Value>) -> Result<(), StateError> {
         let c = &words().cursor;
         let (lock, name) = Self::names(&c.operations)?;
-        let written = self.store.as_holder(&lock, &self.holder).write_cursor(&lock, &name, |stored| {
-            let mut merged = stored.get(&c.ops).and_then(Value::as_object).cloned().unwrap_or_default();
-            merged.extend(operations.iter().map(|(name, entry)| (name.clone(), entry.clone())));
-            let mut document = Map::new();
-            document.insert(c.v.clone(), json!(words().version));
-            document.insert(c.ops.clone(), Value::Object(merged));
-            (Some(Value::Object(document)), ())
-        });
+        let written =
+            self.store
+                .as_holder(&lock, &self.holder)
+                .write_cursor(&lock, &name, |stored| {
+                    let mut merged = stored
+                        .get(&c.ops)
+                        .and_then(Value::as_object)
+                        .cloned()
+                        .unwrap_or_default();
+                    merged.extend(
+                        operations
+                            .iter()
+                            .map(|(name, entry)| (name.clone(), entry.clone())),
+                    );
+                    let mut document = Map::new();
+                    document.insert(c.v.clone(), json!(words().version));
+                    document.insert(c.ops.clone(), Value::Object(merged));
+                    (Some(Value::Object(document)), ())
+                });
         fenced(written)
     }
 }
@@ -250,7 +290,11 @@ pub struct ChatAgent {
 
 impl Default for ChatAgent {
     fn default() -> ChatAgent {
-        ChatAgent { service: ServiceId::Claude, model: None, effort: None }
+        ChatAgent {
+            service: ServiceId::Claude,
+            model: None,
+            effort: None,
+        }
     }
 }
 
@@ -282,7 +326,13 @@ pub fn stamp_utc(text: &str) -> Option<String> {
 fn closing_stamp(name: &str) -> Option<&str> {
     let stamp = name.strip_suffix(&words().closing.extension)?;
     let shape = stamp.len() == 15
-        && stamp.bytes().enumerate().all(|(at, byte)| if [4, 7, 10].contains(&at) { byte == b'-' } else { byte.is_ascii_digit() });
+        && stamp.bytes().enumerate().all(|(at, byte)| {
+            if [4, 7, 10].contains(&at) {
+                byte == b'-'
+            } else {
+                byte.is_ascii_digit()
+            }
+        });
     shape.then_some(stamp)
 }
 
@@ -291,7 +341,9 @@ fn closing_stamp(name: &str) -> Option<&str> {
 /// counts as closed, so the dailies are never blocked for ever.
 #[must_use]
 pub fn chat_open(folder: &Path, launched: &str) -> bool {
-    let Some(stamp) = stamp_utc(launched) else { return false };
+    let Some(stamp) = stamp_utc(launched) else {
+        return false;
+    };
     let entries = match std::fs::read_dir(folder) {
         Ok(entries) => entries,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => return true,
@@ -327,7 +379,11 @@ fn cut(text: &str) -> String {
 }
 
 /// A voice of the tick's line: the operation's name, the action, then its own keys.
-fn voice(name: &str, action: &str, extra: impl IntoIterator<Item = (String, Value)>) -> Map<String, Value> {
+fn voice(
+    name: &str,
+    action: &str,
+    extra: impl IntoIterator<Item = (String, Value)>,
+) -> Map<String, Value> {
     let v = &words().voices;
     let mut voice = Map::new();
     voice.insert(v.name.clone(), json!(name));
@@ -357,7 +413,10 @@ impl Operations {
 
     /// The local time of an instant, in place of the machine's.
     #[must_use]
-    pub fn with_local(mut self, local: impl Fn(f64) -> Option<NaiveDateTime> + Send + Sync + 'static) -> Operations {
+    pub fn with_local(
+        mut self,
+        local: impl Fn(f64) -> Option<NaiveDateTime> + Send + Sync + 'static,
+    ) -> Operations {
         self.local = Arc::new(local);
         self
     }
@@ -402,16 +461,29 @@ impl Operations {
     }
 
     fn folder_of(&self, operation: &Operation) -> Option<String> {
-        operation.folder.clone().or_else(|| self.home.as_ref().map(|home| home.display().to_string()))
+        operation
+            .folder
+            .clone()
+            .or_else(|| self.home.as_ref().map(|home| home.display().to_string()))
     }
 
     /// The chat of `operation` in `folder`, on the chat's surface.
-    fn open_chat(&self, operation: &Operation, folder: Option<&str>) -> Result<StepReceipt, ChatError> {
+    fn open_chat(
+        &self,
+        operation: &Operation,
+        folder: Option<&str>,
+    ) -> Result<StepReceipt, ChatError> {
         let surface = match &self.chat {
-            ChatSurface::None => return Err(ChatError::NotAvailable(words().reasons.no_chat.clone())),
+            ChatSurface::None => {
+                return Err(ChatError::NotAvailable(words().reasons.no_chat.clone()));
+            }
             ChatSurface::Open(surface) => surface,
         };
-        let folder = folder.ok_or_else(|| ChatError::Failed("no folder: the operation names none, and there is no regia home".to_owned()))?;
+        let folder = folder.ok_or_else(|| {
+            ChatError::Failed(
+                "no folder: the operation names none, and there is no regia home".to_owned(),
+            )
+        })?;
         let failed = |error: String| ChatError::Failed(error);
         let model = match &operation.model {
             Some(model) => Some(ModelId::parse(model).map_err(|error| failed(error.to_string()))?),
@@ -422,13 +494,20 @@ impl Operations {
             None => self.agent.effort,
         };
         let prompt = operation.prompt.as_deref().unwrap_or_default();
-        let request = LaunchRequest::new(self.agent.service, &operation.name, Path::new(folder), prompt)
-            .map_err(|error| failed(error.to_string()))?
-            .model(model)
-            .effort(effort);
+        let request = LaunchRequest::new(
+            self.agent.service,
+            &operation.name,
+            Path::new(folder),
+            prompt,
+        )
+        .map_err(|error| failed(error.to_string()))?
+        .model(model)
+        .effort(effort);
         match surface.launch(&request) {
             Ok(receipt) => Ok(StepReceipt::of(&receipt)),
-            Err(LaunchError::BeforeEffect(error)) => Err(ChatError::NotAvailable(error.to_string())),
+            Err(LaunchError::BeforeEffect(error)) => {
+                Err(ChatError::NotAvailable(error.to_string()))
+            }
             Err(LaunchError::AfterEffect(error)) => Err(ChatError::Failed(error)),
         }
     }
@@ -443,15 +522,20 @@ impl Operations {
             record.insert(v.config_errors.clone(), json!(errors));
         }
         // The chronicler's operation is #493's.
-        let active: Vec<Operation> =
-            operations.into_iter().filter(|operation| operation.active && matches!(operation.action, Action::Chat | Action::Maintenance)).collect();
+        let active: Vec<Operation> = operations
+            .into_iter()
+            .filter(|operation| {
+                operation.active && matches!(operation.action, Action::Chat | Action::Maintenance)
+            })
+            .collect();
         if active.is_empty() {
             self.to_open.clear();
             self.status.clear();
             return Ok(());
         }
         let now = tick.now();
-        let local = (self.local)(now).ok_or_else(|| Stop::Failed(format!("no local time for the instant {now}")))?;
+        let local = (self.local)(now)
+            .ok_or_else(|| Stop::Failed(format!("no local time for the instant {now}")))?;
         let today = local.date();
         let day_text = |day: NaiveDate| day.format("%Y-%m-%d").to_string();
         let today_text = day_text(today);
@@ -472,38 +556,66 @@ impl Operations {
             };
             // The days missed since the last day counted, at most the lookback: those of the schedule that were not
             // done, by the schedule or by hand, are skipped.
-            let counted = text_of(entry.get(&e.counted)).and_then(|day| NaiveDate::parse_from_str(day, "%Y-%m-%d").ok()).unwrap_or(today);
+            let counted = text_of(entry.get(&e.counted))
+                .and_then(|day| NaiveDate::parse_from_str(day, "%Y-%m-%d").ok())
+                .unwrap_or(today);
             let lookback = Days::new(u64::try_from(w.lookback_days).unwrap_or(0));
             let first = counted.max(today.checked_sub_days(lookback).unwrap_or(today));
-            let done = [text_of(entry.get(&e.day)).map(str::to_owned), if dailies { text_of(started.get(&e.day)).map(str::to_owned) } else { None }];
+            let done = [
+                text_of(entry.get(&e.day)).map(str::to_owned),
+                if dailies {
+                    text_of(started.get(&e.day)).map(str::to_owned)
+                } else {
+                    None
+                },
+            ];
             let missed: Vec<String> = first
                 .iter_days()
                 .take_while(|day| *day < today)
-                .filter(|day| operation.days.contains(&day.weekday().num_days_from_monday()))
+                .filter(|day| {
+                    operation
+                        .days
+                        .contains(&day.weekday().num_days_from_monday())
+                })
                 .map(day_text)
                 .filter(|day| !done.iter().flatten().any(|done| done == day))
                 .collect();
             if !missed.is_empty() {
-                let mut skipped = entry.get(&e.skipped).and_then(Value::as_array).cloned().unwrap_or_default();
+                let mut skipped = entry
+                    .get(&e.skipped)
+                    .and_then(Value::as_array)
+                    .cloned()
+                    .unwrap_or_default();
                 skipped.extend(missed.iter().map(|day| json!(day)));
                 let keep = skipped.len().saturating_sub(w.skipped_kept);
                 entry.insert(e.skipped.clone(), Value::Array(skipped.split_off(keep)));
-                voices.push(voice(name, &actions.skipped, [(v.days.clone(), json!(missed))]));
+                voices.push(voice(
+                    name,
+                    &actions.skipped,
+                    [(v.days.clone(), json!(missed))],
+                ));
                 changed = true;
             }
             if counted < today {
                 entry.insert(e.counted.clone(), json!(today_text));
                 changed = true;
             }
-            let due = operation.days.contains(&today.weekday().num_days_from_monday()) && (local.hour(), local.minute()) >= operation.hour;
+            let due = operation
+                .days
+                .contains(&today.weekday().num_days_from_monday())
+                && (local.hour(), local.minute()) >= operation.hour;
             if !due {
                 state.insert(name.to_owned(), Value::Object(entry));
                 continue;
             }
-            let is_today = |entry: &Map<String, Value>| text_of(entry.get(&e.day)) == Some(today_text.as_str());
-            let outcome = |entry: &Map<String, Value>| text_of(entry.get(&e.outcome)).map(str::to_owned);
+            let is_today = |entry: &Map<String, Value>| {
+                text_of(entry.get(&e.day)) == Some(today_text.as_str())
+            };
+            let outcome =
+                |entry: &Map<String, Value>| text_of(entry.get(&e.outcome)).map(str::to_owned);
             if dailies && text_of(started.get(&e.day)) == Some(today_text.as_str()) {
-                let ran = outcome(&entry).is_some_and(|outcome| outcome == o.launched || outcome == o.started);
+                let ran = outcome(&entry)
+                    .is_some_and(|outcome| outcome == o.launched || outcome == o.started);
                 if !(is_today(&entry) && ran) {
                     // Started by hand today: the scheduled one does not start again, and today's to open or error closes.
                     let at = started.get(&e.t).cloned().unwrap_or(Value::Null);
@@ -519,7 +631,14 @@ impl Operations {
                 }
             }
             if is_today(&entry) && outcome(&entry).as_deref() != Some(o.to_open.as_str()) {
-                voices.push(voice(name, &actions.already_done, [(v.outcome.clone(), entry.get(&e.outcome).cloned().unwrap_or(Value::Null))]));
+                voices.push(voice(
+                    name,
+                    &actions.already_done,
+                    [(
+                        v.outcome.clone(),
+                        entry.get(&e.outcome).cloned().unwrap_or(Value::Null),
+                    )],
+                ));
                 state.insert(name.to_owned(), Value::Object(entry));
                 continue;
             }
@@ -528,10 +647,16 @@ impl Operations {
                 tick.guard()?;
                 let m = &w.maintenance;
                 let dry = !outcome(&entry).is_some_and(|last| last == m.done || last == m.dry_run);
-                let at = WallTime::from_unix_secs_f64(now).ok_or_else(|| Stop::Failed(format!("no instant for {now}")))?;
+                let at = WallTime::from_unix_secs_f64(now)
+                    .ok_or_else(|| Stop::Failed(format!("no instant for {now}")))?;
                 let ran = match &self.maintenance {
                     Some(maintenance) => maintenance.run(at, dry),
-                    None => MaintenanceRun { dry_run: true, declarations: Value::Null, work: Value::Null, errors: vec!["no maintenance is set up for this run".to_owned()] },
+                    None => MaintenanceRun {
+                        dry_run: true,
+                        declarations: Value::Null,
+                        work: Value::Null,
+                        errors: vec!["no maintenance is set up for this run".to_owned()],
+                    },
                 };
                 let (entry_outcome, action) = match (ran.errors.is_empty(), ran.dry_run) {
                     (false, _) => (&o.error, &m.error),
@@ -541,7 +666,10 @@ impl Operations {
                 entry.insert(e.day.clone(), json!(today_text));
                 entry.insert(e.outcome.clone(), json!(entry_outcome));
                 entry.insert(e.t.clone(), json!(iso(now)));
-                let mut extra = vec![(m.declarations.clone(), ran.declarations), (m.work.clone(), ran.work)];
+                let mut extra = vec![
+                    (m.declarations.clone(), ran.declarations),
+                    (m.work.clone(), ran.work),
+                ];
                 if ran.errors.is_empty() {
                     entry.remove(&e.reason);
                 } else {
@@ -561,21 +689,37 @@ impl Operations {
                 continue;
             }
             let folder = self.folder_of(operation);
-            let closings = self.closings.clone().or_else(|| folder.as_ref().map(|folder| Path::new(folder).join(&w.closing.folder)));
-            let last = if dailies { last_launch(&entry, &started) } else { None };
+            let closings = self.closings.clone().or_else(|| {
+                folder
+                    .as_ref()
+                    .map(|folder| Path::new(folder).join(&w.closing.folder))
+            });
+            let last = if dailies {
+                last_launch(&entry, &started)
+            } else {
+                None
+            };
             if let (Some(last), Some(closings)) = (&last, &closings)
                 && chat_open(closings, last)
             {
                 // One chat waiting (#209): the last one has no closing file. The day is spent: closed later, the new
                 // one does not start by itself; `dailies start` starts it.
-                let reason = w.reasons.previous_open.replace("{t}", last).replace("{folder}", &w.closing.folder);
+                let reason = w
+                    .reasons
+                    .previous_open
+                    .replace("{t}", last)
+                    .replace("{folder}", &w.closing.folder);
                 entry.insert(e.day.clone(), json!(today_text));
                 entry.insert(e.outcome.clone(), json!(o.previous_open));
                 entry.insert(e.t.clone(), json!(iso(now)));
                 entry.insert(e.open_since.clone(), json!(last));
                 entry.insert(e.reason.clone(), json!(cut(&reason)));
                 entry.remove(&e.attempts);
-                voices.push(voice(name, &actions.previous_open, [(v.open_since.clone(), json!(last))]));
+                voices.push(voice(
+                    name,
+                    &actions.previous_open,
+                    [(v.open_since.clone(), json!(last))],
+                ));
                 state.insert(name.to_owned(), Value::Object(entry));
                 self.state.write(&state)?;
                 changed = false;
@@ -584,7 +728,11 @@ impl Operations {
             // D1, before the entry in progress and the effect, outside the chat's error handling: a controller that lost its
             // lock does not spend the day for the new one.
             tick.guard()?;
-            let attempts = if is_today(&entry) { entry.get(&e.attempts).and_then(Value::as_i64).unwrap_or(0) + 1 } else { 1 };
+            let attempts = if is_today(&entry) {
+                entry.get(&e.attempts).and_then(Value::as_i64).unwrap_or(0) + 1
+            } else {
+                1
+            };
             entry.insert(e.day.clone(), json!(today_text));
             entry.insert(e.outcome.clone(), json!(o.in_progress));
             entry.insert(e.t.clone(), json!(iso(now)));
@@ -593,7 +741,10 @@ impl Operations {
             if dailies {
                 // The launch under way counts as an open chat too: a start by hand meanwhile opens no second one, and
                 // an error after the effect does not open it again tomorrow.
-                entry.insert(e.last_launched.clone(), json!({e.t.as_str(): iso(now), e.origin.as_str(): e.scheduled}));
+                entry.insert(
+                    e.last_launched.clone(),
+                    json!({e.t.as_str(): iso(now), e.origin.as_str(): e.scheduled}),
+                );
             }
             state.insert(name.to_owned(), Value::Object(entry.clone()));
             // Before the chat: what cannot be written does not open.
@@ -608,7 +759,11 @@ impl Operations {
                     if dailies {
                         // Nothing happened: the attempt leaves no open chat.
                         entry.remove(&e.last_launched);
-                        if let Some(previous) = previous.filter(|previous| previous.as_object().is_some_and(|fields| !fields.is_empty())) {
+                        if let Some(previous) = previous.filter(|previous| {
+                            previous
+                                .as_object()
+                                .is_some_and(|fields| !fields.is_empty())
+                        }) {
                             entry.insert(e.last_launched.clone(), previous);
                         }
                     }
@@ -618,7 +773,11 @@ impl Operations {
                     let reason = cut(&reason);
                     entry.insert(e.outcome.clone(), json!(o.error));
                     entry.insert(e.reason.clone(), json!(reason));
-                    voice(name, &actions.launch_error, [(v.reason.clone(), json!(reason))])
+                    voice(
+                        name,
+                        &actions.launch_error,
+                        [(v.reason.clone(), json!(reason))],
+                    )
                 }
                 Ok(receipt) => {
                     entry.insert(e.outcome.clone(), json!(o.launched));
@@ -629,7 +788,11 @@ impl Operations {
                     voice(
                         name,
                         &actions.launched,
-                        [(v.adapter.clone(), json!(receipt.adapter)), (v.session.clone(), json!(receipt.session)), (v.log.clone(), json!(receipt.log))],
+                        [
+                            (v.adapter.clone(), json!(receipt.adapter)),
+                            (v.session.clone(), json!(receipt.session)),
+                            (v.log.clone(), json!(receipt.log)),
+                        ],
                     )
                 }
             };
@@ -643,7 +806,10 @@ impl Operations {
             self.state.write(&state)?;
         }
         if !voices.is_empty() {
-            record.insert(v.operations.clone(), Value::Array(voices.into_iter().map(Value::Object).collect()));
+            record.insert(
+                v.operations.clone(),
+                Value::Array(voices.into_iter().map(Value::Object).collect()),
+            );
         }
         self.remember(&active, &state, &today_text);
         Ok(())
@@ -653,15 +819,23 @@ impl Operations {
     /// one's entry.
     fn remember(&mut self, active: &[Operation], state: &Map<String, Value>, today: &str) {
         let (e, o, t) = (&words().entry, &words().outcomes, &words().to_open);
-        let entry = |name: &str| state.get(name).and_then(Value::as_object).cloned().unwrap_or_default();
-        let field = |entry: &Map<String, Value>, key: &str| entry.get(key).cloned().unwrap_or(Value::Null);
+        let entry = |name: &str| {
+            state
+                .get(name)
+                .and_then(Value::as_object)
+                .cloned()
+                .unwrap_or_default()
+        };
+        let field =
+            |entry: &Map<String, Value>, key: &str| entry.get(key).cloned().unwrap_or(Value::Null);
         self.to_open = active
             .iter()
             .filter(|operation| operation.action == Action::Chat)
             .filter_map(|operation| {
                 let current = entry(&operation.name);
                 let open = text_of(current.get(&e.day)) == Some(today)
-                    && text_of(current.get(&e.outcome)).is_some_and(|outcome| outcome == o.to_open || outcome == o.error);
+                    && text_of(current.get(&e.outcome))
+                        .is_some_and(|outcome| outcome == o.to_open || outcome == o.error);
                 open.then(|| {
                     json!({
                         t.name.as_str(): operation.name,
@@ -679,12 +853,21 @@ impl Operations {
             .iter()
             .map(|operation| {
                 let current = entry(&operation.name);
-                let mut keys = vec![&e.day, &e.outcome, &e.skipped, &e.open_since, &e.last_launched];
+                let mut keys = vec![
+                    &e.day,
+                    &e.outcome,
+                    &e.skipped,
+                    &e.open_since,
+                    &e.last_launched,
+                ];
                 if operation.action == Action::Maintenance {
                     // Its error is the reason, which only the state file shows.
                     keys.push(&e.reason);
                 }
-                let fields: Map<String, Value> = keys.iter().map(|key| ((*key).clone(), field(&current, key))).collect();
+                let fields: Map<String, Value> = keys
+                    .iter()
+                    .map(|key| ((*key).clone(), field(&current, key)))
+                    .collect();
                 (operation.name.clone(), Value::Object(fields))
             })
             .collect();
@@ -694,7 +877,11 @@ impl Operations {
 impl BeforePrecheck for Operations {
     /// The prototype's hook of the operations (F152): a failure stays in the tick's line and the tick goes on; a lost lock ends it.
     /// The operations never end the tick.
-    fn before(&mut self, record: &mut Map<String, Value>, tick: &TickContext<'_>) -> Result<bool, TickError> {
+    fn before(
+        &mut self,
+        record: &mut Map<String, Value>,
+        tick: &TickContext<'_>,
+    ) -> Result<bool, TickError> {
         match self.run(record, tick) {
             Ok(()) => {}
             Err(Stop::LockLost(lost)) => return Err(TickError::LockLost(lost)),
@@ -719,11 +906,22 @@ mod tests {
     #[test]
     fn a_closing_file_is_named_by_its_utc_minute() {
         assert_eq!(closing_stamp("2026-10-22-0905.md"), Some("2026-10-22-0905"));
-        for name in ["2026-10-22-905.md", "2026-10-22T0905.md", "2026-10-22-0905.txt", "x2026-10-22-0905.md"] {
+        for name in [
+            "2026-10-22-905.md",
+            "2026-10-22T0905.md",
+            "2026-10-22-0905.txt",
+            "x2026-10-22-0905.md",
+        ] {
             assert_eq!(closing_stamp(name), None, "{name}");
         }
-        assert_eq!(stamp_utc("2026-10-22T09:05:59Z").as_deref(), Some("2026-10-22-0905"));
-        assert_eq!(stamp_utc("2026-10-22T11:05:00+02:00").as_deref(), Some("2026-10-22-0905"));
+        assert_eq!(
+            stamp_utc("2026-10-22T09:05:59Z").as_deref(),
+            Some("2026-10-22-0905")
+        );
+        assert_eq!(
+            stamp_utc("2026-10-22T11:05:00+02:00").as_deref(),
+            Some("2026-10-22-0905")
+        );
         assert_eq!(stamp_utc("never"), None);
     }
 }

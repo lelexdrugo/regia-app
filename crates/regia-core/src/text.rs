@@ -78,14 +78,23 @@ pub fn normalize_document(text: &str) -> Normalized {
 /// [`normalize`] on one line, without the spaces at its ends, at most [`TITLE_LIMIT`] characters; a cut
 /// title ends with `…`.
 pub fn normalize_title(text: &str) -> Normalized {
-    let line: String = normalize(text).chars().map(|c| if c == '\n' || c == '\t' { ' ' } else { c }).collect();
+    let line: String = normalize(text)
+        .chars()
+        .map(|c| if c == '\n' || c == '\t' { ' ' } else { c })
+        .collect();
     let line = line.trim();
     if line.chars().count() <= TITLE_LIMIT {
-        return Normalized { text: line.to_owned(), truncated: false };
+        return Normalized {
+            text: line.to_owned(),
+            truncated: false,
+        };
     }
     let mut text: String = line.chars().take(TITLE_LIMIT - 1).collect();
     text.push('…');
-    Normalized { text, truncated: true }
+    Normalized {
+        text,
+        truncated: true,
+    }
 }
 
 /// Characters that change how text reads without showing themselves: bidirectional controls, marks and
@@ -127,10 +136,20 @@ fn escape_end(chars: &[char], i: usize) -> usize {
         Some(']' | 'P' | 'X' | '^' | '_') => string_end(chars, i + 1),
         Some(c) if ('\u{20}'..='\u{2F}').contains(c) => {
             let mut j = i;
-            while chars.get(j).is_some_and(|c| ('\u{20}'..='\u{2F}').contains(c)) {
+            while chars
+                .get(j)
+                .is_some_and(|c| ('\u{20}'..='\u{2F}').contains(c))
+            {
                 j += 1;
             }
-            if chars.get(j).is_some_and(|c| ('\u{30}'..='\u{7E}').contains(c)) { j + 1 } else { j }
+            if chars
+                .get(j)
+                .is_some_and(|c| ('\u{30}'..='\u{7E}').contains(c))
+            {
+                j + 1
+            } else {
+                j
+            }
         }
         Some(c) if ('\u{30}'..='\u{7E}').contains(c) => i + 1,
         _ => i,
@@ -139,13 +158,26 @@ fn escape_end(chars: &[char], i: usize) -> usize {
 
 /// Past the parameters, intermediates and final byte of a CSI sequence.
 fn csi_end(chars: &[char], mut i: usize) -> usize {
-    while chars.get(i).is_some_and(|c| ('\u{30}'..='\u{3F}').contains(c)) {
+    while chars
+        .get(i)
+        .is_some_and(|c| ('\u{30}'..='\u{3F}').contains(c))
+    {
         i += 1;
     }
-    while chars.get(i).is_some_and(|c| ('\u{20}'..='\u{2F}').contains(c)) {
+    while chars
+        .get(i)
+        .is_some_and(|c| ('\u{20}'..='\u{2F}').contains(c))
+    {
         i += 1;
     }
-    if chars.get(i).is_some_and(|c| ('\u{40}'..='\u{7E}').contains(c)) { i + 1 } else { i }
+    if chars
+        .get(i)
+        .is_some_and(|c| ('\u{40}'..='\u{7E}').contains(c))
+    {
+        i + 1
+    } else {
+        i
+    }
 }
 
 /// Past a string sequence and its terminator: BEL, ST (ESC `\`) or the 8-bit ST. One without a terminator
@@ -175,7 +207,10 @@ mod tests {
             ("tab\tand\nline", "tab\tand\nline"),
             ("\u{1B}[31mred\u{1B}[0m plain", "red plain"),
             ("\u{1B}[1;38;5;196mbold\u{1B}[m", "bold"),
-            ("\u{1B}]8;;https://example.invalid\u{7}link\u{1B}]8;;\u{7}", "link"),
+            (
+                "\u{1B}]8;;https://example.invalid\u{7}link\u{1B}]8;;\u{7}",
+                "link",
+            ),
             ("\u{1B}]0;window title\u{1B}\\after", "after"),
             ("\u{9B}31mred", "red"),
             ("\u{1B}(Bascii\u{1B}7saved\u{1B}8", "asciisaved"),
@@ -189,14 +224,23 @@ mod tests {
 
     #[test]
     fn an_unterminated_string_sequence_cannot_hide_the_rest() {
-        assert_eq!(normalize("\u{1B}]8;;https://example.invalid\nvisible"), "8;;https://example.invalid\nvisible");
+        assert_eq!(
+            normalize("\u{1B}]8;;https://example.invalid\nvisible"),
+            "8;;https://example.invalid\nvisible"
+        );
         assert_eq!(normalize("before\u{1B}]never ends"), "beforenever ends");
     }
 
     #[test]
     fn bidi_and_invisible_characters_become_visible() {
-        assert_eq!(normalize("Approve \u{202E}evil\u{202C} done"), "Approve ‹U+202E›evil‹U+202C› done");
-        assert_eq!(normalize("a\u{2066}b\u{2069}c\u{200F}d"), "a‹U+2066›b‹U+2069›c‹U+200F›d");
+        assert_eq!(
+            normalize("Approve \u{202E}evil\u{202C} done"),
+            "Approve ‹U+202E›evil‹U+202C› done"
+        );
+        assert_eq!(
+            normalize("a\u{2066}b\u{2069}c\u{200F}d"),
+            "a‹U+2066›b‹U+2069›c‹U+200F›d"
+        );
         assert_eq!(normalize("zero\u{200B}width"), "zero‹U+200B›width");
         assert_eq!(normalize("tag\u{E0041}\u{E0042}"), "tag‹U+E0041›‹U+E0042›");
         assert_eq!(normalize("mid\u{FEFF}dle"), "mid‹U+FEFF›dle");
@@ -207,7 +251,10 @@ mod tests {
 
     #[test]
     fn a_title_is_one_line_with_a_cap() {
-        assert_eq!(normalize_title("  first\nsecond\tthird  ").text, "first second third");
+        assert_eq!(
+            normalize_title("  first\nsecond\tthird  ").text,
+            "first second third"
+        );
         let long = "x".repeat(TITLE_LIMIT + 5);
         let cut = normalize_title(&long);
         assert!(cut.truncated);
@@ -221,7 +268,13 @@ mod tests {
     #[test]
     fn a_document_has_a_cap_on_a_character_boundary() {
         let short = normalize_document("small");
-        assert_eq!(short, Normalized { text: "small".to_owned(), truncated: false });
+        assert_eq!(
+            short,
+            Normalized {
+                text: "small".to_owned(),
+                truncated: false
+            }
+        );
         let big = normalize_document(&"è".repeat(DOCUMENT_LIMIT));
         assert!(big.truncated);
         assert!(big.text.len() <= DOCUMENT_LIMIT && big.text.len() > DOCUMENT_LIMIT - 2);

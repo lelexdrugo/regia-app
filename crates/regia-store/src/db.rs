@@ -108,7 +108,13 @@ impl Database {
                     attempt += 1;
                     thread::sleep(OPEN_PAUSE.mul_f64(0.5 + random_unit()));
                 }
-                Err(error) => return Err(StoreError::Unavailable { file: self.file.clone(), source: error.into() }.into()),
+                Err(error) => {
+                    return Err(StoreError::Unavailable {
+                        file: self.file.clone(),
+                        source: error.into(),
+                    }
+                    .into());
+                }
             }
         }
     }
@@ -116,7 +122,9 @@ impl Database {
     fn try_open(&self) -> rusqlite::Result<Connection> {
         #[cfg(test)]
         self.faults.on_open()?;
-        let flags = OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_CREATE | OpenFlags::SQLITE_OPEN_NO_MUTEX;
+        let flags = OpenFlags::SQLITE_OPEN_READ_WRITE
+            | OpenFlags::SQLITE_OPEN_CREATE
+            | OpenFlags::SQLITE_OPEN_NO_MUTEX;
         let conn = Connection::open_with_flags(&self.file, flags)?;
         // rusqlite waits 5 s by default; the prototype waits 3.
         conn.busy_timeout(self.busy_wait)?;
@@ -129,8 +137,19 @@ impl Database {
     /// The connection, once the database is in the rollback journal (`delete`): any other mode is set back
     /// to it, and if SQLite cannot, that is an error, never an open database that is not.
     fn rollback_journal(&self, conn: Connection) -> Result<Connection, TxError> {
-        let unavailable = |error: rusqlite::Error| TxError::Failed(StoreError::Unavailable { file: self.file.clone(), source: error.into() });
-        let mode = journal_mode(&conn, "PRAGMA journal_mode").map_err(|error| if is_busy(&error) { TxError::Busy } else { unavailable(error) })?;
+        let unavailable = |error: rusqlite::Error| {
+            TxError::Failed(StoreError::Unavailable {
+                file: self.file.clone(),
+                source: error.into(),
+            })
+        };
+        let mode = journal_mode(&conn, "PRAGMA journal_mode").map_err(|error| {
+            if is_busy(&error) {
+                TxError::Busy
+            } else {
+                unavailable(error)
+            }
+        })?;
         if mode.eq_ignore_ascii_case(ROLLBACK_JOURNAL) {
             return Ok(conn);
         }
@@ -139,18 +158,31 @@ impl Database {
         if now.eq_ignore_ascii_case(ROLLBACK_JOURNAL) {
             Ok(conn)
         } else {
-            Err(StoreError::JournalMode { file: self.file.clone(), mode: now }.into())
+            Err(StoreError::JournalMode {
+                file: self.file.clone(),
+                mode: now,
+            }
+            .into())
         }
     }
 
     /// Runs `body` inside `BEGIN IMMEDIATE`. Its value exists only after `COMMIT`; any error rolls back.
     /// A busy database at `BEGIN` is [`TxError::Busy`]; at `COMMIT` it is an error, as in the prototype.
-    pub fn write<T>(&self, body: impl FnOnce(&Connection) -> Result<T, StoreError>) -> Result<T, TxError> {
+    pub fn write<T>(
+        &self,
+        body: impl FnOnce(&Connection) -> Result<T, StoreError>,
+    ) -> Result<T, TxError> {
         let conn = self.open()?;
         match conn.execute_batch("BEGIN IMMEDIATE") {
             Ok(()) => {}
             Err(error) if is_busy(&error) => return Err(TxError::Busy),
-            Err(error) => return Err(StoreError::Unavailable { file: self.file.clone(), source: error.into() }.into()),
+            Err(error) => {
+                return Err(StoreError::Unavailable {
+                    file: self.file.clone(),
+                    source: error.into(),
+                }
+                .into());
+            }
         }
         let outcome = match body(&conn) {
             Ok(value) => match self.commit(&conn) {
@@ -233,14 +265,21 @@ fn all_rows(conn: &Connection) -> rusqlite::Result<Vec<Row>> {
             SqlValue::Text(text) => text,
             other => format!("{other:?}"),
         };
-        Ok(Row { kind: row.get(0)?, key: row.get(1)?, generation: row.get(2)?, document })
+        Ok(Row {
+            kind: row.get(0)?,
+            key: row.get(1)?,
+            generation: row.get(2)?,
+            document,
+        })
     })?;
     rows.collect()
 }
 
 fn documents_of(conn: &Connection, kind: &str) -> rusqlite::Result<Vec<(String, Doc)>> {
     let mut statement = conn.prepare(&sql().documents)?;
-    let rows = statement.query_map([kind], |row| Ok((row.get::<_, String>(0)?, decode(row.get(1)?))))?;
+    let rows = statement.query_map([kind], |row| {
+        Ok((row.get::<_, String>(0)?, decode(row.get(1)?)))
+    })?;
     rows.collect()
 }
 
@@ -253,14 +292,21 @@ pub(crate) fn select(conn: &Connection, kind: &str, key: &str) -> Result<Option<
     Ok(value.map(decode))
 }
 
-pub(crate) fn upsert(conn: &Connection, kind: &str, key: &str, doc: &Doc) -> Result<(), StoreError> {
+pub(crate) fn upsert(
+    conn: &Connection,
+    kind: &str,
+    key: &str,
+    doc: &Doc,
+) -> Result<(), StoreError> {
     let text = serde_json::to_string(doc).expect("a JSON object always serializes");
-    conn.execute(&sql().upsert, [kind, key, text.as_str()]).map_err(|error| StoreError::WriteFailed(error.into()))?;
+    conn.execute(&sql().upsert, [kind, key, text.as_str()])
+        .map_err(|error| StoreError::WriteFailed(error.into()))?;
     Ok(())
 }
 
 pub(crate) fn delete(conn: &Connection, kind: &str, key: &str) -> Result<(), StoreError> {
-    conn.execute(&sql().delete, [kind, key]).map_err(|error| StoreError::WriteFailed(error.into()))?;
+    conn.execute(&sql().delete, [kind, key])
+        .map_err(|error| StoreError::WriteFailed(error.into()))?;
     Ok(())
 }
 
@@ -286,12 +332,18 @@ fn code(error: &rusqlite::Error) -> Option<ErrorCode> {
 
 /// The prototype's "locked" or "busy" in the message.
 fn is_busy(error: &rusqlite::Error) -> bool {
-    matches!(code(error), Some(ErrorCode::DatabaseBusy | ErrorCode::DatabaseLocked))
+    matches!(
+        code(error),
+        Some(ErrorCode::DatabaseBusy | ErrorCode::DatabaseLocked)
+    )
 }
 
 /// The prototype's "unable to open" or "disk i/o" in the message.
 fn is_transient(error: &rusqlite::Error) -> bool {
-    matches!(code(error), Some(ErrorCode::CannotOpen | ErrorCode::SystemIoFailure))
+    matches!(
+        code(error),
+        Some(ErrorCode::CannotOpen | ErrorCode::SystemIoFailure)
+    )
 }
 
 /// A number in [0, 1) without a random-number crate.
@@ -383,15 +435,26 @@ pub(crate) mod faults {
                 return Ok(());
             }
             self.fail_opens.store(left - 1, Ordering::SeqCst);
-            Err(failure(ffi::SQLITE_CANTOPEN, "unable to open database file"))
+            Err(failure(
+                ffi::SQLITE_CANTOPEN,
+                "unable to open database file",
+            ))
         }
 
         pub(super) fn on_commit(&self) -> rusqlite::Result<()> {
-            if self.fail_commit.load(Ordering::SeqCst) { Err(failure(ffi::SQLITE_IOERR, "disk I/O error")) } else { Ok(()) }
+            if self.fail_commit.load(Ordering::SeqCst) {
+                Err(failure(ffi::SQLITE_IOERR, "disk I/O error"))
+            } else {
+                Ok(())
+            }
         }
 
         pub(super) fn on_close(&self) -> rusqlite::Result<()> {
-            if self.fail_close.load(Ordering::SeqCst) { Err(failure(ffi::SQLITE_MISUSE, "close failed")) } else { Ok(()) }
+            if self.fail_close.load(Ordering::SeqCst) {
+                Err(failure(ffi::SQLITE_MISUSE, "close failed"))
+            } else {
+                Ok(())
+            }
         }
     }
 }

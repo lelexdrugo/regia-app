@@ -37,7 +37,8 @@ pub enum RegistryError {
 /// apart from neither. The entries after the project's are not read, as the prototype does not read them.
 pub fn registry_folder(text: &str, project: &str) -> Result<Option<PathBuf>, RegistryError> {
     let keys = &format().registry;
-    let registry = pyjson::loads(text).map_err(|error| RegistryError::NotJson(error.to_string()))?;
+    let registry =
+        pyjson::loads(text).map_err(|error| RegistryError::NotJson(error.to_string()))?;
     let Json::List(entries) = registry else {
         return Err(RegistryError::NotAList);
     };
@@ -72,35 +73,71 @@ mod tests {
 
     #[test]
     fn the_first_entry_of_the_project_gives_its_folder() {
-        let text = format!("[{}, {}, {}]", entry("\"a\"", "\"/x/a\""), entry("\"b\"", "\"/x/b\""), entry("\"b\"", "\"/x/other\""));
+        let text = format!(
+            "[{}, {}, {}]",
+            entry("\"a\"", "\"/x/a\""),
+            entry("\"b\"", "\"/x/b\""),
+            entry("\"b\"", "\"/x/other\"")
+        );
         assert_eq!(registry_folder(&text, "b"), Ok(Some(PathBuf::from("/x/b"))));
-        assert_eq!(registry_folder(&text, "c"), Ok(None), "a project the registry does not have");
+        assert_eq!(
+            registry_folder(&text, "c"),
+            Ok(None),
+            "a project the registry does not have"
+        );
         assert_eq!(registry_folder("[]", "a"), Ok(None));
         // An id that is not text is never the project's, as in Python, where 5 == "5" is false.
-        assert_eq!(registry_folder(&format!("[{}]", entry("5", "\"/x\"")), "5"), Ok(None));
+        assert_eq!(
+            registry_folder(&format!("[{}]", entry("5", "\"/x\"")), "5"),
+            Ok(None)
+        );
     }
 
     #[test]
     fn a_folder_that_is_not_there_or_empty_is_no_folder() {
         let keys = &format().registry;
         for folder in ["\"\"", "null", "0", "false", "[]", "{}"] {
-            assert_eq!(registry_folder(&format!("[{}]", entry("\"a\"", folder)), "a"), Ok(None), "{folder}");
+            assert_eq!(
+                registry_folder(&format!("[{}]", entry("\"a\"", folder)), "a"),
+                Ok(None),
+                "{folder}"
+            );
         }
-        assert_eq!(registry_folder(&format!("[{{\"{}\": \"a\"}}]", keys.id), "a"), Ok(None), "no folder key");
+        assert_eq!(
+            registry_folder(&format!("[{{\"{}\": \"a\"}}]", keys.id), "a"),
+            Ok(None),
+            "no folder key"
+        );
         for folder in ["7", "true", "[\"/x\"]", "{\"a\": 1}"] {
-            assert_eq!(registry_folder(&format!("[{}]", entry("\"a\"", folder)), "a"), Err(RegistryError::NotText), "{folder}");
+            assert_eq!(
+                registry_folder(&format!("[{}]", entry("\"a\"", folder)), "a"),
+                Err(RegistryError::NotText),
+                "{folder}"
+            );
         }
     }
 
     #[test]
     fn what_the_prototype_cannot_read_is_an_error() {
-        assert!(matches!(registry_folder("not json", "a"), Err(RegistryError::NotJson(_))));
-        assert!(matches!(registry_folder("\u{feff}[]", "a"), Err(RegistryError::NotJson(_))), "a byte order mark, as json.loads");
+        assert!(matches!(
+            registry_folder("not json", "a"),
+            Err(RegistryError::NotJson(_))
+        ));
+        assert!(
+            matches!(
+                registry_folder("\u{feff}[]", "a"),
+                Err(RegistryError::NotJson(_))
+            ),
+            "a byte order mark, as json.loads"
+        );
         assert_eq!(registry_folder("{}", "a"), Err(RegistryError::NotAList));
         assert_eq!(registry_folder("\"a\"", "a"), Err(RegistryError::NotAList));
         // An entry that is not an object stops the reading only before the project's.
         let text = format!("[{}, 3]", entry("\"a\"", "\"/x/a\""));
         assert_eq!(registry_folder(&text, "a"), Ok(Some(PathBuf::from("/x/a"))));
-        assert_eq!(registry_folder(&text, "b"), Err(RegistryError::NotAnEntry(1)));
+        assert_eq!(
+            registry_folder(&text, "b"),
+            Err(RegistryError::NotAnEntry(1))
+        );
     }
 }

@@ -26,7 +26,10 @@ pub struct CommentedIssue {
 /// split on `\n` only; `None` without one.
 pub fn comment_role(body: &str) -> Option<String> {
     let body = clean(body);
-    let last = body.split('\n').map(pystr::strip).rfind(|line| !line.is_empty())?;
+    let last = body
+        .split('\n')
+        .map(pystr::strip)
+        .rfind(|line| !line.is_empty())?;
     crate::comment::marker_role(last)
 }
 
@@ -34,37 +37,83 @@ pub fn comment_role(body: &str) -> Option<String> {
 fn comment_text(body: &str) -> String {
     let body = clean(body);
     let mut lines: Vec<&str> = body.split('\n').collect();
-    while lines.last().is_some_and(|line| pystr::strip(line).is_empty() || crate::comment::marker_role(pystr::strip(line)).is_some()) {
+    while lines.last().is_some_and(|line| {
+        pystr::strip(line).is_empty() || crate::comment::marker_role(pystr::strip(line)).is_some()
+    }) {
         lines.pop();
     }
-    lines.into_iter().map(pystr::strip).filter(|line| !line.is_empty()).collect::<Vec<_>>().join(" ")
+    lines
+        .into_iter()
+        .map(pystr::strip)
+        .filter(|line| !line.is_empty())
+        .collect::<Vec<_>>()
+        .join(" ")
 }
 
 fn comment_location(number: u64, comment: &RawComment) -> String {
-    let id = comment.id.map_or_else(|| "None".to_owned(), |id| id.to_string());
-    why("comment_where", &[("number", &number.to_string()), ("id", &id)])
+    let id = comment
+        .id
+        .map_or_else(|| "None".to_owned(), |id| id.to_string());
+    why(
+        "comment_where",
+        &[("number", &number.to_string()), ("id", &id)],
+    )
 }
 
 /// `commenti_dopo_chiusura`: the comments made after an issue of the project closed, in the last `days`, whose
 /// author is not the regia's own (an orchestrator or a worker): the owner's, a chat's, or with no marker.
-pub fn comments_after_close(data: &[CommentedIssue], project: &str, now: DateTime<Utc>, days: u64) -> Vec<Finding> {
+pub fn comments_after_close(
+    data: &[CommentedIssue],
+    project: &str,
+    now: DateTime<Utc>,
+    days: u64,
+) -> Vec<Finding> {
     let mut out = Vec::new();
     for issue in data {
-        let Some(closed) = instant(issue.closed_at.as_deref()) else { continue };
+        let Some(closed) = instant(issue.closed_at.as_deref()) else {
+            continue;
+        };
         #[allow(clippy::cast_precision_loss)]
         let window = days as f64;
-        if issue.project.as_deref() != Some(project) || issue.state != IssueState::Closed || days_between(now, closed).is_none_or(|age| age > window) {
+        if issue.project.as_deref() != Some(project)
+            || issue.state != IssueState::Closed
+            || days_between(now, closed).is_none_or(|age| age > window)
+        {
             continue;
         }
         for comment in &issue.comments {
             let role = comment_role(&comment.body);
-            let own = role.as_ref().is_some_and(|role| words().own_roles.contains(role));
+            let own = role
+                .as_ref()
+                .is_some_and(|role| words().own_roles.contains(role));
             if instant(Some(&comment.created_at)).is_some_and(|when| when > closed) && !own {
-                let who = role.as_ref().map_or_else(|| why("comment_without_marker", &[]), |role| why("comment_of_role", &[("role", role)]));
+                let who = role.as_ref().map_or_else(
+                    || why("comment_without_marker", &[]),
+                    |role| why("comment_of_role", &[("role", role)]),
+                );
                 let date = closed.format("%Y-%m-%d").to_string();
-                let reason = why("comment_after_close", &[("who", &who), ("number", &issue.number.to_string()), ("date", &date)]);
-                let finding = Finding::new(CheckId::CommentAfterClose, project, comment_location(issue.number, comment), &comment_text(&comment.body), reason);
-                out.push(finding.with_url(Some(&comment.url).filter(|url| !url.is_empty()).map(String::as_str)));
+                let reason = why(
+                    "comment_after_close",
+                    &[
+                        ("who", &who),
+                        ("number", &issue.number.to_string()),
+                        ("date", &date),
+                    ],
+                );
+                let finding = Finding::new(
+                    CheckId::CommentAfterClose,
+                    project,
+                    comment_location(issue.number, comment),
+                    &comment_text(&comment.body),
+                    reason,
+                );
+                out.push(
+                    finding.with_url(
+                        Some(&comment.url)
+                            .filter(|url| !url.is_empty())
+                            .map(String::as_str),
+                    ),
+                );
             }
         }
     }
@@ -74,21 +123,45 @@ pub fn comments_after_close(data: &[CommentedIssue], project: &str, now: DateTim
 /// The comments of the last `days`, on open or closed issues of the project, signed by a chat
 /// and beginning with the decision's word: a decision of the owner relayed with no flag, which the controller does
 /// not see.
-pub fn decision_without_flag(data: &[CommentedIssue], project: &str, now: DateTime<Utc>, days: u64) -> Vec<Finding> {
+pub fn decision_without_flag(
+    data: &[CommentedIssue],
+    project: &str,
+    now: DateTime<Utc>,
+    days: u64,
+) -> Vec<Finding> {
     let mut out = Vec::new();
     #[allow(clippy::cast_precision_loss)]
     let window = days as f64;
-    for issue in data.iter().filter(|issue| issue.project.as_deref() == Some(project)) {
+    for issue in data
+        .iter()
+        .filter(|issue| issue.project.as_deref() == Some(project))
+    {
         for comment in &issue.comments {
-            let Some(when) = instant(Some(&comment.created_at)) else { continue };
-            if days_between(now, when).is_none_or(|age| age > window) || comment_role(&comment.body).as_deref() != Some(words().chat_role.as_str()) {
+            let Some(when) = instant(Some(&comment.created_at)) else {
+                continue;
+            };
+            if days_between(now, when).is_none_or(|age| age > window)
+                || comment_role(&comment.body).as_deref() != Some(words().chat_role.as_str())
+            {
                 continue;
             }
             let body = clean(&comment.body);
             let start = body.trim_start_matches(|c| pystr::is_space(c) || c == '*');
             if start.to_lowercase().starts_with(&words().decision_prefix) {
-                let finding = Finding::new(CheckId::DecisionWithoutFlag, project, comment_location(issue.number, comment), &comment_text(&comment.body), why("decision_without_flag", &[]));
-                out.push(finding.with_url(Some(&comment.url).filter(|url| !url.is_empty()).map(String::as_str)));
+                let finding = Finding::new(
+                    CheckId::DecisionWithoutFlag,
+                    project,
+                    comment_location(issue.number, comment),
+                    &comment_text(&comment.body),
+                    why("decision_without_flag", &[]),
+                );
+                out.push(
+                    finding.with_url(
+                        Some(&comment.url)
+                            .filter(|url| !url.is_empty())
+                            .map(String::as_str),
+                    ),
+                );
             }
         }
     }
@@ -97,12 +170,17 @@ pub fn decision_without_flag(data: &[CommentedIssue], project: &str, now: DateTi
 
 /// `_bloccata`: an issue with a blocker still open waits for a reason the tracker shows.
 fn blocked(task: &Task) -> bool {
-    task.blocked_by.iter().any(|(_, state)| *state == IssueState::Open)
+    task.blocked_by
+        .iter()
+        .any(|(_, state)| *state == IssueState::Open)
 }
 
 /// The task of the project, open, not an Objective, with this status.
 fn waiting(task: &Task, project: &str, status: Status) -> bool {
-    task.project.as_deref() == Some(project) && !task.objective && task.state == IssueState::Open && task.status == Some(status)
+    task.project.as_deref() == Some(project)
+        && !task.objective
+        && task.state == IssueState::Open
+        && task.status == Some(status)
 }
 
 /// The days a stale issue has waited, past `days`, as Python's `int()` cuts them.
@@ -114,15 +192,34 @@ fn stale_days(now: DateTime<Utc>, since: Option<&str>, days: u64) -> Option<Stri
 }
 
 fn issue_finding(check: CheckId, task: &Task, project: &str, reason: String) -> Finding {
-    Finding::new(check, project, format!("#{}", task.number), &task.title, reason).with_url(Some(&task.url).filter(|url| !url.is_empty()).map(String::as_str))
+    Finding::new(
+        check,
+        project,
+        format!("#{}", task.number),
+        &task.title,
+        reason,
+    )
+    .with_url(
+        Some(&task.url)
+            .filter(|url| !url.is_empty())
+            .map(String::as_str),
+    )
 }
 
 /// `inbox_ferme`: in Inbox for more than `days` since its creation, unless it waits for an open blocker.
 pub fn inbox_stale(issues: &[Task], project: &str, now: DateTime<Utc>, days: u64) -> Vec<Finding> {
     let mut out = Vec::new();
-    for task in issues.iter().filter(|task| waiting(task, project, Status::Inbox) && !blocked(task)) {
+    for task in issues
+        .iter()
+        .filter(|task| waiting(task, project, Status::Inbox) && !blocked(task))
+    {
         if let Some(age) = stale_days(now, task.created_at.as_deref(), days) {
-            out.push(issue_finding(CheckId::InboxStale, task, project, why("inbox_stale", &[("age", &age), ("days", &days.to_string())])));
+            out.push(issue_finding(
+                CheckId::InboxStale,
+                task,
+                project,
+                why("inbox_stale", &[("age", &age), ("days", &days.to_string())]),
+            ));
         }
     }
     out
@@ -131,15 +228,32 @@ pub fn inbox_stale(issues: &[Task], project: &str, now: DateTime<Utc>, days: u64
 /// `approvati_mai_partiti`: Approved, created more than `days` ago, with no report, no open blocker and no
 /// sub-issue (an umbrella's work goes through its children). The third criterion of the prototype's spec, never
 /// In progress, needs the history of the statuses, which the wiring does not read: its warning says so.
-pub fn approved_never_started(issues: &[Task], project: &str, now: DateTime<Utc>, days: u64, with_report: &BTreeSet<u64>) -> Vec<Finding> {
+pub fn approved_never_started(
+    issues: &[Task],
+    project: &str,
+    now: DateTime<Utc>,
+    days: u64,
+    with_report: &BTreeSet<u64>,
+) -> Vec<Finding> {
     let mut out = Vec::new();
-    let candidates = issues
-        .iter()
-        .filter(|task| waiting(task, project, Status::Approved) && !with_report.contains(&task.number) && !blocked(task) && task.sub_issues.is_empty());
+    let candidates = issues.iter().filter(|task| {
+        waiting(task, project, Status::Approved)
+            && !with_report.contains(&task.number)
+            && !blocked(task)
+            && task.sub_issues.is_empty()
+    });
     for task in candidates {
         if let Some(age) = stale_days(now, task.created_at.as_deref(), days) {
-            let reason = why("approved_never_started", &[("age", &age), ("days", &days.to_string())]);
-            out.push(issue_finding(CheckId::ApprovedNeverStarted, task, project, reason));
+            let reason = why(
+                "approved_never_started",
+                &[("age", &age), ("days", &days.to_string())],
+            );
+            out.push(issue_finding(
+                CheckId::ApprovedNeverStarted,
+                task,
+                project,
+                reason,
+            ));
         }
     }
     out
@@ -147,12 +261,28 @@ pub fn approved_never_started(issues: &[Task], project: &str, now: DateTime<Utc>
 
 /// In progress with no live lease and the issue not updated for more than `days`: the dispatches
 /// of the IDE's workers take no lease, so without the second condition every running worker would be a finding.
-pub fn in_progress_stalled(issues: &[Task], project: &str, now: DateTime<Utc>, days: u64, live_leases: &BTreeSet<u64>) -> Vec<Finding> {
+pub fn in_progress_stalled(
+    issues: &[Task],
+    project: &str,
+    now: DateTime<Utc>,
+    days: u64,
+    live_leases: &BTreeSet<u64>,
+) -> Vec<Finding> {
     let mut out = Vec::new();
-    for task in issues.iter().filter(|task| waiting(task, project, Status::InProgress) && !live_leases.contains(&task.number)) {
+    for task in issues.iter().filter(|task| {
+        waiting(task, project, Status::InProgress) && !live_leases.contains(&task.number)
+    }) {
         if let Some(age) = stale_days(now, Some(&task.updated_at), days) {
-            let reason = why("in_progress_stalled", &[("age", &age), ("days", &days.to_string())]);
-            out.push(issue_finding(CheckId::InProgressStalled, task, project, reason));
+            let reason = why(
+                "in_progress_stalled",
+                &[("age", &age), ("days", &days.to_string())],
+            );
+            out.push(issue_finding(
+                CheckId::InProgressStalled,
+                task,
+                project,
+                reason,
+            ));
         }
     }
     out
@@ -162,16 +292,30 @@ pub fn in_progress_stalled(issues: &[Task], project: &str, now: DateTime<Utc>, d
 /// issue with no label is no finding: on the board it waits in the field's empty column, to be sorted.
 pub fn project_field(issues: &[Task], project: &str) -> Vec<Finding> {
     let mut out = Vec::new();
-    for task in issues.iter().filter(|task| task.project.as_deref() == Some(project)) {
-        let field = task.project_field.as_deref().filter(|field| !field.is_empty());
+    for task in issues
+        .iter()
+        .filter(|task| task.project.as_deref() == Some(project))
+    {
+        let field = task
+            .project_field
+            .as_deref()
+            .filter(|field| !field.is_empty());
         if field == Some(project) {
             continue;
         }
         let reason = match field {
             None => why("project_field_empty", &[("project", project)]),
-            Some(field) => why("project_field_other", &[("project", project), ("field", field)]),
+            Some(field) => why(
+                "project_field_other",
+                &[("project", project), ("field", field)],
+            ),
         };
-        out.push(issue_finding(CheckId::ProjectField, task, project, reason + &why("project_field_fix", &[])));
+        out.push(issue_finding(
+            CheckId::ProjectField,
+            task,
+            project,
+            reason + &why("project_field_fix", &[]),
+        ));
     }
     out
 }

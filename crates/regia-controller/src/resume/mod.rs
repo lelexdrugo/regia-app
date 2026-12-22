@@ -32,10 +32,13 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use regia_agents::suspension::{self, Analysis, CONTINUE, LocalOffset, Reading, ResumeCause, Source, State, Zone};
+use regia_agents::suspension::{
+    self, Analysis, CONTINUE, LocalOffset, Reading, ResumeCause, Source, State, Zone,
+};
 use regia_agents::{
-    AgentService, CHAT_ENTRYPOINT, ChatHost, Cli, DryMessenger, Env, Messenger, ResumeRequest, ServiceId, StatusMessage, SurfaceKind, WakeChannel,
-    coordinated_workers, session_by_marker, worker_wake_command,
+    AgentService, CHAT_ENTRYPOINT, ChatHost, Cli, DryMessenger, Env, Messenger, ResumeRequest,
+    ServiceId, StatusMessage, SurfaceKind, WakeChannel, coordinated_workers, session_by_marker,
+    worker_wake_command,
 };
 use regia_exec::{Effort, ModelId};
 use serde_json::{Map, Value, json};
@@ -83,17 +86,39 @@ impl Resumer for CliResumer {
     fn resume(&self, record: &Map<String, Value>) -> Result<ResumeReceipt, String> {
         let w = &engine_words().registry.record;
         let agent = text(record, &w.agent).unwrap_or(ServiceId::Claude.id());
-        let service = ServiceId::parse(agent).ok_or_else(|| format!("agent not supported: {agent}"))?;
-        let session = text(record, &w.resume).or_else(|| text(record, &w.session)).ok_or_else(|| "no session to resume".to_owned())?;
-        let model = text(record, &w.model).map(ModelId::parse).transpose().map_err(|error| error.to_string())?;
-        let effort = text(record, &w.effort).map(Effort::parse).transpose().map_err(|error| error.to_string())?;
+        let service =
+            ServiceId::parse(agent).ok_or_else(|| format!("agent not supported: {agent}"))?;
+        let session = text(record, &w.resume)
+            .or_else(|| text(record, &w.session))
+            .ok_or_else(|| "no session to resume".to_owned())?;
+        let model = text(record, &w.model)
+            .map(ModelId::parse)
+            .transpose()
+            .map_err(|error| error.to_string())?;
+        let effort = text(record, &w.effort)
+            .map(Effort::parse)
+            .transpose()
+            .map_err(|error| error.to_string())?;
         let folder = text(record, &w.folder).unwrap_or_default();
-        let request = ResumeRequest::new(service, text(record, &w.project).unwrap_or_default(), Path::new(folder), session)
-            .map_err(|error| error.to_string())?
-            .model(model)
-            .effort(effort);
-        let resumed = self.cli.resume(&request).map_err(|error| error.to_string())?;
-        Ok(ResumeReceipt { pid: Some(resumed.pid), log: Some(resumed.log), session: Some(resumed.session), transcript: resumed.transcript })
+        let request = ResumeRequest::new(
+            service,
+            text(record, &w.project).unwrap_or_default(),
+            Path::new(folder),
+            session,
+        )
+        .map_err(|error| error.to_string())?
+        .model(model)
+        .effort(effort);
+        let resumed = self
+            .cli
+            .resume(&request)
+            .map_err(|error| error.to_string())?;
+        Ok(ResumeReceipt {
+            pid: Some(resumed.pid),
+            log: Some(resumed.log),
+            session: Some(resumed.session),
+            transcript: resumed.transcript,
+        })
     }
 }
 
@@ -123,7 +148,11 @@ pub const NOT_KEPT_TICKS: u32 = 3;
 /// Why a session whose message's attempt the registry dropped `ticks` ticks in a row is to resume by hand (#764): the
 /// catalog's sentence, in the language the user asked for, as this crate says the anchor's errors (#750).
 fn not_kept_reason(ticks: u32) -> String {
-    regia_i18n::Catalog::new(regia_i18n::Language::detect()).message_with("controller-resume-not-kept", "rounds", &ticks.to_string())
+    regia_i18n::Catalog::new(regia_i18n::Language::detect()).message_with(
+        "controller-resume-not-kept",
+        "rounds",
+        &ticks.to_string(),
+    )
 }
 
 /// How the resume runs, by the options of a run.
@@ -148,19 +177,46 @@ pub struct OptIn {
 #[must_use]
 pub fn read_opt_in(path: &Path) -> OptIn {
     let o = &words().opt_in;
-    let Some(Value::Object(document)) = fs::read(path).ok().and_then(|bytes| serde_json::from_slice::<Value>(&bytes).ok()) else {
+    let Some(Value::Object(document)) = fs::read(path)
+        .ok()
+        .and_then(|bytes| serde_json::from_slice::<Value>(&bytes).ok())
+    else {
         return OptIn::default();
     };
     let strings = |key: &str| -> Vec<String> {
-        document.get(key).and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str).map(str::to_owned).collect()
+        document
+            .get(key)
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+            .filter_map(Value::as_str)
+            .map(str::to_owned)
+            .collect()
     };
-    OptIn { sessions: strings(&o.sessions), folders: strings(&o.folders) }
+    OptIn {
+        sessions: strings(&o.sessions),
+        folders: strings(&o.folders),
+    }
 }
 
 /// A release's file name: the session's characters outside `[A-Za-z0-9_-]` as `_`, at most 100, `x` when none.
 fn release_name(session: &str) -> String {
-    let name: String = session.chars().map(|c| if c.is_ascii_alphanumeric() || c == '_' || c == '-' { c } else { '_' }).take(100).collect();
-    if name.is_empty() { "x".to_owned() } else { name }
+    let name: String = session
+        .chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || c == '_' || c == '-' {
+                c
+            } else {
+                '_'
+            }
+        })
+        .take(100)
+        .collect();
+    if name.is_empty() {
+        "x".to_owned()
+    } else {
+        name
+    }
 }
 
 /// The prototype's `rilascia`: the owner closed a suspended session without resuming it. One file per session, so it
@@ -194,13 +250,20 @@ pub fn releases(state: &Path) -> Vec<(PathBuf, Map<String, Value>)> {
         .flatten()
         .filter_map(Result::ok)
         .map(|entry| entry.path())
-        .filter(|path| path.is_file() && path.extension().is_some_and(|extension| extension == "json"))
+        .filter(|path| {
+            path.is_file()
+                && path
+                    .extension()
+                    .is_some_and(|extension| extension == "json")
+        })
         .collect();
     files.sort();
     files
         .into_iter()
         .filter_map(|path| {
-            let document = fs::read(&path).ok().and_then(|bytes| serde_json::from_slice::<Value>(&bytes).ok())?;
+            let document = fs::read(&path)
+                .ok()
+                .and_then(|bytes| serde_json::from_slice::<Value>(&bytes).ok())?;
             let document = document.as_object()?.clone();
             document.get(&r.session).and_then(Value::as_str)?;
             Some((path, document))
@@ -210,7 +273,10 @@ pub fn releases(state: &Path) -> Vec<(PathBuf, Map<String, Value>)> {
 
 /// A text field of a record; an empty one counts as missing, as Python's truth has it.
 fn text<'a>(record: &'a Map<String, Value>, key: &str) -> Option<&'a str> {
-    record.get(key).and_then(Value::as_str).filter(|text| !text.is_empty())
+    record
+        .get(key)
+        .and_then(Value::as_str)
+        .filter(|text| !text.is_empty())
 }
 
 fn number(record: &Map<String, Value>, key: &str) -> Option<f64> {
@@ -246,7 +312,17 @@ fn step_key(record: &Map<String, Value>) -> String {
     let w = &engine_words().registry.record;
     let project = text(record, &w.project).unwrap_or_default();
     #[allow(clippy::cast_possible_truncation)]
-    let id = text(record, &w.resume).or_else(|| text(record, &w.session)).map_or_else(|| format!("t{}", number(record, &w.started_t).unwrap_or(0.0).trunc() as i64), str::to_owned);
+    let id = text(record, &w.resume)
+        .or_else(|| text(record, &w.session))
+        .map_or_else(
+            || {
+                format!(
+                    "t{}",
+                    number(record, &w.started_t).unwrap_or(0.0).trunc() as i64
+                )
+            },
+            str::to_owned,
+        );
     format!("{project}/{id}")
 }
 
@@ -274,7 +350,11 @@ fn same_folder(a: &str, b: &str) -> bool {
             .components()
             .map(|part| {
                 let part = part.as_os_str().to_string_lossy().into_owned();
-                if cfg!(windows) { part.to_lowercase() } else { part }
+                if cfg!(windows) {
+                    part.to_lowercase()
+                } else {
+                    part
+                }
             })
             .collect()
     };
@@ -285,9 +365,18 @@ fn same_folder(a: &str, b: &str) -> bool {
 fn project_of(folders: &std::collections::BTreeMap<String, Option<String>>, cwd: &str) -> String {
     folders
         .iter()
-        .find(|(_, folder)| folder.as_deref().is_some_and(|folder| !folder.is_empty() && same_folder(folder, cwd)))
+        .find(|(_, folder)| {
+            folder
+                .as_deref()
+                .is_some_and(|folder| !folder.is_empty() && same_folder(folder, cwd))
+        })
         .map(|(project, _)| project.clone())
-        .unwrap_or_else(|| Path::new(cwd).file_name().map(|name| name.to_string_lossy().to_lowercase()).unwrap_or_default())
+        .unwrap_or_else(|| {
+            Path::new(cwd)
+                .file_name()
+                .map(|name| name.to_string_lossy().to_lowercase())
+                .unwrap_or_default()
+        })
 }
 
 /// The record's `analisi`: what its transcript said, in the format's words.
@@ -324,17 +413,31 @@ fn analysis_value(analysis: &Analysis) -> Value {
 
 /// The prototype's check of the app's sessions (`sospese.py`): whether the app may show this session, by its record, its
 /// transcript or the app's index; None when the app does not answer.
-fn app_session(record: &Map<String, Value>, analysis: Option<&Map<String, Value>>, host: &dyn ChatHost) -> Option<bool> {
+fn app_session(
+    record: &Map<String, Value>,
+    analysis: Option<&Map<String, Value>>,
+    host: &dyn ChatHost,
+) -> Option<bool> {
     let (e, w) = (engine_words(), &engine_words().registry.record);
-    if text(record, &w.adapter) == Some(e.adapters.own_sessions.as_str()) || truthy(record.get(&w.surface_session)) {
+    if text(record, &w.adapter) == Some(e.adapters.own_sessions.as_str())
+        || truthy(record.get(&w.surface_session))
+    {
         return Some(true);
     }
-    if analysis.and_then(|analysis| analysis.get(&words().analysis.entrypoint)).and_then(Value::as_str) == Some(CHAT_ENTRYPOINT) {
+    if analysis
+        .and_then(|analysis| analysis.get(&words().analysis.entrypoint))
+        .and_then(Value::as_str)
+        == Some(CHAT_ENTRYPOINT)
+    {
         return Some(true);
     }
     let session = text(record, &w.resume).or_else(|| text(record, &w.session));
     let known = host.known(text(record, &w.folder).unwrap_or_default())?;
-    Some(session.and_then(|session| known.get(session)).is_some_and(|chat| chat.as_deref().is_some_and(|chat| !chat.is_empty())))
+    Some(
+        session
+            .and_then(|session| known.get(session))
+            .is_some_and(|chat| chat.as_deref().is_some_and(|chat| !chat.is_empty())),
+    )
 }
 
 /// The prototype's guard of the Cli surface (`sospese.py`): whether a suspended session of the registry may be resumed
@@ -348,21 +451,46 @@ pub fn resumable_from_here(record: &Map<String, Value>, host: &dyn ChatHost) -> 
     match agent_or_claude(record) {
         Some(agent) if ServiceId::parse(agent).is_some() => {}
         agent => {
-            let shown = agent.map_or_else(|| record.get(&w.agent).map_or_else(|| "None".to_owned(), |value| if value.is_null() { "None".to_owned() } else { value.to_string() }), str::to_owned);
+            let shown = agent.map_or_else(
+                || {
+                    record.get(&w.agent).map_or_else(
+                        || "None".to_owned(),
+                        |value| {
+                            if value.is_null() {
+                                "None".to_owned()
+                            } else {
+                                value.to_string()
+                            }
+                        },
+                    )
+                },
+                str::to_owned,
+            );
             return (false, reasons.agent.replace("{agent}", &shown));
         }
     }
-    if text(record, &w.adapter) == Some(e.adapters.own_sessions.as_str()) || truthy(record.get(&w.surface_session)) {
+    if text(record, &w.adapter) == Some(e.adapters.own_sessions.as_str())
+        || truthy(record.get(&w.surface_session))
+    {
         return (false, reasons.app_session.clone());
     }
-    let analysis = record.get(&r.record.analysis).and_then(Value::as_object).filter(|analysis| !analysis.is_empty());
-    if analysis.and_then(|analysis| analysis.get(&r.analysis.entrypoint)).and_then(Value::as_str) == Some(CHAT_ENTRYPOINT) {
+    let analysis = record
+        .get(&r.record.analysis)
+        .and_then(Value::as_object)
+        .filter(|analysis| !analysis.is_empty());
+    if analysis
+        .and_then(|analysis| analysis.get(&r.analysis.entrypoint))
+        .and_then(Value::as_str)
+        == Some(CHAT_ENTRYPOINT)
+    {
         return (false, reasons.app_chat.clone());
     }
     if !truthy(record.get(&w.resume)) && !truthy(record.get(&w.session)) {
         return (false, reasons.no_session.clone());
     }
-    if text(record, &w.adapter) == Some(SurfaceKind::Cli.id()) && text(record, &w.origin) == Some(e.registry.origins.controller.as_str()) {
+    if text(record, &w.adapter) == Some(SurfaceKind::Cli.id())
+        && text(record, &w.origin) == Some(e.registry.origins.controller.as_str())
+    {
         return (true, reasons.launched.clone());
     }
     match app_session(record, analysis, host) {
@@ -394,7 +522,12 @@ impl Resume {
     /// The resume on the state folder `state`, with the agents' transcripts where `env` says, its sessions resumed by
     /// `resumer`, and the app asked through `host`. Its messages are sent nowhere until [`Resume::with_messenger`].
     #[must_use]
-    pub fn new(state: impl Into<PathBuf>, env: Env, resumer: Arc<dyn Resumer>, host: Arc<dyn ChatHost>) -> Resume {
+    pub fn new(
+        state: impl Into<PathBuf>,
+        env: Env,
+        resumer: Arc<dyn Resumer>,
+        host: Arc<dyn ChatHost>,
+    ) -> Resume {
         Resume {
             state: state.into(),
             env,
@@ -462,12 +595,27 @@ impl Resume {
         if let Some(opt_in) = &self.opt_in {
             return opt_in.clone();
         }
-        read_opt_in(&self.settings.opt_in.clone().unwrap_or_else(|| self.state.join(&words().files.opt_in)))
+        read_opt_in(
+            &self
+                .settings
+                .opt_in
+                .clone()
+                .unwrap_or_else(|| self.state.join(&words().files.opt_in)),
+        )
     }
 
     /// The changed records over the registry's, saved; then the registry as saved.
-    fn save(&self, records: &mut Map<String, Value>, changed: &BTreeSet<String>, tick: &TickContext<'_>, at: f64) -> Result<(), TickError> {
-        let update: Map<String, Value> = changed.iter().filter_map(|key| records.get(key).map(|record| (key.clone(), record.clone()))).collect();
+    fn save(
+        &self,
+        records: &mut Map<String, Value>,
+        changed: &BTreeSet<String>,
+        tick: &TickContext<'_>,
+        at: f64,
+    ) -> Result<(), TickError> {
+        let update: Map<String, Value> = changed
+            .iter()
+            .filter_map(|key| records.get(key).map(|record| (key.clone(), record.clone())))
+            .collect();
         tick.steps().save_records(update, at)?;
         *records = tick.steps().records();
         Ok(())
@@ -475,20 +623,40 @@ impl Resume {
 
     /// F163, the prototype's `_scopri`: the workers the app's steps of the registry started, and the sessions of the
     /// opt-in, as new records, finished.
-    fn discover(&self, records: &Map<String, Value>, tick: &TickContext<'_>, t0: f64) -> Vec<(String, Value)> {
+    fn discover(
+        &self,
+        records: &Map<String, Value>,
+        tick: &TickContext<'_>,
+        t0: f64,
+    ) -> Vec<(String, Value)> {
         let (e, r) = (engine_words(), words());
         let w = &e.registry.record;
         let mut found = Vec::new();
         for record in records.values().filter_map(Value::as_object) {
-            if text(record, &w.origin) != Some(e.registry.origins.controller.as_str()) || text(record, &w.adapter) != Some(e.adapters.own_sessions.as_str()) {
+            if text(record, &w.origin) != Some(e.registry.origins.controller.as_str())
+                || text(record, &w.adapter) != Some(e.adapters.own_sessions.as_str())
+            {
                 continue;
             }
-            let (Some(coordinator), Some(folder)) = (text(record, &w.surface_session), text(record, &w.folder)) else { continue };
+            let (Some(coordinator), Some(folder)) =
+                (text(record, &w.surface_session), text(record, &w.folder))
+            else {
+                continue;
+            };
             if agent_or_claude(record) != Some(ServiceId::Claude.id()) {
                 continue;
             }
-            let skip: Vec<&str> = [text(record, &w.resume), text(record, &w.session)].into_iter().flatten().collect();
-            for (session, path) in coordinated_workers(&self.env, folder, coordinator, &skip, number(record, &w.started_t)) {
+            let skip: Vec<&str> = [text(record, &w.resume), text(record, &w.session)]
+                .into_iter()
+                .flatten()
+                .collect();
+            for (session, path) in coordinated_workers(
+                &self.env,
+                folder,
+                coordinator,
+                &skip,
+                number(record, &w.started_t),
+            ) {
                 let at = suspension::modified(&path).unwrap_or(0.0);
                 let mut worker = Map::new();
                 worker.insert(w.project.clone(), field(record, &w.project));
@@ -517,7 +685,13 @@ impl Resume {
         let opt_in = self.opt_in();
         if !opt_in.sessions.is_empty() || !opt_in.folders.is_empty() {
             let folders = folders_or_none(tick.folders());
-            for opted in suspension::opted_in(&self.env, &opt_in.sessions, &opt_in.folders, r.opt_in_days, t0) {
+            for opted in suspension::opted_in(
+                &self.env,
+                &opt_in.sessions,
+                &opt_in.folders,
+                r.opt_in_days,
+                t0,
+            ) {
                 let mut session = Map::new();
                 session.insert(w.project.clone(), json!(project_of(&folders, &opted.cwd)));
                 session.insert(w.folder.clone(), json!(opted.cwd));
@@ -527,7 +701,10 @@ impl Resume {
                 session.insert(w.session.clone(), json!(opted.session));
                 session.insert(w.resume.clone(), json!(opted.session));
                 session.insert(w.surface_session.clone(), Value::Null);
-                session.insert(w.transcript.clone(), json!(opted.transcript.display().to_string()));
+                session.insert(
+                    w.transcript.clone(),
+                    json!(opted.transcript.display().to_string()),
+                );
                 session.insert(w.pid.clone(), Value::Null);
                 session.insert(w.log.clone(), Value::Null);
                 session.insert(w.marker.clone(), Value::Null);
@@ -574,7 +751,12 @@ impl Resume {
 
     /// One record of F161, the prototype's `_aggiorna_registro`: read again from its transcript, its state follows. A
     /// session that went on closes the message of ours that waited for its outcome: that message, and its line.
-    fn read_again(&self, value: &mut Value, tick: &TickContext<'_>, t0: f64) -> Option<(Map<String, Value>, Value)> {
+    fn read_again(
+        &self,
+        value: &mut Value,
+        tick: &TickContext<'_>,
+        t0: f64,
+    ) -> Option<(Map<String, Value>, Value)> {
         let (e, r) = (engine_words(), words());
         let (w, st) = (&e.registry.record, &e.registry.states);
         let alive = record_alive(value, tick.liveness());
@@ -590,11 +772,25 @@ impl Resume {
             return None;
         }
         let path = self.transcript_of(record)?;
-        let analysis = suspension::analyze(&path, service_of(record), &Reading { now: t0, grace_s: suspension::RESUME_GRACE_S, offset: self.offset });
+        let analysis = suspension::analyze(
+            &path,
+            service_of(record),
+            &Reading {
+                now: t0,
+                grace_s: suspension::RESUME_GRACE_S,
+                offset: self.offset,
+            },
+        );
         record.insert(r.record.analysis.clone(), analysis_value(&analysis));
         record.insert(r.record.resets.clone(), json!(analysis.resets));
         record.insert(r.record.resets_iso.clone(), iso_of(analysis.resets));
-        let last = record.get(&w.resumes).and_then(Value::as_array).and_then(|resumes| resumes.last()).and_then(Value::as_object).cloned().unwrap_or_default();
+        let last = record
+            .get(&w.resumes)
+            .and_then(Value::as_array)
+            .and_then(|resumes| resumes.last())
+            .and_then(Value::as_object)
+            .cloned()
+            .unwrap_or_default();
         let limit_iso = analysis.limit_at.and_then(suspension::iso);
         let resets_iso = analysis.resets.and_then(suspension::iso);
         let was = |state: &str| before.as_deref() == Some(state);
@@ -604,22 +800,33 @@ impl Resume {
             // Released by the owner for this limit.
             State::Suspended if limit_iso.as_deref() == text(record, &r.record.released) => None,
             State::Suspended if !alive => {
-                let same_limit = resets_iso.as_deref() == last.get(&r.attempt.limit).and_then(Value::as_str);
+                let same_limit =
+                    resets_iso.as_deref() == last.get(&r.attempt.limit).and_then(Value::as_str);
                 if was(&st.resuming) && same_limit && !last.contains_key(&r.attempt.error) {
                     // Our resume ended, and the limit is still the same.
-                    let failed = record.get(&r.record.failed).and_then(Value::as_i64).unwrap_or(0) + 1;
+                    let failed = record
+                        .get(&r.record.failed)
+                        .and_then(Value::as_i64)
+                        .unwrap_or(0)
+                        + 1;
                     record.insert(r.record.failed.clone(), json!(failed));
                 }
                 Some(&st.suspended)
             }
-            State::Active | State::Empty if was(&st.suspended) || was(&st.resuming) => Some(if alive { &st.launched } else { &st.finished }),
+            State::Active | State::Empty if was(&st.suspended) || was(&st.resuming) => {
+                Some(if alive { &st.launched } else { &st.finished })
+            }
             _ => None,
         };
         let went_on = matches!(analysis.state, State::Active | State::Empty) && after.is_some();
         if let Some(after) = after {
             record.insert(w.state.clone(), json!(after));
         }
-        let closed = if went_on { self.close_nudge(record, analysis.last_at, t0, tick) } else { None };
+        let closed = if went_on {
+            self.close_nudge(record, analysis.last_at, t0, tick)
+        } else {
+            None
+        };
         if text(record, &w.state).map(str::to_owned) != before {
             record.insert(w.updated_t.clone(), json!(t0));
         }
@@ -629,7 +836,12 @@ impl Resume {
     /// F161: the records of the registry and the new ones read again, then the registry saved, then the lines of the
     /// messages it closed. A line only for an outcome the save kept (#576/V12): where the save kept another writer's
     /// copy of the record, the next tick closes the message again.
-    fn update(&self, records: &mut Map<String, Value>, tick: &TickContext<'_>, t0: f64) -> Result<(), TickError> {
+    fn update(
+        &self,
+        records: &mut Map<String, Value>,
+        tick: &TickContext<'_>,
+        t0: f64,
+    ) -> Result<(), TickError> {
         let mut changed = BTreeSet::new();
         for (key, record) in self.discover(records, tick, t0) {
             if !records.contains_key(&key) {
@@ -640,7 +852,9 @@ impl Resume {
         let keys: Vec<String> = records.keys().cloned().collect();
         let mut closed = Vec::new();
         for key in keys {
-            let Some(value) = records.get_mut(&key) else { continue };
+            let Some(value) = records.get_mut(&key) else {
+                continue;
+            };
             let before = value.clone();
             if let Some((attempt, line)) = self.read_again(value, tick, t0) {
                 closed.push((key.clone(), attempt, line));
@@ -666,12 +880,18 @@ impl Resume {
 
     /// F286, the prototype's `_dimensione`: the size of the record's transcript, none without one.
     fn size(&self, record: &mut Map<String, Value>) -> Value {
-        self.transcript_of(record).and_then(|path| fs::metadata(path).ok()).map_or(Value::Null, |meta| json!(meta.len()))
+        self.transcript_of(record)
+            .and_then(|path| fs::metadata(path).ok())
+            .map_or(Value::Null, |meta| json!(meta.len()))
     }
 
     /// F287, the prototype's `_log_nudge`: a line of `controller.log` for each message and for its outcome, with the
     /// tick's instant and number: the proof of the first real limit (#751).
-    fn nudge_line(record: &Map<String, Value>, attempt: &Map<String, Value>, tick: &TickContext<'_>) -> Value {
+    fn nudge_line(
+        record: &Map<String, Value>,
+        attempt: &Map<String, Value>,
+        tick: &TickContext<'_>,
+    ) -> Value {
         let (e, n) = (engine_words(), &words().nudge);
         let (head, w, a, l) = (&e.record, &e.registry.record, &n.attempt, &n.log);
         let mut line = Map::new();
@@ -680,7 +900,10 @@ impl Resume {
         line.insert(head.round.clone(), json!(tick.round()));
         line.insert(head.decision.clone(), json!(n.decision));
         line.insert(l.project.clone(), field(record, &w.project));
-        line.insert(l.session.clone(), json!(text(record, &w.resume).or_else(|| text(record, &w.session))));
+        line.insert(
+            l.session.clone(),
+            json!(text(record, &w.resume).or_else(|| text(record, &w.session))),
+        );
         for (key, from) in [
             (&l.channel, &a.channel),
             (&l.limit, &a.limit),
@@ -704,12 +927,17 @@ impl Resume {
     fn judge(&self, record: &mut Map<String, Value>, index: usize, outcome: &str, at: f64) {
         let a = &words().nudge.attempt;
         let size = self.size(record);
-        let Some(attempt) = attempt_mut(record, index) else { return };
+        let Some(attempt) = attempt_mut(record, index) else {
+            return;
+        };
         let sent = number(attempt, &a.t).unwrap_or(at);
         attempt.insert(a.outcome.clone(), json!(outcome));
         attempt.insert(a.outcome_t.clone(), json!(iso(at)));
         #[allow(clippy::cast_possible_truncation)]
-        attempt.insert(a.wait_s.clone(), json!((at - sent).round_ties_even() as i64));
+        attempt.insert(
+            a.wait_s.clone(),
+            json!((at - sent).round_ties_even() as i64),
+        );
         attempt.insert(a.size_after.clone(), size);
     }
 
@@ -717,12 +945,23 @@ impl Resume {
     /// made it go on is the first message of the user after the limit: only the line the app of agents writes for the
     /// message (`causa: messaggio`) makes it `ripreso`; the button or a text of the owner, also after the message, make
     /// it `ripresa-altrimenti`. The message as judged, and the line of its outcome.
-    fn close_nudge(&self, record: &mut Map<String, Value>, last_at: Option<f64>, t0: f64, tick: &TickContext<'_>) -> Option<(Map<String, Value>, Value)> {
+    fn close_nudge(
+        &self,
+        record: &mut Map<String, Value>,
+        last_at: Option<f64>,
+        t0: f64,
+        tick: &TickContext<'_>,
+    ) -> Option<(Map<String, Value>, Value)> {
         let n = &words().nudge;
         let (a, o, c) = (&n.attempt, &n.outcomes, &n.causes);
-        let index = last_attempt(record, |attempt| text(attempt, &a.outcome).is_some_and(|outcome| outcome == o.sending || outcome == o.sent))?;
+        let index = last_attempt(record, |attempt| {
+            text(attempt, &a.outcome)
+                .is_some_and(|outcome| outcome == o.sending || outcome == o.sent)
+        })?;
         let sent = attempt_mut(record, index).and_then(|attempt| number(attempt, &a.t));
-        let claude = text(record, &engine_words().registry.record.agent).unwrap_or(ServiceId::Claude.id()) == ServiceId::Claude.id();
+        let claude = text(record, &engine_words().registry.record.agent)
+            .unwrap_or(ServiceId::Claude.id())
+            == ServiceId::Claude.id();
         let (cause, said) = match self.transcript_of(record).filter(|_| claude) {
             Some(path) => {
                 let (cause, said) = suspension::resume_cause(&path, sent);
@@ -737,7 +976,11 @@ impl Resume {
             }
             None => (c.unknown.clone(), String::new()),
         };
-        let outcome = if cause == c.message { &o.resumed } else { &o.otherwise };
+        let outcome = if cause == c.message {
+            &o.resumed
+        } else {
+            &o.otherwise
+        };
         if let Some(attempt) = attempt_mut(record, index) {
             attempt.insert(a.cause.clone(), json!(cause));
             attempt.insert(a.cause_text.clone(), json!(said));
@@ -750,30 +993,59 @@ impl Resume {
 
     /// F166, the prototype's `_applica_rilasci`: each release closes the suspended records it names for their limit;
     /// its file goes once applied, or after a day without a match.
-    fn apply_releases(&self, records: &mut Map<String, Value>, line: &mut Map<String, Value>, tick: &TickContext<'_>, t0: f64) -> Result<(), TickError> {
+    fn apply_releases(
+        &self,
+        records: &mut Map<String, Value>,
+        line: &mut Map<String, Value>,
+        tick: &TickContext<'_>,
+        t0: f64,
+    ) -> Result<(), TickError> {
         let (e, r) = (engine_words(), words());
         let (w, st) = (&e.registry.record, &e.registry.states);
         for (path, request) in releases(&self.state) {
-            let who = request.get(&r.release.session).and_then(Value::as_str).unwrap_or_default();
+            let who = request
+                .get(&r.release.session)
+                .and_then(Value::as_str)
+                .unwrap_or_default();
             let matching: BTreeSet<String> = records
                 .iter()
                 .filter(|(key, value)| {
-                    let Some(record) = value.as_object() else { return false };
-                    let busy = text(record, &w.state).is_some_and(|state| state == st.suspended || state == st.resuming);
-                    let ids = [Some(key.as_str()), text(record, &w.session), text(record, &w.resume), text(record, &w.surface_session)];
+                    let Some(record) = value.as_object() else {
+                        return false;
+                    };
+                    let busy = text(record, &w.state)
+                        .is_some_and(|state| state == st.suspended || state == st.resuming);
+                    let ids = [
+                        Some(key.as_str()),
+                        text(record, &w.session),
+                        text(record, &w.resume),
+                        text(record, &w.surface_session),
+                    ];
                     busy && (who == r.release.all || ids.contains(&Some(who)))
                 })
                 .map(|(key, _)| key.clone())
                 .collect();
             for key in &matching {
-                let Some(Value::Object(record)) = records.get_mut(key) else { continue };
+                let Some(Value::Object(record)) = records.get_mut(key) else {
+                    continue;
+                };
                 record.insert(w.state.clone(), json!(st.finished));
                 record.insert(w.updated_t.clone(), json!(t0));
-                let limit = record.get(&r.record.analysis).and_then(|analysis| analysis.get(&r.analysis.limit_iso)).and_then(Value::as_str).filter(|limit| !limit.is_empty());
-                record.insert(r.record.released.clone(), json!(limit.unwrap_or(&r.release.all)));
+                let limit = record
+                    .get(&r.record.analysis)
+                    .and_then(|analysis| analysis.get(&r.analysis.limit_iso))
+                    .and_then(Value::as_str)
+                    .filter(|limit| !limit.is_empty());
+                record.insert(
+                    r.record.released.clone(),
+                    json!(limit.unwrap_or(&r.release.all)),
+                );
                 let mut released = Map::new();
                 released.insert(r.waiting.project.clone(), field(record, &w.project));
-                released.insert(r.waiting.session.clone(), json!(text(record, &w.resume).or_else(|| text(record, &w.session))));
+                released.insert(
+                    r.waiting.session.clone(),
+                    json!(text(record, &w.resume).or_else(|| text(record, &w.session))),
+                );
                 push(line, &r.line.releases, Value::Object(released));
             }
             if !matching.is_empty() {
@@ -791,7 +1063,10 @@ impl Resume {
     /// format's attempts for one limit it is the owner's; otherwise the guard of the Cli surface says.
     fn resumable(&self, record: &Map<String, Value>) -> (bool, String) {
         let r = words();
-        let failed = record.get(&r.record.failed).and_then(Value::as_i64).unwrap_or(0);
+        let failed = record
+            .get(&r.record.failed)
+            .and_then(Value::as_i64)
+            .unwrap_or(0);
         if failed >= r.max_failed {
             return (false, r.reasons.failed.replace("{n}", &failed.to_string()));
         }
@@ -803,15 +1078,21 @@ impl Resume {
     fn channel(record: &Map<String, Value>) -> Option<WakeChannel> {
         let (e, r) = (engine_words(), words());
         let w = &e.registry.record;
-        if text(record, &w.adapter) != Some(e.adapters.own_sessions.as_str()) && !truthy(record.get(&w.surface_session)) {
+        if text(record, &w.adapter) != Some(e.adapters.own_sessions.as_str())
+            && !truthy(record.get(&w.surface_session))
+        {
             return None;
         }
         if text(record, &w.origin) == Some(r.origins.worker.as_str()) {
-            return text(record, &w.transcript).and_then(|transcript| WakeChannel::of_worker(Path::new(transcript)));
+            return text(record, &w.transcript)
+                .and_then(|transcript| WakeChannel::of_worker(Path::new(transcript)));
         }
         let agent = agent_or_claude(record).is_some_and(|agent| ServiceId::parse(agent).is_some());
         if text(record, &w.origin) == Some(e.registry.origins.controller.as_str()) && agent {
-            return record.get(&w.surface_session).and_then(Value::as_str).and_then(WakeChannel::of_chat);
+            return record
+                .get(&w.surface_session)
+                .and_then(Value::as_str)
+                .and_then(WakeChannel::of_chat);
         }
         None
     }
@@ -826,15 +1107,29 @@ impl Resume {
     /// is the owner's. A worker waits for the step that coordinates it while that one is stopped. A failed message is
     /// no failure of the tick. None while there is nothing to list (a message just sent, its outcome or its step
     /// awaited, an attempt the registry did not keep), else why the session stays to resume by hand.
-    fn nudge(&mut self, records: &mut Map<String, Value>, key: &str, why: &str, line: &mut Map<String, Value>, tick: &TickContext<'_>, t0: f64) -> Result<Option<String>, TickError> {
+    fn nudge(
+        &mut self,
+        records: &mut Map<String, Value>,
+        key: &str,
+        why: &str,
+        line: &mut Map<String, Value>,
+        tick: &TickContext<'_>,
+        t0: f64,
+    ) -> Result<Option<String>, TickError> {
         let (e, r) = (engine_words(), words());
         let (w, st, n) = (&e.registry.record, &e.registry.states, &r.nudge);
         let (a, o, reasons) = (&n.attempt, &n.outcomes, &n.reasons);
-        let Some(Value::Object(mut record)) = records.get(key).cloned() else { return Ok(None) };
-        let Some(channel) = Resume::channel(&record) else { return Ok(Some(why.to_owned())) };
+        let Some(Value::Object(mut record)) = records.get(key).cloned() else {
+            return Ok(None);
+        };
+        let Some(channel) = Resume::channel(&record) else {
+            return Ok(Some(why.to_owned()));
+        };
         let limit = field(&record, &r.record.resets_iso);
         if let Some(index) = last_of_limit(&record, &limit) {
-            let attempt = attempt_mut(&mut record, index).map(|attempt| attempt.clone()).unwrap_or_default();
+            let attempt = attempt_mut(&mut record, index)
+                .map(|attempt| attempt.clone())
+                .unwrap_or_default();
             let mut outcome = text(&attempt, &a.outcome).unwrap_or_default().to_owned();
             if outcome == o.sending || outcome == o.sent {
                 if t0 - number(&attempt, &a.t).unwrap_or(t0) < n.window_s {
@@ -858,7 +1153,12 @@ impl Resume {
             if outcome == o.no_answer {
                 #[allow(clippy::cast_possible_truncation)]
                 let minutes = (n.window_s / 60.0).floor() as i64;
-                return Ok(Some(reasons.no_answer.replace("{sent}", &said(&a.sent)).replace("{minutes}", &minutes.to_string())));
+                return Ok(Some(
+                    reasons
+                        .no_answer
+                        .replace("{sent}", &said(&a.sent))
+                        .replace("{minutes}", &minutes.to_string()),
+                ));
             }
             return Ok(Some(reasons.tried.replace("{outcome}", &outcome)));
         }
@@ -866,7 +1166,13 @@ impl Resume {
             WakeChannel::Worker { .. } => &n.channels.worker,
             WakeChannel::Chat(_) => &n.channels.step,
         };
-        let Some(sender) = self.settings.sender.as_deref().map(str::trim).filter(|sender| !sender.is_empty()) else {
+        let Some(sender) = self
+            .settings
+            .sender
+            .as_deref()
+            .map(str::trim)
+            .filter(|sender| !sender.is_empty())
+        else {
             // Nothing is sent and no attempt is spent: a line says so, the session stays to resume by hand.
             let mut attempt = Map::new();
             attempt.insert(a.channel.clone(), json!(word));
@@ -877,9 +1183,12 @@ impl Resume {
         };
         if matches!(channel, WakeChannel::Worker { .. }) {
             // The step that coordinates it first; the worker after, if it is still stopped.
-            let parent = text(&record, &r.record.parent).and_then(|parent| records.get(parent)).and_then(Value::as_object);
+            let parent = text(&record, &r.record.parent)
+                .and_then(|parent| records.get(parent))
+                .and_then(Value::as_object);
             if let Some(parent) = parent
-                && text(parent, &w.state).is_some_and(|state| state == st.suspended || state == st.resuming)
+                && text(parent, &w.state)
+                    .is_some_and(|state| state == st.suspended || state == st.resuming)
             {
                 if Resume::channel(parent).is_none() {
                     return Ok(Some(reasons.step_not_here.clone()));
@@ -891,7 +1200,9 @@ impl Resume {
                 return Ok(not_resumed.then(|| reasons.step_not_resumed.clone()));
             }
         }
-        let recent = attempts(&record).filter(|attempt| number(attempt, &a.t).is_some_and(|at| t0 - at < n.day_s)).count();
+        let recent = attempts(&record)
+            .filter(|attempt| number(attempt, &a.t).is_some_and(|at| t0 - at < n.day_s))
+            .count();
         if recent >= n.max_a_day {
             return Ok(Some(reasons.cap.replace("{max}", &n.max_a_day.to_string())));
         }
@@ -922,7 +1233,13 @@ impl Resume {
         }
         .replace("{c}", CONTINUE);
         let to = channel.to();
-        let sent = self.messenger.send(&StatusMessage { from: sender, to: &to, subject: CONTINUE, body: &body, ids: channel.ids() });
+        let sent = self.messenger.send(&StatusMessage {
+            from: sender,
+            to: &to,
+            subject: CONTINUE,
+            body: &body,
+            ids: channel.ids(),
+        });
         let error = match sent {
             Ok(id) => {
                 attempt.insert(a.outcome.clone(), json!(o.sent));
@@ -936,9 +1253,18 @@ impl Resume {
                 Some(error)
             }
         };
-        attempt.insert(a.send_s.clone(), json!(((tick.clock() - at) * 100.0).round_ties_even() / 100.0));
-        let Some(Value::Object(mut record)) = records.get(key).cloned() else { return Ok(None) };
-        if let Some(last) = record.get_mut(&n.record).and_then(Value::as_array_mut).and_then(|attempts| attempts.last_mut()) {
+        attempt.insert(
+            a.send_s.clone(),
+            json!(((tick.clock() - at) * 100.0).round_ties_even() / 100.0),
+        );
+        let Some(Value::Object(mut record)) = records.get(key).cloned() else {
+            return Ok(None);
+        };
+        if let Some(last) = record
+            .get_mut(&n.record)
+            .and_then(Value::as_array_mut)
+            .and_then(|attempts| attempts.last_mut())
+        {
             *last = Value::Object(attempt.clone());
         }
         records.insert(key.to_owned(), Value::Object(record.clone()));
@@ -947,7 +1273,10 @@ impl Resume {
         let l = &n.log;
         let mut listed = Map::new();
         listed.insert(l.project.clone(), field(&record, &w.project));
-        listed.insert(l.session.clone(), json!(text(&record, &w.resume).or_else(|| text(&record, &w.session))));
+        listed.insert(
+            l.session.clone(),
+            json!(text(&record, &w.resume).or_else(|| text(&record, &w.session))),
+        );
         listed.insert(l.channel.clone(), json!(word));
         listed.insert(l.outcome.clone(), field(&attempt, &a.outcome));
         listed.insert(l.sent.clone(), field(&attempt, &a.sent));
@@ -974,12 +1303,16 @@ impl Resume {
         let (e, r) = (engine_words(), words());
         let (w, t) = (&e.registry.record, &r.to_resume);
         let session = text(record, &w.resume).or_else(|| text(record, &w.session));
-        let app = text(record, &w.adapter) == Some(e.adapters.own_sessions.as_str()) || truthy(record.get(&w.surface_session));
-        let claude = text(record, &w.agent).unwrap_or(ServiceId::Claude.id()) == ServiceId::Claude.id();
+        let app = text(record, &w.adapter) == Some(e.adapters.own_sessions.as_str())
+            || truthy(record.get(&w.surface_session));
+        let claude =
+            text(record, &w.agent).unwrap_or(ServiceId::Claude.id()) == ServiceId::Claude.id();
         let how = if app {
             json!(r.reasons.how_app)
         } else {
-            session.filter(|_| claude).map_or(Value::Null, |session| json!(AgentService::known(ServiceId::Claude).resume(session)))
+            session.filter(|_| claude).map_or(Value::Null, |session| {
+                json!(AgentService::known(ServiceId::Claude).resume(session))
+            })
         };
         let command = if text(record, &w.origin) == Some(r.origins.worker.as_str())
             && let Some(transcript) = text(record, &w.transcript)
@@ -1021,22 +1354,38 @@ impl Resume {
             return;
         }
         let temporary = self.state.join(format!("{}.{}.tmp", f.to_resume, self.pid));
-        if fs::write(&temporary, &bytes).and_then(|()| fs::rename(&temporary, self.state.join(&f.to_resume))).is_err() {
+        if fs::write(&temporary, &bytes)
+            .and_then(|()| fs::rename(&temporary, self.state.join(&f.to_resume)))
+            .is_err()
+        {
             let _ = fs::remove_file(&temporary);
         }
     }
 
     /// F170, the prototype's `_riprendi`: one resume, and its receipt in the record and in the line. A resume that does
     /// not start counts as an attempt: past the format's attempts the session is the owner's.
-    fn resume_one(&self, records: &mut Map<String, Value>, key: &str, line: &mut Map<String, Value>, tick: &TickContext<'_>, t0: f64) -> Result<(), TickError> {
+    fn resume_one(
+        &self,
+        records: &mut Map<String, Value>,
+        key: &str,
+        line: &mut Map<String, Value>,
+        tick: &TickContext<'_>,
+        t0: f64,
+    ) -> Result<(), TickError> {
         let (e, r) = (engine_words(), words());
         let (w, a, v) = (&e.registry.record, &r.attempt, &r.resume);
         // D1: right before the effect, outside the resume's own error handling.
         tick.guard()?;
-        let Some(Value::Object(record)) = records.get(key).cloned() else { return Ok(()) };
+        let Some(Value::Object(record)) = records.get(key).cloned() else {
+            return Ok(());
+        };
         let outcome = self.resumer.resume(&record);
-        let Some(Value::Object(record)) = records.get_mut(key) else { return Ok(()) };
-        let session = text(record, &w.resume).or_else(|| text(record, &w.session)).map(str::to_owned);
+        let Some(Value::Object(record)) = records.get_mut(key) else {
+            return Ok(());
+        };
+        let session = text(record, &w.resume)
+            .or_else(|| text(record, &w.session))
+            .map(str::to_owned);
         let limit = field(record, &r.record.resets_iso);
         let effective = iso(tick.clock());
         let mut attempt = Map::new();
@@ -1047,7 +1396,11 @@ impl Resume {
                 let error = cut(&error);
                 attempt.insert(a.error.clone(), json!(error));
                 push(record, &w.resumes, Value::Object(attempt));
-                let failed = record.get(&r.record.failed).and_then(Value::as_i64).unwrap_or(0) + 1;
+                let failed = record
+                    .get(&r.record.failed)
+                    .and_then(Value::as_i64)
+                    .unwrap_or(0)
+                    + 1;
                 record.insert(r.record.failed.clone(), json!(failed));
                 let mut failure = Map::new();
                 failure.insert(v.session.clone(), json!(session));
@@ -1077,7 +1430,11 @@ impl Resume {
                 if let Some(log) = &receipt.log {
                     record.insert(w.log.clone(), json!(log));
                 }
-                if let Some(new) = receipt.session.as_ref().filter(|new| Some(new.as_str()) != session.as_deref()) {
+                if let Some(new) = receipt
+                    .session
+                    .as_ref()
+                    .filter(|new| Some(new.as_str()) != session.as_deref())
+                {
                     // The resume opened another session: that one is followed.
                     record.insert(w.resume.clone(), json!(new));
                     record.insert(w.transcript.clone(), json!(receipt.transcript));
@@ -1093,7 +1450,11 @@ impl Resume {
     }
 
     /// F165, the prototype's `_sospese`: the rule of the tick. True when the tick ends here.
-    fn run(&mut self, line: &mut Map<String, Value>, tick: &TickContext<'_>) -> Result<bool, TickError> {
+    fn run(
+        &mut self,
+        line: &mut Map<String, Value>,
+        tick: &TickContext<'_>,
+    ) -> Result<bool, TickError> {
         let (e, r) = (engine_words(), words());
         let (w, st) = (&e.registry.record, &e.registry.states);
         let t0 = tick.now();
@@ -1112,24 +1473,34 @@ impl Resume {
         let waits = |resets: f64| resets + r.margin_s > t0;
         let s = &r.suspended;
         for (key, resets) in &stopped {
-            let Some(record) = records.get(key).and_then(Value::as_object) else { continue };
+            let Some(record) = records.get(key).and_then(Value::as_object) else {
+                continue;
+            };
             let mut entry = Map::new();
             entry.insert(s.project.clone(), field(record, &w.project));
-            entry.insert(s.session.clone(), json!(text(record, &w.resume).or_else(|| text(record, &w.session))));
+            entry.insert(
+                s.session.clone(),
+                json!(text(record, &w.resume).or_else(|| text(record, &w.session))),
+            );
             entry.insert(s.adapter.clone(), field(record, &w.adapter));
             entry.insert(s.origin.clone(), field(record, &w.origin));
             entry.insert(s.resets.clone(), field(record, &r.record.resets_iso));
             entry.insert(s.due.clone(), json!(!waits(*resets)));
             self.suspended.push(Value::Object(entry));
         }
-        line.insert(r.line.suspended.clone(), Value::Array(self.suspended.clone()));
+        line.insert(
+            r.line.suspended.clone(),
+            Value::Array(self.suspended.clone()),
+        );
         let mut chosen: Option<String> = None;
         let mut with_a_way: Vec<(String, String)> = Vec::new();
         for (key, resets) in &stopped {
             if waits(*resets) {
                 continue;
             }
-            let Some(record) = records.get(key).and_then(Value::as_object) else { continue };
+            let Some(record) = records.get(key).and_then(Value::as_object) else {
+                continue;
+            };
             let (ok, why) = self.resumable(record);
             if ok {
                 if chosen.is_none() {
@@ -1143,7 +1514,12 @@ impl Resume {
         }
         // The app's sessions with a way to wake them, the step before its workers: one message a limit. A session stays to
         // resume by hand only when its message was not sent or woke nobody; meanwhile it does not hold the tick.
-        let worker = |key: &String| records.get(key).and_then(Value::as_object).is_some_and(|record| text(record, &w.origin) == Some(r.origins.worker.as_str()));
+        let worker = |key: &String| {
+            records
+                .get(key)
+                .and_then(Value::as_object)
+                .is_some_and(|record| text(record, &w.origin) == Some(r.origins.worker.as_str()))
+        };
         with_a_way.sort_by_key(|(key, _)| worker(key));
         for (key, why) in &with_a_way {
             if let Some(reason) = self.nudge(&mut records, key, why, line, tick, t0)?
@@ -1158,15 +1534,27 @@ impl Resume {
         if let Some(key) = chosen {
             self.resume_one(&mut records, &key, line, tick, t0)?;
             let failed = line.contains_key(&r.line.resume_error);
-            line.insert(decision.clone(), json!(if failed { &d.resume_error } else { &d.resumed }));
+            line.insert(
+                decision.clone(),
+                json!(if failed { &d.resume_error } else { &d.resumed }),
+            );
             return Ok(true);
         }
-        let waiting: Vec<&Map<String, Value>> =
-            stopped.iter().filter(|(_, resets)| waits(*resets)).filter_map(|(key, _)| records.get(key).and_then(Value::as_object)).collect();
+        let waiting: Vec<&Map<String, Value>> = stopped
+            .iter()
+            .filter(|(_, resets)| waits(*resets))
+            .filter_map(|(key, _)| records.get(key).and_then(Value::as_object))
+            .collect();
         if !waiting.is_empty() {
-            let until = waiting.iter().filter_map(|record| text(record, &r.record.resets_iso)).min();
+            let until = waiting
+                .iter()
+                .filter_map(|record| text(record, &r.record.resets_iso))
+                .min();
             line.insert(decision.clone(), json!(d.suspended));
-            line.insert(r.line.wait.clone(), json!({r.wait.until.as_str(): until, r.wait.sessions.as_str(): waiting.len()}));
+            line.insert(
+                r.line.wait.clone(),
+                json!({r.wait.until.as_str(): until, r.wait.sessions.as_str(): waiting.len()}),
+            );
             return Ok(true);
         }
         if !self.to_resume.is_empty() && !self.settings.only_project {
@@ -1201,7 +1589,13 @@ pub fn line_resumes(record: &Value) -> Vec<(String, String)> {
         .into_iter()
         .flatten()
         .map(|resume| {
-            let text = |key: &str| resume.get(key).and_then(Value::as_str).unwrap_or_default().to_owned();
+            let text = |key: &str| {
+                resume
+                    .get(key)
+                    .and_then(Value::as_str)
+                    .unwrap_or_default()
+                    .to_owned()
+            };
             (text(&v.session), text(&v.adapter))
         })
         .collect()
@@ -1218,8 +1612,18 @@ pub fn line_messages(record: &Value) -> Vec<(String, String, String)> {
         .into_iter()
         .flatten()
         .map(|message| {
-            let text = |key: &str| message.get(key).and_then(Value::as_str).unwrap_or_default().to_owned();
-            (text(&n.log.session), text(&n.log.channel), text(&n.log.outcome))
+            let text = |key: &str| {
+                message
+                    .get(key)
+                    .and_then(Value::as_str)
+                    .unwrap_or_default()
+                    .to_owned()
+            };
+            (
+                text(&n.log.session),
+                text(&n.log.channel),
+                text(&n.log.outcome),
+            )
         })
         .collect()
 }
@@ -1227,7 +1631,11 @@ pub fn line_messages(record: &Value) -> Vec<(String, String, String)> {
 /// Until when a tick's line waits for a suspended session, as the summary of a tick names it.
 #[must_use]
 pub fn line_wait(record: &Value) -> Option<String> {
-    record.get(&words().line.wait).and_then(|wait| wait.get(&words().wait.until)).and_then(Value::as_str).map(str::to_owned)
+    record
+        .get(&words().line.wait)
+        .and_then(|wait| wait.get(&words().wait.until))
+        .and_then(Value::as_str)
+        .map(str::to_owned)
 }
 
 /// What an entry of a record's messages that is no object reads as: a message without a field.
@@ -1235,30 +1643,50 @@ static NO_MESSAGE: std::sync::LazyLock<Map<String, Value>> = std::sync::LazyLock
 
 /// The messages of a record (#576), in order, each in its place.
 fn attempts(record: &Map<String, Value>) -> impl Iterator<Item = &Map<String, Value>> {
-    record.get(&words().nudge.record).and_then(Value::as_array).into_iter().flatten().map(|attempt| attempt.as_object().unwrap_or(&*NO_MESSAGE))
+    record
+        .get(&words().nudge.record)
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .map(|attempt| attempt.as_object().unwrap_or(&*NO_MESSAGE))
 }
 
 /// Whether the registry as saved holds `attempt` among the messages of the record of `key` (#576/V12). A save keeps a
 /// change only where the stored record is still the one the change started from: where another writer changed it, the
 /// save keeps the stored copy, and the memory after it is that copy, without the message as given.
 fn kept(records: &Map<String, Value>, key: &str, attempt: &Map<String, Value>) -> bool {
-    records.get(key).and_then(Value::as_object).is_some_and(|record| attempts(record).any(|saved| saved == attempt))
+    records
+        .get(key)
+        .and_then(Value::as_object)
+        .is_some_and(|record| attempts(record).any(|saved| saved == attempt))
 }
 
 /// The place of the last message of `record` that `matches`.
-fn last_attempt(record: &Map<String, Value>, matches: impl Fn(&Map<String, Value>) -> bool) -> Option<usize> {
-    attempts(record).collect::<Vec<_>>().into_iter().rposition(matches)
+fn last_attempt(
+    record: &Map<String, Value>,
+    matches: impl Fn(&Map<String, Value>) -> bool,
+) -> Option<usize> {
+    attempts(record)
+        .collect::<Vec<_>>()
+        .into_iter()
+        .rposition(matches)
 }
 
 /// The place of the last message of `record` for `limit`, as the prototype compares them: a missing limit is none.
 fn last_of_limit(record: &Map<String, Value>, limit: &Value) -> Option<usize> {
     let key = &words().nudge.attempt.limit;
-    last_attempt(record, |attempt| attempt.get(key).unwrap_or(&Value::Null) == limit)
+    last_attempt(record, |attempt| {
+        attempt.get(key).unwrap_or(&Value::Null) == limit
+    })
 }
 
 /// The message of `record` at `index`, to change.
 fn attempt_mut(record: &mut Map<String, Value>, index: usize) -> Option<&mut Map<String, Value>> {
-    record.get_mut(&words().nudge.record).and_then(Value::as_array_mut).and_then(|attempts| attempts.get_mut(index)).and_then(Value::as_object_mut)
+    record
+        .get_mut(&words().nudge.record)
+        .and_then(Value::as_array_mut)
+        .and_then(|attempts| attempts.get_mut(index))
+        .and_then(Value::as_object_mut)
 }
 
 fn push(record: &mut Map<String, Value>, key: &str, value: Value) {
@@ -1270,7 +1698,11 @@ fn push(record: &mut Map<String, Value>, key: &str, value: Value) {
 }
 
 impl BeforePrecheck for Resume {
-    fn before(&mut self, record: &mut Map<String, Value>, tick: &TickContext<'_>) -> Result<bool, TickError> {
+    fn before(
+        &mut self,
+        record: &mut Map<String, Value>,
+        tick: &TickContext<'_>,
+    ) -> Result<bool, TickError> {
         self.run(record, tick)
     }
 
@@ -1289,11 +1721,22 @@ mod tests {
     #[test]
     fn the_format_parses_and_its_numbers_are_the_prototype_s() {
         let format = words();
-        assert_eq!((format.margin_s, format.max_failed, format.stale_s, format.opt_in_days), (60.0, 2, 86_400.0, 14.0));
+        assert_eq!(
+            (
+                format.margin_s,
+                format.max_failed,
+                format.stale_s,
+                format.opt_in_days
+            ),
+            (60.0, 2, 86_400.0, 14.0)
+        );
         assert_eq!(format.version, 1);
         // `FINESTRA_NUDGE_S`, `MAX_NUDGE_24H`, a day and the error's `[:200]` of the prototype (#576).
         let n = &format.nudge;
-        assert_eq!((n.window_s, n.max_a_day, n.day_s, n.error_chars), (600.0, 3, 86_400.0, 200));
+        assert_eq!(
+            (n.window_s, n.max_a_day, n.day_s, n.error_chars),
+            (600.0, 3, 86_400.0, 200)
+        );
         assert!(n.texts.step.contains("{c}") && n.texts.worker.contains("{c}"));
     }
 

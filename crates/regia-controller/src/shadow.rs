@@ -50,9 +50,20 @@ pub enum ShadowError {
 impl fmt::Display for ShadowError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            ShadowError::NoName(live) => write!(f, "the state folder {} has no name", live.display()),
-            ShadowError::Nested { live, copy } => write!(f, "the shadow copy {} and the state folder {} are inside one another", copy.display(), live.display()),
-            ShadowError::NotACopy(copy) => write!(f, "{} is there and is not a shadow copy (no {MARKER}): it is left alone", copy.display()),
+            ShadowError::NoName(live) => {
+                write!(f, "the state folder {} has no name", live.display())
+            }
+            ShadowError::Nested { live, copy } => write!(
+                f,
+                "the shadow copy {} and the state folder {} are inside one another",
+                copy.display(),
+                live.display()
+            ),
+            ShadowError::NotACopy(copy) => write!(
+                f,
+                "{} is there and is not a shadow copy (no {MARKER}): it is left alone",
+                copy.display()
+            ),
             ShadowError::Io(error) | ShadowError::State(error) => f.write_str(error),
         }
     }
@@ -73,7 +84,9 @@ pub struct Copy {
 ///
 /// A folder without a name, as a root.
 pub fn folder_of(live: &Path) -> Result<PathBuf, ShadowError> {
-    let name = live.file_name().ok_or_else(|| ShadowError::NoName(live.to_path_buf()))?;
+    let name = live
+        .file_name()
+        .ok_or_else(|| ShadowError::NoName(live.to_path_buf()))?;
     let mut copy = name.to_os_string();
     copy.push(FOLDER_SUFFIX);
     Ok(live.with_file_name(copy))
@@ -86,7 +99,10 @@ fn io(what: &Path, error: &std::io::Error) -> ShadowError {
 /// The database and the files beside it that its journal leaves: never copied as files.
 fn is_database(name: &str) -> bool {
     let database: &str = &database_name();
-    name == database || name.strip_prefix(database).is_some_and(|rest| rest.starts_with('-'))
+    name == database
+        || name
+            .strip_prefix(database)
+            .is_some_and(|rest| rest.starts_with('-'))
 }
 
 /// A fresh copy of the state folder `live` in `copy`, which is replaced if it is a copy already.
@@ -99,7 +115,10 @@ pub fn fresh(live: &Path, copy: &Path) -> Result<Copy, ShadowError> {
     let absolute = |path: &Path| std::path::absolute(path).map_err(|error| io(path, &error));
     let (live_at, copy_at) = (absolute(live)?, absolute(copy)?);
     if live_at.starts_with(&copy_at) || copy_at.starts_with(&live_at) {
-        return Err(ShadowError::Nested { live: live.to_path_buf(), copy: copy.to_path_buf() });
+        return Err(ShadowError::Nested {
+            live: live.to_path_buf(),
+            copy: copy.to_path_buf(),
+        });
     }
     if fs::symlink_metadata(copy).is_ok() {
         if !copy.join(MARKER).is_file() {
@@ -118,25 +137,39 @@ pub fn fresh(live: &Path, copy: &Path) -> Result<Copy, ShadowError> {
         for entry in fs::read_dir(live).map_err(|error| io(live, &error))? {
             let entry = entry.map_err(|error| io(live, &error))?;
             let name = entry.file_name();
-            let skip = name.to_str().is_some_and(|name| is_database(name) || name == MARKER);
-            let file = entry.file_type().map_err(|error| io(&entry.path(), &error))?.is_file();
+            let skip = name
+                .to_str()
+                .is_some_and(|name| is_database(name) || name == MARKER);
+            let file = entry
+                .file_type()
+                .map_err(|error| io(&entry.path(), &error))?
+                .is_file();
             if file && !skip {
-                fs::copy(entry.path(), copy.join(&name)).map_err(|error| io(&entry.path(), &error))?;
+                fs::copy(entry.path(), copy.join(&name))
+                    .map_err(|error| io(&entry.path(), &error))?;
             }
         }
     }
     let released = release_controller_lock(copy)?;
-    Ok(Copy { folder: copy.to_path_buf(), released })
+    Ok(Copy {
+        folder: copy.to_path_buf(),
+        released,
+    })
 }
 
 /// The live database into `copy`, read through a connection that cannot write: a consistent snapshot.
 fn vacuum_into(live: &Path, copy: &Path) -> Result<(), ShadowError> {
-    let failed = |error: rusqlite::Error| ShadowError::State(format!("{}: {error}", live.display()));
+    let failed =
+        |error: rusqlite::Error| ShadowError::State(format!("{}: {error}", live.display()));
     let flags = OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX;
     let connection = Connection::open_with_flags(live, flags).map_err(failed)?;
     connection.busy_timeout(BUSY_WAIT).map_err(failed)?;
-    let target = copy.to_str().ok_or_else(|| ShadowError::State(format!("{}: not a UTF-8 path", copy.display())))?;
-    connection.execute("VACUUM INTO ?1", [target]).map_err(failed)?;
+    let target = copy
+        .to_str()
+        .ok_or_else(|| ShadowError::State(format!("{}: not a UTF-8 path", copy.display())))?;
+    connection
+        .execute("VACUUM INTO ?1", [target])
+        .map_err(failed)?;
     connection.close().map_err(|(_, error)| failed(error))
 }
 
@@ -147,17 +180,32 @@ fn release_controller_lock(copy: &Path) -> Result<Option<String>, ShadowError> {
     }
     let failed = |error: String| ShadowError::State(format!("{}: {error}", copy.display()));
     let store = Store::at(copy).map_err(|error| failed(error.to_string()))?;
-    let lock = ProjectId::new(words().reserved_project.clone()).map_err(|error| failed(error.to_string()))?;
-    let holder = match store.lock_status(&lock).map_err(|error| failed(error.to_string()))? {
+    let lock = ProjectId::new(words().reserved_project.clone())
+        .map_err(|error| failed(error.to_string()))?;
+    let holder = match store
+        .lock_status(&lock)
+        .map_err(|error| failed(error.to_string()))?
+    {
         LockStatus::Held(view) | LockStatus::Expired(view) => view.holder().map(str::to_owned),
         _ => None,
     };
-    let Some(holder) = holder else { return Ok(None) };
+    let Some(holder) = holder else {
+        return Ok(None);
+    };
     let name = Holder::new(holder.clone()).map_err(|error| failed(error.to_string()))?;
-    let released = store.release_lock(&lock, &name).map_err(|error| failed(error.to_string()))?;
-    let free = matches!(store.lock_status(&lock).map_err(|error| failed(error.to_string()))?, LockStatus::Free);
+    let released = store
+        .release_lock(&lock, &name)
+        .map_err(|error| failed(error.to_string()))?;
+    let free = matches!(
+        store
+            .lock_status(&lock)
+            .map_err(|error| failed(error.to_string()))?,
+        LockStatus::Free
+    );
     if !released.is_ok() || !free {
-        return Err(failed(format!("the copied lock of {holder} was not released")));
+        return Err(failed(format!(
+            "the copied lock of {holder} was not released"
+        )));
     }
     Ok(Some(holder))
 }
@@ -168,13 +216,27 @@ mod tests {
 
     #[test]
     fn the_copy_is_beside_the_live_folder_and_the_database_is_never_copied_as_a_file() {
-        assert_eq!(folder_of(Path::new("state")).unwrap(), PathBuf::from("state-shadow"));
-        assert_eq!(folder_of(Path::new("a/b/state")).unwrap(), Path::new("a/b").join("state-shadow"));
+        assert_eq!(
+            folder_of(Path::new("state")).unwrap(),
+            PathBuf::from("state-shadow")
+        );
+        assert_eq!(
+            folder_of(Path::new("a/b/state")).unwrap(),
+            Path::new("a/b").join("state-shadow")
+        );
         let database = database_name();
-        for name in [database.to_owned(), format!("{database}-journal"), format!("{database}-wal")] {
+        for name in [
+            database.to_owned(),
+            format!("{database}-journal"),
+            format!("{database}-wal"),
+        ] {
             assert!(is_database(&name), "{name}");
         }
-        for name in [format!("{database}x"), "controller.log".to_owned(), "tracker.json".to_owned()] {
+        for name in [
+            format!("{database}x"),
+            "controller.log".to_owned(),
+            "tracker.json".to_owned(),
+        ] {
             assert!(!is_database(&name), "{name}");
         }
     }

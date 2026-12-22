@@ -11,11 +11,13 @@ use super::*;
 use crate::controller::tests::{Answer, Stand};
 
 fn c(path: &str) -> String {
-    rt::format_word("controller", path).unwrap_or_else(|| panic!("the controller's format has no {path}"))
+    rt::format_word("controller", path)
+        .unwrap_or_else(|| panic!("the controller's format has no {path}"))
 }
 
 fn p(path: &str) -> String {
-    rt::format_word("precheck", path).unwrap_or_else(|| panic!("the precheck's format has no {path}"))
+    rt::format_word("precheck", path)
+        .unwrap_or_else(|| panic!("the precheck's format has no {path}"))
 }
 
 fn object(pairs: &[(String, Value)]) -> Value {
@@ -39,7 +41,8 @@ fn name(word: Option<&WordView>) -> Option<&str> {
 fn the_failures_are_words_of_the_formats() {
     for decision in FAILED_DECISIONS {
         let path = format!("decisions.{decision}");
-        let found = rt::format_word("controller", &path).or_else(|| rt::format_word("resume", &path));
+        let found =
+            rt::format_word("controller", &path).or_else(|| rt::format_word("resume", &path));
         assert!(found.is_some(), "no decision {decision} in the formats");
     }
     assert!(rt::format_word("controller", "actions.launch_error").is_some());
@@ -53,13 +56,27 @@ fn the_feed_keeps_the_log_s_order_and_marks_the_failures() {
     let stand = Arc::new(Stand::new("console-feed"));
     let precheck = object(&[
         (c("record.precheck_keys.exit"), json!(3)),
-        (c("record.precheck_keys.outcome"), json!(p("outcomes.idle.word"))),
-        (c("record.precheck_keys.reason"), json!(p("outcomes.idle.reasons.wip_limit"))),
+        (
+            c("record.precheck_keys.outcome"),
+            json!(p("outcomes.idle.word")),
+        ),
+        (
+            c("record.precheck_keys.reason"),
+            json!(p("outcomes.idle.reasons.wip_limit")),
+        ),
     ]);
-    let row = |project: &str, action: &str| object(&[(c("row.project"), json!(project)), (c("row.action"), json!(c(action)))]);
+    let row = |project: &str, action: &str| {
+        object(&[
+            (c("row.project"), json!(project)),
+            (c("row.action"), json!(c(action))),
+        ])
+    };
     let tick = |round: i64, decision: &str, projects: Vec<Value>| {
         object(&[
-            (c("record.t"), json!(format!("2026-12-16T10:{round:02}:00Z"))),
+            (
+                c("record.t"),
+                json!(format!("2026-12-16T10:{round:02}:00Z")),
+            ),
             (c("record.round"), json!(round)),
             (c("record.decision"), json!(c(decision))),
             (c("record.precheck"), precheck.clone()),
@@ -71,12 +88,26 @@ fn the_feed_keeps_the_log_s_order_and_marks_the_failures() {
         (c("record.decision"), json!(c("resident.line.tick_failed"))),
         (c("resident.line.error"), json!("disk full")),
     ]);
-    let wakeup = object(&[(c("record.round"), json!(5)), (c("record.decision"), json!(c("resident.line.wakeup")))]);
+    let wakeup = object(&[
+        (c("record.round"), json!(5)),
+        (c("record.decision"), json!(c("resident.line.wakeup"))),
+    ]);
     let lines = [
-        tick(1, "decisions.no_launch", vec![row("beta", "actions.skipped_alive")]),
+        tick(
+            1,
+            "decisions.no_launch",
+            vec![row("beta", "actions.skipped_alive")],
+        ),
         tick(2, "decisions.precheck_broken", Vec::new()),
         failed,
-        tick(4, "decisions.launch", vec![row("alpha", "actions.launch_error"), row("beta", "actions.launched")]),
+        tick(
+            4,
+            "decisions.launch",
+            vec![
+                row("alpha", "actions.launch_error"),
+                row("beta", "actions.launched"),
+            ],
+        ),
         wakeup,
     ];
     let log: String = lines.iter().map(|line| format!("{line}\n")).collect();
@@ -87,29 +118,83 @@ fn the_feed_keeps_the_log_s_order_and_marks_the_failures() {
     let reads = quiet();
     let shown = feed(&host, &reads, None, noon()).unwrap();
     let order: Vec<Option<i64>> = shown.rounds.iter().map(|round| round.round).collect();
-    assert_eq!(order, [Some(1), Some(2), Some(3), Some(4), Some(5)], "the order they ran in");
+    assert_eq!(
+        order,
+        [Some(1), Some(2), Some(3), Some(4), Some(5)],
+        "the order they ran in"
+    );
     let failures: Vec<bool> = shown.rounds.iter().map(|round| round.failure).collect();
     assert_eq!(failures, [false, true, true, true, false]);
     let first = &shown.rounds[0];
     assert_eq!(name(first.decision.as_ref()), Some("no_launch"));
-    let reason = first.precheck.as_ref().and_then(|precheck| precheck.reason.as_ref());
-    assert_eq!(name(reason), Some("idle.wip_limit"), "why the round launched nothing, by its name");
-    assert_eq!(name(first.projects[0].action.as_ref()), Some("skipped_alive"), "why a project was skipped");
+    let reason = first
+        .precheck
+        .as_ref()
+        .and_then(|precheck| precheck.reason.as_ref());
+    assert_eq!(
+        name(reason),
+        Some("idle.wip_limit"),
+        "why the round launched nothing, by its name"
+    );
+    assert_eq!(
+        name(first.projects[0].action.as_ref()),
+        Some("skipped_alive"),
+        "why a project was skipped"
+    );
     assert_eq!(shown.rounds[2].error.as_deref(), Some("disk full"));
     assert!(!shown.more);
-    let journal: Vec<(JournalAction, JournalOutcome)> = shown.journal.iter().map(|entry| (entry.action, entry.outcome)).collect();
-    assert_eq!(journal, [(JournalAction::Stop, JournalOutcome::Done)], "the owner's action, apart from the rounds");
-    assert_eq!(feed(&host, &reads, None, noon()).unwrap().rounds, shown.rounds, "the same order at each read");
+    let journal: Vec<(JournalAction, JournalOutcome)> = shown
+        .journal
+        .iter()
+        .map(|entry| (entry.action, entry.outcome))
+        .collect();
+    assert_eq!(
+        journal,
+        [(JournalAction::Stop, JournalOutcome::Done)],
+        "the owner's action, apart from the rounds"
+    );
+    assert_eq!(
+        feed(&host, &reads, None, noon()).unwrap().rounds,
+        shown.rounds,
+        "the same order at each read"
+    );
 
     let newest = feed(&host, &reads, Some(2), noon()).unwrap();
-    assert_eq!(newest.rounds.iter().map(|round| round.round).collect::<Vec<_>>(), [Some(4), Some(5)]);
+    assert_eq!(
+        newest
+            .rounds
+            .iter()
+            .map(|round| round.round)
+            .collect::<Vec<_>>(),
+        [Some(4), Some(5)]
+    );
     assert!(newest.more, "older rounds are there");
-    assert_eq!(feed(&host, &reads, Some(0), noon()).unwrap().rounds.len(), 1, "at least one");
+    assert_eq!(
+        feed(&host, &reads, Some(0), noon()).unwrap().rounds.len(),
+        1,
+        "at least one"
+    );
 
-    let cards: Vec<(&str, Option<&str>)> =
-        shown.projects.cards.iter().map(|card| (card.project.as_str(), name(card.last.as_ref().and_then(|row| row.action.as_ref())))).collect();
-    assert_eq!(cards, [("alpha", Some("launch_error")), ("beta", Some("launched"))], "one card a project, the newest round's row");
-    assert_eq!(shown.projects.cards[0].last_t.as_deref(), Some("2026-12-16T10:04:00Z"));
+    let cards: Vec<(&str, Option<&str>)> = shown
+        .projects
+        .cards
+        .iter()
+        .map(|card| {
+            (
+                card.project.as_str(),
+                name(card.last.as_ref().and_then(|row| row.action.as_ref())),
+            )
+        })
+        .collect();
+    assert_eq!(
+        cards,
+        [("alpha", Some("launch_error")), ("beta", Some("launched"))],
+        "one card a project, the newest round's row"
+    );
+    assert_eq!(
+        shown.projects.cards[0].last_t.as_deref(),
+        Some("2026-12-16T10:04:00Z")
+    );
 }
 
 /// N11: with the probes refused each provider says it was not measured, and has no window, so no number to show:
@@ -121,18 +206,50 @@ fn the_refused_probes_read_as_not_measured() {
     assert!(refused.read && refused.error.is_none());
     assert!(!refused.providers.is_empty());
     for provider in &refused.providers {
-        assert_eq!(provider.status, UsageState::ProbeOff, "{}", provider.provider);
-        assert!(provider.windows.is_empty(), "{}: no window, so no number", provider.provider);
+        assert_eq!(
+            provider.status,
+            UsageState::ProbeOff,
+            "{}",
+            provider.provider
+        );
+        assert!(
+            provider.windows.is_empty(),
+            "{}: no window, so no number",
+            provider.provider
+        );
     }
     assert!(!budget_view(None).read, "not read yet");
     let failed = budget_view(Some(Err("the cache does not read".to_owned())));
-    assert_eq!((failed.read, failed.error.as_deref()), (true, Some("the cache does not read")));
+    assert_eq!(
+        (failed.read, failed.error.as_deref()),
+        (true, Some("the cache does not read"))
+    );
 
-    let open = Window::Open { used_pct: 42.5, remaining_pct: 57.5, reset: "2026-12-16 15:00".to_owned(), reset_in_s: 5400 };
+    let open = Window::Open {
+        used_pct: 42.5,
+        remaining_pct: 57.5,
+        reset: "2026-12-16 15:00".to_owned(),
+        reset_in_s: 5400,
+    };
     let shown = window_view("five_hour", &open);
-    assert_eq!((shown.state, shown.remaining_pct, shown.reset_in_s), (WindowState::Open, Some(57.5), Some(5400)));
-    let unknown = window_view("seven_day", &Window::Unknown { reason: "http 429".to_owned() });
-    assert_eq!((unknown.state, unknown.remaining_pct, unknown.reason.as_deref()), (WindowState::Unknown, None, Some("http 429")));
+    assert_eq!(
+        (shown.state, shown.remaining_pct, shown.reset_in_s),
+        (WindowState::Open, Some(57.5), Some(5400))
+    );
+    let unknown = window_view(
+        "seven_day",
+        &Window::Unknown {
+            reason: "http 429".to_owned(),
+        },
+    );
+    assert_eq!(
+        (
+            unknown.state,
+            unknown.remaining_pct,
+            unknown.reason.as_deref()
+        ),
+        (WindowState::Unknown, None, Some("http 429"))
+    );
 }
 
 fn warning(project: Option<&str>, folder: &str, problem: rt::Problem) -> Warning {
@@ -156,21 +273,48 @@ fn warning(project: Option<&str>, folder: &str, problem: rt::Problem) -> Warning
 #[test]
 fn a_project_s_card_shows_its_dossier() {
     let warnings = vec![
-        Warning { ahead: Some(2), ..warning(Some("alpha"), "projects/alpha", rt::Problem::NotPushed) },
-        Warning { branch: Some("worker/alpha-7".to_owned()), ..warning(Some("alpha"), "projects/alpha", rt::Problem::BranchNotPushed) },
+        Warning {
+            ahead: Some(2),
+            ..warning(Some("alpha"), "projects/alpha", rt::Problem::NotPushed)
+        },
+        Warning {
+            branch: Some("worker/alpha-7".to_owned()),
+            ..warning(
+                Some("alpha"),
+                "projects/alpha",
+                rt::Problem::BranchNotPushed,
+            )
+        },
         warning(None, "projects/orphan", rt::Problem::FolderMissing),
     ];
-    let view = projects_view(Some(Ok((vec!["gamma".to_owned(), "alpha".to_owned()], warnings))), &[]);
+    let view = projects_view(
+        Some(Ok((vec!["gamma".to_owned(), "alpha".to_owned()], warnings))),
+        &[],
+    );
     assert!(view.read && view.error.is_none());
-    let names: Vec<&str> = view.cards.iter().map(|card| card.project.as_str()).collect();
+    let names: Vec<&str> = view
+        .cards
+        .iter()
+        .map(|card| card.project.as_str())
+        .collect();
     assert_eq!(names, ["alpha", "gamma", "projects/orphan"]);
-    let problems: Vec<DossierProblem> = view.cards[0].dossier.iter().map(|dossier| dossier.problem).collect();
-    assert_eq!(problems, [DossierProblem::NotPushed, DossierProblem::BranchNotPushed]);
+    let problems: Vec<DossierProblem> = view.cards[0]
+        .dossier
+        .iter()
+        .map(|dossier| dossier.problem)
+        .collect();
+    assert_eq!(
+        problems,
+        [DossierProblem::NotPushed, DossierProblem::BranchNotPushed]
+    );
     assert_eq!(view.cards[0].dossier[0].ahead, Some(2));
     assert!(view.cards[1].dossier.is_empty(), "a dossier in order");
     assert!(!projects_view(None, &[]).read, "not read yet");
     let failed = projects_view(Some(Err("the tracker does not answer".to_owned())), &[]);
-    assert_eq!((failed.read, failed.error.as_deref()), (true, Some("the tracker does not answer")));
+    assert_eq!(
+        (failed.read, failed.error.as_deref()),
+        (true, Some("the tracker does not answer"))
+    );
 }
 
 /// The state file's warnings reach the console in the brief's own shape (`ControllerView`, #476/V11), and a
@@ -178,7 +322,11 @@ fn a_project_s_card_shows_its_dossier() {
 #[test]
 fn the_state_file_s_warnings_are_the_brief_s() {
     let stand = Arc::new(Stand::new("console-warnings"));
-    let unknown = object(&[(c("budget.alarm"), json!(true)), (c("budget.rounds"), json!(4)), (c("budget.since"), json!("2026-12-16T09:00:00Z"))]);
+    let unknown = object(&[
+        (c("budget.alarm"), json!(true)),
+        (c("budget.rounds"), json!(4)),
+        (c("budget.since"), json!("2026-12-16T09:00:00Z")),
+    ]);
     let status = object(&[
         (c("status.last_round"), json!("2026-12-16T10:00:00Z")),
         (c("status.interval"), json!(900)),
@@ -188,9 +336,15 @@ fn the_state_file_s_warnings_are_the_brief_s() {
     let host = stand.host();
     let shown = feed(&host, &quiet(), None, noon()).unwrap();
     let warnings: ControllerView = shown.warnings.expect("the alarm is raised");
-    assert!(warnings.stale, "two hours after the last round, with a quarter of an hour between rounds");
+    assert!(
+        warnings.stale,
+        "two hours after the last round, with a quarter of an hour between rounds"
+    );
     let budget = warnings.budget.expect("the unknown budget");
-    assert_eq!((budget.rounds, budget.since.as_deref()), (4, Some("2026-12-16T09:00:00Z")));
+    assert_eq!(
+        (budget.rounds, budget.since.as_deref()),
+        (4, Some("2026-12-16T09:00:00Z"))
+    );
 }
 
 /// The status a fresh install shows: off, no consent, the permission mode the question will name, the minutes
@@ -200,16 +354,44 @@ fn the_status_names_the_mode_and_the_holder() {
     let stand = Arc::new(Stand::new("console-status-view"));
     let host = stand.host().with_confirm(Answer::new(true));
     let fresh = status_view(&host, &host.status());
-    assert_eq!((fresh.state, fresh.consent_at.as_deref(), fresh.blocked_by.as_deref()), (ControllerStateView::Off, None, None));
-    let flags: Vec<&str> = fresh.permissions.iter().map(|permission| permission.flag.as_str()).collect();
-    assert_eq!(flags, ["--dangerously-skip-permissions", "--dangerously-bypass-approvals-and-sandbox"]);
+    assert_eq!(
+        (
+            fresh.state,
+            fresh.consent_at.as_deref(),
+            fresh.blocked_by.as_deref()
+        ),
+        (ControllerStateView::Off, None, None)
+    );
+    let flags: Vec<&str> = fresh
+        .permissions
+        .iter()
+        .map(|permission| permission.flag.as_str())
+        .collect();
+    assert_eq!(
+        flags,
+        [
+            "--dangerously-skip-permissions",
+            "--dangerously-bypass-approvals-and-sandbox"
+        ]
+    );
     assert!(fresh.minutes > 0);
 
     let holder = stand.take_lock();
     let answer = Answer::new(true);
-    let status = host.start(answer.as_ref(), &regia_i18n::Catalog::new(regia_i18n::Language::En)).unwrap();
+    let status = host
+        .start(
+            answer.as_ref(),
+            &regia_i18n::Catalog::new(regia_i18n::Language::En),
+        )
+        .unwrap();
     let blocked = status_view(&host, &status);
-    assert_eq!((blocked.state, blocked.blocked_by.as_deref()), (ControllerStateView::Blocked, Some(holder.as_str())));
-    assert!(blocked.consent_at.is_some(), "the yes is the consent, though another controller holds the lock");
+    assert_eq!(
+        (blocked.state, blocked.blocked_by.as_deref()),
+        (ControllerStateView::Blocked, Some(holder.as_str()))
+    );
+    assert!(
+        blocked.consent_at.is_some(),
+        "the yes is the consent, though another controller holds the lock"
+    );
     host.stop().unwrap();
 }

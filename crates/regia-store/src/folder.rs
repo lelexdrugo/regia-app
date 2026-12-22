@@ -24,7 +24,9 @@ pub fn database_name() -> String {
 ///
 /// [`StoreError::NoFolder`] when the environment names no folder, as on Windows without `LOCALAPPDATA`.
 pub fn default_folder() -> Result<PathBuf, StoreError> {
-    state_dir().ok_or_else(|| StoreError::NoFolder { variable: prototype_env_var("RUNTIME") })
+    state_dir().ok_or_else(|| StoreError::NoFolder {
+        variable: prototype_env_var("RUNTIME"),
+    })
 }
 
 /// Refuses a folder inside the temporary folder, as the prototype does.
@@ -42,7 +44,10 @@ pub(crate) fn check(folder: &Path) -> Result<(), StoreError> {
 
 /// Creates the folder if it is missing; the prototype does it before every operation.
 pub(crate) fn create(folder: &Path) -> Result<(), StoreError> {
-    fs::create_dir_all(folder).map_err(|source| StoreError::CreateFolder { folder: folder.to_path_buf(), source })
+    fs::create_dir_all(folder).map_err(|source| StoreError::CreateFolder {
+        folder: folder.to_path_buf(),
+        source,
+    })
 }
 
 /// The temporary folder, which Storage Sense empties: Python's `tempfile.gettempdir()`, the first of
@@ -90,7 +95,11 @@ pub fn is_within(path: &Path, base: &Path) -> bool {
 fn resolved(path: &Path) -> PathBuf {
     let absolute = lexically_absolute(path);
     let real = real_where_it_exists(&absolute);
-    if cfg!(windows) { PathBuf::from(real.as_os_str().to_string_lossy().to_lowercase()) } else { real }
+    if cfg!(windows) {
+        PathBuf::from(real.as_os_str().to_string_lossy().to_lowercase())
+    } else {
+        real
+    }
 }
 
 fn lexically_absolute(path: &Path) -> PathBuf {
@@ -140,14 +149,20 @@ mod tests {
         let temporary = temporary_folder();
         assert!(is_within(&temporary, &temporary));
         assert!(is_within(&temporary.join("a").join("b"), &temporary));
-        assert!(is_within(&temporary.join("a").join("..").join("b"), &temporary));
+        assert!(is_within(
+            &temporary.join("a").join("..").join("b"),
+            &temporary
+        ));
         assert!(!is_within(&temporary.join(".."), &temporary));
     }
 
     #[test]
     fn the_check_refuses_before_creating_anything() {
         let inside = temporary_folder().join("regia-store-refused-folder");
-        assert!(matches!(check(&inside), Err(StoreError::TemporaryFolder { .. })));
+        assert!(matches!(
+            check(&inside),
+            Err(StoreError::TemporaryFolder { .. })
+        ));
         assert!(!inside.exists());
     }
 

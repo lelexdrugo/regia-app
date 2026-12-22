@@ -154,8 +154,14 @@ enum Kind {
 
 impl Lever {
     /// The prototype's order: the numbers, then the switches.
-    pub const ALL: [Lever; 6] =
-        [Lever::AutomaticMaxPct, Lever::BackfillMaxPct, Lever::OpenPerProject, Lever::NewPerWeek, Lever::ProposalCaps, Lever::Backfill];
+    pub const ALL: [Lever; 6] = [
+        Lever::AutomaticMaxPct,
+        Lever::BackfillMaxPct,
+        Lever::OpenPerProject,
+        Lever::NewPerWeek,
+        Lever::ProposalCaps,
+        Lever::Backfill,
+    ];
 
     /// The contract's name, in `policy set` and in the JSON.
     pub fn id(self) -> &'static str {
@@ -232,7 +238,9 @@ impl Values {
     }
 
     pub fn get(&self, lever: Lever) -> Option<LeverValue> {
-        self.iter().find(|(key, _)| *key == lever).map(|(_, value)| value)
+        self.iter()
+            .find(|(key, _)| *key == lever)
+            .map(|(_, value)| value)
     }
 
     /// Sets `lever`: in its place if it is there, else at the end.
@@ -255,7 +263,11 @@ impl Values {
 
     /// With the contract's names.
     pub fn to_json(&self) -> Value {
-        Value::Object(self.iter().map(|(lever, value)| (lever.id().to_owned(), value.to_json())).collect())
+        Value::Object(
+            self.iter()
+                .map(|(lever, value)| (lever.id().to_owned(), value.to_json()))
+                .collect(),
+        )
     }
 }
 
@@ -303,14 +315,25 @@ pub struct Local {
 
 impl Local {
     fn unreadable(error: &PolicyError) -> Local {
-        Local { status: LocalStatus::Unreadable, until: None, values: None, note: None, set_at: None, reason: Some(cut(&error.to_string())) }
+        Local {
+            status: LocalStatus::Unreadable,
+            until: None,
+            values: None,
+            note: None,
+            set_at: None,
+            reason: Some(cut(&error.to_string())),
+        }
     }
 
     /// With the contract's names; only the keys the prototype gives for this status.
     pub fn to_json(&self) -> Value {
         let mut out = Map::new();
         out.insert("status".to_owned(), json!(self.status.id()));
-        for (key, value) in [("until", &self.until), ("note", &self.note), ("set_at", &self.set_at)] {
+        for (key, value) in [
+            ("until", &self.until),
+            ("note", &self.note),
+            ("set_at", &self.set_at),
+        ] {
             if let Some(value) = value {
                 out.insert(key.to_owned(), value.clone());
             }
@@ -351,17 +374,25 @@ pub struct Policy {
 impl Policy {
     /// The product's defaults: the values of its copy of the prototype's file.
     pub fn defaults() -> Policy {
-        Policy { origin: Origin::Default, ..parse_file(DEFAULTS).expect("formats/budget.yaml is a valid policy file") }
+        Policy {
+            origin: Origin::Default,
+            ..parse_file(DEFAULTS).expect("formats/budget.yaml is a valid policy file")
+        }
     }
 
     /// The policy file as it was read: its bytes, or why it could not be read. One that does not read
     /// gives the defaults, with the reason.
     pub fn from_file(read: Result<Vec<u8>, std::io::Error>) -> Policy {
         let parsed = match read {
-            Ok(bytes) => String::from_utf8(bytes).map_err(|_| PolicyError::NotUtf8).and_then(|text| parse_file(&text)),
+            Ok(bytes) => String::from_utf8(bytes)
+                .map_err(|_| PolicyError::NotUtf8)
+                .and_then(|text| parse_file(&text)),
             Err(error) => Err(PolicyError::Unreadable(error.kind().to_string())),
         };
-        parsed.unwrap_or_else(|error| Policy { reason: Some(cut(&error.to_string())), ..Policy::defaults() })
+        parsed.unwrap_or_else(|error| Policy {
+            reason: Some(cut(&error.to_string())),
+            ..Policy::defaults()
+        })
     }
 
     /// `file` or `default`, with `+local` when an override applies.
@@ -385,7 +416,9 @@ impl Policy {
             match (lever, value) {
                 (Lever::AutomaticMaxPct, LeverValue::Pct(pct)) => policy.automatic_max_pct = pct,
                 (Lever::BackfillMaxPct, LeverValue::Pct(pct)) => policy.backfill_max_pct = pct,
-                (Lever::OpenPerProject, LeverValue::Count(count)) => policy.open_per_project = count,
+                (Lever::OpenPerProject, LeverValue::Count(count)) => {
+                    policy.open_per_project = count
+                }
                 (Lever::NewPerWeek, LeverValue::Count(count)) => policy.new_per_week = count,
                 (Lever::ProposalCaps, LeverValue::Switch(on)) => policy.proposal_caps = on,
                 (Lever::Backfill, LeverValue::Switch(on)) => policy.backfill = on,
@@ -410,7 +443,10 @@ impl Policy {
             return self;
         }
         match self.with(&values) {
-            Ok(applied) => Policy { with_local: true, ..applied },
+            Ok(applied) => Policy {
+                with_local: true,
+                ..applied
+            },
             Err(error) => {
                 if let Some(local) = &mut self.local {
                     local.status = LocalStatus::Ignored;
@@ -424,7 +460,10 @@ impl Policy {
     /// With the contract's names.
     pub fn to_json(&self) -> Value {
         let mut out = Map::new();
-        out.insert("automatic_max_pct".to_owned(), json!(self.automatic_max_pct));
+        out.insert(
+            "automatic_max_pct".to_owned(),
+            json!(self.automatic_max_pct),
+        );
         out.insert("backfill_max_pct".to_owned(), json!(self.backfill_max_pct));
         out.insert("open_per_project".to_owned(), json!(self.open_per_project));
         out.insert("new_per_week".to_owned(), json!(self.new_per_week));
@@ -471,7 +510,10 @@ fn sections(text: &str) -> Result<Sections, PolicyError> {
         }
         if !line.starts_with(pystr::is_space) {
             if !value.is_empty() || sections.contains_key(key) {
-                return Err(PolicyError::Section { line: number, name: key.to_owned() });
+                return Err(PolicyError::Section {
+                    line: number,
+                    name: key.to_owned(),
+                });
             }
             sections.insert(key.to_owned(), BTreeMap::new());
             current = Some(key.to_owned());
@@ -481,7 +523,12 @@ fn sections(text: &str) -> Result<Sections, PolicyError> {
             Some(keys) if !keys.contains_key(key) => {
                 keys.insert(key.to_owned(), value.to_owned());
             }
-            _ => return Err(PolicyError::Key { line: number, name: key.to_owned() }),
+            _ => {
+                return Err(PolicyError::Key {
+                    line: number,
+                    name: key.to_owned(),
+                });
+            }
         }
     }
     Ok(sections)
@@ -489,12 +536,17 @@ fn sections(text: &str) -> Result<Sections, PolicyError> {
 
 /// The prototype's `^\d+(\.\d+)?$`.
 fn is_number(text: &str) -> bool {
-    let (whole, fraction) = text.split_once('.').map_or((text, None), |(whole, fraction)| (whole, Some(fraction)));
+    let (whole, fraction) = text
+        .split_once('.')
+        .map_or((text, None), |(whole, fraction)| (whole, Some(fraction)));
     let digits = |part: &str| !part.is_empty() && part.bytes().all(|byte| byte.is_ascii_digit());
     digits(whole) && fraction.is_none_or(digits)
 }
 
-fn entry<'a>(sections: &'a Sections, (section, key): &(String, String)) -> Result<(&'a str, String), PolicyError> {
+fn entry<'a>(
+    sections: &'a Sections,
+    (section, key): &(String, String),
+) -> Result<(&'a str, String), PolicyError> {
     let name = format!("{section}.{key}");
     match sections.get(section).and_then(|keys| keys.get(key)) {
         Some(text) => Ok((text, name)),
@@ -505,11 +557,20 @@ fn entry<'a>(sections: &'a Sections, (section, key): &(String, String)) -> Resul
 fn file_pct(sections: &Sections, key: &(String, String)) -> Result<f64, PolicyError> {
     let (text, name) = entry(sections, key)?;
     if !is_number(text) {
-        return Err(PolicyError::NotANumber { name, value: text.to_owned() });
+        return Err(PolicyError::NotANumber {
+            name,
+            value: text.to_owned(),
+        });
     }
-    let pct: f64 = text.parse().map_err(|_| PolicyError::NotANumber { name: name.clone(), value: text.to_owned() })?;
+    let pct: f64 = text.parse().map_err(|_| PolicyError::NotANumber {
+        name: name.clone(),
+        value: text.to_owned(),
+    })?;
     if !(0.0 < pct && pct <= 100.0) {
-        return Err(PolicyError::OutOfRange { name, value: text.to_owned() });
+        return Err(PolicyError::OutOfRange {
+            name,
+            value: text.to_owned(),
+        });
     }
     Ok(pct)
 }
@@ -517,11 +578,17 @@ fn file_pct(sections: &Sections, key: &(String, String)) -> Result<f64, PolicyEr
 fn file_count(sections: &Sections, key: &(String, String)) -> Result<u64, PolicyError> {
     let (text, name) = entry(sections, key)?;
     if !is_number(text) || text.contains('.') {
-        return Err(PolicyError::NotWhole { name, value: text.to_owned() });
+        return Err(PolicyError::NotWhole {
+            name,
+            value: text.to_owned(),
+        });
     }
     match text.parse::<u64>() {
         Ok(count) if count >= 1 => Ok(count),
-        _ => Err(PolicyError::OutOfRange { name, value: text.to_owned() }),
+        _ => Err(PolicyError::OutOfRange {
+            name,
+            value: text.to_owned(),
+        }),
     }
 }
 
@@ -539,10 +606,17 @@ fn switch_word(text: &str) -> Option<bool> {
 }
 
 /// A switch of the file; a file written before the key existed keeps `default`.
-fn file_switch(sections: &Sections, (section, key): &(String, String), default: bool) -> Result<bool, PolicyError> {
+fn file_switch(
+    sections: &Sections,
+    (section, key): &(String, String),
+    default: bool,
+) -> Result<bool, PolicyError> {
     match sections.get(section).and_then(|keys| keys.get(key)) {
         None => Ok(default),
-        Some(text) => switch_word(text).ok_or_else(|| PolicyError::NotASwitch { name: format!("{section}.{key}"), value: text.clone() }),
+        Some(text) => switch_word(text).ok_or_else(|| PolicyError::NotASwitch {
+            name: format!("{section}.{key}"),
+            value: text.clone(),
+        }),
     }
 }
 
@@ -576,18 +650,25 @@ fn parse_file(text: &str) -> Result<Policy, PolicyError> {
 
 /// A number of the override checked as the prototype's `_numero` checks it; `shown` is the value as given.
 fn checked(lever: Lever, number: f64, name: &str, shown: &str) -> Result<LeverValue, PolicyError> {
-    let out_of_range = || PolicyError::OutOfRange { name: name.to_owned(), value: shown.to_owned() };
+    let out_of_range = || PolicyError::OutOfRange {
+        name: name.to_owned(),
+        value: shown.to_owned(),
+    };
     match lever.kind() {
         Kind::Pct if 0.0 < number && number <= 100.0 => Ok(LeverValue::Pct(number)),
         Kind::Pct => Err(out_of_range()),
-        Kind::Count if !number.is_finite() || number.fract() != 0.0 => {
-            Err(PolicyError::NotWhole { name: name.to_owned(), value: shown.to_owned() })
-        }
+        Kind::Count if !number.is_finite() || number.fract() != 0.0 => Err(PolicyError::NotWhole {
+            name: name.to_owned(),
+            value: shown.to_owned(),
+        }),
         // Whole and in range: the cast is exact up to 2^53, past any cap that means something.
         #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
         Kind::Count if number >= 1.0 => Ok(LeverValue::Count(number as u64)),
         Kind::Count => Err(out_of_range()),
-        Kind::Switch => Err(PolicyError::NotASwitch { name: name.to_owned(), value: shown.to_owned() }),
+        Kind::Switch => Err(PolicyError::NotASwitch {
+            name: name.to_owned(),
+            value: shown.to_owned(),
+        }),
     }
 }
 
@@ -601,12 +682,22 @@ fn file_values(pairs: &[(String, Value)]) -> Result<Values, PolicyError> {
         })?;
         let parsed = match (lever.kind(), value) {
             (Kind::Switch, Value::Bool(on)) => LeverValue::Switch(*on),
-            (Kind::Switch, other) => return Err(PolicyError::NotASwitch { name: key.clone(), value: other.to_string() }),
+            (Kind::Switch, other) => {
+                return Err(PolicyError::NotASwitch {
+                    name: key.clone(),
+                    value: other.to_string(),
+                });
+            }
             (_, Value::Number(number)) => {
                 let shown = number.to_string();
                 checked(lever, number.as_f64().unwrap_or(f64::NAN), key, &shown)?
             }
-            (_, other) => return Err(PolicyError::NotANumber { name: key.clone(), value: other.to_string() }),
+            (_, other) => {
+                return Err(PolicyError::NotANumber {
+                    name: key.clone(),
+                    value: other.to_string(),
+                });
+            }
         };
         values.set(lever, parsed);
     }
@@ -622,18 +713,33 @@ pub fn parse_pairs(pairs: &[String]) -> Result<Values, PolicyError> {
     let mut values = Values::default();
     for pair in pairs {
         let (key, value) = match pair.split_once('=') {
-            Some((key, value)) if !pystr::strip(key).is_empty() => (pystr::strip(key), pystr::strip(value)),
+            Some((key, value)) if !pystr::strip(key).is_empty() => {
+                (pystr::strip(key), pystr::strip(value))
+            }
             _ => return Err(PolicyError::NotAPair(pair.clone())),
         };
-        let lever =
-            Lever::parse(key).ok_or_else(|| PolicyError::UnknownKey { key: key.to_owned(), allowed: Lever::ALL.map(Lever::id).join(", ") })?;
+        let lever = Lever::parse(key).ok_or_else(|| PolicyError::UnknownKey {
+            key: key.to_owned(),
+            allowed: Lever::ALL.map(Lever::id).join(", "),
+        })?;
         let parsed = match lever.kind() {
-            Kind::Switch => LeverValue::Switch(
-                switch_word(value).ok_or_else(|| PolicyError::NotASwitch { name: key.to_owned(), value: value.to_owned() })?,
-            ),
-            _ if !is_number(value) => return Err(PolicyError::NotANumber { name: key.to_owned(), value: value.to_owned() }),
+            Kind::Switch => {
+                LeverValue::Switch(switch_word(value).ok_or_else(|| PolicyError::NotASwitch {
+                    name: key.to_owned(),
+                    value: value.to_owned(),
+                })?)
+            }
+            _ if !is_number(value) => {
+                return Err(PolicyError::NotANumber {
+                    name: key.to_owned(),
+                    value: value.to_owned(),
+                });
+            }
             _ => {
-                let number: f64 = value.parse().map_err(|_| PolicyError::NotANumber { name: key.to_owned(), value: value.to_owned() })?;
+                let number: f64 = value.parse().map_err(|_| PolicyError::NotANumber {
+                    name: key.to_owned(),
+                    value: value.to_owned(),
+                })?;
                 checked(lever, number, key, value)?
             }
         };
@@ -646,11 +752,21 @@ pub fn parse_pairs(pairs: &[String]) -> Result<Values, PolicyError> {
 /// after any one separator, with seconds, fractions and an offset (`Z`, `+01`, `+0100`, `+01:00`) or none.
 fn iso_instant(text: &str) -> Option<(NaiveDateTime, Option<FixedOffset>)> {
     let (date, rest) = if text.len() >= 10 && text.as_bytes().get(4) == Some(&b'-') {
-        (NaiveDate::parse_from_str(text.get(..10)?, "%Y-%m-%d").ok()?, text.get(10..)?)
+        (
+            NaiveDate::parse_from_str(text.get(..10)?, "%Y-%m-%d").ok()?,
+            text.get(10..)?,
+        )
     } else {
-        (NaiveDate::parse_from_str(text.get(..8)?, "%Y%m%d").ok()?, text.get(8..)?)
+        (
+            NaiveDate::parse_from_str(text.get(..8)?, "%Y%m%d").ok()?,
+            text.get(8..)?,
+        )
     };
-    if !text.get(..date_len(text))?.bytes().all(|byte| byte.is_ascii_digit() || byte == b'-') {
+    if !text
+        .get(..date_len(text))?
+        .bytes()
+        .all(|byte| byte.is_ascii_digit() || byte == b'-')
+    {
         return None;
     }
     let mut chars = rest.chars();
@@ -671,16 +787,32 @@ fn iso_instant(text: &str) -> Option<(NaiveDateTime, Option<FixedOffset>)> {
 }
 
 fn date_len(text: &str) -> usize {
-    if text.as_bytes().get(4) == Some(&b'-') { 10 } else { 8 }
+    if text.as_bytes().get(4) == Some(&b'-') {
+        10
+    } else {
+        8
+    }
 }
 
 fn digits_value(text: &str) -> Option<u32> {
-    (!text.is_empty() && text.bytes().all(|byte| byte.is_ascii_digit())).then(|| text.parse().ok()).flatten()
+    (!text.is_empty() && text.bytes().all(|byte| byte.is_ascii_digit()))
+        .then(|| text.parse().ok())
+        .flatten()
 }
 
 fn iso_time(text: &str) -> Option<NaiveTime> {
-    let (clock, fraction) = text.split_once(['.', ',']).map_or((text, None), |(clock, fraction)| (clock, Some(fraction)));
-    let parts: Vec<&str> = if clock.contains(':') { clock.split(':').collect() } else { clock.as_bytes().chunks(2).filter_map(|c| std::str::from_utf8(c).ok()).collect() };
+    let (clock, fraction) = text
+        .split_once(['.', ','])
+        .map_or((text, None), |(clock, fraction)| (clock, Some(fraction)));
+    let parts: Vec<&str> = if clock.contains(':') {
+        clock.split(':').collect()
+    } else {
+        clock
+            .as_bytes()
+            .chunks(2)
+            .filter_map(|c| std::str::from_utf8(c).ok())
+            .collect()
+    };
     if parts.is_empty() || parts.len() > 3 || parts.iter().any(|part| part.len() != 2) {
         return None;
     }
@@ -690,7 +822,11 @@ fn iso_time(text: &str) -> Option<NaiveTime> {
     let micro = match fraction {
         None => 0,
         Some(fraction) if parts.len() == 3 && digits_value(fraction).is_some() => {
-            let six: String = fraction.chars().chain(std::iter::repeat('0')).take(6).collect();
+            let six: String = fraction
+                .chars()
+                .chain(std::iter::repeat('0'))
+                .take(6)
+                .collect();
             six.parse().ok()?
         }
         Some(_) => return None,
@@ -724,8 +860,14 @@ fn iso_offset(text: &str) -> Option<FixedOffset> {
 pub fn instant<Tz: TimeZone>(text: &str, zone: &Tz) -> Option<DateTime<Utc>> {
     let (naive, offset) = iso_instant(&text.replace('Z', "+00:00"))?;
     match offset {
-        Some(offset) => offset.from_local_datetime(&naive).single().map(|at| at.with_timezone(&Utc)),
-        None => zone.from_local_datetime(&naive).earliest().map(|at| at.with_timezone(&Utc)),
+        Some(offset) => offset
+            .from_local_datetime(&naive)
+            .single()
+            .map(|at| at.with_timezone(&Utc)),
+        None => zone
+            .from_local_datetime(&naive)
+            .earliest()
+            .map(|at| at.with_timezone(&Utc)),
     }
 }
 
@@ -735,19 +877,36 @@ pub fn instant<Tz: TimeZone>(text: &str, zone: &Tz) -> Option<DateTime<Utc>> {
 /// # Errors
 ///
 /// [`PolicyError::NotAnInstant`], or [`PolicyError::UntilPassed`] for an instant not after `now`.
-pub fn until<Tz: TimeZone>(text: &str, now: DateTime<Utc>, zone: &Tz) -> Result<DateTime<Utc>, PolicyError> {
+pub fn until<Tz: TimeZone>(
+    text: &str,
+    now: DateTime<Utc>,
+    zone: &Tz,
+) -> Result<DateTime<Utc>, PolicyError> {
     let text = pystr::strip(text).to_lowercase();
-    let wrong = || PolicyError::NotAnInstant { name: "--until".to_owned(), value: text.clone() };
-    let digits_end = text.find(|c: char| !c.is_ascii_digit()).unwrap_or(text.len());
+    let wrong = || PolicyError::NotAnInstant {
+        name: "--until".to_owned(),
+        value: text.clone(),
+    };
+    let digits_end = text
+        .find(|c: char| !c.is_ascii_digit())
+        .unwrap_or(text.len());
     let unit = pystr::strip(&text[digits_end..]);
     let at = if digits_end > 0 && (unit == "h" || unit == "d") {
         let count: i64 = text[..digits_end].parse().map_err(|_| wrong())?;
-        let span = if unit == "h" { Duration::try_hours(count) } else { Duration::try_days(count) }.ok_or_else(wrong)?;
+        let span = if unit == "h" {
+            Duration::try_hours(count)
+        } else {
+            Duration::try_days(count)
+        }
+        .ok_or_else(wrong)?;
         now.checked_add_signed(span).ok_or_else(wrong)?
     } else if text.len() == 10 && date_len(&text) == 10 && !text.contains(['t', ' ']) {
         let day = NaiveDate::parse_from_str(&text, "%Y-%m-%d").map_err(|_| wrong())?;
         let end = day.and_hms_opt(23, 59, 59).ok_or_else(wrong)?;
-        zone.from_local_datetime(&end).earliest().ok_or_else(wrong)?.with_timezone(&Utc)
+        zone.from_local_datetime(&end)
+            .earliest()
+            .ok_or_else(wrong)?
+            .with_timezone(&Utc)
     } else {
         instant(&text, zone).ok_or_else(wrong)?
     };
@@ -874,20 +1033,35 @@ impl<'de> Deserialize<'de> for Ordered {
 
 /// The override as it was read: `Ok(None)` when there is no file. Its valid values in time, and what is
 /// known of it: the prototype's `leggi_locale`. Never an error.
-pub fn read_local<Tz: TimeZone>(read: Result<Option<Vec<u8>>, std::io::Error>, now: DateTime<Utc>, zone: &Tz) -> (Values, Option<Local>) {
+pub fn read_local<Tz: TimeZone>(
+    read: Result<Option<Vec<u8>>, std::io::Error>,
+    now: DateTime<Utc>,
+    zone: &Tz,
+) -> (Values, Option<Local>) {
     match read {
         Ok(None) => (Values::default(), None),
         Ok(Some(bytes)) => match local_of(&bytes, now, zone) {
             Ok(found) => found,
             Err(error) => (Values::default(), Some(Local::unreadable(&error))),
         },
-        Err(error) => (Values::default(), Some(Local::unreadable(&PolicyError::Unreadable(error.kind().to_string())))),
+        Err(error) => (
+            Values::default(),
+            Some(Local::unreadable(&PolicyError::Unreadable(
+                error.kind().to_string(),
+            ))),
+        ),
     }
 }
 
-fn local_of<Tz: TimeZone>(bytes: &[u8], now: DateTime<Utc>, zone: &Tz) -> Result<(Values, Option<Local>), PolicyError> {
+fn local_of<Tz: TimeZone>(
+    bytes: &[u8],
+    now: DateTime<Utc>,
+    zone: &Tz,
+) -> Result<(Values, Option<Local>), PolicyError> {
     let text = std::str::from_utf8(bytes).map_err(|_| PolicyError::NotUtf8)?;
-    let Ordered::Object(pairs, values) = serde_json::from_str::<Ordered>(text).map_err(|error| PolicyError::NotJson(error.to_string()))? else {
+    let Ordered::Object(pairs, values) = serde_json::from_str::<Ordered>(text)
+        .map_err(|error| PolicyError::NotJson(error.to_string()))?
+    else {
         return Err(PolicyError::NotAnObject);
     };
     let names = &format().local;
@@ -895,15 +1069,39 @@ fn local_of<Tz: TimeZone>(bytes: &[u8], now: DateTime<Utc>, zone: &Tz) -> Result
         Some(OrderedValues::Object(pairs)) => file_values(&pairs)?,
         _ => return Err(PolicyError::ValuesNotAnObject(names.values.clone())),
     };
-    let field = |name: &str| pairs.iter().find(|(key, _)| key == name).map_or(Value::Null, |(_, value)| value.clone());
+    let field = |name: &str| {
+        pairs
+            .iter()
+            .find(|(key, _)| key == name)
+            .map_or(Value::Null, |(_, value)| value.clone())
+    };
     let until = field(&names.until);
     let ends = match &until {
         Value::Null => None,
-        Value::String(text) => Some(instant(text, zone).ok_or_else(|| PolicyError::NotAnInstant { name: names.until.clone(), value: text.clone() })?),
-        other => return Err(PolicyError::NotAnInstant { name: names.until.clone(), value: other.to_string() }),
+        Value::String(text) => {
+            Some(
+                instant(text, zone).ok_or_else(|| PolicyError::NotAnInstant {
+                    name: names.until.clone(),
+                    value: text.clone(),
+                })?,
+            )
+        }
+        other => {
+            return Err(PolicyError::NotAnInstant {
+                name: names.until.clone(),
+                value: other.to_string(),
+            });
+        }
     };
     if ends.is_some_and(|ends| ends <= now) {
-        let local = Local { status: LocalStatus::Expired, until: Some(until), values: Some(values), note: None, set_at: None, reason: None };
+        let local = Local {
+            status: LocalStatus::Expired,
+            until: Some(until),
+            values: Some(values),
+            note: None,
+            set_at: None,
+            reason: None,
+        };
         return Ok((Values::default(), Some(local)));
     }
     let local = Local {
@@ -938,7 +1136,15 @@ pub fn set_local<Tz: TimeZone>(
     let values = earlier.merged(&parse_pairs(pairs)?);
     file.with(&values)?;
     let kept = |pick: fn(&Local) -> Option<&Value>| {
-        if earlier.is_empty() { Value::Null } else { local.as_ref().and_then(pick).cloned().unwrap_or(Value::Null) }
+        if earlier.is_empty() {
+            Value::Null
+        } else {
+            local
+                .as_ref()
+                .and_then(pick)
+                .cloned()
+                .unwrap_or(Value::Null)
+        }
     };
     // An empty `--until` is none, as the prototype's `if fino` reads it.
     let until = match until_text.filter(|text| !text.is_empty()) {
@@ -956,15 +1162,31 @@ pub fn set_local<Tz: TimeZone>(
 fn file_text(values: &Values, until: &Value, note: &Value, set_at: &str) -> String {
     let names = &format().local;
     let key = |name: &str| serde_json::to_string(name).unwrap_or_default();
-    let mut text = format!("{{\n {}: 1,\n {}: ", key(&names.version), key(&names.values));
+    let mut text = format!(
+        "{{\n {}: 1,\n {}: ",
+        key(&names.version),
+        key(&names.values)
+    );
     if values.is_empty() {
         text.push_str("{}");
     } else {
-        let lines: Vec<String> =
-            values.iter().map(|(lever, value)| format!("  {}: {}", key(lever.file_key()), python_json(&value.to_json(), 2))).collect();
+        let lines: Vec<String> = values
+            .iter()
+            .map(|(lever, value)| {
+                format!(
+                    "  {}: {}",
+                    key(lever.file_key()),
+                    python_json(&value.to_json(), 2)
+                )
+            })
+            .collect();
         text.push_str(&format!("{{\n{}\n }}", lines.join(",\n")));
     }
-    for (name, value) in [(&names.until, until), (&names.note, note), (&names.set_at, &json!(set_at))] {
+    for (name, value) in [
+        (&names.until, until),
+        (&names.note, note),
+        (&names.set_at, &json!(set_at)),
+    ] {
         text.push_str(&format!(",\n {}: {}", key(name), python_json(value, 1)));
     }
     text.push_str("\n}");
@@ -978,17 +1200,31 @@ fn python_json(value: &Value, depth: usize) -> String {
         Value::Object(fields) if !fields.is_empty() => {
             let lines: Vec<String> = fields
                 .iter()
-                .map(|(key, value)| format!("{}{}: {}", pad(depth + 1), serde_json::to_string(key).unwrap_or_default(), python_json(value, depth + 1)))
+                .map(|(key, value)| {
+                    format!(
+                        "{}{}: {}",
+                        pad(depth + 1),
+                        serde_json::to_string(key).unwrap_or_default(),
+                        python_json(value, depth + 1)
+                    )
+                })
                 .collect();
             format!("{{\n{}\n{}}}", lines.join(",\n"), pad(depth))
         }
         Value::Array(items) if !items.is_empty() => {
-            let lines: Vec<String> = items.iter().map(|item| format!("{}{}", pad(depth + 1), python_json(item, depth + 1))).collect();
+            let lines: Vec<String> = items
+                .iter()
+                .map(|item| format!("{}{}", pad(depth + 1), python_json(item, depth + 1)))
+                .collect();
             format!("[\n{}\n{}]", lines.join(",\n"), pad(depth))
         }
         Value::Number(number) if number.is_f64() => {
             let float = number.as_f64().unwrap_or_default();
-            if float.fract() == 0.0 && float.abs() < 1e16 { format!("{float:.1}") } else { number.to_string() }
+            if float.fract() == 0.0 && float.abs() < 1e16 {
+                format!("{float:.1}")
+            } else {
+                number.to_string()
+            }
         }
         other => other.to_string(),
     }
@@ -997,7 +1233,11 @@ fn python_json(value: &Value, depth: usize) -> String {
 /// The bytes of the override's file as the prototype writes them: Python's text mode ends its lines in
 /// `\r\n` on Windows (Q5 of the dossier's conformance study).
 pub fn file_bytes(text: &str) -> Vec<u8> {
-    if cfg!(windows) { text.replace('\n', "\r\n").into_bytes() } else { text.as_bytes().to_vec() }
+    if cfg!(windows) {
+        text.replace('\n', "\r\n").into_bytes()
+    } else {
+        text.as_bytes().to_vec()
+    }
 }
 
 // ---------- the caps of Proposals ----------
@@ -1007,7 +1247,11 @@ pub fn file_bytes(text: &str) -> Vec<u8> {
 pub fn open_proposals(tasks: &[Task], project: &str) -> Vec<u64> {
     let mut numbers: Vec<u64> = tasks
         .iter()
-        .filter(|task| task.project.as_deref() == Some(project) && !task.objective && task.status == Some(Status::Proposal))
+        .filter(|task| {
+            task.project.as_deref() == Some(project)
+                && !task.objective
+                && task.status == Some(Status::Proposal)
+        })
         .map(|task| task.number)
         .collect();
     numbers.sort_unstable();
@@ -1022,20 +1266,37 @@ pub fn open_proposals(tasks: &[Task], project: &str) -> Vec<u64> {
 ///
 /// [`TrackerError::BadResponse`] for a change to Proposal whose instant does not read: the prototype then
 /// has no weekly count.
-pub fn new_proposals(histories: &[StatusHistory], binding: &TrackerBinding, since: DateTime<Utc>) -> Result<Vec<u64>, TrackerError> {
+pub fn new_proposals(
+    histories: &[StatusHistory],
+    binding: &TrackerBinding,
+    since: DateTime<Utc>,
+) -> Result<Vec<u64>, TrackerError> {
     let mut seen = BTreeSet::new();
     for history in histories {
-        if history.labels.iter().any(|label| label == binding.objective_label()) {
+        if history
+            .labels
+            .iter()
+            .any(|label| label == binding.objective_label())
+        {
             continue;
         }
         for (status, at) in &history.changes {
-            if status.as_deref().and_then(|name| binding.status_of_name(name)) != Some(Status::Proposal) {
+            if status
+                .as_deref()
+                .and_then(|name| binding.status_of_name(name))
+                != Some(Status::Proposal)
+            {
                 continue;
             }
             let read = iso_instant(&at.replace('Z', "+00:00"))
                 .and_then(|(naive, offset)| offset?.from_local_datetime(&naive).single())
                 .map(|at| at.with_timezone(&Utc));
-            let at = read.ok_or_else(|| TrackerError::BadResponse(format!("a change of Status of #{} at '{at}'", history.number)))?;
+            let at = read.ok_or_else(|| {
+                TrackerError::BadResponse(format!(
+                    "a change of Status of #{} at '{at}'",
+                    history.number
+                ))
+            })?;
             if at >= since {
                 seen.insert(history.number);
             }
@@ -1060,8 +1321,18 @@ impl Room {
     pub fn new(policy: &Policy, open: Vec<u64>, new: Option<Vec<u64>>) -> Room {
         let below = |count: usize, cap: u64| u64::try_from(count).is_ok_and(|count| count < cap);
         let room_left = !policy.proposal_caps
-            || (below(open.len(), policy.open_per_project) && new.as_ref().is_none_or(|new| below(new.len(), policy.new_per_week)));
-        Room { open, open_cap: policy.open_per_project, new, new_cap: policy.new_per_week, caps: policy.proposal_caps, room_left }
+            || (below(open.len(), policy.open_per_project)
+                && new
+                    .as_ref()
+                    .is_none_or(|new| below(new.len(), policy.new_per_week)));
+        Room {
+            open,
+            open_cap: policy.open_per_project,
+            new,
+            new_cap: policy.new_per_week,
+            caps: policy.proposal_caps,
+            room_left,
+        }
     }
 
     /// With the contract's names, and the policy's source.
@@ -1086,7 +1357,9 @@ mod tests {
     use super::*;
 
     fn t0() -> DateTime<Utc> {
-        DateTime::parse_from_rfc3339("2026-01-10T09:00:00Z").unwrap().with_timezone(&Utc)
+        DateTime::parse_from_rfc3339("2026-01-10T09:00:00Z")
+            .unwrap()
+            .with_timezone(&Utc)
     }
 
     fn utc() -> FixedOffset {
@@ -1107,7 +1380,12 @@ mod tests {
         let names = &format().file;
         format!(
             "{}:\n  {}: {automatic}\n{}:\n  {}: {backfill}\n{}:\n  {}: {open}\n  {}: {new}\n",
-            names.automatic.0, names.automatic.1, names.backfill.0, names.backfill.1, names.open_per_project.0, names.open_per_project.1,
+            names.automatic.0,
+            names.automatic.1,
+            names.backfill.0,
+            names.backfill.1,
+            names.open_per_project.0,
+            names.open_per_project.1,
             names.new_per_week.1
         )
     }
@@ -1121,13 +1399,34 @@ mod tests {
     }
 
     /// The override's file after `policy set`, at `now`, over what `current` is.
-    fn set(current: Option<&str>, pairs: &[&str], until_text: Option<&str>, now: DateTime<Utc>) -> Result<String, PolicyError> {
-        let read = read_local(Ok(current.map(|text| text.as_bytes().to_vec())), now, &utc());
-        set_local(&Policy::defaults(), &read, &strings(pairs), until_text, None, now, &utc())
+    fn set(
+        current: Option<&str>,
+        pairs: &[&str],
+        until_text: Option<&str>,
+        now: DateTime<Utc>,
+    ) -> Result<String, PolicyError> {
+        let read = read_local(
+            Ok(current.map(|text| text.as_bytes().to_vec())),
+            now,
+            &utc(),
+        );
+        set_local(
+            &Policy::defaults(),
+            &read,
+            &strings(pairs),
+            until_text,
+            None,
+            now,
+            &utc(),
+        )
     }
 
     fn load(local: Option<&str>, now: DateTime<Utc>) -> Policy {
-        file(&good()).with_local(read_local(Ok(local.map(|text| text.as_bytes().to_vec())), now, &utc()))
+        file(&good()).with_local(read_local(
+            Ok(local.map(|text| text.as_bytes().to_vec())),
+            now,
+            &utc(),
+        ))
     }
 
     /// `test_il_file_del_repo_ha_gli_stessi_valori_dei_default`: the compiled copy of the file has the
@@ -1136,13 +1435,28 @@ mod tests {
     fn the_defaults_are_the_files_values() {
         let defaults = Policy::defaults();
         assert_eq!(
-            (defaults.automatic_max_pct, defaults.backfill_max_pct, defaults.open_per_project, defaults.new_per_week, defaults.drain),
+            (
+                defaults.automatic_max_pct,
+                defaults.backfill_max_pct,
+                defaults.open_per_project,
+                defaults.new_per_week,
+                defaults.drain
+            ),
             (75.0, 50.0, 3, 5, true)
         );
-        assert_eq!((defaults.source(), defaults.reason.as_deref()), ("default", None));
+        assert_eq!(
+            (defaults.source(), defaults.reason.as_deref()),
+            ("default", None)
+        );
         let read = file(DEFAULTS);
         assert_eq!((read.source(), read.reason.as_deref()), ("file", None));
-        assert_eq!(Policy { origin: Origin::Default, ..read }, defaults);
+        assert_eq!(
+            Policy {
+                origin: Origin::Default,
+                ..read
+            },
+            defaults
+        );
     }
 
     /// `test_valori_del_file_con_commenti`.
@@ -1151,7 +1465,13 @@ mod tests {
         let text = format!("# c\n{}", good_with("80  # a note", "40.5", "2", "7"));
         let policy = file(&text);
         assert_eq!(
-            (policy.automatic_max_pct, policy.backfill_max_pct, policy.open_per_project, policy.new_per_week, policy.source()),
+            (
+                policy.automatic_max_pct,
+                policy.backfill_max_pct,
+                policy.open_per_project,
+                policy.new_per_week,
+                policy.source()
+            ),
             (80.0, 40.5, 2, 7, "file")
         );
     }
@@ -1160,7 +1480,13 @@ mod tests {
     #[test]
     fn a_missing_file_gives_the_defaults_with_the_reason() {
         let policy = Policy::from_file(Err(std::io::Error::from(std::io::ErrorKind::NotFound)));
-        assert_eq!(Policy { reason: None, ..policy.clone() }, Policy::defaults());
+        assert_eq!(
+            Policy {
+                reason: None,
+                ..policy.clone()
+            },
+            Policy::defaults()
+        );
         assert_eq!(policy.source(), "default");
         assert!(policy.reason.unwrap().contains("not found"));
     }
@@ -1173,41 +1499,108 @@ mod tests {
             ("empty", b"".to_vec()),
             ("not yaml", b"{{{ no".to_vec()),
             ("binary", b"\xff\xfe\x00 nonsenso".to_vec()),
-            ("a key missing", good.replace(&format!("  {}: 5\n", format().file.new_per_week.1), "").into_bytes()),
-            ("not a number", good_with("tanto", "50", "3", "5").into_bytes()),
-            ("pct above 100", good_with("175", "50", "3", "5").into_bytes()),
+            (
+                "a key missing",
+                good.replace(&format!("  {}: 5\n", format().file.new_per_week.1), "")
+                    .into_bytes(),
+            ),
+            (
+                "not a number",
+                good_with("tanto", "50", "3", "5").into_bytes(),
+            ),
+            (
+                "pct above 100",
+                good_with("175", "50", "3", "5").into_bytes(),
+            ),
             ("cap zero", good_with("75", "50", "0", "5").into_bytes()),
-            ("cap with decimals", good_with("75", "50", "2.5", "5").into_bytes()),
-            ("backfill above automatic", good_with("75", "90", "3", "5").into_bytes()),
-            ("section repeated", format!("{good}{section}:\n  {open}: 1\n").into_bytes()),
+            (
+                "cap with decimals",
+                good_with("75", "50", "2.5", "5").into_bytes(),
+            ),
+            (
+                "backfill above automatic",
+                good_with("75", "90", "3", "5").into_bytes(),
+            ),
+            (
+                "section repeated",
+                format!("{good}{section}:\n  {open}: 1\n").into_bytes(),
+            ),
             ("key repeated", format!("{good}  {open}: 1\n").into_bytes()),
-            ("key outside a section", b"  claude_5h_max_pct: 75\n".to_vec()),
-            ("a tab", good.replace(&format!("  {open}"), &format!("\t{open}")).into_bytes()),
+            (
+                "key outside a section",
+                b"  claude_5h_max_pct: 75\n".to_vec(),
+            ),
+            (
+                "a tab",
+                good.replace(&format!("  {open}"), &format!("\t{open}"))
+                    .into_bytes(),
+            ),
             ("a byte order mark", format!("\u{feff}{good}").into_bytes()),
-            ("a switch that is not one", format!("{good}scodare:\n  acceso: forse\n").into_bytes()),
+            (
+                "a switch that is not one",
+                format!("{good}scodare:\n  acceso: forse\n").into_bytes(),
+            ),
         ];
         for (name, bytes) in cases {
             let policy = Policy::from_file(Ok(bytes));
-            assert_eq!(Policy { reason: None, ..policy.clone() }, Policy::defaults(), "{name}");
-            assert!(policy.reason.as_deref().is_some_and(|reason| !reason.is_empty()), "{name}");
+            assert_eq!(
+                Policy {
+                    reason: None,
+                    ..policy.clone()
+                },
+                Policy::defaults(),
+                "{name}"
+            );
+            assert!(
+                policy
+                    .reason
+                    .as_deref()
+                    .is_some_and(|reason| !reason.is_empty()),
+                "{name}"
+            );
         }
-        assert!(!file(&format!("{good}scodare:\n  acceso: OFF\n")).drain, "a switch reads in lowercase");
-        assert!(file(&format!("{good}  # a tab in a comment\t\n")).reason.is_none(), "a tab in a comment counts for nothing");
+        assert!(
+            !file(&format!("{good}scodare:\n  acceso: OFF\n")).drain,
+            "a switch reads in lowercase"
+        );
+        assert!(
+            file(&format!("{good}  # a tab in a comment\t\n"))
+                .reason
+                .is_none(),
+            "a tab in a comment counts for nothing"
+        );
     }
 
     /// `test_senza_override_vale_il_file`.
     #[test]
     fn without_an_override_the_file_holds() {
         let policy = load(None, t0());
-        assert_eq!((policy.source(), policy.proposal_caps, policy.backfill, policy.local.is_none()), ("file", true, true, true));
+        assert_eq!(
+            (
+                policy.source(),
+                policy.proposal_caps,
+                policy.backfill,
+                policy.local.is_none()
+            ),
+            ("file", true, true, true)
+        );
     }
 
     /// `test_tetti_e_riempimento_spenti_resta_solo_la_soglia_automatica`.
     #[test]
     fn with_caps_and_backfill_off_only_the_automatic_threshold_is_left() {
-        let written = set(None, &["proposal_caps=off", "backfill=off"], Some("3d"), t0()).unwrap();
+        let written = set(
+            None,
+            &["proposal_caps=off", "backfill=off"],
+            Some("3d"),
+            t0(),
+        )
+        .unwrap();
         let policy = load(Some(&written), t0());
-        assert_eq!((policy.source(), policy.proposal_caps, policy.backfill), ("file+local", false, false));
+        assert_eq!(
+            (policy.source(), policy.proposal_caps, policy.backfill),
+            ("file+local", false, false)
+        );
         assert_eq!(policy.backfill_max_pct, policy.automatic_max_pct);
         assert_eq!(policy.local.unwrap().status, LocalStatus::Active);
     }
@@ -1216,11 +1609,21 @@ mod tests {
     #[test]
     fn an_expired_override_no_longer_holds() {
         let written = set(None, &["proposal_caps=off"], Some("12h"), t0()).unwrap();
-        assert!(load(Some(&written), t0() + Duration::hours(12) - Duration::seconds(1)).with_local);
+        assert!(
+            load(
+                Some(&written),
+                t0() + Duration::hours(12) - Duration::seconds(1)
+            )
+            .with_local
+        );
         for later in [Duration::hours(12), Duration::hours(13)] {
             let policy = load(Some(&written), t0() + later);
             assert_eq!((policy.source(), policy.proposal_caps), ("file", true));
-            assert_eq!(policy.local.unwrap().status, LocalStatus::Expired, "the expiry is `<=`");
+            assert_eq!(
+                policy.local.unwrap().status,
+                LocalStatus::Expired,
+                "the expiry is `<=`"
+            );
         }
     }
 
@@ -1234,9 +1637,22 @@ mod tests {
             "{\n \"v\": 1,\n \"valori\": {\n  \"tetti_proposte\": false,\n  \"automatico_max_pct\": 80.0\n },\n \"fino\": \"2026-01-12T09:00:00+00:00\",\n \"nota\": null,\n \"impostato\": \"2026-01-10T09:00:00+00:00\"\n}"
         );
         // An expired override leaves neither its values nor its expiry.
-        let later = set(Some(&first), &["backfill=off"], None, t0() + Duration::days(3)).unwrap();
-        let (values, local) = read_local(Ok(Some(later.into_bytes())), t0() + Duration::days(3), &utc());
-        assert_eq!((values.iter().count(), local.unwrap().until), (1, Some(Value::Null)));
+        let later = set(
+            Some(&first),
+            &["backfill=off"],
+            None,
+            t0() + Duration::days(3),
+        )
+        .unwrap();
+        let (values, local) = read_local(
+            Ok(Some(later.into_bytes())),
+            t0() + Duration::days(3),
+            &utc(),
+        );
+        assert_eq!(
+            (values.iter().count(), local.unwrap().until),
+            (1, Some(Value::Null))
+        );
     }
 
     /// `test_valori_sbagliati_non_si_scrivono`.
@@ -1252,18 +1668,39 @@ mod tests {
             (&["no pair"][..], None),
             (&["proposal_caps=off"][..], Some("tomorrow")),
         ] {
-            assert!(set(None, pairs, until_text, t0()).is_err(), "{pairs:?} {until_text:?}");
+            assert!(
+                set(None, pairs, until_text, t0()).is_err(),
+                "{pairs:?} {until_text:?}"
+            );
         }
-        assert_eq!(parse_pairs(&strings(&["open_per_project=2.0"])).unwrap().get(Lever::OpenPerProject), Some(LeverValue::Count(2)));
-        assert_eq!(parse_pairs(&strings(&[" backfill = OFF "])).unwrap().get(Lever::Backfill), Some(LeverValue::Switch(false)));
+        assert_eq!(
+            parse_pairs(&strings(&["open_per_project=2.0"]))
+                .unwrap()
+                .get(Lever::OpenPerProject),
+            Some(LeverValue::Count(2))
+        );
+        assert_eq!(
+            parse_pairs(&strings(&[" backfill = OFF "]))
+                .unwrap()
+                .get(Lever::Backfill),
+            Some(LeverValue::Switch(false))
+        );
     }
 
     /// `test_file_illeggibile_si_ignora`, and the other ways an override does not read.
     #[test]
     fn an_override_that_does_not_read_is_ignored() {
         let whole = format!("{{\"valori\": {{\"{}\": 2.5}}}}", open_key());
-        for text in ["{rotto", "[1, 2]", "{\"valori\": 3}", "{\"valori\": {\"tetti\": false}}", "{\"valori\": {\"tetti_proposte\": 1}}", &whole,
-            "{\"valori\": {}, \"fino\": 5}", "{\"valori\": {}, \"fino\": \"domani\"}"] {
+        for text in [
+            "{rotto",
+            "[1, 2]",
+            "{\"valori\": 3}",
+            "{\"valori\": {\"tetti\": false}}",
+            "{\"valori\": {\"tetti_proposte\": 1}}",
+            &whole,
+            "{\"valori\": {}, \"fino\": 5}",
+            "{\"valori\": {}, \"fino\": \"domani\"}",
+        ] {
             let policy = load(Some(text), t0());
             assert_eq!(policy.source(), "file", "{text}");
             let local = policy.local.unwrap();
@@ -1282,14 +1719,21 @@ mod tests {
     #[test]
     fn caps_off_leave_room() {
         let written = set(None, &["proposal_caps=off"], None, t0()).unwrap();
-        let room = Room::new(&load(Some(&written), t0()), vec![10, 11, 12, 13], Some(vec![10, 11, 12, 13, 14, 15]));
+        let room = Room::new(
+            &load(Some(&written), t0()),
+            vec![10, 11, 12, 13],
+            Some(vec![10, 11, 12, 13, 14, 15]),
+        );
         assert_eq!((room.caps, room.room_left), (false, true));
     }
 
     /// An override that does not fit the file is not applied, and says so.
     #[test]
     fn an_override_that_does_not_fit_the_file_is_ignored() {
-        let policy = load(Some("{\"v\": 1, \"valori\": {\"riempimento_max_pct\": 90.0}, \"fino\": null}"), t0());
+        let policy = load(
+            Some("{\"v\": 1, \"valori\": {\"riempimento_max_pct\": 90.0}, \"fino\": null}"),
+            t0(),
+        );
         assert_eq!((policy.source(), policy.backfill_max_pct), ("file", 50.0));
         assert_eq!(policy.local.as_ref().unwrap().status, LocalStatus::Ignored);
         assert!(policy.local.unwrap().reason.unwrap().contains("backfill"));
@@ -1300,7 +1744,16 @@ mod tests {
     fn the_room_for_proposals() {
         let policy = file(&good());
         let room = Room::new(&policy, vec![10], Some(vec![1, 2]));
-        assert_eq!((room.open.len(), room.open_cap, room.new.as_ref().map(Vec::len), room.new_cap, room.room_left), (1, 3, Some(2), 5, true));
+        assert_eq!(
+            (
+                room.open.len(),
+                room.open_cap,
+                room.new.as_ref().map(Vec::len),
+                room.new_cap,
+                room.room_left
+            ),
+            (1, 3, Some(2), 5, true)
+        );
         assert!(!Room::new(&policy, vec![10, 11, 12], Some(vec![])).room_left);
         assert!(!Room::new(&policy, vec![], Some(vec![1, 2, 3, 4, 5])).room_left);
         assert!(Room::new(&policy, vec![10], Some(vec![1, 2, 3, 4])).room_left);
@@ -1308,18 +1761,35 @@ mod tests {
         assert_eq!((room.new.is_none(), room.room_left), (true, true));
         assert!(!Room::new(&policy, vec![10, 11, 12], None).room_left);
         let json = room.to_json("p", &policy);
-        assert_eq!((json["new_7_days"].clone(), json["policy"].clone(), json["open_numbers"].clone()), (Value::Null, json!("file"), json!([10])));
+        assert_eq!(
+            (
+                json["new_7_days"].clone(),
+                json["policy"].clone(),
+                json["open_numbers"].clone()
+            ),
+            (Value::Null, json!("file"), json!([10]))
+        );
     }
 
     /// The synthetic tracker of the fixtures: the labels and the options' names come from the format, as
     /// the guard on Italian words wants.
     fn binding() -> TrackerBinding {
-        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../fixtures/brief/tracker.json");
-        TrackerBinding::new(&crate::v1::TrackerConfigV1::read(std::path::Path::new(path)).unwrap()).unwrap()
+        let path = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../fixtures/brief/tracker.json"
+        );
+        TrackerBinding::new(&crate::v1::TrackerConfigV1::read(std::path::Path::new(path)).unwrap())
+            .unwrap()
     }
 
     /// An open issue of `project` with `status`, the project's Objective with `objective`.
-    fn task(binding: &TrackerBinding, number: u64, status: Status, project: &str, objective: bool) -> Task {
+    fn task(
+        binding: &TrackerBinding,
+        number: u64,
+        status: Status,
+        project: &str,
+        objective: bool,
+    ) -> Task {
         let mut labels = vec![binding.project_label(project)];
         if objective {
             labels.push(binding.objective_label().to_owned());
@@ -1370,14 +1840,34 @@ mod tests {
         let name = |status: Status| Some(binding.status_name(status).unwrap().to_owned());
         let at = |at: DateTime<Utc>| at.format("%Y-%m-%dT%H:%M:%SZ").to_string();
         let (yesterday, old) = (t0() - Duration::days(1), t0() - Duration::days(8));
-        let history = |number: u64, changes: Vec<(Status, DateTime<Utc>)>, objective: bool| StatusHistory {
-            number,
-            labels: if objective { vec![binding.objective_label().to_owned()] } else { vec![binding.project_label("p")] },
-            changes: changes.into_iter().map(|(status, when)| (name(status), at(when))).collect(),
-        };
+        let history =
+            |number: u64, changes: Vec<(Status, DateTime<Utc>)>, objective: bool| StatusHistory {
+                number,
+                labels: if objective {
+                    vec![binding.objective_label().to_owned()]
+                } else {
+                    vec![binding.project_label("p")]
+                },
+                changes: changes
+                    .into_iter()
+                    .map(|(status, when)| (name(status), at(when)))
+                    .collect(),
+            };
         let histories = [
-            history(1, vec![(Status::Proposal, yesterday), (Status::Approved, yesterday)], false),
-            history(2, vec![(Status::Proposal, yesterday), (Status::Inbox, yesterday + Duration::hours(1)), (Status::Proposal, yesterday + Duration::hours(2))], false),
+            history(
+                1,
+                vec![(Status::Proposal, yesterday), (Status::Approved, yesterday)],
+                false,
+            ),
+            history(
+                2,
+                vec![
+                    (Status::Proposal, yesterday),
+                    (Status::Inbox, yesterday + Duration::hours(1)),
+                    (Status::Proposal, yesterday + Duration::hours(2)),
+                ],
+                false,
+            ),
             history(3, vec![(Status::Proposal, old)], false),
             history(4, vec![(Status::Decision, yesterday)], false),
             history(5, vec![(Status::Proposal, yesterday)], true),
@@ -1385,25 +1875,68 @@ mod tests {
         let since = t0() - week();
         assert_eq!(new_proposals(&histories, &binding, since).unwrap(), [1, 2]);
         // At the edge of the window it counts; an emptied Status or an unknown option is no Proposal.
-        let edge = [StatusHistory { number: 6, labels: vec![], changes: vec![(name(Status::Proposal), at(since)), (None, at(t0())), (Some("x".to_owned()), at(t0()))] }];
+        let edge = [StatusHistory {
+            number: 6,
+            labels: vec![],
+            changes: vec![
+                (name(Status::Proposal), at(since)),
+                (None, at(t0())),
+                (Some("x".to_owned()), at(t0())),
+            ],
+        }];
         assert_eq!(new_proposals(&edge, &binding, since).unwrap(), [6]);
         // An instant that does not read leaves no weekly count, only on a change to Proposal.
-        let unread = |status: Status| [StatusHistory { number: 7, labels: vec![], changes: vec![(name(status), "yesterday".to_owned())] }];
-        assert!(matches!(new_proposals(&unread(Status::Proposal), &binding, since), Err(TrackerError::BadResponse(_))));
-        assert_eq!(new_proposals(&unread(Status::Inbox), &binding, since).unwrap(), Vec::<u64>::new());
+        let unread = |status: Status| {
+            [StatusHistory {
+                number: 7,
+                labels: vec![],
+                changes: vec![(name(status), "yesterday".to_owned())],
+            }]
+        };
+        assert!(matches!(
+            new_proposals(&unread(Status::Proposal), &binding, since),
+            Err(TrackerError::BadResponse(_))
+        ));
+        assert_eq!(
+            new_proposals(&unread(Status::Inbox), &binding, since).unwrap(),
+            Vec::<u64>::new()
+        );
     }
 
     /// `--until`, as the prototype reads it: lowercase first, so a `Z` is not an offset any more.
     #[test]
     fn until_reads_durations_days_and_instants() {
         let east = FixedOffset::east_opt(3600).unwrap();
-        assert_eq!(utc_seconds(until("12h", t0(), &utc()).unwrap()), "2026-01-10T21:00:00+00:00");
-        assert_eq!(utc_seconds(until(" 3 D ", t0(), &utc()).unwrap()), "2026-01-13T09:00:00+00:00");
-        assert_eq!(utc_seconds(until("2026-01-11", t0(), &east).unwrap()), "2026-01-11T22:59:59+00:00");
-        assert_eq!(utc_seconds(until("2026-01-11T10:00:00+01:00", t0(), &utc()).unwrap()), "2026-01-11T09:00:00+00:00");
-        assert_eq!(utc_seconds(until("2026-01-11 10:00", t0(), &east).unwrap()), "2026-01-11T09:00:00+00:00");
-        assert!(until("2026-01-11T10:00:00Z", t0(), &utc()).is_err(), "the prototype lowercases the Z");
-        assert_eq!(until("2026-01-10T09:00:00+00:00", t0(), &utc()), Err(PolicyError::UntilPassed("2026-01-10t09:00:00+00:00".to_owned())));
+        assert_eq!(
+            utc_seconds(until("12h", t0(), &utc()).unwrap()),
+            "2026-01-10T21:00:00+00:00"
+        );
+        assert_eq!(
+            utc_seconds(until(" 3 D ", t0(), &utc()).unwrap()),
+            "2026-01-13T09:00:00+00:00"
+        );
+        assert_eq!(
+            utc_seconds(until("2026-01-11", t0(), &east).unwrap()),
+            "2026-01-11T22:59:59+00:00"
+        );
+        assert_eq!(
+            utc_seconds(until("2026-01-11T10:00:00+01:00", t0(), &utc()).unwrap()),
+            "2026-01-11T09:00:00+00:00"
+        );
+        assert_eq!(
+            utc_seconds(until("2026-01-11 10:00", t0(), &east).unwrap()),
+            "2026-01-11T09:00:00+00:00"
+        );
+        assert!(
+            until("2026-01-11T10:00:00Z", t0(), &utc()).is_err(),
+            "the prototype lowercases the Z"
+        );
+        assert_eq!(
+            until("2026-01-10T09:00:00+00:00", t0(), &utc()),
+            Err(PolicyError::UntilPassed(
+                "2026-01-10t09:00:00+00:00".to_owned()
+            ))
+        );
         assert!(until("0h", t0(), &utc()).is_err() && until("3g", t0(), &utc()).is_err());
     }
 
@@ -1411,7 +1944,9 @@ mod tests {
     #[test]
     fn reasons_are_cut_in_characters() {
         let name = "è".repeat(200);
-        let reason = file(&format!("{}{name}:\n{name}:\n", good())).reason.unwrap();
+        let reason = file(&format!("{}{name}:\n{name}:\n", good()))
+            .reason
+            .unwrap();
         assert_eq!(reason.chars().count(), 120);
     }
 
@@ -1420,7 +1955,17 @@ mod tests {
     fn the_order_of_the_values_is_the_files() {
         let current = "{\"valori\": {\"tetti_proposte\": false, \"automatico_max_pct\": 70, \"tetti_proposte\": true}, \"fino\": null}";
         let written = set(Some(current), &["backfill=off"], None, t0()).unwrap();
-        let order: Vec<&str> = written.lines().filter(|line| line.starts_with("  ")).collect();
-        assert_eq!(order, ["  \"tetti_proposte\": true,", "  \"automatico_max_pct\": 70.0,", "  \"riempimento\": false"]);
+        let order: Vec<&str> = written
+            .lines()
+            .filter(|line| line.starts_with("  "))
+            .collect();
+        assert_eq!(
+            order,
+            [
+                "  \"tetti_proposte\": true,",
+                "  \"automatico_max_pct\": 70.0,",
+                "  \"riempimento\": false"
+            ]
+        );
     }
 }

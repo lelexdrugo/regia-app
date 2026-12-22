@@ -25,7 +25,10 @@ fn absolute_in_line(line: &str) -> Vec<String> {
     let mut out = Vec::new();
     for found_path in pattern("absolute").find_iter(line).flatten() {
         let candidate = found_path.as_str().trim_end_matches(['.', ':', '!']);
-        if !candidate.is_empty() && !found("bare_root", candidate) && resolve(candidate, Path::new(".")).kind() == ReferenceKind::Absolute {
+        if !candidate.is_empty()
+            && !found("bare_root", candidate)
+            && resolve(candidate, Path::new(".")).kind() == ReferenceKind::Absolute
+        {
             out.push(candidate.to_owned());
         }
     }
@@ -40,11 +43,18 @@ fn classified_lines(text: &str) -> (Vec<(usize, String, Kind)>, Option<usize>) {
     let mut out = Vec::new();
     for (i, line) in clean(text).split('\n').enumerate() {
         let n = i + 1;
-        let fence = pattern("fence").captures(line).ok().flatten().and_then(|captures| captures.get(1)).map(|m| m.as_str().to_owned());
+        let fence = pattern("fence")
+            .captures(line)
+            .ok()
+            .flatten()
+            .and_then(|captures| captures.get(1))
+            .map(|m| m.as_str().to_owned());
         if let Some(opening) = &open {
             out.push((n, line.to_owned(), Kind::Block));
             let sign = opening.chars().next().unwrap_or('`');
-            if fence.as_ref().is_some_and(|fence| fence.starts_with(sign) && fence.len() >= opening.len())
+            if fence
+                .as_ref()
+                .is_some_and(|fence| fence.starts_with(sign) && fence.len() >= opening.len())
                 && pystr::strip(line).trim_matches(sign).is_empty()
             {
                 open = None;
@@ -58,7 +68,11 @@ fn classified_lines(text: &str) -> (Vec<(usize, String, Kind)>, Option<usize>) {
             out.push((n, line.to_owned(), Kind::Block));
             continue;
         }
-        let kind = if found("quote", line) { Kind::Quote } else { Kind::Text };
+        let kind = if found("quote", line) {
+            Kind::Quote
+        } else {
+            Kind::Text
+        };
         out.push((n, line.to_owned(), kind));
     }
     (out, open_line)
@@ -105,12 +119,29 @@ fn front_matter_end(lines: &[(usize, String, Kind)]) -> Option<usize> {
     if pystr::strip(&first.1) != "---" {
         return None;
     }
-    lines.iter().enumerate().skip(1).find(|(_, (_, line, _))| pystr::strip(line) == "---").map(|(i, _)| i)
+    lines
+        .iter()
+        .enumerate()
+        .skip(1)
+        .find(|(_, (_, line, _))| pystr::strip(line) == "---")
+        .map(|(i, _)| i)
 }
 
-fn search(text: &str, path: &str, per_entry: bool, front_matter: bool, from: &str, project: &str, out: &mut Vec<Finding>) {
+fn search(
+    text: &str,
+    path: &str,
+    per_entry: bool,
+    front_matter: bool,
+    from: &str,
+    project: &str,
+    out: &mut Vec<Finding>,
+) {
     let (lines, open) = classified_lines(text);
-    let end = if front_matter { front_matter_end(&lines) } else { None };
+    let end = if front_matter {
+        front_matter_end(&lines)
+    } else {
+        None
+    };
     let dates = per_entry.then(|| date_per_line(&lines));
     for (n, line, kind) in &lines {
         if *kind != Kind::Text {
@@ -125,11 +156,23 @@ fn search(text: &str, path: &str, per_entry: bool, front_matter: bool, from: &st
             continue;
         }
         for absolute in absolute_in_line(line) {
-            out.push(Finding::new(CheckId::AbsolutePath, project, format!("{path}:{n}"), &absolute, why("absolute_path", &[])));
+            out.push(Finding::new(
+                CheckId::AbsolutePath,
+                project,
+                format!("{path}:{n}"),
+                &absolute,
+                why("absolute_path", &[]),
+            ));
         }
     }
     if let Some(open) = open {
-        out.push(Finding::new(CheckId::AbsolutePath, project, format!("{path}:{open}"), &why("open_fence_text", &[]), why("open_fence", &[])));
+        out.push(Finding::new(
+            CheckId::AbsolutePath,
+            project,
+            format!("{path}:{open}"),
+            &why("open_fence_text", &[]),
+            why("open_fence", &[]),
+        ));
     }
 }
 
@@ -152,7 +195,15 @@ pub fn absolute_paths(
     sorted.sort();
     for (name, text) in sorted {
         if name.chars().take(10).collect::<String>().as_str() >= from {
-            search(text, &format!("{}/{name}", files().reports), false, true, from, project, &mut out);
+            search(
+                text,
+                &format!("{}/{name}", files().reports),
+                false,
+                true,
+                from,
+                project,
+                &mut out,
+            );
         }
     }
     for (path, text) in decisions.unwrap_or_default() {
@@ -170,6 +221,18 @@ pub fn decisions_over_cap(text: Option<&str>, project: &str, cap: u64, path: &st
     if u64::try_from(count).unwrap_or(u64::MAX) <= cap {
         return Vec::new();
     }
-    let text = why("over_cap_text", &[("path", path), ("count", &count.to_string())]);
-    vec![Finding::new(CheckId::DecisionsOverCap, project, path.to_owned(), &text, why("over_cap", &[("cap", &cap.to_string()), ("project", project)]))]
+    let text = why(
+        "over_cap_text",
+        &[("path", path), ("count", &count.to_string())],
+    );
+    vec![Finding::new(
+        CheckId::DecisionsOverCap,
+        project,
+        path.to_owned(),
+        &text,
+        why(
+            "over_cap",
+            &[("cap", &cap.to_string()), ("project", project)],
+        ),
+    )]
 }

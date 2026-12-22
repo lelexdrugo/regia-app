@@ -17,7 +17,10 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use regia_identity::prototype_env_var;
-use regia_store::{Clock, Precision, ProviderUsage, Reading, SystemClock, TokenState, TokenStatus, WallTime, Window};
+use regia_store::{
+    Clock, Precision, ProviderUsage, Reading, SystemClock, TokenState, TokenStatus, WallTime,
+    Window,
+};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
@@ -46,7 +49,8 @@ const WINDOWS: [(&str, f64); 2] = [("5h", 5.0 * 3600.0), ("7d", 7.0 * 24.0 * 360
 /// The reason of every provider when the user refused the probes.
 pub const PROBES_OFF: &str = "the usage probes are off: the user did not consent to them";
 /// Where macOS keeps Claude Code's sign-in is not proven, so the probe does not look there.
-pub const MACOS_CLAUDE: &str = "where Claude Code keeps its credentials on macOS is not proven: the probe does not read them";
+pub const MACOS_CLAUDE: &str =
+    "where Claude Code keeps its credentials on macOS is not proven: the probe does not read them";
 
 /// Why a GET gave no body.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -65,7 +69,12 @@ pub enum TransportError {
 pub trait Transport: Send + Sync {
     /// One GET of `url` with `bearer` as its token and `headers` besides: the body of a 2xx answer.
     /// The bearer must not appear in any error.
-    fn get(&self, url: &str, bearer: &Bearer, headers: &[(&'static str, String)]) -> Result<Vec<u8>, TransportError>;
+    fn get(
+        &self,
+        url: &str,
+        bearer: &Bearer,
+        headers: &[(&'static str, String)],
+    ) -> Result<Vec<u8>, TransportError>;
 }
 
 /// A sign-in token on its way to its endpoint. It does not print: its `Debug` hides it, and it has
@@ -96,7 +105,11 @@ pub enum Platform {
 impl Platform {
     #[must_use]
     pub fn current() -> Platform {
-        if cfg!(target_os = "macos") { Platform::MacOs } else { Platform::Other }
+        if cfg!(target_os = "macos") {
+            Platform::MacOs
+        } else {
+            Platform::Other
+        }
     }
 
     /// Whether the probes read Claude's windows and token here, with the consent. On macOS they do not:
@@ -125,9 +138,20 @@ struct Granted {
 impl UsageProbes {
     /// The probes as `consent` allows them. With [`ProbeConsent::Refused`] the environment and the
     /// transport are dropped here, unused.
-    pub fn new(consent: ProbeConsent, env: Env, transport: impl Transport + 'static) -> UsageProbes {
-        let granted = (consent == ProbeConsent::Granted).then(|| Granted { env, transport: Box::new(transport), platform: Platform::current() });
-        UsageProbes { clock: Arc::new(SystemClock), granted }
+    pub fn new(
+        consent: ProbeConsent,
+        env: Env,
+        transport: impl Transport + 'static,
+    ) -> UsageProbes {
+        let granted = (consent == ProbeConsent::Granted).then(|| Granted {
+            env,
+            transport: Box::new(transport),
+            platform: Platform::current(),
+        });
+        UsageProbes {
+            clock: Arc::new(SystemClock),
+            granted,
+        }
     }
 
     /// Reads time, and the local offset the readings are written in, from `clock`.
@@ -148,7 +172,11 @@ impl UsageProbes {
 
     #[must_use]
     pub fn consent(&self) -> ProbeConsent {
-        if self.granted.is_some() { ProbeConsent::Granted } else { ProbeConsent::Refused }
+        if self.granted.is_some() {
+            ProbeConsent::Granted
+        } else {
+            ProbeConsent::Refused
+        }
     }
 
     /// Both providers, now: the prototype's `sonda()`.
@@ -157,7 +185,10 @@ impl UsageProbes {
         let now = self.clock.now();
         Reading {
             generated: Some(self.local(now, Precision::Seconds)),
-            providers: vec![("claude".to_owned(), self.claude()), ("codex".to_owned(), self.codex())],
+            providers: vec![
+                ("claude".to_owned(), self.claude()),
+                ("codex".to_owned(), self.codex()),
+            ],
             cache: None,
         }
     }
@@ -166,7 +197,9 @@ impl UsageProbes {
     #[must_use]
     pub fn claude(&self) -> ProviderUsage {
         let provider = ServiceId::Claude.id();
-        let Some(granted) = &self.granted else { return ProviderUsage::probe_off(provider, PROBES_OFF) };
+        let Some(granted) = &self.granted else {
+            return ProviderUsage::probe_off(provider, PROBES_OFF);
+        };
         if !granted.platform.probes_read_claude() {
             return ProviderUsage::unknown(provider, None, MACOS_CLAUDE, None);
         }
@@ -175,26 +208,45 @@ impl UsageProbes {
             Err(reason) => return ProviderUsage::unknown(provider, None, reason, None),
         };
         let oauth = doc.get("claudeAiOauth").and_then(Value::as_object);
-        let Some((oauth, bearer)) = oauth.and_then(|oauth| Some((oauth, Bearer(text(oauth, "accessToken")?)))) else {
+        let Some((oauth, bearer)) =
+            oauth.and_then(|oauth| Some((oauth, Bearer(text(oauth, "accessToken")?))))
+        else {
             return ProviderUsage::unknown(provider, None, "Claude's OAuth token is absent", None);
         };
         let plan = text(oauth, "subscriptionType");
         let now = self.clock.now();
-        if oauth.get("expiresAt").and_then(number).is_some_and(|ms| ms / 1000.0 <= now.unix_secs_f64()) {
-            return ProviderUsage::unknown(provider, plan, "token expired: Claude Code renews it, the probe does not", None);
+        if oauth
+            .get("expiresAt")
+            .and_then(number)
+            .is_some_and(|ms| ms / 1000.0 <= now.unix_secs_f64())
+        {
+            return ProviderUsage::unknown(
+                provider,
+                plan,
+                "token expired: Claude Code renews it, the probe does not",
+                None,
+            );
         }
         let headers = [("anthropic-beta", "oauth-2025-04-20".to_owned())];
         let answer = match granted.transport.get(CLAUDE_URL, &bearer, &headers) {
             Ok(body) => body,
-            Err(error) => return ProviderUsage::unknown(provider, plan, transport_reason(error), None),
+            Err(error) => {
+                return ProviderUsage::unknown(provider, plan, transport_reason(error), None);
+            }
         };
         drop(bearer);
         let Some(data) = json_object(&answer) else {
             return ProviderUsage::unknown(provider, plan, answer_reason(&answer), None);
         };
         let windows = vec![
-            ("5h".to_owned(), self.claude_window(data.get("five_hour"), now)),
-            ("7d".to_owned(), self.claude_window(data.get("seven_day"), now)),
+            (
+                "5h".to_owned(),
+                self.claude_window(data.get("five_hour"), now),
+            ),
+            (
+                "7d".to_owned(),
+                self.claude_window(data.get("seven_day"), now),
+            ),
         ];
         ProviderUsage::new(provider, plan, windows, None, None)
     }
@@ -204,13 +256,17 @@ impl UsageProbes {
     #[must_use]
     pub fn codex(&self) -> ProviderUsage {
         let provider = ServiceId::Codex.id();
-        let Some(granted) = &self.granted else { return ProviderUsage::probe_off(provider, PROBES_OFF) };
+        let Some(granted) = &self.granted else {
+            return ProviderUsage::probe_off(provider, PROBES_OFF);
+        };
         let doc = match read_json(credentials(&granted.env, ServiceId::Codex), "Codex") {
             Ok(doc) => doc,
             Err(reason) => return ProviderUsage::unknown(provider, None, reason, None),
         };
         let tokens = doc.get("tokens").and_then(Value::as_object);
-        let Some((tokens, bearer)) = tokens.and_then(|tokens| Some((tokens, Bearer(text(tokens, "access_token")?)))) else {
+        let Some((tokens, bearer)) =
+            tokens.and_then(|tokens| Some((tokens, Bearer(text(tokens, "access_token")?))))
+        else {
             return ProviderUsage::unknown(provider, None, "Codex's token is absent", None);
         };
         let now = self.clock.now();
@@ -237,17 +293,34 @@ impl UsageProbes {
                 } else {
                     refused_reason(code)
                 };
-                let refused = TokenState { status: TokenStatus::Refused, http_status: Some(code), ..token };
+                let refused = TokenState {
+                    status: TokenStatus::Refused,
+                    http_status: Some(code),
+                    ..token
+                };
                 return ProviderUsage::unknown(provider, None, reason, Some(refused));
             }
-            Err(error) => return ProviderUsage::unknown(provider, None, transport_reason(error), Some(token)),
+            Err(error) => {
+                return ProviderUsage::unknown(
+                    provider,
+                    None,
+                    transport_reason(error),
+                    Some(token),
+                );
+            }
         };
         drop(bearer);
         let Some(data) = json_object(&answer) else {
             return ProviderUsage::unknown(provider, None, answer_reason(&answer), Some(token));
         };
         let plan = text(&data, "plan_type");
-        ProviderUsage::new(provider, plan, self.codex_windows(data.get("rate_limit")), Some(token), None)
+        ProviderUsage::new(
+            provider,
+            plan,
+            self.codex_windows(data.get("rate_limit")),
+            Some(token),
+            None,
+        )
     }
 
     /// When Claude's sign-in token expires, local time to the second: `expiresAt` alone, never the
@@ -255,9 +328,16 @@ impl UsageProbes {
     /// consent, on macOS, or when it cannot be read.
     #[must_use]
     pub fn claude_token_expiry(&self) -> Option<String> {
-        let granted = self.granted.as_ref().filter(|granted| granted.platform.probes_read_claude())?;
+        let granted = self
+            .granted
+            .as_ref()
+            .filter(|granted| granted.platform.probes_read_claude())?;
         let doc = read_json(credentials(&granted.env, ServiceId::Claude), "Claude").ok()?;
-        let ms = doc.get("claudeAiOauth")?.as_object()?.get("expiresAt").and_then(number)?;
+        let ms = doc
+            .get("claudeAiOauth")?
+            .as_object()?
+            .get("expiresAt")
+            .and_then(number)?;
         WallTime::from_unix_secs_f64(ms / 1000.0).map(|at| self.local(at, Precision::Seconds))
     }
 
@@ -267,8 +347,13 @@ impl UsageProbes {
     pub fn codex_token(&self) -> Option<TokenState> {
         let granted = self.granted.as_ref()?;
         let doc = read_json(credentials(&granted.env, ServiceId::Codex), "Codex").ok()?;
-        let token = doc.get("tokens")?.as_object()?.get("access_token")?.as_str()?;
-        Some(self.token_state(jwt_expiry(token), self.clock.now())).filter(|state| state.expires_at.is_some())
+        let token = doc
+            .get("tokens")?
+            .as_object()?
+            .get("access_token")?
+            .as_str()?;
+        Some(self.token_state(jwt_expiry(token), self.clock.now()))
+            .filter(|state| state.expires_at.is_some())
     }
 
     /// The token wake-up of `surface`, with Claude's expiry read before and after it by
@@ -278,16 +363,23 @@ impl UsageProbes {
     }
 
     fn claude_window(&self, block: Option<&Value>, now: WallTime) -> Window {
-        let Some(block) = block.and_then(Value::as_object) else { return Window::unknown("field missing in the answer") };
+        let Some(block) = block.and_then(Value::as_object) else {
+            return Window::unknown("field missing in the answer");
+        };
         let Some(utilization) = block.get("utilization").filter(|value| !value.is_null()) else {
             return Window::unknown("utilization is null in the answer");
         };
         let unexpected = || Window::unknown("unexpected format of the field");
-        let Some(used) = python_float(utilization) else { return unexpected() };
+        let Some(used) = python_float(utilization) else {
+            return unexpected();
+        };
         match block.get("resets_at").filter(|value| truthy(value)) {
             None => Window::read(used, None),
             Some(reset) => match WallTime::parse_iso(&python_str(reset)) {
-                Some(at) => Window::read(used, Some((self.local(at, Precision::Minutes), whole_seconds(now, at)))),
+                Some(at) => Window::read(
+                    used,
+                    Some((self.local(at, Precision::Minutes), whole_seconds(now, at))),
+                ),
                 None => unexpected(),
             },
         }
@@ -297,12 +389,26 @@ impl UsageProbes {
     /// a fallback for a block that does not say its length.
     fn codex_windows(&self, rate_limit: Option<&Value>) -> Vec<(String, Window)> {
         let Some(rate_limit) = rate_limit.and_then(Value::as_object) else {
-            return WINDOWS.iter().map(|(name, _)| ((*name).to_owned(), Window::unknown("rate_limit missing in the answer"))).collect();
+            return WINDOWS
+                .iter()
+                .map(|(name, _)| {
+                    (
+                        (*name).to_owned(),
+                        Window::unknown("rate_limit missing in the answer"),
+                    )
+                })
+                .collect();
         };
-        let blocks = [rate_limit.get("primary_window"), rate_limit.get("secondary_window")];
+        let blocks = [
+            rate_limit.get("primary_window"),
+            rate_limit.get("secondary_window"),
+        ];
         let mut found: Vec<(String, Window)> = Vec::new();
         for block in blocks {
-            let length = block.and_then(Value::as_object).and_then(|block| block.get("limit_window_seconds")).and_then(Value::as_f64);
+            let length = block
+                .and_then(Value::as_object)
+                .and_then(|block| block.get("limit_window_seconds"))
+                .and_then(Value::as_f64);
             for (name, seconds) in WINDOWS {
                 if length == Some(seconds) && !found.iter().any(|(other, _)| other == name) {
                     found.push((name.to_owned(), self.codex_window(block)));
@@ -311,8 +417,14 @@ impl UsageProbes {
         }
         for ((name, _), block) in WINDOWS.iter().zip(blocks) {
             if !found.iter().any(|(other, _)| other == name) {
-                let without_length = block.and_then(Value::as_object).is_some_and(|block| block.get("limit_window_seconds").is_none_or(Value::is_null));
-                let window = if without_length { self.codex_window(block) } else { Window::unknown("window missing from the answer") };
+                let without_length = block.and_then(Value::as_object).is_some_and(|block| {
+                    block.get("limit_window_seconds").is_none_or(Value::is_null)
+                });
+                let window = if without_length {
+                    self.codex_window(block)
+                } else {
+                    Window::unknown("window missing from the answer")
+                };
                 found.push(((*name).to_owned(), window));
             }
         }
@@ -321,12 +433,25 @@ impl UsageProbes {
 
     fn codex_window(&self, block: Option<&Value>) -> Window {
         let block = block.and_then(Value::as_object);
-        let field = |name: &str| block.and_then(|block| block.get(name)).filter(|value| !value.is_null());
+        let field = |name: &str| {
+            block
+                .and_then(|block| block.get(name))
+                .filter(|value| !value.is_null())
+        };
         let (Some(used), Some(reset)) = (field("used_percent"), field("reset_at")) else {
             return Window::unknown("field missing in the answer");
         };
-        match (python_float(used), python_float(reset).and_then(WallTime::from_unix_secs_f64)) {
-            (Some(used), Some(at)) => Window::read(used, Some((self.local(at, Precision::Minutes), whole_seconds(self.clock.now(), at)))),
+        match (
+            python_float(used),
+            python_float(reset).and_then(WallTime::from_unix_secs_f64),
+        ) {
+            (Some(used), Some(at)) => Window::read(
+                used,
+                Some((
+                    self.local(at, Precision::Minutes),
+                    whole_seconds(self.clock.now(), at),
+                )),
+            ),
             _ => Window::unknown("unexpected format of the field"),
         }
     }
@@ -350,7 +475,13 @@ impl UsageProbes {
         } else {
             TokenStatus::Valid
         };
-        TokenState { status, expires_at: Some(self.local(at, Precision::Seconds)), expires_in_s: Some(left.max(0)), reason: None, http_status: None }
+        TokenState {
+            status,
+            expires_at: Some(self.local(at, Precision::Seconds)),
+            expires_in_s: Some(left.max(0)),
+            reason: None,
+            http_status: None,
+        }
     }
 
     fn local(&self, at: WallTime, precision: Precision) -> String {
@@ -359,7 +490,10 @@ impl UsageProbes {
 
     /// The day and time of an expiry in a reason.
     fn when(&self, expires_at: Option<&str>) -> String {
-        expires_at.and_then(WallTime::parse_iso).map_or_else(|| "?".to_owned(), |at| at.to_local_day_time(self.clock.local_offset_s(at)))
+        expires_at.and_then(WallTime::parse_iso).map_or_else(
+            || "?".to_owned(),
+            |at| at.to_local_day_time(self.clock.local_offset_s(at)),
+        )
     }
 }
 
@@ -370,7 +504,9 @@ fn credentials(env: &Env, service: ServiceId) -> Option<PathBuf> {
         ServiceId::Claude => prototype_env_var("CLAUDE_CREDENTIALS"),
         ServiceId::Codex => prototype_env_var("CODEX_AUTH"),
     };
-    env.get(&variable).map(PathBuf::from).or_else(|| AgentService::known(service).credentials_file(env))
+    env.get(&variable)
+        .map(PathBuf::from)
+        .or_else(|| AgentService::known(service).credentials_file(env))
 }
 
 /// The prototype's `_leggi_json`: read only, and the reason when it fails. No reason names the path.
@@ -398,7 +534,11 @@ fn json_object(body: &[u8]) -> Option<Map<String, Value>> {
 
 /// An answer that is not an object: valid JSON of another shape, or no JSON at all.
 fn answer_reason(body: &[u8]) -> &'static str {
-    if serde_json::from_slice::<Value>(body).is_ok() { "answer in an unexpected format" } else { "invalid answer" }
+    if serde_json::from_slice::<Value>(body).is_ok() {
+        "answer in an unexpected format"
+    } else {
+        "invalid answer"
+    }
 }
 
 fn refused_reason(code: u16) -> String {
@@ -409,7 +549,9 @@ fn refused_reason(code: u16) -> String {
 fn transport_reason(error: TransportError) -> String {
     match error {
         TransportError::Status(code @ (401 | 403)) => refused_reason(code),
-        TransportError::Status(429) => "too many requests (HTTP 429): the endpoint limits the rate, try again later".to_owned(),
+        TransportError::Status(429) => {
+            "too many requests (HTTP 429): the endpoint limits the rate, try again later".to_owned()
+        }
         TransportError::Status(code) => format!("HTTP error {code}"),
         TransportError::Timeout => "timeout".to_owned(),
         TransportError::Unreachable => "network unreachable".to_owned(),
@@ -419,7 +561,10 @@ fn transport_reason(error: TransportError) -> String {
 
 /// A field that is a non-empty string.
 fn text(doc: &Map<String, Value>, key: &str) -> Option<String> {
-    doc.get(key).and_then(Value::as_str).filter(|text| !text.is_empty()).map(str::to_owned)
+    doc.get(key)
+        .and_then(Value::as_str)
+        .filter(|text| !text.is_empty())
+        .map(str::to_owned)
 }
 
 /// A number, not a boolean: Python's `isinstance(x, (int, float))` on JSON.
@@ -506,9 +651,16 @@ mod tests {
     fn a_jwt_gives_its_expiry_and_nothing_else() {
         // {"exp":1794407822,"sub":"x"} in base64url, without padding.
         let jwt = "eyJhbGciOiJub25lIn0.eyJleHAiOjE3OTQ0MDc4MjIsInN1YiI6IngifQ.signature";
-        assert_eq!(jwt_expiry(jwt).map(WallTime::unix_micros), Some(1_794_407_822_000_000));
+        assert_eq!(
+            jwt_expiry(jwt).map(WallTime::unix_micros),
+            Some(1_794_407_822_000_000)
+        );
         assert_eq!(jwt_expiry("no-dots"), None);
-        assert_eq!(jwt_expiry("a.eyJleHAiOnRydWV9.c"), None, "a boolean exp is no expiry");
+        assert_eq!(
+            jwt_expiry("a.eyJleHAiOnRydWV9.c"),
+            None,
+            "a boolean exp is no expiry"
+        );
         assert_eq!(base64_lenient("aGk"), b"hi");
         assert_eq!(base64_lenient("a G\nk="), b"hi");
     }
@@ -520,6 +672,9 @@ mod tests {
         assert_eq!(python_float(&serde_json::json!([1])), None);
         assert_eq!(python_str(&Value::from(42)), "42");
         assert!(!truthy(&Value::from("")) && truthy(&Value::from(1)));
-        assert_eq!(format!("{:?}", Bearer("secret".to_owned())), "Bearer(<hidden>)");
+        assert_eq!(
+            format!("{:?}", Bearer("secret".to_owned())),
+            "Bearer(<hidden>)"
+        );
     }
 }

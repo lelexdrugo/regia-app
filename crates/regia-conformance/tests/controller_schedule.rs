@@ -20,16 +20,23 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
 use chrono::{DateTime, Datelike, Days, NaiveDate, NaiveDateTime};
-use regia_agents::{Dry, LaunchError, LaunchRequest, LaunchSurface, ProbeConsent, Receipt, ServiceId, SurfaceKind, WakeOutcome, WakeUp};
+use regia_agents::{
+    Dry, LaunchError, LaunchRequest, LaunchSurface, ProbeConsent, Receipt, ServiceId, SurfaceKind,
+    WakeOutcome, WakeUp,
+};
 use regia_controller::engine::native::{StoreLock, StoreSignals, new_record};
 use regia_controller::engine::{
-    Controller, ControllerLock, Folders, Host, LaunchedStep, Liveness, Options, Ports, Precheck, PrecheckRun, StateError, StepReceipt, Steps, TickError,
+    Controller, ControllerLock, Folders, Host, LaunchedStep, Liveness, Options, Ports, Precheck,
+    PrecheckRun, StateError, StepReceipt, Steps, TickError,
 };
 use regia_controller::schedule::{
-    Action, ChatAgent, ChatSurface, Operations, ScheduleState, Source, StoreSchedule, chat_open, chat_surface_kind, last_launch, normalize, parse_days,
+    Action, ChatAgent, ChatSurface, Operations, ScheduleState, Source, StoreSchedule, chat_open,
+    chat_surface_kind, last_launch, normalize, parse_days,
 };
 use regia_exec::{Effort, ModelId};
-use regia_store::{Clock as _, CursorName, Holder, LockStatus, ManualClock, ProjectId, Store, Ttl, WallTime};
+use regia_store::{
+    Clock as _, CursorName, Holder, LockStatus, ManualClock, ProjectId, Store, Ttl, WallTime,
+};
 use serde_json::{Map, Value, json};
 
 const HOLDER: &str = "controller-rust-test";
@@ -66,7 +73,9 @@ fn instant(day: u32, hour: u32, minute: u32) -> String {
 }
 
 fn secs(day: u32, hour: u32, minute: u32) -> f64 {
-    WallTime::parse_iso(&instant(day, hour, minute)).unwrap().unix_secs_f64()
+    WallTime::parse_iso(&instant(day, hour, minute))
+        .unwrap()
+        .unix_secs_f64()
 }
 
 /// The closing file's name of a chat started at that minute: `AAAA-MM-GG-HHMM.md`, in UTC.
@@ -76,16 +85,35 @@ fn closing_name(day: u32, hour: u32, minute: u32) -> String {
 
 /// The days from `first` to `last`, both in, that fall on `days` (Monday 0), in order, as the state writes them.
 fn dates(first: NaiveDate, last: NaiveDate, days: &[u32]) -> Vec<String> {
-    first.iter_days().take_while(|day| *day <= last).filter(|day| days.contains(&day.weekday().num_days_from_monday())).map(|day| day.to_string()).collect()
+    first
+        .iter_days()
+        .take_while(|day| *day <= last)
+        .filter(|day| days.contains(&day.weekday().num_days_from_monday()))
+        .map(|day| day.to_string())
+        .collect()
 }
 
 /// The limits of format v1 on the days skipped, as `operations_v1.toml` has them: how many days back they are looked
 /// for after an absence (`lookback_days`), and how many an operation's entry keeps (`skipped_kept`).
 fn skipped_limits() -> (u64, usize) {
-    let file = regia_conformance::workspace_root().join("crates").join("regia-controller").join("formats").join("operations_v1.toml");
-    let format: toml::Table = toml::from_str(&fs::read_to_string(&file).unwrap_or_else(|error| panic!("{}: {error}", file.display()))).expect("TOML");
-    let limit = |key: &str| format[key].as_integer().unwrap_or_else(|| panic!("no {key} in {}", file.display()));
-    (u64::try_from(limit("lookback_days")).unwrap(), usize::try_from(limit("skipped_kept")).unwrap())
+    let file = regia_conformance::workspace_root()
+        .join("crates")
+        .join("regia-controller")
+        .join("formats")
+        .join("operations_v1.toml");
+    let format: toml::Table = toml::from_str(
+        &fs::read_to_string(&file).unwrap_or_else(|error| panic!("{}: {error}", file.display())),
+    )
+    .expect("TOML");
+    let limit = |key: &str| {
+        format[key]
+            .as_integer()
+            .unwrap_or_else(|| panic!("no {key} in {}", file.display()))
+    };
+    (
+        u64::try_from(limit("lookback_days")).unwrap(),
+        usize::try_from(limit("skipped_kept")).unwrap(),
+    )
 }
 
 fn utc_local(secs: f64) -> Option<NaiveDateTime> {
@@ -188,7 +216,11 @@ struct FakeChat {
 
 impl FakeChat {
     fn new(outcomes: Vec<Chat>) -> Arc<FakeChat> {
-        Arc::new(FakeChat { outcomes: Mutex::new(outcomes), calls: Mutex::new(Vec::new()), during: Mutex::new(None) })
+        Arc::new(FakeChat {
+            outcomes: Mutex::new(outcomes),
+            calls: Mutex::new(Vec::new()),
+            during: Mutex::new(None),
+        })
     }
 
     fn calls(&self) -> usize {
@@ -212,7 +244,11 @@ impl LaunchSurface for FakeChat {
         }
         let outcome = {
             let mut outcomes = self.outcomes.lock().unwrap();
-            if outcomes.len() > 1 { outcomes.remove(0) } else { outcomes.first().cloned().unwrap_or(Chat::Opens) }
+            if outcomes.len() > 1 {
+                outcomes.remove(0)
+            } else {
+                outcomes.first().cloned().unwrap_or(Chat::Opens)
+            }
         };
         match outcome {
             Chat::Opens => {
@@ -284,7 +320,11 @@ struct Setup {
 
 impl Setup {
     fn of(config: Value) -> Setup {
-        Setup { config: Source::Document(config), chat: Some(vec![Chat::Opens]), failing_write: None }
+        Setup {
+            config: Source::Document(config),
+            chat: Some(vec![Chat::Opens]),
+            failing_write: None,
+        }
     }
 }
 
@@ -296,7 +336,12 @@ impl Case {
         let clock = ManualClock::fixed(WallTime::parse_iso(&instant(21, 23, 0)).unwrap());
         let store = Store::at(&folder).unwrap().with_clock(clock.clone());
         let holder = Holder::new(HOLDER).unwrap();
-        assert!(store.acquire_lock(&reserved(), &holder, ttl()).unwrap().is_ok());
+        assert!(
+            store
+                .acquire_lock(&reserved(), &holder, ttl())
+                .unwrap()
+                .is_ok()
+        );
         let closings = folder.join("giornalieri");
         let chat = FakeChat::new(setup.chat.clone().unwrap_or_else(|| vec![Chat::Opens]));
         let mut case = Case {
@@ -307,9 +352,20 @@ impl Case {
             holder: holder.clone(),
             chat,
             registry: Arc::new(Registry::default()),
-            lock: Arc::new(CountingLock { inner: StoreLock::new(store.clone(), holder.clone()), renewals: AtomicUsize::new(0) }),
-            cursors: Arc::new(Cursors { inner: StoreSchedule::new(store.clone(), holder.clone()), failing_write: setup.failing_write, after_start_read: Mutex::new(None) }),
-            controller: Controller::new(Options::default(), empty_ports(&store, &clock, &holder), WakeUp::new(ProbeConsent::Refused)),
+            lock: Arc::new(CountingLock {
+                inner: StoreLock::new(store.clone(), holder.clone()),
+                renewals: AtomicUsize::new(0),
+            }),
+            cursors: Arc::new(Cursors {
+                inner: StoreSchedule::new(store.clone(), holder.clone()),
+                failing_write: setup.failing_write,
+                after_start_read: Mutex::new(None),
+            }),
+            controller: Controller::new(
+                Options::default(),
+                empty_ports(&store, &clock, &holder),
+                WakeUp::new(ProbeConsent::Refused),
+            ),
         };
         case.controller = case.build(setup);
         case
@@ -331,13 +387,22 @@ impl Case {
             Some(_) => ChatSurface::Open(self.chat.clone()),
             None => ChatSurface::None,
         };
-        let agent = ChatAgent { service: ServiceId::Claude, model: Some(ModelId::parse("opus").unwrap()), effort: Some(Effort::High) };
+        let agent = ChatAgent {
+            service: ServiceId::Claude,
+            model: Some(ModelId::parse("opus").unwrap()),
+            effort: Some(Effort::High),
+        };
         let operations = Operations::new(setup.config, self.cursors.clone(), chat)
             .with_local(utc_local)
             .with_home(Some(self.folder.clone()))
             .with_closings(self.closings.clone())
             .with_agent(agent);
-        Controller::new(Options::default(), ports, WakeUp::new(ProbeConsent::Refused)).with_before_precheck(Box::new(operations))
+        Controller::new(
+            Options::default(),
+            ports,
+            WakeUp::new(ProbeConsent::Refused),
+        )
+        .with_before_precheck(Box::new(operations))
     }
 
     /// The prototype's `alle`: the clock moved forward to that instant, and a tick.
@@ -354,26 +419,47 @@ impl Case {
 
     /// The prototype's `rilascia_lock` and a new `ctl()` on the same state: a restart, with a new chat.
     fn restart(&mut self, setup: Setup) {
-        assert!(self.store.release_lock(&reserved(), &self.holder).unwrap().is_ok());
-        assert!(self.store.acquire_lock(&reserved(), &self.holder, ttl()).unwrap().is_ok());
+        assert!(
+            self.store
+                .release_lock(&reserved(), &self.holder)
+                .unwrap()
+                .is_ok()
+        );
+        assert!(
+            self.store
+                .acquire_lock(&reserved(), &self.holder, ttl())
+                .unwrap()
+                .is_ok()
+        );
         self.chat = FakeChat::new(setup.chat.clone().unwrap_or_else(|| vec![Chat::Opens]));
         self.controller = self.build(setup);
     }
 
     /// The state document after `record`'s tick, as the host writes it to `controller-stato.json`.
     fn status(&self, record: &Value) -> Value {
-        let host = Host { pid: 1, holder: HOLDER.to_owned(), started: secs(21, 23, 0), interval_s: 900.0 };
+        let host = Host {
+            pid: 1,
+            holder: HOLDER.to_owned(),
+            started: secs(21, 23, 0),
+            interval_s: 900.0,
+        };
         self.controller.status(record, &host)
     }
 
     fn operations_cursor(&self) -> Value {
-        self.store.cursor(&reserved(), &cursor_name("operazioni")).unwrap()
+        self.store
+            .cursor(&reserved(), &cursor_name("operazioni"))
+            .unwrap()
     }
 
     /// The prototype's `chiudi`: the closing file of the dailies' chat started at that minute.
     fn close(&self, day: u32, hour: u32, minute: u32) {
         fs::create_dir_all(&self.closings).unwrap();
-        fs::write(self.closings.join(closing_name(day, hour, minute)), "# Giornalieri\n").unwrap();
+        fs::write(
+            self.closings.join(closing_name(day, hour, minute)),
+            "# Giornalieri\n",
+        )
+        .unwrap();
     }
 
     /// The prototype's `avvia_giornalieri` at the clock's instant, as far as the tick reads it: the rule of one chat
@@ -398,23 +484,50 @@ fn empty_ports(store: &Store, clock: &ManualClock, holder: &Holder) -> Ports {
     }
 }
 
-fn start_by_hand(store: &Store, clock: &ManualClock, chat: &FakeChat, closings: &Path, force: bool) -> &'static str {
+fn start_by_hand(
+    store: &Store,
+    clock: &ManualClock,
+    chat: &FakeChat,
+    closings: &Path,
+    force: bool,
+) -> &'static str {
     let started = cursor_name("avvia-giornalieri");
     let before = store.cursor(&reserved(), &started).unwrap();
     let before_map = before.as_object().cloned().unwrap_or_default();
-    let operations = store.cursor(&reserved(), &cursor_name("operazioni")).unwrap();
-    let entry = operations["ops"]["giornalieri"].as_object().cloned().unwrap_or_default();
+    let operations = store
+        .cursor(&reserved(), &cursor_name("operazioni"))
+        .unwrap();
+    let entry = operations["ops"]["giornalieri"]
+        .as_object()
+        .cloned()
+        .unwrap_or_default();
     if !force && last_launch(&entry, &before_map).is_some_and(|last| chat_open(closings, &last)) {
         return "precedente-aperta";
     }
     let now = clock.now();
     let t = now.to_iso_seconds();
     let today = &t[..10];
-    store.write_cursor(&reserved(), &started, json!({"v": 1, "giorno": today, "t": t, "esito": "in-corso", "origine": "avvia"})).unwrap();
-    let request = LaunchRequest::new(ServiceId::Claude, "giornalieri", closings.parent().unwrap(), "regia: giornalieri").unwrap();
+    store
+        .write_cursor(
+            &reserved(),
+            &started,
+            json!({"v": 1, "giorno": today, "t": t, "esito": "in-corso", "origine": "avvia"}),
+        )
+        .unwrap();
+    let request = LaunchRequest::new(
+        ServiceId::Claude,
+        "giornalieri",
+        closings.parent().unwrap(),
+        "regia: giornalieri",
+    )
+    .unwrap();
     match chat.launch(&request) {
         Err(LaunchError::BeforeEffect(_)) => {
-            let back = if before.is_null() { json!({"v": 1}) } else { before };
+            let back = if before.is_null() {
+                json!({"v": 1})
+            } else {
+                before
+            };
             store.write_cursor(&reserved(), &started, back).unwrap();
             "non-disponibile"
         }
@@ -433,12 +546,19 @@ fn voices(record: &Value) -> Vec<(String, String)> {
         .as_array()
         .into_iter()
         .flatten()
-        .map(|voice| (voice["nome"].as_str().unwrap().to_owned(), voice["azione"].as_str().unwrap().to_owned()))
+        .map(|voice| {
+            (
+                voice["nome"].as_str().unwrap().to_owned(),
+                voice["azione"].as_str().unwrap().to_owned(),
+            )
+        })
         .collect()
 }
 
 fn pairs(list: &[(&str, &str)]) -> Vec<(String, String)> {
-    list.iter().map(|(name, action)| ((*name).to_owned(), (*action).to_owned())).collect()
+    list.iter()
+        .map(|(name, action)| ((*name).to_owned(), (*action).to_owned()))
+        .collect()
 }
 
 // ---------- TestConfig ----------
@@ -470,16 +590,35 @@ fn a_configuration_of_the_dossier_s_shape_is_valid() {
     let (operations, errors) = normalize(&document);
     assert_eq!(errors, Vec::<String>::new());
     type Shape<'a> = (&'a str, (u32, u32), Action, BTreeSet<u32>);
-    let shape: Vec<Shape<'_>> = operations.iter().map(|op| (op.name.as_str(), op.hour, op.action, op.days.clone())).collect();
+    let shape: Vec<Shape<'_>> = operations
+        .iter()
+        .map(|op| (op.name.as_str(), op.hour, op.action, op.days.clone()))
+        .collect();
     assert_eq!(
         shape,
         [
             ("giornalieri", (9, 0), Action::Chat, (0..5).collect()),
             ("cronista", (19, 0), Action::Chronicler, (0..7).collect()),
-            ("cerca-idee", (7, 0), Action::IdeaSearch, BTreeSet::from([0])),
+            (
+                "cerca-idee",
+                (7, 0),
+                Action::IdeaSearch,
+                BTreeSet::from([0])
+            ),
         ]
     );
-    assert_eq!((operations[2].active, operations[2].projects.as_deref(), operations[2].ideas), (false, Some(&["alpha".to_owned(), "beta".to_owned()][..]), Some(3)));
+    assert_eq!(
+        (
+            operations[2].active,
+            operations[2].projects.as_deref(),
+            operations[2].ideas
+        ),
+        (
+            false,
+            Some(&["alpha".to_owned(), "beta".to_owned()][..]),
+            Some(3)
+        )
+    );
 }
 
 /// `test_le_voci_invalide_si_scartano_e_le_altre_restano`, and the idea search's levers as `_leve_cerca_idee` checks them.
@@ -502,17 +641,35 @@ fn the_entries_that_do_not_hold_are_left_out_and_the_others_stay() {
         json!("non una mappa"),
     ];
     let (operations, errors) = normalize(&json!({"operazioni": entries}));
-    assert_eq!(operations.iter().map(|op| op.name.as_str()).collect::<Vec<_>>(), ["ok"]);
+    assert_eq!(
+        operations
+            .iter()
+            .map(|op| op.name.as_str())
+            .collect::<Vec<_>>(),
+        ["ok"]
+    );
     assert_eq!(errors.len(), 7, "{errors:?}");
     assert!(normalize(&json!({"operazioni": "no"})).0.is_empty());
     assert!(normalize(&json!([])).0.is_empty());
     let search = |levers: Value| {
         let mut entry = json!({"nome": "ci", "ora": "07:00", "azione": "cerca-idee"});
-        entry.as_object_mut().unwrap().extend(levers.as_object().unwrap().clone());
+        entry
+            .as_object_mut()
+            .unwrap()
+            .extend(levers.as_object().unwrap().clone());
         normalize(&json!({"operazioni": [entry]}))
     };
     assert!(search(json!({})).1.is_empty(), "the levers' defaults hold");
-    for wrong in [json!({"progetti": []}), json!({"progetti": ["Alpha"]}), json!({"progetti": ["a", "a"]}), json!({"progetti": "a"}), json!({"idee": 0}), json!({"idee": 6}), json!({"idee": true}), json!({"idee": 3.0})] {
+    for wrong in [
+        json!({"progetti": []}),
+        json!({"progetti": ["Alpha"]}),
+        json!({"progetti": ["a", "a"]}),
+        json!({"progetti": "a"}),
+        json!({"idee": 0}),
+        json!({"idee": 6}),
+        json!({"idee": true}),
+        json!({"idee": 3.0}),
+    ] {
         assert_eq!(search(wrong.clone()).1.len(), 1, "{wrong}");
     }
 }
@@ -520,7 +677,9 @@ fn the_entries_that_do_not_hold_are_left_out_and_the_others_stay() {
 /// `test_attiva_false_si_legge`.
 #[test]
 fn active_false_reads() {
-    let (operations, _) = normalize(&json!({"operazioni": [{"nome": "x", "ora": "09:00", "azione": "chat", "prompt": "p", "attiva": false}]}));
+    let (operations, _) = normalize(
+        &json!({"operazioni": [{"nome": "x", "ora": "09:00", "azione": "chat", "prompt": "p", "attiva": false}]}),
+    );
     assert!(!operations[0].active);
 }
 
@@ -530,13 +689,30 @@ fn active_false_reads() {
 #[test]
 fn once_a_day_at_the_first_tick_after_the_hour() {
     let mut case = Case::new("once-a-day", Setup::of(dailies()));
-    assert_eq!(voices(&case.at(22, 8, 0)), pairs(&[]), "before the hour: nothing");
-    assert_eq!(voices(&case.at(22, 8, 31)), pairs(&[("giornalieri", "lanciata")]));
-    assert_eq!(voices(&case.at(22, 9, 0)), pairs(&[("giornalieri", "gia-eseguita-oggi")]));
-    assert_eq!(voices(&case.at(22, 18, 0)), pairs(&[("giornalieri", "gia-eseguita-oggi")]));
+    assert_eq!(
+        voices(&case.at(22, 8, 0)),
+        pairs(&[]),
+        "before the hour: nothing"
+    );
+    assert_eq!(
+        voices(&case.at(22, 8, 31)),
+        pairs(&[("giornalieri", "lanciata")])
+    );
+    assert_eq!(
+        voices(&case.at(22, 9, 0)),
+        pairs(&[("giornalieri", "gia-eseguita-oggi")])
+    );
+    assert_eq!(
+        voices(&case.at(22, 18, 0)),
+        pairs(&[("giornalieri", "gia-eseguita-oggi")])
+    );
     assert_eq!(case.chat.calls(), 1);
     case.close(22, 9, 5);
-    assert_eq!(voices(&case.at(23, 8, 45)), pairs(&[("giornalieri", "lanciata")]), "yesterday's chat is closed, and the day after is a Friday");
+    assert_eq!(
+        voices(&case.at(23, 8, 45)),
+        pairs(&[("giornalieri", "lanciata")]),
+        "yesterday's chat is closed, and the day after is a Friday"
+    );
     assert_eq!(case.chat.calls(), 2);
 }
 
@@ -546,10 +722,20 @@ fn the_call_carries_prompt_folder_and_model_but_no_step() {
     let mut case = Case::new("the-call", Setup::of(dailies()));
     case.at(22, 9, 0);
     let call = case.chat.calls.lock().unwrap()[0].clone();
-    assert_eq!((call.label.as_str(), call.prompt.as_str(), call.service), ("giornalieri", "regia: giornalieri", ServiceId::Claude));
-    assert_eq!((call.model.as_ref().map(ModelId::as_str), call.effort), (Some("opus"), Some(Effort::High)));
+    assert_eq!(
+        (call.label.as_str(), call.prompt.as_str(), call.service),
+        ("giornalieri", "regia: giornalieri", ServiceId::Claude)
+    );
+    assert_eq!(
+        (call.model.as_ref().map(ModelId::as_str), call.effort),
+        (Some("opus"), Some(Effort::High))
+    );
     assert!(call.folder.is_dir());
-    assert_eq!(case.registry.launched.load(Ordering::SeqCst), 0, "a chat is no step, and it is not in the registry");
+    assert_eq!(
+        case.registry.launched.load(Ordering::SeqCst),
+        0,
+        "a chat is no step, and it is not in the registry"
+    );
 }
 
 /// `test_nei_giorni_non_previsti_non_parte`.
@@ -567,7 +753,10 @@ fn the_state_survives_a_restart() {
     let mut case = Case::new("restart", Setup::of(dailies()));
     case.at(22, 9, 0);
     case.restart(Setup::of(dailies()));
-    assert_eq!(voices(&case.at(22, 9, 30)), pairs(&[("giornalieri", "gia-eseguita-oggi")]));
+    assert_eq!(
+        voices(&case.at(22, 9, 30)),
+        pairs(&[("giornalieri", "gia-eseguita-oggi")])
+    );
     assert_eq!(case.chat.calls(), 0);
 }
 
@@ -578,7 +767,11 @@ fn the_state_survives_a_restart() {
 fn after_a_wake_up_the_same_day_it_catches_up() {
     let mut case = Case::new("same-day", Setup::of(dailies()));
     case.at(22, 7, 0);
-    assert_eq!(voices(&case.at(22, 15, 0)), pairs(&[("giornalieri", "lanciata")]), "the machine slept: the first tick after 08:30 is at 15");
+    assert_eq!(
+        voices(&case.at(22, 15, 0)),
+        pairs(&[("giornalieri", "lanciata")]),
+        "the machine slept: the first tick after 08:30 is at 15"
+    );
 }
 
 /// `test_se_il_giorno_e_cambiato_la_salta_e_lo_registra`.
@@ -587,10 +780,16 @@ fn when_the_day_changed_it_is_skipped_and_recorded() {
     let mut case = Case::new("day-changed", Setup::of(dailies()));
     case.at(22, 7, 0);
     let record = case.at(23, 10, 0);
-    assert_eq!(voices(&record), pairs(&[("giornalieri", "saltata"), ("giornalieri", "lanciata")]));
+    assert_eq!(
+        voices(&record),
+        pairs(&[("giornalieri", "saltata"), ("giornalieri", "lanciata")])
+    );
     assert_eq!(record["operazioni"][0]["giorni"], json!(["2026-10-22"]));
     assert_eq!(case.chat.calls(), 1, "only Friday's");
-    assert_eq!(case.status(&record)["operazioni"]["giornalieri"]["saltate"], json!(["2026-10-22"]));
+    assert_eq!(
+        case.status(&record)["operazioni"]["giornalieri"]["saltate"],
+        json!(["2026-10-22"])
+    );
 }
 
 /// Acceptance 1: a day skipped is recorded once, and never run. The tick after, a restart and the next day do not count
@@ -599,15 +798,32 @@ fn when_the_day_changed_it_is_skipped_and_recorded() {
 fn a_skipped_day_is_recorded_once_only() {
     let mut case = Case::new("skipped-once", Setup::of(dailies()));
     case.at(22, 7, 0);
-    assert_eq!(voices(&case.at(23, 10, 0)), pairs(&[("giornalieri", "saltata"), ("giornalieri", "lanciata")]));
-    assert_eq!(voices(&case.at(23, 10, 15)), pairs(&[("giornalieri", "gia-eseguita-oggi")]));
+    assert_eq!(
+        voices(&case.at(23, 10, 0)),
+        pairs(&[("giornalieri", "saltata"), ("giornalieri", "lanciata")])
+    );
+    assert_eq!(
+        voices(&case.at(23, 10, 15)),
+        pairs(&[("giornalieri", "gia-eseguita-oggi")])
+    );
     assert_eq!(case.chat.calls(), 1, "Friday's: none for the day skipped");
     case.restart(Setup::of(dailies()));
-    assert_eq!(voices(&case.at(23, 11, 0)), pairs(&[("giornalieri", "gia-eseguita-oggi")]), "a restart does not count it again");
+    assert_eq!(
+        voices(&case.at(23, 11, 0)),
+        pairs(&[("giornalieri", "gia-eseguita-oggi")]),
+        "a restart does not count it again"
+    );
     case.close(23, 10, 0);
     let monday = case.at(26, 9, 0);
-    assert_eq!(voices(&monday), pairs(&[("giornalieri", "lanciata")]), "Saturday and Sunday are not scheduled, Friday was done");
-    assert_eq!(case.operations_cursor()["ops"]["giornalieri"]["saltate"], json!(["2026-10-22"]));
+    assert_eq!(
+        voices(&monday),
+        pairs(&[("giornalieri", "lanciata")]),
+        "Saturday and Sunday are not scheduled, Friday was done"
+    );
+    assert_eq!(
+        case.operations_cursor()["ops"]["giornalieri"]["saltate"],
+        json!(["2026-10-22"])
+    );
     assert_eq!(case.chat.calls(), 1, "after the restart, Monday's only");
 }
 
@@ -618,16 +834,30 @@ fn a_weekend_away_skips_only_the_scheduled_days() {
     case.at(22, 8, 40);
     case.close(22, 8, 45);
     let record = case.at(26, 9, 0);
-    assert_eq!(record["operazioni"][0]["giorni"], json!(["2026-10-23"]), "Friday: Saturday and Sunday were not scheduled");
-    assert_eq!(voices(&record), pairs(&[("giornalieri", "saltata"), ("giornalieri", "lanciata")]));
-    assert_eq!(voices(&case.at(26, 9, 15)), pairs(&[("giornalieri", "gia-eseguita-oggi")]), "skipped once only");
+    assert_eq!(
+        record["operazioni"][0]["giorni"],
+        json!(["2026-10-23"]),
+        "Friday: Saturday and Sunday were not scheduled"
+    );
+    assert_eq!(
+        voices(&record),
+        pairs(&[("giornalieri", "saltata"), ("giornalieri", "lanciata")])
+    );
+    assert_eq!(
+        voices(&case.at(26, 9, 15)),
+        pairs(&[("giornalieri", "gia-eseguita-oggi")]),
+        "skipped once only"
+    );
 }
 
 /// `test_alla_prima_volta_non_c_e_un_passato_da_recuperare`.
 #[test]
 fn the_first_time_there_is_no_past_to_catch_up() {
     let mut case = Case::new("first-time", Setup::of(dailies()));
-    assert_eq!(voices(&case.at(22, 15, 0)), pairs(&[("giornalieri", "lanciata")]));
+    assert_eq!(
+        voices(&case.at(22, 15, 0)),
+        pairs(&[("giornalieri", "lanciata")])
+    );
 }
 
 // ---------- the limits of the days skipped (#732) ----------
@@ -639,15 +869,37 @@ fn lookback_days_bounds_the_days_skipped_after_a_long_absence() {
     let (lookback, kept) = skipped_limits();
     let (last, today) = (date(22), date(NOVEMBER + 11));
     let absence = u64::try_from((today - last).num_days()).unwrap();
-    assert!(absence > lookback + 1, "an absence of {absence} days: the first day missed is past the lookback, and so is the day before it");
+    assert!(
+        absence > lookback + 1,
+        "an absence of {absence} days: the first day missed is past the lookback, and so is the day before it"
+    );
     let mut case = Case::new("lookback", Setup::of(weekdays()));
-    assert_eq!(voices(&case.at(22, 9, 30)), pairs(&[("review", "lanciata")]), "Thursday 22 October");
+    assert_eq!(
+        voices(&case.at(22, 9, 30)),
+        pairs(&[("review", "lanciata")]),
+        "Thursday 22 October"
+    );
     let record = case.at(NOVEMBER + 11, 9, 30);
-    assert_eq!(voices(&record), pairs(&[("review", "saltata"), ("review", "lanciata")]), "Wednesday 11 November");
+    assert_eq!(
+        voices(&record),
+        pairs(&[("review", "saltata"), ("review", "lanciata")]),
+        "Wednesday 11 November"
+    );
     let skipped = dates(today - Days::new(lookback), today - Days::new(1), &WEEKDAYS);
-    assert_eq!(record["operazioni"][0]["giorni"], json!(skipped), "the lookback's working days, the weekends left out, none before it");
-    assert_eq!(case.chat.calls(), 2, "today's chat: none for the days skipped");
-    assert_eq!(case.operations_cursor()["ops"]["review"]["saltate"], json!(skipped[skipped.len().saturating_sub(kept)..]));
+    assert_eq!(
+        record["operazioni"][0]["giorni"],
+        json!(skipped),
+        "the lookback's working days, the weekends left out, none before it"
+    );
+    assert_eq!(
+        case.chat.calls(),
+        2,
+        "today's chat: none for the days skipped"
+    );
+    assert_eq!(
+        case.operations_cursor()["ops"]["review"]["saltate"],
+        json!(skipped[skipped.len().saturating_sub(kept)..])
+    );
 }
 
 /// The prototype's `s["saltate"] = (list(s.get("saltate") or []) + saltati)[-SALTATE_TENUTE:]`: two absences of a week,
@@ -656,22 +908,53 @@ fn lookback_days_bounds_the_days_skipped_after_a_long_absence() {
 #[test]
 fn skipped_kept_bounds_the_days_an_entry_keeps() {
     let (lookback, kept) = skipped_limits();
-    let (away, again) = (dates(date(23), date(28), &EVERY_DAY), dates(date(30), date(NOVEMBER + 4), &EVERY_DAY));
-    assert!(lookback >= 7 && away.len() + again.len() > kept, "a week is within the lookback, and the two together are more than an entry keeps");
+    let (away, again) = (
+        dates(date(23), date(28), &EVERY_DAY),
+        dates(date(30), date(NOVEMBER + 4), &EVERY_DAY),
+    );
+    assert!(
+        lookback >= 7 && away.len() + again.len() > kept,
+        "a week is within the lookback, and the two together are more than an entry keeps"
+    );
     let mut case = Case::new("kept", Setup::of(evening()));
     case.at(22, 18, 5);
     let first = case.at(29, 18, 5);
-    assert_eq!(voices(&first), pairs(&[("sera", "saltata"), ("sera", "lanciata")]));
+    assert_eq!(
+        voices(&first),
+        pairs(&[("sera", "saltata"), ("sera", "lanciata")])
+    );
     assert_eq!(first["operazioni"][0]["giorni"], json!(away));
-    assert_eq!(case.operations_cursor()["ops"]["sera"]["saltate"], json!(away));
+    assert_eq!(
+        case.operations_cursor()["ops"]["sera"]["saltate"],
+        json!(away)
+    );
     let second = case.at(NOVEMBER + 5, 18, 5);
-    assert_eq!(voices(&second), pairs(&[("sera", "saltata"), ("sera", "lanciata")]));
-    assert_eq!(second["operazioni"][0]["giorni"], json!(again), "the tick's own days, all of them");
+    assert_eq!(
+        voices(&second),
+        pairs(&[("sera", "saltata"), ("sera", "lanciata")])
+    );
+    assert_eq!(
+        second["operazioni"][0]["giorni"],
+        json!(again),
+        "the tick's own days, all of them"
+    );
     let all = [away, again].concat();
     let latest = json!(all[all.len() - kept..]);
-    assert_eq!(case.operations_cursor()["ops"]["sera"]["saltate"], latest, "the most recent, the older first: the oldest are dropped");
-    assert_eq!(case.status(&second)["operazioni"]["sera"]["saltate"], latest, "and the state file's the same");
-    assert_eq!(case.chat.calls(), 3, "one chat a tick: none for the days skipped");
+    assert_eq!(
+        case.operations_cursor()["ops"]["sera"]["saltate"],
+        latest,
+        "the most recent, the older first: the oldest are dropped"
+    );
+    assert_eq!(
+        case.status(&second)["operazioni"]["sera"]["saltate"],
+        latest,
+        "and the state file's the same"
+    );
+    assert_eq!(
+        case.chat.calls(),
+        3,
+        "one chat a tick: none for the days skipped"
+    );
 }
 
 // ---------- suspended sessions ----------
@@ -681,19 +964,37 @@ fn skipped_kept_bounds_the_days_an_entry_keeps() {
 #[test]
 fn with_a_session_suspended_nothing_opens_and_the_day_is_not_marked() {
     let mut case = Case::new("suspended", Setup::of(dailies()));
-    case.registry.suspended.lock().unwrap().insert("a".to_owned());
-    assert_eq!(voices(&case.at(22, 9, 0)), pairs(&[("giornalieri", "rinviata-sospesa")]));
+    case.registry
+        .suspended
+        .lock()
+        .unwrap()
+        .insert("a".to_owned());
+    assert_eq!(
+        voices(&case.at(22, 9, 0)),
+        pairs(&[("giornalieri", "rinviata-sospesa")])
+    );
     assert_eq!(case.chat.calls(), 0);
     case.registry.suspended.lock().unwrap().clear();
-    assert_eq!(voices(&case.at(22, 14, 0)), pairs(&[("giornalieri", "lanciata")]), "resumed: the same day it starts");
+    assert_eq!(
+        voices(&case.at(22, 14, 0)),
+        pairs(&[("giornalieri", "lanciata")]),
+        "resumed: the same day it starts"
+    );
 }
 
 /// `test_con_una_ripresa_in_corso_non_lancia`: a session resuming keeps its project as busy as a suspended one.
 #[test]
 fn with_a_resume_under_way_nothing_opens() {
     let mut case = Case::new("resuming", Setup::of(dailies()));
-    case.registry.suspended.lock().unwrap().insert("a".to_owned());
-    assert_eq!(voices(&case.at(22, 9, 0)), pairs(&[("giornalieri", "rinviata-sospesa")]));
+    case.registry
+        .suspended
+        .lock()
+        .unwrap()
+        .insert("a".to_owned());
+    assert_eq!(
+        voices(&case.at(22, 9, 0)),
+        pairs(&[("giornalieri", "rinviata-sospesa")])
+    );
     assert_eq!(case.chat.calls(), 0);
 }
 
@@ -703,18 +1004,43 @@ fn with_a_resume_under_way_nothing_opens() {
 #[test]
 fn with_the_previous_chat_open_nothing_opens_and_the_outcome_is_recorded() {
     let mut case = Case::new("previous-open", Setup::of(dailies()));
-    assert_eq!(voices(&case.at(22, 8, 40)), pairs(&[("giornalieri", "lanciata")]));
+    assert_eq!(
+        voices(&case.at(22, 8, 40)),
+        pairs(&[("giornalieri", "lanciata")])
+    );
     let record = case.at(23, 9, 0);
-    assert_eq!(voices(&record), pairs(&[("giornalieri", "saltata-precedente-aperta")]), "no closing file: yesterday's chat is open");
+    assert_eq!(
+        voices(&record),
+        pairs(&[("giornalieri", "saltata-precedente-aperta")]),
+        "no closing file: yesterday's chat is open"
+    );
     assert_eq!(case.chat.calls(), 1);
     let entry = case.status(&record)["operazioni"]["giornalieri"].clone();
-    assert_eq!((entry["giorno"].clone(), entry["esito"].clone()), (json!("2026-10-23"), json!("saltata-precedente-aperta")));
-    assert_eq!(entry["aperta_dal"], entry["ultima_lanciata"]["t"], "the reference to the open chat is not lost");
-    assert_eq!(voices(&case.at(23, 9, 15)), pairs(&[("giornalieri", "gia-eseguita-oggi")]), "the day is spent");
+    assert_eq!(
+        (entry["giorno"].clone(), entry["esito"].clone()),
+        (json!("2026-10-23"), json!("saltata-precedente-aperta"))
+    );
+    assert_eq!(
+        entry["aperta_dal"], entry["ultima_lanciata"]["t"],
+        "the reference to the open chat is not lost"
+    );
+    assert_eq!(
+        voices(&case.at(23, 9, 15)),
+        pairs(&[("giornalieri", "gia-eseguita-oggi")]),
+        "the day is spent"
+    );
     case.close(22, 9, 0);
-    assert_eq!(voices(&case.at(23, 14, 0)), pairs(&[("giornalieri", "gia-eseguita-oggi")]), "closed later: today it does not start again");
+    assert_eq!(
+        voices(&case.at(23, 14, 0)),
+        pairs(&[("giornalieri", "gia-eseguita-oggi")]),
+        "closed later: today it does not start again"
+    );
     assert_eq!(case.chat.calls(), 1);
-    assert_eq!(voices(&case.at(26, 9, 0)), pairs(&[("giornalieri", "lanciata")]), "Monday: closed, it starts");
+    assert_eq!(
+        voices(&case.at(26, 9, 0)),
+        pairs(&[("giornalieri", "lanciata")]),
+        "Monday: closed, it starts"
+    );
     assert_eq!(case.chat.calls(), 2);
 }
 
@@ -724,8 +1050,14 @@ fn with_the_previous_chat_closed_it_opens_once() {
     let mut case = Case::new("previous-closed", Setup::of(dailies()));
     case.at(22, 8, 40);
     case.close(22, 8, 41);
-    assert_eq!(voices(&case.at(23, 9, 0)), pairs(&[("giornalieri", "lanciata")]));
-    assert_eq!(voices(&case.at(23, 9, 15)), pairs(&[("giornalieri", "gia-eseguita-oggi")]));
+    assert_eq!(
+        voices(&case.at(23, 9, 0)),
+        pairs(&[("giornalieri", "lanciata")])
+    );
+    assert_eq!(
+        voices(&case.at(23, 9, 15)),
+        pairs(&[("giornalieri", "gia-eseguita-oggi")])
+    );
     assert_eq!(case.chat.calls(), 2);
 }
 
@@ -735,9 +1067,16 @@ fn a_closing_file_from_before_the_launch_does_not_close_the_chat() {
     let mut case = Case::new("closing-before", Setup::of(dailies()));
     case.close(21, 20, 0);
     case.at(22, 8, 40);
-    assert_eq!(voices(&case.at(23, 9, 0)), pairs(&[("giornalieri", "saltata-precedente-aperta")]));
+    assert_eq!(
+        voices(&case.at(23, 9, 0)),
+        pairs(&[("giornalieri", "saltata-precedente-aperta")])
+    );
     case.close(22, 8, 40);
-    assert_eq!(voices(&case.at(26, 9, 0)).last().cloned(), Some(("giornalieri".to_owned(), "lanciata".to_owned())), "the minute of the launch: that chat");
+    assert_eq!(
+        voices(&case.at(26, 9, 0)).last().cloned(),
+        Some(("giornalieri".to_owned(), "lanciata".to_owned())),
+        "the minute of the launch: that chat"
+    );
 }
 
 /// `test_la_regola_vale_solo_per_i_giornalieri`.
@@ -745,7 +1084,11 @@ fn a_closing_file_from_before_the_launch_does_not_close_the_chat() {
 fn the_rule_holds_for_the_dailies_only() {
     let mut case = Case::new("only-dailies", Setup::of(evening()));
     case.at(22, 18, 5);
-    assert_eq!(voices(&case.at(23, 18, 5)), pairs(&[("sera", "lanciata")]), "no closing file, and it starts all the same");
+    assert_eq!(
+        voices(&case.at(23, 18, 5)),
+        pairs(&[("sera", "lanciata")]),
+        "no closing file, and it starts all the same"
+    );
     assert_eq!(case.chat.calls(), 2);
 }
 
@@ -754,12 +1097,26 @@ fn the_rule_holds_for_the_dailies_only() {
 fn after_a_start_by_hand_the_schedule_of_that_day_does_not_start() {
     let mut case = Case::new("after-start", Setup::of(dailies()));
     case.move_to(22, 7, 30);
-    assert_eq!(case.start_by_hand(false), "lanciata", "by hand, before the hour");
-    assert_eq!(voices(&case.at(22, 8, 45)), pairs(&[("giornalieri", "gia-avviata-oggi")]));
-    assert_eq!(voices(&case.at(22, 18, 0)), pairs(&[("giornalieri", "gia-eseguita-oggi")]));
+    assert_eq!(
+        case.start_by_hand(false),
+        "lanciata",
+        "by hand, before the hour"
+    );
+    assert_eq!(
+        voices(&case.at(22, 8, 45)),
+        pairs(&[("giornalieri", "gia-avviata-oggi")])
+    );
+    assert_eq!(
+        voices(&case.at(22, 18, 0)),
+        pairs(&[("giornalieri", "gia-eseguita-oggi")])
+    );
     assert_eq!(case.chat.calls(), 1, "one launch only: the start's");
     case.close(22, 7, 30);
-    assert_eq!(voices(&case.at(23, 8, 45)), pairs(&[("giornalieri", "lanciata")]), "the next day the schedule is back");
+    assert_eq!(
+        voices(&case.at(23, 8, 45)),
+        pairs(&[("giornalieri", "lanciata")]),
+        "the next day the schedule is back"
+    );
     assert_eq!(case.chat.calls(), 2);
 }
 
@@ -769,12 +1126,22 @@ fn after_a_start_by_hand_the_schedule_of_that_day_does_not_start() {
 fn a_start_during_the_schedule_s_launch_opens_no_second_chat() {
     let mut case = Case::new("start-during", Setup::of(dailies()));
     let outcomes = Arc::new(Mutex::new(Vec::new()));
-    let (store, clock, closings, seen) = (case.store.clone(), case.clock.clone(), case.closings.clone(), outcomes.clone());
+    let (store, clock, closings, seen) = (
+        case.store.clone(),
+        case.clock.clone(),
+        case.closings.clone(),
+        outcomes.clone(),
+    );
     let other = FakeChat::new(vec![Chat::Opens]);
     *case.chat.during.lock().unwrap() = Some(Box::new(move || {
-        seen.lock().unwrap().push(start_by_hand(&store, &clock, &other, &closings, false));
+        seen.lock()
+            .unwrap()
+            .push(start_by_hand(&store, &clock, &other, &closings, false));
     }));
-    assert_eq!(voices(&case.at(22, 9, 0)), pairs(&[("giornalieri", "lanciata")]));
+    assert_eq!(
+        voices(&case.at(22, 9, 0)),
+        pairs(&[("giornalieri", "lanciata")])
+    );
     assert_eq!(*outcomes.lock().unwrap(), ["precedente-aperta"]);
     assert_eq!(case.chat.calls(), 1);
 }
@@ -782,20 +1149,53 @@ fn a_start_during_the_schedule_s_launch_opens_no_second_chat() {
 /// `test_un_errore_dopo_l_effetto_conta_come_chat_aperta_il_giorno_dopo`.
 #[test]
 fn an_error_after_the_effect_counts_as_an_open_chat_the_day_after() {
-    let mut case = Case::new("error-open", Setup { chat: Some(vec![Chat::FailsAfter("orca agent launch returned no session")]), ..Setup::of(dailies()) });
-    assert_eq!(voices(&case.at(22, 9, 0)), pairs(&[("giornalieri", "errore-lancio")]));
-    assert_eq!(voices(&case.at(23, 9, 0)), pairs(&[("giornalieri", "saltata-precedente-aperta")]));
+    let mut case = Case::new(
+        "error-open",
+        Setup {
+            chat: Some(vec![Chat::FailsAfter(
+                "orca agent launch returned no session",
+            )]),
+            ..Setup::of(dailies())
+        },
+    );
+    assert_eq!(
+        voices(&case.at(22, 9, 0)),
+        pairs(&[("giornalieri", "errore-lancio")])
+    );
+    assert_eq!(
+        voices(&case.at(23, 9, 0)),
+        pairs(&[("giornalieri", "saltata-precedente-aperta")])
+    );
     assert_eq!(case.chat.calls(), 1);
 }
 
 /// `test_senza_orca_il_tentativo_non_lascia_una_chat_aperta`.
 #[test]
 fn without_orca_the_attempt_leaves_no_open_chat() {
-    let mut case = Case::new("no-orca-no-chat", Setup { chat: Some(vec![Chat::NotAvailable("no"), Chat::Opens]), ..Setup::of(dailies()) });
-    assert_eq!(voices(&case.at(22, 9, 0)), pairs(&[("giornalieri", "da-aprire")]));
-    let entry = case.operations_cursor()["ops"]["giornalieri"].as_object().cloned().unwrap();
-    assert_eq!(last_launch(&entry, &Map::new()), None, "no last chat: Orca was not there");
-    assert_eq!(voices(&case.at(22, 9, 15)), pairs(&[("giornalieri", "lanciata")]));
+    let mut case = Case::new(
+        "no-orca-no-chat",
+        Setup {
+            chat: Some(vec![Chat::NotAvailable("no"), Chat::Opens]),
+            ..Setup::of(dailies())
+        },
+    );
+    assert_eq!(
+        voices(&case.at(22, 9, 0)),
+        pairs(&[("giornalieri", "da-aprire")])
+    );
+    let entry = case.operations_cursor()["ops"]["giornalieri"]
+        .as_object()
+        .cloned()
+        .unwrap();
+    assert_eq!(
+        last_launch(&entry, &Map::new()),
+        None,
+        "no last chat: Orca was not there"
+    );
+    assert_eq!(
+        voices(&case.at(22, 9, 15)),
+        pairs(&[("giornalieri", "lanciata")])
+    );
 }
 
 /// `test_un_avvia_forzato_dopo_il_giorno_saltato_toglie_l_avviso`.
@@ -803,24 +1203,46 @@ fn without_orca_the_attempt_leaves_no_open_chat() {
 fn a_forced_start_after_the_day_skipped_clears_the_warning() {
     let mut case = Case::new("forced-start", Setup::of(dailies()));
     case.at(22, 8, 40);
-    assert_eq!(voices(&case.at(23, 9, 0)), pairs(&[("giornalieri", "saltata-precedente-aperta")]));
+    assert_eq!(
+        voices(&case.at(23, 9, 0)),
+        pairs(&[("giornalieri", "saltata-precedente-aperta")])
+    );
     case.move_to(23, 9, 5);
     assert_eq!(case.start_by_hand(true), "lanciata");
     let record = case.at(23, 9, 15);
-    assert_eq!(voices(&record), pairs(&[("giornalieri", "gia-avviata-oggi")]));
-    assert_eq!(case.status(&record)["operazioni"]["giornalieri"]["esito"], "avviata", "the brief no longer says it did not open today");
+    assert_eq!(
+        voices(&record),
+        pairs(&[("giornalieri", "gia-avviata-oggi")])
+    );
+    assert_eq!(
+        case.status(&record)["operazioni"]["giornalieri"]["esito"],
+        "avviata",
+        "the brief no longer says it did not open today"
+    );
 }
 
 /// `test_un_avvia_chiude_il_da_aprire_di_oggi`.
 #[test]
 fn a_start_by_hand_closes_today_s_chat_to_open() {
-    let mut case = Case::new("start-closes", Setup { chat: Some(vec![Chat::NotAvailable("no"), Chat::Opens]), ..Setup::of(dailies()) });
+    let mut case = Case::new(
+        "start-closes",
+        Setup {
+            chat: Some(vec![Chat::NotAvailable("no"), Chat::Opens]),
+            ..Setup::of(dailies())
+        },
+    );
     let record = case.at(22, 9, 0);
-    assert_eq!(case.status(&record)["da_aprire"].as_array().map(Vec::len), Some(1));
+    assert_eq!(
+        case.status(&record)["da_aprire"].as_array().map(Vec::len),
+        Some(1)
+    );
     case.move_to(22, 9, 5);
     assert_eq!(case.start_by_hand(false), "lanciata");
     let record = case.at(22, 9, 15);
-    assert_eq!(voices(&record), pairs(&[("giornalieri", "gia-avviata-oggi")]));
+    assert_eq!(
+        voices(&record),
+        pairs(&[("giornalieri", "gia-avviata-oggi")])
+    );
     assert_eq!(case.status(&record)["da_aprire"], json!([]));
     assert_eq!(case.chat.calls(), 2);
 }
@@ -832,7 +1254,11 @@ fn a_day_started_by_hand_does_not_count_as_skipped() {
     case.move_to(22, 9, 0);
     case.start_by_hand(false);
     case.close(22, 9, 1);
-    assert_eq!(voices(&case.at(23, 9, 0)), pairs(&[("giornalieri", "lanciata")]), "Thursday is not skipped: the controller was off");
+    assert_eq!(
+        voices(&case.at(23, 9, 0)),
+        pairs(&[("giornalieri", "lanciata")]),
+        "Thursday is not skipped: the controller was off"
+    );
 }
 
 /// `test_chat_aperta_confronta_il_bollo_al_minuto`.
@@ -844,10 +1270,19 @@ fn an_open_chat_compares_the_stamp_to_the_minute() {
     fs::create_dir_all(&folder).unwrap();
     fs::write(folder.join("non-un-bollo.md"), "x").unwrap();
     fs::write(folder.join(closing_name(22, 8, 59)), "x").unwrap();
-    assert!(chat_open(&folder, "2026-10-22T09:00:30Z"), "a minute before does not close it");
+    assert!(
+        chat_open(&folder, "2026-10-22T09:00:30Z"),
+        "a minute before does not close it"
+    );
     fs::write(folder.join(closing_name(22, 9, 0)), "x").unwrap();
-    assert!(!chat_open(&folder, "2026-10-22T09:00:30Z"), "the launch's minute does");
-    assert!(!chat_open(&folder, "boh"), "an instant that does not read blocks nothing for ever");
+    assert!(
+        !chat_open(&folder, "2026-10-22T09:00:30Z"),
+        "the launch's minute does"
+    );
+    assert!(
+        !chat_open(&folder, "boh"),
+        "an instant that does not read blocks nothing for ever"
+    );
 }
 
 // ---------- without Orca ----------
@@ -856,50 +1291,132 @@ fn an_open_chat_compares_the_stamp_to_the_minute() {
 #[test]
 fn without_orca_it_stays_to_open_is_tried_again_and_then_closes() {
     let reason = "Orca is not reachable";
-    let mut case = Case::new("no-orca", Setup { chat: Some(vec![Chat::NotAvailable(reason), Chat::NotAvailable(reason), Chat::Opens]), ..Setup::of(dailies()) });
+    let mut case = Case::new(
+        "no-orca",
+        Setup {
+            chat: Some(vec![
+                Chat::NotAvailable(reason),
+                Chat::NotAvailable(reason),
+                Chat::Opens,
+            ]),
+            ..Setup::of(dailies())
+        },
+    );
     let record = case.at(22, 9, 0);
     assert_eq!(voices(&record), pairs(&[("giornalieri", "da-aprire")]));
     let to_open = case.status(&record)["da_aprire"].clone();
-    let shape: Vec<(Value, Value, Value)> = to_open.as_array().unwrap().iter().map(|entry| (entry["nome"].clone(), entry["giorno"].clone(), entry["prompt"].clone())).collect();
-    assert_eq!(shape, [(json!("giornalieri"), json!("2026-10-22"), json!("regia: giornalieri"))]);
+    let shape: Vec<(Value, Value, Value)> = to_open
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|entry| {
+            (
+                entry["nome"].clone(),
+                entry["giorno"].clone(),
+                entry["prompt"].clone(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        shape,
+        [(
+            json!("giornalieri"),
+            json!("2026-10-22"),
+            json!("regia: giornalieri")
+        )]
+    );
     assert!(to_open[0]["motivo"].as_str().unwrap().contains(reason));
-    assert_eq!(voices(&case.at(22, 9, 15)), pairs(&[("giornalieri", "da-aprire")]), "tried again");
+    assert_eq!(
+        voices(&case.at(22, 9, 15)),
+        pairs(&[("giornalieri", "da-aprire")]),
+        "tried again"
+    );
     assert_eq!(case.chat.calls(), 2);
     let record = case.at(22, 9, 30);
-    assert_eq!(voices(&record), pairs(&[("giornalieri", "lanciata")]), "Orca is back");
+    assert_eq!(
+        voices(&record),
+        pairs(&[("giornalieri", "lanciata")]),
+        "Orca is back"
+    );
     assert_eq!(case.status(&record)["da_aprire"], json!([]));
-    assert_eq!(voices(&case.at(22, 10, 0)), pairs(&[("giornalieri", "gia-eseguita-oggi")]));
+    assert_eq!(
+        voices(&case.at(22, 10, 0)),
+        pairs(&[("giornalieri", "gia-eseguita-oggi")])
+    );
 }
 
 /// `test_il_da_aprire_scade_con_il_giorno`.
 #[test]
 fn the_chat_to_open_expires_with_the_day() {
-    let mut case = Case::new("to-open-expires", Setup { chat: Some(vec![Chat::NotAvailable("no")]), ..Setup::of(dailies()) });
+    let mut case = Case::new(
+        "to-open-expires",
+        Setup {
+            chat: Some(vec![Chat::NotAvailable("no")]),
+            ..Setup::of(dailies())
+        },
+    );
     let record = case.at(22, 9, 0);
-    assert_eq!(case.status(&record)["da_aprire"].as_array().map(Vec::len), Some(1));
+    assert_eq!(
+        case.status(&record)["da_aprire"].as_array().map(Vec::len),
+        Some(1)
+    );
     let record = case.at(24, 9, 0);
-    assert_eq!(case.status(&record)["da_aprire"], json!([]), "Saturday: Thursday's occurrence is no longer to open");
+    assert_eq!(
+        case.status(&record)["da_aprire"],
+        json!([]),
+        "Saturday: Thursday's occurrence is no longer to open"
+    );
 }
 
 /// `test_un_errore_dopo_l_effetto_non_si_ripete`.
 #[test]
 fn an_error_after_the_effect_is_not_repeated() {
-    let mut case = Case::new("error-once", Setup { chat: Some(vec![Chat::FailsAfter("orca agent launch returned no session")]), ..Setup::of(dailies()) });
-    assert_eq!(voices(&case.at(22, 9, 0)), pairs(&[("giornalieri", "errore-lancio")]));
+    let mut case = Case::new(
+        "error-once",
+        Setup {
+            chat: Some(vec![Chat::FailsAfter(
+                "orca agent launch returned no session",
+            )]),
+            ..Setup::of(dailies())
+        },
+    );
+    assert_eq!(
+        voices(&case.at(22, 9, 0)),
+        pairs(&[("giornalieri", "errore-lancio")])
+    );
     let record = case.at(22, 9, 15);
-    assert_eq!(voices(&record), pairs(&[("giornalieri", "gia-eseguita-oggi")]));
+    assert_eq!(
+        voices(&record),
+        pairs(&[("giornalieri", "gia-eseguita-oggi")])
+    );
     assert_eq!(case.chat.calls(), 1);
-    assert_eq!(case.status(&record)["da_aprire"][0]["esito"], "errore", "the owner checks whether the chat exists");
+    assert_eq!(
+        case.status(&record)["da_aprire"][0]["esito"],
+        "errore",
+        "the owner checks whether the chat exists"
+    );
 }
 
 /// `test_con_l_adapter_cli_non_apre_mai_una_sessione_senza_nessuno_davanti`: without a surface for the chat it stays to
 /// open, with the reason that says why.
 #[test]
 fn with_the_cli_launcher_no_session_opens_with_nobody_in_front() {
-    let mut case = Case::new("cli-launcher", Setup { chat: None, ..Setup::of(dailies()) });
+    let mut case = Case::new(
+        "cli-launcher",
+        Setup {
+            chat: None,
+            ..Setup::of(dailies())
+        },
+    );
     let record = case.at(22, 9, 0);
     assert_eq!(voices(&record), pairs(&[("giornalieri", "da-aprire")]));
-    assert!(record["operazioni"][0]["motivo"].as_str().unwrap().contains("cli"), "{record}");
+    assert!(
+        record["operazioni"][0]["motivo"]
+            .as_str()
+            .unwrap()
+            .contains("cli"),
+        "{record}"
+    );
     assert_eq!(case.chat.calls(), 0);
     assert_eq!(case.registry.launched.load(Ordering::SeqCst), 0);
 }
@@ -911,12 +1428,26 @@ fn the_fake_launcher_opens_nothing_and_says_so() {
     let clock = ManualClock::fixed(WallTime::parse_iso(&instant(22, 9, 0)).unwrap());
     let store = Store::at(&folder).unwrap().with_clock(clock.clone());
     let holder = Holder::new(HOLDER).unwrap();
-    assert!(store.acquire_lock(&reserved(), &holder, ttl()).unwrap().is_ok());
-    let operations = Operations::new(Source::Document(dailies()), Arc::new(StoreSchedule::new(store.clone(), holder.clone())), ChatSurface::Open(Arc::new(Dry::new())))
-        .with_local(utc_local)
-        .with_home(Some(folder.clone()))
-        .with_closings(folder.join("giornalieri"));
-    let mut controller = Controller::new(Options::default(), empty_ports(&store, &clock, &holder), WakeUp::new(ProbeConsent::Refused)).with_before_precheck(Box::new(operations));
+    assert!(
+        store
+            .acquire_lock(&reserved(), &holder, ttl())
+            .unwrap()
+            .is_ok()
+    );
+    let operations = Operations::new(
+        Source::Document(dailies()),
+        Arc::new(StoreSchedule::new(store.clone(), holder.clone())),
+        ChatSurface::Open(Arc::new(Dry::new())),
+    )
+    .with_local(utc_local)
+    .with_home(Some(folder.clone()))
+    .with_closings(folder.join("giornalieri"));
+    let mut controller = Controller::new(
+        Options::default(),
+        empty_ports(&store, &clock, &holder),
+        WakeUp::new(ProbeConsent::Refused),
+    )
+    .with_before_precheck(Box::new(operations));
     let record = controller.tick(false).unwrap();
     assert_eq!(voices(&record), pairs(&[("giornalieri", "lanciata")]));
     assert_eq!(record["operazioni"][0]["adapter"], "finto");
@@ -925,7 +1456,13 @@ fn the_fake_launcher_opens_nothing_and_says_so() {
 /// `test_se_non_si_puo_scrivere_lo_stato_non_si_lancia`.
 #[test]
 fn when_the_state_cannot_be_written_nothing_opens() {
-    let mut case = Case::new("no-write", Setup { failing_write: Some("busy"), ..Setup::of(dailies()) });
+    let mut case = Case::new(
+        "no-write",
+        Setup {
+            failing_write: Some("busy"),
+            ..Setup::of(dailies())
+        },
+    );
     let record = case.at(22, 9, 0);
     assert_eq!(case.chat.calls(), 0);
     assert_eq!(record["operazioni_errore"], "busy");
@@ -961,14 +1498,26 @@ fn an_entry_not_active_or_a_configuration_missing_or_broken() {
     let mut case = Case::new("off", Setup::of(off));
     assert_eq!(voices(&case.at(22, 9, 0)), pairs(&[]));
     let missing = case.folder.join("non-c-e.json");
-    case.restart(Setup { config: Source::File(missing), ..Setup::of(dailies()) });
+    case.restart(Setup {
+        config: Source::File(missing),
+        ..Setup::of(dailies())
+    });
     assert_eq!(voices(&case.at(22, 9, 5)), pairs(&[]));
     let broken = case.folder.join("rotto.json");
     fs::write(&broken, "{non json").unwrap();
-    case.restart(Setup { config: Source::File(broken), ..Setup::of(dailies()) });
+    case.restart(Setup {
+        config: Source::File(broken),
+        ..Setup::of(dailies())
+    });
     let record = case.at(22, 9, 10);
     assert_eq!(voices(&record), pairs(&[]));
-    assert!(record["operazioni_config"][0].as_str().unwrap().contains("rotto.json"), "{record}");
+    assert!(
+        record["operazioni_config"][0]
+            .as_str()
+            .unwrap()
+            .contains("rotto.json"),
+        "{record}"
+    );
     assert_eq!(record["decisione"], "attesa-idle");
 }
 
@@ -978,22 +1527,55 @@ fn the_configuration_is_read_from_a_file() {
     let folder = regia_conformance::prepare_state_dir("schedule-file-config-source");
     let file = folder.join("ops.json");
     fs::write(&file, dailies().to_string()).unwrap();
-    let mut case = Case::new("file-config", Setup { config: Source::File(file), ..Setup::of(dailies()) });
-    assert_eq!(voices(&case.at(22, 9, 0)), pairs(&[("giornalieri", "lanciata")]));
+    let mut case = Case::new(
+        "file-config",
+        Setup {
+            config: Source::File(file),
+            ..Setup::of(dailies())
+        },
+    );
+    assert_eq!(
+        voices(&case.at(22, 9, 0)),
+        pairs(&[("giornalieri", "lanciata")])
+    );
 }
 
 /// `test_due_operazioni_indipendenti`.
 #[test]
 fn two_independent_operations() {
     let mut two = dailies();
-    two["operazioni"].as_array_mut().unwrap().push(evening()["operazioni"][0].clone());
+    two["operazioni"]
+        .as_array_mut()
+        .unwrap()
+        .push(evening()["operazioni"][0].clone());
     let mut case = Case::new("two", Setup::of(two));
-    assert_eq!(voices(&case.at(22, 9, 0)), pairs(&[("giornalieri", "lanciata")]));
+    assert_eq!(
+        voices(&case.at(22, 9, 0)),
+        pairs(&[("giornalieri", "lanciata")])
+    );
     let record = case.at(24, 18, 5);
-    let launched: Vec<(String, String)> = voices(&record).into_iter().filter(|(_, action)| action == "lanciata").collect();
-    assert_eq!(launched, pairs(&[("sera", "lanciata")]), "Saturday: only the second");
-    assert_eq!(record["operazioni"][0]["giorni"], json!(["2026-10-23"]), "Friday: both skipped");
-    let names: Vec<String> = case.chat.calls.lock().unwrap().iter().map(|call| call.label.as_str().to_owned()).collect();
+    let launched: Vec<(String, String)> = voices(&record)
+        .into_iter()
+        .filter(|(_, action)| action == "lanciata")
+        .collect();
+    assert_eq!(
+        launched,
+        pairs(&[("sera", "lanciata")]),
+        "Saturday: only the second"
+    );
+    assert_eq!(
+        record["operazioni"][0]["giorni"],
+        json!(["2026-10-23"]),
+        "Friday: both skipped"
+    );
+    let names: Vec<String> = case
+        .chat
+        .calls
+        .lock()
+        .unwrap()
+        .iter()
+        .map(|call| call.label.as_str().to_owned())
+        .collect();
     assert_eq!(names, ["giornalieri", "sera"]);
 }
 
@@ -1008,11 +1590,19 @@ fn a_lock_stolen_before_the_chat_opens_no_chat_and_marks_nothing() {
     let (store, holder) = (case.store.clone(), case.holder.clone());
     *case.cursors.after_start_read.lock().unwrap() = Some(Box::new(move || {
         assert!(store.release_lock(&reserved(), &holder).unwrap().is_ok());
-        assert!(store.acquire_lock(&reserved(), &Holder::new(THIEF).unwrap(), ttl()).unwrap().is_ok());
+        assert!(
+            store
+                .acquire_lock(&reserved(), &Holder::new(THIEF).unwrap(), ttl())
+                .unwrap()
+                .is_ok()
+        );
     }));
     case.move_to(22, 18, 5);
     let outcome = case.controller.tick(false);
-    assert!(matches!(outcome, Err(TickError::LockLost(_))), "{outcome:?}");
+    assert!(
+        matches!(outcome, Err(TickError::LockLost(_))),
+        "{outcome:?}"
+    );
     assert_eq!(case.chat.calls(), 0);
     match case.store.lock_status(&reserved()).unwrap() {
         LockStatus::Held(view) => assert_eq!(view.holder(), Some(THIEF)),
@@ -1027,14 +1617,34 @@ fn a_lock_stolen_before_the_chat_opens_no_chat_and_marks_nothing() {
 fn the_cursors_are_the_lock_holder_s_only() {
     let case = Case::new("582", Setup::of(dailies()));
     let state = StoreSchedule::new(case.store.clone(), case.holder.clone());
-    let entry = |outcome: &str| Map::from_iter([("giornalieri".to_owned(), json!({"giorno": "2026-10-22", "esito": outcome}))]);
+    let entry = |outcome: &str| {
+        Map::from_iter([(
+            "giornalieri".to_owned(),
+            json!({"giorno": "2026-10-22", "esito": outcome}),
+        )])
+    };
     state.write(&entry("lanciata")).unwrap();
-    assert_eq!(case.operations_cursor()["ops"]["giornalieri"]["esito"], "lanciata");
+    assert_eq!(
+        case.operations_cursor()["ops"]["giornalieri"]["esito"],
+        "lanciata"
+    );
     case.clock.advance(601.0);
-    assert!(case.store.acquire_lock(&reserved(), &Holder::new(THIEF).unwrap(), ttl()).unwrap().is_ok());
-    assert!(matches!(state.write(&entry("in-corso")), Err(StateError::LockLost(_))));
+    assert!(
+        case.store
+            .acquire_lock(&reserved(), &Holder::new(THIEF).unwrap(), ttl())
+            .unwrap()
+            .is_ok()
+    );
+    assert!(matches!(
+        state.write(&entry("in-corso")),
+        Err(StateError::LockLost(_))
+    ));
     assert!(matches!(state.operations(), Err(StateError::LockLost(_))));
-    assert_eq!(case.operations_cursor()["ops"]["giornalieri"]["esito"], "lanciata", "nothing written after the lock passed");
+    assert_eq!(
+        case.operations_cursor()["ops"]["giornalieri"]["esito"],
+        "lanciata",
+        "nothing written after the lock passed"
+    );
     assert_eq!(case.operations_cursor()["v"], 1);
 }
 
@@ -1045,29 +1655,93 @@ fn the_cursors_are_the_lock_holder_s_only() {
 /// no marker, and the session is the one to resume.
 #[test]
 fn a_step_launched_on_orca_keeps_its_marker_and_resumes_only_a_found_session() {
-    let receipt = |adapter: &str, session: &str, orca: Option<&str>, transcript: Option<&str>| StepReceipt {
-        adapter: adapter.to_owned(),
-        agent: "claude".to_owned(),
-        model: Some("opus".to_owned()),
-        effort: Some("high".to_owned()),
-        session: Some(session.to_owned()),
-        transcript: transcript.map(str::to_owned),
-        pid: None,
-        log: None,
-        started: true,
-        surface_session: orca.map(str::to_owned),
-        marker: Some("do the step".to_owned()),
+    let receipt =
+        |adapter: &str, session: &str, orca: Option<&str>, transcript: Option<&str>| StepReceipt {
+            adapter: adapter.to_owned(),
+            agent: "claude".to_owned(),
+            model: Some("opus".to_owned()),
+            effort: Some("high".to_owned()),
+            session: Some(session.to_owned()),
+            transcript: transcript.map(str::to_owned),
+            pid: None,
+            log: None,
+            started: true,
+            surface_session: orca.map(str::to_owned),
+            marker: Some("do the step".to_owned()),
+        };
+    let record = |receipt: &StepReceipt| {
+        new_record(
+            &LaunchedStep {
+                project: "alpha",
+                folder: "/projects/alpha",
+                prompt: "do the step",
+                receipt,
+            },
+            secs(22, 9, 0),
+        )
     };
-    let record = |receipt: &StepReceipt| new_record(&LaunchedStep { project: "alpha", folder: "/projects/alpha", prompt: "do the step", receipt }, secs(22, 9, 0));
-    let (key, found) = record(&receipt("orca", "claude-uuid", Some("orca-id"), Some("/sessions/claude-uuid.jsonl")));
+    let (key, found) = record(&receipt(
+        "orca",
+        "claude-uuid",
+        Some("orca-id"),
+        Some("/sessions/claude-uuid.jsonl"),
+    ));
     assert_eq!(key, "alpha/claude-uuid");
-    assert_eq!((found["sessione_resume"].clone(), found["sessione_orca"].clone(), found["marcatore"].clone()), (json!("claude-uuid"), json!("orca-id"), json!("do the step")));
+    assert_eq!(
+        (
+            found["sessione_resume"].clone(),
+            found["sessione_orca"].clone(),
+            found["marcatore"].clone()
+        ),
+        (json!("claude-uuid"), json!("orca-id"), json!("do the step"))
+    );
     let (key, not_found) = record(&receipt("orca", "orca-id", Some("orca-id"), None));
-    assert_eq!(key, "alpha/orca-id", "the key is the session, as the prototype's `chiave_passo`");
-    assert_eq!((not_found["sessione_resume"].clone(), not_found["marcatore"].clone()), (Value::Null, json!("do the step")));
-    let (_, same) = record(&receipt("orca", "orca-id", Some("orca-id"), Some("/sessions/x.jsonl")));
-    assert_eq!(same["sessione_resume"], Value::Null, "the session is Orca's own id: nothing to resume");
-    let (_, cli) = record(&receipt("cli", "cli-uuid", None, Some("/sessions/cli-uuid.jsonl")));
-    assert_eq!((cli["sessione_resume"].clone(), cli["marcatore"].clone(), cli["adapter"].clone()), (json!("cli-uuid"), Value::Null, json!("cli")));
-    assert_eq!((found["stato"].clone(), found["origine"].clone(), found["avviato"].clone()), (json!("lanciato"), json!("controller"), json!("2026-10-22T09:00:00Z")));
+    assert_eq!(
+        key, "alpha/orca-id",
+        "the key is the session, as the prototype's `chiave_passo`"
+    );
+    assert_eq!(
+        (
+            not_found["sessione_resume"].clone(),
+            not_found["marcatore"].clone()
+        ),
+        (Value::Null, json!("do the step"))
+    );
+    let (_, same) = record(&receipt(
+        "orca",
+        "orca-id",
+        Some("orca-id"),
+        Some("/sessions/x.jsonl"),
+    ));
+    assert_eq!(
+        same["sessione_resume"],
+        Value::Null,
+        "the session is Orca's own id: nothing to resume"
+    );
+    let (_, cli) = record(&receipt(
+        "cli",
+        "cli-uuid",
+        None,
+        Some("/sessions/cli-uuid.jsonl"),
+    ));
+    assert_eq!(
+        (
+            cli["sessione_resume"].clone(),
+            cli["marcatore"].clone(),
+            cli["adapter"].clone()
+        ),
+        (json!("cli-uuid"), Value::Null, json!("cli"))
+    );
+    assert_eq!(
+        (
+            found["stato"].clone(),
+            found["origine"].clone(),
+            found["avviato"].clone()
+        ),
+        (
+            json!("lanciato"),
+            json!("controller"),
+            json!("2026-10-22T09:00:00Z")
+        )
+    );
 }

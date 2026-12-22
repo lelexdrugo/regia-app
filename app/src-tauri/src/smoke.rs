@@ -17,7 +17,10 @@ const WATCHDOG: Duration = Duration::from_secs(90);
 pub fn start_watchdog() {
     std::thread::spawn(|| {
         std::thread::sleep(WATCHDOG);
-        eprintln!("smoke: the webview sent no report in {} s", WATCHDOG.as_secs());
+        eprintln!(
+            "smoke: the webview sent no report in {} s",
+            WATCHDOG.as_secs()
+        );
         std::process::exit(2);
     });
 }
@@ -59,11 +62,16 @@ pub fn smoke_corpus() -> Vec<Value> {
 /// passed, 1 otherwise, with the failures on stderr.
 #[tauri::command]
 pub fn smoke_report<R: Runtime>(app: AppHandle<R>, report: Value) -> Result<(), String> {
-    let path = std::env::var(regia_identity::env_var("SMOKE_OUT")).map_err(|error| error.to_string())?;
+    let path =
+        std::env::var(regia_identity::env_var("SMOKE_OUT")).map_err(|error| error.to_string())?;
     std::fs::write(path, report.to_string()).map_err(|error| error.to_string())?;
     let failures = match serde_json::from_value::<Vec<Check>>(report["checks"].clone()) {
         Ok(checks) if checks.is_empty() => vec!["the webview ran no check".to_owned()],
-        Ok(checks) => checks.iter().filter(|check| !check.ok).map(|check| format!("{}: {}", check.name, check.detail)).collect(),
+        Ok(checks) => checks
+            .iter()
+            .filter(|check| !check.ok)
+            .map(|check| format!("{}: {}", check.name, check.detail))
+            .collect(),
         Err(error) => vec![format!("the report has no list of checks: {error}")],
     };
     for failure in &failures {

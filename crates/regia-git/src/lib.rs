@@ -24,7 +24,12 @@ mod git;
 mod link;
 mod warnings;
 
-pub use dossier::{Checkpoint, DossierSync, Outcome, given_paths, named_files, named_paths, sync, sync_only, sync_only_with, sync_with};
+pub use dossier::{
+    Checkpoint, DossierSync, Outcome, given_paths, named_files, named_paths, sync, sync_only,
+    sync_only_with, sync_with,
+};
 pub use git::{Git, GitDate, Run, TIMEOUT};
 pub use link::{FirstPush, LinkError, Linked, PushStep, first_push, is_repo, link, other_origin};
-pub use warnings::{DossierProject, Problem, Warning, WarningsRequest, dossier_warnings, dossier_warnings_with};
+pub use warnings::{
+    DossierProject, Problem, Warning, WarningsRequest, dossier_warnings, dossier_warnings_with,
+};

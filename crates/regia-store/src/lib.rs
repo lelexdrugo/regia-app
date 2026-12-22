@@ -35,25 +35,38 @@ use std::time::Duration;
 
 use serde_json::{Number, Value};
 
-pub use budget::{BudgetError, MIN_INTERVAL_S, NO_VALUE, NOTE_OVERTAKEN, NOTE_RUNNING, PROBE_TTL_S, PROBE_WAIT, UPDATE_FAILED};
+pub use budget::{
+    BudgetError, MIN_INTERVAL_S, NO_VALUE, NOTE_OVERTAKEN, NOTE_RUNNING, PROBE_TTL_S, PROBE_WAIT,
+    UPDATE_FAILED,
+};
 pub use clock::{Clock, ManualClock, SystemClock};
+pub use compaction::{
+    Compacted, CompactionError, CompactionPolicy, compact_declarations, log_folder,
+};
 pub use cursor::CursorName;
 pub use db::{BUSY_WAIT, Row, SqliteError};
-pub use compaction::{Compacted, CompactionError, CompactionPolicy, compact_declarations, log_folder};
-pub use declaration_reader::{LogReadError, LoggedDeclaration, declared_instant, read_declarations, split_lines};
-pub use declarations::{Declaration, DeclarationError, Declared, SessionIds, declarations_folder, step_role, write_declaration};
+pub use declaration_reader::{
+    LogReadError, LoggedDeclaration, declared_instant, read_declarations, split_lines,
+};
+pub use declarations::{
+    Declaration, DeclarationError, Declared, SessionIds, declarations_folder, step_role,
+    write_declaration,
+};
 pub use folder::{database_name, default_folder, is_within, temporary_folder};
 pub use held::{AsHolder, Fenced};
 pub use lease::{LeaseEntry, TaskNumber};
 pub use lock::{LockOutcome, LockState, LockStatus, LockView, ViewField};
 pub use state_file::{read_state_file, remove_state_file, write_state_file};
 pub use step::{
-    EventsCursor, EventsParts, OpenedStep, OwnComment, OwnParts, StepClosing, StepOpening, generated_holder, generated_holder_prefix, reports_folder,
-    step_commit_message,
+    EventsCursor, EventsParts, OpenedStep, OwnComment, OwnParts, StepClosing, StepOpening,
+    generated_holder, generated_holder_prefix, reports_folder, step_commit_message,
 };
 pub use time::{Precision, WallTime};
+pub use usage::{
+    CacheInfo, NO_DATA, ProviderUsage, Reading, Served, TokenState, TokenStatus, UsageStatus,
+    Window, round_to_tenth,
+};
 pub use work::{WorkCleaned, WorkError, WorkPolicy, clean_work, work_folder};
-pub use usage::{CacheInfo, NO_DATA, ProviderUsage, Reading, Served, TokenState, TokenStatus, UsageStatus, Window, round_to_tenth};
 
 /// The state database of one folder, and the clock its expiries are read on.
 #[derive(Debug, Clone)]
@@ -83,7 +96,11 @@ impl Store {
         let folder = folder.into();
         folder::check(&folder)?;
         folder::create(&folder)?;
-        Ok(Self { db: db::Database::new(folder, BUSY_WAIT), clock: Arc::new(SystemClock), probe_wait: PROBE_WAIT })
+        Ok(Self {
+            db: db::Database::new(folder, BUSY_WAIT),
+            clock: Arc::new(SystemClock),
+            probe_wait: PROBE_WAIT,
+        })
     }
 
     /// Reads time from `clock` instead of the system.
@@ -131,7 +148,11 @@ pub enum StoreError {
         folder.display(),
         temporary.display()
     )]
-    TemporaryFolder { folder: PathBuf, temporary: PathBuf, variable: String },
+    TemporaryFolder {
+        folder: PathBuf,
+        temporary: PathBuf,
+        variable: String,
+    },
     #[error("cannot create the state folder {}", folder.display())]
     CreateFolder {
         folder: PathBuf,
@@ -185,9 +206,15 @@ impl ProjectId {
     pub fn new(id: impl Into<String>) -> Result<Self, InvalidArgument> {
         let id = id.into();
         let mut bytes = id.bytes();
-        let valid = bytes.next().is_some_and(|first| first.is_ascii_lowercase() || first.is_ascii_digit())
+        let valid = bytes
+            .next()
+            .is_some_and(|first| first.is_ascii_lowercase() || first.is_ascii_digit())
             && bytes.all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'-');
-        if valid { Ok(Self(id)) } else { Err(InvalidArgument::Project(id)) }
+        if valid {
+            Ok(Self(id))
+        } else {
+            Err(InvalidArgument::Project(id))
+        }
     }
 
     #[must_use]
@@ -221,8 +248,14 @@ impl Holder {
     pub fn new(holder: impl Into<String>) -> Result<Self, InvalidArgument> {
         let holder = holder.into();
         // Python's whitespace is Unicode's, plus the four ASCII separators U+001C to U+001F.
-        let blank = holder.chars().all(|c| c.is_whitespace() || ('\u{1c}'..='\u{1f}').contains(&c));
-        if blank { Err(InvalidArgument::Holder) } else { Ok(Self(holder)) }
+        let blank = holder
+            .chars()
+            .all(|c| c.is_whitespace() || ('\u{1c}'..='\u{1f}').contains(&c));
+        if blank {
+            Err(InvalidArgument::Holder)
+        } else {
+            Ok(Self(holder))
+        }
     }
 
     #[must_use]
@@ -261,7 +294,10 @@ impl Ttl {
         if secs == 0 {
             return Err(InvalidArgument::Ttl(0.0));
         }
-        Ok(Self { secs: secs as f64, whole: true })
+        Ok(Self {
+            secs: secs as f64,
+            whole: true,
+        })
     }
 
     /// # Errors
@@ -302,13 +338,20 @@ mod tests {
         }
         assert!(Holder::new("w1").is_ok());
         for blank in ["", " ", "\t\n", "\u{1c}", "\u{3000}"] {
-            assert_eq!(Holder::new(blank), Err(InvalidArgument::Holder), "{blank:?}");
+            assert_eq!(
+                Holder::new(blank),
+                Err(InvalidArgument::Holder),
+                "{blank:?}"
+            );
         }
         assert!(Ttl::from_secs(0).is_err());
         for bad in [0.0, -1.0, f64::NAN, f64::INFINITY] {
             assert!(Ttl::from_secs_f64(bad).is_err(), "{bad}");
         }
         assert_eq!(Ttl::from_secs(600).map(Ttl::to_json), Ok(Value::from(600)));
-        assert_eq!(Ttl::from_secs_f64(0.05).map(Ttl::to_json), Ok(Value::from(0.05)));
+        assert_eq!(
+            Ttl::from_secs_f64(0.05).map(Ttl::to_json),
+            Ok(Value::from(0.05))
+        );
     }
 }

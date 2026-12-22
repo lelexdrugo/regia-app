@@ -57,7 +57,12 @@ pub enum DueReason {
     /// Parent issues closed: their numbers.
     EndOfPhase(Vec<Json>),
     /// Changes since the last milestone, or since the start when there is none.
-    Changes { since_start: bool, issues: usize, reports: usize, commits: usize },
+    Changes {
+        since_start: bool,
+        issues: usize,
+        reports: usize,
+        commits: usize,
+    },
 }
 
 #[derive(Debug, Clone)]
@@ -76,7 +81,10 @@ pub struct DueSettings {
 
 impl Default for DueSettings {
     fn default() -> DueSettings {
-        DueSettings { stall_hours: format().due.stall_hours, round_cap: format().due.round_cap }
+        DueSettings {
+            stall_hours: format().due.stall_hours,
+            round_cap: format().due.round_cap,
+        }
     }
 }
 
@@ -116,7 +124,11 @@ pub fn due(
     git: &dyn ProjectGit,
 ) -> Result<Due, CollectError> {
     if manual {
-        return Ok(Due { due: true, reason: DueReason::Manual, kind: Some(DueKind::Manual) });
+        return Ok(Due {
+            due: true,
+            reason: DueReason::Manual,
+            kind: Some(DueKind::Manual),
+        });
     }
     let format = format();
     let milestones = milestones(folder)?;
@@ -125,12 +137,25 @@ pub fn due(
     let mk = &format.milestone;
     let instant = |milestone: &Object| {
         let ts = milestone.value(&mk.ts).as_str().unwrap_or_default();
-        parse_ts(ts).ok_or_else(|| MoviolaError::NotAnInstant { id: milestone.value(&mk.id).as_str().unwrap_or_default().to_owned(), ts: ts.to_owned() })
+        parse_ts(ts).ok_or_else(|| MoviolaError::NotAnInstant {
+            id: milestone
+                .value(&mk.id)
+                .as_str()
+                .unwrap_or_default()
+                .to_owned(),
+            ts: ts.to_owned(),
+        })
     };
     let mut made_today = None;
     for milestone in &milestones {
         if instant(milestone)?.format("%Y-%m-%d").to_string() == today {
-            made_today = Some(milestone.value(&mk.id).as_str().unwrap_or_default().to_owned());
+            made_today = Some(
+                milestone
+                    .value(&mk.id)
+                    .as_str()
+                    .unwrap_or_default()
+                    .to_owned(),
+            );
         }
     }
 
@@ -138,11 +163,21 @@ pub fn due(
     let reports = read_reports(folder)?;
     for fact in &facts.reports {
         let name = fact.path.rsplit('/').next().unwrap_or_default();
-        let Some(report) = reports.iter().rev().find(|report| report.file == name) else { continue };
+        let Some(report) = reports.iter().rev().find(|report| report.file == name) else {
+            continue;
+        };
         if report.kind.as_str() == Some(format.report.failed.as_str()) {
-            exceptions.push(Exception::Failed { task: report.task, path: fact.path.clone() });
-        } else if report.checks.iter().any(|check| check.value(&format.check.outcome).as_str() == Some(format.due.defects.as_str())) {
-            exceptions.push(Exception::Defects { task: report.task, path: fact.path.clone() });
+            exceptions.push(Exception::Failed {
+                task: report.task,
+                path: fact.path.clone(),
+            });
+        } else if report.checks.iter().any(|check| {
+            check.value(&format.check.outcome).as_str() == Some(format.due.defects.as_str())
+        }) {
+            exceptions.push(Exception::Defects {
+                task: report.task,
+                path: fact.path.clone(),
+            });
         }
     }
     let last = milestones.last().map(instant).transpose()?;
@@ -151,22 +186,36 @@ pub fn due(
     for issue in by_number(issues)? {
         let Some(at) = updated(issue) else { continue };
         let open = issue.value(&keys.state).as_str() == Some(keys.open.as_str());
-        let stalled = label.as_deref().is_some_and(|label| issue.value(&keys.status).as_str() == Some(label));
+        let stalled = label
+            .as_deref()
+            .is_some_and(|label| issue.value(&keys.status).as_str() == Some(label));
         if !(open && stalled) {
             continue;
         }
         // Hours past what an instant holds never begin a stall, where the prototype stops on an `OverflowError`.
-        let Some(begins) = Duration::try_hours(settings.stall_hours).and_then(|hours| at.checked_add_signed(hours)) else { continue };
+        let Some(begins) = Duration::try_hours(settings.stall_hours)
+            .and_then(|hours| at.checked_add_signed(hours))
+        else {
+            continue;
+        };
         if begins <= now && last.is_none_or(|last| last <= begins) {
             let hours = (now - at).num_seconds().div_euclid(3600);
-            exceptions.push(Exception::Stall { number: issue.value(&keys.number).clone(), hours });
+            exceptions.push(Exception::Stall {
+                number: issue.value(&keys.number).clone(),
+                hours,
+            });
         }
     }
     let ak = &format.aggregate;
-    let invalid = |problem: String| MoviolaError::Invalid { place: format.aggregates.clone(), problem };
+    let invalid = |problem: String| MoviolaError::Invalid {
+        place: format.aggregates.clone(),
+        problem,
+    };
     for row in &facts.aggregates {
         let round = row.value(&ak.round);
-        if !at_cap(round, settings.round_cap).ok_or_else(|| invalid(format!("`{}` is not a number", ak.round)))? {
+        if !at_cap(round, settings.round_cap)
+            .ok_or_else(|| invalid(format!("`{}` is not a number", ak.round)))?
+        {
             continue;
         }
         // The prototype names the task and the round of a row at the cap: a row without them stops it (`KeyError`).
@@ -175,26 +224,65 @@ pub fn due(
                 return Err(invalid(format!("a row at the cap of rounds has no `{key}`")).into());
             }
         }
-        exceptions.push(Exception::Rounds { task: row.value(&ak.task).clone(), round: round.clone(), cap: settings.round_cap });
+        exceptions.push(Exception::Rounds {
+            task: row.value(&ak.task).clone(),
+            round: round.clone(),
+            cap: settings.round_cap,
+        });
     }
     if !exceptions.is_empty() {
-        return Ok(Due { due: true, reason: DueReason::Exceptions(exceptions), kind: Some(DueKind::Exception) });
+        return Ok(Due {
+            due: true,
+            reason: DueReason::Exceptions(exceptions),
+            kind: Some(DueKind::Exception),
+        });
     }
 
-    let phase: Vec<Json> = facts.issues.closed.iter().filter(|fact| fact.parent || fact.objective).map(|fact| fact.number.clone()).collect();
+    let phase: Vec<Json> = facts
+        .issues
+        .closed
+        .iter()
+        .filter(|fact| fact.parent || fact.objective)
+        .map(|fact| fact.number.clone())
+        .collect();
     let issues = facts.issues.closed.len() + facts.issues.changed.len();
     let (reports, commits) = (facts.reports.len(), facts.commits.list.len());
     let changed = issues + reports + commits > 0;
     if let Some(id) = made_today {
-        let reason = if !phase.is_empty() || changed { DueReason::DailyCap(id) } else { DueReason::NoChange };
-        return Ok(Due { due: false, reason, kind: None });
+        let reason = if !phase.is_empty() || changed {
+            DueReason::DailyCap(id)
+        } else {
+            DueReason::NoChange
+        };
+        return Ok(Due {
+            due: false,
+            reason,
+            kind: None,
+        });
     }
     if !phase.is_empty() {
-        return Ok(Due { due: true, reason: DueReason::EndOfPhase(phase), kind: Some(DueKind::EndOfPhase) });
+        return Ok(Due {
+            due: true,
+            reason: DueReason::EndOfPhase(phase),
+            kind: Some(DueKind::EndOfPhase),
+        });
     }
     if changed {
-        let reason = DueReason::Changes { since_start: milestones.is_empty(), issues, reports, commits };
-        return Ok(Due { due: true, reason, kind: Some(DueKind::Periodic) });
+        let reason = DueReason::Changes {
+            since_start: milestones.is_empty(),
+            issues,
+            reports,
+            commits,
+        };
+        return Ok(Due {
+            due: true,
+            reason,
+            kind: Some(DueKind::Periodic),
+        });
     }
-    Ok(Due { due: false, reason: DueReason::NoChange, kind: None })
+    Ok(Due {
+        due: false,
+        reason: DueReason::NoChange,
+        kind: None,
+    })
 }

@@ -5,7 +5,9 @@
 //! diagram and the errors are the catalog's (`locales/*/plan.ftl`).
 
 use clap::{ArgGroup, Parser};
-use regia_core::plan::{self, DEFAULT_MAX_NODES, Issues, Note, PlanGraph, Quoted, Scope, TREE_TITLE, TreeLine};
+use regia_core::plan::{
+    self, DEFAULT_MAX_NODES, Issues, Note, PlanGraph, Quoted, Scope, TREE_TITLE, TreeLine,
+};
 use regia_core::{GraphOrder, Metrics, Task, Tracker, TrackerBinding, graph_order};
 use regia_github::GhTracker;
 use regia_i18n::Catalog;
@@ -46,7 +48,11 @@ struct PlanArgs {
 
 /// `command` natively, if it is `plan`: its exit code, or the error to print.
 pub(crate) fn run(command: &str, args: &[String], catalog: &Catalog) -> Option<Result<u8, String>> {
-    (command == COMMAND).then(|| parse::<PlanArgs>(command, args).map(|args| plan(&args, catalog)).unwrap_or_else(Ok))
+    (command == COMMAND).then(|| {
+        parse::<PlanArgs>(command, args)
+            .map(|args| plan(&args, catalog))
+            .unwrap_or_else(Ok)
+    })
 }
 
 /// A number given to `option`, read as the prototype's parser reads it, with Python's `int()`.
@@ -57,11 +63,18 @@ fn number(option: &str, text: &str) -> Result<i64, String> {
 /// The cap is checked before the tracker is read; the root and the project after, on every issue read.
 fn plan(args: &PlanArgs, catalog: &Catalog) -> Result<u8, String> {
     let default = i64::try_from(DEFAULT_MAX_NODES).unwrap_or(i64::MAX);
-    let max_nodes = args.max_nodes.as_deref().map_or(Ok(default), |text| number(MAX_NODES, text))?;
+    let max_nodes = args
+        .max_nodes
+        .as_deref()
+        .map_or(Ok(default), |text| number(MAX_NODES, text))?;
     if max_nodes < 1 {
         return Err(catalog.message_with("plan-max-nodes", "option", MAX_NODES));
     }
-    let root = args.root.as_deref().map(|text| number(ROOT, text)).transpose()?;
+    let root = args
+        .root
+        .as_deref()
+        .map(|text| number(ROOT, text))
+        .transpose()?;
     let config = crate::tracker_config()?;
     let binding = TrackerBinding::new(&config).map_err(|error| error.to_string())?;
     // Every issue, closed ones too: an open sub-issue under a closed parent is still in the root's tree. Each status is
@@ -75,18 +88,40 @@ fn plan(args: &PlanArgs, catalog: &Catalog) -> Result<u8, String> {
     let measured = graph_order(&tasks);
     let issues = Issues::new(&tasks, &measured);
     let scope = match (root, args.project.as_deref()) {
-        (Some(root), _) => match u64::try_from(root).ok().filter(|root| issues.task(*root).is_some()) {
+        (Some(root), _) => match u64::try_from(root)
+            .ok()
+            .filter(|root| issues.task(*root).is_some())
+        {
             Some(root) => Scope::Root(root),
-            None => return Err(catalog.message_with("plan-root-missing", "number", &root.to_string())),
+            None => {
+                return Err(catalog.message_with("plan-root-missing", "number", &root.to_string()));
+            }
         },
         (None, Some(project)) if issues.has_project(project) => Scope::Project(project),
-        (None, Some(project)) => return Err(catalog.message_with("plan-project-missing", "project", project)),
+        (None, Some(project)) => {
+            return Err(catalog.message_with("plan-project-missing", "project", project));
+        }
         (None, None) => return Err(format!("{ROOT} or {PROJECT} is required")),
     };
-    let graph = plan::plan_graph(&issues, scope, usize::try_from(max_nodes).unwrap_or(usize::MAX));
+    let graph = plan::plan_graph(
+        &issues,
+        scope,
+        usize::try_from(max_nodes).unwrap_or(usize::MAX),
+    );
     let command = command_line(root, args.project.as_deref(), args.mermaid, max_nodes);
     let date = Clock::read()?.today().format("%Y-%m-%d").to_string();
-    let diagram = args.mermaid.then(|| plan::diagram(&issues, &graph, &binding, Quoted { command: &command, root_option: ROOT, date: &date }));
+    let diagram = args.mermaid.then(|| {
+        plan::diagram(
+            &issues,
+            &graph,
+            &binding,
+            Quoted {
+                command: &command,
+                root_option: ROOT,
+                date: &date,
+            },
+        )
+    });
     if args.json {
         let output = plan::output(&issues, &graph, command, date, diagram);
         print_json(&serde_json::to_value(&output).map_err(|error| error.to_string())?)?;
@@ -123,13 +158,33 @@ fn command_line(root: Option<i64>, project: Option<&str>, mermaid: bool, max_nod
 
 /// The graph's warnings on what the plan draws, on stderr, beside its text.
 fn warn_about(measured: &GraphOrder, graph: &PlanGraph, catalog: &Catalog) {
-    let numbers = |list: &[u64]| list.iter().map(|number| format!("#{number}")).collect::<Vec<_>>().join(", ");
-    for cycle in measured.cycles.iter().filter(|cycle| cycle.iter().any(|number| graph.nodes.contains(number))) {
-        eprintln!("  ! {}", catalog.message_with("brief-cycle", "reason", &numbers(cycle)));
+    let numbers = |list: &[u64]| {
+        list.iter()
+            .map(|number| format!("#{number}"))
+            .collect::<Vec<_>>()
+            .join(", ")
+    };
+    for cycle in measured
+        .cycles
+        .iter()
+        .filter(|cycle| cycle.iter().any(|number| graph.nodes.contains(number)))
+    {
+        eprintln!(
+            "  ! {}",
+            catalog.message_with("brief-cycle", "reason", &numbers(cycle))
+        );
     }
-    let truncated: Vec<u64> = measured.truncated.iter().copied().filter(|number| graph.nodes.contains(number)).collect();
+    let truncated: Vec<u64> = measured
+        .truncated
+        .iter()
+        .copied()
+        .filter(|number| graph.nodes.contains(number))
+        .collect();
     if !truncated.is_empty() {
-        eprintln!("  ! {}", catalog.message_with("brief-truncated", "reason", &numbers(&truncated)));
+        eprintln!(
+            "  ! {}",
+            catalog.message_with("brief-truncated", "reason", &numbers(&truncated))
+        );
     }
     let waiting: Vec<String> = measured
         .children_waiting
@@ -138,14 +193,20 @@ fn warn_about(measured: &GraphOrder, graph: &PlanGraph, catalog: &Catalog) {
         .map(|(child, parent)| format!("#{child} → #{parent}"))
         .collect();
     if !waiting.is_empty() {
-        eprintln!("  ! {}", catalog.message_with("plan-children-waiting", "edges", &waiting.join(", ")));
+        eprintln!(
+            "  ! {}",
+            catalog.message_with("plan-children-waiting", "edges", &waiting.join(", "))
+        );
     }
 }
 
 /// The markdown to paste: a line in bold with the day and the command line, then the fenced diagram.
 fn markdown(diagram: &str, command: &str, date: &str, catalog: &Catalog) -> String {
     let head = catalog.message_with("plan-markdown-head", "date", date);
-    format!("**{head}** (`{command}`; {})\n\n```mermaid\n{diagram}```\n", catalog.message("plan-markdown-legend"))
+    format!(
+        "**{head}** (`{command}`; {})\n\n```mermaid\n{diagram}```\n",
+        catalog.message("plan-markdown-legend")
+    )
 }
 
 /// What a task unblocks and its chain after a line of the tree, or that it is in a cycle; nothing if nothing is
@@ -154,24 +215,52 @@ fn measures_text(metrics: &Metrics, catalog: &Catalog) -> String {
     if metrics.cycle {
         return format!("  · {}", catalog.message("plan-cycle"));
     }
-    let Some(shown) = plan::measures(metrics) else { return String::new() };
+    let Some(shown) = plan::measures(metrics) else {
+        return String::new();
+    };
     let total = if shown.total == shown.unblocks {
         String::new()
     } else {
-        format!(" {}", catalog.message_with("plan-unblocks-total", "total", &shown.total.to_string()))
+        format!(
+            " {}",
+            catalog.message_with("plan-unblocks-total", "total", &shown.total.to_string())
+        )
     };
     let unblocks = catalog.message_with("plan-unblocks", "unblocks", &shown.unblocks.to_string());
-    format!("  · {unblocks}{total} · {}", catalog.message_with("plan-chain", "chain", &shown.chain.to_string()))
+    format!(
+        "  · {unblocks}{total} · {}",
+        catalog.message_with("plan-chain", "chain", &shown.chain.to_string())
+    )
 }
 
 fn note_text(note: &Note, catalog: &Catalog) -> String {
     match note {
-        Note::InboxHidden(list) => format!("{} {}", catalog.message_with("plan-note-inbox", "count", &list.len().to_string()), plan::numbers(list)),
-        Note::Nested(list) => format!("{} {}", catalog.message("plan-note-nested"), plan::edge_numbers(list)),
-        Note::Truncated { numbers, edges_lost, root_hint } => {
-            let cut = catalog.message_with("plan-note-truncated", "count", &numbers.len().to_string());
+        Note::InboxHidden(list) => format!(
+            "{} {}",
+            catalog.message_with("plan-note-inbox", "count", &list.len().to_string()),
+            plan::numbers(list)
+        ),
+        Note::Nested(list) => format!(
+            "{} {}",
+            catalog.message("plan-note-nested"),
+            plan::edge_numbers(list)
+        ),
+        Note::Truncated {
+            numbers,
+            edges_lost,
+            root_hint,
+        } => {
+            let cut =
+                catalog.message_with("plan-note-truncated", "count", &numbers.len().to_string());
             let lost = catalog.message_with("plan-note-lost", "lost", &edges_lost.to_string());
-            let hint = if *root_hint { format!(" · {}", catalog.message_with("plan-note-hint", "option", ROOT)) } else { String::new() };
+            let hint = if *root_hint {
+                format!(
+                    " · {}",
+                    catalog.message_with("plan-note-hint", "option", ROOT)
+                )
+            } else {
+                String::new()
+            };
             format!("{cut}, {lost} {}{hint}", plan::numbers(numbers))
         }
     }
@@ -185,14 +274,32 @@ fn tree_text(issues: &Issues, graph: &PlanGraph, catalog: &Catalog) -> String {
         let text = match line {
             TreeLine::Task(entry) => {
                 let task = entry.task;
-                let status = task.status.map_or_else(|| "—".to_owned(), |status| catalog.message(&format!("state-{}", status.id())));
-                let project = task.project.as_deref().filter(|project| !project.is_empty()).unwrap_or("?");
-                let outside = if entry.external { format!("  [{project}]") } else { String::new() };
+                let status = task.status.map_or_else(
+                    || "—".to_owned(),
+                    |status| catalog.message(&format!("state-{}", status.id())),
+                );
+                let project = task
+                    .project
+                    .as_deref()
+                    .filter(|project| !project.is_empty())
+                    .unwrap_or("?");
+                let outside = if entry.external {
+                    format!("  [{project}]")
+                } else {
+                    String::new()
+                };
                 let waits = if entry.waits_for.is_empty() {
                     String::new()
                 } else {
-                    let list: Vec<String> = entry.waits_for.iter().map(|number| format!("#{number}")).collect();
-                    format!("  ← {}", catalog.message_with("plan-waits", "numbers", &list.join(",")))
+                    let list: Vec<String> = entry
+                        .waits_for
+                        .iter()
+                        .map(|number| format!("#{number}"))
+                        .collect();
+                    format!(
+                        "  ← {}",
+                        catalog.message_with("plan-waits", "numbers", &list.join(","))
+                    )
                 };
                 format!(
                     "{}{}#{} [{status}] {}{outside}{}{waits}",
@@ -207,7 +314,10 @@ fn tree_text(issues: &Issues, graph: &PlanGraph, catalog: &Catalog) -> String {
             TreeLine::Note(note) => format!("({})", note_text(&note, catalog)),
             TreeLine::MainLine(line) => {
                 let line: Vec<String> = line.iter().map(|number| format!("#{number}")).collect();
-                format!("(* {})", catalog.message_with("plan-main-line", "line", &line.join(" → ")))
+                format!(
+                    "(* {})",
+                    catalog.message_with("plan-main-line", "line", &line.join(" → "))
+                )
             }
         };
         out.push_str(&text);
@@ -234,18 +344,39 @@ mod tests {
     /// 1 is an error before the tracker is read. Each exits 1, help 0.
     #[test]
     fn a_wrong_argument_exits_1_and_help_0() {
-        for argv in [&[][..], &["--root", "1", "--project", "p"], &["--root", "one"], &["--project", "p", "--max-nodes", "0"], &["--project", "p", "--max-nodes", "-3"], &["--root", "1", "--max-nodes", "2.5"], &["--project"]] {
+        for argv in [
+            &[][..],
+            &["--root", "1", "--project", "p"],
+            &["--root", "one"],
+            &["--project", "p", "--max-nodes", "0"],
+            &["--project", "p", "--max-nodes", "-3"],
+            &["--root", "1", "--max-nodes", "2.5"],
+            &["--project"],
+        ] {
             assert_eq!(run_with(argv), Some(1), "{argv:?}");
         }
         assert_eq!(run_with(&["--help"]), Some(0));
-        assert_eq!(run("brief", &[], &Catalog::new(Language::En)).map(|_| ()), None, "not a command of this module");
+        assert_eq!(
+            run("brief", &[], &Catalog::new(Language::En)).map(|_| ()),
+            None,
+            "not a command of this module"
+        );
     }
 
     /// The command line in this command line's words: the scope first, `--mermaid`, the cap only when it is not 25.
     #[test]
     fn the_command_line_is_this_one_s() {
-        assert_eq!(command_line(Some(7), None, true, 25), format!("{BIN_NAME} plan --root 7 --mermaid"));
-        assert_eq!(command_line(None, Some("alpha"), false, 3), format!("{BIN_NAME} plan --project alpha --max-nodes 3"));
-        assert_eq!(command_line(Some(-2), None, false, 25), format!("{BIN_NAME} plan --root -2"));
+        assert_eq!(
+            command_line(Some(7), None, true, 25),
+            format!("{BIN_NAME} plan --root 7 --mermaid")
+        );
+        assert_eq!(
+            command_line(None, Some("alpha"), false, 3),
+            format!("{BIN_NAME} plan --project alpha --max-nodes 3")
+        );
+        assert_eq!(
+            command_line(Some(-2), None, false, 25),
+            format!("{BIN_NAME} plan --root -2")
+        );
     }
 }

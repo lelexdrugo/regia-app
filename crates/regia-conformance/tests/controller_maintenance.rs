@@ -16,8 +16,13 @@ use std::time::{Duration, SystemTime};
 use chrono::{DateTime, NaiveDateTime};
 use regia_agents::{Dry, ProbeConsent, WakeUp};
 use regia_controller::engine::native::{StoreLock, StoreSignals};
-use regia_controller::engine::{Controller, Folders, Host, LaunchedStep, Liveness, Options, Ports, Precheck, PrecheckRun, StateError, Steps};
-use regia_controller::schedule::{ChatSurface, ClosedTasks, Maintenance, Operations, Source, StoreSchedule};
+use regia_controller::engine::{
+    Controller, Folders, Host, LaunchedStep, Liveness, Options, Ports, Precheck, PrecheckRun,
+    StateError, Steps,
+};
+use regia_controller::schedule::{
+    ChatSurface, ClosedTasks, Maintenance, Operations, Source, StoreSchedule,
+};
 use regia_store::{Clock as _, Holder, ManualClock, ProjectId, Store, Ttl, WallTime, work_folder};
 use serde_json::{Value, json};
 
@@ -86,7 +91,9 @@ struct Case {
 }
 
 fn line(ts: &str, session: &str) -> String {
-    format!(r#"{{"v":1,"ts":"{ts}","sessione":"{session}","agente":"claude","claude":"{session}","progetto":"alfa","comando":"dichiara"}}"#)
+    format!(
+        r#"{{"v":1,"ts":"{ts}","sessione":"{session}","agente":"claude","claude":"{session}","progetto":"alfa","comando":"dichiara"}}"#
+    )
 }
 
 impl Case {
@@ -96,20 +103,39 @@ impl Case {
         let store = Store::at(&folder).unwrap().with_clock(clock.clone());
         let holder = Holder::new(HOLDER).unwrap();
         let reserved = ProjectId::new("controller").unwrap();
-        assert!(store.acquire_lock(&reserved, &holder, Ttl::from_secs(600).unwrap()).unwrap().is_ok());
+        assert!(
+            store
+                .acquire_lock(&reserved, &holder, Ttl::from_secs(600).unwrap())
+                .unwrap()
+                .is_ok()
+        );
         let log = folder.join("log");
         fs::create_dir_all(&log).unwrap();
         // Two quiet files of October, last written on the 3rd: the compaction's `now` is the tick's.
         for (name, session) in [("s1.10.jsonl", "s1"), ("s2.11.jsonl", "s2")] {
             let path = log.join(name);
-            fs::write(&path, format!("{}\n", line("2026-10-01T08:00:00Z", session))).unwrap();
-            let written = SystemTime::UNIX_EPOCH + Duration::from_micros(u64::try_from(instant(3, 0).unix_micros()).unwrap());
-            fs::File::options().write(true).open(&path).unwrap().set_modified(written).unwrap();
+            fs::write(
+                &path,
+                format!("{}\n", line("2026-10-01T08:00:00Z", session)),
+            )
+            .unwrap();
+            let written = SystemTime::UNIX_EPOCH
+                + Duration::from_micros(u64::try_from(instant(3, 0).unix_micros()).unwrap());
+            fs::File::options()
+                .write(true)
+                .open(&path)
+                .unwrap()
+                .set_modified(written)
+                .unwrap();
         }
         let work = work_folder(&folder.join("cache"));
         for task in [29, 31] {
             fs::create_dir_all(work.join("alfa").join(task.to_string())).unwrap();
-            fs::write(work.join("alfa").join(task.to_string()).join("draft.md"), "x").unwrap();
+            fs::write(
+                work.join("alfa").join(task.to_string()).join("draft.md"),
+                "x",
+            )
+            .unwrap();
         }
         let ports = Ports {
             clock: Arc::new(clock.clone()),
@@ -123,11 +149,26 @@ impl Case {
             ids: Arc::new(|| "id-fixed".to_owned()),
         };
         let maintenance = Maintenance::new(log.clone(), Some(work.clone()), closed);
-        let operations = Operations::new(Source::Document(config()), Arc::new(StoreSchedule::new(store.clone(), holder)), ChatSurface::None)
-            .with_local(utc_local)
-            .with_maintenance(maintenance);
-        let controller = Controller::new(Options::default(), ports, WakeUp::new(ProbeConsent::Refused)).with_before_precheck(Box::new(operations));
-        Case { clock, store, controller, log, work }
+        let operations = Operations::new(
+            Source::Document(config()),
+            Arc::new(StoreSchedule::new(store.clone(), holder)),
+            ChatSurface::None,
+        )
+        .with_local(utc_local)
+        .with_maintenance(maintenance);
+        let controller = Controller::new(
+            Options::default(),
+            ports,
+            WakeUp::new(ProbeConsent::Refused),
+        )
+        .with_before_precheck(Box::new(operations));
+        Case {
+            clock,
+            store,
+            controller,
+            log,
+            work,
+        }
     }
 
     fn at(&mut self, day: u32, hour: u32) -> Value {
@@ -137,47 +178,110 @@ impl Case {
     }
 
     fn status(&self, record: &Value) -> Value {
-        let host = Host { pid: 1, holder: HOLDER.to_owned(), started: instant(10, 0).unix_secs_f64(), interval_s: 900.0 };
+        let host = Host {
+            pid: 1,
+            holder: HOLDER.to_owned(),
+            started: instant(10, 0).unix_secs_f64(),
+            interval_s: 900.0,
+        };
         self.controller.status(record, &host)
     }
 }
 
 fn voice(record: &Value) -> (String, String) {
     let voice = &record["operazioni"][0];
-    (voice["nome"].as_str().unwrap_or_default().to_owned(), voice["azione"].as_str().unwrap_or_default().to_owned())
+    (
+        voice["nome"].as_str().unwrap_or_default().to_owned(),
+        voice["azione"].as_str().unwrap_or_default().to_owned(),
+    )
 }
 
 fn names(dir: &Path) -> Vec<String> {
-    let mut out: Vec<String> = fs::read_dir(dir).unwrap().map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned()).collect();
+    let mut out: Vec<String> = fs::read_dir(dir)
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
+        .collect();
     out.sort();
     out
 }
 
 fn closed_days_before(day: WallTime, days: &[(u64, i64)]) -> ClosedTasks {
-    let closed: BTreeMap<u64, WallTime> =
-        days.iter().map(|(task, ago)| (*task, WallTime::from_unix_micros(day.unix_micros() - ago * 86_400_000_000).unwrap())).collect();
+    let closed: BTreeMap<u64, WallTime> = days
+        .iter()
+        .map(|(task, ago)| {
+            (
+                *task,
+                WallTime::from_unix_micros(day.unix_micros() - ago * 86_400_000_000).unwrap(),
+            )
+        })
+        .collect();
     Arc::new(move || Ok(closed.clone()))
 }
 
 /// Once a day after its hour; the first run dry; the second compacts and cleans, 31 days out, 29 days in.
 #[test]
 fn the_maintenance_runs_once_a_day_and_its_first_run_changes_nothing() {
-    let mut case = Case::new("once", closed_days_before(instant(12, 3), &[(29, 29), (31, 31)]));
-    assert!(case.at(11, 2)["operazioni"].is_null(), "before the hour: nothing");
+    let mut case = Case::new(
+        "once",
+        closed_days_before(instant(12, 3), &[(29, 29), (31, 31)]),
+    );
+    assert!(
+        case.at(11, 2)["operazioni"].is_null(),
+        "before the hour: nothing"
+    );
     let first = case.at(11, 3);
-    assert_eq!(voice(&first), ("manutenzione".to_owned(), "a-secco".to_owned()), "{first}");
-    assert_eq!(first["operazioni"][0]["dichiarazioni"]["merged"], json!(2), "{first}");
-    assert_eq!(names(&case.log), ["s1.10.jsonl", "s2.11.jsonl"], "a dry run changes nothing");
-    assert_eq!(voice(&case.at(11, 9)), ("manutenzione".to_owned(), "gia-eseguita-oggi".to_owned()));
+    assert_eq!(
+        voice(&first),
+        ("manutenzione".to_owned(), "a-secco".to_owned()),
+        "{first}"
+    );
+    assert_eq!(
+        first["operazioni"][0]["dichiarazioni"]["merged"],
+        json!(2),
+        "{first}"
+    );
+    assert_eq!(
+        names(&case.log),
+        ["s1.10.jsonl", "s2.11.jsonl"],
+        "a dry run changes nothing"
+    );
+    assert_eq!(
+        voice(&case.at(11, 9)),
+        ("manutenzione".to_owned(), "gia-eseguita-oggi".to_owned())
+    );
 
     let second = case.at(12, 3);
-    assert_eq!(voice(&second), ("manutenzione".to_owned(), "eseguita".to_owned()), "{second}");
+    assert_eq!(
+        voice(&second),
+        ("manutenzione".to_owned(), "eseguita".to_owned()),
+        "{second}"
+    );
     assert_eq!(names(&case.log), ["compattate-2026-10.jsonl"]);
-    assert_eq!(second["operazioni"][0]["passaggio"]["removed"], json!(["alfa/31"]), "{second}");
-    assert!(case.work.join("alfa").join("29").exists() && !case.work.join("alfa").join("31").exists());
-    let entry = case.store.cursor(&ProjectId::new("controller").unwrap(), &regia_store::CursorName::new("operazioni").unwrap()).unwrap();
-    assert_eq!(entry["ops"]["manutenzione"]["esito"], json!("eseguita"), "{entry}");
-    assert_eq!(entry["ops"]["manutenzione"]["giorno"], json!("2026-11-12"), "{entry}");
+    assert_eq!(
+        second["operazioni"][0]["passaggio"]["removed"],
+        json!(["alfa/31"]),
+        "{second}"
+    );
+    assert!(
+        case.work.join("alfa").join("29").exists() && !case.work.join("alfa").join("31").exists()
+    );
+    let entry = case
+        .store
+        .cursor(
+            &ProjectId::new("controller").unwrap(),
+            &regia_store::CursorName::new("operazioni").unwrap(),
+        )
+        .unwrap();
+    assert_eq!(
+        entry["ops"]["manutenzione"]["esito"],
+        json!("eseguita"),
+        "{entry}"
+    );
+    assert_eq!(
+        entry["ops"]["manutenzione"]["giorno"],
+        json!("2026-11-12"),
+        "{entry}"
+    );
 }
 
 /// An error: in the line, in the entry and the state file with its reason, never a chat to open; the next run is dry.
@@ -186,15 +290,45 @@ fn an_error_stays_in_the_entry_and_the_next_run_is_dry() {
     let broken: ClosedTasks = Arc::new(|| Err("the tracker does not answer".to_owned()));
     let mut case = Case::new("error", broken);
     let first = case.at(11, 3);
-    assert_eq!(voice(&first), ("manutenzione".to_owned(), "errore-manutenzione".to_owned()), "{first}");
-    assert!(first["operazioni"][0]["motivo"].as_str().unwrap().contains("the tracker does not answer"), "{first}");
+    assert_eq!(
+        voice(&first),
+        ("manutenzione".to_owned(), "errore-manutenzione".to_owned()),
+        "{first}"
+    );
+    assert!(
+        first["operazioni"][0]["motivo"]
+            .as_str()
+            .unwrap()
+            .contains("the tracker does not answer"),
+        "{first}"
+    );
     let status = case.status(&first);
-    assert_eq!(status["operazioni"]["manutenzione"]["esito"], json!("errore"), "{status}");
-    assert!(status["operazioni"]["manutenzione"]["motivo"].as_str().is_some(), "{status}");
+    assert_eq!(
+        status["operazioni"]["manutenzione"]["esito"],
+        json!("errore"),
+        "{status}"
+    );
+    assert!(
+        status["operazioni"]["manutenzione"]["motivo"]
+            .as_str()
+            .is_some(),
+        "{status}"
+    );
     assert_eq!(status["da_aprire"], json!([]), "{status}");
-    assert!(case.work.join("alfa").join("31").exists(), "nothing removed");
+    assert!(
+        case.work.join("alfa").join("31").exists(),
+        "nothing removed"
+    );
     let next = case.at(12, 3);
-    assert_eq!(voice(&next), ("manutenzione".to_owned(), "errore-manutenzione".to_owned()), "the tracker still fails: {next}");
+    assert_eq!(
+        voice(&next),
+        ("manutenzione".to_owned(), "errore-manutenzione".to_owned()),
+        "the tracker still fails: {next}"
+    );
     assert_eq!(next["operazioni"][0]["dichiarazioni"]["merged"], json!(2));
-    assert_eq!(names(&case.log), ["s1.10.jsonl", "s2.11.jsonl"], "after an error the run is dry");
+    assert_eq!(
+        names(&case.log),
+        ["s1.10.jsonl", "s2.11.jsonl"],
+        "after an error the run is dry"
+    );
 }

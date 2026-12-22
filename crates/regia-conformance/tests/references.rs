@@ -37,7 +37,9 @@ struct Dossier {
 
 /// A clean root with a dossier holding `.regia/report/x.md`.
 fn dossier(name: &str) -> Dossier {
-    let root = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("references").join(name);
+    let root = PathBuf::from(env!("CARGO_TARGET_TMPDIR"))
+        .join("references")
+        .join(name);
     let _ = fs::remove_dir_all(&root);
     let dossier = root.join("dossier");
     fs::create_dir_all(dossier.join(".regia").join("report")).unwrap();
@@ -50,7 +52,9 @@ fn dossier(name: &str) -> Dossier {
 /// The drive's form of a Windows verbatim path, as the resolver gives it.
 fn strip(path: PathBuf) -> PathBuf {
     let text = path.display().to_string();
-    text.strip_prefix(r"\\?\").filter(|rest| rest.chars().nth(1) == Some(':')).map_or(path, PathBuf::from)
+    text.strip_prefix(r"\\?\")
+        .filter(|rest| rest.chars().nth(1) == Some(':'))
+        .map_or(path, PathBuf::from)
 }
 
 /// What `link_folder` made.
@@ -65,7 +69,9 @@ enum Link {
 /// this machine allows neither.
 fn link_folder(link: &Path, target: &Path) -> Option<Link> {
     #[cfg(unix)]
-    return std::os::unix::fs::symlink(target, link).is_ok().then_some(Link::Symlink);
+    return std::os::unix::fs::symlink(target, link)
+        .is_ok()
+        .then_some(Link::Symlink);
     #[cfg(windows)]
     {
         if std::os::windows::fs::symlink_dir(target, link).is_ok() {
@@ -79,9 +85,17 @@ fn link_folder(link: &Path, target: &Path) -> Option<Link> {
 /// way a test starts a process (`only_regia_exec_starts_a_process`).
 #[cfg(windows)]
 fn junction(link: &Path, target: &Path) -> bool {
-    let system = std::env::var_os("SystemRoot").map_or_else(|| PathBuf::from(r"C:\Windows"), PathBuf::from);
-    let args: Vec<String> =
-        ["/C", "mklink", "/J", &link.display().to_string(), &target.display().to_string()].map(str::to_owned).to_vec();
+    let system =
+        std::env::var_os("SystemRoot").map_or_else(|| PathBuf::from(r"C:\Windows"), PathBuf::from);
+    let args: Vec<String> = [
+        "/C",
+        "mklink",
+        "/J",
+        &link.display().to_string(),
+        &target.display().to_string(),
+    ]
+    .map(str::to_owned)
+    .to_vec();
     regia_exec::harness::launch(&system.join("System32").join("cmd.exe"), &args, target)
         .run()
         .is_ok_and(|output| output.status.success())
@@ -96,7 +110,9 @@ fn report_link(test: &str, made: Option<Link>) -> bool {
             true
         }
         None => {
-            eprintln!("{test}: neither a symbolic link nor a junction can be made on this machine: the test is skipped");
+            eprintln!(
+                "{test}: neither a symbolic link nor a junction can be made on this machine: the test is skipped"
+            );
             false
         }
     }
@@ -113,8 +129,20 @@ fn link_file(link: &Path, target: &Path) -> bool {
 fn a_relative_reference_that_is_there() {
     let d = dossier("present");
     let r = resolve(".regia/report/x.md", &d.dossier);
-    assert_eq!((r.kind(), r.exists(), r.reason()), (ReferenceKind::Relative, true, None));
-    assert_eq!(r.path(), Some(d.dossier.join(".regia").join("report").join("x.md").as_path()));
+    assert_eq!(
+        (r.kind(), r.exists(), r.reason()),
+        (ReferenceKind::Relative, true, None)
+    );
+    assert_eq!(
+        r.path(),
+        Some(
+            d.dossier
+                .join(".regia")
+                .join("report")
+                .join("x.md")
+                .as_path()
+        )
+    );
     assert!(r.path().unwrap().is_absolute());
     assert_eq!(r.render(ABSENT), "`.regia/report/x.md`");
 }
@@ -123,22 +151,48 @@ fn a_relative_reference_that_is_there() {
 fn a_relative_reference_that_is_not_there() {
     let d = dossier("absent");
     let r = resolve(".regia/report/manca.md", &d.dossier);
-    assert_eq!((r.kind(), r.exists(), r.reason()), (ReferenceKind::Relative, false, Some(Unresolved::Absent)));
-    assert_eq!(r.render(ABSENT), format!("`.regia/report/manca.md`: {ABSENT}"));
+    assert_eq!(
+        (r.kind(), r.exists(), r.reason()),
+        (ReferenceKind::Relative, false, Some(Unresolved::Absent))
+    );
+    assert_eq!(
+        r.render(ABSENT),
+        format!("`.regia/report/manca.md`: {ABSENT}")
+    );
 }
 
 /// `test_una_cartella_che_esiste_e_presente`: a folder that is there is there, and says it is a folder.
 #[test]
 fn a_folder_that_is_there_is_present() {
     let d = dossier("folder");
-    for reference in [".regia/report", ".regia/report/", ".regia", ".regia\\report", "."] {
+    for reference in [
+        ".regia/report",
+        ".regia/report/",
+        ".regia",
+        ".regia\\report",
+        ".",
+    ] {
         let r = resolve(reference, &d.dossier);
-        assert_eq!((r.kind(), r.exists(), r.is_folder(), r.reason()), (ReferenceKind::Relative, true, true, None), "{reference}");
+        assert_eq!(
+            (r.kind(), r.exists(), r.is_folder(), r.reason()),
+            (ReferenceKind::Relative, true, true, None),
+            "{reference}"
+        );
         assert!(r.path().is_some_and(Path::is_dir), "{reference}");
     }
-    assert_eq!(resolve(".regia/report", &d.dossier).render(ABSENT), "`.regia/report/`");
-    assert_eq!(resolve(".regia/report/", &d.dossier).render(ABSENT), "`.regia/report/`", "the slash is not doubled");
-    assert_eq!(resolve(".regia\\report", &d.dossier).render(ABSENT), "`.regia/report/`");
+    assert_eq!(
+        resolve(".regia/report", &d.dossier).render(ABSENT),
+        "`.regia/report/`"
+    );
+    assert_eq!(
+        resolve(".regia/report/", &d.dossier).render(ABSENT),
+        "`.regia/report/`",
+        "the slash is not doubled"
+    );
+    assert_eq!(
+        resolve(".regia\\report", &d.dossier).render(ABSENT),
+        "`.regia/report/`"
+    );
 }
 
 /// `test_un_file_non_e_una_cartella`.
@@ -155,7 +209,15 @@ fn a_file_is_not_a_folder() {
 fn a_folder_that_is_not_there_is_absent() {
     let d = dossier("folder-absent");
     let r = resolve(".regia/prove/342/", &d.dossier);
-    assert_eq!((r.kind(), r.exists(), r.is_folder(), r.reason()), (ReferenceKind::Relative, false, false, Some(Unresolved::Absent)));
+    assert_eq!(
+        (r.kind(), r.exists(), r.is_folder(), r.reason()),
+        (
+            ReferenceKind::Relative,
+            false,
+            false,
+            Some(Unresolved::Absent)
+        )
+    );
     assert_eq!(r.render(ABSENT), format!("`.regia/prove/342/`: {ABSENT}"));
 }
 
@@ -166,18 +228,27 @@ fn a_form_that_is_no_path_does_not_resolve() {
     let d = dossier("not-a-path");
     let cases = [
         ("https://x/y", NotAPathForm::Link),
-        ("http://github.com/lelexdrugo/regia/blob/main/x.md", NotAPathForm::Link),
+        (
+            "http://github.com/lelexdrugo/regia/blob/main/x.md",
+            NotAPathForm::Link,
+        ),
         ("file:///C:/x", NotAPathForm::Link),
         ("file:///home/x/y", NotAPathForm::Link),
         ("python tools/x.py --a", NotAPathForm::Command),
         ("python -m unittest → exit 0", NotAPathForm::Command),
-        ("diff -r skills/regia ~/.claude/skills/regia", NotAPathForm::Command),
+        (
+            "diff -r skills/regia ~/.claude/skills/regia",
+            NotAPathForm::Command,
+        ),
         ("git status", NotAPathForm::Command),
         ("~/x", NotAPathForm::MachineLocation),
         ("~", NotAPathForm::MachineLocation),
         ("~\\x", NotAPathForm::MachineLocation),
         ("%LOCALAPPDATA%/x", NotAPathForm::MachineLocation),
-        ("%LOCALAPPDATA%\\regia\\tracker.json", NotAPathForm::MachineLocation),
+        (
+            "%LOCALAPPDATA%\\regia\\tracker.json",
+            NotAPathForm::MachineLocation,
+        ),
         ("%ProgramFiles(x86)%/x", NotAPathForm::MachineLocation),
         ("$HOME/x", NotAPathForm::MachineLocation),
         ("${HOME}/x", NotAPathForm::MachineLocation),
@@ -189,10 +260,21 @@ fn a_form_that_is_no_path_does_not_resolve() {
     for (reference, form) in cases {
         let r = resolve(reference, &d.dossier);
         assert_eq!(r.kind(), ReferenceKind::NotAPath(form), "{reference}");
-        assert_eq!((r.path(), r.exists(), r.is_folder(), r.reason()), (None, false, false, Some(Unresolved::NotAPath)), "{reference}");
+        assert_eq!(
+            (r.path(), r.exists(), r.is_folder(), r.reason()),
+            (None, false, false, Some(Unresolved::NotAPath)),
+            "{reference}"
+        );
         // As written, not normalized, and never "not on this machine".
-        assert_eq!(r.render_with(ABSENT, not_a_path_sentence), format!("`{reference}`: not a path ({})", form_name(form)), "{reference}");
-        assert!(!r.render_with(ABSENT, not_a_path_sentence).contains(ABSENT), "{reference}");
+        assert_eq!(
+            r.render_with(ABSENT, not_a_path_sentence),
+            format!("`{reference}`: not a path ({})", form_name(form)),
+            "{reference}"
+        );
+        assert!(
+            !r.render_with(ABSENT, not_a_path_sentence).contains(ABSENT),
+            "{reference}"
+        );
         assert_eq!(r.render(ABSENT), format!("`{reference}`"), "{reference}");
     }
 }
@@ -204,8 +286,14 @@ fn a_form_that_is_no_path_does_not_look_at_the_disk() {
     fs::create_dir_all(d.dossier.join("~")).unwrap();
     fs::write(d.dossier.join("~").join("x"), "si").unwrap();
     fs::create_dir_all(d.dossier.join("%X%")).unwrap();
-    assert!(matches!(resolve("~/x", &d.dossier).kind(), ReferenceKind::NotAPath(NotAPathForm::MachineLocation)));
-    assert!(matches!(resolve("%X%/y", &d.dossier).kind(), ReferenceKind::NotAPath(NotAPathForm::MachineLocation)));
+    assert!(matches!(
+        resolve("~/x", &d.dossier).kind(),
+        ReferenceKind::NotAPath(NotAPathForm::MachineLocation)
+    ));
+    assert!(matches!(
+        resolve("%X%/y", &d.dossier).kind(),
+        ReferenceKind::NotAPath(NotAPathForm::MachineLocation)
+    ));
 }
 
 /// `test_assoluti_con_forme_che_somigliano_ad_altro_restano_assoluti`: the candidates of the dossier's check
@@ -224,7 +312,11 @@ fn absolute_paths_that_look_like_something_else_stay_absolute() {
         "/mnt/c/Users/x",
         "/tmp/x",
     ] {
-        assert_eq!(resolve(reference, &d.dossier).kind(), ReferenceKind::Absolute, "{reference}");
+        assert_eq!(
+            resolve(reference, &d.dossier).kind(),
+            ReferenceKind::Absolute,
+            "{reference}"
+        );
     }
 }
 
@@ -235,13 +327,33 @@ fn shapes_that_look_like_a_form_stay_relative() {
     let d = dossier("relative-lookalikes");
     fs::create_dir_all(d.dossier.join("docs")).unwrap();
     fs::write(d.dossier.join("docs").join("due parole.md"), "si").unwrap();
-    for reference in ["docs/design/x.md", "{dati}-copia/x", "a<b>/x", "<x", "$x.md", "%x", "~x", "100%/x", "x/{archivio}/y"] {
-        assert_eq!(resolve(reference, &d.dossier).kind(), ReferenceKind::Relative, "{reference}");
+    for reference in [
+        "docs/design/x.md",
+        "{dati}-copia/x",
+        "a<b>/x",
+        "<x",
+        "$x.md",
+        "%x",
+        "~x",
+        "100%/x",
+        "x/{archivio}/y",
+    ] {
+        assert_eq!(
+            resolve(reference, &d.dossier).kind(),
+            ReferenceKind::Relative,
+            "{reference}"
+        );
     }
     let r = resolve("docs/due parole.md", &d.dossier);
-    assert_eq!((r.kind(), r.exists(), r.is_folder()), (ReferenceKind::Relative, true, false));
+    assert_eq!(
+        (r.kind(), r.exists(), r.is_folder()),
+        (ReferenceKind::Relative, true, false)
+    );
     // A known limit of the prototype: the space makes it a command.
-    assert_eq!(resolve("docs/manca per davvero.md", &d.dossier).kind(), ReferenceKind::NotAPath(NotAPathForm::Command));
+    assert_eq!(
+        resolve("docs/manca per davvero.md", &d.dossier).kind(),
+        ReferenceKind::NotAPath(NotAPathForm::Command)
+    );
 }
 
 #[test]
@@ -249,10 +361,17 @@ fn a_data_reference_does_not_resolve() {
     let d = dossier("data");
     for reference in ["{dati}/x", "{dati}\\EXP-1\\x.csv", "{dati}"] {
         let r = resolve(reference, &d.dossier);
-        assert_eq!((r.kind(), r.path(), r.exists()), (ReferenceKind::Data, None, false), "{reference}");
+        assert_eq!(
+            (r.kind(), r.path(), r.exists()),
+            (ReferenceKind::Data, None, false),
+            "{reference}"
+        );
         assert_eq!(r.reason(), Some(Unresolved::DataRootNotConfigured));
     }
-    assert_eq!(resolve("{dati}/x", &d.dossier).render(ABSENT), format!("`{{dati}}/x`: {ABSENT}"));
+    assert_eq!(
+        resolve("{dati}/x", &d.dossier).render(ABSENT),
+        format!("`{{dati}}/x`: {ABSENT}")
+    );
     assert_eq!(data_root(), None);
 }
 
@@ -276,11 +395,29 @@ fn a_data_reference_does_not_look_in_the_dossier() {
 #[test]
 fn absolute_paths_of_windows_and_posix_do_not_resolve() {
     let d = dossier("absolute");
-    let present = d.dossier.join(".regia").join("report").join("x.md").display().to_string();
-    for reference in ["C:\\Users\\x\\f.md", "C:/Users/x/f.md", "c:f.md", "\\\\server\\share\\f.md", "/home/x/f.md", "/", present.as_str()] {
+    let present = d
+        .dossier
+        .join(".regia")
+        .join("report")
+        .join("x.md")
+        .display()
+        .to_string();
+    for reference in [
+        "C:\\Users\\x\\f.md",
+        "C:/Users/x/f.md",
+        "c:f.md",
+        "\\\\server\\share\\f.md",
+        "/home/x/f.md",
+        "/",
+        present.as_str(),
+    ] {
         let r = resolve(reference, &d.dossier);
         // Even where this machine has the file: it is to migrate to a relative one (#268).
-        assert_eq!((r.kind(), r.path(), r.exists()), (ReferenceKind::Absolute, None, false), "{reference}");
+        assert_eq!(
+            (r.kind(), r.path(), r.exists()),
+            (ReferenceKind::Absolute, None, false),
+            "{reference}"
+        );
         assert!(r.render(ABSENT).contains(ABSENT));
     }
 }
@@ -291,7 +428,11 @@ fn dot_dot_leads_out_of_the_dossier() {
     fs::write(d.root.join("fuori.md"), "no").unwrap();
     for reference in ["../fuori.md", "..\\fuori.md", ".regia/../../fuori.md", ".."] {
         let r = resolve(reference, &d.dossier);
-        assert_eq!((r.kind(), r.path(), r.exists()), (ReferenceKind::Outside, None, false), "{reference}");
+        assert_eq!(
+            (r.kind(), r.path(), r.exists()),
+            (ReferenceKind::Outside, None, false),
+            "{reference}"
+        );
     }
 }
 
@@ -301,7 +442,10 @@ fn a_link_out_of_the_dossier_leads_out_of_it() {
     let outside = d.root.join("esterna");
     fs::create_dir_all(&outside).unwrap();
     fs::write(outside.join("s.md"), "no").unwrap();
-    if !report_link("a_link_out_of_the_dossier_leads_out_of_it", link_folder(&d.dossier.join("ln"), &outside)) {
+    if !report_link(
+        "a_link_out_of_the_dossier_leads_out_of_it",
+        link_folder(&d.dossier.join("ln"), &outside),
+    ) {
         return;
     }
     let mut references = vec!["ln/s.md", "ln\\s.md"];
@@ -310,15 +454,25 @@ fn a_link_out_of_the_dossier_leads_out_of_it() {
     }
     for reference in references {
         let r = resolve(reference, &d.dossier);
-        assert_eq!((r.kind(), r.path(), r.exists()), (ReferenceKind::Outside, None, false), "{reference}");
-        assert_eq!(r.render(ABSENT), format!("`{}`: {ABSENT}", reference.replace('\\', "/")));
+        assert_eq!(
+            (r.kind(), r.path(), r.exists()),
+            (ReferenceKind::Outside, None, false),
+            "{reference}"
+        );
+        assert_eq!(
+            r.render(ABSENT),
+            format!("`{}`: {ABSENT}", reference.replace('\\', "/"))
+        );
     }
 }
 
 #[test]
 fn a_link_inside_the_dossier_stays_relative() {
     let d = dossier("link-in");
-    let made = link_folder(&d.dossier.join("ln"), &d.dossier.join(".regia").join("report"));
+    let made = link_folder(
+        &d.dossier.join("ln"),
+        &d.dossier.join(".regia").join("report"),
+    );
     if !report_link("a_link_inside_the_dossier_stays_relative", made) {
         return;
     }
@@ -329,12 +483,24 @@ fn a_link_inside_the_dossier_stays_relative() {
 #[test]
 fn slashes_and_backslashes_are_the_same() {
     let d = dossier("slashes");
-    let (a, b) = (resolve(".regia/report/x.md", &d.dossier), resolve(".regia\\report\\x.md", &d.dossier));
-    assert_eq!((a.kind(), a.path(), a.exists(), a.normalized()), (b.kind(), b.path(), b.exists(), b.normalized()));
+    let (a, b) = (
+        resolve(".regia/report/x.md", &d.dossier),
+        resolve(".regia\\report\\x.md", &d.dossier),
+    );
+    assert_eq!(
+        (a.kind(), a.path(), a.exists(), a.normalized()),
+        (b.kind(), b.path(), b.exists(), b.normalized())
+    );
     assert_eq!(b.original(), ".regia\\report\\x.md");
     assert_eq!(b.render(ABSENT), a.render(ABSENT));
-    assert_eq!(resolve(".regia\\report\\manca.md", &d.dossier).render(ABSENT), format!("`.regia/report/manca.md`: {ABSENT}"));
-    assert_eq!(resolve("..\\x", &d.dossier).kind(), resolve("../x", &d.dossier).kind());
+    assert_eq!(
+        resolve(".regia\\report\\manca.md", &d.dossier).render(ABSENT),
+        format!("`.regia/report/manca.md`: {ABSENT}")
+    );
+    assert_eq!(
+        resolve("..\\x", &d.dossier).kind(),
+        resolve("../x", &d.dossier).kind()
+    );
 }
 
 #[test]
@@ -342,8 +508,16 @@ fn an_empty_or_strange_reference_does_not_fail() {
     let d = dossier("strange");
     let long = "x".repeat(5000);
     for reference in ["", " ", "a?b", "a\0b", long.as_str()] {
-        assert!(!resolve(reference, &d.dossier).exists(), "{}", &reference[..reference.len().min(20)]);
-        assert!(resolve(reference, &d.dossier).render(ABSENT).contains(ABSENT));
+        assert!(
+            !resolve(reference, &d.dossier).exists(),
+            "{}",
+            &reference[..reference.len().min(20)]
+        );
+        assert!(
+            resolve(reference, &d.dossier)
+                .render(ABSENT)
+                .contains(ABSENT)
+        );
     }
     // As the prototype's: a NUL names no path, and a name the system refuses is a path with no file.
     assert_eq!(resolve("a\0b", &d.dossier).kind(), ReferenceKind::Outside);
@@ -359,17 +533,32 @@ fn the_empty_reference_is_not_the_dossier_itself() {
     let d = dossier("empty");
     for reference in ["", " ", "  ", "\t"] {
         let r = resolve(reference, &d.dossier);
-        assert_eq!((r.kind(), r.path(), r.exists(), r.is_folder()), (ReferenceKind::Relative, None, false, false), "{reference:?}");
+        assert_eq!(
+            (r.kind(), r.path(), r.exists(), r.is_folder()),
+            (ReferenceKind::Relative, None, false, false),
+            "{reference:?}"
+        );
         assert_eq!(r.reason(), Some(Unresolved::Absent), "{reference:?}");
-        assert_eq!(r.render(ABSENT), format!("`{reference}`: {ABSENT}"), "{reference:?}");
+        assert_eq!(
+            r.render(ABSENT),
+            format!("`{reference}`: {ABSENT}"),
+            "{reference:?}"
+        );
     }
 }
 
 #[test]
 fn a_reference_from_a_path_normalizes_its_separators() {
     let d = dossier("from-path");
-    let reference = Path::new(".regia").join("report").join("x.md").display().to_string();
-    assert_eq!(resolve(&reference, &d.dossier).normalized(), ".regia/report/x.md");
+    let reference = Path::new(".regia")
+        .join("report")
+        .join("x.md")
+        .display()
+        .to_string();
+    assert_eq!(
+        resolve(&reference, &d.dossier).normalized(),
+        ".regia/report/x.md"
+    );
 }
 
 /// The prototype accepts a trailing separator, which its paths drop, and reads `X:` as a drive whatever `X`
@@ -380,6 +569,10 @@ fn a_trailing_separator_and_any_drive_letter_read_as_the_prototype_s() {
     assert!(resolve(".regia/report/x.md/", &d.dossier).exists());
     assert!(!resolve(".regia/report/x.md/more", &d.dossier).exists());
     for reference in ["a:b", "1:x", "é:x"] {
-        assert_eq!(resolve(reference, &d.dossier).kind(), ReferenceKind::Absolute, "{reference}");
+        assert_eq!(
+            resolve(reference, &d.dossier).kind(),
+            ReferenceKind::Absolute,
+            "{reference}"
+        );
     }
 }

@@ -8,7 +8,10 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use chrono::NaiveDate;
 
-use super::{CheckId, Finding, clean, collapse_spaces, files, found, pattern, python_int, references, remaining_from, rome_date, truncate, why, words};
+use super::{
+    CheckId, Finding, clean, collapse_spaces, files, found, pattern, python_int, references,
+    remaining_from, rome_date, truncate, why, words,
+};
 use crate::model::IssueState;
 use crate::pystr;
 
@@ -51,21 +54,45 @@ pub fn read_report(name: &str, text: &str) -> Option<ReportRemaining> {
     let text = clean(text);
     let lines: Vec<&str> = text.split('\n').collect();
     let fence = "---";
-    let head: Vec<usize> = if lines.first().is_some_and(|line| pystr::strip(line) == fence) {
-        let end = (1..lines.len()).find(|i| pystr::strip(lines[*i]) == fence).unwrap_or(lines.len());
+    let head: Vec<usize> = if lines
+        .first()
+        .is_some_and(|line| pystr::strip(line) == fence)
+    {
+        let end = (1..lines.len())
+            .find(|i| pystr::strip(lines[*i]) == fence)
+            .unwrap_or(lines.len());
         (1..end).collect()
     } else {
-        lines.iter().take(60).take_while(|line| !line.starts_with("##")).enumerate().map(|(i, _)| i).collect()
+        lines
+            .iter()
+            .take(60)
+            .take_while(|line| !line.starts_with("##"))
+            .enumerate()
+            .map(|(i, _)| i)
+            .collect()
     };
-    let (mut kind, mut start, mut value, mut task_field): (Option<String>, Option<usize>, String, Option<u64>) = (None, None, String::new(), None);
+    let (mut kind, mut start, mut value, mut task_field): (
+        Option<String>,
+        Option<usize>,
+        String,
+        Option<u64>,
+    ) = (None, None, String::new(), None);
     for &i in &head {
-        let Ok(Some(field)) = pattern("field").captures(lines[i]) else { continue };
-        let (key, rest) = (field.get(1).map_or("", |m| m.as_str()), field.get(2).map_or("", |m| m.as_str()));
+        let Ok(Some(field)) = pattern("field").captures(lines[i]) else {
+            continue;
+        };
+        let (key, rest) = (
+            field.get(1).map_or("", |m| m.as_str()),
+            field.get(2).map_or("", |m| m.as_str()),
+        );
         if w.type_fields.iter().any(|name| name == key) && kind.is_none() {
             kind = Some(unquoted(rest).to_owned());
         } else if key == w.remaining_field && start.is_none() {
             (start, value) = (Some(i), pystr::strip(rest).to_owned());
-        } else if key == w.task_field && task_field.is_none() && let Some(number) = python_int(unquoted(rest)) {
+        } else if key == w.task_field
+            && task_field.is_none()
+            && let Some(number) = python_int(unquoted(rest))
+        {
             task_field = Some(number);
         }
     }
@@ -98,7 +125,9 @@ pub fn read_report(name: &str, text: &str) -> Option<ReportRemaining> {
     let mut items = 0;
     for &i in head.iter().filter(|i| **i > start) {
         let line = lines[i];
-        if pystr::strip(line).is_empty() || line.trim_start_matches(pystr::is_space).starts_with('#') {
+        if pystr::strip(line).is_empty()
+            || line.trim_start_matches(pystr::is_space).starts_with('#')
+        {
             continue;
         }
         if !line.chars().next().is_some_and(pystr::is_space) {
@@ -113,13 +142,27 @@ pub fn read_report(name: &str, text: &str) -> Option<ReportRemaining> {
                 }
             }
             _ => {
-                let n = pattern("entry_number").captures(line).ok().flatten().and_then(|n| n.get(1)).and_then(|n| python_int(n.as_str()));
-                out.defects.push((i + 1, pystr::strip(line).to_owned(), n, why("entry_out_of_form", &[])));
+                let n = pattern("entry_number")
+                    .captures(line)
+                    .ok()
+                    .flatten()
+                    .and_then(|n| n.get(1))
+                    .and_then(|n| python_int(n.as_str()));
+                out.defects.push((
+                    i + 1,
+                    pystr::strip(line).to_owned(),
+                    n,
+                    why("entry_out_of_form", &[]),
+                ));
             }
         }
     }
     if items == 0 {
-        out.on_field = Some((why("field_empty", &[]), start + 1, why("field_empty_text", &[])));
+        out.on_field = Some((
+            why("field_empty", &[]),
+            start + 1,
+            why("field_empty_text", &[]),
+        ));
     }
     Some(out)
 }
@@ -161,12 +204,21 @@ pub fn read_reconciliations(files: &[(String, String)]) -> Reconciliations {
                 let mut matches: Vec<(u64, u64, String)> = pattern("reconciliation")
                     .captures_iter(segment)
                     .flatten()
-                    .filter_map(|c| Some((python_int(c.get(1)?.as_str())?, python_int(c.get(2)?.as_str())?, c.get(3)?.as_str().to_owned())))
+                    .filter_map(|c| {
+                        Some((
+                            python_int(c.get(1)?.as_str())?,
+                            python_int(c.get(2)?.as_str())?,
+                            c.get(3)?.as_str().to_owned(),
+                        ))
+                    })
                     .collect();
                 if matches.is_empty()
                     && let Some(task) = current
                     && let Ok(Some(short)) = pattern("reconciliation_short").captures(segment)
-                    && let (Some(n), Some(destination)) = (short.get(1).and_then(|n| python_int(n.as_str())), short.get(2))
+                    && let (Some(n), Some(destination)) = (
+                        short.get(1).and_then(|n| python_int(n.as_str())),
+                        short.get(2),
+                    )
                 {
                     matches.push((task, n, destination.as_str().to_owned()));
                 }
@@ -174,12 +226,19 @@ pub fn read_reconciliations(files: &[(String, String)]) -> Reconciliations {
                     current = Some(task);
                     let destination = destination.replace('*', "");
                     let destination = cut_at_split(&destination, split);
-                    let row = ReconciliationRow { date: date.clone(), file: k, line: i + 1, destination: pystr::strip(destination).to_owned(), path: path.clone() };
+                    let row = ReconciliationRow {
+                        date: date.clone(),
+                        file: k,
+                        line: i + 1,
+                        destination: pystr::strip(destination).to_owned(),
+                        path: path.clone(),
+                    };
                     out.rows.entry((task, n)).or_default().push(row);
                 }
             }
             for captures in pattern("reconciliation_none").captures_iter(line).flatten() {
-                out.none.extend(captures.get(1).and_then(|task| python_int(task.as_str())));
+                out.none
+                    .extend(captures.get(1).and_then(|task| python_int(task.as_str())));
             }
         }
     }
@@ -225,7 +284,10 @@ pub fn classify_destination(destination: &str) -> Destination {
     }
     if let Ok(Some(done)) = pattern("destination_done").captures(text)
         && let Some(place) = done.get(1).map(|m| m.as_str())
-        && (found("sha", place) || !references(place).is_empty() || found("path", place) || found("round", place))
+        && (found("sha", place)
+            || !references(place).is_empty()
+            || found("path", place)
+            || found("round", place))
     {
         return Destination::Done;
     }
@@ -238,10 +300,20 @@ fn date_of(text: &str) -> Option<NaiveDate> {
 
 /// `None` if the destination holds, else why (cases 3 to 7). `line_date` is the date of the
 /// report or of the entry of the decisions that names the destination.
-fn destination_problem(destination: &str, task: u64, line_date: &str, issues: &BTreeMap<u64, IssueFacts>) -> Option<String> {
+fn destination_problem(
+    destination: &str,
+    task: u64,
+    line_date: &str,
+    issues: &BTreeMap<u64, IssueFacts>,
+) -> Option<String> {
     let n = match classify_destination(destination) {
         Destination::Unanswered => return Some(why("destination_unanswered", &[])),
-        Destination::Invalid => return Some(why("destination_invalid", &[("destination", &truncate(destination, 8))])),
+        Destination::Invalid => {
+            return Some(why(
+                "destination_invalid",
+                &[("destination", &truncate(destination, 8))],
+            ));
+        }
         Destination::Discarded | Destination::Done => return None,
         Destination::Issue(n) => n,
     };
@@ -249,7 +321,9 @@ fn destination_problem(destination: &str, task: u64, line_date: &str, issues: &B
     if n == task {
         return Some(why("destination_itself", &[("n", &number)]));
     }
-    let Some(issue) = issues.get(&n) else { return Some(why("destination_missing", &[("n", &number)])) };
+    let Some(issue) = issues.get(&n) else {
+        return Some(why("destination_missing", &[("n", &number)]));
+    };
     if issue.state != IssueState::Closed {
         return None;
     }
@@ -259,9 +333,17 @@ fn destination_problem(destination: &str, task: u64, line_date: &str, issues: &B
     let closed = rome_date(issue.closed_at.as_deref());
     let line = (line_date > "0001").then(|| date_of(line_date)).flatten();
     match (closed, line) {
-        (Some(closed), Some(line)) if (line - closed).num_days() >= words().closed_destination_days => {
-            let (closed, line) = (closed.format("%d/%m").to_string(), line.format("%d/%m").to_string());
-            Some(why("destination_stale", &[("n", &number), ("closed", &closed), ("line", &line)]))
+        (Some(closed), Some(line))
+            if (line - closed).num_days() >= words().closed_destination_days =>
+        {
+            let (closed, line) = (
+                closed.format("%d/%m").to_string(),
+                line.format("%d/%m").to_string(),
+            );
+            Some(why(
+                "destination_stale",
+                &[("n", &number), ("closed", &closed), ("line", &line)],
+            ))
         }
         _ => None,
     }
@@ -304,38 +386,83 @@ pub fn remaining_unreconciled(
     let mut out = Vec::new();
     for (task, listed_reports) in &per_task {
         let task = *task;
-        let Some(issue) = issues.get(&task) else { continue };
+        let Some(issue) = issues.get(&task) else {
+            continue;
+        };
         if issue.state != IssueState::Closed || issue.state_reason.as_deref() != Some("COMPLETED") {
             continue;
         }
         let finding = |location: String, text: &str, reason: &str| {
-            let closed = rome_date(issue.closed_at.as_deref()).map(|date| why("remaining_closed_on", &[("date", &date.format("%d/%m").to_string())]));
-            let reason = why("remaining_task", &[("task", &task.to_string()), ("closed", closed.as_deref().unwrap_or_default()), ("why", reason)]);
-            Finding::new(CheckId::RemainingUnreconciled, project, location, text, reason).with_url(issue.url.as_deref())
+            let closed = rome_date(issue.closed_at.as_deref()).map(|date| {
+                why(
+                    "remaining_closed_on",
+                    &[("date", &date.format("%d/%m").to_string())],
+                )
+            });
+            let reason = why(
+                "remaining_task",
+                &[
+                    ("task", &task.to_string()),
+                    ("closed", closed.as_deref().unwrap_or_default()),
+                    ("why", reason),
+                ],
+            );
+            Finding::new(
+                CheckId::RemainingUnreconciled,
+                project,
+                location,
+                text,
+                reason,
+            )
+            .with_url(issue.url.as_deref())
         };
-        let task_rows: BTreeSet<u64> = reconciliations.rows.keys().filter(|(t, _)| *t == task).map(|(_, n)| *n).collect();
+        let task_rows: BTreeSet<u64> = reconciliations
+            .rows
+            .keys()
+            .filter(|(t, _)| *t == task)
+            .map(|(_, n)| *n)
+            .collect();
         let with_row = reconciliations.none.contains(&task) || !task_rows.is_empty();
         if !listed_reports.iter().any(|report| report.has_field) {
             if !with_row {
                 let last = &listed_reports[listed_reports.len() - 1];
                 let text = why("no_field_text", &[("task", &task.to_string())]);
-                out.push(finding(format!("{reports_folder}/{}:1", last.name), &text, &why("no_field", &[])));
+                out.push(finding(
+                    format!("{reports_folder}/{}:1", last.name),
+                    &text,
+                    &why("no_field", &[]),
+                ));
             }
             continue;
         }
-        let numbered: BTreeSet<u64> = listed_reports.iter().flat_map(|report| report.entries.iter().map(|entry| entry.0)).collect();
-        let items = numbered.len() + listed_reports.iter().map(|report| report.defects.len()).sum::<usize>();
+        let numbered: BTreeSet<u64> = listed_reports
+            .iter()
+            .flat_map(|report| report.entries.iter().map(|entry| entry.0))
+            .collect();
+        let items = numbered.len()
+            + listed_reports
+                .iter()
+                .map(|report| report.defects.len())
+                .sum::<usize>();
         let listing_done = task_rows.len() >= items;
         let mut listed: BTreeMap<u64, Listed> = BTreeMap::new();
         for report in listed_reports {
             if let Some((reason, line, text)) = &report.on_field
                 && !with_row
             {
-                out.push(finding(format!("{reports_folder}/{}:{line}", report.name), text, reason));
+                out.push(finding(
+                    format!("{reports_folder}/{}:{line}", report.name),
+                    text,
+                    reason,
+                ));
             }
             for (line, text, _, reason) in &report.defects {
                 if !(with_row && listing_done) {
-                    out.push(finding(format!("{reports_folder}/{}:{line}", report.name), text, reason));
+                    out.push(finding(
+                        format!("{reports_folder}/{}:{line}", report.name),
+                        text,
+                        reason,
+                    ));
                 }
             }
             for (n, text, destination, line) in &report.entries {
@@ -345,34 +472,60 @@ pub fn remaining_unreconciled(
                     && !reconciliations.rows.contains_key(&(task, *n))
                 {
                     let shown = format!("V{n}: {text}");
-                    out.push(finding(format!("{reports_folder}/{}:{line}", report.name), &shown, &why("two_texts", &[("n", &n.to_string())])));
+                    out.push(finding(
+                        format!("{reports_folder}/{}:{line}", report.name),
+                        &shown,
+                        &why("two_texts", &[("n", &n.to_string())]),
+                    ));
                 }
-                listed.insert(*n, Listed { normalized, text: text.clone(), destination: destination.clone(), report, line: *line });
+                listed.insert(
+                    *n,
+                    Listed {
+                        normalized,
+                        text: text.clone(),
+                        destination: destination.clone(),
+                        report,
+                        line: *line,
+                    },
+                );
             }
         }
-        let numbers: BTreeSet<u64> = listed.keys().copied().chain(task_rows.iter().copied()).collect();
+        let numbers: BTreeSet<u64> = listed
+            .keys()
+            .copied()
+            .chain(task_rows.iter().copied())
+            .collect();
         for n in numbers {
             let entry = listed.get(&n);
-            let (location, line_date, text, destination) = match (reconciliations.rows.get(&(task, n)), entry) {
-                (Some(rows), _) => {
-                    // The last by date, then file, then line; the first of equals, as Python's `max`.
-                    let mut last = &rows[0];
-                    for row in &rows[1..] {
-                        if (row.date.as_str(), row.file, row.line) > (last.date.as_str(), last.file, last.line) {
-                            last = row;
+            let (location, line_date, text, destination) =
+                match (reconciliations.rows.get(&(task, n)), entry) {
+                    (Some(rows), _) => {
+                        // The last by date, then file, then line; the first of equals, as Python's `max`.
+                        let mut last = &rows[0];
+                        for row in &rows[1..] {
+                            if (row.date.as_str(), row.file, row.line)
+                                > (last.date.as_str(), last.file, last.line)
+                            {
+                                last = row;
+                            }
                         }
+                        let text = entry
+                            .map_or_else(|| last.destination.clone(), |entry| entry.text.clone());
+                        (
+                            format!("{}:{}", last.path, last.line),
+                            last.date.clone(),
+                            text,
+                            last.destination.clone(),
+                        )
                     }
-                    let text = entry.map_or_else(|| last.destination.clone(), |entry| entry.text.clone());
-                    (format!("{}:{}", last.path, last.line), last.date.clone(), text, last.destination.clone())
-                }
-                (None, Some(entry)) => (
-                    format!("{reports_folder}/{}:{}", entry.report.name, entry.line),
-                    entry.report.date.clone(),
-                    entry.text.clone(),
-                    entry.destination.clone(),
-                ),
-                (None, None) => continue,
-            };
+                    (None, Some(entry)) => (
+                        format!("{reports_folder}/{}:{}", entry.report.name, entry.line),
+                        entry.report.date.clone(),
+                        entry.text.clone(),
+                        entry.destination.clone(),
+                    ),
+                    (None, None) => continue,
+                };
             if let Some(reason) = destination_problem(&destination, task, &line_date, issues) {
                 out.push(finding(location, &format!("V{n}: {text}"), &reason));
             }

@@ -78,17 +78,26 @@ fn ordered(mut tasks: Vec<Task>, graph: &GraphOrder) -> Vec<BriefTask> {
         .into_iter()
         .map(|task| {
             let metrics = graph.metrics_of(task.number);
-            BriefTask { task, metrics: Some(metrics), due: DueMark::default() }
+            BriefTask {
+                task,
+                metrics: Some(metrics),
+                due: DueMark::default(),
+            }
         })
         .collect()
 }
 
 /// `tasks` are all the open issues: the scope filters the sections, not the graph.
 pub fn build_brief(tasks: Vec<Task>, binding: &TrackerBinding, options: &BriefOptions) -> Brief {
-    let today = options.today.unwrap_or_else(|| chrono::Local::now().date_naive());
+    let today = options
+        .today
+        .unwrap_or_else(|| chrono::Local::now().date_naive());
     let graph = graph_order(&tasks);
     // An empty name scopes nothing and counts nowhere, as in the prototype.
-    let scope = options.project.as_deref().filter(|project| !project.is_empty());
+    let scope = options
+        .project
+        .as_deref()
+        .filter(|project| !project.is_empty());
     let scoped: Vec<Task> = tasks
         .into_iter()
         .filter(|task| scope.is_none() || task.project.as_deref() == scope)
@@ -119,12 +128,23 @@ pub fn build_brief(tasks: Vec<Task>, binding: &TrackerBinding, options: &BriefOp
         } else if task.is_ready() {
             ready.push(task);
         } else if task.status == Some(Status::InProgress) {
-            in_progress.push(BriefTask { task, metrics: None, due: DueMark::default() });
+            in_progress.push(BriefTask {
+                task,
+                metrics: None,
+                due: DueMark::default(),
+            });
         } else if let Some(DueDate::Malformed(value)) = &task.due {
-            due_ignored.push(IgnoredDue { number: task.number, value: value.clone() });
+            due_ignored.push(IgnoredDue {
+                number: task.number,
+                value: value.clone(),
+            });
         }
     }
-    let mut sections = [ordered(waiting, &graph), ordered(ready, &graph), in_progress];
+    let mut sections = [
+        ordered(waiting, &graph),
+        ordered(ready, &graph),
+        in_progress,
+    ];
     for section in &mut sections {
         let (entries, ignored) = with_due_dates(std::mem::take(section), today);
         *section = entries;
@@ -135,15 +155,23 @@ pub fn build_brief(tasks: Vec<Task>, binding: &TrackerBinding, options: &BriefOp
 
     let session = waiting_on_owner
         .iter()
-        .filter(|entry| entry.task.labels.iter().any(|l| binding.is_session_label(l)))
+        .filter(|entry| {
+            entry
+                .task
+                .labels
+                .iter()
+                .any(|l| binding.is_session_label(l))
+        })
         .cloned()
         .collect();
-    let warnings = (!graph.cycles.is_empty() || !graph.truncated.is_empty() || !graph.children_waiting.is_empty())
-        .then(|| GraphWarnings {
-            cycles: graph.cycles.clone(),
-            truncated: graph.truncated.clone(),
-            children_waiting: graph.children_waiting.clone(),
-        });
+    let warnings = (!graph.cycles.is_empty()
+        || !graph.truncated.is_empty()
+        || !graph.children_waiting.is_empty())
+    .then(|| GraphWarnings {
+        cycles: graph.cycles.clone(),
+        truncated: graph.truncated.clone(),
+        children_waiting: graph.children_waiting.clone(),
+    });
 
     Brief {
         waiting_on_owner,

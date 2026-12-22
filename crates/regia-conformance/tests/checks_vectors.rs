@@ -18,7 +18,8 @@ use std::path::PathBuf;
 use chrono::{DateTime, Utc};
 use regia_conformance::workspace_root;
 use regia_core::checks::{
-    self, AbsoluteInputs, CommentedIssue, Destination, IssueFacts, ProjectInputs, RemainingInputs, Thresholds, check_project,
+    self, AbsoluteInputs, CommentedIssue, Destination, IssueFacts, ProjectInputs, RemainingInputs,
+    Thresholds, check_project,
 };
 use regia_core::{IssueState, RawComment, Status, Task};
 use regia_exec::{Pin, Program};
@@ -26,7 +27,11 @@ use regia_facade::Table;
 use serde_json::{Value, json};
 
 fn dir() -> PathBuf {
-    workspace_root().join("crates").join("regia-conformance").join("tests").join("checks")
+    workspace_root()
+        .join("crates")
+        .join("regia-conformance")
+        .join("tests")
+        .join("checks")
 }
 
 fn read(name: &str) -> Value {
@@ -39,11 +44,26 @@ fn plain(value: &Value) -> Value {
         Value::Array(items) => Value::Array(items.iter().map(plain).collect()),
         Value::Object(fields) if fields.len() == 1 && fields.contains_key("$runs") => {
             let runs = fields["$runs"].as_array().unwrap();
-            let text: String = runs.iter().map(|run| run[0].as_str().unwrap().repeat(usize::try_from(run[1].as_u64().unwrap()).unwrap())).collect();
+            let text: String = runs
+                .iter()
+                .map(|run| {
+                    run[0]
+                        .as_str()
+                        .unwrap()
+                        .repeat(usize::try_from(run[1].as_u64().unwrap()).unwrap())
+                })
+                .collect();
             Value::String(text)
         }
-        Value::Object(fields) if fields.len() == 1 && fields.contains_key("$tuple") => plain(&fields["$tuple"]),
-        Value::Object(fields) => Value::Object(fields.iter().map(|(key, value)| (key.clone(), plain(value))).collect()),
+        Value::Object(fields) if fields.len() == 1 && fields.contains_key("$tuple") => {
+            plain(&fields["$tuple"])
+        }
+        Value::Object(fields) => Value::Object(
+            fields
+                .iter()
+                .map(|(key, value)| (key.clone(), plain(value)))
+                .collect(),
+        ),
         other => other.clone(),
     }
 }
@@ -53,11 +73,20 @@ fn text(value: &Value) -> Option<String> {
 }
 
 fn instant(value: &Value) -> DateTime<Utc> {
-    DateTime::parse_from_rfc3339(value["$datetime"].as_str().expect("a $datetime")).unwrap().with_timezone(&Utc)
+    DateTime::parse_from_rfc3339(value["$datetime"].as_str().expect("a $datetime"))
+        .unwrap()
+        .with_timezone(&Utc)
 }
 
 fn numbers(value: &Value) -> BTreeSet<u64> {
-    value.get("$set").or(Some(value)).and_then(Value::as_array).expect("a $set").iter().map(|n| n.as_u64().unwrap()).collect()
+    value
+        .get("$set")
+        .or(Some(value))
+        .and_then(Value::as_array)
+        .expect("a $set")
+        .iter()
+        .map(|n| n.as_u64().unwrap())
+        .collect()
 }
 
 fn status(label: &Value) -> Option<Status> {
@@ -70,29 +99,61 @@ fn status(label: &Value) -> Option<Status> {
         ("Fatto", Status::Done),
         ("Scartato", Status::Discarded),
     ];
-    pairs.iter().find(|(name, _)| label.as_str() == Some(name)).map(|(_, status)| *status)
+    pairs
+        .iter()
+        .find(|(name, _)| label.as_str() == Some(name))
+        .map(|(_, status)| *status)
 }
 
 fn state(value: &Value) -> IssueState {
-    if value.as_str() == Some("OPEN") { IssueState::Open } else { IssueState::Closed }
+    if value.as_str() == Some("OPEN") {
+        IssueState::Open
+    } else {
+        IssueState::Closed
+    }
 }
 
 /// The pairs of a dict with numbers for keys: `$dict` pairs, or an object (an empty dict is one).
 fn numbered(value: &Value) -> Vec<(u64, Value)> {
     match value.get("$dict") {
-        Some(pairs) => pairs.as_array().unwrap().iter().map(|pair| (pair[0].as_u64().unwrap(), pair[1].clone())).collect(),
-        None => value.as_object().map(|fields| fields.iter().map(|(key, value)| (key.parse().unwrap(), value.clone())).collect()).unwrap_or_default(),
+        Some(pairs) => pairs
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|pair| (pair[0].as_u64().unwrap(), pair[1].clone()))
+            .collect(),
+        None => value
+            .as_object()
+            .map(|fields| {
+                fields
+                    .iter()
+                    .map(|(key, value)| (key.parse().unwrap(), value.clone()))
+                    .collect()
+            })
+            .unwrap_or_default(),
     }
 }
 
 fn open_issues(value: &Value) -> BTreeMap<u64, Option<Status>> {
-    numbered(value).into_iter().map(|(n, label)| (n, status(&label))).collect()
+    numbered(value)
+        .into_iter()
+        .map(|(n, label)| (n, status(&label)))
+        .collect()
 }
 
 /// `[number, state]` pairs, or `{"state": …}` with no number.
 fn pairs(value: &Value) -> Vec<(u64, IssueState)> {
     value.as_array().map_or_else(Vec::new, |items| {
-        items.iter().map(|item| if item.is_object() { (0, state(&item["state"])) } else { (item[0].as_u64().unwrap_or(0), state(&item[1])) }).collect()
+        items
+            .iter()
+            .map(|item| {
+                if item.is_object() {
+                    (0, state(&item["state"]))
+                } else {
+                    (item[0].as_u64().unwrap_or(0), state(&item[1]))
+                }
+            })
+            .collect()
     })
 }
 
@@ -128,7 +189,11 @@ fn commented(value: &Value) -> Vec<CommentedIssue> {
         .iter()
         .map(|issue| CommentedIssue {
             number: issue["number"].as_u64().unwrap(),
-            state: if issue["state"].as_str() == Some("CLOSED") { IssueState::Closed } else { IssueState::Open },
+            state: if issue["state"].as_str() == Some("CLOSED") {
+                IssueState::Closed
+            } else {
+                IssueState::Open
+            },
             closed_at: text(&issue["closedAt"]),
             project: text(&issue["progetto"]),
             comments: issue["commenti"]
@@ -150,7 +215,12 @@ fn commented(value: &Value) -> Vec<CommentedIssue> {
 }
 
 fn texts(value: &Value) -> Vec<(String, String)> {
-    value.as_array().map_or_else(Vec::new, |items| items.iter().map(|item| (text(&item[0]).unwrap(), text(&item[1]).unwrap_or_default())).collect())
+    value.as_array().map_or_else(Vec::new, |items| {
+        items
+            .iter()
+            .map(|item| (text(&item[0]).unwrap(), text(&item[1]).unwrap_or_default()))
+            .collect()
+    })
 }
 
 /// The decisions as `percorso_assoluto` takes them: the text of `decisioni.md`, a list of `(path, text or None)`, or none.
@@ -158,7 +228,12 @@ fn decisions(value: &Value) -> Option<Vec<(String, Option<String>)>> {
     match value {
         Value::Null => None,
         Value::String(text) => Some(vec![(".regia/decisioni.md".to_owned(), Some(text.clone()))]),
-        Value::Array(items) => Some(items.iter().map(|item| (text(&item[0]).unwrap(), text(&item[1]))).collect()),
+        Value::Array(items) => Some(
+            items
+                .iter()
+                .map(|item| (text(&item[0]).unwrap(), text(&item[1])))
+                .collect(),
+        ),
         other => panic!("decisions: {other}"),
     }
 }
@@ -168,7 +243,11 @@ fn facts(value: &Value) -> BTreeMap<u64, IssueFacts> {
         .into_iter()
         .map(|(n, issue)| {
             let facts = IssueFacts {
-                state: if issue["state"].as_str() == Some("CLOSED") { IssueState::Closed } else { IssueState::Open },
+                state: if issue["state"].as_str() == Some("CLOSED") {
+                    IssueState::Closed
+                } else {
+                    IssueState::Open
+                },
                 state_reason: text(&issue["stateReason"]),
                 closed_at: text(&issue["closedAt"]),
                 url: text(&issue["url"]),
@@ -321,7 +400,9 @@ fn expected(name: &str, result: &Value) -> Value {
     ];
     if finding_lists.contains(&name) {
         let report = json!({"voci": result, "per_controllo": {}, "avvisi": []});
-        let translated = Table::embedded().translate_output("check", &report).unwrap_or_else(|error| panic!("{name}: the table: {error}"));
+        let translated = Table::embedded()
+            .translate_output("check", &report)
+            .unwrap_or_else(|error| panic!("{name}: the table: {error}"));
         return translated["findings"].clone();
     }
     sorted(&plain(result))
@@ -330,17 +411,32 @@ fn expected(name: &str, result: &Value) -> Value {
 fn sorted(value: &Value) -> Value {
     match value {
         Value::Object(fields) if fields.len() == 1 && fields.contains_key("$set") => {
-            let mut items: Vec<Value> = fields["$set"].as_array().unwrap().iter().map(sorted).collect();
+            let mut items: Vec<Value> = fields["$set"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(sorted)
+                .collect();
             items.sort_by_key(Value::to_string);
             Value::Array(items)
         }
         Value::Object(fields) if fields.len() == 1 && fields.contains_key("$dict") => {
-            let mut items: Vec<Value> = fields["$dict"].as_array().unwrap().iter().map(sorted).collect();
+            let mut items: Vec<Value> = fields["$dict"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(sorted)
+                .collect();
             items.sort_by_key(|pair| pair[0].to_string());
             json!({"$dict": items})
         }
         Value::Array(items) => Value::Array(items.iter().map(sorted).collect()),
-        Value::Object(fields) => Value::Object(fields.iter().map(|(key, value)| (key.clone(), sorted(value))).collect()),
+        Value::Object(fields) => Value::Object(
+            fields
+                .iter()
+                .map(|(key, value)| (key.clone(), sorted(value)))
+                .collect(),
+        ),
         other => other.clone(),
     }
 }
@@ -368,22 +464,53 @@ fn every_vector_gives_on_the_port_what_it_gives_on_the_prototype() {
     let results = golden["results"].as_array().unwrap();
     let vectors: Vec<(String, usize, Value)> = ["vectors.json", "unicode.json"]
         .iter()
-        .flat_map(|file| read(file).as_array().unwrap().iter().enumerate().map(|(i, vector)| ((*file).to_owned(), i, vector.clone())).collect::<Vec<_>>())
+        .flat_map(|file| {
+            read(file)
+                .as_array()
+                .unwrap()
+                .iter()
+                .enumerate()
+                .map(|(i, vector)| ((*file).to_owned(), i, vector.clone()))
+                .collect::<Vec<_>>()
+        })
         .collect();
-    assert_eq!(vectors.len(), results.len(), "the golden answers every vector: rerun the oracle");
-    assert!(vectors.len() >= 300, "the vectors of the prototype's tests are there: {}", vectors.len());
+    assert_eq!(
+        vectors.len(),
+        results.len(),
+        "the golden answers every vector: rerun the oracle"
+    );
+    assert!(
+        vectors.len() >= 300,
+        "the vectors of the prototype's tests are there: {}",
+        vectors.len()
+    );
     let mut differences = Vec::new();
     for ((file, index, vector), result) in vectors.iter().zip(results) {
         let name = vector["fn"].as_str().unwrap();
-        assert_eq!((result["file"].as_str(), result["index"].as_u64(), result["fn"].as_str()), (Some(file.as_str()), Some(*index as u64), Some(name)));
+        assert_eq!(
+            (
+                result["file"].as_str(),
+                result["index"].as_u64(),
+                result["fn"].as_str()
+            ),
+            (Some(file.as_str()), Some(*index as u64), Some(name))
+        );
         let args = plain(&vector["args"]);
         let port = sorted_port(name, port(name, &args, file, *index));
         let expected = expected(name, &result["result"]);
         if port != expected {
-            differences.push(format!("{file}[{index}] {name}\n  port:      {port}\n  prototype: {expected}"));
+            differences.push(format!(
+                "{file}[{index}] {name}\n  port:      {port}\n  prototype: {expected}"
+            ));
         }
     }
-    assert!(differences.is_empty(), "{} of {} vectors differ:\n{}", differences.len(), vectors.len(), differences.join("\n"));
+    assert!(
+        differences.is_empty(),
+        "{} of {} vectors differ:\n{}",
+        differences.len(),
+        vectors.len(),
+        differences.join("\n")
+    );
 }
 
 /// Negative controls: an answer of the prototype altered by hand is a difference, for a set and for a finding, and
@@ -392,11 +519,27 @@ fn every_vector_gives_on_the_port_what_it_gives_on_the_prototype() {
 fn the_comparison_notices_a_difference() {
     let golden = read("python.json");
     let unicode = read("unicode.json");
-    let answer = |index: u64| golden["results"].as_array().unwrap().iter().find(|r| r["file"] == "unicode.json" && r["index"] == index).unwrap()["result"].clone();
-    let run = |name: &str, index: usize| sorted_port(name, port(name, &plain(&unicode[index]["args"]), "unicode.json", index));
+    let answer = |index: u64| {
+        golden["results"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|r| r["file"] == "unicode.json" && r["index"] == index)
+            .unwrap()["result"]
+            .clone()
+    };
+    let run = |name: &str, index: usize| {
+        sorted_port(
+            name,
+            port(name, &plain(&unicode[index]["args"]), "unicode.json", index),
+        )
+    };
     let references = run("riferimenti", 4);
     assert_eq!(references, expected("riferimenti", &answer(4)));
-    assert!(references.as_array().unwrap().contains(&json!(13)), "a combining mark after #13 is no word character in Python");
+    assert!(
+        references.as_array().unwrap().contains(&json!(13)),
+        "a combining mark after #13 is no word character in Python"
+    );
     let mut altered = answer(4);
     altered["$set"].as_array_mut().unwrap().push(json!(99));
     assert_ne!(references, expected("riferimenti", &altered));
@@ -411,15 +554,43 @@ fn the_comparison_notices_a_difference() {
 #[test]
 #[ignore = "needs the dossier (REGIA_HOME) and Python"]
 fn the_golden_is_the_prototype_s_answer() {
-    let dossier = std::env::var_os("REGIA_HOME").map(PathBuf::from).expect("REGIA_HOME names the dossier");
+    let dossier = std::env::var_os("REGIA_HOME")
+        .map(PathBuf::from)
+        .expect("REGIA_HOME names the dossier");
     let interpreter = Pin::resolve(Program::Python).expect("a Python interpreter");
-    let out = regia_conformance::bin_dir().join("conformance-state").join("checks-oracle");
+    let out = regia_conformance::bin_dir()
+        .join("conformance-state")
+        .join("checks-oracle");
     std::fs::create_dir_all(&out).unwrap();
     let golden = out.join("python.json");
-    let oracle = workspace_root().join("crates").join("regia-conformance").join("oracle").join("checks_oracle.py");
-    let args: Vec<String> = ["-I".to_owned(), oracle.display().to_string(), "--dossier".to_owned(), dossier.display().to_string(), "--dir".to_owned(), out.display().to_string(), "--out".to_owned(), golden.display().to_string()].to_vec();
-    let output = regia_exec::harness::program(&interpreter, &args, &out).run().expect("the oracle runs");
-    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+    let oracle = workspace_root()
+        .join("crates")
+        .join("regia-conformance")
+        .join("oracle")
+        .join("checks_oracle.py");
+    let args: Vec<String> = [
+        "-I".to_owned(),
+        oracle.display().to_string(),
+        "--dossier".to_owned(),
+        dossier.display().to_string(),
+        "--dir".to_owned(),
+        out.display().to_string(),
+        "--out".to_owned(),
+        golden.display().to_string(),
+    ]
+    .to_vec();
+    let output = regia_exec::harness::program(&interpreter, &args, &out)
+        .run()
+        .expect("the oracle runs");
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
     let fresh: Value = serde_json::from_str(&std::fs::read_to_string(&golden).unwrap()).unwrap();
-    assert_eq!(fresh["results"], read("python.json")["results"], "the prototype answers otherwise now: rerun the oracle and look at what changed");
+    assert_eq!(
+        fresh["results"],
+        read("python.json")["results"],
+        "the prototype answers otherwise now: rerun the oracle and look at what changed"
+    );
 }

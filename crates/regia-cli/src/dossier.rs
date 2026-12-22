@@ -42,7 +42,11 @@ pub(crate) struct ProjectFolder<'a> {
 
 impl<'a> ProjectFolder<'a> {
     pub(crate) fn new(project: &'a str, given: Option<&'a str>) -> Self {
-        Self { project, given: given.filter(|folder| !folder.is_empty()), read: OnceCell::new() }
+        Self {
+            project,
+            given: given.filter(|folder| !folder.is_empty()),
+            read: OnceCell::new(),
+        }
     }
 
     /// The folder, or why it was not read.
@@ -50,17 +54,31 @@ impl<'a> ProjectFolder<'a> {
         if let Some(given) = self.given {
             return Ok(given);
         }
-        let read = self.read.get_or_init(|| project_folder(self.project).map_err(|error| error.to_string()));
+        let read = self
+            .read
+            .get_or_init(|| project_folder(self.project).map_err(|error| error.to_string()));
         read.as_deref().map_err(String::as_str)
     }
 }
 
 /// The dossier's outcome for `checkpoint` and `step finish`, on the folder, with `message` and the files
 /// given besides the named ones.
-pub(crate) fn sync(folder: &ProjectFolder, message: &str, files: &[String], date: Option<GitDate>) -> DossierSync {
+pub(crate) fn sync(
+    folder: &ProjectFolder,
+    message: &str,
+    files: &[String],
+    date: Option<GitDate>,
+) -> DossierSync {
     match folder.get() {
-        Ok(folder) => regia_git::sync(&Checkpoint { folder, message, files, date }),
-        Err(error) => DossierSync::unavailable(None, format!("the project's folder was not read: {error}")),
+        Ok(folder) => regia_git::sync(&Checkpoint {
+            folder,
+            message,
+            files,
+            date,
+        }),
+        Err(error) => {
+            DossierSync::unavailable(None, format!("the project's folder was not read: {error}"))
+        }
     }
 }
 
@@ -73,8 +91,17 @@ pub(crate) fn checkpoint(args: &[String]) -> Result<u8, String> {
         Err(exit) => return Ok(exit),
     };
     let clock = Clock::read()?;
-    let message = format!("{}: checkpoint {}", args.project, clock.now.with_timezone(&Utc).format("%Y-%m-%dT%H:%M:%SZ"));
-    let dossier = sync(&ProjectFolder::new(&args.project, args.folder.as_deref()), &message, &args.file, clock.commit_date());
+    let message = format!(
+        "{}: checkpoint {}",
+        args.project,
+        clock.now.with_timezone(&Utc).format("%Y-%m-%dT%H:%M:%SZ")
+    );
+    let dossier = sync(
+        &ProjectFolder::new(&args.project, args.folder.as_deref()),
+        &message,
+        &args.file,
+        clock.commit_date(),
+    );
     let ok = dossier.outcome != Outcome::Unavailable;
     let exit = u8::from(!ok && dossier.folder.is_none());
     let value = json!({"ok": ok, "project": args.project, "dossier": dossier});
@@ -96,7 +123,10 @@ mod tests {
     /// prototype's sentence (`checkpoint alpha: niente da committare`) would need a catalog.
     #[test]
     fn the_text_of_checkpoint_is_the_contract_s_keys() {
-        let dossier = DossierSync::unavailable(None, "the project's folder was not read: project 'alpha' is unknown".to_owned());
+        let dossier = DossierSync::unavailable(
+            None,
+            "the project's folder was not read: project 'alpha' is unknown".to_owned(),
+        );
         let lines = flat(&json!({"ok": false, "project": "alpha", "dossier": dossier}));
         assert_eq!(
             lines,
@@ -118,12 +148,31 @@ mod tests {
     /// exits 0. None of them reads the clock, the tracker or a repo.
     #[test]
     fn a_wrong_argument_to_checkpoint_exits_1() {
-        let run = |argv: &[&str]| checkpoint(&argv.iter().map(|arg| (*arg).to_owned()).collect::<Vec<_>>()).unwrap();
-        assert_eq!(run(&["--project", "alpha", "--no-push"]), 1, "checkpoint has no --no-push");
+        let run = |argv: &[&str]| {
+            checkpoint(&argv.iter().map(|arg| (*arg).to_owned()).collect::<Vec<_>>()).unwrap()
+        };
+        assert_eq!(
+            run(&["--project", "alpha", "--no-push"]),
+            1,
+            "checkpoint has no --no-push"
+        );
         assert_eq!(run(&["--file", "a.md"]), 1, "--project is required");
         assert_eq!(run(&["--project"]), 1);
         assert_eq!(run(&["--help"]), 0);
-        assert!(CheckpointArgs::try_parse_from(["checkpoint", "--project", "alpha", "--file", "a", "--file=b", "--folder", "x", "--json"]).is_ok());
+        assert!(
+            CheckpointArgs::try_parse_from([
+                "checkpoint",
+                "--project",
+                "alpha",
+                "--file",
+                "a",
+                "--file=b",
+                "--folder",
+                "x",
+                "--json"
+            ])
+            .is_ok()
+        );
     }
 
     /// The folder given wins, an empty one is none, and the registry is read at most once.

@@ -13,8 +13,14 @@ use std::path::{Path, PathBuf};
 
 use chrono::{DateTime, Duration, Utc};
 use clap::Parser;
-use regia_core::checks::{self, AbsoluteInputs, CheckId, CommentedIssue, Finding, IssueFacts, ProjectInputs, RemainingInputs, Thresholds};
-use regia_core::{ReferenceKind, Registry, Status, Task, Tracker, TrackerBinding, TrackerConfigV1, project_field_name, project_of_labels, resolve};
+use regia_core::checks::{
+    self, AbsoluteInputs, CheckId, CommentedIssue, Finding, IssueFacts, ProjectInputs,
+    RemainingInputs, Thresholds,
+};
+use regia_core::{
+    ReferenceKind, Registry, Status, Task, Tracker, TrackerBinding, TrackerConfigV1,
+    project_field_name, project_of_labels, resolve,
+};
 use regia_exec::{DossierPath, GitRef};
 use regia_git::Git;
 use regia_github::GhTracker;
@@ -107,19 +113,32 @@ fn read_tracker() -> Result<Tracked, String> {
         if task.objective
             && let Some(id) = task.project.clone().filter(|id| !id.is_empty())
         {
-            projects.push(Project { id, folder: Registry::parse(&body).folder().map(str::to_owned) });
+            projects.push(Project {
+                id,
+                folder: Registry::parse(&body).folder().map(str::to_owned),
+            });
         }
         tasks.push(task);
     }
-    Ok(Tracked { tasks, projects, tracker, config })
+    Ok(Tracked {
+        tasks,
+        projects,
+        tracker,
+        config,
+    })
 }
 
 /// The thresholds: the prototype's file of its dossier while the prototype is there, else the product's defaults;
 /// with why the defaults apply, when a file did not read.
 fn thresholds() -> (Thresholds, Option<String>) {
-    let Some(dossier) = dossier_dir() else { return (Thresholds::defaults(), None) };
+    let Some(dossier) = dossier_dir() else {
+        return (Thresholds::defaults(), None);
+    };
     let file = &checks::files().thresholds;
-    let name = Path::new(file).file_name().and_then(|name| name.to_str()).unwrap_or(file);
+    let name = Path::new(file)
+        .file_name()
+        .and_then(|name| name.to_str())
+        .unwrap_or(file);
     match std::fs::read(dossier.join(file)) {
         Ok(bytes) => match String::from_utf8(bytes) {
             Ok(text) => Thresholds::parse(&universal(&text), name),
@@ -127,8 +146,12 @@ fn thresholds() -> (Thresholds, Option<String>) {
         },
         // Python's names of the errors, and its messages of the two a user meets.
         Err(error) => match error.kind() {
-            std::io::ErrorKind::NotFound => Thresholds::unreadable(name, "FileNotFoundError", Some("No such file or directory")),
-            std::io::ErrorKind::PermissionDenied => Thresholds::unreadable(name, "PermissionError", Some("Permission denied")),
+            std::io::ErrorKind::NotFound => {
+                Thresholds::unreadable(name, "FileNotFoundError", Some("No such file or directory"))
+            }
+            std::io::ErrorKind::PermissionDenied => {
+                Thresholds::unreadable(name, "PermissionError", Some("Permission denied"))
+            }
             _ => Thresholds::unreadable(name, "OSError", None),
         },
     }
@@ -149,15 +172,25 @@ fn read_text(folder: &Path, relative: &str, exact: bool) -> Option<String> {
 /// The names in `folder` that start with `prefix` and end with `suffix`, as the prototype's glob finds them: in any
 /// case on Windows, in this one elsewhere.
 fn names(folder: &Path, prefix: &str, suffix: &str) -> Vec<String> {
-    let Ok(entries) = std::fs::read_dir(folder) else { return Vec::new() };
-    let fold = |text: &str| if cfg!(windows) { text.to_lowercase() } else { text.to_owned() };
+    let Ok(entries) = std::fs::read_dir(folder) else {
+        return Vec::new();
+    };
+    let fold = |text: &str| {
+        if cfg!(windows) {
+            text.to_lowercase()
+        } else {
+            text.to_owned()
+        }
+    };
     let (prefix, suffix) = (fold(prefix), fold(suffix));
     let mut out: Vec<String> = entries
         .flatten()
         .filter_map(|entry| entry.file_name().into_string().ok())
         .filter(|name| {
             let name = fold(name);
-            name.starts_with(&prefix) && name.ends_with(&suffix) && name.len() >= prefix.len() + suffix.len()
+            name.starts_with(&prefix)
+                && name.ends_with(&suffix)
+                && name.len() >= prefix.len() + suffix.len()
         })
         .collect();
     out.sort();
@@ -179,39 +212,77 @@ fn dossier_files(folder: &Path, from: &str) -> (Texts, Texts) {
         .collect();
     let regia = folder.join(&files.regia);
     let mut decisions = names(&regia, &files.archive_prefix, &files.archive_suffix);
-    decisions.extend(Path::new(&files.decisions).file_name().and_then(|name| name.to_str()).map(str::to_owned));
-    let decisions = decisions.into_iter().filter_map(|name| read_text(&regia, &name, true).map(|text| (format!("{}/{name}", files.regia), text))).collect();
+    decisions.extend(
+        Path::new(&files.decisions)
+            .file_name()
+            .and_then(|name| name.to_str())
+            .map(str::to_owned),
+    );
+    let decisions = decisions
+        .into_iter()
+        .filter_map(|name| {
+            read_text(&regia, &name, true).map(|text| (format!("{}/{name}", files.regia), text))
+        })
+        .collect();
     (reports, decisions)
 }
 
 /// The state file before, and a warning when there was a version to read and it did not read.
-fn previous_state(folder: &Path, mode: Mode, git: Option<&Git>, project: &str) -> (Option<String>, Option<String>) {
-    let (Some(git), Ok(state)) = (git, DossierPath::parse(&checks::files().state)) else { return (None, None) };
+fn previous_state(
+    folder: &Path,
+    mode: Mode,
+    git: Option<&Git>,
+    project: &str,
+) -> (Option<String>, Option<String>) {
+    let (Some(git), Ok(state)) = (git, DossierPath::parse(&checks::files().state)) else {
+        return (None, None);
+    };
     if mode == Mode::Step {
         let run = git.file_at(folder, &GitRef::head(), &state);
         return (run.ok().then_some(run.stdout), None);
     }
     let log = git.last_two_commits_of(folder, &state);
-    let hashes: Vec<&str> = if log.ok() { log.stdout.split_whitespace().collect() } else { Vec::new() };
-    let Some(before) = hashes.get(1) else { return (None, None) };
+    let hashes: Vec<&str> = if log.ok() {
+        log.stdout.split_whitespace().collect()
+    } else {
+        Vec::new()
+    };
+    let Some(before) = hashes.get(1) else {
+        return (None, None);
+    };
     let run = match GitRef::parse(before) {
         Ok(rev) => git.file_at(folder, &rev, &state),
-        Err(error) => regia_git::Run { code: 1, stdout: String::new(), stderr: error.to_string() },
+        Err(error) => regia_git::Run {
+            code: 1,
+            stdout: String::new(),
+            stderr: error.to_string(),
+        },
     };
     if run.ok() {
         return (Some(run.stdout), None);
     }
     let error: String = run.stderr.chars().take(80).collect();
-    (None, Some(checks::warning("previous_state_unread", &[("project", project), ("error", &error)])))
+    (
+        None,
+        Some(checks::warning(
+            "previous_state_unread",
+            &[("project", project), ("error", &error)],
+        )),
+    )
 }
 
 /// The live leases' tasks; why not, when the state database does not read.
 fn live_leases() -> Result<BTreeSet<u64>, String> {
-    let entries = Clock::read()?.store()?.leases(false).map_err(|error| error.to_string())?;
+    let entries = Clock::read()?
+        .store()?
+        .leases(false)
+        .map_err(|error| error.to_string())?;
     Ok(entries
         .iter()
         .filter_map(|entry| match entry {
-            LeaseEntry::Lease(lease) if !lease.is_expired() => lease.field(ViewField::Task).and_then(Value::as_u64),
+            LeaseEntry::Lease(lease) if !lease.is_expired() => {
+                lease.field(ViewField::Task).and_then(Value::as_u64)
+            }
             _ => None,
         })
         .collect())
@@ -225,15 +296,30 @@ struct Outcome {
 
 /// The checks of `projects`, as the prototype's wiring runs them: one read of the comments for all, the leases, the
 /// closed issues once and only for a dossier with reports, and for each project its folder's files.
-fn compute(tracked: &Tracked, projects: &[Project], mode: Mode, now: DateTime<Utc>, thresholds: &Thresholds) -> Result<Outcome, String> {
-    let open: BTreeMap<u64, Option<Status>> = tracked.tasks.iter().map(|task| (task.number, task.status)).collect();
+fn compute(
+    tracked: &Tracked,
+    projects: &[Project],
+    mode: Mode,
+    now: DateTime<Utc>,
+    thresholds: &Thresholds,
+) -> Result<Outcome, String> {
+    let open: BTreeMap<u64, Option<Status>> = tracked
+        .tasks
+        .iter()
+        .map(|task| (task.number, task.status))
+        .collect();
     let mut warnings = vec![checks::warning("approved_history", &[])];
     let comments: Vec<CommentedIssue> = if projects.is_empty() {
         Vec::new()
     } else {
-        let days = i64::try_from(thresholds.comment_window_days).unwrap_or(i64::MAX).min(36_500_000);
+        let days = i64::try_from(thresholds.comment_window_days)
+            .unwrap_or(i64::MAX)
+            .min(36_500_000);
         let since = now - Duration::days(days);
-        let read = tracked.tracker.recent_comments(since).map_err(|error| error.to_string())?;
+        let read = tracked
+            .tracker
+            .recent_comments(since)
+            .map_err(|error| error.to_string())?;
         read.into_iter()
             .map(|issue| CommentedIssue {
                 number: issue.number,
@@ -253,14 +339,21 @@ fn compute(tracked: &Tracked, projects: &[Project], mode: Mode, now: DateTime<Ut
     };
     let project_field = tracked.config.project_field_configured;
     if !project_field {
-        warnings.push(checks::warning("project_field_unset", &[("field", &project_field_name())]));
+        warnings.push(checks::warning(
+            "project_field_unset",
+            &[("field", &project_field_name())],
+        ));
     }
     let git = Git::resolve().ok();
     // Every issue, open and closed, for the destinations of `resta`: read once, at the first dossier with reports.
     let mut facts: Option<Option<BTreeMap<u64, IssueFacts>>> = None;
     let mut findings = Vec::new();
     for project in projects {
-        let folder = project.folder.as_deref().map(Path::new).filter(|folder| folder.is_dir());
+        let folder = project
+            .folder
+            .as_deref()
+            .map(Path::new)
+            .filter(|folder| folder.is_dir());
         let mut inputs = ProjectInputs {
             project: &project.id,
             open: open.clone(),
@@ -271,46 +364,95 @@ fn compute(tracked: &Tracked, projects: &[Project], mode: Mode, now: DateTime<Ut
             ..ProjectInputs::default()
         };
         let Some(folder) = folder else {
-            warnings.push(checks::warning("folder_missing", &[("project", &project.id)]));
+            warnings.push(checks::warning(
+                "folder_missing",
+                &[("project", &project.id)],
+            ));
             findings.extend(checks::check_project(&inputs, now, thresholds));
             continue;
         };
         let files = checks::files();
         let state = read_text(folder, &files.state, false);
         let questions = read_text(folder, &files.questions, false);
-        let (previous, warning) = if state.is_some() { previous_state(folder, mode, git.as_ref(), &project.id) } else { (None, None) };
+        let (previous, warning) = if state.is_some() {
+            previous_state(folder, mode, git.as_ref(), &project.id)
+        } else {
+            (None, None)
+        };
         warnings.extend(warning);
         let reports_folder = folder.join(&files.reports);
-        let with_report = checks::numbers_with_report(names(&reports_folder, "", &files.report_suffix).iter().map(String::as_str));
+        let with_report = checks::numbers_with_report(
+            names(&reports_folder, "", &files.report_suffix)
+                .iter()
+                .map(String::as_str),
+        );
         let (reports, decisions) = dossier_files(folder, checks::remaining_from());
         let (absolute_reports, _) = dossier_files(folder, checks::absolute_from());
-        let all_decisions: Vec<(String, Option<String>)> = decisions.iter().map(|(path, text)| (path.clone(), Some(text.clone()))).collect();
+        let all_decisions: Vec<(String, Option<String>)> = decisions
+            .iter()
+            .map(|(path, text)| (path.clone(), Some(text.clone())))
+            .collect();
         if !reports.is_empty() && facts.is_none() {
             facts = Some(match tracked.tracker.closed_issues() {
                 Ok(closed) => {
                     let mut map: BTreeMap<u64, IssueFacts> = closed
                         .into_iter()
-                        .map(|issue| (issue.number, IssueFacts { state: issue.state, state_reason: issue.state_reason, closed_at: issue.closed_at, url: issue.url }))
+                        .map(|issue| {
+                            (
+                                issue.number,
+                                IssueFacts {
+                                    state: issue.state,
+                                    state_reason: issue.state_reason,
+                                    closed_at: issue.closed_at,
+                                    url: issue.url,
+                                },
+                            )
+                        })
                         .collect();
-                    for task in tracked.tasks.iter().filter(|task| task.state == regia_core::IssueState::Open) {
+                    for task in tracked
+                        .tasks
+                        .iter()
+                        .filter(|task| task.state == regia_core::IssueState::Open)
+                    {
                         let url = Some(task.url.clone()).filter(|url| !url.is_empty());
-                        map.insert(task.number, IssueFacts { state: task.state, state_reason: task.state_reason.clone(), closed_at: task.closed_at.clone(), url });
+                        map.insert(
+                            task.number,
+                            IssueFacts {
+                                state: task.state,
+                                state_reason: task.state_reason.clone(),
+                                closed_at: task.closed_at.clone(),
+                                url,
+                            },
+                        );
                     }
                     Some(map)
                 }
                 Err(error) => {
-                    warnings.push(checks::warning("closed_unread", &[("error", &error.to_string())]));
+                    warnings.push(checks::warning(
+                        "closed_unread",
+                        &[("error", &error.to_string())],
+                    ));
                     None
                 }
             });
         }
-        let known = facts.as_ref().and_then(Option::as_ref).filter(|map| !map.is_empty() && !reports.is_empty());
+        let known = facts
+            .as_ref()
+            .and_then(Option::as_ref)
+            .filter(|map| !map.is_empty() && !reports.is_empty());
         inputs.state = state.as_deref();
         inputs.previous_state = previous.as_deref();
         inputs.questions = questions.as_deref();
         inputs.with_report = Some(&with_report);
-        inputs.remaining = known.map(|issues| RemainingInputs { reports: &reports, decisions: &decisions, issues });
-        inputs.absolute = Some(AbsoluteInputs { reports: &absolute_reports, decisions: Some(&all_decisions) });
+        inputs.remaining = known.map(|issues| RemainingInputs {
+            reports: &reports,
+            decisions: &decisions,
+            issues,
+        });
+        inputs.absolute = Some(AbsoluteInputs {
+            reports: &absolute_reports,
+            decisions: Some(&all_decisions),
+        });
         findings.extend(checks::check_project(&inputs, now, thresholds));
     }
     Ok(Outcome { findings, warnings })
@@ -329,19 +471,33 @@ fn unknown(project: &str) -> String {
 fn check(args: &CheckArgs, catalog: &Catalog) -> Result<u8, String> {
     let (thresholds, reason) = thresholds();
     if let Some(reason) = reason {
-        eprintln!("{}", catalog.message_with("check-thresholds", "reason", &reason));
+        eprintln!(
+            "{}",
+            catalog.message_with("check-thresholds", "reason", &reason)
+        );
     }
     let tracked = read_tracker()?;
-    let projects: Vec<Project> = tracked.projects.iter().filter(|project| args.project.as_ref().is_none_or(|only| &project.id == only)).cloned().collect();
+    let projects: Vec<Project> = tracked
+        .projects
+        .iter()
+        .filter(|project| args.project.as_ref().is_none_or(|only| &project.id == only))
+        .cloned()
+        .collect();
     if let Some(project) = &args.project
         && projects.is_empty()
     {
         return Err(unknown(project));
     }
-    let mode = if args.against_disk { Mode::Step } else { Mode::Commit };
+    let mode = if args.against_disk {
+        Mode::Step
+    } else {
+        Mode::Commit
+    };
     let outcome = compute(&tracked, &projects, mode, now()?, &thresholds)?;
     if args.json {
-        print_json(&json!({"findings": outcome.findings, "per_check": checks::per_check(&outcome.findings), "warnings": outcome.warnings}))?;
+        print_json(
+            &json!({"findings": outcome.findings, "per_check": checks::per_check(&outcome.findings), "warnings": outcome.warnings}),
+        )?;
         return Ok(0);
     }
     println!("{}", summary(&outcome.findings, catalog));
@@ -349,7 +505,10 @@ fn check(args: &CheckArgs, catalog: &Catalog) -> Result<u8, String> {
         println!("  {}", line(finding));
     }
     for warning in &outcome.warnings {
-        eprintln!("  {}", catalog.message_with("check-warning", "warning", warning));
+        eprintln!(
+            "  {}",
+            catalog.message_with("check-warning", "warning", warning)
+        );
     }
     Ok(0)
 }
@@ -363,7 +522,10 @@ fn summary(findings: &[Finding], catalog: &Catalog) -> String {
     let counts: Vec<String> = CheckId::ALL
         .iter()
         .filter_map(|check| {
-            let n = findings.iter().filter(|finding| finding.check == *check).count();
+            let n = findings
+                .iter()
+                .filter(|finding| finding.check == *check)
+                .count();
             (n > 0).then(|| format!("{} {n}", check.id()))
         })
         .collect();
@@ -372,7 +534,14 @@ fn summary(findings: &[Finding], catalog: &Catalog) -> String {
 
 /// A finding on one line: the project, the check, where, the text and why.
 fn line(finding: &Finding) -> String {
-    format!("{}: [{}] {} · {} · {}", finding.project, finding.check.id(), finding.location, finding.text, finding.why)
+    format!(
+        "{}: [{}] {} · {} · {}",
+        finding.project,
+        finding.check.id(),
+        finding.location,
+        finding.text,
+        finding.why
+    )
 }
 
 /// How many findings `step finish` lists in its text line before it says how many more there are: the prototype's.
@@ -382,16 +551,31 @@ const STEP_LINES: usize = 3;
 /// against the disk. `unavailable`, with why, when they could not run: they never change the step's exit code.
 /// With the JSON, the text of the step's line: `checks: N findings (…)` and the first of them, or the line that
 /// says they are unavailable (#701).
-pub(crate) fn step_checks(project: &str, folder: Option<&str>, catalog: &Catalog) -> (Value, Vec<String>) {
+pub(crate) fn step_checks(
+    project: &str,
+    folder: Option<&str>,
+    catalog: &Catalog,
+) -> (Value, Vec<String>) {
     let run = || -> Result<Outcome, String> {
         let (thresholds, reason) = thresholds();
         if let Some(reason) = reason {
-            eprintln!("{}", catalog.message_with("check-thresholds", "reason", &reason));
+            eprintln!(
+                "{}",
+                catalog.message_with("check-thresholds", "reason", &reason)
+            );
         }
         let tracked = read_tracker()?;
         let projects = match folder {
-            Some(folder) => vec![Project { id: project.to_owned(), folder: Some(folder.to_owned()) }],
-            None => tracked.projects.iter().filter(|entry| entry.id == project).cloned().collect(),
+            Some(folder) => vec![Project {
+                id: project.to_owned(),
+                folder: Some(folder.to_owned()),
+            }],
+            None => tracked
+                .projects
+                .iter()
+                .filter(|entry| entry.id == project)
+                .cloned()
+                .collect(),
         };
         if projects.is_empty() {
             return Err(unknown(project));
@@ -420,9 +604,21 @@ pub(crate) fn step_checks(project: &str, folder: Option<&str>, catalog: &Catalog
 /// there are: as the prototype's `controlli_riga` prints them.
 fn step_lines(findings: &[Finding], catalog: &Catalog) -> Vec<String> {
     let mut lines = vec![summary(findings, catalog)];
-    lines.extend(findings.iter().take(STEP_LINES).map(|finding| format!("  {}", line(finding))));
+    lines.extend(
+        findings
+            .iter()
+            .take(STEP_LINES)
+            .map(|finding| format!("  {}", line(finding))),
+    );
     if findings.len() > STEP_LINES {
-        lines.push(format!("  {}", catalog.message_with("check-more", "count", &(findings.len() - STEP_LINES).to_string())));
+        lines.push(format!(
+            "  {}",
+            catalog.message_with(
+                "check-more",
+                "count",
+                &(findings.len() - STEP_LINES).to_string()
+            )
+        ));
     }
     lines
 }
@@ -465,21 +661,37 @@ fn path(args: &PathArgs, catalog: &Catalog) -> Result<u8, String> {
         print_json(&value)?;
         return Ok(0);
     }
-    let shown = reference.path().map_or_else(|| catalog.message("path-unresolved"), |path| path.display().to_string());
+    let shown = reference.path().map_or_else(
+        || catalog.message("path-unresolved"),
+        |path| path.display().to_string(),
+    );
     let exists = match (reference.exists(), reference.is_folder()) {
         (true, true) => catalog.message("path-exists-folder"),
         (true, false) => catalog.message("path-exists-file"),
         _ => catalog.message("path-exists-no"),
     };
-    println!("{}", catalog.message_with("path-reference", "value", reference.original()));
-    println!("{}", catalog.message_with("path-kind", "value", kind(reference.kind())));
+    println!(
+        "{}",
+        catalog.message_with("path-reference", "value", reference.original())
+    );
+    println!(
+        "{}",
+        catalog.message_with("path-kind", "value", kind(reference.kind()))
+    );
     println!("{}", catalog.message_with("path-path", "value", &shown));
     println!("{}", catalog.message_with("path-exists", "value", &exists));
     if let Some(reason) = reference.reason_sentence() {
         println!("{}", catalog.message_with("path-reason", "value", reason));
     }
     // How a document cites it, with the catalog's sentence for one that is not here (#443/V9).
-    println!("{}", catalog.message_with("path-cite", "value", &reference.render(&catalog.message("reference-absent"))));
+    println!(
+        "{}",
+        catalog.message_with(
+            "path-cite",
+            "value",
+            &reference.render(&catalog.message("reference-absent"))
+        )
+    );
     Ok(0)
 }
 
@@ -488,20 +700,40 @@ mod tests {
     use super::*;
 
     fn args<T: Parser>(name: &str, argv: &[&str]) -> Result<T, u8> {
-        parse::<T>(name, &argv.iter().map(|arg| (*arg).to_owned()).collect::<Vec<_>>())
+        parse::<T>(
+            name,
+            &argv.iter().map(|arg| (*arg).to_owned()).collect::<Vec<_>>(),
+        )
     }
 
     /// The prototype's parser: `check` takes a project and the flag; `path` a reference and a project; a wrong
     /// argument exits 1, help 0.
     #[test]
     fn the_arguments_are_the_prototype_s() {
-        let check: CheckArgs = args("check", &["--project", "alpha", "--against-disk", "--json"]).unwrap();
-        assert_eq!((check.project.as_deref(), check.against_disk, check.json), (Some("alpha"), true, true));
-        assert!(args::<CheckArgs>("check", &[]).is_ok_and(|check| check.project.is_none() && !check.against_disk));
-        assert_eq!(args::<CheckArgs>("check", &["--folder", "x"]).err(), Some(1));
+        let check: CheckArgs =
+            args("check", &["--project", "alpha", "--against-disk", "--json"]).unwrap();
+        assert_eq!(
+            (check.project.as_deref(), check.against_disk, check.json),
+            (Some("alpha"), true, true)
+        );
+        assert!(
+            args::<CheckArgs>("check", &[])
+                .is_ok_and(|check| check.project.is_none() && !check.against_disk)
+        );
+        assert_eq!(
+            args::<CheckArgs>("check", &["--folder", "x"]).err(),
+            Some(1)
+        );
         let path: PathArgs = args("path", &["a/b.md", "--project", "alpha"]).unwrap();
-        assert_eq!((path.reference.as_str(), path.project.as_deref()), ("a/b.md", Some("alpha")));
-        assert_eq!(args::<PathArgs>("path", &[]).err(), Some(1), "the reference is required");
+        assert_eq!(
+            (path.reference.as_str(), path.project.as_deref()),
+            ("a/b.md", Some("alpha"))
+        );
+        assert_eq!(
+            args::<PathArgs>("path", &[]).err(),
+            Some(1),
+            "the reference is required"
+        );
         assert_eq!(args::<PathArgs>("path", &["--help"]).err(), Some(0));
     }
 
@@ -524,11 +756,25 @@ mod tests {
     #[test]
     fn the_summary_counts_the_checks_in_their_order() {
         let catalog = Catalog::new(regia_i18n::Language::En);
-        let finding = |check| Finding { check, project: "p".into(), location: "#1".into(), text: "t".into(), why: "w".into(), url: None };
-        let findings = [finding(CheckId::InboxStale), finding(CheckId::StateWithoutIssue), finding(CheckId::InboxStale)];
+        let finding = |check| Finding {
+            check,
+            project: "p".into(),
+            location: "#1".into(),
+            text: "t".into(),
+            why: "w".into(),
+            url: None,
+        };
+        let findings = [
+            finding(CheckId::InboxStale),
+            finding(CheckId::StateWithoutIssue),
+            finding(CheckId::InboxStale),
+        ];
         let mut sorted = findings.to_vec();
         sorted.sort_by_key(|finding| finding.check);
-        assert_eq!(summary(&sorted, &catalog), "checks: 3 findings (state-without-issue 1, inbox-stale 2)");
+        assert_eq!(
+            summary(&sorted, &catalog),
+            "checks: 3 findings (state-without-issue 1, inbox-stale 2)"
+        );
         assert_eq!(summary(&[], &catalog), "checks: 0 findings");
         assert_eq!(line(&sorted[0]), "p: [state-without-issue] #1 · t · w");
     }

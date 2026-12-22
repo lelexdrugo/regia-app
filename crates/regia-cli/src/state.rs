@@ -15,8 +15,9 @@ use std::time::UNIX_EPOCH;
 use clap::{ArgAction, Parser};
 use regia_i18n::Catalog;
 use regia_store::{
-    EventsCursor, Holder, LeaseEntry, LockOutcome, LockState, LockStatus, LockView, ProjectId, StepClosing, StepOpening, TaskNumber, Ttl,
-    ViewField, WallTime, generated_holder, reports_folder, step_commit_message,
+    EventsCursor, Holder, LeaseEntry, LockOutcome, LockState, LockStatus, LockView, ProjectId,
+    StepClosing, StepOpening, TaskNumber, Ttl, ViewField, WallTime, generated_holder,
+    reports_folder, step_commit_message,
 };
 use serde_json::{Map, Value, json};
 
@@ -190,13 +191,18 @@ struct StepFinishArgs {
 /// is recorded in the sessions' log once its arguments pass what the prototype's parser checks, a number
 /// that `int()` reads and seconds that `float()` reads, and before it runs, even if it then refuses.
 pub(crate) fn run(command: &str, args: &[String], catalog: &Catalog) -> Option<Result<u8, String>> {
-    let record = |project: Option<&str>, task: Option<i64>| record_activity(command, project, task, catalog);
+    let record =
+        |project: Option<&str>, task: Option<i64>| record_activity(command, project, task, catalog);
     let outcome = match command {
         "lock acquire" | "lock renew" => parse::<LockArgs>(command, args).map(|args| {
             if reads_as_seconds(&args.ttl) {
                 record(Some(&args.project), None);
             }
-            if command == "lock acquire" { lock_acquire(&args) } else { lock_renew(&args) }
+            if command == "lock acquire" {
+                lock_acquire(&args)
+            } else {
+                lock_renew(&args)
+            }
         }),
         "lock release" => parse::<LockReleaseArgs>(command, args).map(|args| {
             record(Some(&args.project), None);
@@ -226,12 +232,18 @@ pub(crate) fn run(command: &str, args: &[String], catalog: &Catalog) -> Option<R
             }
             lease_release(args)
         }),
-        "lease list" => parse::<LeaseListArgs>(command, args).map(|args| lease_list(&args, catalog)),
+        "lease list" => {
+            parse::<LeaseListArgs>(command, args).map(|args| lease_list(&args, catalog))
+        }
         "step start" | "step renew" => parse::<StepArgs>(command, args).map(|args| {
             if args.ttl.as_deref().is_none_or(reads_as_seconds) {
                 record(Some(&args.project), None);
             }
-            if command == "step start" { step_start(args) } else { step_renew(args) }
+            if command == "step start" {
+                step_start(args)
+            } else {
+                step_renew(args)
+            }
         }),
         "step finish" => parse::<StepFinishArgs>(command, args).map(|args| {
             record(Some(&args.project), None);
@@ -245,16 +257,30 @@ pub(crate) fn run(command: &str, args: &[String], catalog: &Catalog) -> Option<R
 /// `lock acquire`: the project's lock taken, renewed if the caller holds it, taken over from another holder
 /// once expired. The arguments are checked in the prototype's order, before the state is opened.
 fn lock_acquire(args: &LockArgs) -> Result<u8, String> {
-    let (project, holder, ttl) = (project(&args.project)?, holder(&args.holder)?, seconds(&args.ttl)?);
-    let done = Clock::read()?.store()?.acquire_lock(&project, &holder, ttl).map_err(|error| error.to_string())?;
+    let (project, holder, ttl) = (
+        project(&args.project)?,
+        holder(&args.holder)?,
+        seconds(&args.ttl)?,
+    );
+    let done = Clock::read()?
+        .store()?
+        .acquire_lock(&project, &holder, ttl)
+        .map_err(|error| error.to_string())?;
     print(&outcome(&done, Slot::Lock), args.json)?;
     Ok(done.exit_code())
 }
 
 /// `lock renew`: the caller's lock extended, even an expired one nobody took.
 fn lock_renew(args: &LockArgs) -> Result<u8, String> {
-    let (project, holder, ttl) = (project(&args.project)?, holder(&args.holder)?, seconds(&args.ttl)?);
-    let done = Clock::read()?.store()?.renew_lock(&project, &holder, ttl).map_err(|error| error.to_string())?;
+    let (project, holder, ttl) = (
+        project(&args.project)?,
+        holder(&args.holder)?,
+        seconds(&args.ttl)?,
+    );
+    let done = Clock::read()?
+        .store()?
+        .renew_lock(&project, &holder, ttl)
+        .map_err(|error| error.to_string())?;
     print(&outcome(&done, Slot::Lock), args.json)?;
     Ok(done.exit_code())
 }
@@ -262,7 +288,10 @@ fn lock_renew(args: &LockArgs) -> Result<u8, String> {
 /// `lock release`: the caller's lock deleted, expired or not; none is already free, which is a success.
 fn lock_release(args: &LockReleaseArgs) -> Result<u8, String> {
     let (project, holder) = (project(&args.project)?, holder(&args.holder)?);
-    let done = Clock::read()?.store()?.release_lock(&project, &holder).map_err(|error| error.to_string())?;
+    let done = Clock::read()?
+        .store()?
+        .release_lock(&project, &holder)
+        .map_err(|error| error.to_string())?;
     print(&outcome(&done, Slot::Lock), args.json)?;
     Ok(done.exit_code())
 }
@@ -273,7 +302,10 @@ fn lock_release(args: &LockReleaseArgs) -> Result<u8, String> {
 /// row that is not a lock document is unreadable and nobody's. Informative: always exit 0.
 fn lock_status(args: &LockStatusArgs) -> Result<u8, String> {
     let project = project(&args.project)?;
-    let found = Clock::read()?.store()?.lock_status(&project).map_err(|error| error.to_string())?;
+    let found = Clock::read()?
+        .store()?
+        .lock_status(&project)
+        .map_err(|error| error.to_string())?;
     let state = match &found {
         LockStatus::Free => "free",
         LockStatus::Held(_) => "busy",
@@ -290,8 +322,15 @@ fn lock_status(args: &LockStatusArgs) -> Result<u8, String> {
 
 fn lease_acquire(args: LeaseAcquireArgs) -> Result<u8, String> {
     let task = task_number(&args.task)?;
-    let (project, holder, ttl) = (project(&args.project)?, holder(&args.holder)?, seconds(&args.ttl)?);
-    let done = Clock::read()?.store()?.acquire_lease(task, &project, &holder, ttl).map_err(|error| error.to_string())?;
+    let (project, holder, ttl) = (
+        project(&args.project)?,
+        holder(&args.holder)?,
+        seconds(&args.ttl)?,
+    );
+    let done = Clock::read()?
+        .store()?
+        .acquire_lease(task, &project, &holder, ttl)
+        .map_err(|error| error.to_string())?;
     print(&outcome(&done, Slot::Lease), args.json)?;
     Ok(done.exit_code())
 }
@@ -299,26 +338,37 @@ fn lease_acquire(args: LeaseAcquireArgs) -> Result<u8, String> {
 fn lease_heartbeat(args: LeaseHeartbeatArgs) -> Result<u8, String> {
     let (task, holder) = (task_number(&args.task)?, holder(&args.holder)?);
     let ttl = args.ttl.as_deref().map(seconds).transpose()?;
-    let done = Clock::read()?.store()?.heartbeat_lease(task, &holder, ttl).map_err(|error| error.to_string())?;
+    let done = Clock::read()?
+        .store()?
+        .heartbeat_lease(task, &holder, ttl)
+        .map_err(|error| error.to_string())?;
     print(&outcome(&done, Slot::Lease), args.json)?;
     Ok(done.exit_code())
 }
 
 fn lease_release(args: LeaseReleaseArgs) -> Result<u8, String> {
     let (task, holder) = (task_number(&args.task)?, holder(&args.holder)?);
-    let done = Clock::read()?.store()?.release_lease(task, &holder).map_err(|error| error.to_string())?;
+    let done = Clock::read()?
+        .store()?
+        .release_lease(task, &holder)
+        .map_err(|error| error.to_string())?;
     print(&outcome(&done, Slot::Lease), args.json)?;
     Ok(done.exit_code())
 }
 
 /// `lease list`: every lease, or the expired ones. In text, a line per lease with the contract's keys.
 fn lease_list(args: &LeaseListArgs, catalog: &Catalog) -> Result<u8, String> {
-    let entries = Clock::read()?.store()?.leases(args.expired).map_err(|error| error.to_string())?;
+    let entries = Clock::read()?
+        .store()?
+        .leases(args.expired)
+        .map_err(|error| error.to_string())?;
     let items: Vec<Value> = entries
         .iter()
         .map(|entry| match entry {
             LeaseEntry::Lease(lease) => Value::Object(view(lease)),
-            LeaseEntry::Unreadable { task } => json!({"task": task, "expired": true, "unreadable": true, "expires_in_s": 0}),
+            LeaseEntry::Unreadable { task } => {
+                json!({"task": task, "expired": true, "unreadable": true, "expires_in_s": 0})
+            }
         })
         .collect();
     if args.json {
@@ -330,11 +380,19 @@ fn lease_list(args: &LeaseListArgs, catalog: &Catalog) -> Result<u8, String> {
     }
     for item in &items {
         let task = format!("#{}", text(item.get("task")));
-        let expiry = if item["expired"] == true { "expired".to_owned() } else { format!("expires_in_s={}", item["expires_in_s"]) };
+        let expiry = if item["expired"] == true {
+            "expired".to_owned()
+        } else {
+            format!("expires_in_s={}", item["expires_in_s"])
+        };
         if item.get("unreadable").is_some() {
             println!("{task:<6} unreadable {expiry}");
         } else {
-            println!("{task:<6} project={} holder={} {expiry}", text(item.get("project")), text(item.get("holder")));
+            println!(
+                "{task:<6} project={} holder={} {expiry}",
+                text(item.get("project")),
+                text(item.get("holder"))
+            );
         }
     }
     Ok(0)
@@ -348,12 +406,17 @@ fn step_start(args: StepArgs) -> Result<u8, String> {
     let (project, ttl) = (project(&args.project)?, step_ttl(args.ttl.as_deref())?);
     let store = Clock::read()?.store()?;
     let t = store.now();
-    let taken = store.acquire_lock(&project, &holder, ttl).map_err(|error| error.to_string())?;
+    let taken = store
+        .acquire_lock(&project, &holder, ttl)
+        .map_err(|error| error.to_string())?;
     if !taken.is_ok() {
         print(&outcome(&taken, Slot::Lock), args.json)?;
         return Ok(REFUSED);
     }
-    let step = match store.open_step(&project, &holder, session().as_deref(), t).map_err(|error| error.to_string())? {
+    let step = match store
+        .open_step(&project, &holder, session().as_deref(), t)
+        .map_err(|error| error.to_string())?
+    {
         StepOpening::Opened(step) => step,
         StepOpening::LockLost { holder: other } => {
             let refusal = match other {
@@ -372,7 +435,9 @@ fn step_start(args: StepArgs) -> Result<u8, String> {
             return Ok(REFUSED);
         }
     };
-    let cursor = store.events_cursor(&project).map_err(|error| error.to_string())?;
+    let cursor = store
+        .events_cursor(&project)
+        .map_err(|error| error.to_string())?;
     let lock = taken.lock();
     let out = json!({
         "ok": true,
@@ -394,7 +459,10 @@ fn step_start(args: StepArgs) -> Result<u8, String> {
 fn step_renew(args: StepArgs) -> Result<u8, String> {
     let (holder, _) = step_holder(args.holder.as_deref(), false)?;
     let (project, ttl) = (project(&args.project)?, step_ttl(args.ttl.as_deref())?);
-    let renewed = Clock::read()?.store()?.renew_lock(&project, &holder, ttl).map_err(|error| error.to_string())?;
+    let renewed = Clock::read()?
+        .store()?
+        .renew_lock(&project, &holder, ttl)
+        .map_err(|error| error.to_string())?;
     print(&outcome(&renewed, Slot::Lock), args.json)?;
     Ok(renewed.exit_code())
 }
@@ -407,7 +475,9 @@ fn step_finish(args: StepFinishArgs, catalog: &Catalog) -> Result<u8, String> {
     let clock = Clock::read()?;
     let store = clock.store()?;
     // The lock must be the caller's, even expired and free: renewing it checks, and refuses another's or none.
-    let renewed = store.renew_lock(&project, &holder, whole(FINISH_TTL_S)).map_err(|error| error.to_string())?;
+    let renewed = store
+        .renew_lock(&project, &holder, whole(FINISH_TTL_S))
+        .map_err(|error| error.to_string())?;
     if !renewed.is_ok() {
         print(&outcome(&renewed, Slot::Lock), args.json)?;
         return Ok(REFUSED);
@@ -415,7 +485,10 @@ fn step_finish(args: StepFinishArgs, catalog: &Catalog) -> Result<u8, String> {
     let folder = ProjectFolder::new(&args.project, args.folder.as_deref());
     // Only the list given: a report that arrived during the step stays new.
     let reports = processed_reports(&args.reports_processed, &folder);
-    let cursor = match store.close_step(&project, &holder, &reports).map_err(|error| error.to_string())? {
+    let cursor = match store
+        .close_step(&project, &holder, &reports)
+        .map_err(|error| error.to_string())?
+    {
         StepClosing::Closed(cursor) => cursor,
         StepClosing::NoStep => {
             return Err(format!(
@@ -423,7 +496,9 @@ fn step_finish(args: StepFinishArgs, catalog: &Catalog) -> Result<u8, String> {
             ));
         }
     };
-    let released = store.release_lock(&project, &holder).map_err(|error| error.to_string())?;
+    let released = store
+        .release_lock(&project, &holder)
+        .map_err(|error| error.to_string())?;
     let mut checks_text = Vec::new();
     let mut out = json!({
         "ok": true,
@@ -435,14 +510,23 @@ fn step_finish(args: StepFinishArgs, catalog: &Catalog) -> Result<u8, String> {
     if !args.no_push {
         // After the cursor and the lock, before the dossier's block: until the dossier is committed, the state file on
         // disk is compared with HEAD.
-        let (checks, lines) = crate::check::step_checks(&args.project, args.folder.as_deref().filter(|folder| !folder.is_empty()), catalog);
+        let (checks, lines) = crate::check::step_checks(
+            &args.project,
+            args.folder.as_deref().filter(|folder| !folder.is_empty()),
+            catalog,
+        );
         out["checks"] = checks;
         checks_text = lines;
         let t = match &cursor {
             EventsCursor::Parts(parts) => parts.t.clone().unwrap_or(Value::Null),
             _ => Value::Null,
         };
-        let dossier = sync(&folder, &step_commit_message(&project, &t), &args.file, clock.commit_date());
+        let dossier = sync(
+            &folder,
+            &step_commit_message(&project, &t),
+            &args.file,
+            clock.commit_date(),
+        );
         out["dossier"] = serde_json::to_value(dossier).map_err(|error| error.to_string())?;
     }
     if args.json {
@@ -451,7 +535,10 @@ fn step_finish(args: StepFinishArgs, catalog: &Catalog) -> Result<u8, String> {
     // The text: the JSON's leaves, but the checks as the prototype's line, after the rest and before the dossier (#701).
     if let Value::Object(fields) = &out {
         let leaves = |key: &str, value: &Value| print(&json!({ key: value }), false);
-        for (key, value) in fields.iter().filter(|(key, _)| !matches!(key.as_str(), "checks" | "dossier")) {
+        for (key, value) in fields
+            .iter()
+            .filter(|(key, _)| !matches!(key.as_str(), "checks" | "dossier"))
+        {
             leaves(key, value)?;
         }
         checks_text.iter().for_each(|line| println!("{line}"));
@@ -468,7 +555,9 @@ fn step_finish(args: StepFinishArgs, catalog: &Catalog) -> Result<u8, String> {
 fn processed_reports(names: &[String], folder: &ProjectFolder) -> BTreeMap<String, String> {
     let mut wanted: Vec<String> = Vec::new();
     for name in names {
-        if let Some(name) = Path::new(name).file_name().map(|name| name.to_string_lossy().into_owned())
+        if let Some(name) = Path::new(name)
+            .file_name()
+            .map(|name| name.to_string_lossy().into_owned())
             && !wanted.contains(&name)
         {
             wanted.push(name);
@@ -480,7 +569,9 @@ fn processed_reports(names: &[String], folder: &ProjectFolder) -> BTreeMap<Strin
     let folder = match folder.get() {
         Ok(folder) => reports_folder(Path::new(folder)),
         Err(error) => {
-            eprintln!("warning: --reports-processed ignored, the project's folder was not read: {error}");
+            eprintln!(
+                "warning: --reports-processed ignored, the project's folder was not read: {error}"
+            );
             return BTreeMap::new();
         }
     };
@@ -490,7 +581,10 @@ fn processed_reports(names: &[String], folder: &ProjectFolder) -> BTreeMap<Strin
             Some(date) => {
                 out.insert(name, date);
             }
-            None => eprintln!("warning: report '{name}' not found in {}: not recorded", folder.display()),
+            None => eprintln!(
+                "warning: report '{name}' not found in {}: not recorded",
+                folder.display()
+            ),
         }
     }
     out
@@ -555,17 +649,35 @@ fn outcome(outcome: &LockOutcome, slot: Slot) -> Value {
         }
     };
     match outcome {
-        LockOutcome::Taken(written) | LockOutcome::Renewed(written) | LockOutcome::Stolen(written) | LockOutcome::Heartbeat(written) => {
+        LockOutcome::Taken(written)
+        | LockOutcome::Renewed(written)
+        | LockOutcome::Stolen(written)
+        | LockOutcome::Heartbeat(written) => {
             out.extend(view(written));
         }
         LockOutcome::Released | LockOutcome::Free | LockOutcome::Foreign(None) => {}
         LockOutcome::Busy(current) => {
-            let (holder, until) = (text(current.field(ViewField::Holder)), text(current.field(ViewField::ExpiresAt)));
-            refused(Some(current), Some(format!("{name} of {holder}, valid until {until}")));
+            let (holder, until) = (
+                text(current.field(ViewField::Holder)),
+                text(current.field(ViewField::ExpiresAt)),
+            );
+            refused(
+                Some(current),
+                Some(format!("{name} of {holder}, valid until {until}")),
+            );
         }
-        LockOutcome::Contended { current } => refused(current.as_ref(), Some(format!("{name} contended, try again"))),
+        LockOutcome::Contended { current } => refused(
+            current.as_ref(),
+            Some(format!("{name} contended, try again")),
+        ),
         LockOutcome::Foreign(Some(current)) => {
-            refused(Some(current), Some(format!("{name} of {}, not yours", text(current.field(ViewField::Holder)))));
+            refused(
+                Some(current),
+                Some(format!(
+                    "{name} of {}, not yours",
+                    text(current.field(ViewField::Holder))
+                )),
+            );
         }
         LockOutcome::Absent => refused(None, Some(format!("no {name}"))),
     }
@@ -574,8 +686,13 @@ fn outcome(outcome: &LockOutcome, slot: Slot) -> Value {
 
 /// A view's fields with the table's names, and its expiry at the time of reading.
 fn view(view: &LockView) -> Map<String, Value> {
-    let mut out: Map<String, Value> =
-        VIEW_FIELDS.iter().filter_map(|(field, name)| view.field(*field).map(|value| ((*name).to_owned(), value.clone()))).collect();
+    let mut out: Map<String, Value> = VIEW_FIELDS
+        .iter()
+        .filter_map(|(field, name)| {
+            view.field(*field)
+                .map(|value| ((*name).to_owned(), value.clone()))
+        })
+        .collect();
     out.insert("expired".to_owned(), view.is_expired().into());
     out.insert("expires_in_s".to_owned(), view.expires_in_s().into());
     out
@@ -639,8 +756,11 @@ fn holder(id: &str) -> Result<Holder, String> {
 
 /// The prototype's parser reads a task's number as `int()` does; a negative one is refused after.
 fn task_number(text: &str) -> Result<TaskNumber, String> {
-    let number = python_int(text).ok_or_else(|| format!("argument task: invalid int value: '{text}'"))?;
-    u64::try_from(number).map(TaskNumber::new).map_err(|_| format!("invalid task number: {number}"))
+    let number =
+        python_int(text).ok_or_else(|| format!("argument task: invalid int value: '{text}'"))?;
+    u64::try_from(number)
+        .map(TaskNumber::new)
+        .map_err(|_| format!("invalid task number: {number}"))
 }
 
 /// Whether `float()` reads `text`, with blanks around: what the prototype's parser checks of seconds.
@@ -650,7 +770,9 @@ fn reads_as_seconds(text: &str) -> bool {
 
 /// Seconds as the prototype's parser reads them, `float()` with blanks around: a float, as it writes it.
 fn seconds(text: &str) -> Result<Ttl, String> {
-    let secs: f64 = regia_core::pystr::strip(text).parse().map_err(|_| format!("argument --ttl: invalid float value: '{text}'"))?;
+    let secs: f64 = regia_core::pystr::strip(text)
+        .parse()
+        .map_err(|_| format!("argument --ttl: invalid float value: '{text}'"))?;
     Ttl::from_secs_f64(secs).map_err(|error| error.to_string())
 }
 
@@ -666,7 +788,9 @@ fn step_ttl(given: Option<&str>) -> Result<Ttl, String> {
 
 /// The id of the session the command runs in, if it has one.
 fn session() -> Option<String> {
-    std::env::var(SESSION_VARIABLE).ok().filter(|id| !id.is_empty())
+    std::env::var(SESSION_VARIABLE)
+        .ok()
+        .filter(|id| !id.is_empty())
 }
 
 /// Who a step is for: `--holder`, else the session's id. A step that starts with neither generates one,
@@ -681,7 +805,9 @@ fn step_holder(given: Option<&str>, generate: bool) -> Result<(Holder, bool), St
     if generate {
         return Ok((generated_holder(), true));
     }
-    Err(format!("unknown holder: {SESSION_VARIABLE} is not set; pass --holder, the id `step start` printed"))
+    Err(format!(
+        "unknown holder: {SESSION_VARIABLE} is not set; pass --holder, the id `step start` printed"
+    ))
 }
 
 #[cfg(test)]
@@ -689,24 +815,84 @@ mod tests {
     use super::*;
 
     fn args<T: Parser>(name: &str, argv: &[&str]) -> Result<T, u8> {
-        parse::<T>(name, &argv.iter().map(|arg| (*arg).to_owned()).collect::<Vec<_>>())
+        parse::<T>(
+            name,
+            &argv.iter().map(|arg| (*arg).to_owned()).collect::<Vec<_>>(),
+        )
     }
 
     /// The prototype's parser: `--file` adds up, the last `--reports-processed` wins, and a list can be empty.
     #[test]
     fn the_arguments_are_the_prototype_s() {
-        let finish: StepFinishArgs = args("step finish", &["--project", "a", "--file", "x", "--file", "y", "--reports-processed", "r1", "r2", "--json"]).unwrap();
-        assert_eq!((finish.file.as_slice(), finish.reports_processed.as_slice(), finish.json), (&["x".to_owned(), "y".to_owned()][..], &["r1".to_owned(), "r2".to_owned()][..], true));
-        let twice: StepFinishArgs = args("step finish", &["--project", "a", "--reports-processed", "r1", "--reports-processed", "r2"]).unwrap();
+        let finish: StepFinishArgs = args(
+            "step finish",
+            &[
+                "--project",
+                "a",
+                "--file",
+                "x",
+                "--file",
+                "y",
+                "--reports-processed",
+                "r1",
+                "r2",
+                "--json",
+            ],
+        )
+        .unwrap();
+        assert_eq!(
+            (
+                finish.file.as_slice(),
+                finish.reports_processed.as_slice(),
+                finish.json
+            ),
+            (
+                &["x".to_owned(), "y".to_owned()][..],
+                &["r1".to_owned(), "r2".to_owned()][..],
+                true
+            )
+        );
+        let twice: StepFinishArgs = args(
+            "step finish",
+            &[
+                "--project",
+                "a",
+                "--reports-processed",
+                "r1",
+                "--reports-processed",
+                "r2",
+            ],
+        )
+        .unwrap();
         assert_eq!(twice.reports_processed, ["r2"]);
-        let empty: StepFinishArgs = args("step finish", &["--project", "a", "--reports-processed"]).unwrap();
+        let empty: StepFinishArgs =
+            args("step finish", &["--project", "a", "--reports-processed"]).unwrap();
         assert!(empty.reports_processed.is_empty());
-        assert!(args::<StepArgs>("step start", &["--holder", "w"]).is_err(), "--project is required");
-        assert!(args::<LeaseAcquireArgs>("lease acquire", &["7", "--project", "a", "--holder", "w"]).is_err(), "--ttl is required");
-        assert!(args::<LockArgs>("lock acquire", &["a", "--holder", "w"]).is_err(), "--ttl is required");
-        assert!(args::<LockReleaseArgs>("lock release", &["a"]).is_err(), "--holder is required");
-        assert!(args::<LockStatusArgs>("lock status", &[]).is_err(), "the project is required");
-        assert_eq!(args::<LeaseListArgs>("lease list", &["--help"]).err(), Some(0));
+        assert!(
+            args::<StepArgs>("step start", &["--holder", "w"]).is_err(),
+            "--project is required"
+        );
+        assert!(
+            args::<LeaseAcquireArgs>("lease acquire", &["7", "--project", "a", "--holder", "w"])
+                .is_err(),
+            "--ttl is required"
+        );
+        assert!(
+            args::<LockArgs>("lock acquire", &["a", "--holder", "w"]).is_err(),
+            "--ttl is required"
+        );
+        assert!(
+            args::<LockReleaseArgs>("lock release", &["a"]).is_err(),
+            "--holder is required"
+        );
+        assert!(
+            args::<LockStatusArgs>("lock status", &[]).is_err(),
+            "the project is required"
+        );
+        assert_eq!(
+            args::<LeaseListArgs>("lease list", &["--help"]).err(),
+            Some(0)
+        );
     }
 
     /// Numbers and seconds as the prototype's parser reads them: `int()` and `float()`, with a float
@@ -715,21 +901,38 @@ mod tests {
     fn numbers_and_seconds_read_as_python_reads_them() {
         assert_eq!(task_number(" 7 ").map(TaskNumber::get), Ok(7));
         assert_eq!(task_number("1_000").map(TaskNumber::get), Ok(1000));
-        assert!(task_number("-7").is_err() && task_number("x").is_err() && task_number("7.0").is_err());
+        assert!(
+            task_number("-7").is_err() && task_number("x").is_err() && task_number("7.0").is_err()
+        );
         assert_eq!(seconds(" 900 ").map(Ttl::as_secs_f64), Ok(900.0));
-        assert!(seconds("0").is_err() && seconds("-1").is_err() && seconds("inf").is_err() && seconds("nan").is_err() && seconds("x").is_err());
+        assert!(
+            seconds("0").is_err()
+                && seconds("-1").is_err()
+                && seconds("inf").is_err()
+                && seconds("nan").is_err()
+                && seconds("x").is_err()
+        );
         assert_eq!(step_ttl(None).map(Ttl::as_secs_f64), Ok(1800.0));
     }
 
     #[test]
     fn the_events_cursor_has_the_table_s_names() {
         assert_eq!(events(&EventsCursor::Absent), Value::Null);
-        assert_eq!(events(&EventsCursor::Instant("2026-01-09T18:00:00Z".to_owned())), json!({"t": "2026-01-09T18:00:00Z"}));
+        assert_eq!(
+            events(&EventsCursor::Instant("2026-01-09T18:00:00Z".to_owned())),
+            json!({"t": "2026-01-09T18:00:00Z"})
+        );
         let parts = regia_store::EventsParts {
             version: Some(json!(1)),
             t: Some(json!("x")),
-            own: Some(regia_store::OwnParts { comments: Some(json!([1])), reports: None }),
+            own: Some(regia_store::OwnParts {
+                comments: Some(json!([1])),
+                reports: None,
+            }),
         };
-        assert_eq!(events(&EventsCursor::Parts(parts)), json!({"v": 1, "t": "x", "own": {"comments": [1]}}));
+        assert_eq!(
+            events(&EventsCursor::Parts(parts)),
+            json!({"v": 1, "t": "x", "own": {"comments": [1]}})
+        );
     }
 }

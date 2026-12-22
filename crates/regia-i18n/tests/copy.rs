@@ -7,8 +7,29 @@ use std::path::{Path, PathBuf};
 
 /// Phrases that announce a missing feature or a later release, in each language, lowercase.
 const PROMISES: &[(&str, &[&str])] = &[
-    ("en", &["this version", "next version", "later version", "a later release", "coming soon", "not ported", "is not built"]),
-    ("it", &["questa versione", "prossima versione", "prossime versioni", "una prossima", "non ancora portat", "in arrivo"]),
+    (
+        "en",
+        &[
+            "this version",
+            "next version",
+            "later version",
+            "a later release",
+            "coming soon",
+            "not ported",
+            "is not built",
+        ],
+    ),
+    (
+        "it",
+        &[
+            "questa versione",
+            "prossima versione",
+            "prossime versioni",
+            "una prossima",
+            "non ancora portat",
+            "in arrivo",
+        ],
+    ),
 ];
 
 fn locales() -> PathBuf {
@@ -37,14 +58,23 @@ fn messages(source: &str) -> Vec<(String, String)> {
 fn promises(language: &str, phrases: &[&str]) -> Vec<String> {
     let mut found = Vec::new();
     let folder = locales().join(language);
-    let mut files: Vec<PathBuf> = fs::read_dir(&folder).expect("the language's folder").map(|entry| entry.unwrap().path()).collect();
+    let mut files: Vec<PathBuf> = fs::read_dir(&folder)
+        .expect("the language's folder")
+        .map(|entry| entry.unwrap().path())
+        .collect();
     files.sort();
-    for file in files.into_iter().filter(|path| path.extension().is_some_and(|ext| ext == "ftl")) {
+    for file in files
+        .into_iter()
+        .filter(|path| path.extension().is_some_and(|ext| ext == "ftl"))
+    {
         let source = fs::read_to_string(&file).unwrap();
         for (id, value) in messages(&source) {
             let lower = value.to_lowercase();
             for phrase in phrases.iter().filter(|phrase| lower.contains(*phrase)) {
-                found.push(format!("{}: {id}: «{phrase}»", file.file_name().unwrap().to_string_lossy()));
+                found.push(format!(
+                    "{}: {id}: «{phrase}»",
+                    file.file_name().unwrap().to_string_lossy()
+                ));
             }
         }
     }
@@ -54,7 +84,11 @@ fn promises(language: &str, phrases: &[&str]) -> Vec<String> {
 #[test]
 fn no_string_promises_a_later_version() {
     for (language, phrases) in PROMISES {
-        assert_eq!(promises(language, phrases), Vec::<String>::new(), "{language}: see docs/design/writing.md, «Never promise the future»");
+        assert_eq!(
+            promises(language, phrases),
+            Vec::<String>::new(),
+            "{language}: see docs/design/writing.md, «Never promise the future»"
+        );
     }
 }
 
@@ -77,7 +111,13 @@ fn every_language_has_its_phrases() {
         .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
         .collect();
     folders.sort();
-    let mut covered: Vec<String> = PROMISES.iter().map(|(language, _)| (*language).to_owned()).collect();
+    let mut covered: Vec<String> = PROMISES
+        .iter()
+        .map(|(language, _)| (*language).to_owned())
+        .collect();
     covered.sort();
-    assert_eq!(folders, covered, "a new language needs its phrases in PROMISES");
+    assert_eq!(
+        folders, covered,
+        "a new language needs its phrases in PROMISES"
+    );
 }

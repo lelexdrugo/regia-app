@@ -27,7 +27,10 @@ fn child_opens_the_store() {
     }
     let outcome = match Store::open() {
         Ok(store) => format!("opened {}", store.folder().display()),
-        Err(error) => format!("refused {}", format!("{error:?}").split([' ', '{']).next().unwrap_or("")),
+        Err(error) => format!(
+            "refused {}",
+            format!("{error:?}").split([' ', '{']).next().unwrap_or("")
+        ),
     };
     println!("STORE_OUTCOME={outcome}");
 }
@@ -35,31 +38,61 @@ fn child_opens_the_store() {
 /// The outcome of `Store::open()` in a child where the three variables of the rule are as given (`None`
 /// removes one). The temporary-folder variables are the child's own, so it and this process agree on them.
 fn open_with(runtime: Option<&Path>, localappdata: Option<&Path>, xdg: Option<&Path>) -> String {
-    let args: Vec<String> =
-        ["--exact", "child_opens_the_store", "--ignored", "--nocapture", "--test-threads=1"].map(str::to_owned).to_vec();
-    let mut launch = harness::launch(&env::current_exe().unwrap(), &args, Path::new(env!("CARGO_MANIFEST_DIR"))).env(CHILD_CASE, "1");
-    for (name, value) in [("REGIA_RUNTIME", runtime), ("LOCALAPPDATA", localappdata), ("XDG_STATE_HOME", xdg)] {
+    let args: Vec<String> = [
+        "--exact",
+        "child_opens_the_store",
+        "--ignored",
+        "--nocapture",
+        "--test-threads=1",
+    ]
+    .map(str::to_owned)
+    .to_vec();
+    let mut launch = harness::launch(
+        &env::current_exe().unwrap(),
+        &args,
+        Path::new(env!("CARGO_MANIFEST_DIR")),
+    )
+    .env(CHILD_CASE, "1");
+    for (name, value) in [
+        ("REGIA_RUNTIME", runtime),
+        ("LOCALAPPDATA", localappdata),
+        ("XDG_STATE_HOME", xdg),
+    ] {
         launch = match value {
             Some(value) => launch.env(name, value),
             None => launch.without(name),
         };
     }
     let output = launch.run().unwrap();
-    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
     let stdout = String::from_utf8(output.stdout).unwrap();
     // With `--nocapture` libtest prints its own `test <name> ... ` before the child's line.
-    stdout.lines().find_map(|line| line.split_once("STORE_OUTCOME=")).expect("the child prints its outcome").1.to_owned()
+    stdout
+        .lines()
+        .find_map(|line| line.split_once("STORE_OUTCOME="))
+        .expect("the child prints its outcome")
+        .1
+        .to_owned()
 }
 
 fn inside_temporary(name: &str) -> PathBuf {
-    env::temp_dir().join(format!("regia-runtime-folder-{}", std::process::id())).join(name)
+    env::temp_dir()
+        .join(format!("regia-runtime-folder-{}", std::process::id()))
+        .join(name)
 }
 
 /// `REGIA_RUNTIME` under the temporary folder: refused, and nothing is created.
 #[test]
 fn regia_runtime_under_the_temporary_folder_is_refused() {
     let folder = inside_temporary("r");
-    assert_eq!(open_with(Some(&folder), None, None), "refused TemporaryFolder");
+    assert_eq!(
+        open_with(Some(&folder), None, None),
+        "refused TemporaryFolder"
+    );
     assert!(!folder.exists());
 }
 
@@ -80,7 +113,9 @@ fn the_platform_default_under_the_temporary_folder_is_refused() {
 /// The control: a folder outside the temporary one is opened, and created.
 #[test]
 fn a_folder_outside_the_temporary_one_is_opened() {
-    let folder = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("runtime-folder").join("outside");
+    let folder = PathBuf::from(env!("CARGO_TARGET_TMPDIR"))
+        .join("runtime-folder")
+        .join("outside");
     let _ = fs::remove_dir_all(&folder);
     assert!(open_with(Some(&folder), None, None).starts_with("opened "));
     assert!(folder.is_dir());

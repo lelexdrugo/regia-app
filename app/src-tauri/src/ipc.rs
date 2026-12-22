@@ -128,7 +128,10 @@ pub use sections::*;
 /// The three sections the brief reads from this machine, in the contract's shape (`brief.toml` of the facade).
 /// The core produces none of them yet, and names them in `not_ported`; #450 (F15) ports them. The view keeps only
 /// the fields it shows. The console builds the controller's and the dossiers' already, from the same sources (#481).
-#[expect(dead_code, reason = "nothing builds the outside-tracker section until the core reads it, #450 (F15)")]
+#[expect(
+    dead_code,
+    reason = "nothing builds the outside-tracker section until the core reads it, #450 (F15)"
+)]
 mod sections {
     use serde::Serialize;
 
@@ -541,7 +544,12 @@ fn task(entry: &BriefTask) -> TaskView {
         number: entry.task.number,
         title: line(&entry.task.title),
         status: entry.task.status.map(StatusView::from),
-        project: entry.task.project.as_deref().filter(|project| !project.is_empty()).map(line),
+        project: entry
+            .task
+            .project
+            .as_deref()
+            .filter(|project| !project.is_empty())
+            .map(line),
         unblocks: metrics.and_then(|metrics| metrics.unblocks),
         unblocks_total: metrics.and_then(|metrics| metrics.unblocks_total),
         chain: metrics.and_then(|metrics| metrics.chain),
@@ -563,19 +571,26 @@ impl From<&Brief> for BriefView {
             session: tasks(&brief.session),
             ready: tasks(&brief.ready),
             in_progress: tasks(&brief.in_progress),
-            graph: brief
-                .graph
-                .as_ref()
-                .map(|graph| GraphView { cycles: graph.cycles.clone(), truncated: graph.truncated.clone() }),
+            graph: brief.graph.as_ref().map(|graph| GraphView {
+                cycles: graph.cycles.clone(),
+                truncated: graph.truncated.clone(),
+            }),
             due_ignored: brief
                 .due_ignored
                 .iter()
-                .map(|ignored| IgnoredDueView { number: ignored.number, value: line(&ignored.value) })
+                .map(|ignored| IgnoredDueView {
+                    number: ignored.number,
+                    value: line(&ignored.value),
+                })
                 .collect(),
             controller: None,
             dossier: Vec::new(),
             outside_tracker: BTreeMap::new(),
-            not_ported: brief.not_ported.iter().map(|&section| section.to_owned()).collect(),
+            not_ported: brief
+                .not_ported
+                .iter()
+                .map(|&section| section.to_owned())
+                .collect(),
         }
     }
 }
@@ -666,8 +681,13 @@ mod tests {
 
     #[test]
     fn the_frontend_has_the_types_of_this_build() {
-        let committed = std::fs::read_to_string(bindings_path()).expect("app/ui/src/lib/bindings.ts");
-        assert_eq!(committed.replace("\r\n", "\n"), bindings(), "stale bindings: run the ignored test write_bindings");
+        let committed =
+            std::fs::read_to_string(bindings_path()).expect("app/ui/src/lib/bindings.ts");
+        assert_eq!(
+            committed.replace("\r\n", "\n"),
+            bindings(),
+            "stale bindings: run the ignored test write_bindings"
+        );
     }
 
     #[test]
@@ -677,11 +697,15 @@ mod tests {
     }
 
     fn harness_path(name: &str) -> PathBuf {
-        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../ui/harness").join(name)
+        PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("../ui/harness")
+            .join(name)
     }
 
     fn read_harness(name: &str) -> String {
-        std::fs::read_to_string(harness_path(name)).expect("a file of app/ui/harness").replace("\r\n", "\n")
+        std::fs::read_to_string(harness_path(name))
+            .expect("a file of app/ui/harness")
+            .replace("\r\n", "\n")
     }
 
     /// The hostile corpus as the core parses it, for the frontend's DOM proof (threat model V07), with the
@@ -702,9 +726,13 @@ mod tests {
     /// The documents the views' proofs render (`harness/documents.json`): their markdown is written by hand,
     /// their tree is the core's, so a proof sees what a view would get.
     fn harness_documents(committed: &str) -> String {
-        let mut documents: Vec<serde_json::Value> = serde_json::from_str(committed).expect("harness/documents.json");
+        let mut documents: Vec<serde_json::Value> =
+            serde_json::from_str(committed).expect("harness/documents.json");
         for document in &mut documents {
-            let markdown = document["markdown"].as_str().expect("each document has its markdown").to_owned();
+            let markdown = document["markdown"]
+                .as_str()
+                .expect("each document has its markdown")
+                .to_owned();
             document["document"] = serde_json::to_value(parse_document(&markdown)).unwrap();
         }
         serde_json::to_string_pretty(&documents).unwrap() + "\n"
@@ -764,36 +792,107 @@ mod tests {
             closed_at: None,
             due: None,
         };
-        BriefTask { task, metrics: None, due: regia_core::DueMark::default() }
+        BriefTask {
+            task,
+            metrics: None,
+            due: regia_core::DueMark::default(),
+        }
     }
 
-    fn measured(mut entry: BriefTask, unblocks: Option<u64>, total: Option<u64>, chain: Option<u64>) -> BriefTask {
-        entry.metrics = Some(regia_core::Metrics { unblocks, unblocks_total: total, chain, cycle: chain.is_none() });
+    fn measured(
+        mut entry: BriefTask,
+        unblocks: Option<u64>,
+        total: Option<u64>,
+        chain: Option<u64>,
+    ) -> BriefTask {
+        entry.metrics = Some(regia_core::Metrics {
+            unblocks,
+            unblocks_total: total,
+            chain,
+            cycle: chain.is_none(),
+        });
         entry
     }
 
     fn due(mut entry: BriefTask, day: &str, soon: bool, overdue: bool) -> BriefTask {
-        entry.due = regia_core::DueMark { due: regia_core::parse_date(day), due_soon: soon, overdue };
+        entry.due = regia_core::DueMark {
+            due: regia_core::parse_date(day),
+            due_soon: soon,
+            overdue,
+        };
         entry
     }
 
     /// The core's brief, with entries in an order no field of theirs gives: by number, by title, by due date.
     fn brief() -> Brief {
-        let session = measured(entry(50, "needs a session", Status::Decision, Some("beta")), Some(0), Some(0), Some(1));
+        let session = measured(
+            entry(50, "needs a session", Status::Decision, Some("beta")),
+            Some(0),
+            Some(0),
+            Some(1),
+        );
         Brief {
             waiting_on_owner: vec![
-                due(measured(entry(60, "b", Status::Decision, Some("alpha")), Some(1), Some(1), Some(2)), "2026-01-12", true, false),
+                due(
+                    measured(
+                        entry(60, "b", Status::Decision, Some("alpha")),
+                        Some(1),
+                        Some(1),
+                        Some(2),
+                    ),
+                    "2026-01-12",
+                    true,
+                    false,
+                ),
                 session.clone(),
-                measured(entry(21, "a", Status::Proposal, Some("")), Some(0), Some(2), Some(2)),
-                due(measured(entry(53, "c", Status::Decision, None), Some(0), Some(0), Some(1)), "2026-01-09", false, true),
-                measured(entry(18, "cycle", Status::Proposal, Some("alpha")), None, None, None),
+                measured(
+                    entry(21, "a", Status::Proposal, Some("")),
+                    Some(0),
+                    Some(2),
+                    Some(2),
+                ),
+                due(
+                    measured(
+                        entry(53, "c", Status::Decision, None),
+                        Some(0),
+                        Some(0),
+                        Some(1),
+                    ),
+                    "2026-01-09",
+                    false,
+                    true,
+                ),
+                measured(
+                    entry(18, "cycle", Status::Proposal, Some("alpha")),
+                    None,
+                    None,
+                    None,
+                ),
             ],
-            ready: vec![due(measured(entry(52, "far", Status::Approved, Some("gamma")), Some(0), Some(0), Some(1)), "2026-01-14", false, false)],
-            in_progress: vec![entry(9, "running", Status::InProgress, Some("alpha\nnext\u{202E}"))],
+            ready: vec![due(
+                measured(
+                    entry(52, "far", Status::Approved, Some("gamma")),
+                    Some(0),
+                    Some(0),
+                    Some(1),
+                ),
+                "2026-01-14",
+                false,
+                false,
+            )],
+            in_progress: vec![entry(
+                9,
+                "running",
+                Status::InProgress,
+                Some("alpha\nnext\u{202E}"),
+            )],
             by_project: BTreeMap::new(),
             session: vec![session],
             graph: None,
-            due_ignored: vec![regia_core::IgnoredDue { number: 56, value: "soon\u{1B}[31m".to_owned() }],
+            due_ignored: vec![regia_core::IgnoredDue {
+                number: 56,
+                value: "soon\u{1B}[31m".to_owned(),
+            }],
             not_ported: regia_core::brief::NOT_PORTED,
         }
     }
@@ -809,32 +908,87 @@ mod tests {
         assert_eq!(numbers(&view.in_progress), [9]);
 
         let first = &view.waiting_on_owner[0];
-        assert_eq!((first.status, first.project.as_deref()), (Some(StatusView::Decision), Some("alpha")));
-        assert_eq!((first.unblocks, first.unblocks_total, first.chain, first.cycle), (Some(1), Some(1), Some(2), false));
-        assert_eq!((first.due.as_deref(), first.due_soon, first.overdue), (Some("2026-01-12"), true, false));
+        assert_eq!(
+            (first.status, first.project.as_deref()),
+            (Some(StatusView::Decision), Some("alpha"))
+        );
+        assert_eq!(
+            (
+                first.unblocks,
+                first.unblocks_total,
+                first.chain,
+                first.cycle
+            ),
+            (Some(1), Some(1), Some(2), false)
+        );
+        assert_eq!(
+            (first.due.as_deref(), first.due_soon, first.overdue),
+            (Some("2026-01-12"), true, false)
+        );
         let upstream = &view.waiting_on_owner[2];
-        assert_eq!((upstream.unblocks, upstream.unblocks_total), (Some(0), Some(2)), "unblocks next to its total");
-        assert_eq!(upstream.project, None, "an empty project label is no project");
+        assert_eq!(
+            (upstream.unblocks, upstream.unblocks_total),
+            (Some(0), Some(2)),
+            "unblocks next to its total"
+        );
+        assert_eq!(
+            upstream.project, None,
+            "an empty project label is no project"
+        );
         let overdue = &view.waiting_on_owner[3];
-        assert_eq!((overdue.due.as_deref(), overdue.due_soon, overdue.overdue), (Some("2026-01-09"), false, true));
+        assert_eq!(
+            (overdue.due.as_deref(), overdue.due_soon, overdue.overdue),
+            (Some("2026-01-09"), false, true)
+        );
         let cycle = &view.waiting_on_owner[4];
-        assert_eq!((cycle.unblocks, cycle.chain, cycle.cycle), (None, None, true));
-        assert_eq!(view.ready[0].due.as_deref(), Some("2026-01-14"), "a date far away is there, not soon");
+        assert_eq!(
+            (cycle.unblocks, cycle.chain, cycle.cycle),
+            (None, None, true)
+        );
+        assert_eq!(
+            view.ready[0].due.as_deref(),
+            Some("2026-01-14"),
+            "a date far away is there, not soon"
+        );
         assert!(!view.ready[0].due_soon && !view.ready[0].overdue);
         let running = &view.in_progress[0];
-        assert_eq!((running.unblocks, running.chain, running.cycle), (None, None, false), "no graph keys in progress");
-        assert_eq!(running.project.as_deref(), Some("alpha next‹U+202E›"), "a label is one line, nothing hidden");
-        assert_eq!(view.due_ignored, [IgnoredDueView { number: 56, value: "soon".to_owned() }]);
+        assert_eq!(
+            (running.unblocks, running.chain, running.cycle),
+            (None, None, false),
+            "no graph keys in progress"
+        );
+        assert_eq!(
+            running.project.as_deref(),
+            Some("alpha next‹U+202E›"),
+            "a label is one line, nothing hidden"
+        );
+        assert_eq!(
+            view.due_ignored,
+            [IgnoredDueView {
+                number: 56,
+                value: "soon".to_owned()
+            }]
+        );
     }
 
     #[test]
     fn the_sections_the_core_does_not_read_are_named_not_empty() {
         let view = BriefView::from(&brief());
-        assert_eq!(view.not_ported, ["controller", "dossier", "outside_tracker"]);
+        assert_eq!(
+            view.not_ported,
+            ["controller", "dossier", "outside_tracker"]
+        );
         assert_eq!(view.controller, None);
         assert!(view.dossier.is_empty() && view.outside_tracker.is_empty());
         let json = serde_json::to_value(&view).unwrap();
-        for key in ["controller", "dossier", "outside_tracker", "not_ported", "session", "due_ignored"] {
+        for key in [
+            "controller",
+            "dossier",
+            "outside_tracker",
+            "not_ported",
+            "session",
+            "due_ignored",
+        ] {
             assert!(json.get(key).is_some(), "every key is always there: {key}");
         }
         assert_eq!(json["waiting_on_owner"][0]["status"], "decision");

@@ -31,7 +31,10 @@ fn main() -> ExitCode {
             ExitCode::SUCCESS
         }
         Err(code) => {
-            println!("{}", json!({"ok": false, "error": {"code": code, "message": "fake orca"}}));
+            println!(
+                "{}",
+                json!({"ok": false, "error": {"code": code, "message": "fake orca"}})
+            );
             ExitCode::FAILURE
         }
     }
@@ -42,7 +45,9 @@ fn words(args: &[String]) -> Vec<String> {
     let mut out = Vec::new();
     for arg in args {
         match arg.split_once('=') {
-            Some((name, value)) if name.starts_with("--") => out.extend([name.to_owned(), value.to_owned()]),
+            Some((name, value)) if name.starts_with("--") => {
+                out.extend([name.to_owned(), value.to_owned()])
+            }
             _ => out.push(arg.clone()),
         }
     }
@@ -51,28 +56,46 @@ fn words(args: &[String]) -> Vec<String> {
 
 /// The value after `flag`.
 fn value<'a>(words: &'a [String], flag: &str) -> Option<&'a str> {
-    words.iter().position(|word| word == flag).and_then(|at| words.get(at + 1)).map(String::as_str)
+    words
+        .iter()
+        .position(|word| word == flag)
+        .and_then(|at| words.get(at + 1))
+        .map(String::as_str)
 }
 
 /// The page a cursor names, the first without one.
 fn page(words: &[String]) -> Result<usize, String> {
     match value(words, "--cursor") {
         None => Ok(0),
-        Some(cursor) => cursor.strip_prefix("page-").and_then(|n| n.parse().ok()).ok_or_else(|| format!("unknown cursor {cursor}")),
+        Some(cursor) => cursor
+            .strip_prefix("page-")
+            .and_then(|n| n.parse().ok())
+            .ok_or_else(|| format!("unknown cursor {cursor}")),
     }
 }
 
 fn answer(args: &[String]) -> Result<Value, String> {
     let exe = std::env::current_exe().map_err(|error| error.to_string())?;
     let sidecar: Value = read_json(&exe.with_file_name(SIDECAR));
-    let responses: Value = read_json(std::path::Path::new(sidecar["responses"].as_str().ok_or("the fixture file names no responses")?));
+    let responses: Value = read_json(std::path::Path::new(
+        sidecar["responses"]
+            .as_str()
+            .ok_or("the fixture file names no responses")?,
+    ));
     let orca = &responses["orca"];
     let words = words(args);
     if let Some(log) = sidecar["log"].as_str() {
-        let mut file = OpenOptions::new().create(true).append(true).open(log).map_err(|error| error.to_string())?;
-        file.write_all(format!("{}\n", words.join(" ")).as_bytes()).map_err(|error| error.to_string())?;
+        let mut file = OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(log)
+            .map_err(|error| error.to_string())?;
+        file.write_all(format!("{}\n", words.join(" ")).as_bytes())
+            .map_err(|error| error.to_string())?;
     }
-    if words.first().map(String::as_str) != Some("orchestration") || words.last().map(String::as_str) != Some("--json") {
+    if words.first().map(String::as_str) != Some("orchestration")
+        || words.last().map(String::as_str) != Some("--json")
+    {
         return Err(format!("unexpected call: {words:?}"));
     }
     if let Some(code) = orca["fail"].as_str() {
@@ -81,11 +104,17 @@ fn answer(args: &[String]) -> Result<Value, String> {
     match words.get(1).map(String::as_str) {
         Some("worker-list") => {
             let index = page(&words)?;
-            Ok(orca["worker_list"].get(index).cloned().unwrap_or_else(|| json!({"workers": [], "page": {"hasMore": false}})))
+            Ok(orca["worker_list"]
+                .get(index)
+                .cloned()
+                .unwrap_or_else(|| json!({"workers": [], "page": {"hasMore": false}})))
         }
         Some("task-list") => {
             let run = value(&words, "--run").ok_or("task-list without --run")?;
-            Ok(orca["task_lists"].get(run).cloned().unwrap_or_else(|| json!({"tasks": []})))
+            Ok(orca["task_lists"]
+                .get(run)
+                .cloned()
+                .unwrap_or_else(|| json!({"tasks": []})))
         }
         Some("worker-read") => {
             let dispatch = value(&words, "--dispatch").ok_or("worker-read without --dispatch")?;
@@ -93,13 +122,18 @@ fn answer(args: &[String]) -> Result<Value, String> {
             if let Some(code) = pages.as_str() {
                 return Err(code.to_owned());
             }
-            Ok(pages.get(page(&words)?).cloned().unwrap_or_else(|| json!({"transcript": {"messages": []}})))
+            Ok(pages
+                .get(page(&words)?)
+                .cloned()
+                .unwrap_or_else(|| json!({"transcript": {"messages": []}})))
         }
         Some("worker-show") => {
             let dispatch = value(&words, "--dispatch").ok_or("worker-show without --dispatch")?;
             // The concise view, as Orca's: no `dispatch`, no `observation`, no `projection`.
             if !words.iter().any(|word| word == "--full") {
-                return Ok(json!({"dispatchId": dispatch, "state": "ready", "liveness": "unverifiable", "waitingOnHuman": "unknown"}));
+                return Ok(
+                    json!({"dispatchId": dispatch, "state": "ready", "liveness": "unverifiable", "waitingOnHuman": "unknown"}),
+                );
             }
             let shown = &orca["shows"][dispatch];
             if let Some(code) = shown.as_str() {

@@ -19,15 +19,17 @@
 //! word for word, and so must every error, but those that quote what the reader's parser or the system said, which
 //! match as far as the step's `same_up_to`. The cases are listed in `fixtures/moviola-write/CASES.md`.
 
+use regia_exec::Output;
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
-use regia_exec::Output;
 
 use chrono::{DateTime, Utc};
 use regia_conformance::{lf, own_folders, regia_binary, workspace_root};
 use regia_core::moviola::pyjson::{self, Json, Object};
-use regia_core::moviola::{self, DueKind, DueSettings, LinkSettings, MilestoneRequest, ProjectGit, RecordError};
+use regia_core::moviola::{
+    self, DueKind, DueSettings, LinkSettings, MilestoneRequest, ProjectGit, RecordError,
+};
 use regia_exec::{Pin, Program, python};
 use regia_facade::PROTOTYPE_LIMITS;
 use regia_identity::{env_var, prototype_env_var};
@@ -37,7 +39,10 @@ mod common;
 use common::Bin;
 
 /// The product's binary, of another package: built (or found fresh) first.
-const BINARIES: [Bin; 1] = [Bin { package: "regia-cli", name: regia_identity::BIN_NAME }];
+const BINARIES: [Bin; 1] = [Bin {
+    package: "regia-cli",
+    name: regia_identity::BIN_NAME,
+}];
 
 /// How the writers run on the product.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -157,15 +162,24 @@ fn recording() -> Json {
 }
 
 fn cases(recording: &Json) -> &[Json] {
-    recording.as_object().unwrap().value("cases").as_list().unwrap()
+    recording
+        .as_object()
+        .unwrap()
+        .value("cases")
+        .as_list()
+        .unwrap()
 }
 
 fn text<'a>(step: &'a Object, key: &str) -> &'a str {
-    step.value(key).as_str().unwrap_or_else(|| panic!("`{key}` of a step"))
+    step.value(key)
+        .as_str()
+        .unwrap_or_else(|| panic!("`{key}` of a step"))
 }
 
 fn instant(text: &str) -> DateTime<Utc> {
-    DateTime::parse_from_rfc3339(text).unwrap().with_timezone(&Utc)
+    DateTime::parse_from_rfc3339(text)
+        .unwrap()
+        .with_timezone(&Utc)
 }
 
 /// A value as `serde_json` reads it, for a comparison that does not depend on the keys' order.
@@ -179,16 +193,26 @@ fn value(json: &Json) -> Value {
 fn git(folder: &Path, args: &[&str], date: Option<&str>) -> Output {
     let pin = Pin::resolve(Program::Git).expect("git");
     let args: Vec<String> = args.iter().map(|arg| (*arg).to_owned()).collect();
-    let launch = GIT_ENV.iter().fold(regia_exec::harness::program(&pin, &args, folder), |launch, (name, value)| launch.env(name, value));
+    let launch = GIT_ENV.iter().fold(
+        regia_exec::harness::program(&pin, &args, folder),
+        |launch, (name, value)| launch.env(name, value),
+    );
     let launch = match date {
-        Some(date) => launch.env("GIT_AUTHOR_DATE", date).env("GIT_COMMITTER_DATE", date),
-        None => launch.without("GIT_AUTHOR_DATE").without("GIT_COMMITTER_DATE"),
+        Some(date) => launch
+            .env("GIT_AUTHOR_DATE", date)
+            .env("GIT_COMMITTER_DATE", date),
+        None => launch
+            .without("GIT_AUTHOR_DATE")
+            .without("GIT_COMMITTER_DATE"),
     };
     launch.run().expect("git runs")
 }
 
 fn stdout_of(output: Output) -> Option<String> {
-    output.status.success().then(|| String::from_utf8(output.stdout).unwrap())
+    output
+        .status
+        .success()
+        .then(|| String::from_utf8(output.stdout).unwrap())
 }
 
 /// The library's git: the commands the product's adapter runs, through the harness.
@@ -200,20 +224,45 @@ impl ProjectGit for TestGit {
     }
 
     fn has_commit(&self, folder: &Path, hash: &str) -> bool {
-        git(folder, &["cat-file", "-e", &format!("{hash}^{{commit}}")], None).status.success()
+        git(
+            folder,
+            &["cat-file", "-e", &format!("{hash}^{{commit}}")],
+            None,
+        )
+        .status
+        .success()
     }
 
     fn full_hash(&self, folder: &Path, hash: &str) -> Option<String> {
-        stdout_of(git(folder, &["rev-parse", "--verify", "--quiet", &format!("{hash}^{{commit}}")], None)).map(|out| out.trim().to_owned())
+        stdout_of(git(
+            folder,
+            &[
+                "rev-parse",
+                "--verify",
+                "--quiet",
+                &format!("{hash}^{{commit}}"),
+            ],
+            None,
+        ))
+        .map(|out| out.trim().to_owned())
     }
 }
 
 fn commit_all(project: &Path, message: &str, date: &str) -> Json {
     for args in [&["add", "-A"][..], &["commit", "-q", "-m", message]] {
         let output = git(project, args, Some(date));
-        assert!(output.status.success(), "git {args:?}: {}", String::from_utf8_lossy(&output.stderr));
+        assert!(
+            output.status.success(),
+            "git {args:?}: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
     }
-    Json::Str(stdout_of(git(project, &["rev-parse", "HEAD"], None)).unwrap().trim().to_owned())
+    Json::Str(
+        stdout_of(git(project, &["rev-parse", "HEAD"], None))
+            .unwrap()
+            .trim()
+            .to_owned(),
+    )
 }
 
 // ---------------------------------------------------------------- the case's folder and its files
@@ -239,7 +288,11 @@ fn snapshot(root: &Path) -> BTreeMap<String, String> {
     fn walk(dir: &Path, root: &Path, out: &mut BTreeMap<String, String>) {
         for entry in fs::read_dir(dir).unwrap() {
             let path = entry.unwrap().path();
-            let name = path.strip_prefix(root).unwrap().to_string_lossy().replace('\\', "/");
+            let name = path
+                .strip_prefix(root)
+                .unwrap()
+                .to_string_lossy()
+                .replace('\\', "/");
             if name == "project/.git" {
                 continue;
             }
@@ -265,7 +318,8 @@ fn relative(text: &str, root: &Path) -> String {
 
 /// What the product said, with the registry's file and the case's folder by name, as the oracle writes them.
 fn scrubbed(text: &str, root: &Path) -> String {
-    text.replace(&registry_file(root).display().to_string(), "<registry>").replace(&root.display().to_string(), "<root>")
+    text.replace(&registry_file(root).display().to_string(), "<registry>")
+        .replace(&root.display().to_string(), "<root>")
 }
 
 /// The product's answer in the prototype's names (`KEYS`, `VALUES`), with every path under the case's folder as the
@@ -276,11 +330,21 @@ fn in_the_prototype_s_names(value: Value, root: &Path) -> Value {
             fields
                 .into_iter()
                 .map(|(key, value)| {
-                    let (prototype, _) = KEYS.iter().find(|(_, product)| *product == key).unwrap_or_else(|| panic!("`{key}`: a key with no name of the prototype"));
-                    let value = if OPAQUE.contains(prototype) { value } else { in_the_prototype_s_names(value, root) };
+                    let (prototype, _) = KEYS
+                        .iter()
+                        .find(|(_, product)| *product == key)
+                        .unwrap_or_else(|| panic!("`{key}`: a key with no name of the prototype"));
+                    let value = if OPAQUE.contains(prototype) {
+                        value
+                    } else {
+                        in_the_prototype_s_names(value, root)
+                    };
                     let value = match value {
                         Value::String(word) => Value::String(
-                            VALUES.iter().find(|(at, _, product)| at == prototype && *product == word).map_or(word, |(_, theirs, _)| (*theirs).to_owned()),
+                            VALUES
+                                .iter()
+                                .find(|(at, _, product)| at == prototype && *product == word)
+                                .map_or(word, |(_, theirs, _)| (*theirs).to_owned()),
                         ),
                         other => other,
                     };
@@ -288,7 +352,12 @@ fn in_the_prototype_s_names(value: Value, root: &Path) -> Value {
                 })
                 .collect(),
         ),
-        Value::Array(items) => Value::Array(items.into_iter().map(|item| in_the_prototype_s_names(item, root)).collect()),
+        Value::Array(items) => Value::Array(
+            items
+                .into_iter()
+                .map(|item| in_the_prototype_s_names(item, root))
+                .collect(),
+        ),
         Value::String(text) => Value::String(relative(&text, root)),
         other => other,
     }
@@ -303,7 +372,11 @@ impl Ids {
     fn learn(&mut self, recorded: &str, product: &str, what: &str) {
         assert_eq!(recorded.len(), 26, "{what}: the recorded id {recorded}");
         assert_eq!(product.len(), 26, "{what}: the product's id {product}");
-        assert_eq!(&product[..10], &recorded[..10], "{what}: the instant of the id");
+        assert_eq!(
+            &product[..10],
+            &recorded[..10],
+            "{what}: the instant of the id"
+        );
         if recorded != product {
             self.0.push((recorded.to_owned(), product.to_owned()));
         }
@@ -311,12 +384,20 @@ impl Ids {
 
     /// A text of the recording with the product's ids.
     fn product(&self, text: &str) -> String {
-        self.0.iter().fold(text.to_owned(), |text, (recorded, product)| text.replace(recorded, product))
+        self.0
+            .iter()
+            .fold(text.to_owned(), |text, (recorded, product)| {
+                text.replace(recorded, product)
+            })
     }
 
     /// A text of the product with the recorded ids.
     fn recorded(&self, text: &str) -> String {
-        self.0.iter().fold(text.to_owned(), |text, (recorded, product)| text.replace(product, recorded))
+        self.0
+            .iter()
+            .fold(text.to_owned(), |text, (recorded, product)| {
+                text.replace(product, recorded)
+            })
     }
 }
 
@@ -333,27 +414,44 @@ struct Ran {
 /// prototype's variables, the state folder (and the home and the configuration's folder, `own_folders`) in the case's
 /// `rt/`, the clock at `now`, the catalog in Italian, `due`'s caps at their defaults but where `env` sets them, git with
 /// no configuration of the machine; nothing of the machine's dossier or engine.
-fn launch(args: &[String], root: &Path, now: &str, stdin: Option<&str>, env: &[(String, String)]) -> Ran {
+fn launch(
+    args: &[String],
+    root: &Path,
+    now: &str,
+    stdin: Option<&str>,
+    env: &[(String, String)],
+) -> Ran {
     common::built(&BINARIES);
     let (stall, rounds) = moviola::due_variables();
-    let launch = own_folders(regia_exec::harness::launch(&regia_binary(), args, root), &root.join("rt"))
-        .env(&env_var("NOW"), now)
-        .env(&env_var("LANG"), "it")
-        .env(moviola::registry_variable(), registry_file(root))
-        .env(moviola::issues_variable(), issues_file(root))
-        .without(stall)
-        .without(rounds)
-        .without(&env_var("ENGINE"))
-        .without(&prototype_env_var("HOME"));
-    let launch = GIT_ENV.iter().fold(launch, |launch, (name, value)| launch.env(name, value));
-    let launch = env.iter().fold(launch, |launch, (name, value)| launch.env(name, value));
+    let launch = own_folders(
+        regia_exec::harness::launch(&regia_binary(), args, root),
+        &root.join("rt"),
+    )
+    .env(&env_var("NOW"), now)
+    .env(&env_var("LANG"), "it")
+    .env(moviola::registry_variable(), registry_file(root))
+    .env(moviola::issues_variable(), issues_file(root))
+    .without(stall)
+    .without(rounds)
+    .without(&env_var("ENGINE"))
+    .without(&prototype_env_var("HOME"));
+    let launch = GIT_ENV
+        .iter()
+        .fold(launch, |launch, (name, value)| launch.env(name, value));
+    let launch = env
+        .iter()
+        .fold(launch, |launch, (name, value)| launch.env(name, value));
     let launch = match stdin {
         Some(input) => launch.stdin(input.as_bytes().to_vec()),
         None => launch,
     };
     let output = launch.run().expect("run the product's binary");
     let text = |bytes: Vec<u8>| lf(&String::from_utf8(bytes).expect("the product writes UTF-8"));
-    Ran { exit: output.status.code(), stdout: text(output.stdout), stderr: text(output.stderr) }
+    Ran {
+        exit: output.status.code(),
+        stdout: text(output.stdout),
+        stderr: text(output.stderr),
+    }
 }
 
 /// The prototype's arguments in the product's names; `--adesso` and its value out, as the clock they give.
@@ -376,7 +474,8 @@ fn translated(args: &[String]) -> (Vec<String>, Option<String>) {
 
 /// What the product's command printed, in the prototype's shape and with the recorded ids.
 fn printed(ran: &Ran, root: &Path, ids: &Ids, what: &str) -> Value {
-    let printed: Value = serde_json::from_str(&ids.recorded(&ran.stdout)).unwrap_or_else(|error| panic!("{what}: not JSON ({error}): {}", ran.stdout));
+    let printed: Value = serde_json::from_str(&ids.recorded(&ran.stdout))
+        .unwrap_or_else(|error| panic!("{what}: not JSON ({error}): {}", ran.stdout));
     in_the_prototype_s_names(printed, root)
 }
 
@@ -384,29 +483,66 @@ fn printed(ran: &Ran, root: &Path, ids: &Ids, what: &str) -> Value {
 /// succeeded, the parser's refusal when it exited 2, and otherwise the prototype's sentence, whole or as far as
 /// `same_up_to`. `exit`, `stdout` and `stderr` are the prototype's.
 #[allow(clippy::too_many_arguments)]
-fn as_the_prototype(ran: &Ran, exit: i32, stdout: &Json, stderr: &str, same_up_to: Option<&str>, root: &Path, ids: &Ids, what: &str) {
-    assert_eq!(ran.exit, Some(exit), "{what}: the exit; stdout {:?}, stderr {:?}", ran.stdout, ran.stderr);
+fn as_the_prototype(
+    ran: &Ran,
+    exit: i32,
+    stdout: &Json,
+    stderr: &str,
+    same_up_to: Option<&str>,
+    root: &Path,
+    ids: &Ids,
+    what: &str,
+) {
+    assert_eq!(
+        ran.exit,
+        Some(exit),
+        "{what}: the exit; stdout {:?}, stderr {:?}",
+        ran.stdout,
+        ran.stderr
+    );
     match stdout {
         Json::Null => assert_eq!(ran.stdout, "", "{what}: stdout"),
-        json => assert_eq!(printed(ran, root, ids, what), value(json), "{what}: the JSON"),
+        json => assert_eq!(
+            printed(ran, root, ids, what),
+            value(json),
+            "{what}: the JSON"
+        ),
     }
     let said = ids.recorded(&scrubbed(&ran.stderr, root));
-    let prototype = SAID.iter().fold(stderr.to_owned(), |text, (theirs, ours)| text.replace(theirs, ours));
+    let prototype = SAID.iter().fold(stderr.to_owned(), |text, (theirs, ours)| {
+        text.replace(theirs, ours)
+    });
     match (exit, same_up_to) {
         (0, _) => assert_eq!(said, prototype, "{what}: stderr"),
-        (2, _) => assert!(!said.trim().is_empty(), "{what}: the parser refused in silence"),
+        (2, _) => assert!(
+            !said.trim().is_empty(),
+            "{what}: the parser refused in silence"
+        ),
         (_, None) => assert_eq!(said, prototype, "{what}: the sentence"),
         (_, Some(marker)) => {
-            let at = prototype.find(marker).unwrap_or_else(|| panic!("{what}: no {marker:?} in the prototype's {prototype:?}"));
+            let at = prototype.find(marker).unwrap_or_else(|| {
+                panic!("{what}: no {marker:?} in the prototype's {prototype:?}")
+            });
             let words = &prototype[..at + marker.len()];
-            assert!(said.starts_with(ERROR) && said.starts_with(words), "{what}: the product said {said:?}, the prototype {prototype:?}");
+            assert!(
+                said.starts_with(ERROR) && said.starts_with(words),
+                "{what}: the product said {said:?}, the prototype {prototype:?}"
+            );
         }
     }
 }
 
 /// A writer's step through the product's command line: `args` after `moviola`, with the step's clock.
 #[allow(clippy::too_many_arguments)]
-fn writer_command(args: Vec<String>, expected: &Object, root: &Path, now: &str, ids: &mut Ids, learns: bool, what: &str) {
+fn writer_command(
+    args: Vec<String>,
+    expected: &Object,
+    root: &Path,
+    now: &str,
+    ids: &mut Ids,
+    learns: bool,
+    what: &str,
+) {
     let ran = launch(&args, root, now, None, &[]);
     match expected.get("error") {
         Some(_) => {
@@ -416,8 +552,13 @@ fn writer_command(args: Vec<String>, expected: &Object, root: &Path, now: &str, 
         None => {
             let result = expected.value("result");
             if learns && ran.exit == Some(0) {
-                let product: Value = serde_json::from_str(&ran.stdout).unwrap_or_else(|error| panic!("{what}: not JSON ({error}): {}", ran.stdout));
-                ids.learn(result.as_object().unwrap().value("id").as_str().unwrap(), product["id"].as_str().unwrap(), what);
+                let product: Value = serde_json::from_str(&ran.stdout)
+                    .unwrap_or_else(|error| panic!("{what}: not JSON ({error}): {}", ran.stdout));
+                ids.learn(
+                    result.as_object().unwrap().value("id").as_str().unwrap(),
+                    product["id"].as_str().unwrap(),
+                    what,
+                );
             }
             as_the_prototype(&ran, 0, result, "", None, root, ids, what);
         }
@@ -431,24 +572,57 @@ fn command_step(step: &Object, recorded: &Object, root: &Path, ids: &mut Ids, wh
         .as_list()
         .unwrap()
         .iter()
-        .map(|arg| ids.product(&arg.as_str().unwrap().replace("<root>", &root.display().to_string())))
+        .map(|arg| {
+            ids.product(
+                &arg.as_str()
+                    .unwrap()
+                    .replace("<root>", &root.display().to_string()),
+            )
+        })
         .collect();
     let (args, now) = translated(&args);
-    let env: Vec<(String, String)> = step.value("env").as_object().unwrap().iter().map(|(name, value)| (name.to_owned(), value.as_str().unwrap().to_owned())).collect();
+    let env: Vec<(String, String)> = step
+        .value("env")
+        .as_object()
+        .unwrap()
+        .iter()
+        .map(|(name, value)| (name.to_owned(), value.as_str().unwrap().to_owned()))
+        .collect();
     let stdin = step.value("stdin").as_str().map(|input| ids.product(input));
-    let ran = launch(&args, root, now.as_deref().unwrap_or(text(step, "now")), stdin.as_deref(), &env);
+    let ran = launch(
+        &args,
+        root,
+        now.as_deref().unwrap_or(text(step, "now")),
+        stdin.as_deref(),
+        &env,
+    );
     let exit = match recorded.value("exit") {
         Json::Int(code) => i32::try_from(*code).unwrap(),
         other => panic!("{what}: an exit {other:?}"),
     };
     let stdout = recorded.value("stdout");
-    let makes = args.get(1).is_some_and(|word| word == "record") && args.get(2).is_some_and(|word| word == "milestone");
+    let makes = args.get(1).is_some_and(|word| word == "record")
+        && args.get(2).is_some_and(|word| word == "milestone");
     if makes && exit == 0 && ran.exit == Some(0) {
-        let product: Value = serde_json::from_str(&ran.stdout).unwrap_or_else(|error| panic!("{what}: not JSON ({error}): {}", ran.stdout));
-        ids.learn(stdout.as_object().unwrap().value("id").as_str().unwrap(), product["id"].as_str().unwrap(), what);
+        let product: Value = serde_json::from_str(&ran.stdout)
+            .unwrap_or_else(|error| panic!("{what}: not JSON ({error}): {}", ran.stdout));
+        ids.learn(
+            stdout.as_object().unwrap().value("id").as_str().unwrap(),
+            product["id"].as_str().unwrap(),
+            what,
+        );
     }
     let same_up_to = step.get("same_up_to").and_then(Json::as_str);
-    as_the_prototype(&ran, exit, stdout, recorded.value("stderr").as_str().unwrap(), same_up_to, root, ids, what);
+    as_the_prototype(
+        &ran,
+        exit,
+        stdout,
+        recorded.value("stderr").as_str().unwrap(),
+        same_up_to,
+        root,
+        ids,
+        what,
+    );
 }
 
 // ---------------------------------------------------------------- the steps
@@ -463,7 +637,11 @@ fn links() -> LinkSettings {
 }
 
 fn objects(json: &Json) -> Vec<Object> {
-    json.as_list().unwrap().iter().map(|item| item.as_object().unwrap().clone()).collect()
+    json.as_list()
+        .unwrap()
+        .iter()
+        .map(|item| item.as_object().unwrap().clone())
+        .collect()
 }
 
 fn random(step: &Object) -> u128 {
@@ -480,12 +658,23 @@ fn kind_word(kind: Option<DueKind>) -> Value {
 /// A refused record: the same problems as the prototype's, by their place, in the same order. Their sentences are the
 /// catalog's, which the command line shows.
 fn same_problems(error: &RecordError, message: &str, what: &str) {
-    let RecordError::Invalid(problems) = error else { panic!("{what}: the prototype refused the record, the product said {error}") };
-    let lines: Vec<&str> = message.lines().skip(1).map(|line| line.trim_start_matches("  - ")).collect();
-    assert_eq!(problems.len(), lines.len(), "{what}: the problems, the prototype's {lines:?}, the product's {problems:?}");
+    let RecordError::Invalid(problems) = error else {
+        panic!("{what}: the prototype refused the record, the product said {error}")
+    };
+    let lines: Vec<&str> = message
+        .lines()
+        .skip(1)
+        .map(|line| line.trim_start_matches("  - "))
+        .collect();
+    assert_eq!(
+        problems.len(),
+        lines.len(),
+        "{what}: the problems, the prototype's {lines:?}, the product's {problems:?}"
+    );
     for (problem, line) in problems.iter().zip(&lines) {
         assert!(
-            line.starts_with(&format!("{}:", problem.path)) || line.starts_with(&format!("{} ", problem.path)),
+            line.starts_with(&format!("{}:", problem.path))
+                || line.starts_with(&format!("{} ", problem.path)),
             "{what}: the product's problem at {:?}, the prototype's {line:?}",
             problem.path
         );
@@ -497,18 +686,27 @@ fn same_problems(error: &RecordError, message: &str, what: &str) {
 fn step(step: &Object, expected: &Object, root: &Path, via: Via, ids: &mut Ids, what: &str) {
     let project = root.join("project");
     let now = || instant(text(step, "now"));
-    let result = |json: Value| assert_eq!(json, value(expected.value("result")), "{what}: the result");
+    let result =
+        |json: Value| assert_eq!(json, value(expected.value("result")), "{what}: the result");
     let raised = |what_raised: &str| expected.get("error").map(|_| what_raised.to_owned());
     match (text(step, "op"), via) {
         ("git_init", _) => {
             fs::create_dir_all(project.join(".regia").join("report")).unwrap();
             assert!(git(&project, &["init", "-q"], None).status.success());
             fs::write(project.join("a.txt"), "a").unwrap();
-            result(value(&commit_all(&project, "SOGGETTO-RISERVATO", FIRST_COMMIT)));
+            result(value(&commit_all(
+                &project,
+                "SOGGETTO-RISERVATO",
+                FIRST_COMMIT,
+            )));
         }
         ("commit", _) => {
             fs::write(project.join(text(step, "path")), text(step, "text")).unwrap();
-            result(value(&commit_all(&project, text(step, "message"), text(step, "date"))));
+            result(value(&commit_all(
+                &project,
+                text(step, "message"),
+                text(step, "date"),
+            )));
         }
         ("write", _) => {
             let path = root.join(ids.product(text(step, "path")));
@@ -516,7 +714,13 @@ fn step(step: &Object, expected: &Object, root: &Path, via: Via, ids: &mut Ids, 
             fs::write(path, ids.product(text(step, "text"))).unwrap();
         }
         ("issues", _) => fs::write(issues_file(root), pyjson::dumps(step.value("issues"))).unwrap(),
-        ("command", _) => command_step(step, expected.value("result").as_object().unwrap(), root, ids, what),
+        ("command", _) => command_step(
+            step,
+            expected.value("result").as_object().unwrap(),
+            root,
+            ids,
+            what,
+        ),
         ("registra", Via::Library) => {
             let request = MilestoneRequest {
                 project: PROJECT,
@@ -527,45 +731,114 @@ fn step(step: &Object, expected: &Object, root: &Path, via: Via, ids: &mut Ids, 
                 random: random(step),
                 git: &TestGit,
             };
-            match (moviola::record_milestone(&request), raised("ErroreValidazione")) {
-                (Ok(done), None) => result(in_the_prototype_s_names(serde_json::to_value(done).unwrap(), root)),
+            match (
+                moviola::record_milestone(&request),
+                raised("ErroreValidazione"),
+            ) {
+                (Ok(done), None) => result(in_the_prototype_s_names(
+                    serde_json::to_value(done).unwrap(),
+                    root,
+                )),
                 (Err(error), Some(_)) => same_problems(&error, text(expected, "message"), what),
-                (Ok(done), Some(_)) => panic!("{what}: the prototype refused, the product wrote {}", done.id),
-                (Err(error), None) => panic!("{what}: the product refused where the prototype wrote: {error}"),
+                (Ok(done), Some(_)) => panic!(
+                    "{what}: the prototype refused, the product wrote {}",
+                    done.id
+                ),
+                (Err(error), None) => {
+                    panic!("{what}: the product refused where the prototype wrote: {error}")
+                }
             }
         }
-        ("direzione", Via::Library) => match (moviola::record_direction(&project, step.value("record")), expected.get("error")) {
-            (Ok(done), None) => result(in_the_prototype_s_names(serde_json::to_value(done).unwrap(), root)),
+        ("direzione", Via::Library) => match (
+            moviola::record_direction(&project, step.value("record")),
+            expected.get("error"),
+        ) {
+            (Ok(done), None) => result(in_the_prototype_s_names(
+                serde_json::to_value(done).unwrap(),
+                root,
+            )),
             (Err(error), Some(_)) => same_problems(&error, text(expected, "message"), what),
-            (Ok(done), Some(_)) => panic!("{what}: the prototype refused, the product wrote {}", done.id),
-            (Err(error), None) => panic!("{what}: the product refused where the prototype wrote: {error}"),
+            (Ok(done), Some(_)) => panic!(
+                "{what}: the prototype refused, the product wrote {}",
+                done.id
+            ),
+            (Err(error), None) => {
+                panic!("{what}: the product refused where the prototype wrote: {error}")
+            }
         },
-        ("annulla", Via::Library) => match (moviola::undo(PROJECT, &project, text(step, "id")), expected.get("error")) {
-            (Ok(done), None) => result(in_the_prototype_s_names(serde_json::to_value(done).unwrap(), root)),
-            (Err(RecordError::Invalid(_)), Some(_)) => panic!("{what}: a refusal of a record, where the prototype refused the undo"),
+        ("annulla", Via::Library) => match (
+            moviola::undo(PROJECT, &project, text(step, "id")),
+            expected.get("error"),
+        ) {
+            (Ok(done), None) => result(in_the_prototype_s_names(
+                serde_json::to_value(done).unwrap(),
+                root,
+            )),
+            (Err(RecordError::Invalid(_)), Some(_)) => {
+                panic!("{what}: a refusal of a record, where the prototype refused the undo")
+            }
             (Err(_), Some(_)) => {}
-            (Ok(done), Some(_)) => panic!("{what}: the prototype refused, the product undid {}", done.undone),
-            (Err(error), None) => panic!("{what}: the product refused where the prototype undid: {error}"),
+            (Ok(done), Some(_)) => panic!(
+                "{what}: the prototype refused, the product undid {}",
+                done.undone
+            ),
+            (Err(error), None) => {
+                panic!("{what}: the product refused where the prototype undid: {error}")
+            }
         },
         ("due", Via::Library) => {
             let issues = objects(step.value("issues"));
             let manual = matches!(step.value("manual"), Json::Bool(true));
-            let due = moviola::due(PROJECT, &project, &issues, manual, now(), DueSettings::default(), &links(), &TestGit)
-                .unwrap_or_else(|error| panic!("{what}: {error}"));
+            let due = moviola::due(
+                PROJECT,
+                &project,
+                &issues,
+                manual,
+                now(),
+                DueSettings::default(),
+                &links(),
+                &TestGit,
+            )
+            .unwrap_or_else(|error| panic!("{what}: {error}"));
             let recorded = value(expected.value("result"));
-            let product = in_the_prototype_s_names(json!({"due": due.due, "kind": kind_word(due.kind)}), root);
-            assert_eq!(product, json!({"dovuto": recorded["dovuto"], "tipo": recorded["tipo"]}), "{what}");
+            let product = in_the_prototype_s_names(
+                json!({"due": due.due, "kind": kind_word(due.kind)}),
+                root,
+            );
+            assert_eq!(
+                product,
+                json!({"dovuto": recorded["dovuto"], "tipo": recorded["tipo"]}),
+                "{what}"
+            );
         }
         ("raccogli", Via::Library) => {
             let issues = objects(step.value("issues"));
-            let facts = moviola::collect(PROJECT, &project, step.value("since").as_str(), &issues, now(), &links(), &TestGit)
-                .unwrap_or_else(|error| panic!("{what}: {error}"));
-            result(in_the_prototype_s_names(serde_json::to_value(facts).unwrap(), root));
+            let facts = moviola::collect(
+                PROJECT,
+                &project,
+                step.value("since").as_str(),
+                &issues,
+                now(),
+                &links(),
+                &TestGit,
+            )
+            .unwrap_or_else(|error| panic!("{what}: {error}"));
+            result(in_the_prototype_s_names(
+                serde_json::to_value(facts).unwrap(),
+                root,
+            ));
         }
         ("registra", Via::Command) => {
             let file = beside(root, ".record.json");
             fs::write(&file, ids.product(&pyjson::dumps(step.value("record")))).unwrap();
-            let mut args = words(&["moviola", "record", "milestone", "--project", PROJECT, "--file"]);
+            let mut args = words(&[
+                "moviola",
+                "record",
+                "milestone",
+                "--project",
+                PROJECT,
+                "--file",
+            ]);
             args.push(file.display().to_string());
             if let Some(ts) = step.value("ts").as_str() {
                 args.extend(words(&["--ts", ts]));
@@ -575,19 +848,48 @@ fn step(step: &Object, expected: &Object, root: &Path, via: Via, ids: &mut Ids, 
         ("direzione", Via::Command) => {
             let file = beside(root, ".record.json");
             fs::write(&file, ids.product(&pyjson::dumps(step.value("record")))).unwrap();
-            let mut args = words(&["moviola", "record", "direction", "--project", PROJECT, "--file"]);
+            let mut args = words(&[
+                "moviola",
+                "record",
+                "direction",
+                "--project",
+                PROJECT,
+                "--file",
+            ]);
             args.push(file.display().to_string());
-            writer_command(args, expected, root, "2026-10-20T12:00:00Z", ids, false, what);
+            writer_command(
+                args,
+                expected,
+                root,
+                "2026-10-20T12:00:00Z",
+                ids,
+                false,
+                what,
+            );
         }
         ("annulla", Via::Command) => {
             let mut args = words(&["moviola", "record", "undo", "--project", PROJECT]);
             args.push(ids.product(text(step, "id")));
-            writer_command(args, expected, root, "2026-10-20T12:00:00Z", ids, false, what);
+            writer_command(
+                args,
+                expected,
+                root,
+                "2026-10-20T12:00:00Z",
+                ids,
+                false,
+                what,
+            );
         }
         (op @ ("due" | "raccogli"), Via::Command) => {
             let file = beside(root, ".step-issues.json");
             fs::write(&file, pyjson::dumps(step.value("issues"))).unwrap();
-            let mut args = words(&["moviola", if op == "due" { "due" } else { "collect" }, "--project", PROJECT, "--tracker"]);
+            let mut args = words(&[
+                "moviola",
+                if op == "due" { "due" } else { "collect" },
+                "--project",
+                PROJECT,
+                "--tracker",
+            ]);
             args.push(file.display().to_string());
             if matches!(step.value("manual"), Json::Bool(true)) {
                 args.push("--manual".to_owned());
@@ -607,7 +909,9 @@ fn words(words: &[&str]) -> Vec<String> {
 
 /// The folder of a case for the product, emptied.
 fn case_folder(name: &str) -> PathBuf {
-    let root = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("moviola-write").join(name);
+    let root = PathBuf::from(env!("CARGO_TARGET_TMPDIR"))
+        .join("moviola-write")
+        .join(name);
     if root.exists() {
         remove(&root);
     }
@@ -660,9 +964,17 @@ fn run(name: &str, via: Via) {
         let expected = recorded.value("expected").as_object().unwrap();
         let what = format!("{name}, step {at} ({}, {via:?})", text(recorded, "op"));
         step(recorded, expected, &root, via, &mut ids, &what);
-        let files: BTreeMap<String, String> =
-            expected.value("files").as_object().unwrap().iter().map(|(path, text)| (path.to_owned(), text.as_str().unwrap().to_owned())).collect();
-        let actual: BTreeMap<String, String> = snapshot(&root).into_iter().map(|(path, text)| (ids.recorded(&path), ids.recorded(&text))).collect();
+        let files: BTreeMap<String, String> = expected
+            .value("files")
+            .as_object()
+            .unwrap()
+            .iter()
+            .map(|(path, text)| (path.to_owned(), text.as_str().unwrap().to_owned()))
+            .collect();
+        let actual: BTreeMap<String, String> = snapshot(&root)
+            .into_iter()
+            .map(|(path, text)| (ids.recorded(&path), ids.recorded(&text)))
+            .collect();
         let names = |files: &BTreeMap<String, String>| files.keys().cloned().collect::<Vec<_>>();
         assert_eq!(names(&actual), names(&files), "{what}: the files");
         for (path, text) in &files {
@@ -746,14 +1058,31 @@ fn the_fixture_s_first_commit_is_the_recorded_one() {
     fs::create_dir_all(&project).unwrap();
     assert!(git(&project, &["init", "-q"], None).status.success());
     fs::write(project.join("a.txt"), "a").unwrap();
-    assert_eq!(value(&commit_all(&project, "SOGGETTO-RISERVATO", FIRST_COMMIT)), value(recording().as_object().unwrap().value("head")));
+    assert_eq!(
+        value(&commit_all(&project, "SOGGETTO-RISERVATO", FIRST_COMMIT)),
+        value(recording().as_object().unwrap().value("head"))
+    );
 }
 
 /// The copy of the prototype in `REGIA_HOME`.
 fn prototype() -> PathBuf {
-    let home = std::env::var_os(prototype_env_var("HOME")).filter(|value| !value.is_empty()).map(PathBuf::from);
-    let home = home.unwrap_or_else(|| panic!("set {} to a copy of the prototype's tools/", prototype_env_var("HOME")));
-    assert!(home.join("tools").join("moviola").join("registra.py").is_file(), "no tools/moviola/registra.py in {}", home.display());
+    let home = std::env::var_os(prototype_env_var("HOME"))
+        .filter(|value| !value.is_empty())
+        .map(PathBuf::from);
+    let home = home.unwrap_or_else(|| {
+        panic!(
+            "set {} to a copy of the prototype's tools/",
+            prototype_env_var("HOME")
+        )
+    });
+    assert!(
+        home.join("tools")
+            .join("moviola")
+            .join("registra.py")
+            .is_file(),
+        "no tools/moviola/registra.py in {}",
+        home.display()
+    );
     home
 }
 
@@ -761,7 +1090,11 @@ fn prototype() -> PathBuf {
 #[ignore = "needs a copy of the prototype in REGIA_HOME"]
 fn the_prototype_gives_the_recorded_answers() {
     let home = prototype();
-    let script = workspace_root().join("crates").join("regia-conformance").join("oracle").join("moviola_write_oracle.py");
+    let script = workspace_root()
+        .join("crates")
+        .join("regia-conformance")
+        .join("oracle")
+        .join("moviola_write_oracle.py");
     let work = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("moviola-write-oracle");
     if work.exists() {
         remove(&work);
@@ -776,14 +1109,22 @@ fn the_prototype_gives_the_recorded_answers() {
         .run()
         .expect("run the oracle");
     let stdout = String::from_utf8_lossy(&output.stdout).replace("\r\n", "\n");
-    assert_eq!(output.status.code(), Some(0), "{}", String::from_utf8_lossy(&output.stderr));
+    assert_eq!(
+        output.status.code(),
+        Some(0),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
     let recorded = fixtures().join("oracle.json");
     if std::env::var_os("RECORD_MOVIOLA_WRITE").is_some() {
         fs::write(&recorded, &stdout).unwrap();
     }
     let answers: Value = serde_json::from_str(&stdout).unwrap();
     let kept: Value = serde_json::from_str(&fs::read_to_string(&recorded).unwrap()).unwrap();
-    assert_eq!(answers, kept, "the prototype's answers changed: record them again");
+    assert_eq!(
+        answers, kept,
+        "the prototype's answers changed: record them again"
+    );
 }
 
 /// #492, Acceptance 2, through the product's command line: a milestone recorded with `moviola record milestone`, the
@@ -797,7 +1138,10 @@ fn after_the_chronicler_s_commit_the_moviola_s_folder_is_clean() {
     fs::create_dir_all(&remote).unwrap();
     fs::create_dir_all(project.join(".regia")).unwrap();
     let remote_path = remote.display().to_string();
-    for (folder, args) in [(&remote, &["init", "-q", "--bare", "-b", "main"][..]), (&project, &["init", "-q", "-b", "main"])] {
+    for (folder, args) in [
+        (&remote, &["init", "-q", "--bare", "-b", "main"][..]),
+        (&project, &["init", "-q", "-b", "main"]),
+    ] {
         assert!(git(folder, args, None).status.success(), "git {args:?}");
     }
     // The product's git passes on no identity of the environment: the dossier's own configuration gives it, with no
@@ -809,49 +1153,157 @@ fn after_the_chronicler_s_commit_the_moviola_s_folder_is_clean() {
         ("core.autocrlf", "false"),
         ("core.hooksPath", ".git/no-hooks"),
     ] {
-        assert!(git(&project, &["config", key, value], None).status.success(), "git config {key}");
+        assert!(
+            git(&project, &["config", key, value], None)
+                .status
+                .success(),
+            "git config {key}"
+        );
     }
     fs::write(project.join(".regia").join("stato.md"), "v0\n").unwrap();
     commit_all(&project, "first", FIRST_COMMIT);
-    for args in [&["remote", "add", "origin", remote_path.as_str()][..], &["push", "-q", "-u", "origin", "main"]] {
+    for args in [
+        &["remote", "add", "origin", remote_path.as_str()][..],
+        &["push", "-q", "-u", "origin", "main"],
+    ] {
         let output = git(&project, args, None);
-        assert!(output.status.success(), "git {args:?}: {}", String::from_utf8_lossy(&output.stderr));
+        assert!(
+            output.status.success(),
+            "git {args:?}: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
     }
-    fs::write(registry_file(&root), json!([{"id": PROJECT, "cartella": project.display().to_string()}]).to_string()).unwrap();
+    fs::write(
+        registry_file(&root),
+        json!([{"id": PROJECT, "cartella": project.display().to_string()}]).to_string(),
+    )
+    .unwrap();
     let recording = recording();
     let case = cases(&recording)
         .iter()
         .map(|case| case.as_object().unwrap())
         .find(|case| case.value("name").as_str() == Some("record-process-null-without-aggregates"))
         .unwrap();
-    let step = case.value("steps").as_list().unwrap().iter().map(|step| step.as_object().unwrap()).find(|step| text(step, "op") == "registra").unwrap();
+    let step = case
+        .value("steps")
+        .as_list()
+        .unwrap()
+        .iter()
+        .map(|step| step.as_object().unwrap())
+        .find(|step| text(step, "op") == "registra")
+        .unwrap();
     let record = root.join("m.json");
     fs::write(&record, value(step.value("record")).to_string()).unwrap();
     let now = "2026-10-20T12:00:00Z";
 
-    let recorded = launch(&words(&["moviola", "record", "milestone", "--project", PROJECT, "--file", &record.display().to_string()]), &root, now, None, &[]);
+    let recorded = launch(
+        &words(&[
+            "moviola",
+            "record",
+            "milestone",
+            "--project",
+            PROJECT,
+            "--file",
+            &record.display().to_string(),
+        ]),
+        &root,
+        now,
+        None,
+        &[],
+    );
     assert_eq!(recorded.exit, Some(0), "{}", recorded.stderr);
-    let id = serde_json::from_str::<Value>(&recorded.stdout).unwrap()["id"].as_str().unwrap().to_owned();
-    fs::write(project.join(".regia").join("stato.md"), "v1: a step is writing it\n").unwrap();
-    let committed = launch(&words(&["moviola", "commit", "--project", PROJECT]), &root, now, None, &[]);
+    let id = serde_json::from_str::<Value>(&recorded.stdout).unwrap()["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    fs::write(
+        project.join(".regia").join("stato.md"),
+        "v1: a step is writing it\n",
+    )
+    .unwrap();
+    let committed = launch(
+        &words(&["moviola", "commit", "--project", PROJECT]),
+        &root,
+        now,
+        None,
+        &[],
+    );
     assert_eq!(committed.exit, Some(0), "{}", committed.stderr);
     let out: Value = serde_json::from_str(&committed.stdout).unwrap();
-    assert_eq!((&out["ok"], &out["project"], &out["dossier"]["outcome"], &out["dossier"]["ahead"]), (&json!(true), &json!(PROJECT), &json!("pushed"), &json!(0)), "{out}");
+    assert_eq!(
+        (
+            &out["ok"],
+            &out["project"],
+            &out["dossier"]["outcome"],
+            &out["dossier"]["ahead"]
+        ),
+        (&json!(true), &json!(PROJECT), &json!("pushed"), &json!(0)),
+        "{out}"
+    );
 
     let read = |args: &[&str]| stdout_of(git(&project, args, None)).unwrap();
-    assert_eq!(read(&["status", "--porcelain", "--untracked-files=all", "--", ".regia/moviola"]), "", "the moviola's folder is clean");
-    assert_eq!(read(&["status", "--porcelain", "--untracked-files=all"]), " M .regia/stato.md\n", "the state file stays as the step left it");
-    let mut files: Vec<String> = read(&["show", "--name-only", "--format=", "HEAD"]).lines().map(str::to_owned).collect();
+    assert_eq!(
+        read(&[
+            "status",
+            "--porcelain",
+            "--untracked-files=all",
+            "--",
+            ".regia/moviola"
+        ]),
+        "",
+        "the moviola's folder is clean"
+    );
+    assert_eq!(
+        read(&["status", "--porcelain", "--untracked-files=all"]),
+        " M .regia/stato.md\n",
+        "the state file stays as the step left it"
+    );
+    let mut files: Vec<String> = read(&["show", "--name-only", "--format=", "HEAD"])
+        .lines()
+        .map(str::to_owned)
+        .collect();
     files.sort();
-    assert_eq!(files, [".regia/moviola/milestones.jsonl".to_owned(), format!(".regia/moviola/snapshot/{id}.json")]);
-    assert_eq!(out["dossier"]["files"], json!([".regia/moviola/milestones.jsonl", format!(".regia/moviola/snapshot/{id}.json")]));
-    assert_eq!(read(&["log", "-1", "--format=%s"]).trim_end(), format!("{PROJECT}: moviola {id}"));
-    assert_eq!(read(&["rev-parse", "HEAD"]), stdout_of(git(&remote, &["rev-parse", "main"], None)).unwrap(), "on the remote");
-    assert_eq!(out["dossier"]["sha"], json!(read(&["rev-parse", "HEAD"]).trim_end()));
+    assert_eq!(
+        files,
+        [
+            ".regia/moviola/milestones.jsonl".to_owned(),
+            format!(".regia/moviola/snapshot/{id}.json")
+        ]
+    );
+    assert_eq!(
+        out["dossier"]["files"],
+        json!([
+            ".regia/moviola/milestones.jsonl",
+            format!(".regia/moviola/snapshot/{id}.json")
+        ])
+    );
+    assert_eq!(
+        read(&["log", "-1", "--format=%s"]).trim_end(),
+        format!("{PROJECT}: moviola {id}")
+    );
+    assert_eq!(
+        read(&["rev-parse", "HEAD"]),
+        stdout_of(git(&remote, &["rev-parse", "main"], None)).unwrap(),
+        "on the remote"
+    );
+    assert_eq!(
+        out["dossier"]["sha"],
+        json!(read(&["rev-parse", "HEAD"]).trim_end())
+    );
 
-    let again = launch(&words(&["moviola", "commit", "--project", PROJECT]), &root, now, None, &[]);
+    let again = launch(
+        &words(&["moviola", "commit", "--project", PROJECT]),
+        &root,
+        now,
+        None,
+        &[],
+    );
     let again: Value = serde_json::from_str(&again.stdout).unwrap();
-    assert_eq!(again["dossier"]["outcome"], json!("nothing"), "nothing left to commit: {again}");
+    assert_eq!(
+        again["dossier"]["outcome"],
+        json!("nothing"),
+        "nothing left to commit: {again}"
+    );
 }
 
 // ---------------------------------------------------------------- V15: writers at the same time
@@ -873,14 +1325,23 @@ fn activity(task: u32) -> Value {
 /// Each line of `file`, which must be a whole JSON object: none split, none half written.
 fn whole_lines(file: &Path) -> Vec<Value> {
     let text = fs::read_to_string(file).unwrap();
-    text.lines().map(|line| serde_json::from_str::<Value>(line).unwrap_or_else(|error| panic!("a broken line {line:?}: {error}"))).collect()
+    text.lines()
+        .map(|line| {
+            serde_json::from_str::<Value>(line)
+                .unwrap_or_else(|error| panic!("a broken line {line:?}: {error}"))
+        })
+        .collect()
 }
 
 /// Nothing of a writer is left in the moviola's folder: no lock, no file half written.
 fn no_writer_left(moviola: &Path) {
     for path in walk(moviola) {
         let name = path.file_name().unwrap().to_string_lossy().into_owned();
-        assert!(!moviola::is_transient(&name), "left behind: {}", path.display());
+        assert!(
+            !moviola::is_transient(&name),
+            "left behind: {}",
+            path.display()
+        );
     }
 }
 
@@ -891,7 +1352,12 @@ fn no_writer_left(moviola: &Path) {
 fn v15_writers_of_the_aggregates_at_the_same_time_lose_no_row() {
     let root = case_folder("v15-aggregates");
     fs::create_dir_all(root.join("project").join(".regia")).unwrap();
-    fs::write(registry_file(&root), json!([{"id": PROJECT, "cartella": root.join("project").display().to_string()}]).to_string()).unwrap();
+    fs::write(
+        registry_file(&root),
+        json!([{"id": PROJECT, "cartella": root.join("project").display().to_string()}])
+            .to_string(),
+    )
+    .unwrap();
     for task in 1..=WRITERS {
         let store = root.join(format!("store-{task}"));
         fs::create_dir_all(&store).unwrap();
@@ -902,20 +1368,33 @@ fn v15_writers_of_the_aggregates_at_the_same_time_lose_no_row() {
     let runs: Vec<Ran> = std::thread::scope(|scope| {
         let writers: Vec<_> = (1..=WRITERS)
             .map(|task| {
-                let env = vec![(moviola::folder_variable().to_owned(), root.join(format!("store-{task}")).display().to_string())];
+                let env = vec![(
+                    moviola::folder_variable().to_owned(),
+                    root.join(format!("store-{task}")).display().to_string(),
+                )];
                 let (args, root) = (&args, &root);
                 scope.spawn(move || launch(args, root, "2026-10-19T00:00:00Z", None, &env))
             })
             .collect();
-        writers.into_iter().map(|writer| writer.join().unwrap()).collect()
+        writers
+            .into_iter()
+            .map(|writer| writer.join().unwrap())
+            .collect()
     });
     for ran in &runs {
         assert_eq!(ran.exit, Some(0), "{}", ran.stderr);
     }
     let moviola = root.join("project").join(".regia").join("moviola");
-    let mut tasks: Vec<u64> = whole_lines(&moviola.join("aggregati.jsonl")).iter().map(|row| row["task"].as_u64().unwrap()).collect();
+    let mut tasks: Vec<u64> = whole_lines(&moviola.join("aggregati.jsonl"))
+        .iter()
+        .map(|row| row["task"].as_u64().unwrap())
+        .collect();
     tasks.sort_unstable();
-    assert_eq!(tasks, (1..=u64::from(WRITERS)).collect::<Vec<_>>(), "a row of each writer");
+    assert_eq!(
+        tasks,
+        (1..=u64::from(WRITERS)).collect::<Vec<_>>(),
+        "a row of each writer"
+    );
     no_writer_left(&moviola);
 }
 
@@ -925,41 +1404,94 @@ fn v15_writers_of_the_aggregates_at_the_same_time_lose_no_row() {
 fn v15_writers_of_the_milestones_at_the_same_time_lose_no_line() {
     let root = case_folder("v15-milestones");
     fs::create_dir_all(root.join("project").join(".regia")).unwrap();
-    fs::write(registry_file(&root), json!([{"id": PROJECT, "cartella": root.join("project").display().to_string()}]).to_string()).unwrap();
+    fs::write(
+        registry_file(&root),
+        json!([{"id": PROJECT, "cartella": root.join("project").display().to_string()}])
+            .to_string(),
+    )
+    .unwrap();
     let recording = recording();
     let case = cases(&recording)
         .iter()
         .map(|case| case.as_object().unwrap())
         .find(|case| case.value("name").as_str() == Some("record-process-null-without-aggregates"))
         .unwrap();
-    let step = case.value("steps").as_list().unwrap().iter().map(|step| step.as_object().unwrap()).find(|step| text(step, "op") == "registra").unwrap();
+    let step = case
+        .value("steps")
+        .as_list()
+        .unwrap()
+        .iter()
+        .map(|step| step.as_object().unwrap())
+        .find(|step| text(step, "op") == "registra")
+        .unwrap();
     let mut record = value(step.value("record"));
     let now = "2026-10-20T12:00:00Z";
     let file = root.join("first.json");
     fs::write(&file, record.to_string()).unwrap();
-    let first = launch(&words(&["moviola", "record", "milestone", "--project", PROJECT, "--file", &file.display().to_string()]), &root, now, None, &[]);
+    let first = launch(
+        &words(&[
+            "moviola",
+            "record",
+            "milestone",
+            "--project",
+            PROJECT,
+            "--file",
+            &file.display().to_string(),
+        ]),
+        &root,
+        now,
+        None,
+        &[],
+    );
     assert_eq!(first.exit, Some(0), "{}", first.stderr);
     let first = serde_json::from_str::<Value>(&first.stdout).unwrap()["id"].clone();
     record["genitori"] = json!([first]);
     let file = root.join("next.json");
     fs::write(&file, record.to_string()).unwrap();
-    let args = words(&["moviola", "record", "milestone", "--project", PROJECT, "--file", &file.display().to_string()]);
+    let args = words(&[
+        "moviola",
+        "record",
+        "milestone",
+        "--project",
+        PROJECT,
+        "--file",
+        &file.display().to_string(),
+    ]);
     let runs: Vec<Ran> = std::thread::scope(|scope| {
-        let writers: Vec<_> = (1..=WRITERS).map(|_| scope.spawn(|| launch(&args, &root, now, None, &[]))).collect();
-        writers.into_iter().map(|writer| writer.join().unwrap()).collect()
+        let writers: Vec<_> = (1..=WRITERS)
+            .map(|_| scope.spawn(|| launch(&args, &root, now, None, &[])))
+            .collect();
+        writers
+            .into_iter()
+            .map(|writer| writer.join().unwrap())
+            .collect()
     });
     let mut ids = vec![first.as_str().unwrap().to_owned()];
     for ran in &runs {
         assert_eq!(ran.exit, Some(0), "{}", ran.stderr);
-        ids.push(serde_json::from_str::<Value>(&ran.stdout).unwrap()["id"].as_str().unwrap().to_owned());
+        ids.push(
+            serde_json::from_str::<Value>(&ran.stdout).unwrap()["id"]
+                .as_str()
+                .unwrap()
+                .to_owned(),
+        );
     }
     let moviola = root.join("project").join(".regia").join("moviola");
-    let mut written: Vec<String> = whole_lines(&moviola.join("milestones.jsonl")).iter().map(|line| line["id"].as_str().unwrap().to_owned()).collect();
+    let mut written: Vec<String> = whole_lines(&moviola.join("milestones.jsonl"))
+        .iter()
+        .map(|line| line["id"].as_str().unwrap().to_owned())
+        .collect();
     written.sort();
     ids.sort();
     assert_eq!(written, ids, "a line of each writer");
     for id in &ids {
-        assert!(moviola.join("snapshot").join(format!("{id}.json")).is_file(), "the notes of {id}");
+        assert!(
+            moviola
+                .join("snapshot")
+                .join(format!("{id}.json"))
+                .is_file(),
+            "the notes of {id}"
+        );
     }
     no_writer_left(&moviola);
 }

@@ -84,7 +84,9 @@ pub(crate) struct ClosedNode {
 }
 
 /// Every page of a query, from the first: `fetch` reads the page after a cursor.
-fn pages<T>(mut fetch: impl FnMut(Option<&str>) -> Result<Data<T>, TrackerError>) -> Result<Vec<T>, TrackerError> {
+fn pages<T>(
+    mut fetch: impl FnMut(Option<&str>) -> Result<Data<T>, TrackerError>,
+) -> Result<Vec<T>, TrackerError> {
     let mut out = Vec::new();
     let mut after: Option<String> = None;
     loop {
@@ -97,7 +99,9 @@ fn pages<T>(mut fetch: impl FnMut(Option<&str>) -> Result<Data<T>, TrackerError>
     }
 }
 
-pub(crate) fn recent(fetch: impl FnMut(Option<&str>) -> Result<Data<RecentNode>, TrackerError>) -> Result<Vec<RecentComments>, TrackerError> {
+pub(crate) fn recent(
+    fetch: impl FnMut(Option<&str>) -> Result<Data<RecentNode>, TrackerError>,
+) -> Result<Vec<RecentComments>, TrackerError> {
     let nodes = pages(fetch)?;
     Ok(nodes
         .into_iter()
@@ -105,27 +109,48 @@ pub(crate) fn recent(fetch: impl FnMut(Option<&str>) -> Result<Data<RecentNode>,
             number: node.number,
             state: node.state,
             closed_at: node.closed_at,
-            labels: node.labels.nodes.into_iter().map(|label| label.name).collect(),
+            labels: node
+                .labels
+                .nodes
+                .into_iter()
+                .map(|label| label.name)
+                .collect(),
             comments: node
                 .comments
                 .nodes
                 .into_iter()
-                .map(|c| RawComment { id: c.database_id, created_at: c.created_at, url: c.url, body: c.body.unwrap_or_default() })
+                .map(|c| RawComment {
+                    id: c.database_id,
+                    created_at: c.created_at,
+                    url: c.url,
+                    body: c.body.unwrap_or_default(),
+                })
                 .collect(),
         })
         .collect())
 }
 
-pub(crate) fn closed(fetch: impl FnMut(Option<&str>) -> Result<Data<ClosedNode>, TrackerError>) -> Result<Vec<ClosedIssue>, TrackerError> {
+pub(crate) fn closed(
+    fetch: impl FnMut(Option<&str>) -> Result<Data<ClosedNode>, TrackerError>,
+) -> Result<Vec<ClosedIssue>, TrackerError> {
     let nodes = pages(fetch)?;
     Ok(nodes
         .into_iter()
-        .map(|node| ClosedIssue { number: node.number, state: node.state, state_reason: node.state_reason, closed_at: node.closed_at, url: node.url })
+        .map(|node| ClosedIssue {
+            number: node.number,
+            state: node.state,
+            state_reason: node.state_reason,
+            closed_at: node.closed_at,
+            url: node.url,
+        })
         .collect())
 }
 
 impl GhTracker {
-    pub(crate) fn read_recent_comments(&self, since: DateTime<Utc>) -> Result<Vec<RecentComments>, TrackerError> {
+    pub(crate) fn read_recent_comments(
+        &self,
+        since: DateTime<Utc>,
+    ) -> Result<Vec<RecentComments>, TrackerError> {
         // The window's start as the prototype writes it: seconds, in UTC.
         let since = json!(since.format("%Y-%m-%dT%H:%M:%SZ").to_string());
         recent(|after| self.graphql_with(RECENT_COMMENTS_QUERY, &[("since", since.clone())], after))
@@ -156,32 +181,80 @@ mod tests {
         let mut asked = Vec::new();
         let read = recent(|after| {
             asked.push(after.map(str::to_owned));
-            Ok(if after.is_none() { page(first.clone(), Some("c1")) } else { page(second.clone(), None) })
+            Ok(if after.is_none() {
+                page(first.clone(), Some("c1"))
+            } else {
+                page(second.clone(), None)
+            })
         })
         .unwrap();
         assert_eq!(asked, [None, Some("c1".to_owned())]);
-        assert_eq!(read.iter().map(|issue| issue.number).collect::<Vec<_>>(), [1, 2]);
-        assert_eq!((read[0].state, read[0].closed_at.as_deref(), read[0].labels.as_slice()), (IssueState::Closed, Some("2026-01-02T00:00:00Z"), &["project:p".to_owned()][..]));
-        assert_eq!((read[0].comments[0].id, read[1].comments[0].id, read[1].comments[0].body.as_str()), (Some(10), None, ""));
+        assert_eq!(
+            read.iter().map(|issue| issue.number).collect::<Vec<_>>(),
+            [1, 2]
+        );
+        assert_eq!(
+            (
+                read[0].state,
+                read[0].closed_at.as_deref(),
+                read[0].labels.as_slice()
+            ),
+            (
+                IssueState::Closed,
+                Some("2026-01-02T00:00:00Z"),
+                &["project:p".to_owned()][..]
+            )
+        );
+        assert_eq!(
+            (
+                read[0].comments[0].id,
+                read[1].comments[0].id,
+                read[1].comments[0].body.as_str()
+            ),
+            (Some(10), None, "")
+        );
     }
 
     #[test]
     fn the_closed_issues_keep_their_reason_and_a_failure_is_the_tracker_s() {
         let nodes = json!([{"number": 5, "state": "CLOSED", "stateReason": "NOT_PLANNED", "closedAt": "2026-01-02T00:00:00Z", "url": "u5"}]);
         let read = closed(|_| Ok(page(nodes.clone(), None))).unwrap();
-        assert_eq!(read, [ClosedIssue { number: 5, state: IssueState::Closed, state_reason: Some("NOT_PLANNED".to_owned()), closed_at: Some("2026-01-02T00:00:00Z".to_owned()), url: Some("u5".to_owned()) }]);
+        assert_eq!(
+            read,
+            [ClosedIssue {
+                number: 5,
+                state: IssueState::Closed,
+                state_reason: Some("NOT_PLANNED".to_owned()),
+                closed_at: Some("2026-01-02T00:00:00Z".to_owned()),
+                url: Some("u5".to_owned())
+            }]
+        );
         let failed = closed(|_| Err(TrackerError::Unavailable("gh: no network".to_owned())));
-        assert!(matches!(failed, Err(TrackerError::Unavailable(reason)) if reason.contains("no network")));
+        assert!(
+            matches!(failed, Err(TrackerError::Unavailable(reason)) if reason.contains("no network"))
+        );
     }
 
     /// The queries are the prototype's: the window of the comments, their order, the twenty comments, the light read
     /// of the closed issues.
     #[test]
     fn the_queries_are_the_prototype_s() {
-        for part in ["filterBy:{since:$since}", "orderBy:{field:UPDATED_AT,direction:DESC}", "comments(last:20)", "labels(first:20)"] {
+        for part in [
+            "filterBy:{since:$since}",
+            "orderBy:{field:UPDATED_AT,direction:DESC}",
+            "comments(last:20)",
+            "labels(first:20)",
+        ] {
             assert!(RECENT_COMMENTS_QUERY.contains(part), "{part}");
         }
-        assert!(CLOSED_QUERY.contains("states:[CLOSED]") && CLOSED_QUERY.contains("stateReason closedAt url"));
-        assert!(!CLOSED_QUERY.contains("subIssues") && !CLOSED_QUERY.contains("blockedBy") && !CLOSED_QUERY.contains("projectItems"));
+        assert!(
+            CLOSED_QUERY.contains("states:[CLOSED]")
+                && CLOSED_QUERY.contains("stateReason closedAt url")
+        );
+        assert!(
+            !CLOSED_QUERY.contains("subIssues")
+                && !CLOSED_QUERY.contains("blockedBy")
+                && !CLOSED_QUERY.contains("projectItems")
+        );
     }
 }

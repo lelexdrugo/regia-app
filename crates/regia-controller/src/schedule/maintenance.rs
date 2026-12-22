@@ -15,7 +15,10 @@ use std::sync::Arc;
 use regia_core::{Tracker, TrackerConfigV1};
 use regia_github::GhTracker;
 use regia_identity::{cache_dir, config_dir, prototype_env_var};
-use regia_store::{CompactionPolicy, WallTime, WorkPolicy, clean_work, compact_declarations, log_folder, work_folder};
+use regia_store::{
+    CompactionPolicy, WallTime, WorkPolicy, clean_work, compact_declarations, log_folder,
+    work_folder,
+};
 use serde_json::{Value, json};
 
 /// The closed tasks, with when each closed.
@@ -43,7 +46,12 @@ impl Maintenance {
     /// The log in `declarations`, the work folder `work` (none: no cleaning), the closed tasks from `closed`.
     #[must_use]
     pub fn new(declarations: PathBuf, work: Option<PathBuf>, closed: ClosedTasks) -> Maintenance {
-        Maintenance { declarations, work, closed, always_dry: false }
+        Maintenance {
+            declarations,
+            work,
+            closed,
+            always_dry: false,
+        }
     }
 
     /// The machine's own: the log under the state folder `state`, the work folder in the product's cache, the closed
@@ -52,7 +60,11 @@ impl Maintenance {
     pub fn live(state: &Path) -> Maintenance {
         let folder = state.to_path_buf();
         let closed: ClosedTasks = Arc::new(move || closed_tasks(&folder));
-        Maintenance::new(log_folder(state), cache_dir().map(|cache| work_folder(&cache)), closed)
+        Maintenance::new(
+            log_folder(state),
+            cache_dir().map(|cache| work_folder(&cache)),
+            closed,
+        )
     }
 
     /// Every run is a dry run: a run that must change nothing, as the shadow's.
@@ -75,7 +87,10 @@ impl Maintenance {
     pub fn run(&self, now: WallTime, dry: bool) -> MaintenanceRun {
         let dry_run = dry || self.always_dry;
         let mut errors = Vec::new();
-        let declarations = match compact_declarations(&self.declarations, &CompactionPolicy::at(now, dry_run)) {
+        let declarations = match compact_declarations(
+            &self.declarations,
+            &CompactionPolicy::at(now, dry_run),
+        ) {
             Ok(done) => json!({
                 "merged": done.merged, "lines": done.lines, "months": done.months, "kept_recent": done.kept_recent,
                 "kept_unclean": done.kept_unclean, "kept_spanning": done.kept_spanning, "kept_order": done.kept_order,
@@ -88,18 +103,25 @@ impl Maintenance {
         };
         let work = match &self.work {
             None => Value::Null,
-            Some(root) => match clean_work(root, self.closed.as_ref(), &WorkPolicy::at(now, dry_run)) {
-                Ok(done) => json!({
-                    "removed": done.removed, "kept_open": done.kept_open, "kept_recent": done.kept_recent,
-                    "kept_reparse": done.kept_reparse, "skipped": done.skipped,
-                }),
-                Err(error) => {
-                    errors.push(error.to_string());
-                    Value::Null
+            Some(root) => {
+                match clean_work(root, self.closed.as_ref(), &WorkPolicy::at(now, dry_run)) {
+                    Ok(done) => json!({
+                        "removed": done.removed, "kept_open": done.kept_open, "kept_recent": done.kept_recent,
+                        "kept_reparse": done.kept_reparse, "skipped": done.skipped,
+                    }),
+                    Err(error) => {
+                        errors.push(error.to_string());
+                        Value::Null
+                    }
                 }
-            },
+            }
         };
-        MaintenanceRun { dry_run, declarations, work, errors }
+        MaintenanceRun {
+            dry_run,
+            declarations,
+            work,
+            errors,
+        }
     }
 }
 
@@ -107,8 +129,21 @@ impl Maintenance {
 /// that reads is left out, so its folder stays. A `tracker.json` that does not match the app's anchor is said in the
 /// catalog's words, as the precheck says it (#767, #750/V2); the tracker's own errors as they are.
 fn closed_tasks(state: &Path) -> Result<BTreeMap<u64, WallTime>, String> {
-    let dossier = std::env::var_os(prototype_env_var("HOME")).filter(|value| !value.is_empty()).map(PathBuf::from);
-    let config = TrackerConfigV1::load(Some(state), dossier.as_deref(), config_dir().as_deref()).map_err(|error| crate::detected(&error))?;
-    let issues = GhTracker::new(&config).closed_issues().map_err(|error| error.to_string())?;
-    Ok(issues.into_iter().filter_map(|issue| Some((issue.number, WallTime::parse_iso(issue.closed_at.as_deref()?)?))).collect())
+    let dossier = std::env::var_os(prototype_env_var("HOME"))
+        .filter(|value| !value.is_empty())
+        .map(PathBuf::from);
+    let config = TrackerConfigV1::load(Some(state), dossier.as_deref(), config_dir().as_deref())
+        .map_err(|error| crate::detected(&error))?;
+    let issues = GhTracker::new(&config)
+        .closed_issues()
+        .map_err(|error| error.to_string())?;
+    Ok(issues
+        .into_iter()
+        .filter_map(|issue| {
+            Some((
+                issue.number,
+                WallTime::parse_iso(issue.closed_at.as_deref()?)?,
+            ))
+        })
+        .collect())
 }

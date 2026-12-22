@@ -61,12 +61,25 @@ pub fn key(record: &Object) -> Result<String, String> {
     let keys = &format().record;
     let dispatch = field(record, &keys.dispatch);
     if dispatch.truthy() {
-        return Ok(format!("{}:{}", format().store.dispatch_prefix, dispatch.py_str()));
+        return Ok(format!(
+            "{}:{}",
+            format().store.dispatch_prefix,
+            dispatch.py_str()
+        ));
     }
-    let source = record.get(&keys.source).ok_or_else(|| missing(&keys.source))?.py_str();
-    let session = record.get(&keys.session).ok_or_else(|| missing(&keys.session))?.py_str();
+    let source = record
+        .get(&keys.source)
+        .ok_or_else(|| missing(&keys.source))?
+        .py_str();
+    let session = record
+        .get(&keys.session)
+        .ok_or_else(|| missing(&keys.session))?
+        .py_str();
     if record.contains_key(&keys.attribution) {
-        let start = record.get(&keys.start).ok_or_else(|| missing(&keys.start))?.py_str();
+        let start = record
+            .get(&keys.start)
+            .ok_or_else(|| missing(&keys.start))?
+            .py_str();
         return Ok(format!("{source}:{session}@{start}"));
     }
     Ok(format!("{source}:{session}"))
@@ -81,7 +94,11 @@ pub fn needs_consolidation(record: &Object) -> bool {
 /// `<project>#<task>`, the key of a task in the record of what was consolidated (`chiave_task`).
 pub fn task_key(record: &Object) -> String {
     let keys = &format().record;
-    format!("{}#{}", field(record, &keys.project).py_str(), field(record, &keys.task).py_str())
+    format!(
+        "{}#{}",
+        field(record, &keys.project).py_str(),
+        field(record, &keys.task).py_str()
+    )
 }
 
 /// A record as one line of the store (`riga`).
@@ -91,13 +108,20 @@ pub fn line(record: &Object) -> String {
 
 /// The fingerprint of a task's records (`impronta`): SHA-256 of each key and line, by key.
 pub fn fingerprint(records: &[&Object]) -> Result<String, String> {
-    let mut keyed: Vec<(String, &Object)> = records.iter().map(|record| key(record).map(|key| (key, *record))).collect::<Result<_, _>>()?;
+    let mut keyed: Vec<(String, &Object)> = records
+        .iter()
+        .map(|record| key(record).map(|key| (key, *record)))
+        .collect::<Result<_, _>>()?;
     keyed.sort_by(|a, b| a.0.cmp(&b.0));
     let mut hash = Sha256::new();
     for (key, record) in keyed {
         hash.update(format!("{key}\t{}\n", line(record)).as_bytes());
     }
-    Ok(hash.finalize().iter().map(|byte| format!("{byte:02x}")).collect())
+    Ok(hash
+        .finalize()
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect())
 }
 
 /// A record's start, which the store compares as text, as the prototype does.
@@ -117,7 +141,9 @@ fn month(start: &str) -> String {
 
 /// `_taglio`: the instant past which a record is kept, as text.
 fn cut(now: DateTime<Utc>) -> String {
-    (now - Duration::days(format().store.retention_days)).format(INSTANT).to_string()
+    (now - Duration::days(format().store.retention_days))
+        .format(INSTANT)
+        .to_string()
 }
 
 /// The end of the name of a file being written, beside its target.
@@ -166,7 +192,9 @@ pub struct ActivityStore {
 
 impl ActivityStore {
     pub fn new(folder: impl Into<PathBuf>) -> ActivityStore {
-        ActivityStore { folder: folder.into() }
+        ActivityStore {
+            folder: folder.into(),
+        }
     }
 
     pub fn folder(&self) -> &Path {
@@ -174,7 +202,10 @@ impl ActivityStore {
     }
 
     fn error(&self, file: &str, source: std::io::Error) -> MoviolaError {
-        MoviolaError::Read { file: self.folder.join(file).display().to_string(), source }
+        MoviolaError::Read {
+            file: self.folder.join(file).display().to_string(),
+            source,
+        }
     }
 
     /// The monthly files, by name (`file_mensili`): `????-??.<extension>`, without regard to case on Windows.
@@ -188,14 +219,29 @@ impl ActivityStore {
         let mut names = Vec::new();
         for entry in entries {
             let entry = entry.map_err(|source| self.error("", source))?;
-            let Some(name) = entry.file_name().to_str().map(str::to_owned) else { continue };
-            let (head, tail) = name.char_indices().nth(7).map_or((name.as_str(), ""), |(at, _)| name.split_at(at));
-            let tail_matches = if cfg!(windows) { tail.eq_ignore_ascii_case(&suffix) } else { tail == suffix };
+            let Some(name) = entry.file_name().to_str().map(str::to_owned) else {
+                continue;
+            };
+            let (head, tail) = name
+                .char_indices()
+                .nth(7)
+                .map_or((name.as_str(), ""), |(at, _)| name.split_at(at));
+            let tail_matches = if cfg!(windows) {
+                tail.eq_ignore_ascii_case(&suffix)
+            } else {
+                tail == suffix
+            };
             if head.chars().count() == 7 && head.chars().nth(4) == Some('-') && tail_matches {
                 names.push(name);
             }
         }
-        names.sort_by_cached_key(|name| if cfg!(windows) { name.to_lowercase() } else { name.clone() });
+        names.sort_by_cached_key(|name| {
+            if cfg!(windows) {
+                name.to_lowercase()
+            } else {
+                name.clone()
+            }
+        });
         Ok(names)
     }
 
@@ -203,8 +249,12 @@ impl ActivityStore {
     pub fn read(&self) -> Result<Dict<Object>, MoviolaError> {
         let mut out = Dict::new();
         for name in self.month_files()? {
-            let bytes = fs::read(self.folder.join(&name)).map_err(|source| self.error(&name, source))?;
-            let text = String::from_utf8(bytes).map_err(|_| MoviolaError::Invalid { place: name.clone(), problem: "not UTF-8".to_owned() })?;
+            let bytes =
+                fs::read(self.folder.join(&name)).map_err(|source| self.error(&name, source))?;
+            let text = String::from_utf8(bytes).map_err(|_| MoviolaError::Invalid {
+                place: name.clone(),
+                problem: "not UTF-8".to_owned(),
+            })?;
             for (index, text_line) in crate::pystr::split_lines(&text).into_iter().enumerate() {
                 if crate::pystr::strip(text_line).is_empty() {
                     continue;
@@ -212,10 +262,23 @@ impl ActivityStore {
                 let place = || format!("{name} line {}", index + 1);
                 let record = match pyjson::loads(text_line) {
                     Ok(Json::Object(record)) => record,
-                    Ok(_) => return Err(MoviolaError::Invalid { place: place(), problem: "not a JSON object".to_owned() }),
-                    Err(error) => return Err(MoviolaError::Invalid { place: place(), problem: format!("invalid JSON ({error})") }),
+                    Ok(_) => {
+                        return Err(MoviolaError::Invalid {
+                            place: place(),
+                            problem: "not a JSON object".to_owned(),
+                        });
+                    }
+                    Err(error) => {
+                        return Err(MoviolaError::Invalid {
+                            place: place(),
+                            problem: format!("invalid JSON ({error})"),
+                        });
+                    }
                 };
-                let key = key(&record).map_err(|problem| MoviolaError::Invalid { place: place(), problem })?;
+                let key = key(&record).map_err(|problem| MoviolaError::Invalid {
+                    place: place(),
+                    problem,
+                })?;
                 out.insert(key, record);
             }
         }
@@ -232,40 +295,74 @@ impl ActivityStore {
             Err(source) => return Err(self.error(name, source)),
             Ok(bytes) => bytes,
         };
-        let Ok(text) = String::from_utf8(bytes) else { return Ok(Object::new()) };
+        let Ok(text) = String::from_utf8(bytes) else {
+            return Ok(Object::new());
+        };
         match pyjson::loads(&text) {
             Ok(Json::Object(object)) => Ok(object),
-            Ok(_) => Err(MoviolaError::Invalid { place: name.clone(), problem: "not a JSON object".to_owned() }),
+            Ok(_) => Err(MoviolaError::Invalid {
+                place: name.clone(),
+                problem: "not a JSON object".to_owned(),
+            }),
             Err(_) => Ok(Object::new()),
         }
     }
 
     /// Records that `task` of `project` is consolidated with `records` as they are now (`segna_consolidato`), at
     /// `now`.
-    pub fn mark_consolidated(&self, project: &str, task: i128, records: &[&Object], now: DateTime<Utc>) -> Result<(), MoviolaError> {
+    pub fn mark_consolidated(
+        &self,
+        project: &str,
+        task: i128,
+        records: &[&Object],
+        now: DateTime<Utc>,
+    ) -> Result<(), MoviolaError> {
         let store = &format().store;
         let mut consolidated = self.consolidated()?;
-        let fingerprint = fingerprint(records).map_err(|problem| MoviolaError::Invalid { place: store.consolidated.clone(), problem })?;
+        let fingerprint = fingerprint(records).map_err(|problem| MoviolaError::Invalid {
+            place: store.consolidated.clone(),
+            problem,
+        })?;
         let mut entry = Object::new();
         entry.insert(store.fingerprint.clone(), Json::Str(fingerprint));
-        entry.insert(store.stamp.clone(), Json::Str(now.format(INSTANT).to_string()));
+        entry.insert(
+            store.stamp.clone(),
+            Json::Str(now.format(INSTANT).to_string()),
+        );
         consolidated.insert(format!("{project}#{task}"), Json::Object(entry));
         let text = format!("{}\n", pyjson::dumps_sorted(&Json::Object(consolidated)));
-        write_atomic(&self.folder.join(&store.consolidated), &text).map_err(|source| self.write_error(&store.consolidated, source))
+        write_atomic(&self.folder.join(&store.consolidated), &text)
+            .map_err(|source| self.write_error(&store.consolidated, source))
     }
 
     fn write_error(&self, file: &str, source: std::io::Error) -> MoviolaError {
-        MoviolaError::Write { file: self.folder.join(file).display().to_string(), source }
+        MoviolaError::Write {
+            file: self.folder.join(file).display().to_string(),
+            source,
+        }
     }
 
     /// Rewrites the months in `touched` from `records` (`_scrivi_mesi`): each by start and key, a month left with
     /// none removed, a file whose text would not change left as it is.
-    fn write_months(&self, records: &Dict<Object>, touched: &BTreeSet<String>) -> Result<(), MoviolaError> {
+    fn write_months(
+        &self,
+        records: &Dict<Object>,
+        touched: &BTreeSet<String>,
+    ) -> Result<(), MoviolaError> {
         let mut by_month: BTreeMap<String, Vec<(&str, String, &Object)>> = BTreeMap::new();
         for record in records.values() {
-            let start = start(record).map_err(|problem| MoviolaError::Invalid { place: self.folder.display().to_string(), problem })?;
-            let key = key(record).map_err(|problem| MoviolaError::Invalid { place: self.folder.display().to_string(), problem })?;
-            by_month.entry(month(start)).or_default().push((start, key, record));
+            let start = start(record).map_err(|problem| MoviolaError::Invalid {
+                place: self.folder.display().to_string(),
+                problem,
+            })?;
+            let key = key(record).map_err(|problem| MoviolaError::Invalid {
+                place: self.folder.display().to_string(),
+                problem,
+            })?;
+            by_month
+                .entry(month(start))
+                .or_default()
+                .push((start, key, record));
         }
         for month in touched {
             let name = format!("{month}.{}", format().store.month_extension);
@@ -273,14 +370,24 @@ impl ActivityStore {
             let mut lines = by_month.remove(month).unwrap_or_default();
             if lines.is_empty() {
                 match fs::remove_file(&path) {
-                    Err(error) if error.kind() != ErrorKind::NotFound => return Err(self.write_error(&name, error)),
+                    Err(error) if error.kind() != ErrorKind::NotFound => {
+                        return Err(self.write_error(&name, error));
+                    }
                     _ => {}
                 }
                 continue;
             }
             lines.sort_by(|a, b| (a.0, &a.1).cmp(&(b.0, &b.1)));
-            let text: String = lines.iter().map(|(_, _, record)| format!("{}\n", line(record))).collect();
-            if fs::read(&path).ok().and_then(|bytes| String::from_utf8(bytes).ok()).as_deref() != Some(text.as_str()) {
+            let text: String = lines
+                .iter()
+                .map(|(_, _, record)| format!("{}\n", line(record)))
+                .collect();
+            if fs::read(&path)
+                .ok()
+                .and_then(|bytes| String::from_utf8(bytes).ok())
+                .as_deref()
+                != Some(text.as_str())
+            {
                 write_atomic(&path, &text).map_err(|source| self.write_error(&name, source))?;
             }
         }
@@ -290,14 +397,22 @@ impl ActivityStore {
     /// Adds or replaces records by key (`upsert`), then removes the keys of `remove`. A new record already past the
     /// cut, of a task consolidated or with no aggregate, is not admitted. A record of a key already seen in
     /// `records` is skipped.
-    pub fn upsert(&self, records: &[Object], remove: &[String], now: DateTime<Utc>) -> Result<Upserted, MoviolaError> {
+    pub fn upsert(
+        &self,
+        records: &[Object],
+        remove: &[String],
+        now: DateTime<Utc>,
+    ) -> Result<Upserted, MoviolaError> {
         let mut existing = self.read()?;
         let consolidated = self.consolidated()?;
         let cut = cut(now);
         let mut stats = Upserted::default();
         let mut touched = BTreeSet::new();
         let mut seen = BTreeSet::new();
-        let invalid = |problem: String| MoviolaError::Invalid { place: "record".to_owned(), problem };
+        let invalid = |problem: String| MoviolaError::Invalid {
+            place: "record".to_owned(),
+            problem,
+        };
         for record in records {
             let key = key(record).map_err(invalid)?;
             if !seen.insert(key.clone()) {
@@ -315,7 +430,9 @@ impl ActivityStore {
                 continue;
             }
             let begins = start(record).map_err(invalid)?;
-            if begins < cut.as_str() && (!needs_consolidation(record) || consolidated.contains_key(&task_key(record))) {
+            if begins < cut.as_str()
+                && (!needs_consolidation(record) || consolidated.contains_key(&task_key(record)))
+            {
                 stats.skipped += 1;
                 continue;
             }
@@ -346,9 +463,15 @@ impl ActivityStore {
         let consolidated = self.consolidated()?;
         let cut = cut(now);
         let store = &format().store;
-        let invalid = |problem: String| MoviolaError::Invalid { place: self.folder.display().to_string(), problem };
+        let invalid = |problem: String| MoviolaError::Invalid {
+            place: self.folder.display().to_string(),
+            problem,
+        };
         let mut by_task: BTreeMap<String, Vec<&Object>> = BTreeMap::new();
-        for record in existing.values().filter(|record| needs_consolidation(record)) {
+        for record in existing
+            .values()
+            .filter(|record| needs_consolidation(record))
+        {
             by_task.entry(task_key(record)).or_default().push(record);
         }
         // Whether a task's records may go, asked only for a record past the cut, in the prototype's order: the entry,
@@ -362,10 +485,23 @@ impl ActivityStore {
             let answer = match consolidated.value(task) {
                 held if !held.truthy() => false,
                 Json::Object(entry) => {
-                    entry.value(&store.fingerprint).py_eq(&Json::Str(fingerprint(group).map_err(invalid)?))
-                        && group.iter().map(|record| start(record).map(|begins| begins < cut.as_str())).collect::<Result<Vec<_>, _>>().map_err(invalid)?.into_iter().all(|past| past)
+                    entry
+                        .value(&store.fingerprint)
+                        .py_eq(&Json::Str(fingerprint(group).map_err(invalid)?))
+                        && group
+                            .iter()
+                            .map(|record| start(record).map(|begins| begins < cut.as_str()))
+                            .collect::<Result<Vec<_>, _>>()
+                            .map_err(invalid)?
+                            .into_iter()
+                            .all(|past| past)
                 }
-                _ => return Err(invalid(format!("`{task}` of {} is not an object", store.consolidated))),
+                _ => {
+                    return Err(invalid(format!(
+                        "`{task}` of {} is not an object",
+                        store.consolidated
+                    )));
+                }
             };
             removable.insert(task.to_owned(), answer);
             Ok(answer)
@@ -391,7 +527,10 @@ impl ActivityStore {
             }
             self.write_months(&existing, &touched)?;
         }
-        Ok(Pruned { removed: doomed.len() as u64, kept_unconsolidated: kept })
+        Ok(Pruned {
+            removed: doomed.len() as u64,
+            kept_unconsolidated: kept,
+        })
     }
 }
 
@@ -402,10 +541,22 @@ mod tests {
     #[test]
     fn the_rule_takes_the_variable_unless_it_is_empty() {
         let state = Path::new("state");
-        assert_eq!(folder_rule(Some(OsStr::new("moved")), Some(state)), Some(PathBuf::from("moved")));
-        assert_eq!(folder_rule(Some(OsStr::new("")), Some(state)), Some(state.join(&format().store.folder)));
-        assert_eq!(folder_rule(None, Some(state)), Some(state.join(&format().store.folder)));
-        assert_eq!(folder_rule(Some(OsStr::new("moved")), None), Some(PathBuf::from("moved")));
+        assert_eq!(
+            folder_rule(Some(OsStr::new("moved")), Some(state)),
+            Some(PathBuf::from("moved"))
+        );
+        assert_eq!(
+            folder_rule(Some(OsStr::new("")), Some(state)),
+            Some(state.join(&format().store.folder))
+        );
+        assert_eq!(
+            folder_rule(None, Some(state)),
+            Some(state.join(&format().store.folder))
+        );
+        assert_eq!(
+            folder_rule(Some(OsStr::new("moved")), None),
+            Some(PathBuf::from("moved"))
+        );
         assert_eq!(folder_rule(None, None), None);
     }
 
@@ -413,7 +564,9 @@ mod tests {
     fn the_month_is_the_first_seven_characters_and_the_cut_is_ninety_days_back() {
         assert_eq!(month("2026-10-14T10:00:00Z"), "2026-10");
         assert_eq!(month("abc"), "abc");
-        let now = DateTime::parse_from_rfc3339("2026-10-19T00:00:00Z").unwrap().with_timezone(&Utc);
+        let now = DateTime::parse_from_rfc3339("2026-10-19T00:00:00Z")
+            .unwrap()
+            .with_timezone(&Utc);
         assert_eq!(cut(now), "2026-07-21T00:00:00Z");
     }
 }

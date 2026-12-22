@@ -12,7 +12,10 @@
 //! Each expectation is written here again, independently of the product's code, from the prototype's rules.
 
 use proptest::prelude::*;
-use regia_core::{ProjectLever, Registry, products_list, pystr, registry_key, registry_key_count, registry_marker, registry_with, repo_argument};
+use regia_core::{
+    ProjectLever, Registry, products_list, pystr, registry_key, registry_key_count,
+    registry_marker, registry_with, repo_argument,
+};
 
 /// The keys a generated registry uses: those `project new` writes, and one written by hand.
 fn keys() -> Vec<&'static str> {
@@ -30,7 +33,8 @@ fn keys() -> Vec<&'static str> {
 
 /// A value as `project set` writes one: no line break, no blank at its ends, no end of the block.
 fn value() -> impl Strategy<Value = String> {
-    "[a-zA-Z0-9/_.,:-][a-zA-Z0-9/_.,: -]{0,18}[a-zA-Z0-9/_.,:-]|[a-zA-Z0-9]?".prop_filter("stripped", |value| pystr::strip(value) == value)
+    "[a-zA-Z0-9/_.,:-][a-zA-Z0-9/_.,: -]{0,18}[a-zA-Z0-9/_.,:-]|[a-zA-Z0-9]?"
+        .prop_filter("stripped", |value| pystr::strip(value) == value)
 }
 
 /// A line of the block that is not the key's: another key with its value, spaced in one of the ways a hand writes
@@ -38,10 +42,12 @@ fn value() -> impl Strategy<Value = String> {
 fn other_line(key: &'static str) -> impl Strategy<Value = String> {
     let others: Vec<&'static str> = keys().into_iter().filter(|other| *other != key).collect();
     prop_oneof![
-        (prop::sample::select(others), value(), 0..3usize).prop_map(|(other, value, form)| match form {
-            0 => format!("{other}: {value}"),
-            1 => format!(" {other} :{value}"),
-            _ => format!("{other}:   {value}  "),
+        (prop::sample::select(others), value(), 0..3usize).prop_map(|(other, value, form)| {
+            match form {
+                0 => format!("{other}: {value}"),
+                1 => format!(" {other} :{value}"),
+                _ => format!("{other}:   {value}  "),
+            }
         }),
         "[ ]{0,3}",
         "[a-z ]{1,8}",
@@ -61,7 +67,11 @@ struct Body {
 
 impl Body {
     fn text(&self) -> String {
-        let mut block: String = self.lines.iter().map(|line| format!("{line}{}", self.end)).collect();
+        let mut block: String = self
+            .lines
+            .iter()
+            .map(|line| format!("{line}{}", self.end))
+            .collect();
         block.push_str("-->");
         format!("{}{}{block}{}", self.before, self.head, self.after)
     }
@@ -82,7 +92,13 @@ fn body(key: &'static str) -> impl Strategy<Value = Body> {
                 let at = at.index(lines.len() + 1);
                 lines.insert(at, format!("{key}: {own}"));
             }
-            Body { before, head: format!("<!--{space}{}{end}", registry_marker()), lines, end, after }
+            Body {
+                before,
+                head: format!("<!--{space}{}{end}", registry_marker()),
+                lines,
+                end,
+                after,
+            }
         })
 }
 
@@ -149,8 +165,14 @@ proptest! {
 
 /// `[A-Za-z0-9][A-Za-z0-9._-]*/[A-Za-z0-9][A-Za-z0-9._-]*`, the prototype's `REPO_RE`, written again.
 fn repo_pattern(full: &str) -> bool {
-    let part = |part: &str| part.starts_with(|c: char| c.is_ascii_alphanumeric()) && part.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-'));
-    full.split_once('/').is_some_and(|(owner, name)| part(owner) && part(name))
+    let part = |part: &str| {
+        part.starts_with(|c: char| c.is_ascii_alphanumeric())
+            && part
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-'))
+    };
+    full.split_once('/')
+        .is_some_and(|(owner, name)| part(owner) && part(name))
 }
 
 /// The words for none are no product, in any case and with blanks around them.
@@ -166,8 +188,15 @@ fn the_words_for_none_are_no_product() {
 #[test]
 fn with_the_key_twice_the_value_set_does_not_read_back() {
     let wip = registry_key("wip");
-    let body = format!("<!-- {}\nid: a\n{wip}: 2\n{wip}: 5\n-->\n", registry_marker());
+    let body = format!(
+        "<!-- {}\nid: a\n{wip}: 2\n{wip}: 5\n-->\n",
+        registry_marker()
+    );
     assert_eq!(registry_key_count(&body, wip), 2);
     let written = registry_with(&body, &[(wip, "3")]).unwrap();
-    assert_eq!(Registry::parse(&written).get(wip), Some("5"), "the property fails on a body that is not valid");
+    assert_eq!(
+        Registry::parse(&written).get(wip),
+        Some("5"),
+        "the property fails on a body that is not valid"
+    );
 }

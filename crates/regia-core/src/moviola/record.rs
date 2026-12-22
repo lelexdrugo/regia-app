@@ -64,7 +64,10 @@ pub enum ProblemKind {
     Missing,
     Numeric,
     Url,
-    TooLong { length: usize, max: usize },
+    TooLong {
+        length: usize,
+        max: usize,
+    },
     NotAString,
     Empty,
     NotAListOfStrings,
@@ -78,7 +81,10 @@ pub enum ProblemKind {
     ReportOutside(String),
     NoReport(String),
     /// Outside its closed list: the list's words, in the prototype's order, and whether they are quoted.
-    OneOf { words: Vec<String>, quoted: bool },
+    OneOf {
+        words: Vec<String>,
+        quoted: bool,
+    },
     StringOrNull,
     /// Not the slug of a direction, or the main direction's.
     Slug,
@@ -108,7 +114,11 @@ pub enum RecordError {
     #[error("{id} is the parent of {}: undo those first", .children.join(", "))]
     Parent { id: String, children: Vec<String> },
     #[error("the direction «{direction}» opened by {id} is used by {}", .users.join(", "))]
-    DirectionInUse { direction: String, id: String, users: Vec<String> },
+    DirectionInUse {
+        direction: String,
+        id: String,
+        users: Vec<String>,
+    },
 }
 
 /// A milestone written (`registra_milestone`'s answer).
@@ -155,13 +165,22 @@ pub fn new_id(at: DateTime<Utc>, random: u128) -> String {
     let millis = ((micros as f64 / 1e6) * 1000.0).trunc();
     let millis = if millis > 0.0 { millis as u128 } else { 0 };
     let n = (millis << 80) | (random & ((1u128 << 80) - 1));
-    (0..26).rev().map(|i| char::from(CROCKFORD[((n >> (5 * i)) & 31) as usize])).collect()
+    (0..26)
+        .rev()
+        .map(|i| char::from(CROCKFORD[((n >> (5 * i)) & 31) as usize]))
+        .collect()
 }
 
 /// 80 random bits for [`new_id`], without a crate of random numbers: each `RandomState` has keys of its own.
 pub fn random_bits() -> u128 {
     use std::hash::{BuildHasher, RandomState};
-    let draw = |salt: u64| u128::from(RandomState::new().hash_one((salt, std::process::id(), std::time::SystemTime::now())));
+    let draw = |salt: u64| {
+        u128::from(RandomState::new().hash_one((
+            salt,
+            std::process::id(),
+            std::time::SystemTime::now(),
+        )))
+    };
     ((draw(1) << 64) | draw(2)) & ((1u128 << 80) - 1)
 }
 
@@ -173,7 +192,9 @@ fn url() -> &'static Regex {
 /// `_ID_DIREZIONE`, with Python's `$`, which also matches before a last line break.
 fn direction_slug() -> &'static Regex {
     static SLUG: OnceLock<Regex> = OnceLock::new();
-    SLUG.get_or_init(|| Regex::new(r"\A[a-z0-9][a-z0-9-]{0,63}\n?\z").expect("the pattern of a direction"))
+    SLUG.get_or_init(|| {
+        Regex::new(r"\A[a-z0-9][a-z0-9-]{0,63}\n?\z").expect("the pattern of a direction")
+    })
 }
 
 /// `_COMMIT`, with Python's `$`.
@@ -204,7 +225,10 @@ pub(crate) fn milestones(folder: &Path) -> Result<Vec<Object>, MoviolaError> {
     let keys = &format().milestone;
     let mut keyed = Vec::new();
     for (place, record) in records(folder, &format().milestones)? {
-        let key = (text_of(&place, &record, &keys.ts)?.to_owned(), text_of(&place, &record, &keys.id)?.to_owned());
+        let key = (
+            text_of(&place, &record, &keys.ts)?.to_owned(),
+            text_of(&place, &record, &keys.id)?.to_owned(),
+        );
         keyed.push((key, record));
     }
     keyed.sort_by(|a, b| a.0.cmp(&b.0));
@@ -214,12 +238,18 @@ pub(crate) fn milestones(folder: &Path) -> Result<Vec<Object>, MoviolaError> {
 /// The directions, in the file's order, each with its id (`dati.direzioni`).
 fn directions(folder: &Path) -> Result<Vec<(String, Object)>, MoviolaError> {
     let id = &format().direction.id;
-    records(folder, &format().directions)?.into_iter().map(|(place, record)| Ok((text_of(&place, &record, id)?.to_owned(), record))).collect()
+    records(folder, &format().directions)?
+        .into_iter()
+        .map(|(place, record)| Ok((text_of(&place, &record, id)?.to_owned(), record)))
+        .collect()
 }
 
 fn ids(milestones: &[Object]) -> Vec<&str> {
     let id = &format().milestone.id;
-    milestones.iter().filter_map(|milestone| milestone.value(id).as_str()).collect()
+    milestones
+        .iter()
+        .filter_map(|milestone| milestone.value(id).as_str())
+        .collect()
 }
 
 // ---------------------------------------------------------------- validation
@@ -230,22 +260,41 @@ struct Check {
 
 /// A key under `path`, written as the prototype writes it.
 fn under(path: &str, key: &str) -> String {
-    if path.is_empty() { key.to_owned() } else { format!("{path}.{key}") }
+    if path.is_empty() {
+        key.to_owned()
+    } else {
+        format!("{path}.{key}")
+    }
 }
 
 impl Check {
     fn new() -> Check {
-        Check { problems: Vec::new() }
+        Check {
+            problems: Vec::new(),
+        }
     }
 
     fn push(&mut self, path: impl Into<String>, kind: ProblemKind) {
-        self.problems.push(Problem { path: path.into(), kind });
+        self.problems.push(Problem {
+            path: path.into(),
+            kind,
+        });
     }
 
     /// `_chiavi`: the object's keys against the required and the optional ones; `false` when it is no object.
-    fn keys(&mut self, value: &Json, path: &str, required: &[&str], optional: &[&str], root: bool) -> bool {
+    fn keys(
+        &mut self,
+        value: &Json,
+        path: &str,
+        required: &[&str],
+        optional: &[&str],
+        root: bool,
+    ) -> bool {
         let Json::Object(object) = value else {
-            self.push(if path.is_empty() { "record" } else { path }, ProblemKind::NotAnObject);
+            self.push(
+                if path.is_empty() { "record" } else { path },
+                ProblemKind::NotAnObject,
+            );
             return false;
         };
         let produced = produced();
@@ -275,7 +324,13 @@ impl Check {
                 }
                 let length = text.chars().count();
                 if length > MAX_TEXT {
-                    self.push(path, ProblemKind::TooLong { length, max: MAX_TEXT });
+                    self.push(
+                        path,
+                        ProblemKind::TooLong {
+                            length,
+                            max: MAX_TEXT,
+                        },
+                    );
                 }
             }
             Json::Object(object) => {
@@ -310,8 +365,14 @@ impl Check {
             None => {}
             Some(Json::List(items)) => {
                 for (index, item) in items.iter().enumerate() {
-                    if item.as_str().is_none_or(|text| pystr::strip(text).is_empty()) {
-                        self.push(format!("{}[{index}]", under(path, key)), ProblemKind::NotANonEmptyString);
+                    if item
+                        .as_str()
+                        .is_none_or(|text| pystr::strip(text).is_empty())
+                    {
+                        self.push(
+                            format!("{}[{index}]", under(path, key)),
+                            ProblemKind::NotANonEmptyString,
+                        );
                     }
                 }
             }
@@ -323,34 +384,56 @@ impl Check {
 /// `RIPRODOTTE`: the root's keys the moviola makes.
 fn produced() -> [&'static str; 4] {
     let format = format();
-    [format.milestone.schema.as_str(), format.milestone.id.as_str(), format.milestone.ts.as_str(), format.milestone.process.as_str()]
+    [
+        format.milestone.schema.as_str(),
+        format.milestone.id.as_str(),
+        format.milestone.ts.as_str(),
+        format.milestone.process.as_str(),
+    ]
 }
 
 /// The words of a closed list, in the prototype's order.
 fn words(list: &std::collections::BTreeMap<String, String>, order: &[String]) -> Vec<String> {
-    order.iter().filter_map(|id| list.get(id).cloned()).collect()
+    order
+        .iter()
+        .filter_map(|id| list.get(id).cloned())
+        .collect()
 }
 
 fn one_of(value: Option<&Json>, words: &[String]) -> bool {
-    value.and_then(Json::as_str).is_some_and(|value| words.iter().any(|word| word == value))
+    value
+        .and_then(Json::as_str)
+        .is_some_and(|value| words.iter().any(|word| word == value))
 }
 
 /// Whether `value` is the main direction's id or a slug that names one, as `_ID_DIREZIONE` reads it.
 fn is_slug(value: Option<&Json>) -> bool {
-    value.and_then(Json::as_str).is_some_and(|id| direction_slug().is_match(id) && id != format().main_direction)
+    value
+        .and_then(Json::as_str)
+        .is_some_and(|id| direction_slug().is_match(id) && id != format().main_direction)
 }
 
 fn validate_snapshot(check: &mut Check, value: &Json) {
     let keys = &format().snapshot;
     let path = keys_path(&format().milestone.snapshot);
-    let lists = [keys.changed.as_str(), keys.open_decisions.as_str(), keys.risks.as_str()];
+    let lists = [
+        keys.changed.as_str(),
+        keys.open_decisions.as_str(),
+        keys.risks.as_str(),
+    ];
     let texts = [keys.direction.as_str(), keys.next.as_str()];
     let required: Vec<&str> = lists.iter().chain(&texts).copied().collect();
-    let optional = [keys.changed_claims.as_str(), keys.deviations.as_str(), keys.in_brief.as_str()];
+    let optional = [
+        keys.changed_claims.as_str(),
+        keys.deviations.as_str(),
+        keys.in_brief.as_str(),
+    ];
     if !check.keys(value, &path, &required, &optional, false) {
         return;
     }
-    let Json::Object(snapshot) = value else { return };
+    let Json::Object(snapshot) = value else {
+        return;
+    };
     check.text(snapshot, &keys.in_brief, &path, false);
     for key in lists.iter().chain([&keys.changed_claims.as_str()]) {
         check.texts(snapshot, key, &path);
@@ -363,11 +446,19 @@ fn validate_snapshot(check: &mut Check, value: &Json) {
         return;
     }
     let Json::List(items) = deviations else {
-        check.push(under(&path, &keys.deviations), ProblemKind::NotAListOfObjects);
+        check.push(
+            under(&path, &keys.deviations),
+            ProblemKind::NotAListOfObjects,
+        );
         return;
     };
     let deviation = &format().deviation;
-    let required = [deviation.plan.as_str(), deviation.deviation.as_str(), deviation.reason.as_str(), deviation.impact.as_str()];
+    let required = [
+        deviation.plan.as_str(),
+        deviation.deviation.as_str(),
+        deviation.reason.as_str(),
+        deviation.impact.as_str(),
+    ];
     for (index, item) in items.iter().enumerate() {
         let name = format!("{}[{index}]", under(&path, &keys.deviations));
         if check.keys(item, &name, &required, &[], false) {
@@ -386,7 +477,10 @@ fn keys_path(key: &str) -> String {
 /// Whether the report `reference` is a regular file of the project's `folder`, found without following a link.
 fn report_exists(folder: &Path, reference: &str) -> bool {
     let mut path = folder.to_path_buf();
-    let segments: Vec<&str> = reference.split('/').filter(|segment| !segment.is_empty() && *segment != ".").collect();
+    let segments: Vec<&str> = reference
+        .split('/')
+        .filter(|segment| !segment.is_empty() && *segment != ".")
+        .collect();
     for (index, segment) in segments.iter().enumerate() {
         path.push(segment);
         match fs::symlink_metadata(&path) {
@@ -402,15 +496,34 @@ fn report_exists(folder: &Path, reference: &str) -> bool {
 fn validate_refs(check: &mut Check, value: &Json, folder: &Path, git: &dyn ProjectGit) {
     let keys = &format().refs;
     let path = format().milestone.refs.clone();
-    if !check.keys(value, &path, &[], &[&keys.issue, &keys.commit, &keys.report], false) {
+    if !check.keys(
+        value,
+        &path,
+        &[],
+        &[&keys.issue, &keys.commit, &keys.report],
+        false,
+    ) {
         return;
     }
     let Json::Object(refs) = value else { return };
     let empty = Json::List(Vec::new());
     let issue = refs.get(&keys.issue).unwrap_or(&empty);
     match issue {
-        Json::List(numbers) if numbers.iter().all(|number| matches!(number, Json::Int(n) if *n > 0)) => {
-            let mut seen: Vec<i128> = numbers.iter().filter_map(|number| if let Json::Int(n) = number { Some(*n) } else { None }).collect();
+        Json::List(numbers)
+            if numbers
+                .iter()
+                .all(|number| matches!(number, Json::Int(n) if *n > 0)) =>
+        {
+            let mut seen: Vec<i128> = numbers
+                .iter()
+                .filter_map(|number| {
+                    if let Json::Int(n) = number {
+                        Some(*n)
+                    } else {
+                        None
+                    }
+                })
+                .collect();
             seen.sort_unstable();
             seen.dedup();
             if seen.len() != numbers.len() {
@@ -420,10 +533,18 @@ fn validate_refs(check: &mut Check, value: &Json, folder: &Path, git: &dyn Proje
         _ => check.push(under(&path, &keys.issue), ProblemKind::IssueNumbers),
     }
     match refs.get(&keys.commit).unwrap_or(&empty) {
-        Json::List(hashes) if hashes.iter().all(|hash| hash.as_str().is_some_and(|hash| commit_hash().is_match(hash))) => {
+        Json::List(hashes)
+            if hashes.iter().all(|hash| {
+                hash.as_str()
+                    .is_some_and(|hash| commit_hash().is_match(hash))
+            }) =>
+        {
             for hash in hashes.iter().filter_map(Json::as_str) {
                 if !git.has_commit(folder, hash) {
-                    check.push(under(&path, &keys.commit), ProblemKind::NoCommit(hash.to_owned()));
+                    check.push(
+                        under(&path, &keys.commit),
+                        ProblemKind::NoCommit(hash.to_owned()),
+                    );
                 }
             }
         }
@@ -435,10 +556,19 @@ fn validate_refs(check: &mut Check, value: &Json, folder: &Path, git: &dyn Proje
             let extension = format!(".{}", format().report.extension);
             for report in reports.iter().filter_map(Json::as_str) {
                 let normalized = report.replace('\\', "/");
-                if !normalized.starts_with(&folder_prefix) || normalized.split('/').any(|segment| segment == "..") || !normalized.ends_with(&extension) {
-                    check.push(under(&path, &keys.report), ProblemKind::ReportOutside(report.to_owned()));
+                if !normalized.starts_with(&folder_prefix)
+                    || normalized.split('/').any(|segment| segment == "..")
+                    || !normalized.ends_with(&extension)
+                {
+                    check.push(
+                        under(&path, &keys.report),
+                        ProblemKind::ReportOutside(report.to_owned()),
+                    );
                 } else if !report_exists(folder, &normalized) {
-                    check.push(under(&path, &keys.report), ProblemKind::NoReport(report.to_owned()));
+                    check.push(
+                        under(&path, &keys.report),
+                        ProblemKind::NoReport(report.to_owned()),
+                    );
                 }
             }
         }
@@ -449,12 +579,24 @@ fn validate_refs(check: &mut Check, value: &Json, folder: &Path, git: &dyn Proje
 fn validate_author(check: &mut Check, value: &Json) {
     let keys = &format().author;
     let path = format().milestone.author.clone();
-    if !check.keys(value, &path, &[&keys.role], &[&keys.agent, &keys.model, &keys.session], false) {
+    if !check.keys(
+        value,
+        &path,
+        &[&keys.role],
+        &[&keys.agent, &keys.model, &keys.session],
+        false,
+    ) {
         return;
     }
     let Json::Object(author) = value else { return };
     if !one_of(author.get(&keys.role), &format().roles) {
-        check.push(under(&path, &keys.role), ProblemKind::OneOf { words: format().roles.clone(), quoted: false });
+        check.push(
+            under(&path, &keys.role),
+            ProblemKind::OneOf {
+                words: format().roles.clone(),
+                quoted: false,
+            },
+        );
     }
     for key in [&keys.agent, &keys.model, &keys.session] {
         if !matches!(author.value(key), Json::Null | Json::Str(_)) {
@@ -466,7 +608,13 @@ fn validate_author(check: &mut Check, value: &Json) {
 fn validate_opens(check: &mut Check, value: &Json, directions: &[(String, Object)]) {
     let keys = &format().direction;
     let path = format().milestone.opens_direction.clone();
-    if !check.keys(value, &path, &[&keys.id, &keys.title, &keys.reason], &[], false) {
+    if !check.keys(
+        value,
+        &path,
+        &[&keys.id, &keys.title, &keys.reason],
+        &[],
+        false,
+    ) {
         return;
     }
     let Json::Object(opens) = value else { return };
@@ -475,34 +623,76 @@ fn validate_opens(check: &mut Check, value: &Json, directions: &[(String, Object
     match opens.get(&keys.id) {
         id if !is_slug(id) => check.push(under(&path, &keys.id), ProblemKind::Slug),
         Some(Json::Str(id)) if directions.iter().any(|(known, _)| known == id) => {
-            check.push(under(&path, &keys.id), ProblemKind::DirectionExists(id.clone()));
+            check.push(
+                under(&path, &keys.id),
+                ProblemKind::DirectionExists(id.clone()),
+            );
         }
         _ => {}
     }
 }
 
 /// `valida_milestone`: the problems of `record`, none when it is valid.
-fn validate_milestone(record: &Json, folder: &Path, milestones: &[Object], directions: &[(String, Object)], git: &dyn ProjectGit) -> Vec<Problem> {
+fn validate_milestone(
+    record: &Json,
+    folder: &Path,
+    milestones: &[Object],
+    directions: &[(String, Object)],
+    git: &dyn ProjectGit,
+) -> Vec<Problem> {
     let keys = &format().milestone;
     let mut check = Check::new();
-    let required = [&keys.kind, &keys.direction, &keys.parents, &keys.title, &keys.health, &keys.author, &keys.snapshot].map(String::as_str);
-    if !check.keys(record, "", &required, &[&keys.refs, &keys.opens_direction], true) {
+    let required = [
+        &keys.kind,
+        &keys.direction,
+        &keys.parents,
+        &keys.title,
+        &keys.health,
+        &keys.author,
+        &keys.snapshot,
+    ]
+    .map(String::as_str);
+    if !check.keys(
+        record,
+        "",
+        &required,
+        &[&keys.refs, &keys.opens_direction],
+        true,
+    ) {
         return check.problems;
     }
-    let Json::Object(record) = record else { return check.problems };
+    let Json::Object(record) = record else {
+        return check.problems;
+    };
     let mut numbers = Check::new();
     numbers.numbers_and_urls(&Json::Object(record.clone()), "");
     let issues = format!("{}.{}[", keys.refs, format().refs.issue);
-    check.problems.extend(numbers.problems.into_iter().filter(|problem| !problem.path.starts_with(&issues) && !problem.path.starts_with(&keys.process)));
+    check
+        .problems
+        .extend(numbers.problems.into_iter().filter(|problem| {
+            !problem.path.starts_with(&issues) && !problem.path.starts_with(&keys.process)
+        }));
     let format = format();
     let kinds = words(&format.kinds, &format.order.kinds);
     if record.contains_key(&keys.kind) && !one_of(record.get(&keys.kind), &kinds) {
-        check.push(keys.kind.as_str(), ProblemKind::OneOf { words: kinds, quoted: false });
+        check.push(
+            keys.kind.as_str(),
+            ProblemKind::OneOf {
+                words: kinds,
+                quoted: false,
+            },
+        );
     }
     check.text(record, &keys.title, "", false);
     let health = words(&format.health, &format.order.health);
     if record.contains_key(&keys.health) && !one_of(record.get(&keys.health), &health) {
-        check.push(keys.health.as_str(), ProblemKind::OneOf { words: health, quoted: true });
+        check.push(
+            keys.health.as_str(),
+            ProblemKind::OneOf {
+                words: health,
+                quoted: true,
+            },
+        );
     }
     let known = ids(milestones);
     if let Some(parents) = record.get(&keys.parents) {
@@ -511,7 +701,10 @@ fn validate_milestone(record: &Json, folder: &Path, milestones: &[Object], direc
                 let given: Vec<&str> = items.iter().filter_map(Json::as_str).collect();
                 for parent in &given {
                     if !known.contains(parent) {
-                        check.push(keys.parents.as_str(), ProblemKind::NoParent((*parent).to_owned()));
+                        check.push(
+                            keys.parents.as_str(),
+                            ProblemKind::NoParent((*parent).to_owned()),
+                        );
                     }
                 }
                 let mut distinct = given.clone();
@@ -534,13 +727,21 @@ fn validate_milestone(record: &Json, folder: &Path, milestones: &[Object], direc
     if let Some(direction) = record.get(&keys.direction) {
         match (direction, opens) {
             (Json::Str(_), Json::Object(opens)) => {
-                if !opens.get(&format.direction.id).is_some_and(|id| id.py_eq(direction)) {
+                if !opens
+                    .get(&format.direction.id)
+                    .is_some_and(|id| id.py_eq(direction))
+                {
                     check.push(keys.direction.as_str(), ProblemKind::DirectionMismatch);
                 }
             }
             (Json::Str(name), _) => {
-                if *name != format.main_direction && !directions.iter().any(|(known, _)| known == name) {
-                    check.push(keys.direction.as_str(), ProblemKind::NoDirection(name.clone()));
+                if *name != format.main_direction
+                    && !directions.iter().any(|(known, _)| known == name)
+                {
+                    check.push(
+                        keys.direction.as_str(),
+                        ProblemKind::NoDirection(name.clone()),
+                    );
                 }
             }
             _ => check.push(keys.direction.as_str(), ProblemKind::NotAString),
@@ -559,14 +760,27 @@ fn validate_milestone(record: &Json, folder: &Path, milestones: &[Object], direc
 }
 
 /// `valida_direzione`.
-fn validate_direction(record: &Json, milestones: &[Object], directions: &[(String, Object)]) -> Vec<Problem> {
+fn validate_direction(
+    record: &Json,
+    milestones: &[Object],
+    directions: &[(String, Object)],
+) -> Vec<Problem> {
     let keys = &format().direction;
     let mut check = Check::new();
-    let required = [&keys.id, &keys.title, &keys.opened_by, &keys.status, &keys.reason].map(String::as_str);
+    let required = [
+        &keys.id,
+        &keys.title,
+        &keys.opened_by,
+        &keys.status,
+        &keys.reason,
+    ]
+    .map(String::as_str);
     if !check.keys(record, "", &required, &[], true) {
         return check.problems;
     }
-    let Json::Object(record) = record else { return check.problems };
+    let Json::Object(record) = record else {
+        return check.problems;
+    };
     check.numbers_and_urls(&Json::Object(record.clone()), "");
     if record.contains_key(&keys.id) && !is_slug(record.get(&keys.id)) {
         check.push(keys.id.as_str(), ProblemKind::Slug);
@@ -574,7 +788,9 @@ fn validate_direction(record: &Json, milestones: &[Object], directions: &[(Strin
     check.text(record, &keys.title, "", false);
     check.text(record, &keys.reason, "", true);
     if let Some(opened_by) = record.get(&keys.opened_by)
-        && !opened_by.as_str().is_some_and(|id| ids(milestones).contains(&id))
+        && !opened_by
+            .as_str()
+            .is_some_and(|id| ids(milestones).contains(&id))
     {
         check.push(keys.opened_by.as_str(), ProblemKind::NotAMilestone);
     }
@@ -583,9 +799,18 @@ fn validate_direction(record: &Json, milestones: &[Object], directions: &[(Strin
         let statuses = words(&format.direction_status, &format.order.direction_status);
         let active = &format.direction_status["active"];
         if !one_of(record.get(&keys.status), &statuses) {
-            check.push(keys.status.as_str(), ProblemKind::OneOf { words: statuses, quoted: false });
+            check.push(
+                keys.status.as_str(),
+                ProblemKind::OneOf {
+                    words: statuses,
+                    quoted: false,
+                },
+            );
         } else if record.value(&keys.status).as_str() != Some(active.as_str())
-            && record.value(&keys.reason).as_str().is_some_and(|reason| pystr::strip(reason).is_empty())
+            && record
+                .value(&keys.reason)
+                .as_str()
+                .is_some_and(|reason| pystr::strip(reason).is_empty())
         {
             check.push(keys.reason.as_str(), ProblemKind::ReasonRequired);
         }
@@ -620,7 +845,9 @@ pub(crate) fn process(tasks: &[i128], rows: &[(Place, Object)]) -> Result<Json, 
     let keys = &format().aggregate;
     let mut by_task: Vec<(Json, &Place, &Object)> = Vec::new();
     for (place, row) in rows {
-        let task = row.get(&keys.task).ok_or_else(|| place.invalid(format!("`{}` is missing", keys.task)))?;
+        let task = row
+            .get(&keys.task)
+            .ok_or_else(|| place.invalid(format!("`{}` is missing", keys.task)))?;
         if matches!(task, Json::List(_) | Json::Object(_)) {
             return Err(place.invalid(format!("`{}` is not a key", keys.task)));
         }
@@ -632,15 +859,23 @@ pub(crate) fn process(tasks: &[i128], rows: &[(Place, Object)]) -> Result<Json, 
             None => by_task.push((task.clone(), place, row)),
         }
     }
-    let chosen: Vec<(&Place, &Object)> =
-        tasks.iter().filter_map(|task| by_task.iter().find(|(known, _, _)| known.py_eq(&Json::Int(*task))).map(|(_, place, row)| (*place, *row))).collect();
+    let chosen: Vec<(&Place, &Object)> = tasks
+        .iter()
+        .filter_map(|task| {
+            by_task
+                .iter()
+                .find(|(known, _, _)| known.py_eq(&Json::Int(*task)))
+                .map(|(_, place, row)| (*place, *row))
+        })
+        .collect();
     let mut round: Option<&Json> = None;
     for (place, row) in &chosen {
         let value = row.value(&keys.round);
         if value.is_null() {
             continue;
         }
-        let this = number(value).ok_or_else(|| place.invalid(format!("`{}` is not a number", keys.round)))?;
+        let this = number(value)
+            .ok_or_else(|| place.invalid(format!("`{}` is not a number", keys.round)))?;
         if round.is_none_or(|best| number(best).is_some_and(|best| this > best)) {
             round = Some(value);
         }
@@ -658,7 +893,9 @@ pub(crate) fn process(tasks: &[i128], rows: &[(Place, Object)]) -> Result<Json, 
             if value.is_null() {
                 continue;
             }
-            let added = total.unwrap_or(Sum::Int(0)).add(value).ok_or_else(|| place.invalid(format!("`{}.{key}` is not a number", keys.defects)))?;
+            let added = total.unwrap_or(Sum::Int(0)).add(value).ok_or_else(|| {
+                place.invalid(format!("`{}.{key}` is not a number", keys.defects))
+            })?;
             total = Some(added);
         }
         Ok(total.map_or(Json::Null, Sum::json))
@@ -673,7 +910,9 @@ pub(crate) fn process(tasks: &[i128], rows: &[(Place, Object)]) -> Result<Json, 
             _ => return Err(place.invalid(format!("`{}` is not a list", keys.checks))),
         };
         for item in items {
-            let Json::Object(item) = item else { return Err(place.invalid(format!("`{}` holds what is not an object", keys.checks))) };
+            let Json::Object(item) = item else {
+                return Err(place.invalid(format!("`{}` holds what is not an object", keys.checks)));
+            };
             let kind = item.value(check_kind);
             if kind.truthy() && !kinds.iter().any(|known| known.py_eq(kind)) {
                 kinds.push(kind.clone());
@@ -683,9 +922,16 @@ pub(crate) fn process(tasks: &[i128], rows: &[(Place, Object)]) -> Result<Json, 
     if kinds.iter().all(|kind| kind.as_str().is_some()) {
         kinds.sort_by(|a, b| a.as_str().cmp(&b.as_str()));
     } else if kinds.iter().all(|kind| number(kind).is_some()) {
-        kinds.sort_by(|a, b| number(a).partial_cmp(&number(b)).unwrap_or(std::cmp::Ordering::Equal));
+        kinds.sort_by(|a, b| {
+            number(a)
+                .partial_cmp(&number(b))
+                .unwrap_or(std::cmp::Ordering::Equal)
+        });
     } else {
-        return Err(MoviolaError::Invalid { place: format().aggregates.clone(), problem: format!("kinds of `{}` that do not sort", keys.checks) });
+        return Err(MoviolaError::Invalid {
+            place: format().aggregates.clone(),
+            problem: format!("kinds of `{}` that do not sort", keys.checks),
+        });
     }
     let process = &format().process;
     let mut found = Object::new();
@@ -701,7 +947,10 @@ pub(crate) fn process(tasks: &[i128], rows: &[(Place, Object)]) -> Result<Json, 
 // ---------------------------------------------------------------- writing
 
 fn jsonl<'a>(records: impl IntoIterator<Item = &'a Object>) -> String {
-    records.into_iter().map(|record| format!("{}\n", pyjson::dumps_object(record))).collect()
+    records
+        .into_iter()
+        .map(|record| format!("{}\n", pyjson::dumps_object(record)))
+        .collect()
 }
 
 /// The moviola's folder and `rest`, as messages name a file.
@@ -712,7 +961,10 @@ fn shown(rest: &[&str]) -> String {
 }
 
 fn write(path: &Path, rest: &[&str], text: &str) -> Result<(), MoviolaError> {
-    write_atomic(path, text).map_err(|source| MoviolaError::Write { file: shown(rest), source })
+    write_atomic(path, text).map_err(|source| MoviolaError::Write {
+        file: shown(rest),
+        source,
+    })
 }
 
 /// The moviola's folder made for writing, and its lock taken.
@@ -742,11 +994,15 @@ pub fn record_milestone(request: &MilestoneRequest) -> Result<RecordedMilestone,
         None => None,
     };
     let problems = |milestones: &[Object], directions: &[(String, Object)]| {
-        let mut problems = validate_milestone(request.record, folder, milestones, directions, request.git);
+        let mut problems =
+            validate_milestone(request.record, folder, milestones, directions, request.git);
         if let Some(text) = request.ts
             && at.is_none()
         {
-            problems.push(Problem { path: "--ts".to_owned(), kind: ProblemKind::NotAnInstant(text.to_owned()) });
+            problems.push(Problem {
+                path: "--ts".to_owned(),
+                kind: ProblemKind::NotAnInstant(text.to_owned()),
+            });
         }
         problems
     };
@@ -760,35 +1016,83 @@ pub fn record_milestone(request: &MilestoneRequest) -> Result<RecordedMilestone,
     if !found.is_empty() {
         return Err(RecordError::Invalid(found));
     }
-    let Json::Object(record) = request.record else { unreachable!("a valid record is an object") };
+    let Json::Object(record) = request.record else {
+        unreachable!("a valid record is an object")
+    };
     let format = format();
     let keys = &format.milestone;
     let at = at.unwrap_or(request.now);
     let id = new_id(at, request.random);
-    let refs = record.value(&keys.refs).as_object().cloned().unwrap_or_default();
-    let list = |key: &str| refs.value(key).as_list().map(<[Json]>::to_vec).unwrap_or_default();
-    let mut issues: Vec<i128> = list(&format.refs.issue).iter().filter_map(|number| if let Json::Int(n) = number { Some(*n) } else { None }).collect();
+    let refs = record
+        .value(&keys.refs)
+        .as_object()
+        .cloned()
+        .unwrap_or_default();
+    let list = |key: &str| {
+        refs.value(key)
+            .as_list()
+            .map(<[Json]>::to_vec)
+            .unwrap_or_default()
+    };
+    let mut issues: Vec<i128> = list(&format.refs.issue)
+        .iter()
+        .filter_map(|number| {
+            if let Json::Int(n) = number {
+                Some(*n)
+            } else {
+                None
+            }
+        })
+        .collect();
     issues.sort_unstable();
     let commits: Vec<Json> = list(&format.refs.commit)
         .iter()
         .filter_map(Json::as_str)
-        .map(|hash| Json::Str(request.git.full_hash(folder, hash).filter(|full| !full.is_empty()).unwrap_or_else(|| hash.to_owned())))
+        .map(|hash| {
+            Json::Str(
+                request
+                    .git
+                    .full_hash(folder, hash)
+                    .filter(|full| !full.is_empty())
+                    .unwrap_or_else(|| hash.to_owned()),
+            )
+        })
         .collect();
-    let reports: Vec<Json> = list(&format.refs.report).iter().filter_map(Json::as_str).map(|report| Json::Str(report.replace('\\', "/"))).collect();
+    let reports: Vec<Json> = list(&format.refs.report)
+        .iter()
+        .filter_map(Json::as_str)
+        .map(|report| Json::Str(report.replace('\\', "/")))
+        .collect();
     let mut rif = Object::new();
-    rif.insert(format.refs.issue.clone(), Json::List(issues.iter().map(|n| Json::Int(*n)).collect()));
+    rif.insert(
+        format.refs.issue.clone(),
+        Json::List(issues.iter().map(|n| Json::Int(*n)).collect()),
+    );
     rif.insert(format.refs.commit.clone(), Json::List(commits));
     rif.insert(format.refs.report.clone(), Json::List(reports));
     let process = process(&issues, &records(folder, &format.aggregates)?)?;
     let ts = at.format(INSTANT).to_string();
-    let snapshot = record.value(&keys.snapshot).as_object().cloned().unwrap_or_default();
+    let snapshot = record
+        .value(&keys.snapshot)
+        .as_object()
+        .cloned()
+        .unwrap_or_default();
     let sk = &format.snapshot;
     let mut sidecar = Object::new();
-    sidecar.insert(sk.schema.clone(), Json::Str(format.schemas.snapshot.clone()));
+    sidecar.insert(
+        sk.schema.clone(),
+        Json::Str(format.schemas.snapshot.clone()),
+    );
     sidecar.insert(sk.id.clone(), Json::Str(id.clone()));
     sidecar.insert(sk.project.clone(), Json::Str(request.project.to_owned()));
     sidecar.insert(sk.ts.clone(), Json::Str(ts.clone()));
-    for key in [&sk.changed, &sk.open_decisions, &sk.risks, &sk.direction, &sk.next] {
+    for key in [
+        &sk.changed,
+        &sk.open_decisions,
+        &sk.risks,
+        &sk.direction,
+        &sk.next,
+    ] {
         sidecar.insert(key.clone(), snapshot.value(key).clone());
     }
     for key in [&sk.changed_claims, &sk.deviations, &sk.in_brief] {
@@ -797,7 +1101,11 @@ pub fn record_milestone(request: &MilestoneRequest) -> Result<RecordedMilestone,
         }
     }
     sidecar.insert(sk.process.clone(), process.clone());
-    let author = record.value(&keys.author).as_object().cloned().unwrap_or_default();
+    let author = record
+        .value(&keys.author)
+        .as_object()
+        .cloned()
+        .unwrap_or_default();
     let ak = &format.author;
     let mut by = Object::new();
     for key in [&ak.role, &ak.agent, &ak.model, &ak.session] {
@@ -805,38 +1113,69 @@ pub fn record_milestone(request: &MilestoneRequest) -> Result<RecordedMilestone,
     }
     let sidecar_name = format!("{id}.{}", format.snapshot_extension);
     let mut milestone = Object::new();
-    milestone.insert(keys.schema.clone(), Json::Str(format.schemas.milestone.clone()));
+    milestone.insert(
+        keys.schema.clone(),
+        Json::Str(format.schemas.milestone.clone()),
+    );
     milestone.insert(keys.id.clone(), Json::Str(id.clone()));
     milestone.insert(keys.ts.clone(), Json::Str(ts.clone()));
     milestone.insert(keys.project.clone(), Json::Str(request.project.to_owned()));
-    for key in [&keys.kind, &keys.direction, &keys.parents, &keys.title, &keys.health] {
+    for key in [
+        &keys.kind,
+        &keys.direction,
+        &keys.parents,
+        &keys.title,
+        &keys.health,
+    ] {
         milestone.insert(key.clone(), record.value(key).clone());
     }
     milestone.insert(keys.refs.clone(), Json::Object(rif));
     milestone.insert(keys.process.clone(), process.clone());
     milestone.insert(keys.author.clone(), Json::Object(by));
-    milestone.insert(keys.snapshot.clone(), Json::Str(format!("{}/{sidecar_name}", format.snapshots)));
+    milestone.insert(
+        keys.snapshot.clone(),
+        Json::Str(format!("{}/{sidecar_name}", format.snapshots)),
+    );
     let opens = record.value(&keys.opens_direction).as_object().cloned();
     let opened = match &opens {
         Some(opens) => {
             let dk = &format.direction;
             let mut direction = Object::new();
-            direction.insert(dk.schema.clone(), Json::Str(format.schemas.direction.clone()));
+            direction.insert(
+                dk.schema.clone(),
+                Json::Str(format.schemas.direction.clone()),
+            );
             direction.insert(dk.id.clone(), opens.value(&dk.id).clone());
             direction.insert(dk.title.clone(), opens.value(&dk.title).clone());
             direction.insert(dk.opened_by.clone(), Json::Str(id.clone()));
-            direction.insert(dk.status.clone(), Json::Str(format.direction_status["active"].clone()));
+            direction.insert(
+                dk.status.clone(),
+                Json::Str(format.direction_status["active"].clone()),
+            );
             direction.insert(dk.reason.clone(), opens.value(&dk.reason).clone());
             Some(direction)
         }
         None => None,
     };
     let sidecar_path = dir.join(&format.snapshots).join(&sidecar_name);
-    write(&sidecar_path, &[&format.snapshots, &sidecar_name], &format!("{}\n", pyjson::dumps_indented(&Json::Object(sidecar))))?;
+    write(
+        &sidecar_path,
+        &[&format.snapshots, &sidecar_name],
+        &format!("{}\n", pyjson::dumps_indented(&Json::Object(sidecar))),
+    )?;
     let file = dir.join(&format.milestones);
-    write(&file, &[&format.milestones], &jsonl(milestones.iter().chain([&milestone])))?;
+    write(
+        &file,
+        &[&format.milestones],
+        &jsonl(milestones.iter().chain([&milestone])),
+    )?;
     if let Some(direction) = &opened {
-        let text = jsonl(directions.iter().map(|(_, record)| record).chain([direction]));
+        let text = jsonl(
+            directions
+                .iter()
+                .map(|(_, record)| record)
+                .chain([direction]),
+        );
         write(&dir.join(&format.directions), &[&format.directions], &text)?;
     }
     Ok(RecordedMilestone {
@@ -845,7 +1184,12 @@ pub fn record_milestone(request: &MilestoneRequest) -> Result<RecordedMilestone,
         file,
         snapshot: sidecar_path,
         process,
-        opened_direction: opens.and_then(|opens| opens.value(&format.direction.id).as_str().map(str::to_owned)),
+        opened_direction: opens.and_then(|opens| {
+            opens
+                .value(&format.direction.id)
+                .as_str()
+                .map(str::to_owned)
+        }),
     })
 }
 
@@ -861,23 +1205,49 @@ pub fn record_direction(folder: &Path, record: &Json) -> Result<RecordedDirectio
     if !found.is_empty() {
         return Err(RecordError::Invalid(found));
     }
-    let Json::Object(record) = record else { unreachable!("a valid record is an object") };
+    let Json::Object(record) = record else {
+        unreachable!("a valid record is an object")
+    };
     let format = format();
     let keys = &format.direction;
-    let id = record.value(&keys.id).as_str().unwrap_or_default().to_owned();
+    let id = record
+        .value(&keys.id)
+        .as_str()
+        .unwrap_or_default()
+        .to_owned();
     let mut new = Object::new();
-    new.insert(keys.schema.clone(), Json::Str(format.schemas.direction.clone()));
-    for key in [&keys.id, &keys.title, &keys.opened_by, &keys.status, &keys.reason] {
+    new.insert(
+        keys.schema.clone(),
+        Json::Str(format.schemas.direction.clone()),
+    );
+    for key in [
+        &keys.id,
+        &keys.title,
+        &keys.opened_by,
+        &keys.status,
+        &keys.reason,
+    ] {
         new.insert(key.clone(), record.value(key).clone());
     }
     let exists = directions.iter().any(|(known, _)| *known == id);
-    let mut list: Vec<&Object> = directions.iter().map(|(known, existing)| if *known == id { &new } else { existing }).collect();
+    let mut list: Vec<&Object> = directions
+        .iter()
+        .map(|(known, existing)| if *known == id { &new } else { existing })
+        .collect();
     if !exists {
         list.push(&new);
     }
     let file = dir.join(&format.directions);
     write(&file, &[&format.directions], &jsonl(list))?;
-    Ok(RecordedDirection { id, outcome: if exists { DirectionOutcome::Updated } else { DirectionOutcome::Created }, file })
+    Ok(RecordedDirection {
+        id,
+        outcome: if exists {
+            DirectionOutcome::Updated
+        } else {
+            DirectionOutcome::Created
+        },
+        file,
+    })
 }
 
 /// Whether `parents` names `id`, as Python's `in` reads a list or a text.
@@ -885,7 +1255,10 @@ fn names(parents: &Json, id: &str, place: &str) -> Result<bool, MoviolaError> {
     match parents {
         Json::List(items) => Ok(items.iter().any(|item| item.as_str() == Some(id))),
         Json::Str(text) => Ok(text.contains(id)),
-        _ => Err(MoviolaError::Invalid { place: place.to_owned(), problem: format!("`{}` is not a list", format().milestone.parents) }),
+        _ => Err(MoviolaError::Invalid {
+            place: place.to_owned(),
+            problem: format!("`{}` is not a list", format().milestone.parents),
+        }),
     }
 }
 
@@ -893,30 +1266,52 @@ fn names(parents: &Json, id: &str, place: &str) -> Result<bool, MoviolaError> {
 /// opened is walked by another.
 pub fn undo(project: &str, folder: &Path, id: &str) -> Result<Undone, RecordError> {
     let format = format();
-    let not_found = || RecordError::NotFound { id: id.to_owned(), project: project.to_owned() };
-    let Some(dir) = moviola_dir(folder)? else { return Err(not_found()) };
+    let not_found = || RecordError::NotFound {
+        id: id.to_owned(),
+        project: project.to_owned(),
+    };
+    let Some(dir) = moviola_dir(folder)? else {
+        return Err(not_found());
+    };
     let _lock = WriteLock::take(&dir, &shown(&[]))?;
     let (milestones, directions) = (milestones(folder)?, directions(folder)?);
     let keys = &format.milestone;
-    let id_of = |milestone: &Object| milestone.value(&keys.id).as_str().unwrap_or_default().to_owned();
+    let id_of = |milestone: &Object| {
+        milestone
+            .value(&keys.id)
+            .as_str()
+            .unwrap_or_default()
+            .to_owned()
+    };
     if !milestones.iter().any(|milestone| id_of(milestone) == id) {
         return Err(not_found());
     }
     let mut children = Vec::new();
     for milestone in &milestones {
-        let parents = milestone.get(&keys.parents).cloned().unwrap_or(Json::List(Vec::new()));
+        let parents = milestone
+            .get(&keys.parents)
+            .cloned()
+            .unwrap_or(Json::List(Vec::new()));
         if names(&parents, id, &shown(&[&format.milestones]))? {
             children.push(id_of(milestone));
         }
     }
     if !children.is_empty() {
-        return Err(RecordError::Parent { id: id.to_owned(), children });
+        return Err(RecordError::Parent {
+            id: id.to_owned(),
+            children,
+        });
     }
     let dk = &format.direction;
     let mut opened = Vec::new();
     for (name, direction) in &directions {
         let place = shown(&[&format.directions]);
-        let by = direction.get(&dk.opened_by).ok_or_else(|| MoviolaError::Invalid { place, problem: format!("`{}` is missing", dk.opened_by) })?;
+        let by = direction
+            .get(&dk.opened_by)
+            .ok_or_else(|| MoviolaError::Invalid {
+                place,
+                problem: format!("`{}` is missing", dk.opened_by),
+            })?;
         if by.as_str() == Some(id) {
             opened.push((name.clone(), direction));
         }
@@ -924,23 +1319,42 @@ pub fn undo(project: &str, folder: &Path, id: &str) -> Result<Undone, RecordErro
     for (name, _) in &opened {
         let users: Vec<String> = milestones
             .iter()
-            .filter(|milestone| id_of(milestone) != id && milestone.value(&keys.direction).as_str() == Some(name.as_str()))
+            .filter(|milestone| {
+                id_of(milestone) != id
+                    && milestone.value(&keys.direction).as_str() == Some(name.as_str())
+            })
             .map(id_of)
             .collect();
         if !users.is_empty() {
-            return Err(RecordError::DirectionInUse { direction: name.clone(), id: id.to_owned(), users });
+            return Err(RecordError::DirectionInUse {
+                direction: name.clone(),
+                id: id.to_owned(),
+                users,
+            });
         }
     }
     let mut removed = Vec::new();
-    let rest: Vec<&Object> = milestones.iter().filter(|milestone| id_of(milestone) != id).collect();
-    let rest_directions: Vec<&Object> =
-        directions.iter().filter(|(_, direction)| direction.value(&dk.opened_by).as_str() != Some(id)).map(|(_, direction)| direction).collect();
-    for (name, list) in [(&format.milestones, rest), (&format.directions, rest_directions)] {
+    let rest: Vec<&Object> = milestones
+        .iter()
+        .filter(|milestone| id_of(milestone) != id)
+        .collect();
+    let rest_directions: Vec<&Object> = directions
+        .iter()
+        .filter(|(_, direction)| direction.value(&dk.opened_by).as_str() != Some(id))
+        .map(|(_, direction)| direction)
+        .collect();
+    for (name, list) in [
+        (&format.milestones, rest),
+        (&format.directions, rest_directions),
+    ] {
         let path = dir.join(name);
         if !list.is_empty() {
             write(&path, &[name], &jsonl(list))?;
         } else if fs::symlink_metadata(&path).is_ok() {
-            fs::remove_file(&path).map_err(|source| MoviolaError::Write { file: shown(&[name]), source })?;
+            fs::remove_file(&path).map_err(|source| MoviolaError::Write {
+                file: shown(&[name]),
+                source,
+            })?;
             removed.push(name.clone());
         }
     }
@@ -951,27 +1365,61 @@ pub fn undo(project: &str, folder: &Path, id: &str) -> Result<Undone, RecordErro
         }
         if metadata.is_dir() {
             // The generated pages of the prototype's `build`, which the product does not port, go with the sidecar.
-            let wanted: Vec<String> = [format.snapshot_extension.as_str(), "html", "svg"].iter().map(|extension| format!("{id}.{extension}")).collect();
-            let listing = fs::read_dir(&snapshots).map_err(|source| MoviolaError::Read { file: shown(&[&format.snapshots]), source })?;
-            let present: Vec<(String, PathBuf)> =
-                listing.filter_map(Result::ok).filter_map(|entry| entry.file_name().into_string().ok().map(|name| (name, entry.path()))).collect();
+            let wanted: Vec<String> = [format.snapshot_extension.as_str(), "html", "svg"]
+                .iter()
+                .map(|extension| format!("{id}.{extension}"))
+                .collect();
+            let listing = fs::read_dir(&snapshots).map_err(|source| MoviolaError::Read {
+                file: shown(&[&format.snapshots]),
+                source,
+            })?;
+            let present: Vec<(String, PathBuf)> = listing
+                .filter_map(Result::ok)
+                .filter_map(|entry| {
+                    entry
+                        .file_name()
+                        .into_string()
+                        .ok()
+                        .map(|name| (name, entry.path()))
+                })
+                .collect();
             for name in &wanted {
-                if let Some((_, path)) = present.iter().find(|(found, path)| found == name && fs::symlink_metadata(path).is_ok_and(|m| !m.is_dir())) {
-                    fs::remove_file(path).map_err(|source| MoviolaError::Write { file: shown(&[&format.snapshots, name]), source })?;
+                if let Some((_, path)) = present.iter().find(|(found, path)| {
+                    found == name && fs::symlink_metadata(path).is_ok_and(|m| !m.is_dir())
+                }) {
+                    fs::remove_file(path).map_err(|source| MoviolaError::Write {
+                        file: shown(&[&format.snapshots, name]),
+                        source,
+                    })?;
                     removed.push(format!("{}/{name}", format.snapshots));
                 }
             }
-            let empty = fs::read_dir(&snapshots).map(|mut entries| entries.next().is_none()).unwrap_or(false);
+            let empty = fs::read_dir(&snapshots)
+                .map(|mut entries| entries.next().is_none())
+                .unwrap_or(false);
             if empty {
                 match fs::remove_dir(&snapshots) {
                     Ok(()) => {}
                     Err(error) if error.kind() == ErrorKind::NotFound => {}
-                    Err(source) => return Err(MoviolaError::Write { file: shown(&[&format.snapshots]), source }.into()),
+                    Err(source) => {
+                        return Err(MoviolaError::Write {
+                            file: shown(&[&format.snapshots]),
+                            source,
+                        }
+                        .into());
+                    }
                 }
             }
         }
     }
-    Ok(Undone { undone: id.to_owned(), removed, directions_removed: opened.iter().map(|(name, _)| Json::Str(name.clone())).collect() })
+    Ok(Undone {
+        undone: id.to_owned(),
+        removed,
+        directions_removed: opened
+            .iter()
+            .map(|(name, _)| Json::Str(name.clone()))
+            .collect(),
+    })
 }
 
 #[cfg(test)]
@@ -986,14 +1434,25 @@ mod tests {
         assert!(id.ends_with("0000000000000000"), "{id}");
         assert_eq!(&new_id(at, 1)[25..], "1");
         assert_eq!(&new_id(at, (1u128 << 80) - 1)[10..], "ZZZZZZZZZZZZZZZZ");
-        assert!(new_id(at, 0) < new_id(parse_ts("2026-10-19T18:00:01Z").unwrap(), 0), "ids sort by instant");
+        assert!(
+            new_id(at, 0) < new_id(parse_ts("2026-10-19T18:00:01Z").unwrap(), 0),
+            "ids sort by instant"
+        );
         assert_ne!(random_bits(), random_bits());
     }
 
     #[test]
     fn a_slug_and_a_hash_end_where_python_s_dollar_does() {
         assert!(direction_slug().is_match("esplora-harness") && direction_slug().is_match("a\n"));
-        assert!(!direction_slug().is_match("A") && !direction_slug().is_match("-a") && !direction_slug().is_match("a\n\n"));
-        assert!(commit_hash().is_match("abcdef0") && commit_hash().is_match("abcdef0\n") && !commit_hash().is_match("ABCDEF0"));
+        assert!(
+            !direction_slug().is_match("A")
+                && !direction_slug().is_match("-a")
+                && !direction_slug().is_match("a\n\n")
+        );
+        assert!(
+            commit_hash().is_match("abcdef0")
+                && commit_hash().is_match("abcdef0\n")
+                && !commit_hash().is_match("ABCDEF0")
+        );
     }
 }

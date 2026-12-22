@@ -42,7 +42,10 @@ impl Object {
     }
 
     pub fn get(&self, key: &str) -> Option<&Json> {
-        self.0.iter().find(|(name, _)| name == key).map(|(_, value)| value)
+        self.0
+            .iter()
+            .find(|(name, _)| name == key)
+            .map(|(_, value)| value)
     }
 
     /// `dict.get(key)`: an absent key reads as `None`.
@@ -77,7 +80,10 @@ impl Object {
 
     /// Python's `==` of two `dict`s: the same keys with equal values, whatever their order.
     pub fn py_eq(&self, other: &Object) -> bool {
-        self.len() == other.len() && self.iter().all(|(key, value)| other.get(key).is_some_and(|theirs| value.py_eq(theirs)))
+        self.len() == other.len()
+            && self
+                .iter()
+                .all(|(key, value)| other.get(key).is_some_and(|theirs| value.py_eq(theirs)))
     }
 }
 
@@ -101,7 +107,10 @@ pub struct Dict<V> {
 
 impl<V> Default for Dict<V> {
     fn default() -> Dict<V> {
-        Dict { entries: Vec::new(), index: HashMap::new() }
+        Dict {
+            entries: Vec::new(),
+            index: HashMap::new(),
+        }
     }
 }
 
@@ -111,7 +120,10 @@ impl<V> Dict<V> {
     }
 
     pub fn get(&self, key: &str) -> Option<&V> {
-        self.index.get(key).and_then(|at| self.entries[*at].as_ref()).map(|(_, value)| value)
+        self.index
+            .get(key)
+            .and_then(|at| self.entries[*at].as_ref())
+            .map(|(_, value)| value)
     }
 
     pub fn contains_key(&self, key: &str) -> bool {
@@ -134,7 +146,10 @@ impl<V> Dict<V> {
     }
 
     pub fn iter(&self) -> impl Iterator<Item = (&str, &V)> {
-        self.entries.iter().flatten().map(|(key, value)| (key.as_str(), value))
+        self.entries
+            .iter()
+            .flatten()
+            .map(|(key, value)| (key.as_str(), value))
     }
 
     pub fn values(&self) -> impl Iterator<Item = &V> {
@@ -216,13 +231,17 @@ impl Json {
             return match (a, b) {
                 (Number::Int(a), Number::Int(b)) => a == b,
                 (Number::Float(a), Number::Float(b)) => a == b,
-                (Number::Int(a), Number::Float(b)) | (Number::Float(b), Number::Int(a)) => int_eq_float(a, b),
+                (Number::Int(a), Number::Float(b)) | (Number::Float(b), Number::Int(a)) => {
+                    int_eq_float(a, b)
+                }
             };
         }
         match (self, other) {
             (Json::Null, Json::Null) => true,
             (Json::Str(a), Json::Str(b)) => a == b,
-            (Json::List(a), Json::List(b)) => a.len() == b.len() && a.iter().zip(b).all(|(a, b)| a.py_eq(b)),
+            (Json::List(a), Json::List(b)) => {
+                a.len() == b.len() && a.iter().zip(b).all(|(a, b)| a.py_eq(b))
+            }
             (Json::Object(a), Json::Object(b)) => a.py_eq(b),
             _ => false,
         }
@@ -248,19 +267,35 @@ fn repr(value: &Json) -> String {
         Json::Bool(value) => if *value { "True" } else { "False" }.to_owned(),
         Json::Int(value) => value.to_string(),
         Json::Float(value) if value.is_nan() => "nan".to_owned(),
-        Json::Float(value) if value.is_infinite() => if *value > 0.0 { "inf" } else { "-inf" }.to_owned(),
+        Json::Float(value) if value.is_infinite() => {
+            if *value > 0.0 { "inf" } else { "-inf" }.to_owned()
+        }
         Json::Float(value) => float_repr(*value),
         Json::Str(text) => repr_str(text),
-        Json::List(items) => format!("[{}]", items.iter().map(repr).collect::<Vec<_>>().join(", ")),
+        Json::List(items) => format!(
+            "[{}]",
+            items.iter().map(repr).collect::<Vec<_>>().join(", ")
+        ),
         Json::Object(object) => {
-            format!("{{{}}}", object.iter().map(|(key, item)| format!("{}: {}", repr_str(key), repr(item))).collect::<Vec<_>>().join(", "))
+            format!(
+                "{{{}}}",
+                object
+                    .iter()
+                    .map(|(key, item)| format!("{}: {}", repr_str(key), repr(item)))
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            )
         }
     }
 }
 
 /// A string's `repr`: single quotes, or double ones when it has a single quote and no double one.
 fn repr_str(text: &str) -> String {
-    let quote = if text.contains('\'') && !text.contains('"') { '"' } else { '\'' };
+    let quote = if text.contains('\'') && !text.contains('"') {
+        '"'
+    } else {
+        '\''
+    };
     let mut out = String::from(quote);
     for c in text.chars() {
         match c {
@@ -272,7 +307,9 @@ fn repr_str(text: &str) -> String {
                 out.push('\\');
                 out.push(c);
             }
-            c if c.is_control() && u32::from(c) < 0x100 => out.push_str(&format!("\\x{:02x}", u32::from(c))),
+            c if c.is_control() && u32::from(c) < 0x100 => {
+                out.push_str(&format!("\\x{:02x}", u32::from(c)))
+            }
             c => out.push(c),
         }
     }
@@ -306,7 +343,9 @@ pub fn past_the_limits(text: &str) -> bool {
         if in_string {
             match byte {
                 b'\\' if bytes.get(at + 1) == Some(&b'u') => {
-                    let digits = text.get(at + 2..at + 6).and_then(|hex| u32::from_str_radix(hex, 16).ok());
+                    let digits = text
+                        .get(at + 2..at + 6)
+                        .and_then(|hex| u32::from_str_radix(hex, 16).ok());
                     if digits.is_some_and(|code| (0xD800..=0xDFFF).contains(&code)) {
                         return true;
                     }
@@ -327,7 +366,9 @@ pub fn past_the_limits(text: &str) -> bool {
                 deepest = deepest.max(depth);
             }
             b']' | b'}' => depth = depth.saturating_sub(1),
-            b'N' | b'I' if text[at..].starts_with("NaN") || text[at..].starts_with("Infinity") => return true,
+            b'N' | b'I' if text[at..].starts_with("NaN") || text[at..].starts_with("Infinity") => {
+                return true;
+            }
             b'0'..=b'9' => {
                 let start = at;
                 while at < bytes.len() && bytes[at].is_ascii_digit() {
@@ -480,7 +521,15 @@ fn write_compact(value: &Json, out: &mut String) {
 /// the keys in order, every character outside printable ASCII escaped.
 pub fn dumps_sorted(value: &Json) -> String {
     let mut out = String::new();
-    write_indented(value, 0, Indent { sort: true, ascii: true }, &mut out);
+    write_indented(
+        value,
+        0,
+        Indent {
+            sort: true,
+            ascii: true,
+        },
+        &mut out,
+    );
     out
 }
 
@@ -488,7 +537,15 @@ pub fn dumps_sorted(value: &Json) -> String {
 /// and every character as it is but the quote, the backslash and the controls. The sidecars of the milestones.
 pub fn dumps_indented(value: &Json) -> String {
     let mut out = String::new();
-    write_indented(value, 0, Indent { sort: false, ascii: false }, &mut out);
+    write_indented(
+        value,
+        0,
+        Indent {
+            sort: false,
+            ascii: false,
+        },
+        &mut out,
+    );
     out
 }
 
@@ -585,7 +642,11 @@ fn write_scalar(value: &Json, ascii: bool, out: &mut String) {
         Json::Bool(value) => out.push_str(if *value { "true" } else { "false" }),
         Json::Int(value) => out.push_str(&value.to_string()),
         Json::Float(value) if value.is_nan() => out.push_str("NaN"),
-        Json::Float(value) if value.is_infinite() => out.push_str(if *value > 0.0 { "Infinity" } else { "-Infinity" }),
+        Json::Float(value) if value.is_infinite() => out.push_str(if *value > 0.0 {
+            "Infinity"
+        } else {
+            "-Infinity"
+        }),
         Json::Float(value) => out.push_str(&float_repr(*value)),
         Json::Str(text) => write_str(text, ascii, out),
         Json::List(_) | Json::Object(_) => write_compact(value, out),
@@ -624,7 +685,11 @@ fn shortest_digits(value: f64) -> (String, i32) {
     let (mantissa, exponent) = scientific.split_once('e').unwrap_or((&scientific, "0"));
     let digits: String = mantissa.chars().filter(char::is_ascii_digit).collect();
     let digits = digits.trim_end_matches('0');
-    let digits = if digits.is_empty() { "0".to_owned() } else { digits.to_owned() };
+    let digits = if digits.is_empty() {
+        "0".to_owned()
+    } else {
+        digits.to_owned()
+    };
     (digits, exponent.parse::<i32>().unwrap_or(0) + 1)
 }
 
@@ -650,9 +715,17 @@ fn float_repr(value: f64) -> String {
         return format!("{sign}{body}");
     }
     let (first, rest) = digits.split_at(1);
-    let mantissa = if rest.is_empty() { first.to_owned() } else { format!("{first}.{rest}") };
+    let mantissa = if rest.is_empty() {
+        first.to_owned()
+    } else {
+        format!("{first}.{rest}")
+    };
     let exponent = point - 1;
-    format!("{sign}{mantissa}e{}{:02}", if exponent < 0 { '-' } else { '+' }, exponent.abs())
+    format!(
+        "{sign}{mantissa}e{}{:02}",
+        if exponent < 0 { '-' } else { '+' },
+        exponent.abs()
+    )
 }
 
 // ---------- Python's int() ----------
@@ -676,7 +749,11 @@ pub fn int_of(value: &Json) -> IntOf {
         Json::Float(value) if value.is_nan() => IntOf::Not,
         Json::Float(value) => {
             let cut = value.trunc();
-            if cut.abs() < 1.7e38 { IntOf::Value(cut as i128) } else { IntOf::Not }
+            if cut.abs() < 1.7e38 {
+                IntOf::Value(cut as i128)
+            } else {
+                IntOf::Not
+            }
         }
         Json::Str(text) => int_of_text(text).map_or(IntOf::Not, IntOf::Value),
         Json::Null | Json::List(_) | Json::Object(_) => IntOf::Not,
@@ -692,7 +769,11 @@ pub fn int_of_text(text: &str) -> Option<i128> {
         Some(b'+') => (false, &text[1..]),
         _ => (false, text),
     };
-    if digits.is_empty() || digits.starts_with('_') || digits.ends_with('_') || digits.contains("__") {
+    if digits.is_empty()
+        || digits.starts_with('_')
+        || digits.ends_with('_')
+        || digits.contains("__")
+    {
         return None;
     }
     let mut value: i128 = 0;
@@ -714,19 +795,49 @@ mod tests {
     /// The bytes Python writes back for what it read: order kept, spaces dropped, escapes undone where it can.
     #[test]
     fn a_line_reads_and_writes_back_as_python_does() {
-        assert_eq!(round_trip(r#"{"b": 1, "a": [true, null, 2.50, 0, 1e3]}"#), r#"{"b":1,"a":[true,null,2.5,0,1000.0]}"#);
-        assert_eq!(round_trip(r#"{"a":1,"b":2,"a":3}"#), r#"{"a":3,"b":2}"#, "a key set twice keeps its first place");
-        assert_eq!(round_trip(r#""\u00e8\ud83d\ude00\/\u0001\u007f\"\\\n\t\b\f\r""#), "\"è😀/\\u0001\u{7f}\\\"\\\\\\n\\t\\b\\f\\r\"");
+        assert_eq!(
+            round_trip(r#"{"b": 1, "a": [true, null, 2.50, 0, 1e3]}"#),
+            r#"{"b":1,"a":[true,null,2.5,0,1000.0]}"#
+        );
+        assert_eq!(
+            round_trip(r#"{"a":1,"b":2,"a":3}"#),
+            r#"{"a":3,"b":2}"#,
+            "a key set twice keeps its first place"
+        );
+        assert_eq!(
+            round_trip(r#""\u00e8\ud83d\ude00\/\u0001\u007f\"\\\n\t\b\f\r""#),
+            "\"è😀/\\u0001\u{7f}\\\"\\\\\\n\\t\\b\\f\\r\""
+        );
         assert_eq!(round_trip("[1E300, -1e-400]"), "[1e+300,-0.0]");
         assert_eq!(round_trip("18446744073709551615"), "18446744073709551615");
         assert_eq!(round_trip("-9223372036854775808"), "-9223372036854775808");
         assert_eq!(round_trip(" \t[]\r\n"), "[]");
-        assert_eq!(round_trip("\"\u{2028}\""), "\"\u{2028}\"", "ensure_ascii=False writes it as it is");
+        assert_eq!(
+            round_trip("\"\u{2028}\""),
+            "\"\u{2028}\"",
+            "ensure_ascii=False writes it as it is"
+        );
     }
 
     #[test]
     fn what_python_refuses_is_refused() {
-        for text in ["", "{", "[1,]", "{\"a\":1,}", "01", "1.", "-", "\"a\u{1}\"", "\u{feff}{}", "{} x", "{'a':1}", "nul", "\"\\x\"", "[1] \u{a0}", "1e"] {
+        for text in [
+            "",
+            "{",
+            "[1,]",
+            "{\"a\":1,}",
+            "01",
+            "1.",
+            "-",
+            "\"a\u{1}\"",
+            "\u{feff}{}",
+            "{} x",
+            "{'a':1}",
+            "nul",
+            "\"\\x\"",
+            "[1] \u{a0}",
+            "1e",
+        ] {
             assert!(loads(text).is_err(), "{text:?}");
         }
         // The limits of the module's documentation, which Python reads.
@@ -738,10 +849,23 @@ mod tests {
     #[test]
     fn what_may_be_past_the_limits_is_told_apart() {
         let deep = "[".repeat(129);
-        for text in ["[NaN]", "{\"a\": Infinity}", "123456789012345678901", "1e400", "\"\\ud800\"", deep.as_str()] {
+        for text in [
+            "[NaN]",
+            "{\"a\": Infinity}",
+            "123456789012345678901",
+            "1e400",
+            "\"\\ud800\"",
+            deep.as_str(),
+        ] {
             assert!(past_the_limits(text), "{text:?}");
         }
-        for text in ["not json", "{\"a\": \"NaN\"}", "[1, 2.5e10]", "\"\\u00e8\"", "{\"a\": 1,}"] {
+        for text in [
+            "not json",
+            "{\"a\": \"NaN\"}",
+            "[1, 2.5e10]",
+            "\"\\u00e8\"",
+            "{\"a\": 1,}",
+        ] {
             assert!(!past_the_limits(text), "{text:?}");
         }
     }
@@ -770,8 +894,14 @@ mod tests {
     #[test]
     fn the_sorted_form_indents_by_one_and_escapes_outside_ascii() {
         let value = loads(r#"{"z": {"b": "è😀\u007f", "a": []}, "a": {}}"#).unwrap();
-        assert_eq!(dumps_sorted(&value), "{\n \"a\": {},\n \"z\": {\n  \"a\": [],\n  \"b\": \"\\u00e8\\ud83d\\ude00\\u007f\"\n }\n}");
-        assert_eq!(dumps_sorted(&loads("[1, [2]]").unwrap()), "[\n 1,\n [\n  2\n ]\n]");
+        assert_eq!(
+            dumps_sorted(&value),
+            "{\n \"a\": {},\n \"z\": {\n  \"a\": [],\n  \"b\": \"\\u00e8\\ud83d\\ude00\\u007f\"\n }\n}"
+        );
+        assert_eq!(
+            dumps_sorted(&loads("[1, [2]]").unwrap()),
+            "[\n 1,\n [\n  2\n ]\n]"
+        );
     }
 
     #[test]
@@ -781,12 +911,21 @@ mod tests {
         assert!(a.py_eq(&b));
         assert!(!Json::Float(f64::NAN).py_eq(&Json::Float(f64::NAN)));
         assert!(!Json::Str("1".to_owned()).py_eq(&Json::Int(1)));
-        assert!(!Json::Str(String::new()).truthy() && Json::Float(f64::NAN).truthy() && !Json::Int(0).truthy());
+        assert!(
+            !Json::Str(String::new()).truthy()
+                && Json::Float(f64::NAN).truthy()
+                && !Json::Int(0).truthy()
+        );
         assert_eq!(Json::Null.py_str(), "None");
         assert_eq!(Json::Bool(true).py_str(), "True");
         assert_eq!(Json::Float(f64::INFINITY).py_str(), "inf");
         assert_eq!(Json::Float(3.0).py_str(), "3.0");
-        assert_eq!(loads(r#"["a", "it's", 1, null, {"k": "\"q\""}]"#).unwrap().py_str(), r#"['a', "it's", 1, None, {'k': '"q"'}]"#);
+        assert_eq!(
+            loads(r#"["a", "it's", 1, null, {"k": "\"q\""}]"#)
+                .unwrap()
+                .py_str(),
+            r#"['a', "it's", 1, None, {'k': '"q"'}]"#
+        );
     }
 
     #[test]

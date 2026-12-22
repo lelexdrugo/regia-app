@@ -37,8 +37,15 @@ pub struct Moviola {
 
 impl Default for Moviola {
     fn default() -> Moviola {
-        let reads = Reads { projects: moviola_projects, links: tracker_links };
-        Moviola { projects: Mutex::default(), links: Mutex::default(), reads }
+        let reads = Reads {
+            projects: moviola_projects,
+            links: tracker_links,
+        };
+        Moviola {
+            projects: Mutex::default(),
+            links: Mutex::default(),
+            reads,
+        }
     }
 }
 
@@ -60,19 +67,31 @@ impl Moviola {
     /// A state that never reads the tracker: for the tests.
     #[cfg(test)]
     pub fn with(projects: Vec<Project>, links: LinkSettings) -> Moviola {
-        Moviola { projects: Mutex::new(Some(projects)), links: Mutex::new(Some(links)), ..Moviola::default() }
+        Moviola {
+            projects: Mutex::new(Some(projects)),
+            links: Mutex::new(Some(links)),
+            ..Moviola::default()
+        }
     }
 
     /// A state whose reads of the tracker are `projects` and `links`: for the tests.
     #[cfg(test)]
-    fn reading(projects: fn() -> Result<Vec<Project>, MoviolaError>, links: fn() -> Result<LinkSettings, MoviolaError>) -> Moviola {
-        Moviola { reads: Reads { projects, links }, ..Moviola::default() }
+    fn reading(
+        projects: fn() -> Result<Vec<Project>, MoviolaError>,
+        links: fn() -> Result<LinkSettings, MoviolaError>,
+    ) -> Moviola {
+        Moviola {
+            reads: Reads { projects, links },
+            ..Moviola::default()
+        }
     }
 
     /// The project `id` names among those known, the registry read first if none is.
     fn project(&self, id: &str, store: &Store) -> Result<Project, String> {
         let valid = (1..=ID_LIMIT).contains(&id.len())
-            && id.bytes().all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'_' | b'-'));
+            && id
+                .bytes()
+                .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'_' | b'-'));
         if !valid {
             return Err("not a project id".to_owned());
         }
@@ -80,7 +99,12 @@ impl Moviola {
         if known.is_none() {
             *known = Some((self.reads.projects)().map_err(|error| said(&error, store))?);
         }
-        known.iter().flatten().find(|project| project.id == id).cloned().ok_or_else(|| format!("unknown project: {id}"))
+        known
+            .iter()
+            .flatten()
+            .find(|project| project.id == id)
+            .cloned()
+            .ok_or_else(|| format!("unknown project: {id}"))
     }
 
     fn links(&self, store: &Store) -> Result<LinkSettings, String> {
@@ -95,7 +119,10 @@ impl Moviola {
 /// L0: the projects with a folder on this machine, by id, with the health and the last milestone of each.
 /// Reads the tracker, so it runs off the main thread, and keeps the projects for the two commands below.
 #[tauri::command(async)]
-pub fn list_projects(state: State<'_, Moviola>, store: State<'_, Store>) -> Result<Vec<ProjectSummary>, String> {
+pub fn list_projects(
+    state: State<'_, Moviola>,
+    store: State<'_, Store>,
+) -> Result<Vec<ProjectSummary>, String> {
     let projects = (state.reads.projects)().map_err(|error| said(&error, &store))?;
     let portfolio = moviola::portfolio(&projects).map_err(|error| error.to_string())?;
     *lock(&state.projects) = Some(projects);
@@ -113,7 +140,11 @@ pub fn get_timeline(
     to: Option<String>,
 ) -> Result<Timeline, String> {
     let project = state.project(&project_id, &store)?;
-    if [&from, &to].into_iter().flatten().any(|instant| instant.len() > ID_LIMIT) {
+    if [&from, &to]
+        .into_iter()
+        .flatten()
+        .any(|instant| instant.len() > ID_LIMIT)
+    {
         return Err("not a date or an instant".to_owned());
     }
     let range = Range::parse(from.as_deref(), to.as_deref()).map_err(|error| error.to_string())?;
@@ -125,10 +156,17 @@ pub fn get_timeline(
 /// The sidecar of a project's milestone, on demand: `null` when the project has no milestone with that id, or the
 /// milestone has no sidecar.
 #[tauri::command(async, rename_all = "snake_case")]
-pub fn get_snapshot(state: State<'_, Moviola>, store: State<'_, Store>, project_id: String, milestone_id: String) -> Result<Option<Snapshot>, String> {
+pub fn get_snapshot(
+    state: State<'_, Moviola>,
+    store: State<'_, Store>,
+    project_id: String,
+    milestone_id: String,
+) -> Result<Option<Snapshot>, String> {
     let project = state.project(&project_id, &store)?;
     let valid = (1..=ID_LIMIT).contains(&milestone_id.len())
-        && milestone_id.bytes().all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'-'));
+        && milestone_id
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'-'));
     if !valid {
         return Err("not a milestone id".to_owned());
     }
@@ -150,10 +188,23 @@ mod tests {
     /// The error of a `tracker.json` that names another tracker than the app's anchor, as the runtime's reads give it.
     fn anchor_error() -> V1Error {
         let tracker = |owner: &str| {
-            Box::new(TrackerNames { owner: owner.into(), repo: "tracker".into(), project_number: "1".into(), project_id: "PROJECT_FIXTURE".into() })
+            Box::new(TrackerNames {
+                owner: owner.into(),
+                repo: "tracker".into(),
+                project_number: "1".into(),
+                project_id: "PROJECT_FIXTURE".into(),
+            })
         };
-        let (file, anchor) = (local_config_file(Path::new("state")), anchor_file(Path::new("config")));
-        V1Error::AnchorMismatch { file, anchor, found: tracker("example"), anchored: tracker("example-other") }
+        let (file, anchor) = (
+            local_config_file(Path::new("state")),
+            anchor_file(Path::new("config")),
+        );
+        V1Error::AnchorMismatch {
+            file,
+            anchor,
+            found: tracker("example"),
+            anchored: tracker("example-other"),
+        }
     }
 
     fn no_projects() -> Result<Vec<Project>, MoviolaError> {
@@ -171,16 +222,36 @@ mod tests {
     #[test]
     fn the_moviola_says_the_anchor_s_error_in_the_language_of_the_settings() {
         let detected = Language::detect();
-        let chosen = if detected == Language::It { LanguageTag::En } else { LanguageTag::It };
-        let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../target/test-settings/moviola-language");
+        let chosen = if detected == Language::It {
+            LanguageTag::En
+        } else {
+            LanguageTag::It
+        };
+        let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("../../target/test-settings/moviola-language");
         let _ = std::fs::remove_dir_all(&dir);
         let store = Store::new(Some(dir));
-        let spoken = store.change(SettingsChange { language: Some(chosen), ..SettingsChange::default() }).unwrap().speaks();
-        let asked = std::env::var(regia_identity::env_var("LANG")).is_ok_and(|value| !value.is_empty());
-        assert_eq!(spoken == chosen.language(), !asked, "the settings' language, unless the variable asks for one");
+        let spoken = store
+            .change(SettingsChange {
+                language: Some(chosen),
+                ..SettingsChange::default()
+            })
+            .unwrap()
+            .speaks();
+        let asked =
+            std::env::var(regia_identity::env_var("LANG")).is_ok_and(|value| !value.is_empty());
+        assert_eq!(
+            spoken == chosen.language(),
+            !asked,
+            "the settings' language, unless the variable asks for one"
+        );
         let expected = config_message(&anchor_error(), &Catalog::new(spoken));
         if !asked {
-            assert_ne!(expected, MoviolaError::Format(anchor_error()).to_string(), "the system's language is the other one");
+            assert_ne!(
+                expected,
+                MoviolaError::Format(anchor_error()).to_string(),
+                "the system's language is the other one"
+            );
         }
 
         let app = mock_app();
@@ -188,14 +259,27 @@ mod tests {
         app.manage(Moviola::reading(no_projects, no_links));
         let milestone = "01JCM100000000000000000000".to_owned();
         let commands = [
-            ("list_projects", list_projects(app.state(), app.state()).err()),
-            ("get_timeline", get_timeline(app.state(), app.state(), "alpha".to_owned(), None, None).err()),
-            ("get_snapshot", get_snapshot(app.state(), app.state(), "alpha".to_owned(), milestone).err()),
+            (
+                "list_projects",
+                list_projects(app.state(), app.state()).err(),
+            ),
+            (
+                "get_timeline",
+                get_timeline(app.state(), app.state(), "alpha".to_owned(), None, None).err(),
+            ),
+            (
+                "get_snapshot",
+                get_snapshot(app.state(), app.state(), "alpha".to_owned(), milestone).err(),
+            ),
         ];
         for (command, said) in commands {
             assert_eq!(said.as_deref(), Some(expected.as_str()), "{command}");
         }
         let links = Moviola::reading(no_projects, no_links).links(&store).err();
-        assert_eq!(links.as_deref(), Some(expected.as_str()), "the read of the links");
+        assert_eq!(
+            links.as_deref(),
+            Some(expected.as_str()),
+            "the read of the links"
+        );
     }
 }

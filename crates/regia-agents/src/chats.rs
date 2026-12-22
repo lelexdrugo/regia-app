@@ -14,7 +14,9 @@ use regex::Regex;
 use regia_exec::{Limits, Pin, Program, Search, Text, neutral_folder, orca};
 use serde_json::Value;
 
-use crate::orca::{OrcaWorkers, StatusMessage, first_message_starts_with, holds, session_files, session_of};
+use crate::orca::{
+    OrcaWorkers, StatusMessage, first_message_starts_with, holds, session_files, session_of,
+};
 use crate::suspension::{CONTINUE, modified};
 use crate::{AgentService, Env, ServiceId, children, claude_slug};
 
@@ -34,11 +36,16 @@ const SEARCH_TIMEOUT: Duration = Duration::from_secs(30);
 const COORDINATOR: &str = "orca_session_id:";
 
 /// A session id of the app's chats; a terminal's handle or a structured session's id is none.
-static CHAT_ID: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^(?:claude|codex)_[A-Za-z0-9_]+$").expect("the pattern of a chat's id"));
+static CHAT_ID: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"^(?:claude|codex)_[A-Za-z0-9_]+$").expect("the pattern of a chat's id")
+});
 
 /// The task and the dispatch a worker's preamble reports to.
-static DISPATCH: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"--dispatch-id (ctx_[0-9a-f]+)").expect("the pattern of a dispatch"));
-static TASK: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"--task-id (task_[0-9a-f]+)").expect("the pattern of a task"));
+static DISPATCH: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"--dispatch-id (ctx_[0-9a-f]+)").expect("the pattern of a dispatch")
+});
+static TASK: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"--task-id (task_[0-9a-f]+)").expect("the pattern of a task"));
 
 /// The sessions of a folder the app indexed: the agent's session, and the app's id of its chat, none when it is no chat.
 pub type Known = BTreeMap<String, Option<String>>;
@@ -116,25 +123,46 @@ impl ChatHost for OrcaChats {
         let mut cursor: Option<Text> = None;
         for _ in 0..PAGES {
             let args = orca::search(&query, &path, cursor.as_ref());
-            let output = pin.launch(args, &neutral_folder()).limits(Limits { timeout: SEARCH_TIMEOUT, ..Limits::default() }).run().ok()?;
+            let output = pin
+                .launch(args, &neutral_folder())
+                .limits(Limits {
+                    timeout: SEARCH_TIMEOUT,
+                    ..Limits::default()
+                })
+                .run()
+                .ok()?;
             let answer: Value = serde_json::from_slice(&output.stdout).ok()?;
             if !answer.is_object() || !truthy(answer.get("ok")) {
                 return None;
             }
             let result = answer.get("result").filter(|result| result.is_object());
-            for hit in result.and_then(|result| result.get("hits")).and_then(Value::as_array).into_iter().flatten() {
+            for hit in result
+                .and_then(|result| result.get("hits"))
+                .and_then(Value::as_array)
+                .into_iter()
+                .flatten()
+            {
                 let Some(hit) = hit.as_object() else { continue };
-                let session = hit.get("sessionId").and_then(Value::as_str).filter(|session| !session.is_empty());
+                let session = hit
+                    .get("sessionId")
+                    .and_then(Value::as_str)
+                    .filter(|session| !session.is_empty());
                 if hit.get("agent").and_then(Value::as_str) == Some("claude")
                     && let Some(session) = session
                 {
-                    let chat = hit.get("structuredSession").and_then(Value::as_object).and_then(|chat| chat.get("sessionId")).and_then(Value::as_str);
+                    let chat = hit
+                        .get("structuredSession")
+                        .and_then(Value::as_object)
+                        .and_then(|chat| chat.get("sessionId"))
+                        .and_then(Value::as_str);
                     known.insert(session.to_owned(), chat.map(str::to_owned));
                 }
             }
             let page = result.and_then(|result| result.get("page"));
             cursor = if truthy(page.and_then(|page| page.get("hasMore"))) {
-                page.and_then(|page| page.get("cursor")).and_then(Value::as_str).and_then(|cursor| Text::parse(cursor).ok())
+                page.and_then(|page| page.get("cursor"))
+                    .and_then(Value::as_str)
+                    .and_then(|cursor| Text::parse(cursor).ok())
             } else {
                 None
             };
@@ -155,13 +183,29 @@ pub fn chat_host() -> Box<dyn ChatHost> {
 /// The prototype's `scopri_worker`: the Claude sessions of `folder` that a worker of the app's session `coordinator`
 /// wrote, by its preamble, changed since `after` (5 s of slack). The sessions `skip` names are the step's own.
 #[must_use]
-pub fn coordinated_workers(env: &Env, folder: &str, coordinator: &str, skip: &[&str], after: Option<f64>) -> Vec<(String, PathBuf)> {
-    let Some(home) = AgentService::known(ServiceId::Claude).home(env) else { return Vec::new() };
+pub fn coordinated_workers(
+    env: &Env,
+    folder: &str,
+    coordinator: &str,
+    skip: &[&str],
+    after: Option<f64>,
+) -> Vec<(String, PathBuf)> {
+    let Some(home) = AgentService::known(ServiceId::Claude).home(env) else {
+        return Vec::new();
+    };
     let key = format!("{COORDINATOR}{coordinator}");
     let dir = home.join("projects").join(claude_slug(Path::new(folder)));
     let mut found = Vec::new();
-    for path in children(&dir).into_iter().filter(|path| path.is_file() && path.extension().is_some_and(|extension| extension == "jsonl")) {
-        let stem = path.file_stem().map(|stem| stem.to_string_lossy().into_owned()).unwrap_or_default();
+    for path in children(&dir).into_iter().filter(|path| {
+        path.is_file()
+            && path
+                .extension()
+                .is_some_and(|extension| extension == "jsonl")
+    }) {
+        let stem = path
+            .file_stem()
+            .map(|stem| stem.to_string_lossy().into_owned())
+            .unwrap_or_default();
         if skip.contains(&stem.as_str()) {
             continue;
         }
@@ -215,7 +259,9 @@ impl WakeChannel {
     /// A step's chat: None when the id is not a chat's (a terminal's handle, a structured session's id).
     #[must_use]
     pub fn of_chat(chat: &str) -> Option<WakeChannel> {
-        CHAT_ID.is_match(chat).then(|| WakeChannel::Chat(chat.to_owned()))
+        CHAT_ID
+            .is_match(chat)
+            .then(|| WakeChannel::Chat(chat.to_owned()))
     }
 
     /// What `--to` names.
@@ -239,9 +285,14 @@ impl WakeChannel {
     /// The command that sends the message by hand, with the words of Claude Code's button.
     #[must_use]
     pub fn command(&self) -> String {
-        let command = format!("orca orchestration send --to {} --type status --subject \"{CONTINUE}\" --body \"{CONTINUE}\"", self.to());
+        let command = format!(
+            "orca orchestration send --to {} --type status --subject \"{CONTINUE}\" --body \"{CONTINUE}\"",
+            self.to()
+        );
         match self.ids() {
-            Some((task, dispatch)) => format!("{command} --task-id {task} --dispatch-id {dispatch}"),
+            Some((task, dispatch)) => {
+                format!("{command} --task-id {task} --dispatch-id {dispatch}")
+            }
             None => command,
         }
     }
@@ -303,20 +354,36 @@ pub fn chat_wake_command(chat: &str) -> Option<String> {
 /// first message must start with it, as at the launch (#509: the app's naming session only quotes it); codex's file
 /// holds it.
 #[must_use]
-pub fn session_by_marker(service: ServiceId, env: &Env, folder: &Path, after: f64, marker: &str) -> Option<(String, PathBuf)> {
+pub fn session_by_marker(
+    service: ServiceId,
+    env: &Env,
+    folder: &Path,
+    after: f64,
+    marker: &str,
+) -> Option<(String, PathBuf)> {
     if marker.is_empty() {
         return None;
     }
     let agent = AgentService::known(service);
-    let mut candidates: Vec<(f64, PathBuf)> =
-        session_files(&agent, env, folder).into_iter().filter_map(|path| modified(&path).filter(|changed| *changed >= after - 5.0).map(|changed| (changed, path))).collect();
+    let mut candidates: Vec<(f64, PathBuf)> = session_files(&agent, env, folder)
+        .into_iter()
+        .filter_map(|path| {
+            modified(&path)
+                .filter(|changed| *changed >= after - 5.0)
+                .map(|changed| (changed, path))
+        })
+        .collect();
     candidates.sort_by(|a, b| a.0.total_cmp(&b.0));
     candidates.into_iter().find_map(|(_, path)| {
         let found = match service {
             ServiceId::Claude => first_message_starts_with(&path, marker),
             ServiceId::Codex => holds(&path, marker),
         };
-        if found { session_of(&agent, &path).map(|session| (session, path)) } else { None }
+        if found {
+            session_of(&agent, &path).map(|session| (session, path))
+        } else {
+            None
+        }
     })
 }
 
@@ -326,8 +393,17 @@ mod tests {
 
     #[test]
     fn a_chat_s_id_is_an_agent_s_word_then_letters() {
-        assert!(chat_wake_command("claude_o_1").is_some_and(|command| command.contains("--to orca_session_id:claude_o_1")));
-        for other in ["structured-agent-session-1", "term_1", "claude_", "claude_x y", "gemini_x"] {
+        assert!(
+            chat_wake_command("claude_o_1")
+                .is_some_and(|command| command.contains("--to orca_session_id:claude_o_1"))
+        );
+        for other in [
+            "structured-agent-session-1",
+            "term_1",
+            "claude_",
+            "claude_x y",
+            "gemini_x",
+        ] {
             assert_eq!(chat_wake_command(other), None, "{other}");
         }
         assert!(!truthy(Some(&Value::from(0))) && truthy(Some(&Value::from("x"))));

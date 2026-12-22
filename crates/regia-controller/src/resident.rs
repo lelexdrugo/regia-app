@@ -31,13 +31,19 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use chrono::DateTime;
-use regia_agents::{LaunchError, LaunchRequest, LaunchSurface, ProbeConsent, Receipt, SurfaceKind, WakeAttempt, WakeOutcome, WakeUp};
+use regia_agents::{
+    LaunchError, LaunchRequest, LaunchSurface, ProbeConsent, Receipt, SurfaceKind, WakeAttempt,
+    WakeOutcome, WakeUp,
+};
 use regia_store::{Clock, Holder, LockView, ProjectId, Store, Ttl, WallTime};
 use serde_json::{Map, Value, json};
 
 use crate::engine::native::{LOCK_TTL_S, StoreLock, StoreSignals, StoreSteps, random_id};
 use crate::engine::words::format as words;
-use crate::engine::{self, BeforePrecheck, Controller, Folders, Host, Liveness, Options, Precheck, StateError, TickError, UnknownBudget, iso};
+use crate::engine::{
+    self, BeforePrecheck, Controller, Folders, Host, Liveness, Options, Precheck, StateError,
+    TickError, UnknownBudget, iso,
+};
 use crate::precheck::Json;
 
 /// How a resident runs: the prototype's options of a run (F005), by meaning; their command line is #469's.
@@ -59,7 +65,13 @@ impl Config {
     /// The prototype's defaults: the tick's, 900 seconds between two ticks, for ever, this process.
     #[must_use]
     pub fn new(folder: impl Into<PathBuf>) -> Config {
-        Config { options: Options::default(), interval_s: words().resident.interval_s, rounds: 0, folder: folder.into(), pid: std::process::id() }
+        Config {
+            options: Options::default(),
+            interval_s: words().resident.interval_s,
+            rounds: 0,
+            folder: folder.into(),
+            pid: std::process::id(),
+        }
     }
 
     /// The prototype's check of its options: the interval, the steps of a tick, the step's limit and the
@@ -153,7 +165,11 @@ pub enum Notice {
     Ticked(Value),
     /// At this tick the ticks in a row with Claude's budget unknown reached the alarm: nothing is launched until
     /// the probe answers again. How many, since when, and the probe's reason.
-    BudgetAlarm { rounds: i64, since: Option<String>, reason: Option<String> },
+    BudgetAlarm {
+        rounds: i64,
+        since: Option<String>,
+        reason: Option<String>,
+    },
     /// A tick failed, and the next one runs as usual.
     TickFailed { round: i64, error: String },
     /// Far more time passed than the interval: the machine was suspended, and a tick runs at once.
@@ -214,23 +230,37 @@ impl Summary {
         let (r, l, w) = (&words().record, &words().launched, &words().wake);
         let k = &r.precheck_keys;
         let text = |value: Option<&Value>| value.and_then(Value::as_str).map(str::to_owned);
-        let precheck = record.get(&r.precheck).filter(|precheck| precheck.is_object()).map(|precheck| PrecheckSummary {
-            exit: precheck.get(&k.exit).and_then(Value::as_i64),
-            outcome: text(precheck.get(&k.outcome)),
-            reason: text(precheck.get(&k.reason)),
-        });
+        let precheck = record
+            .get(&r.precheck)
+            .filter(|precheck| precheck.is_object())
+            .map(|precheck| PrecheckSummary {
+                exit: precheck.get(&k.exit).and_then(Value::as_i64),
+                outcome: text(precheck.get(&k.outcome)),
+                reason: text(precheck.get(&k.reason)),
+            });
         let launched = record
             .get(&r.launched)
             .and_then(Value::as_array)
             .into_iter()
             .flatten()
-            .map(|launch| (text(launch.get(&l.project)).unwrap_or_default(), text(launch.get(&l.adapter)).unwrap_or_default()))
+            .map(|launch| {
+                (
+                    text(launch.get(&l.project)).unwrap_or_default(),
+                    text(launch.get(&l.adapter)).unwrap_or_default(),
+                )
+            })
             .collect();
-        let wake = record.get(&r.wake).filter(|wake| wake.is_object()).map(|wake| WakeSummary {
-            ok: wake.get(&w.ok).and_then(Value::as_bool).unwrap_or(false),
-            error: text(wake.get(&w.error)),
-            renewed: wake.get(&w.renewed).and_then(Value::as_bool).unwrap_or(false),
-        });
+        let wake = record
+            .get(&r.wake)
+            .filter(|wake| wake.is_object())
+            .map(|wake| WakeSummary {
+                ok: wake.get(&w.ok).and_then(Value::as_bool).unwrap_or(false),
+                error: text(wake.get(&w.error)),
+                renewed: wake
+                    .get(&w.renewed)
+                    .and_then(Value::as_bool)
+                    .unwrap_or(false),
+            });
         Summary {
             round: record.get(&r.round).and_then(Value::as_i64).unwrap_or(0),
             t: text(record.get(&r.t)).unwrap_or_default(),
@@ -239,7 +269,10 @@ impl Summary {
             launched,
             operations: crate::schedule::line_operations(record),
             wake,
-            wakeup: record.get(&r.wakeup).and_then(Value::as_bool).unwrap_or(false),
+            wakeup: record
+                .get(&r.wakeup)
+                .and_then(Value::as_bool)
+                .unwrap_or(false),
             resumes: crate::resume::line_resumes(record),
             messages: crate::resume::line_messages(record),
             suspended_until: crate::resume::line_wait(record),
@@ -334,7 +367,9 @@ impl Earlier {
     /// From the state file in `folder`: nothing from a file that is missing or does not read, as the prototype's.
     #[must_use]
     pub fn read(folder: &Path) -> Earlier {
-        let status = fs::read(folder.join(&words().resident.status)).ok().and_then(|bytes| serde_json::from_slice::<Value>(&bytes).ok());
+        let status = fs::read(folder.join(&words().resident.status))
+            .ok()
+            .and_then(|bytes| serde_json::from_slice::<Value>(&bytes).ok());
         match status {
             Some(Value::Object(status)) => Earlier::of(&status),
             _ => Earlier::default(),
@@ -347,19 +382,33 @@ impl Earlier {
         let (s, b, w) = (&words().status, &words().budget, &words().wake);
         let mut earlier = Earlier::default();
         if let Some(Value::Object(count)) = status.get(&s.unknown_budget)
-            && let Some(rounds) = count.get(&b.rounds).and_then(Value::as_i64).filter(|rounds| *rounds > 0)
+            && let Some(rounds) = count
+                .get(&b.rounds)
+                .and_then(Value::as_i64)
+                .filter(|rounds| *rounds > 0)
         {
             let text = |key: &str| count.get(key).and_then(Value::as_str).map(str::to_owned);
-            earlier.unknown = UnknownBudget { rounds, since: text(&b.since), reason: text(&b.reason) };
+            earlier.unknown = UnknownBudget {
+                rounds,
+                since: text(&b.since),
+                reason: text(&b.reason),
+            };
         }
         if let Some(Value::Object(wake)) = status.get(&s.wake)
-            && let Some(at) = wake.get(&w.t).and_then(Value::as_str).and_then(WallTime::parse_iso).and_then(|at| DateTime::from_timestamp_micros(at.unix_micros()))
+            && let Some(at) = wake
+                .get(&w.t)
+                .and_then(Value::as_str)
+                .and_then(WallTime::parse_iso)
+                .and_then(|at| DateTime::from_timestamp_micros(at.unix_micros()))
         {
             let text = |key: &str| wake.get(key).and_then(Value::as_str).map(str::to_owned);
             let flag = |key: &str| wake.get(key).and_then(Value::as_bool).unwrap_or(false);
             let outcome = WakeOutcome {
                 ok: flag(&w.ok),
-                exit: wake.get(&w.exit).and_then(Value::as_i64).and_then(|exit| i32::try_from(exit).ok()),
+                exit: wake
+                    .get(&w.exit)
+                    .and_then(Value::as_i64)
+                    .and_then(|exit| i32::try_from(exit).ok()),
                 duration_s: wake.get(&w.duration).and_then(Value::as_f64),
                 cost_usd: wake.get(&w.cost).and_then(Value::as_f64),
                 error: text(&w.error),
@@ -377,8 +426,12 @@ impl Earlier {
 /// F160: a record of the registry is alive while its process lives; one without a pid is not.
 #[must_use]
 pub fn record_alive(record: &Value, liveness: &dyn Liveness) -> bool {
-    let pid = record.get(&words().registry.record.pid).and_then(Value::as_u64).and_then(|pid| u32::try_from(pid).ok());
-    pid.filter(|pid| *pid != 0).is_some_and(|pid| liveness.alive(pid))
+    let pid = record
+        .get(&words().registry.record.pid)
+        .and_then(Value::as_u64)
+        .and_then(|pid| u32::try_from(pid).ok());
+    pid.filter(|pid| *pid != 0)
+        .is_some_and(|pid| liveness.alive(pid))
 }
 
 /// F164: the projects' folders, none when the registry cannot be read.
@@ -425,7 +478,8 @@ fn tick_exit(error: TickError) -> Exit {
 
 /// A value as the prototype writes its log and its state file: compact, ASCII, with Python's floats.
 fn ascii(value: &Value) -> String {
-    serde_json::from_value::<Json>(value.clone()).map_or_else(|_| value.to_string(), |json| json.to_ascii())
+    serde_json::from_value::<Json>(value.clone())
+        .map_or_else(|_| value.to_string(), |json| json.to_ascii())
 }
 
 /// F172: one line at the log's end, after a log past its size moved to the first copy and the older copies one
@@ -442,7 +496,10 @@ pub(crate) fn append_line(folder: &Path, line: &Value) -> io::Result<()> {
         }
         fs::rename(&path, copy(1))?;
     }
-    let mut file = fs::OpenOptions::new().create(true).append(true).open(&path)?;
+    let mut file = fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(&path)?;
     writeln!(file, "{}", ascii(line))
 }
 
@@ -460,9 +517,21 @@ impl Resident {
     /// the lock.
     #[must_use]
     pub fn new(config: Config, ports: HostPorts) -> Resident {
-        let holder = Holder::new(format!("{}-{}-{}", words().reserved_project, config.pid, random_id())).expect("a holder with letters");
+        let holder = Holder::new(format!(
+            "{}-{}-{}",
+            words().reserved_project,
+            config.pid,
+            random_id()
+        ))
+        .expect("a holder with letters");
         let started = ports.clock.now().unix_secs_f64();
-        Resident { config, ports, before_precheck: Vec::new(), holder, started }
+        Resident {
+            config,
+            ports,
+            before_precheck: Vec::new(),
+            holder,
+            started,
+        }
     }
 
     /// What runs in each tick before the precheck, and may end the tick there, after the hooks given before it:
@@ -515,7 +584,11 @@ impl Resident {
         let ttl = Ttl::from_secs(LOCK_TTL_S).expect("a ttl above 0");
         match self.ports.store.acquire_lock(&lock, &self.holder, ttl) {
             Ok(outcome) if outcome.is_ok() => {}
-            Ok(outcome) => return Exit::AnotherController { holder: outcome.lock().and_then(LockView::holder).map(str::to_owned) },
+            Ok(outcome) => {
+                return Exit::AnotherController {
+                    holder: outcome.lock().and_then(LockView::holder).map(str::to_owned),
+                };
+            }
             Err(error) => return Exit::Failed(error.to_string()),
         }
         let (store, holder) = (&self.ports.store, &self.holder);
@@ -525,7 +598,10 @@ impl Resident {
         }
         let earlier = Earlier::read(&self.config.folder);
         let surface: Arc<dyn LaunchSurface + Send + Sync> = match &self.ports.token_expiry {
-            Some(expiry) => Arc::new(ExpiryAround { surface: Arc::clone(&self.ports.surface), expiry: Arc::clone(expiry) }),
+            Some(expiry) => Arc::new(ExpiryAround {
+                surface: Arc::clone(&self.ports.surface),
+                expiry: Arc::clone(expiry),
+            }),
             None => Arc::clone(&self.ports.surface),
         };
         let ports = engine::Ports {
@@ -540,7 +616,8 @@ impl Resident {
             ids: Arc::clone(&self.ports.ids),
         };
         let wake_up = WakeUp::new(self.ports.consent).after(earlier.wake);
-        let mut controller = Controller::new(self.config.options.clone(), ports, wake_up).with_unknown_budget(earlier.unknown);
+        let mut controller = Controller::new(self.config.options.clone(), ports, wake_up)
+            .with_unknown_budget(earlier.unknown);
         for hook in std::mem::take(&mut self.before_precheck) {
             controller = controller.with_before_precheck(hook);
         }
@@ -560,7 +637,9 @@ impl Resident {
                 Err(TickError::LockLost(lost)) => return Exit::LockLost(lost.0),
                 Err(TickError::Failed(error)) => self.failed(controller.round(), &error),
             }
-            if self.config.rounds > 0 && u64::try_from(controller.round()).unwrap_or(0) >= self.config.rounds {
+            if self.config.rounds > 0
+                && u64::try_from(controller.round()).unwrap_or(0) >= self.config.rounds
+            {
                 return Exit::Done;
             }
             match self.wait(controller, self.now()) {
@@ -602,14 +681,32 @@ impl Resident {
     /// F171: the tick's alarm, its line in the log, the state file, and the tick's notice.
     fn close(&self, controller: &Controller, record: &Value) {
         let alarm = &words().budget.alarm;
-        if record.get(&words().record.budget).and_then(|budget| budget.get(alarm)) == Some(&Value::Bool(true)) {
+        if record
+            .get(&words().record.budget)
+            .and_then(|budget| budget.get(alarm))
+            == Some(&Value::Bool(true))
+        {
             let count = controller.unknown_budget();
-            self.notice(Notice::BudgetAlarm { rounds: count.rounds, since: count.since.clone(), reason: count.reason.clone() });
+            self.notice(Notice::BudgetAlarm {
+                rounds: count.rounds,
+                since: count.since.clone(),
+                reason: count.reason.clone(),
+            });
         }
         self.log(record);
-        let host = Host { pid: self.config.pid, holder: self.holder.as_str().to_owned(), started: self.started, interval_s: self.config.interval_s };
+        let host = Host {
+            pid: self.config.pid,
+            holder: self.holder.as_str().to_owned(),
+            started: self.started,
+            interval_s: self.config.interval_s,
+        };
         let status = ascii(&controller.status(record, &host));
-        if let Err(error) = replace_file(&self.config.folder, &words().resident.status, self.config.pid, status.as_bytes()) {
+        if let Err(error) = replace_file(
+            &self.config.folder,
+            &words().resident.status,
+            self.config.pid,
+            status.as_bytes(),
+        ) {
             self.notice(Notice::StatusNotWritten(error.to_string()));
         }
         self.notice(Notice::Ticked(record.clone()));
@@ -631,7 +728,10 @@ impl Resident {
         let words = &words().resident.line;
         let cut: String = error.chars().take(300).collect();
         self.log(&self.line(round, &words.tick_failed, &words.error, json!(cut)));
-        self.notice(Notice::TickFailed { round, error: error.to_owned() });
+        self.notice(Notice::TickFailed {
+            round,
+            error: error.to_owned(),
+        });
     }
 
     fn woke(&self, round: i64) {
@@ -654,15 +754,36 @@ mod tests {
     #[test]
     fn the_format_s_numbers_are_the_prototype_s() {
         let r = &words().resident;
-        assert_eq!((r.log_max_bytes, r.log_copies, r.interval_s, r.slice_s, r.wakeup_factor), (1_000_000, 3, 900.0, 30.0, 2.0));
+        assert_eq!(
+            (
+                r.log_max_bytes,
+                r.log_copies,
+                r.interval_s,
+                r.slice_s,
+                r.wakeup_factor
+            ),
+            (1_000_000, 3, 900.0, 30.0, 2.0)
+        );
         assert_eq!(LOCK_TTL_S, 600);
     }
 
     #[test]
     fn the_exit_codes_are_the_prototype_s() {
         assert_eq!([Exit::Done.code(), Exit::Stopped.code()], [0, 0]);
-        assert_eq!([Exit::AnotherController { holder: None }.code(), Exit::LockLost(String::new()).code()], [3, 3]);
-        assert_eq!([Exit::BadConfig(BadConfig::Interval).code(), Exit::Failed(String::new()).code()], [1, 1]);
+        assert_eq!(
+            [
+                Exit::AnotherController { holder: None }.code(),
+                Exit::LockLost(String::new()).code()
+            ],
+            [3, 3]
+        );
+        assert_eq!(
+            [
+                Exit::BadConfig(BadConfig::Interval).code(),
+                Exit::Failed(String::new()).code()
+            ],
+            [1, 1]
+        );
     }
 
     #[test]
@@ -677,13 +798,22 @@ mod tests {
         assert_eq!(bad(|c| c.interval_s = 0.0), Err(BadConfig::Interval));
         assert_eq!(bad(|c| c.interval_s = f64::NAN), Err(BadConfig::Interval));
         assert_eq!(bad(|c| c.options.max_steps = 0), Err(BadConfig::MaxSteps));
-        assert_eq!(bad(|c| c.options.step_limit_s = -3.0), Err(BadConfig::StepLimit));
-        assert_eq!(bad(|c| c.options.precheck_timeout_s = 0.0), Err(BadConfig::PrecheckTimeout));
+        assert_eq!(
+            bad(|c| c.options.step_limit_s = -3.0),
+            Err(BadConfig::StepLimit)
+        );
+        assert_eq!(
+            bad(|c| c.options.precheck_timeout_s = 0.0),
+            Err(BadConfig::PrecheckTimeout)
+        );
     }
 
     #[test]
     fn a_line_is_ascii_with_python_s_floats() {
-        assert_eq!(ascii(&json!({"a": "è", "b": 82.0, "c": 1e-5})), "{\"a\":\"\\u00e8\",\"b\":82.0,\"c\":1e-05}");
+        assert_eq!(
+            ascii(&json!({"a": "è", "b": 82.0, "c": 1e-5})),
+            "{\"a\":\"\\u00e8\",\"b\":82.0,\"c\":1e-05}"
+        );
     }
 
     /// The keys are the format's: the count of whole ticks above 0, and a wake-up whose instant reads.
@@ -695,11 +825,34 @@ mod tests {
             s.wake.as_str(): {w.t.as_str(): "2026-10-22T09:00:00Z", w.ok.as_str(): false, w.fake.as_str(): true, w.error.as_str(): "fake"},
         });
         let earlier = Earlier::of(status.as_object().unwrap());
-        assert_eq!(earlier.unknown, UnknownBudget { rounds: 3, since: Some("2026-10-22T08:00:00Z".to_owned()), reason: Some("429".to_owned()) });
+        assert_eq!(
+            earlier.unknown,
+            UnknownBudget {
+                rounds: 3,
+                since: Some("2026-10-22T08:00:00Z".to_owned()),
+                reason: Some("429".to_owned())
+            }
+        );
         let wake = earlier.wake.unwrap();
-        assert_eq!((wake.at.to_rfc3339(), wake.outcome.fake, wake.outcome.error.as_deref()), ("2026-10-22T09:00:00+00:00".to_owned(), true, Some("fake")));
-        for count in [json!({b.rounds.as_str(): true}), json!({b.rounds.as_str(): 0}), json!({b.rounds.as_str(): 2.0}), json!("x")] {
-            let earlier = Earlier::of(json!({s.unknown_budget.as_str(): count, s.wake.as_str(): {w.t.as_str(): "never"}}).as_object().unwrap());
+        assert_eq!(
+            (
+                wake.at.to_rfc3339(),
+                wake.outcome.fake,
+                wake.outcome.error.as_deref()
+            ),
+            ("2026-10-22T09:00:00+00:00".to_owned(), true, Some("fake"))
+        );
+        for count in [
+            json!({b.rounds.as_str(): true}),
+            json!({b.rounds.as_str(): 0}),
+            json!({b.rounds.as_str(): 2.0}),
+            json!("x"),
+        ] {
+            let earlier = Earlier::of(
+                json!({s.unknown_budget.as_str(): count, s.wake.as_str(): {w.t.as_str(): "never"}})
+                    .as_object()
+                    .unwrap(),
+            );
             assert_eq!(earlier, Earlier::default(), "{count}");
         }
     }

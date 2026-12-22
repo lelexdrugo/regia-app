@@ -98,7 +98,11 @@ impl<'de> Deserialize<'de> for ServiceRule {
             "other_than:writer" => Ok(ServiceRule::OtherThanWriter),
             other => ServiceId::parse(other)
                 .map(ServiceRule::Fixed)
-                .ok_or_else(|| serde::de::Error::custom("a service is `principal`, `other_than:writer` or a known service")),
+                .ok_or_else(|| {
+                    serde::de::Error::custom(
+                        "a service is `principal`, `other_than:writer` or a known service",
+                    )
+                }),
         }
     }
 }
@@ -182,7 +186,10 @@ pub enum SettingsError {
     #[error("no service is enabled")]
     NoService,
     #[error("invalid {kind} for {role}")]
-    InvalidValue { kind: &'static str, role: &'static str },
+    InvalidValue {
+        kind: &'static str,
+        role: &'static str,
+    },
     #[error("invalid variable name in the settings of {0}: names are A-Z, 0-9 and _")]
     InvalidEnvName(ServiceId),
     #[error(transparent)]
@@ -203,7 +210,10 @@ impl Settings {
         match std::fs::read_to_string(&path) {
             Ok(text) => Settings::parse(&text),
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(Settings::default()),
-            Err(error) => Err(SettingsError::Read { path: path.display().to_string(), reason: error.to_string() }),
+            Err(error) => Err(SettingsError::Read {
+                path: path.display().to_string(),
+                reason: error.to_string(),
+            }),
         }
     }
 
@@ -256,7 +266,9 @@ pub struct Assignment {
 
 impl Assignment {
     pub fn model_id(&self) -> Option<ModelId> {
-        self.model.as_deref().and_then(|model| ModelId::parse(model).ok())
+        self.model
+            .as_deref()
+            .and_then(|model| ModelId::parse(model).ok())
     }
 
     pub fn effort_level(&self) -> Effort {
@@ -266,7 +278,8 @@ impl Assignment {
     /// The core's guard for a job of this role that started at `started`, when the role has a
     /// deadline. It is the same for every service and surface; past it the caller takes `fallback`.
     pub fn deadline(&self, started: chrono::DateTime<chrono::Utc>) -> Option<regia_core::Deadline> {
-        self.deadline_minutes.map(|minutes| regia_core::Deadline::minutes(started, minutes))
+        self.deadline_minutes
+            .map(|minutes| regia_core::Deadline::minutes(started, minutes))
     }
 }
 
@@ -283,10 +296,13 @@ pub struct Policy {
 impl Policy {
     /// The compiled defaults under the user's settings.
     pub fn new(settings: Settings) -> Result<Policy, SettingsError> {
-        let defaults: Defaults =
-            toml::from_str(include_str!("../policy/roles.toml")).expect("the compiled role defaults are valid");
+        let defaults: Defaults = toml::from_str(include_str!("../policy/roles.toml"))
+            .expect("the compiled role defaults are valid");
         let principal = settings.principal.unwrap_or(ServiceId::Claude);
-        let mut enabled = settings.services.clone().unwrap_or_else(|| ServiceId::ALL.to_vec());
+        let mut enabled = settings
+            .services
+            .clone()
+            .unwrap_or_else(|| ServiceId::ALL.to_vec());
         enabled.sort();
         enabled.dedup();
         if enabled.is_empty() {
@@ -297,25 +313,43 @@ impl Policy {
         }
         for (role, entry) in &settings.roles {
             if let Some(model) = &entry.model {
-                ModelId::parse(model).map_err(|_| SettingsError::InvalidValue { kind: "model", role: role.id() })?;
+                ModelId::parse(model).map_err(|_| SettingsError::InvalidValue {
+                    kind: "model",
+                    role: role.id(),
+                })?;
             }
             if let Some(effort) = &entry.effort {
-                Effort::parse(effort).map_err(|_| SettingsError::InvalidValue { kind: "effort", role: role.id() })?;
+                Effort::parse(effort).map_err(|_| SettingsError::InvalidValue {
+                    kind: "effort",
+                    role: role.id(),
+                })?;
             }
         }
         for (service, entry) in &settings.service {
             for model in entry.tiers.values() {
-                ModelId::parse(model).map_err(|_| SettingsError::InvalidValue { kind: "model", role: "a tier" })?;
+                ModelId::parse(model).map_err(|_| SettingsError::InvalidValue {
+                    kind: "model",
+                    role: "a tier",
+                })?;
             }
             let valid = |name: &String| {
-                !name.is_empty() && name.chars().all(|c| c.is_ascii_uppercase() || c.is_ascii_digit() || c == '_')
+                !name.is_empty()
+                    && name
+                        .chars()
+                        .all(|c| c.is_ascii_uppercase() || c.is_ascii_digit() || c == '_')
             };
             if !entry.secret_env.iter().all(valid) {
                 return Err(SettingsError::InvalidEnvName(*service));
             }
         }
         let gates = Gates::product().with_settings(&settings.gates)?;
-        Ok(Policy { defaults, settings, principal, enabled, gates })
+        Ok(Policy {
+            defaults,
+            settings,
+            principal,
+            enabled,
+            gates,
+        })
     }
 
     pub fn principal(&self) -> ServiceId {
@@ -335,25 +369,46 @@ impl Policy {
     }
 
     fn model(&self, service: ServiceId, tier: Tier) -> Option<String> {
-        let user = self.settings.service.get(&service).and_then(|entry| entry.tiers.get(&tier)).cloned();
-        user.or_else(|| AgentService::known(service).model_for(tier).map(|model| model.as_str().to_owned()))
+        let user = self
+            .settings
+            .service
+            .get(&service)
+            .and_then(|entry| entry.tiers.get(&tier))
+            .cloned();
+        user.or_else(|| {
+            AgentService::known(service)
+                .model_for(tier)
+                .map(|model| model.as_str().to_owned())
+        })
     }
 
     /// The other enabled service, if there is one.
     fn other_than(&self, writer: ServiceId) -> Option<ServiceId> {
-        self.enabled.iter().copied().find(|service| *service != writer)
+        self.enabled
+            .iter()
+            .copied()
+            .find(|service| *service != writer)
     }
 
     /// What `role` gets. The writer, for the diversity rule, is the principal unless the caller says
     /// which service wrote.
     pub fn assign(&self, role: Role, writer: Option<ServiceId>) -> Assignment {
-        let base = self.defaults.roles.get(&role).unwrap_or(&self.defaults.default);
+        let base = self
+            .defaults
+            .roles
+            .get(&role)
+            .unwrap_or(&self.defaults.default);
         let user = self.settings.roles.get(&role).cloned().unwrap_or_default();
         let writer = writer.unwrap_or(self.principal);
-        let rule = user.service.or(base.service).unwrap_or(ServiceRule::Principal);
+        let rule = user
+            .service
+            .or(base.service)
+            .unwrap_or(ServiceRule::Principal);
         let (service, diversity) = match rule {
             ServiceRule::Principal => (self.principal, Diversity::NotRequired),
-            ServiceRule::Fixed(service) if self.enabled.contains(&service) => (service, Diversity::NotRequired),
+            ServiceRule::Fixed(service) if self.enabled.contains(&service) => {
+                (service, Diversity::NotRequired)
+            }
             ServiceRule::Fixed(_) => (self.principal, Diversity::NotRequired),
             ServiceRule::OtherThanWriter => match self.other_than(writer) {
                 Some(other) => (other, Diversity::Met),
@@ -368,7 +423,13 @@ impl Policy {
                 ServiceRule::Principal | ServiceRule::OtherThanWriter => self.principal,
                 ServiceRule::Fixed(service) => service,
             };
-            Fallback { service, tier: rule.tier, model: self.model(service, rule.tier), effort, clean_context: true }
+            Fallback {
+                service,
+                tier: rule.tier,
+                model: self.model(service, rule.tier),
+                effort,
+                clean_context: true,
+            }
         });
         Assignment {
             role,
@@ -402,13 +463,22 @@ mod tests {
     fn the_defaults_carry_the_prototype_policy_without_model_names() {
         let text = include_str!("../policy/roles.toml");
         for model in ["opus", "sonnet", "haiku", "gpt"] {
-            assert!(!text.contains(model), "the product defaults name a model: {model}");
+            assert!(
+                !text.contains(model),
+                "the product defaults name a model: {model}"
+            );
         }
         let both = policy("");
         let code = both.assign(Role::Code, None);
-        assert_eq!((code.service, code.tier, code.model.as_deref(), code.effort), (ServiceId::Claude, Tier::Standard, Some("sonnet"), "high"));
+        assert_eq!(
+            (code.service, code.tier, code.model.as_deref(), code.effort),
+            (ServiceId::Claude, Tier::Standard, Some("sonnet"), "high")
+        );
         let replanning = both.assign(Role::Replanning, None);
-        assert_eq!((replanning.model.as_deref(), replanning.effort), (Some("opus"), "high"));
+        assert_eq!(
+            (replanning.model.as_deref(), replanning.effort),
+            (Some("opus"), "high")
+        );
         for role in Role::ALL {
             let assignment = both.assign(role, None);
             assert_eq!(Role::parse(role.id()), Some(role));
@@ -420,13 +490,34 @@ mod tests {
     fn the_review_goes_to_the_other_service_when_there_is_one() {
         let both = policy("");
         let review = both.assign(Role::AdversarialReview, None);
-        assert_eq!((review.service, review.diversity, review.clean_context), (ServiceId::Codex, Diversity::Met, false));
+        assert_eq!(
+            (review.service, review.diversity, review.clean_context),
+            (ServiceId::Codex, Diversity::Met, false)
+        );
         // Codex's file names no model: codex runs with its own default, as in the prototype.
-        assert_eq!((review.model.as_deref(), review.effort, review.deadline_minutes), (None, "high", Some(20)));
+        assert_eq!(
+            (
+                review.model.as_deref(),
+                review.effort,
+                review.deadline_minutes
+            ),
+            (None, "high", Some(20))
+        );
         let fallback = review.fallback.unwrap();
-        assert_eq!((fallback.service, fallback.model.as_deref(), fallback.clean_context), (ServiceId::Claude, Some("opus"), true));
+        assert_eq!(
+            (
+                fallback.service,
+                fallback.model.as_deref(),
+                fallback.clean_context
+            ),
+            (ServiceId::Claude, Some("opus"), true)
+        );
         // A codex writer gets a claude reviewer.
-        assert_eq!(both.assign(Role::AdversarialReview, Some(ServiceId::Codex)).service, ServiceId::Claude);
+        assert_eq!(
+            both.assign(Role::AdversarialReview, Some(ServiceId::Codex))
+                .service,
+            ServiceId::Claude
+        );
     }
 
     /// Acceptance 2 of #460: with one service, the same service in a clean context.
@@ -434,10 +525,19 @@ mod tests {
     fn with_one_service_the_review_degrades_to_a_clean_context() {
         let one = policy("principal = \"claude\"\nservices = [\"claude\"]\n");
         let review = one.assign(Role::AdversarialReview, None);
-        assert_eq!((review.service, review.diversity, review.clean_context), (ServiceId::Claude, Diversity::Degraded, true));
+        assert_eq!(
+            (review.service, review.diversity, review.clean_context),
+            (ServiceId::Claude, Diversity::Degraded, true)
+        );
         assert_eq!(review.model.as_deref(), Some("sonnet"));
-        assert_eq!(one.assign(Role::SecondImplementation, None).diversity, Diversity::Degraded);
-        assert_eq!(one.assign(Role::Code, None).diversity, Diversity::NotRequired);
+        assert_eq!(
+            one.assign(Role::SecondImplementation, None).diversity,
+            Diversity::Degraded
+        );
+        assert_eq!(
+            one.assign(Role::Code, None).diversity,
+            Diversity::NotRequired
+        );
     }
 
     /// The review's deadline is the core's guard, with one service or two: past it, or without a
@@ -445,17 +545,34 @@ mod tests {
     #[test]
     fn past_the_review_deadline_the_fallback_takes_over() {
         use regia_core::{FallbackReason, JobState, Verdict};
-        let started = chrono::DateTime::parse_from_rfc3339("2026-11-10T12:00:00Z").unwrap().to_utc();
+        let started = chrono::DateTime::parse_from_rfc3339("2026-11-10T12:00:00Z")
+            .unwrap()
+            .to_utc();
         for text in ["", "services = [\"claude\"]\n"] {
             let review = policy(text).assign(Role::AdversarialReview, None);
             let deadline = review.deadline(started).expect("the review has a deadline");
-            assert_eq!(deadline.expires_at(), started + chrono::TimeDelta::minutes(20));
+            assert_eq!(
+                deadline.expires_at(),
+                started + chrono::TimeDelta::minutes(20)
+            );
             let late = started + chrono::TimeDelta::minutes(21);
-            assert_eq!(deadline.judge(late, JobState::Running), Verdict::FallBack(FallbackReason::DeadlinePassed));
+            assert_eq!(
+                deadline.judge(late, JobState::Running),
+                Verdict::FallBack(FallbackReason::DeadlinePassed)
+            );
             let fallback = review.fallback.expect("a fallback");
-            assert_eq!((fallback.service, fallback.tier, fallback.clean_context), (ServiceId::Claude, Tier::Deep, true));
+            assert_eq!(
+                (fallback.service, fallback.tier, fallback.clean_context),
+                (ServiceId::Claude, Tier::Deep, true)
+            );
         }
-        assert!(policy("").assign(Role::Code, None).deadline(started).is_none(), "code has no deadline");
+        assert!(
+            policy("")
+                .assign(Role::Code, None)
+                .deadline(started)
+                .is_none(),
+            "code has no deadline"
+        );
     }
 
     #[test]
@@ -466,10 +583,19 @@ mod tests {
             [service.codex.tiers]\ndeep = \"gpt-5.4-codex\"\n";
         let custom = policy(text);
         let code = custom.assign(Role::Code, None);
-        assert_eq!((code.service, code.model.as_deref(), code.effort), (ServiceId::Codex, Some("gpt-5.4-codex"), "xhigh"));
+        assert_eq!(
+            (code.service, code.model.as_deref(), code.effort),
+            (ServiceId::Codex, Some("gpt-5.4-codex"), "xhigh")
+        );
         let writing = custom.assign(Role::Writing, None);
-        assert_eq!((writing.service, writing.model.as_deref()), (ServiceId::Claude, Some("claude-opus-5-5")));
-        assert_eq!(custom.assign(Role::AdversarialReview, None).service, ServiceId::Claude);
+        assert_eq!(
+            (writing.service, writing.model.as_deref()),
+            (ServiceId::Claude, Some("claude-opus-5-5"))
+        );
+        assert_eq!(
+            custom.assign(Role::AdversarialReview, None).service,
+            ServiceId::Claude
+        );
     }
 
     #[test]
@@ -493,7 +619,9 @@ mod tests {
 
     #[test]
     fn missing_settings_are_the_defaults() {
-        let dir = std::env::current_dir().unwrap().join("no-such-settings-folder");
+        let dir = std::env::current_dir()
+            .unwrap()
+            .join("no-such-settings-folder");
         let settings = Settings::load(&dir).unwrap();
         assert!(settings.principal.is_none());
         assert_eq!(Policy::new(settings).unwrap().enabled(), ServiceId::ALL);

@@ -14,16 +14,34 @@ use crate::precheck::v1::format as precheck_words;
 /// and the whole `payload`, at the precheck's `t`. A terminal state for a stall gets the reporting step's
 /// prompt; anything else the orchestrator's step, with the backlog's paragraph when that is the reason.
 #[must_use]
-pub fn prompt(project: &str, folder: &str, entry: &Json, payload: &Json, precheck_t: Option<&str>) -> String {
+pub fn prompt(
+    project: &str,
+    folder: &str,
+    entry: &Json,
+    payload: &Json,
+    precheck_t: Option<&str>,
+) -> String {
     let format = precheck_words();
-    let outcome = entry.get(&format.project.outcome).and_then(Json::as_str).unwrap_or_default();
-    let reason = entry.get(&format.project.reason).and_then(Json::as_str).unwrap_or_default();
+    let outcome = entry
+        .get(&format.project.outcome)
+        .and_then(Json::as_str)
+        .unwrap_or_default();
+    let reason = entry
+        .get(&format.project.reason)
+        .and_then(Json::as_str)
+        .unwrap_or_default();
     let t = precheck_t.unwrap_or("-");
     let attached = payload.to_ascii();
-    if outcome == format.outcomes.terminal_state.word && reason == format.outcomes.terminal_state.reasons.stall {
+    if outcome == format.outcomes.terminal_state.word
+        && reason == format.outcomes.terminal_state.reasons.stall
+    {
         return stall(project, folder, t, &attached);
     }
-    let backlog = if reason == format.outcomes.new_activity.reasons.backlog { backlog_paragraph() } else { String::new() };
+    let backlog = if reason == format.outcomes.new_activity.reasons.backlog {
+        backlog_paragraph()
+    } else {
+        String::new()
+    };
     format!(
         "You are a step of the {PRODUCT_NAME} orchestrator on the project \"{project}\" (folder {folder}), started by the \
          resident controller: nobody follows you in chat and nobody can answer during the step.\n\n\
@@ -79,5 +97,7 @@ fn backlog_paragraph() -> String {
 /// The dossier's own folder, as the prototype names it: the folder of its state file.
 fn dossier_folder() -> &'static str {
     let state = &words().dossier.state_file;
-    state.rsplit_once('/').map_or(state.as_str(), |(folder, _)| folder)
+    state
+        .rsplit_once('/')
+        .map_or(state.as_str(), |(folder, _)| folder)
 }

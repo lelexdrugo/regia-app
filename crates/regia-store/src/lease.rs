@@ -57,7 +57,13 @@ impl Store {
     /// # Errors
     ///
     /// As [`Store::acquire_lock`]. Refusals are outcomes, not errors.
-    pub fn acquire_lease(&self, task: TaskNumber, project: &ProjectId, holder: &Holder, ttl: Ttl) -> Result<LockOutcome, StoreError> {
+    pub fn acquire_lease(
+        &self,
+        task: TaskNumber,
+        project: &ProjectId,
+        holder: &Holder,
+        ttl: Ttl,
+    ) -> Result<LockOutcome, StoreError> {
         let (kind, key) = (&format().kinds.lease, task.key());
         let transition = self.transition(kind, &key, |doc, now| {
             let expires = expiry(now, ttl)?;
@@ -75,7 +81,9 @@ impl Store {
                 doc.insert(keys.stolen_at.clone(), Value::Null);
                 doc
             };
-            let Some(mut doc) = doc else { return Ok(Decision::Write(fresh(), Written::Taken)) };
+            let Some(mut doc) = doc else {
+                return Ok(Decision::Write(fresh(), Written::Taken));
+            };
             let mine = is_holder(&doc, holder);
             if !self.is_expired(&doc, now) {
                 if !mine {
@@ -107,10 +115,17 @@ impl Store {
     /// # Errors
     ///
     /// As [`Store::acquire_lock`].
-    pub fn heartbeat_lease(&self, task: TaskNumber, holder: &Holder, ttl: Option<Ttl>) -> Result<LockOutcome, StoreError> {
+    pub fn heartbeat_lease(
+        &self,
+        task: TaskNumber,
+        holder: &Holder,
+        ttl: Option<Ttl>,
+    ) -> Result<LockOutcome, StoreError> {
         let (kind, key) = (&format().kinds.lease, task.key());
         let transition = self.transition(kind, &key, |doc, now| {
-            let Some(mut doc) = doc else { return Ok(Decision::Exit(Exit::Absent)) };
+            let Some(mut doc) = doc else {
+                return Ok(Decision::Exit(Exit::Absent));
+            };
             if !is_holder(&doc, holder) {
                 return Ok(Decision::Exit(Exit::Foreign(doc)));
             }
@@ -119,8 +134,15 @@ impl Store {
             let (ttl, written) = match ttl {
                 Some(ttl) => (ttl, ttl.to_json()),
                 None => {
-                    let stored = doc.get(&keys.ttl_s).filter(|value| value.is_number()).cloned();
-                    match stored.as_ref().and_then(Value::as_f64).and_then(|secs| Ttl::from_secs_f64(secs).ok()) {
+                    let stored = doc
+                        .get(&keys.ttl_s)
+                        .filter(|value| value.is_number())
+                        .cloned();
+                    match stored
+                        .as_ref()
+                        .and_then(Value::as_f64)
+                        .and_then(|secs| Ttl::from_secs_f64(secs).ok())
+                    {
                         Some(ttl) => (ttl, stored.unwrap_or(Value::Null)),
                         None => return Ok(Decision::Exit(Exit::Foreign(doc))),
                     }
@@ -140,10 +162,16 @@ impl Store {
     /// # Errors
     ///
     /// When the database cannot be opened, read or written.
-    pub fn release_lease(&self, task: TaskNumber, holder: &Holder) -> Result<LockOutcome, StoreError> {
+    pub fn release_lease(
+        &self,
+        task: TaskNumber,
+        holder: &Holder,
+    ) -> Result<LockOutcome, StoreError> {
         let (kind, key) = (&format().kinds.lease, task.key());
         let transition = self.transition(kind, &key, |doc, _now| {
-            let Some(doc) = doc else { return Ok(Decision::Exit(Exit::Free)) };
+            let Some(doc) = doc else {
+                return Ok(Decision::Exit(Exit::Free));
+            };
             if !is_holder(&doc, holder) {
                 return Ok(Decision::Exit(Exit::Foreign(doc)));
             }
@@ -165,7 +193,8 @@ impl Store {
         let entries = rows.into_iter().map(|(key, doc)| {
             if doc.is_empty() {
                 let task = if !key.is_empty() && key.bytes().all(|byte| byte.is_ascii_digit()) {
-                    key.parse::<u64>().map_or(Value::String(key.clone()), Value::from)
+                    key.parse::<u64>()
+                        .map_or(Value::String(key.clone()), Value::from)
                 } else {
                     Value::String(key)
                 };
@@ -174,6 +203,8 @@ impl Store {
                 LeaseEntry::Lease(self.view(doc, now))
             }
         });
-        Ok(entries.filter(|entry| !expired_only || entry.is_expired()).collect())
+        Ok(entries
+            .filter(|entry| !expired_only || entry.is_expired())
+            .collect())
     }
 }

@@ -34,8 +34,16 @@ fn common(kind: &'static str, text: &str, max: usize) -> Result<(), InvalidValue
     Ok(())
 }
 
-fn only(kind: &'static str, text: &str, allowed: impl Fn(char) -> bool) -> Result<(), InvalidValue> {
-    if text.chars().all(allowed) { Ok(()) } else { refuse(kind, "has a character outside its alphabet") }
+fn only(
+    kind: &'static str,
+    text: &str,
+    allowed: impl Fn(char) -> bool,
+) -> Result<(), InvalidValue> {
+    if text.chars().all(allowed) {
+        Ok(())
+    } else {
+        refuse(kind, "has a character outside its alphabet")
+    }
 }
 
 mod sealed {
@@ -58,7 +66,16 @@ macro_rules! arg_value {
     )*};
 }
 
-arg_value!(IssueNumber, RepoSlug, GitRef, ModelId, Effort, DossierPath, AbsolutePath, Text);
+arg_value!(
+    IssueNumber,
+    RepoSlug,
+    GitRef,
+    ModelId,
+    Effort,
+    DossierPath,
+    AbsolutePath,
+    Text
+);
 
 /// A GitHub issue number, from 1 to 2³¹ − 1, the range of GraphQL's `Int`.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -74,7 +91,10 @@ impl IssueNumber {
         if value == 0 || value > i32::MAX as u64 {
             return refuse(Self::KIND, "out of range");
         }
-        Ok(Self { value, text: value.to_string() })
+        Ok(Self {
+            value,
+            text: value.to_string(),
+        })
     }
 
     pub fn parse(text: &str) -> Result<Self, InvalidValue> {
@@ -83,7 +103,10 @@ impl IssueNumber {
         if text.starts_with('0') {
             return refuse(Self::KIND, "has a leading zero");
         }
-        Self::new(text.parse().map_err(|_| InvalidValue { kind: Self::KIND, reason: "out of range" })?)
+        Self::new(text.parse().map_err(|_| InvalidValue {
+            kind: Self::KIND,
+            reason: "out of range",
+        })?)
     }
 
     pub fn get(&self) -> u64 {
@@ -115,11 +138,21 @@ impl RepoSlug {
             return refuse(Self::KIND, "has an invalid owner");
         }
         only(Self::KIND, owner, |c| c.is_ascii_alphanumeric() || c == '-')?;
-        if name.is_empty() || name.len() > 100 || name.starts_with('-') || name == "." || name.contains("..") {
+        if name.is_empty()
+            || name.len() > 100
+            || name.starts_with('-')
+            || name == "."
+            || name.contains("..")
+        {
             return refuse(Self::KIND, "has an invalid name");
         }
-        only(Self::KIND, name, |c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-'))?;
-        Ok(Self { text: text.to_owned(), slash: owner.len() })
+        only(Self::KIND, name, |c| {
+            c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-')
+        })?;
+        Ok(Self {
+            text: text.to_owned(),
+            slash: owner.len(),
+        })
     }
 
     pub fn owner(&self) -> &str {
@@ -146,7 +179,9 @@ impl GitRef {
 
     pub fn parse(text: &str) -> Result<Self, InvalidValue> {
         common(Self::KIND, text, 200)?;
-        only(Self::KIND, text, |c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-' | '/'))?;
+        only(Self::KIND, text, |c| {
+            c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-' | '/')
+        })?;
         if text.contains("..") || text.ends_with('.') {
             return refuse(Self::KIND, "has a misplaced dot");
         }
@@ -180,7 +215,9 @@ impl ModelId {
 
     pub fn parse(text: &str) -> Result<Self, InvalidValue> {
         common(Self::KIND, text, 64)?;
-        only(Self::KIND, text, |c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | ':' | '-'))?;
+        only(Self::KIND, text, |c| {
+            c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | ':' | '-')
+        })?;
         if !text.starts_with(|c: char| c.is_ascii_alphanumeric()) {
             return refuse(Self::KIND, "does not start with a letter or a digit");
         }
@@ -207,13 +244,23 @@ pub enum Effort {
 }
 
 impl Effort {
-    pub const ALL: [Effort; 6] = [Effort::Minimal, Effort::Low, Effort::Medium, Effort::High, Effort::Xhigh, Effort::Max];
+    pub const ALL: [Effort; 6] = [
+        Effort::Minimal,
+        Effort::Low,
+        Effort::Medium,
+        Effort::High,
+        Effort::Xhigh,
+        Effort::Max,
+    ];
 
     pub fn parse(text: &str) -> Result<Self, InvalidValue> {
         Self::ALL
             .into_iter()
             .find(|effort| effort.as_str() == text)
-            .ok_or(InvalidValue { kind: "effort", reason: "is not a known level" })
+            .ok_or(InvalidValue {
+                kind: "effort",
+                reason: "is not a known level",
+            })
     }
 
     pub fn as_str(&self) -> &'static str {
@@ -239,7 +286,9 @@ impl DossierPath {
 
     pub fn parse(text: &str) -> Result<Self, InvalidValue> {
         common(Self::KIND, text, 240)?;
-        only(Self::KIND, text, |c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-' | '/'))?;
+        only(Self::KIND, text, |c| {
+            c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-' | '/')
+        })?;
         if text.contains("..") {
             return refuse(Self::KIND, "has a misplaced dot");
         }
@@ -285,7 +334,9 @@ impl AbsolutePath {
     const KIND: &str = "absolute path";
 
     pub fn new(path: &Path) -> Result<Self, InvalidValue> {
-        let Some(text) = path.to_str() else { return refuse(Self::KIND, "is not valid Unicode") };
+        let Some(text) = path.to_str() else {
+            return refuse(Self::KIND, "is not valid Unicode");
+        };
         common(Self::KIND, text, 1024)?;
         if !path.is_absolute() {
             return refuse(Self::KIND, "is not absolute");
@@ -296,11 +347,21 @@ impl AbsolutePath {
             return refuse(Self::KIND, "is not on a drive");
         }
         let separators: &[char] = if cfg!(windows) { &['/', '\\'] } else { &['/'] };
-        if text.split(separators).any(|component| component == "." || component == "..") {
+        if text
+            .split(separators)
+            .any(|component| component == "." || component == "..")
+        {
             return refuse(Self::KIND, "has a misplaced dot");
         }
-        let text = if cfg!(windows) { text.replace('\\', "/") } else { text.to_owned() };
-        Ok(Self { text, path: path.to_path_buf() })
+        let text = if cfg!(windows) {
+            text.replace('\\', "/")
+        } else {
+            text.to_owned()
+        };
+        Ok(Self {
+            text,
+            path: path.to_path_buf(),
+        })
     }
 
     pub fn as_str(&self) -> &str {
@@ -321,7 +382,11 @@ impl AbsolutePath {
 
 /// `CON`, `NUL`, `COM1`… with or without an extension.
 fn reserved_on_windows(component: &str) -> bool {
-    let stem = component.split('.').next().unwrap_or("").to_ascii_uppercase();
+    let stem = component
+        .split('.')
+        .next()
+        .unwrap_or("")
+        .to_ascii_uppercase();
     match stem.as_str() {
         "CON" | "PRN" | "AUX" | "NUL" => true,
         _ => {
@@ -351,7 +416,10 @@ impl Text {
         if text.starts_with('-') {
             return refuse(Self::KIND, "starts with a dash");
         }
-        if text.chars().any(|c| c.is_control() && !matches!(c, '\t' | '\n' | '\r')) {
+        if text
+            .chars()
+            .any(|c| c.is_control() && !matches!(c, '\t' | '\n' | '\r'))
+        {
             return refuse(Self::KIND, "has a control character");
         }
         Ok(Self(text.to_owned()))
@@ -397,29 +465,65 @@ mod tests {
     #[test]
     fn typed_values_refuse_every_hostile_value() {
         for value in hostile() {
-            assert!(IssueNumber::parse(&value).is_err(), "issue number took {value:?}");
-            assert!(RepoSlug::parse(&value).is_err(), "repository took {value:?}");
+            assert!(
+                IssueNumber::parse(&value).is_err(),
+                "issue number took {value:?}"
+            );
+            assert!(
+                RepoSlug::parse(&value).is_err(),
+                "repository took {value:?}"
+            );
             assert!(GitRef::parse(&value).is_err(), "git ref took {value:?}");
             assert!(ModelId::parse(&value).is_err(), "model took {value:?}");
             assert!(Effort::parse(&value).is_err(), "effort took {value:?}");
-            assert!(DossierPath::parse(&value).is_err(), "dossier path took {value:?}");
-            assert!(AbsolutePath::new(Path::new(&value)).is_err(), "absolute path took {value:?}");
+            assert!(
+                DossierPath::parse(&value).is_err(),
+                "dossier path took {value:?}"
+            );
+            assert!(
+                AbsolutePath::new(Path::new(&value)).is_err(),
+                "absolute path took {value:?}"
+            );
         }
     }
 
     #[test]
     fn an_absolute_path_is_written_with_slashes_and_nothing_else_passes() {
-        let root = if cfg!(windows) { r"C:\Users\a b\x" } else { "/home/a b/x" };
+        let root = if cfg!(windows) {
+            r"C:\Users\a b\x"
+        } else {
+            "/home/a b/x"
+        };
         let path = AbsolutePath::new(Path::new(root)).unwrap();
-        assert_eq!(path.as_str(), if cfg!(windows) { "C:/Users/a b/x" } else { root });
+        assert_eq!(
+            path.as_str(),
+            if cfg!(windows) {
+                "C:/Users/a b/x"
+            } else {
+                root
+            }
+        );
         assert_eq!(path.as_path(), Path::new(root));
         let here = std::env::current_dir().unwrap();
         if cfg!(windows) {
             assert!(!AbsolutePath::new(&here).unwrap().as_str().contains('\\'));
         }
-        let mut refused = vec!["x", "./x", "x/../y"].into_iter().map(PathBuf::from).collect::<Vec<_>>();
+        let mut refused = vec!["x", "./x", "x/../y"]
+            .into_iter()
+            .map(PathBuf::from)
+            .collect::<Vec<_>>();
         if cfg!(windows) {
-            refused.extend([r"C:\a\..\b", r"C:\a\.\b", r"\\?\C:\x", r"\\server\share\x", r"\x", "C:x"].map(PathBuf::from));
+            refused.extend(
+                [
+                    r"C:\a\..\b",
+                    r"C:\a\.\b",
+                    r"\\?\C:\x",
+                    r"\\server\share\x",
+                    r"\x",
+                    "C:x",
+                ]
+                .map(PathBuf::from),
+            );
         } else {
             refused.extend(["/a/../b", "/a/./b", "/a\u{1b}b"].map(PathBuf::from));
         }
@@ -437,7 +541,10 @@ mod tests {
             let refused = value.is_empty() || value.starts_with('-');
             assert_eq!(Text::parse(&value).is_err(), refused, "{value:?}");
         }
-        assert!(Text::parse("\u{1b}[31m").is_err(), "an escape sequence is a control character");
+        assert!(
+            Text::parse("\u{1b}[31m").is_err(),
+            "an escape sequence is a control character"
+        );
         assert!(Text::parse(&"x".repeat(64 * 1024 + 1)).is_err());
     }
 
@@ -447,27 +554,65 @@ mod tests {
         assert!(IssueNumber::parse("0").is_err() && IssueNumber::parse("2147483648").is_err());
         let slug = RepoSlug::parse("octo-org/my.repo_2").unwrap();
         assert_eq!((slug.owner(), slug.name()), ("octo-org", "my.repo_2"));
-        for refused in ["octo--org/x", "octo-/x", "octo/", "/x", "octo/.", "octo/-x", "a/b/c"] {
+        for refused in [
+            "octo--org/x",
+            "octo-/x",
+            "octo/",
+            "/x",
+            "octo/.",
+            "octo/-x",
+            "a/b/c",
+        ] {
             assert!(RepoSlug::parse(refused).is_err(), "{refused}");
         }
         for branch in ["HEAD", "main", "lelexdrugo/regia-438-exec", "v1.2.3"] {
             assert!(GitRef::parse(branch).is_ok(), "{branch}");
         }
-        for refused in ["a//b", "a/", ".hidden", "a/.b", "x.lock", "a/x.lock", "a.", "a/-b"] {
+        for refused in [
+            "a//b", "a/", ".hidden", "a/.b", "x.lock", "a/x.lock", "a.", "a/-b",
+        ] {
             assert!(GitRef::parse(refused).is_err(), "{refused}");
         }
-        for model in ["opus", "claude-sonnet-4-5", "gpt-5.4-codex", "us.anthropic.claude:0"] {
+        for model in [
+            "opus",
+            "claude-sonnet-4-5",
+            "gpt-5.4-codex",
+            "us.anthropic.claude:0",
+        ] {
             assert!(ModelId::parse(model).is_ok(), "{model}");
         }
-        assert!(ModelId::parse(".x").is_err() && ModelId::parse("a b").is_err() && ModelId::parse("opus[1m]").is_err());
+        assert!(
+            ModelId::parse(".x").is_err()
+                && ModelId::parse("a b").is_err()
+                && ModelId::parse("opus[1m]").is_err()
+        );
         assert_eq!(Effort::parse("xhigh").unwrap(), Effort::Xhigh);
-        for path in ["tools/regia.py", ".regia/report/2026-11-10-438-x.md", "a_b-c.d"] {
+        for path in [
+            "tools/regia.py",
+            ".regia/report/2026-11-10-438-x.md",
+            "a_b-c.d",
+        ] {
             assert!(DossierPath::parse(path).is_ok(), "{path}");
         }
-        for refused in ["/abs", "a//b", "a/", "./a", "a/./b", "a.", "con", "docs/NUL.txt", "COM1", "tools/-x", "C:/x"] {
+        for refused in [
+            "/abs",
+            "a//b",
+            "a/",
+            "./a",
+            "a/./b",
+            "a.",
+            "con",
+            "docs/NUL.txt",
+            "COM1",
+            "tools/-x",
+            "C:/x",
+        ] {
             assert!(DossierPath::parse(refused).is_err(), "{refused}");
         }
-        assert_eq!(DossierPath::parse("tools/regia.py").unwrap().to_path(), PathBuf::from("tools").join("regia.py"));
+        assert_eq!(
+            DossierPath::parse("tools/regia.py").unwrap().to_path(),
+            PathBuf::from("tools").join("regia.py")
+        );
     }
 
     /// Whatever a constructor accepts keeps the properties the arguments rely on.

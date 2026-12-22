@@ -137,12 +137,24 @@ impl ProjectLever {
     pub fn parse(self, value: &str) -> Result<u64, LeverError> {
         let digits = pystr::strip(value);
         if digits.is_empty() || !digits.bytes().all(|byte| byte.is_ascii_digit()) {
-            return Err(LeverError::NotAnInteger { option: self.option(), value: value.to_owned() });
+            return Err(LeverError::NotAnInteger {
+                option: self.option(),
+                value: value.to_owned(),
+            });
         }
         let significant = digits.trim_start_matches('0');
-        let shown = if significant.is_empty() { "0" } else { significant };
+        let shown = if significant.is_empty() {
+            "0"
+        } else {
+            significant
+        };
         let (minimum, maximum) = self.limits();
-        let out_of_range = || LeverError::OutOfRange { option: self.option(), value: shown.to_owned(), minimum, maximum };
+        let out_of_range = || LeverError::OutOfRange {
+            option: self.option(),
+            value: shown.to_owned(),
+            minimum,
+            maximum,
+        };
         // More digits than a u64 holds: past any maximum; with none, a priority Python would take, refused here.
         let number: u64 = shown.parse().map_err(|_| out_of_range())?;
         if number < minimum || maximum.is_some_and(|maximum| number > maximum) {
@@ -155,18 +167,38 @@ impl ProjectLever {
 /// A value a lever does not take, with the option and the value as given.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum LeverError {
-    NotAnInteger { option: &'static str, value: String },
-    OutOfRange { option: &'static str, value: String, minimum: u64, maximum: Option<u64> },
+    NotAnInteger {
+        option: &'static str,
+        value: String,
+    },
+    OutOfRange {
+        option: &'static str,
+        value: String,
+        minimum: u64,
+        maximum: Option<u64>,
+    },
 }
 
 impl fmt::Display for LeverError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            LeverError::NotAnInteger { option, value } => write!(f, "{option} '{value}': expected an integer"),
-            LeverError::OutOfRange { option, value, minimum, maximum: Some(maximum) } => {
+            LeverError::NotAnInteger { option, value } => {
+                write!(f, "{option} '{value}': expected an integer")
+            }
+            LeverError::OutOfRange {
+                option,
+                value,
+                minimum,
+                maximum: Some(maximum),
+            } => {
                 write!(f, "{option} {value}: expected {minimum} to {maximum}")
             }
-            LeverError::OutOfRange { option, value, minimum, maximum: None } => write!(f, "{option} {value}: expected at least {minimum}"),
+            LeverError::OutOfRange {
+                option,
+                value,
+                minimum,
+                maximum: None,
+            } => write!(f, "{option} {value}: expected at least {minimum}"),
         }
     }
 }
@@ -178,7 +210,10 @@ impl std::error::Error for LeverError {}
 /// item that is not a repo's name is the error.
 pub fn products_list(value: &str, owner: &str) -> Result<Vec<String>, String> {
     let stripped = pystr::strip(value);
-    if crate::registry::no_products().iter().any(|none| *none == stripped.to_lowercase()) {
+    if crate::registry::no_products()
+        .iter()
+        .any(|none| *none == stripped.to_lowercase())
+    {
         return Ok(Vec::new());
     }
     stripped
@@ -202,8 +237,15 @@ fn repo_error(value: &str) -> String {
 /// rewritten where it is first and read where it is last, so a lever twice is refused.
 #[must_use]
 pub fn registry_key_count(body: &str, key: &str) -> usize {
-    let Some(block) = crate::registry::block(body) else { return 0 };
-    pystr::split_lines(block).into_iter().filter(|line| line.contains(':') && pystr::strip(line.split(':').next().unwrap_or_default()) == key).count()
+    let Some(block) = crate::registry::block(body) else {
+        return 0;
+    };
+    pystr::split_lines(block)
+        .into_iter()
+        .filter(|line| {
+            line.contains(':') && pystr::strip(line.split(':').next().unwrap_or_default()) == key
+        })
+        .count()
 }
 
 /// The headings of an Objective's sections and the mandate it gets when none is given, in the user's language.
@@ -217,9 +259,22 @@ pub struct ObjectiveWords<'a> {
 
 /// The body of a new Objective (R2, R7): the registry, one `key: value` a line, then its three sections.
 #[must_use]
-pub fn objective_body(registry: &[(&str, String)], words: &ObjectiveWords<'_>, objective: &str, definition_of_done: &str, mandate: &str) -> String {
-    let lines: Vec<String> = registry.iter().map(|(key, value)| format!("{key}: {value}")).collect();
-    let mandate = if mandate.is_empty() { words.mandate_to_come } else { mandate };
+pub fn objective_body(
+    registry: &[(&str, String)],
+    words: &ObjectiveWords<'_>,
+    objective: &str,
+    definition_of_done: &str,
+    mandate: &str,
+) -> String {
+    let lines: Vec<String> = registry
+        .iter()
+        .map(|(key, value)| format!("{key}: {value}"))
+        .collect();
+    let mandate = if mandate.is_empty() {
+        words.mandate_to_come
+    } else {
+        mandate
+    };
     format!(
         "<!-- {}\n{}\n-->\n\n## {}\n\n{objective}\n\n## {}\n\n{definition_of_done}\n\n## {}\n\n{mandate}\n",
         registry_marker(),
@@ -265,7 +320,11 @@ pub fn scaffold_files(values: &ScaffoldValues<'_>) -> Vec<ScaffoldFile> {
     let mut files: Vec<ScaffoldFile> = scaffold
         .files
         .iter()
-        .map(|model| ScaffoldFile { segments: vec![model.name.clone()], text: fill(&lf(&model.text), values), added: false })
+        .map(|model| ScaffoldFile {
+            segments: vec![model.name.clone()],
+            text: fill(&lf(&model.text), values),
+            added: false,
+        })
         .collect();
     files.push(ScaffoldFile {
         segments: vec![scaffold.added.folder.clone(), scaffold.added.file.clone()],
@@ -279,7 +338,12 @@ pub fn scaffold_files(values: &ScaffoldValues<'_>) -> Vec<ScaffoldFile> {
 #[must_use]
 pub fn scaffold_folders() -> Vec<String> {
     let scaffold = &format().scaffold;
-    scaffold.folders.iter().cloned().chain(std::iter::once(scaffold.added.folder.clone())).collect()
+    scaffold
+        .folders
+        .iter()
+        .cloned()
+        .chain(std::iter::once(scaffold.added.folder.clone()))
+        .collect()
 }
 
 /// A model's placeholders replaced one after the other, in the prototype's order.
@@ -294,7 +358,9 @@ fn fill(text: &str, values: &ScaffoldValues<'_>) -> String {
         (&placeholders.date, values.date),
     ]
     .into_iter()
-    .fold(text.to_owned(), |text, (placeholder, value)| text.replace(placeholder.as_str(), value))
+    .fold(text.to_owned(), |text, (placeholder, value)| {
+        text.replace(placeholder.as_str(), value)
+    })
 }
 
 /// A model as the prototype reads it, in text mode: `\r\n` and `\r` as `\n`.
@@ -313,7 +379,11 @@ pub fn scaffold_root_files() -> [&'static str; 2] {
 /// «Where the truth lives» alone when it is not; the file with the field where agents-md.md §3 puts it when the file
 /// lacks it, in the file's line ends and with the rest byte for byte; `None` when it has it, and stays as it is.
 #[must_use]
-pub fn scaffold_agents(existing: Option<&[u8]>, values: &ScaffoldValues<'_>, products: &[String]) -> Option<Vec<u8>> {
+pub fn scaffold_agents(
+    existing: Option<&[u8]>,
+    values: &ScaffoldValues<'_>,
+    products: &[String],
+) -> Option<Vec<u8>> {
     let field = truth_field(values, products);
     match existing {
         None => Some(field.into_bytes()),
@@ -326,8 +396,14 @@ pub fn scaffold_agents(existing: Option<&[u8]>, values: &ScaffoldValues<'_>, pro
 #[must_use]
 pub fn scaffold_claude(existing: Option<&[u8]>) -> Option<Vec<u8>> {
     let root = &format().scaffold.root;
-    let Some(text) = existing else { return Some(lf(&root.claude).into_bytes()) };
-    let line = regex::bytes::Regex::new(&format!(r"(?m-u)^[ \t]*{}[ \t]*\r?$", regex::escape(&root.claude_line))).expect("a valid pattern");
+    let Some(text) = existing else {
+        return Some(lf(&root.claude).into_bytes());
+    };
+    let line = regex::bytes::Regex::new(&format!(
+        r"(?m-u)^[ \t]*{}[ \t]*\r?$",
+        regex::escape(&root.claude_line)
+    ))
+    .expect("a valid pattern");
     if line.is_match(text) {
         return None;
     }
@@ -345,7 +421,10 @@ pub fn scaffold_claude(existing: Option<&[u8]>) -> Option<Vec<u8>> {
 /// each between backticks, or goes when there are none.
 fn truth_field(values: &ScaffoldValues<'_>, products: &[String]) -> String {
     let root = &format().scaffold.root;
-    let listed: Vec<String> = products.iter().map(|product| format!("`{product}`")).collect();
+    let listed: Vec<String> = products
+        .iter()
+        .map(|product| format!("`{product}`"))
+        .collect();
     let listed = listed.join(", ");
     fill(&lf(&root.agents), values)
         .split_inclusive('\n')
@@ -368,8 +447,15 @@ fn with_truth_field(text: &[u8], field: &str) -> Option<Vec<u8>> {
     }
     let end = line_end(text);
     let field = field.replace('\n', std::str::from_utf8(end).expect("an ASCII line end"));
-    let at = root.fields.iter().position(|title| *title == root.field).expect("the field is one of the fields");
-    let before = root.fields[..at].iter().rev().find_map(|title| section(title));
+    let at = root
+        .fields
+        .iter()
+        .position(|title| *title == root.field)
+        .expect("the field is one of the fields");
+    let before = root.fields[..at]
+        .iter()
+        .rev()
+        .find_map(|title| section(title));
     let after = root.fields.get(at + 1).and_then(|title| section(title));
     let pos = match (before, after) {
         (Some((_, stop)), _) => stop,
@@ -393,7 +479,11 @@ fn with_truth_field(text: &[u8], field: &str) -> Option<Vec<u8>> {
 
 /// The line end of a file the scaffold adds to: `\r\n` when it has one anywhere, `\n` otherwise (`_fine_riga`).
 fn line_end(text: &[u8]) -> &'static [u8] {
-    if text.windows(2).any(|pair| pair == b"\r\n") { b"\r\n" } else { b"\n" }
+    if text.windows(2).any(|pair| pair == b"\r\n") {
+        b"\r\n"
+    } else {
+        b"\n"
+    }
 }
 
 /// A heading of level 1 or 2 (`_intestazioni`): its line, its level, and its title stripped as Python strips it; `None`
@@ -405,8 +495,13 @@ type Heading = (usize, usize, Option<String>);
 fn headings(lines: &[&[u8]]) -> Vec<Heading> {
     static FENCE: OnceLock<regex::bytes::Regex> = OnceLock::new();
     static HEADING: OnceLock<regex::bytes::Regex> = OnceLock::new();
-    let fence = FENCE.get_or_init(|| regex::bytes::Regex::new(r"(?-u)^ {0,3}(`{3,}|~{3,})").expect("a valid pattern"));
-    let heading = HEADING.get_or_init(|| regex::bytes::Regex::new(r"(?-u)^ {0,3}(#{1,2})[ \t]+(.+?)[ \t]*\r?\n?$").expect("a valid pattern"));
+    let fence = FENCE.get_or_init(|| {
+        regex::bytes::Regex::new(r"(?-u)^ {0,3}(`{3,}|~{3,})").expect("a valid pattern")
+    });
+    let heading = HEADING.get_or_init(|| {
+        regex::bytes::Regex::new(r"(?-u)^ {0,3}(#{1,2})[ \t]+(.+?)[ \t]*\r?\n?$")
+            .expect("a valid pattern")
+    });
     let mut out = Vec::new();
     let mut open: Option<&[u8]> = None;
     for (index, line) in lines.iter().enumerate() {
@@ -422,7 +517,9 @@ fn headings(lines: &[&[u8]]) -> Vec<Heading> {
         if open.is_none()
             && let Some(found) = heading.captures(line)
         {
-            let title = std::str::from_utf8(&found[2]).ok().map(|title| pystr::strip(title).to_owned());
+            let title = std::str::from_utf8(&found[2])
+                .ok()
+                .map(|title| pystr::strip(title).to_owned());
             out.push((index, found[1].len(), title));
         }
     }
@@ -432,8 +529,13 @@ fn headings(lines: &[&[u8]]) -> Vec<Heading> {
 /// The lines of the section `## <title>`, as the prototype finds a field's section: from its heading to the next
 /// heading of level 1 or 2 or the end; `None` when there is none.
 fn section_of(headings: &[Heading], count: usize, title: &str) -> Option<(usize, usize)> {
-    let at = headings.iter().position(|(_, level, found)| *level == 2 && found.as_deref() == Some(title))?;
-    Some((headings[at].0, headings.get(at + 1).map_or(count, |(next, _, _)| *next)))
+    let at = headings
+        .iter()
+        .position(|(_, level, found)| *level == 2 && found.as_deref() == Some(title))?;
+    Some((
+        headings[at].0,
+        headings.get(at + 1).map_or(count, |(next, _, _)| *next),
+    ))
 }
 
 #[cfg(test)]
@@ -442,7 +544,13 @@ mod tests {
     use crate::registry::Registry;
 
     fn values() -> ScaffoldValues<'static> {
-        ScaffoldValues { id: "gamma", title: "A title", objective: 9, repo: "example/tracker", date: "2026-01-10" }
+        ScaffoldValues {
+            id: "gamma",
+            title: "A title",
+            objective: 9,
+            repo: "example/tracker",
+            date: "2026-01-10",
+        }
     }
 
     /// The levers' limits are inclusive, the value is read from its ASCII digits only, blanks around it allowed,
@@ -454,18 +562,39 @@ mod tests {
         assert_eq!(ProjectLever::Wip.parse("007"), Ok(7));
         assert_eq!(ProjectLever::Priority.parse("99"), Ok(99));
         for value in ["x", "-1", "2.5", "", "+3", "²", "٣", "1e3", "1_0"] {
-            assert!(matches!(ProjectLever::Wip.parse(value), Err(LeverError::NotAnInteger { .. })), "{value}");
+            assert!(
+                matches!(
+                    ProjectLever::Wip.parse(value),
+                    Err(LeverError::NotAnInteger { .. })
+                ),
+                "{value}"
+            );
         }
-        assert_eq!(ProjectLever::Wip.parse("11").unwrap_err().to_string(), "--wip 11: expected 1 to 10");
-        assert_eq!(ProjectLever::Wip.parse("0011").unwrap_err().to_string(), "--wip 11: expected 1 to 10");
-        assert_eq!(ProjectLever::Priority.parse("0").unwrap_err().to_string(), "--priority 0: expected at least 1");
-        assert_eq!(ProjectLever::Wip.parse("x").unwrap_err().to_string(), "--wip 'x': expected an integer");
+        assert_eq!(
+            ProjectLever::Wip.parse("11").unwrap_err().to_string(),
+            "--wip 11: expected 1 to 10"
+        );
+        assert_eq!(
+            ProjectLever::Wip.parse("0011").unwrap_err().to_string(),
+            "--wip 11: expected 1 to 10"
+        );
+        assert_eq!(
+            ProjectLever::Priority.parse("0").unwrap_err().to_string(),
+            "--priority 0: expected at least 1"
+        );
+        assert_eq!(
+            ProjectLever::Wip.parse("x").unwrap_err().to_string(),
+            "--wip 'x': expected an integer"
+        );
         assert!(ProjectLever::Wip.parse("99999999999999999999999").is_err());
     }
 
     #[test]
     fn products_read_as_lista_prodotti() {
-        assert_eq!(products_list(" o/a ,p/b,", "me"), Ok(vec!["o/a".to_owned(), "p/b".to_owned()]));
+        assert_eq!(
+            products_list(" o/a ,p/b,", "me"),
+            Ok(vec!["o/a".to_owned(), "p/b".to_owned()])
+        );
         assert_eq!(products_list("c", "me"), Ok(vec!["me/c".to_owned()]));
         for none in ["", "—", "-", "Nessuno", " nessuna "] {
             assert_eq!(products_list(none, "me"), Ok(Vec::new()), "{none}");
@@ -483,7 +612,10 @@ mod tests {
     #[test]
     fn a_key_is_counted_in_the_registry_alone() {
         let wip = ProjectLever::Wip.key();
-        let body = format!("<!-- {}\nid: a\n{wip}: 2\n{wip} : 5\n-->\n{wip}: 9\n", registry_marker());
+        let body = format!(
+            "<!-- {}\nid: a\n{wip}: 2\n{wip} : 5\n-->\n{wip}: 9\n",
+            registry_marker()
+        );
         assert_eq!(registry_key_count(&body, wip), 2);
         assert_eq!(registry_key_count(&body, "id"), 1);
         assert_eq!(registry_key_count("no block", wip), 0);
@@ -493,24 +625,55 @@ mod tests {
 
     #[test]
     fn the_objective_s_body_reads_back_as_its_registry() {
-        let words = ObjectiveWords { objective: "O", definition_of_done: "D", mandate: "M", mandate_to_come: "later" };
-        let body = objective_body(&[("id", "gamma".to_owned()), (ProjectLever::Wip.key(), "2".to_owned())], &words, "obj", "done", "");
-        assert!(body.ends_with("## O\n\nobj\n\n## D\n\ndone\n\n## M\n\nlater\n"), "{body}");
+        let words = ObjectiveWords {
+            objective: "O",
+            definition_of_done: "D",
+            mandate: "M",
+            mandate_to_come: "later",
+        };
+        let body = objective_body(
+            &[
+                ("id", "gamma".to_owned()),
+                (ProjectLever::Wip.key(), "2".to_owned()),
+            ],
+            &words,
+            "obj",
+            "done",
+            "",
+        );
+        assert!(
+            body.ends_with("## O\n\nobj\n\n## D\n\ndone\n\n## M\n\nlater\n"),
+            "{body}"
+        );
         let registry = Registry::parse(&body);
-        assert_eq!((registry.get("id"), registry.wip()), (Some("gamma"), Some("2")));
+        assert_eq!(
+            (registry.get("id"), registry.wip()),
+            (Some("gamma"), Some("2"))
+        );
     }
 
     /// A heading of level three is no field's heading (`_intestazioni` reads levels one and two): the field is still
     /// missing, and goes before the field after it.
     #[test]
     fn a_level_three_heading_is_no_field_s_heading() {
-        let lines: Vec<&[u8]> = vec![b"Rules.\n", b"### Where the truth lives\n", b"text\n", b"## Definition of done\n", b"- x\n"];
+        let lines: Vec<&[u8]> = vec![
+            b"Rules.\n",
+            b"### Where the truth lives\n",
+            b"text\n",
+            b"## Definition of done\n",
+            b"- x\n",
+        ];
         let found = headings(&lines);
         assert_eq!(found, vec![(3, 2, Some("Definition of done".to_owned()))]);
         let text = b"Rules.\n### Where the truth lives\ntext\n## Definition of done\n- x\n";
         let made = scaffold_agents(Some(text), &values(), &[]).expect("the field is missing");
         let made = String::from_utf8(made).unwrap();
-        assert!(made.starts_with("Rules.\n### Where the truth lives\ntext\n\n## Where the truth lives\n"), "{made}");
+        assert!(
+            made.starts_with(
+                "Rules.\n### Where the truth lives\ntext\n\n## Where the truth lives\n"
+            ),
+            "{made}"
+        );
         assert!(made.ends_with("\n\n## Definition of done\n- x\n"), "{made}");
     }
 
@@ -520,17 +683,37 @@ mod tests {
     fn the_scaffold_fills_its_models_in_the_prototype_s_order() {
         let files = scaffold_files(&values());
         assert_eq!(files.len(), 5);
-        assert!(files.iter().take(4).all(|file| !file.added && file.segments.len() == 1));
+        assert!(
+            files
+                .iter()
+                .take(4)
+                .all(|file| !file.added && file.segments.len() == 1)
+        );
         let added = files.last().unwrap();
         assert!(added.added && added.segments.len() == 2 && added.text.ends_with(".svg\n"));
         for file in &files {
-            assert!(!file.text.contains("{{") && !file.text.contains('\r'), "{:?}", file.segments);
+            assert!(
+                !file.text.contains("{{") && !file.text.contains('\r'),
+                "{:?}",
+                file.segments
+            );
         }
         let placeholders = &format().scaffold.placeholders;
-        let tricky = ScaffoldValues { title: &format!("t {}", placeholders.date), ..values() };
+        let tricky = ScaffoldValues {
+            title: &format!("t {}", placeholders.date),
+            ..values()
+        };
         let with_date = scaffold_files(&tricky);
-        assert!(with_date.iter().any(|file| file.text.contains("t 2026-01-10")), "the title's placeholder is replaced too");
-        assert_eq!(scaffold_folders().last().map(String::as_str), Some(added.segments[0].as_str()));
+        assert!(
+            with_date
+                .iter()
+                .any(|file| file.text.contains("t 2026-01-10")),
+            "the title's placeholder is replaced too"
+        );
+        assert_eq!(
+            scaffold_folders().last().map(String::as_str),
+            Some(added.segments[0].as_str())
+        );
         assert_eq!(scaffold_folders().len(), 4);
     }
 }

@@ -53,7 +53,10 @@ pub const PACKAGE_LIMIT: u64 = 512 << 20;
 
 /// The app's `tauri.conf.json`: the one place the update key is written, which the plugin reads as its
 /// configuration and this crate reads for the CLI.
-const TAURI_CONF: &str = include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../app/src-tauri/tauri.conf.json"));
+const TAURI_CONF: &str = include_str!(concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/../../app/src-tauri/tauri.conf.json"
+));
 
 #[derive(Debug, thiserror::Error)]
 pub enum UpdateError {
@@ -67,7 +70,9 @@ pub enum UpdateError {
     BadTag(String),
     #[error("GitHub answered HTTP {0}")]
     Status(u16),
-    #[error("GitHub limits how often a computer without an account may ask: try again within the hour")]
+    #[error(
+        "GitHub limits how often a computer without an account may ask: try again within the hour"
+    )]
     RateLimited,
     #[error("GitHub could not be reached")]
     Unreachable,
@@ -77,7 +82,9 @@ pub enum UpdateError {
     BadAnswer(String),
     #[error("no published release yet")]
     NoRelease,
-    #[error("no release has the tag {0}: a draft is visible only to an account that can write to the repository")]
+    #[error(
+        "no release has the tag {0}: a draft is visible only to an account that can write to the repository"
+    )]
     NoSuchTag(String),
     #[error("the release has no asset {0}")]
     MissingAsset(String),
@@ -102,7 +109,10 @@ pub fn pubkey() -> Option<&'static str> {
     static KEY: OnceLock<Option<String>> = OnceLock::new();
     KEY.get_or_init(|| {
         let conf: Value = serde_json::from_str(TAURI_CONF).ok()?;
-        conf["plugins"]["updater"]["pubkey"].as_str().filter(|key| !key.is_empty()).map(str::to_owned)
+        conf["plugins"]["updater"]["pubkey"]
+            .as_str()
+            .filter(|key| !key.is_empty())
+            .map(str::to_owned)
     })
     .as_deref()
 }
@@ -113,7 +123,9 @@ pub fn key_decodes(key: &str) -> bool {
 }
 
 fn text_of(base64: &str) -> Result<String> {
-    let bytes = STANDARD.decode(base64.trim()).map_err(|error| UpdateError::BadSignature(error.to_string()))?;
+    let bytes = STANDARD
+        .decode(base64.trim())
+        .map_err(|error| UpdateError::BadSignature(error.to_string()))?;
     String::from_utf8(bytes).map_err(|_| UpdateError::BadSignature("not text".to_owned()))
 }
 
@@ -133,8 +145,14 @@ impl Token {
         let text = std::str::from_utf8(stdout).map_err(|_| UpdateError::NotSignedIn)?;
         let token = text.strip_suffix('\n').unwrap_or(text);
         let token = token.strip_suffix('\r').unwrap_or(token);
-        let shaped = !token.is_empty() && token.len() <= 1024 && token.bytes().all(|byte| byte.is_ascii_graphic());
-        if shaped { Ok(Token(token.to_owned())) } else { Err(UpdateError::NotSignedIn) }
+        let shaped = !token.is_empty()
+            && token.len() <= 1024
+            && token.bytes().all(|byte| byte.is_ascii_graphic());
+        if shaped {
+            Ok(Token(token.to_owned()))
+        } else {
+            Err(UpdateError::NotSignedIn)
+        }
     }
 
     /// `gh auth token --hostname=github.com`, through the pinned `gh` and its allow-listed environment.
@@ -187,8 +205,14 @@ impl Selector {
                 let shaped = tag.len() <= 64
                     && tag.starts_with('v')
                     && tag[1..].starts_with(|c: char| c.is_ascii_digit())
-                    && tag.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '+'));
-                if shaped { Ok(Selector::Tag(tag.to_owned())) } else { Err(UpdateError::BadTag(tag.to_owned())) }
+                    && tag
+                        .chars()
+                        .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '+'));
+                if shaped {
+                    Ok(Selector::Tag(tag.to_owned()))
+                } else {
+                    Err(UpdateError::BadTag(tag.to_owned()))
+                }
             }
         }
     }
@@ -242,7 +266,13 @@ pub struct Answer {
 pub trait Transport {
     /// GET `url` with `Accept: accept`, and `bearer` in `Authorization` when there is one. No redirect is
     /// followed, and a 2xx body is read to at most `limit` bytes.
-    fn get(&self, url: &str, bearer: Option<&Token>, accept: &'static str, limit: u64) -> Result<Answer>;
+    fn get(
+        &self,
+        url: &str,
+        bearer: Option<&Token>,
+        accept: &'static str,
+        limit: u64,
+    ) -> Result<Answer>;
 }
 
 /// GETs over the system's TLS and its roots, as the usage probes make them (threat model §3.12): no redirect
@@ -271,7 +301,10 @@ impl Https {
     }
 
     fn configured(https_only: bool) -> Https {
-        let tls = TlsConfig::builder().provider(TlsProvider::NativeTls).root_certs(RootCerts::PlatformVerifier).build();
+        let tls = TlsConfig::builder()
+            .provider(TlsProvider::NativeTls)
+            .root_certs(RootCerts::PlatformVerifier)
+            .build();
         let config = Agent::config_builder()
             .https_only(https_only)
             .max_redirects(0)
@@ -280,28 +313,56 @@ impl Https {
             .timeout_connect(Some(Duration::from_secs(15)))
             .timeout_per_read(Some(Duration::from_secs(30)))
             .timeout_global(Some(Duration::from_secs(15 * 60)))
-            .user_agent(format!("{PRODUCT_NAME}-update/{}", env!("CARGO_PKG_VERSION")))
+            .user_agent(format!(
+                "{PRODUCT_NAME}-update/{}",
+                env!("CARGO_PKG_VERSION")
+            ))
             .tls_config(tls)
             .build();
-        Https { agent: config.into() }
+        Https {
+            agent: config.into(),
+        }
     }
 }
 
 impl Transport for Https {
-    fn get(&self, url: &str, bearer: Option<&Token>, accept: &'static str, limit: u64) -> Result<Answer> {
-        let mut request = self.agent.get(url).header("Accept", accept).header("X-GitHub-Api-Version", API_VERSION);
+    fn get(
+        &self,
+        url: &str,
+        bearer: Option<&Token>,
+        accept: &'static str,
+        limit: u64,
+    ) -> Result<Answer> {
+        let mut request = self
+            .agent
+            .get(url)
+            .header("Accept", accept)
+            .header("X-GitHub-Api-Version", API_VERSION);
         if let Some(token) = bearer {
             request = request.header("Authorization", token.bearer());
         }
         let mut answer = request.call().map_err(failure)?;
         let status = answer.status().as_u16();
-        let location = answer.headers().get("location").and_then(|value| value.to_str().ok()).map(str::to_owned);
+        let location = answer
+            .headers()
+            .get("location")
+            .and_then(|value| value.to_str().ok())
+            .map(str::to_owned);
         let body = if (200..300).contains(&status) {
-            answer.body_mut().with_config().limit(limit).read_to_vec().map_err(failure)?
+            answer
+                .body_mut()
+                .with_config()
+                .limit(limit)
+                .read_to_vec()
+                .map_err(failure)?
         } else {
             Vec::new()
         };
-        Ok(Answer { status, location, body })
+        Ok(Answer {
+            status,
+            location,
+            body,
+        })
     }
 }
 
@@ -310,7 +371,9 @@ fn failure(error: ureq::Error) -> UpdateError {
     match error {
         ureq::Error::StatusCode(code) => UpdateError::Status(code),
         ureq::Error::Timeout(_) => UpdateError::Timeout,
-        ureq::Error::BodyExceedsLimit(limit) => UpdateError::BadAnswer(format!("more than {limit} bytes")),
+        ureq::Error::BodyExceedsLimit(limit) => {
+            UpdateError::BadAnswer(format!("more than {limit} bytes"))
+        }
         ureq::Error::RequireHttpsOnly(_) => UpdateError::Insecure("a URL".to_owned()),
         _ => UpdateError::Unreachable,
     }
@@ -326,14 +389,20 @@ impl Channel<Https> {
     /// The product's channel: [`API`] over [`Https`].
     #[must_use]
     pub fn github() -> Channel<Https> {
-        Channel { base: API.to_owned(), transport: Https::new() }
+        Channel {
+            base: API.to_owned(),
+            transport: Https::new(),
+        }
     }
 }
 
 impl<T: Transport> Channel<T> {
     /// Another API root and transport, for a test. The token still goes only to `base`.
     pub fn at(base: &str, transport: T) -> Channel<T> {
-        Channel { base: base.trim_end_matches('/').to_owned(), transport }
+        Channel {
+            base: base.trim_end_matches('/').to_owned(),
+            transport,
+        }
     }
 
     /// The transport, for a test that looks at what was asked.
@@ -365,15 +434,23 @@ impl<T: Transport> Channel<T> {
     pub fn release(&self, token: Option<&Token>, selector: &Selector) -> Result<Release> {
         match selector {
             Selector::Latest => {
-                let body = self.api_json(token, &self.repo("/releases/latest"))?.ok_or(UpdateError::NoRelease)?;
-                serde_json::from_slice(&body).map_err(|error| UpdateError::BadAnswer(error.to_string()))
+                let body = self
+                    .api_json(token, &self.repo("/releases/latest"))?
+                    .ok_or(UpdateError::NoRelease)?;
+                serde_json::from_slice(&body)
+                    .map_err(|error| UpdateError::BadAnswer(error.to_string()))
             }
             Selector::Tag(tag) => {
                 // The listing has the drafts the token's account can see; a lookup by tag would not.
-                let body = self.api_json(token, &self.repo("/releases?per_page=100"))?.unwrap_or_default();
-                let releases: Vec<Release> =
-                    serde_json::from_slice(&body).map_err(|error| UpdateError::BadAnswer(error.to_string()))?;
-                releases.into_iter().find(|release| &release.tag_name == tag).ok_or_else(|| UpdateError::NoSuchTag(tag.clone()))
+                let body = self
+                    .api_json(token, &self.repo("/releases?per_page=100"))?
+                    .unwrap_or_default();
+                let releases: Vec<Release> = serde_json::from_slice(&body)
+                    .map_err(|error| UpdateError::BadAnswer(error.to_string()))?;
+                releases
+                    .into_iter()
+                    .find(|release| &release.tag_name == tag)
+                    .ok_or_else(|| UpdateError::NoSuchTag(tag.clone()))
             }
         }
     }
@@ -381,14 +458,22 @@ impl<T: Transport> Channel<T> {
     /// An asset's bytes. The API answers 200 with them, or a redirect to a signed URL of the storage, which is
     /// followed once, over https and without the token.
     pub fn download(&self, token: Option<&Token>, asset: &Asset, limit: u64) -> Result<Vec<u8>> {
-        let first = self.transport.get(&self.asset_url(asset), token, OCTET, limit)?;
+        let first = self
+            .transport
+            .get(&self.asset_url(asset), token, OCTET, limit)?;
         match first.status {
             200 => Ok(first.body),
             301 | 302 | 303 | 307 | 308 => {
-                let location = first.location.ok_or_else(|| UpdateError::BadAnswer("a redirect with no target".to_owned()))?;
-                let target = url::Url::parse(&location).map_err(|error| UpdateError::BadAnswer(error.to_string()))?;
+                let location = first.location.ok_or_else(|| {
+                    UpdateError::BadAnswer("a redirect with no target".to_owned())
+                })?;
+                let target = url::Url::parse(&location)
+                    .map_err(|error| UpdateError::BadAnswer(error.to_string()))?;
                 if target.scheme() != "https" && self.base.starts_with("https:") {
-                    return Err(UpdateError::Insecure(format!("the storage of {}", asset.name)));
+                    return Err(UpdateError::Insecure(format!(
+                        "the storage of {}",
+                        asset.name
+                    )));
                 }
                 let second = self.transport.get(target.as_str(), None, OCTET, limit)?;
                 match second.status {
@@ -403,7 +488,8 @@ impl<T: Transport> Channel<T> {
     /// The release's `latest.json`, as JSON: what the app hands to the plugin and the CLI reads.
     pub fn manifest(&self, token: Option<&Token>, release: &Release) -> Result<Value> {
         let bytes = self.download(token, release.asset(MANIFEST)?, MANIFEST_LIMIT)?;
-        serde_json::from_slice(&bytes).map_err(|error| UpdateError::BadAnswer(format!("{MANIFEST}: {error}")))
+        serde_json::from_slice(&bytes)
+            .map_err(|error| UpdateError::BadAnswer(format!("{MANIFEST}: {error}")))
     }
 }
 
@@ -419,13 +505,20 @@ fn refusal(status: u16, token: Option<&Token>) -> UpdateError {
 /// The release's asset a manifest's `url` names, by the file name the URL ends with. The URL itself is never
 /// requested; one that is not https is refused all the same (V21).
 pub fn asset_for<'a>(release: &'a Release, url: &str) -> Result<&'a Asset> {
-    let parsed = url::Url::parse(url).map_err(|_| UpdateError::BadAnswer(format!("{url} is not a URL")))?;
+    let parsed =
+        url::Url::parse(url).map_err(|_| UpdateError::BadAnswer(format!("{url} is not a URL")))?;
     if parsed.scheme() != "https" {
         return Err(UpdateError::Insecure(url.to_owned()));
     }
     // The names `release.yml` gives need no escaping, so a `%` is refused rather than decoded.
-    let name = parsed.path_segments().and_then(|mut segments| segments.next_back()).unwrap_or_default();
-    let shaped = !name.is_empty() && name.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-' | '+'));
+    let name = parsed
+        .path_segments()
+        .and_then(|mut segments| segments.next_back())
+        .unwrap_or_default();
+    let shaped = !name.is_empty()
+        && name
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-' | '+'));
     if !shaped {
         return Err(UpdateError::BadAnswer(format!("{url} names no file")));
     }
@@ -434,8 +527,12 @@ pub fn asset_for<'a>(release: &'a Release, url: &str) -> Result<&'a Asset> {
 
 /// The version a manifest announces, as the plugin reads it: `version` (or `name`), with an optional `v`.
 pub fn manifest_version(manifest: &Value) -> Result<Version> {
-    let text = manifest["version"].as_str().or_else(|| manifest["name"].as_str()).unwrap_or_default();
-    Version::parse(text.trim_start_matches('v')).map_err(|error| UpdateError::BadAnswer(format!("version {text:?}: {error}")))
+    let text = manifest["version"]
+        .as_str()
+        .or_else(|| manifest["name"].as_str())
+        .unwrap_or_default();
+    Version::parse(text.trim_start_matches('v'))
+        .map_err(|error| UpdateError::BadAnswer(format!("version {text:?}: {error}")))
 }
 
 /// The manifest's key for the CLI of this system: `cli-<os>-<arch>`, beside the app's `<os>-<arch>` keys,
@@ -471,7 +568,12 @@ pub struct Offer {
 
 /// The entry `key` of the manifest, if the release is newer than `current`: an equal or lower version is no
 /// update, so a downgrade is never offered (V21).
-pub fn offer(manifest: &Value, release: &Release, current: &Version, key: &str) -> Result<Option<Offer>> {
+pub fn offer(
+    manifest: &Value,
+    release: &Release,
+    current: &Version,
+    key: &str,
+) -> Result<Option<Offer>> {
     let version = manifest_version(manifest)?;
     if version <= *current {
         return Ok(None);
@@ -481,7 +583,11 @@ pub fn offer(manifest: &Value, release: &Release, current: &Version, key: &str) 
         return Err(UpdateError::NoEntry(key.to_owned()));
     };
     let asset = asset_for(release, url)?.clone();
-    Ok(Some(Offer { version, asset, signature: signature.to_owned() }))
+    Ok(Some(Offer {
+        version,
+        asset,
+        signature: signature.to_owned(),
+    }))
 }
 
 /// minisign's check of `bytes` with `pubkey`, both in the plugin's base64 form, and of the version the
@@ -493,14 +599,21 @@ pub fn verify(bytes: &[u8], signature: &str, pubkey: &str, version: &Version) ->
         .map_err(|error| UpdateError::BadSignature(format!("the key: {error}")))?;
     let signature = minisign_verify::Signature::decode(&text_of(signature)?)
         .map_err(|error| UpdateError::BadSignature(format!("the signature: {error}")))?;
-    key.verify(bytes, &signature, true).map_err(|error| UpdateError::BadSignature(error.to_string()))?;
-    let signed = signature.trusted_comment().split('\t').find_map(|field| field.strip_prefix("version:"));
+    key.verify(bytes, &signature, true)
+        .map_err(|error| UpdateError::BadSignature(error.to_string()))?;
+    let signed = signature
+        .trusted_comment()
+        .split('\t')
+        .find_map(|field| field.strip_prefix("version:"));
     let Some(signed) = signed else {
         return Err(UpdateError::UnsignedVersion);
     };
     match Version::parse(signed.trim_start_matches('v')) {
         Ok(signed) if signed == *version => Ok(()),
-        _ => Err(UpdateError::VersionMismatch { signed: signed.to_owned(), offered: version.to_string() }),
+        _ => Err(UpdateError::VersionMismatch {
+            signed: signed.to_owned(),
+            offered: version.to_string(),
+        }),
     }
 }
 

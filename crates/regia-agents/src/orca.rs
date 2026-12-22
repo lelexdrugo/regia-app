@@ -23,13 +23,17 @@ use std::thread;
 use std::time::{Duration, Instant, SystemTime};
 
 use regex::Regex;
-use regia_exec::{AbsolutePath, Args, Effort, ExecError, Limits, Pin, Program, Search, Text, neutral_folder, orca};
+use regia_exec::{
+    AbsolutePath, Args, Effort, ExecError, Limits, Pin, Program, Search, Text, neutral_folder, orca,
+};
 use regia_identity::state_dir;
 use regia_store::WallTime;
 use serde_json::{Value, json};
 
 use crate::cli::{Files, steps_folder};
-use crate::launch::{Dry, LaunchError, LaunchRequest, LaunchSurface, Receipt, SurfaceKind, launch_with_fallback};
+use crate::launch::{
+    Dry, LaunchError, LaunchRequest, LaunchSurface, Receipt, SurfaceKind, launch_with_fallback,
+};
 use crate::{AgentService, Cli, Env, ServiceId, WakeOutcome, children};
 
 /// Past this many characters the prompt goes in a file: the prototype's limit, well under what a
@@ -84,7 +88,13 @@ impl Orca {
     /// The surface over `env`, where the agents' folders are read, with the state folder of this
     /// process and `orca` found as setup finds it.
     pub fn new(env: Env) -> Orca {
-        Orca { env, state: state_dir(), pin: None, search: None, waits: OrcaWaits::default() }
+        Orca {
+            env,
+            state: state_dir(),
+            pin: None,
+            search: None,
+            waits: OrcaWaits::default(),
+        }
     }
 
     #[must_use]
@@ -123,22 +133,65 @@ impl Orca {
     }
 
     /// `orca <args>`, in `folder`: the `result` of its answer, or what went wrong.
-    fn call(&self, pin: &Pin, name: &'static str, args: Args, folder: &Path, timeout: Duration) -> Result<Value, Call> {
-        let output = pin.launch(args, folder).limits(Limits { timeout, ..Limits::default() }).run().map_err(|error| Call::Run(name, error))?;
+    fn call(
+        &self,
+        pin: &Pin,
+        name: &'static str,
+        args: Args,
+        folder: &Path,
+        timeout: Duration,
+    ) -> Result<Value, Call> {
+        let output = pin
+            .launch(args, folder)
+            .limits(Limits {
+                timeout,
+                ..Limits::default()
+            })
+            .run()
+            .map_err(|error| Call::Run(name, error))?;
         let shown = || {
-            let text = if output.stdout.is_empty() { &output.stderr } else { &output.stdout };
-            String::from_utf8_lossy(text).chars().take(300).collect::<String>()
+            let text = if output.stdout.is_empty() {
+                &output.stderr
+            } else {
+                &output.stdout
+            };
+            String::from_utf8_lossy(text)
+                .chars()
+                .take(300)
+                .collect::<String>()
         };
-        let code = output.status.code().map_or_else(|| output.status.to_string(), |code| code.to_string());
-        let answer: Value = serde_json::from_slice(&output.stdout)
-            .map_err(|_| Call::Answer(format!("orca {name}: an answer that is not JSON (exit {code}): {}", shown())))?;
+        let code = output
+            .status
+            .code()
+            .map_or_else(|| output.status.to_string(), |code| code.to_string());
+        let answer: Value = serde_json::from_slice(&output.stdout).map_err(|_| {
+            Call::Answer(format!(
+                "orca {name}: an answer that is not JSON (exit {code}): {}",
+                shown()
+            ))
+        })?;
         if answer.get("ok").and_then(Value::as_bool) != Some(true) {
             let error = answer.get("error");
-            let field = |key: &str| error.and_then(|error| error.get(key)).and_then(Value::as_str).unwrap_or_default().to_owned();
-            let code = Some(field("code")).filter(|code| !code.is_empty()).unwrap_or_else(|| "error".to_owned());
-            return Err(Call::Answer(format!("orca {name}: {code}: {}", field("message"))));
+            let field = |key: &str| {
+                error
+                    .and_then(|error| error.get(key))
+                    .and_then(Value::as_str)
+                    .unwrap_or_default()
+                    .to_owned()
+            };
+            let code = Some(field("code"))
+                .filter(|code| !code.is_empty())
+                .unwrap_or_else(|| "error".to_owned());
+            return Err(Call::Answer(format!(
+                "orca {name}: {code}: {}",
+                field("message")
+            )));
         }
-        Ok(answer.get("result").filter(|result| !result.is_null()).cloned().unwrap_or_else(|| json!({})))
+        Ok(answer
+            .get("result")
+            .filter(|result| !result.is_null())
+            .cloned()
+            .unwrap_or_else(|| json!({})))
     }
 
     /// Whether the runtime is reachable, or why not.
@@ -146,7 +199,9 @@ impl Orca {
         let mut reason = String::new();
         for attempt in 0..2 {
             match self.call(pin, "status", orca::status(), folder, self.waits.check) {
-                Ok(result) if result.pointer("/runtime/reachable") == Some(&Value::Bool(true)) => return Ok(()),
+                Ok(result) if result.pointer("/runtime/reachable") == Some(&Value::Bool(true)) => {
+                    return Ok(());
+                }
                 Ok(_) => reason = "reachable is not true".to_owned(),
                 Err(error) => reason = error.to_string(),
             }
@@ -161,14 +216,27 @@ impl Orca {
     /// one whose first message starts with the marker, because Orca first starts a short session that
     /// names the chat and only quotes the prompt; for codex one that holds the marker in its first
     /// lines. Waited for until the deadline.
-    fn find_session(&self, service: &AgentService, folder: &Path, before: &BTreeSet<PathBuf>, marker: &str) -> Found {
+    fn find_session(
+        &self,
+        service: &AgentService,
+        folder: &Path,
+        before: &BTreeSet<PathBuf>,
+        marker: &str,
+    ) -> Found {
         let deadline = Instant::now() + self.waits.session;
         let mut quoted = false;
         loop {
             let mut fresh: Vec<(SystemTime, PathBuf)> = session_files(service, &self.env, folder)
                 .into_iter()
                 .filter(|path| !before.contains(path))
-                .map(|path| (fs::metadata(&path).and_then(|meta| meta.modified()).unwrap_or(SystemTime::UNIX_EPOCH), path))
+                .map(|path| {
+                    (
+                        fs::metadata(&path)
+                            .and_then(|meta| meta.modified())
+                            .unwrap_or(SystemTime::UNIX_EPOCH),
+                        path,
+                    )
+                })
                 .collect();
             fresh.sort();
             for (_, path) in fresh {
@@ -202,7 +270,10 @@ impl Call {
     /// Whether `orca` ran: an answer, a deadline or a cap say it did.
     fn started(&self) -> bool {
         match self {
-            Call::Run(_, error) => matches!(error, ExecError::TimedOut { .. } | ExecError::TooMuchOutput { .. }),
+            Call::Run(_, error) => matches!(
+                error,
+                ExecError::TimedOut { .. } | ExecError::TooMuchOutput { .. }
+            ),
             Call::Answer(_) => true,
         }
     }
@@ -220,7 +291,9 @@ impl std::fmt::Display for Call {
 enum Found {
     Session(String, PathBuf),
     /// Whether a new file quoted the marker without starting with it: Orca's naming session.
-    Nothing { quoted: bool },
+    Nothing {
+        quoted: bool,
+    },
 }
 
 impl LaunchSurface for Orca {
@@ -230,9 +303,11 @@ impl LaunchSurface for Orca {
 
     fn launch(&self, request: &LaunchRequest) -> Result<Receipt, LaunchError> {
         let pin = self.pin()?;
-        let folder = AbsolutePath::new(&request.folder).map_err(|error| LaunchError::before(error.to_string()))?;
-        self.reachable(&pin, &request.folder)
-            .map_err(|reason| LaunchError::before(format!("Orca is not reachable (`orca status`: {reason})")))?;
+        let folder = AbsolutePath::new(&request.folder)
+            .map_err(|error| LaunchError::before(error.to_string()))?;
+        self.reachable(&pin, &request.folder).map_err(|reason| {
+            LaunchError::before(format!("Orca is not reachable (`orca status`: {reason})"))
+        })?;
         self.call(&pin, "worktree show", orca::worktree_show(&folder), &request.folder, self.waits.check).map_err(|error| {
             LaunchError::before(format!(
                 "{} is not a workspace of Orca, and the Orca surface launches only in its workspaces: {error}",
@@ -240,7 +315,10 @@ impl LaunchSurface for Orca {
             ))
         })?;
 
-        let files = Files::reserve(&steps_folder(self.state.as_deref(), &request.label)?, &request.prompt)?;
+        let files = Files::reserve(
+            &steps_folder(self.state.as_deref(), &request.label)?,
+            &request.prompt,
+        )?;
         let text = argument(&request.prompt, &files.prompt)?;
         let marker = marker(text.as_str());
         let service = AgentService::known(request.service);
@@ -249,21 +327,46 @@ impl LaunchSurface for Orca {
         let mut effort = request.effort;
         if let (Some(level), None) = (effort, &request.model) {
             // Orca refuses `--effort` without `--model` before it creates anything.
-            warnings.push(format!("effort {} without a model: Orca refuses it, launched without", level.as_str()));
+            warnings.push(format!(
+                "effort {} without a model: Orca refuses it, launched without",
+                level.as_str()
+            ));
             effort = None;
         }
         let mut receipt = Receipt::new(SurfaceKind::Orca, request);
         let agent_launch = |effort: Option<Effort>| {
-            let args = orca::agent_launch(service.program(), &folder, &text, request.model.as_ref(), effort)
-                .map_err(|error| LaunchError::before(error.to_string()))?;
-            self.call(&pin, "agent launch", args, &request.folder, self.waits.launch).map_err(|error| {
-                if error.started() { LaunchError::AfterEffect(error.to_string()) } else { LaunchError::before(error.to_string()) }
+            let args = orca::agent_launch(
+                service.program(),
+                &folder,
+                &text,
+                request.model.as_ref(),
+                effort,
+            )
+            .map_err(|error| LaunchError::before(error.to_string()))?;
+            self.call(
+                &pin,
+                "agent launch",
+                args,
+                &request.folder,
+                self.waits.launch,
+            )
+            .map_err(|error| {
+                if error.started() {
+                    LaunchError::AfterEffect(error.to_string())
+                } else {
+                    LaunchError::before(error.to_string())
+                }
             })
         };
         let result = match (agent_launch(effort), effort) {
             // Refused before anything is created: once more without it.
-            (Err(LaunchError::AfterEffect(error)), Some(level)) if error.contains("does not support effort") => {
-                warnings.push(format!("effort {} is not supported by Orca for this model: launched without", level.as_str()));
+            (Err(LaunchError::AfterEffect(error)), Some(level))
+                if error.contains("does not support effort") =>
+            {
+                warnings.push(format!(
+                    "effort {} is not supported by Orca for this model: launched without",
+                    level.as_str()
+                ));
                 effort = None;
                 agent_launch(None)
             }
@@ -274,13 +377,25 @@ impl LaunchSurface for Orca {
         let outcome = result.get("outcome");
         let orca_session = ["sessionId", "handle"]
             .iter()
-            .find_map(|key| outcome.and_then(|outcome| outcome.get(*key)).and_then(Value::as_str).filter(|id| !id.is_empty()))
+            .find_map(|key| {
+                outcome
+                    .and_then(|outcome| outcome.get(*key))
+                    .and_then(Value::as_str)
+                    .filter(|id| !id.is_empty())
+            })
             .map(str::to_owned);
         let Some(orca_session) = orca_session else {
             let shown: String = result.to_string().chars().take(300).collect();
-            return Err(LaunchError::AfterEffect(format!("orca agent launch returned no session: {shown}")));
+            return Err(LaunchError::AfterEffect(format!(
+                "orca agent launch returned no session: {shown}"
+            )));
         };
-        let (session, transcript) = match self.find_session(&service, &request.folder, &before, &marker) {
+        let (session, transcript) = match self.find_session(
+            &service,
+            &request.folder,
+            &before,
+            &marker,
+        ) {
             Found::Session(session, path) => (Some(session), Some(path.display().to_string())),
             Found::Nothing { quoted } => {
                 warnings.push(if quoted {
@@ -292,8 +407,14 @@ impl LaunchSurface for Orca {
             }
         };
         let log = json!({"started": receipt.started, "launch": result, "warnings": warnings});
-        if let Err(error) = fs::write(&files.log, serde_json::to_vec_pretty(&log).unwrap_or_default()) {
-            warnings.push(format!("cannot write the log {}: {error}", files.log.display()));
+        if let Err(error) = fs::write(
+            &files.log,
+            serde_json::to_vec_pretty(&log).unwrap_or_default(),
+        ) {
+            warnings.push(format!(
+                "cannot write the log {}: {error}",
+                files.log.display()
+            ));
         }
         receipt.effort = effort.map(|level| level.as_str());
         receipt.resume = session.as_deref().map(|session| service.resume(session));
@@ -304,8 +425,14 @@ impl LaunchSurface for Orca {
         receipt.prompt_file = Some(files.prompt.display().to_string());
         receipt.warnings = warnings;
         receipt.orca_session = Some(orca_session);
-        receipt.workspace = result.get("worktreeId").and_then(Value::as_str).map(str::to_owned);
-        receipt.visible = outcome.and_then(|outcome| outcome.get("kind")).and_then(Value::as_str).map(str::to_owned);
+        receipt.workspace = result
+            .get("worktreeId")
+            .and_then(Value::as_str)
+            .map(str::to_owned);
+        receipt.visible = outcome
+            .and_then(|outcome| outcome.get("kind"))
+            .and_then(Value::as_str)
+            .map(str::to_owned);
         receipt.marker = Some(marker);
         Ok(receipt)
     }
@@ -333,8 +460,15 @@ fn argument(prompt: &str, file: &Path) -> Result<Text, LaunchError> {
     {
         return Ok(text);
     }
-    let pointer = format!("Read the file {} and follow the instructions it holds: they are the prompt of this session.", file.display());
-    Text::parse(&pointer).map_err(|error| LaunchError::before(format!("the prompt's file cannot be named to Orca: {error}")))
+    let pointer = format!(
+        "Read the file {} and follow the instructions it holds: they are the prompt of this session.",
+        file.display()
+    );
+    Text::parse(&pointer).map_err(|error| {
+        LaunchError::before(format!(
+            "the prompt's file cannot be named to Orca: {error}"
+        ))
+    })
 }
 
 /// The start of what the agent got, by which its session file is found.
@@ -345,16 +479,30 @@ fn marker(text: &str) -> String {
 /// The session files of the agent's folder there are now: claude's for this working folder, codex's
 /// of every day.
 pub(crate) fn session_files(service: &AgentService, env: &Env, folder: &Path) -> BTreeSet<PathBuf> {
-    let Some(home) = service.home(env) else { return BTreeSet::new() };
-    let jsonl = |path: &PathBuf| path.extension().is_some_and(|extension| extension == "jsonl");
+    let Some(home) = service.home(env) else {
+        return BTreeSet::new();
+    };
+    let jsonl = |path: &PathBuf| {
+        path.extension()
+            .is_some_and(|extension| extension == "jsonl")
+    };
     match service.id() {
-        ServiceId::Claude => children(&home.join("projects").join(crate::claude_slug(folder))).into_iter().filter(jsonl).collect(),
+        ServiceId::Claude => children(&home.join("projects").join(crate::claude_slug(folder)))
+            .into_iter()
+            .filter(jsonl)
+            .collect(),
         ServiceId::Codex => children(&home.join("sessions"))
             .iter()
             .flat_map(|year| children(year))
             .flat_map(|month| children(&month))
             .flat_map(|day| children(&day))
-            .filter(|path| jsonl(path) && path.file_name().and_then(|name| name.to_str()).is_some_and(|name| name.starts_with("rollout-")))
+            .filter(|path| {
+                jsonl(path)
+                    && path
+                        .file_name()
+                        .and_then(|name| name.to_str())
+                        .is_some_and(|name| name.starts_with("rollout-"))
+            })
             .collect(),
     }
 }
@@ -366,20 +514,36 @@ pub(crate) fn session_of(service: &AgentService, path: &Path) -> Option<String> 
         ServiceId::Claude => Some(stem.to_owned()),
         ServiceId::Codex => {
             let (head, id) = stem.split_at_checked(stem.len().checked_sub(36)?)?;
-            let uuid = id.char_indices().all(|(at, c)| if [8, 13, 18, 23].contains(&at) { c == '-' } else { matches!(c, '0'..='9' | 'a'..='f') });
+            let uuid = id.char_indices().all(|(at, c)| {
+                if [8, 13, 18, 23].contains(&at) {
+                    c == '-'
+                } else {
+                    matches!(c, '0'..='9' | 'a'..='f')
+                }
+            });
             // `rollout-<anything>-<uuid>`: the dash before the id is not the one of `rollout-`.
-            (uuid && head.starts_with("rollout-") && head.len() > "rollout-".len() && head.ends_with('-')).then(|| id.to_owned())
+            (uuid
+                && head.starts_with("rollout-")
+                && head.len() > "rollout-".len()
+                && head.ends_with('-'))
+            .then(|| id.to_owned())
         }
     }
 }
 
 /// The first lines of a file, as text.
 fn head(path: &Path) -> Vec<String> {
-    let Ok(file) = File::open(path) else { return Vec::new() };
+    let Ok(file) = File::open(path) else {
+        return Vec::new();
+    };
     let mut reader = BufReader::new(file);
     let mut lines = Vec::new();
     let mut line = Vec::new();
-    while lines.len() < HEAD_LINES && reader.read_until(b'\n', &mut line).is_ok_and(|read| read > 0) {
+    while lines.len() < HEAD_LINES
+        && reader
+            .read_until(b'\n', &mut line)
+            .is_ok_and(|read| read > 0)
+    {
         lines.push(String::from_utf8_lossy(&line).into_owned());
         line.clear();
     }
@@ -389,23 +553,35 @@ fn head(path: &Path) -> Vec<String> {
 /// The marker is in the first lines, as it is or as it reads inside a JSON string.
 pub(crate) fn holds(path: &Path, marker: &str) -> bool {
     let quoted = serde_json::to_string(marker).unwrap_or_default();
-    let escaped = quoted.get(1..quoted.len().saturating_sub(1)).unwrap_or_default();
-    head(path).iter().any(|line| line.contains(marker) || (!escaped.is_empty() && line.contains(escaped)))
+    let escaped = quoted
+        .get(1..quoted.len().saturating_sub(1))
+        .unwrap_or_default();
+    head(path)
+        .iter()
+        .any(|line| line.contains(marker) || (!escaped.is_empty() && line.contains(escaped)))
 }
 
 /// The first message of the user in a claude session file starts with the marker.
 pub(crate) fn first_message_starts_with(path: &Path, marker: &str) -> bool {
     for line in head(path) {
-        let Ok(Value::Object(event)) = serde_json::from_str::<Value>(&line) else { continue };
+        let Ok(Value::Object(event)) = serde_json::from_str::<Value>(&line) else {
+            continue;
+        };
         if event.get("type").and_then(Value::as_str) != Some("user") {
             continue;
         }
-        let content = event.get("message").and_then(|message| message.get("content"));
+        let content = event
+            .get("message")
+            .and_then(|message| message.get("content"));
         let text = match content {
             Some(Value::String(text)) => Some(text.clone()),
-            Some(Value::Array(parts)) => {
-                Some(parts.iter().filter_map(|part| part.as_object()).filter_map(|part| part.get("text")?.as_str()).collect())
-            }
+            Some(Value::Array(parts)) => Some(
+                parts
+                    .iter()
+                    .filter_map(|part| part.as_object())
+                    .filter_map(|part| part.get("text")?.as_str())
+                    .collect(),
+            ),
             _ => None,
         };
         return text.is_some_and(|text| text.starts_with(marker));
@@ -475,16 +651,26 @@ impl WorkerThresholds {
                 values.insert(key.trim().to_owned(), value.trim().to_owned());
             }
         }
-        if values.keys().any(|key| key != SILENCE_KEY && key != BLOCK_KEY) {
+        if values
+            .keys()
+            .any(|key| key != SILENCE_KEY && key != BLOCK_KEY)
+        {
             values.clear();
         }
         let minutes = |key: &str, default: u64| {
             let value = values.get(key).map(String::as_str).unwrap_or_default();
             let whole = !value.is_empty() && value.chars().all(|c| c.is_ascii_digit());
-            whole.then(|| value.parse::<u64>().ok()).flatten().filter(|minutes| *minutes >= 1).unwrap_or(default)
+            whole
+                .then(|| value.parse::<u64>().ok())
+                .flatten()
+                .filter(|minutes| *minutes >= 1)
+                .unwrap_or(default)
         };
         let silence = minutes(SILENCE_KEY, SILENCE_DEFAULT_MIN);
-        WorkerThresholds { silence_s: (silence * 60) as f64, block_s: (minutes(BLOCK_KEY, BLOCK_DEFAULT_MIN).max(silence) * 60) as f64 }
+        WorkerThresholds {
+            silence_s: (silence * 60) as f64,
+            block_s: (minutes(BLOCK_KEY, BLOCK_DEFAULT_MIN).max(silence) * 60) as f64,
+        }
     }
 }
 
@@ -513,12 +699,19 @@ const TRANSCRIPT_PAGES: usize = 400;
 const PER_CALL: Duration = Duration::from_secs(20);
 
 /// A request of permission of Orca or of the agent as a system line ("Allow Bash?"): the worker waits for a person.
-static PERMISSION: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^Allow [\w .:-]{1,40}\?").expect("the pattern of a permission"));
+static PERMISSION: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"^Allow [\w .:-]{1,40}\?").expect("the pattern of a permission"));
 
 /// The warnings of a session as a system line of a transcript says them (#644 of the dossier, decision 1A): its limit,
 /// which passes by itself, and its billing, which only the owner can fix.
-static SESSION_LIMIT: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)session limit|hit your .{0,30}limit").expect("the pattern of a session's limit"));
-static BILLING: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)payment is past due|can't use your Claude subscription").expect("the pattern of a billing"));
+static SESSION_LIMIT: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"(?i)session limit|hit your .{0,30}limit")
+        .expect("the pattern of a session's limit")
+});
+static BILLING: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"(?i)payment is past due|can't use your Claude subscription")
+        .expect("the pattern of a billing")
+});
 
 /// Why a worker went silent because of its session (#644 of the dossier, decision 1A): the limit of its session, which
 /// passes by itself, or its billing, which only the owner can fix.
@@ -534,7 +727,10 @@ pub enum SessionCause {
 pub fn session_cause<S: AsRef<str>>(texts: &[S]) -> Option<SessionCause> {
     if texts.iter().any(|text| BILLING.is_match(text.as_ref())) {
         Some(SessionCause::Billing)
-    } else if texts.iter().any(|text| SESSION_LIMIT.is_match(text.as_ref())) {
+    } else if texts
+        .iter()
+        .any(|text| SESSION_LIMIT.is_match(text.as_ref()))
+    {
         Some(SessionCause::Limit)
     } else {
         None
@@ -542,8 +738,13 @@ pub fn session_cause<S: AsRef<str>>(texts: &[S]) -> Option<SessionCause> {
 }
 
 /// The title of a worker's task, `--task-title "<product> #N …"` (protocol §1.3): the task's number.
-static TASK_TITLE: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(&format!(r"^\s*{}\s+#(\d+)\b", regex::escape(regia_identity::PRODUCT_NAME))).expect("the pattern of a worker's title"));
+static TASK_TITLE: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(&format!(
+        r"^\s*{}\s+#(\d+)\b",
+        regex::escape(regia_identity::PRODUCT_NAME)
+    ))
+    .expect("the pattern of a worker's title")
+});
 
 /// An instant as Orca writes one, as the prototype's `_istante` reads it: milliseconds or seconds since the epoch, or an
 /// ISO text, in UTC when it has no offset. `None` for anything else.
@@ -551,7 +752,11 @@ fn orca_instant(value: Option<&Value>) -> Option<WallTime> {
     match value? {
         Value::Number(number) => {
             let number = number.as_f64()?;
-            WallTime::from_unix_secs_f64(if number > 1e11 { number / 1000.0 } else { number })
+            WallTime::from_unix_secs_f64(if number > 1e11 {
+                number / 1000.0
+            } else {
+                number
+            })
         }
         Value::String(text) => WallTime::parse_iso(text.trim()),
         _ => None,
@@ -560,16 +765,24 @@ fn orca_instant(value: Option<&Value>) -> Option<WallTime> {
 
 /// The fields of an object; anything else, which the prototype would fail on, fails the read.
 fn object<'a>(value: &'a Value, what: &str) -> Result<&'a serde_json::Map<String, Value>, String> {
-    value.as_object().ok_or_else(|| format!("orca: {what} is not an object"))
+    value
+        .as_object()
+        .ok_or_else(|| format!("orca: {what} is not an object"))
 }
 
 /// The objects of a list, those that are; none when it is no list.
 fn objects(value: Option<&Value>) -> impl Iterator<Item = &serde_json::Map<String, Value>> {
-    value.and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_object)
+    value
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_object)
 }
 
 fn text_of<'a>(map: &'a serde_json::Map<String, Value>, key: &str) -> Option<&'a str> {
-    map.get(key).and_then(Value::as_str).filter(|text| !text.is_empty())
+    map.get(key)
+        .and_then(Value::as_str)
+        .filter(|text| !text.is_empty())
 }
 
 /// The blocks of a line that are objects.
@@ -580,7 +793,11 @@ fn blocks(line: &serde_json::Map<String, Value>) -> Vec<&serde_json::Map<String,
 /// A line of the assistant with a call to a tool that has no result and is not `completed`: still open.
 fn open_call(line: &serde_json::Map<String, Value>) -> bool {
     let blocks = blocks(line);
-    let results: Vec<Option<&Value>> = blocks.iter().filter(|block| block.get("type").and_then(Value::as_str) == Some("tool-result")).map(|block| block.get("callId")).collect();
+    let results: Vec<Option<&Value>> = blocks
+        .iter()
+        .filter(|block| block.get("type").and_then(Value::as_str) == Some("tool-result"))
+        .map(|block| block.get("callId"))
+        .collect();
     blocks.iter().any(|block| {
         block.get("type").and_then(Value::as_str) == Some("tool-call")
             && block.get("state").and_then(Value::as_str) != Some("completed")
@@ -624,28 +841,42 @@ type OrcaCall<'a> = dyn FnMut(&[&str], Instant) -> Result<Value, String> + 'a;
 
 /// The prototype's `_leggi_transcript`: page after page, until one is empty or names no next; a line of a person does not
 /// count, of a line the later of `timestamp` and `completedAt`.
-fn read_transcript(call: &mut OrcaCall<'_>, deadline: Instant, dispatch: &str) -> Result<Transcript, String> {
+fn read_transcript(
+    call: &mut OrcaCall<'_>,
+    deadline: Instant,
+    dispatch: &str,
+) -> Result<Transcript, String> {
     let (mut cursor, mut last): (Option<String>, Option<WallTime>) = (None, None);
     let (mut assistant, mut final_line): (Option<Line>, Option<Line>) = (None, None);
     // The texts of the system lines after the last line that is not one: a warning of the session counts only when it is
     // the last thing the worker wrote.
     let mut tail: Vec<String> = Vec::new();
-    let outcome = |last, assistant: &Option<Line>, final_line: &Option<Line>, tail: &[String]| Transcript {
-        last,
-        open_call: assistant.as_ref().is_some_and(open_call),
-        permission: final_line.as_ref().is_some_and(|line| PERMISSION.is_match(&system_text(line))),
-        cause: session_cause(tail),
-    };
+    let outcome =
+        |last, assistant: &Option<Line>, final_line: &Option<Line>, tail: &[String]| Transcript {
+            last,
+            open_call: assistant.as_ref().is_some_and(open_call),
+            permission: final_line
+                .as_ref()
+                .is_some_and(|line| PERMISSION.is_match(&system_text(line))),
+            cause: session_cause(tail),
+        };
     for _ in 0..TRANSCRIPT_PAGES {
         let mut words = vec!["worker-read", "--dispatch", dispatch, "--limit", "50"];
         if let Some(cursor) = &cursor {
             words.extend(["--cursor", cursor.as_str()]);
         }
         let answer = call(&words, deadline)?;
-        let Some(transcript) = object(&answer, "worker-read's result")?.get("transcript").and_then(Value::as_object) else {
+        let Some(transcript) = object(&answer, "worker-read's result")?
+            .get("transcript")
+            .and_then(Value::as_object)
+        else {
             return Ok(Transcript::default());
         };
-        let lines = transcript.get("messages").and_then(Value::as_array).cloned().unwrap_or_default();
+        let lines = transcript
+            .get("messages")
+            .and_then(Value::as_array)
+            .cloned()
+            .unwrap_or_default();
         if lines.is_empty() {
             return Ok(outcome(last, &assistant, &final_line, &tail));
         }
@@ -655,7 +886,13 @@ fn read_transcript(call: &mut OrcaCall<'_>, deadline: Instant, dispatch: &str) -
             if role == Some("user") {
                 continue;
             }
-            for at in [orca_instant(line.get("timestamp")), orca_instant(line.get("completedAt"))].into_iter().flatten() {
+            for at in [
+                orca_instant(line.get("timestamp")),
+                orca_instant(line.get("completedAt")),
+            ]
+            .into_iter()
+            .flatten()
+            {
                 if last.is_none_or(|last| at > last) {
                     last = Some(at);
                 }
@@ -670,7 +907,12 @@ fn read_transcript(call: &mut OrcaCall<'_>, deadline: Instant, dispatch: &str) -
                 assistant = Some(line.clone());
             }
         }
-        cursor = transcript.get("nextCursor").and_then(Value::as_str).or_else(|| answer.get("cursor").and_then(Value::as_str)).filter(|c| !c.is_empty()).map(str::to_owned);
+        cursor = transcript
+            .get("nextCursor")
+            .and_then(Value::as_str)
+            .or_else(|| answer.get("cursor").and_then(Value::as_str))
+            .filter(|c| !c.is_empty())
+            .map(str::to_owned);
         if cursor.is_none() {
             return Ok(outcome(last, &assistant, &final_line, &tail));
         }
@@ -686,7 +928,13 @@ fn read_transcript(call: &mut OrcaCall<'_>, deadline: Instant, dispatch: &str) -
 /// # Errors
 ///
 /// When Orca does not answer `worker-list` or `task-list`, or answers them with something that is not one.
-pub fn read_workers(call: &mut OrcaCall<'_>, wanted: &BTreeSet<u64>, thresholds: WorkerThresholds, now: WallTime, deadline: Instant) -> Result<Vec<WorkerBeat>, String> {
+pub fn read_workers(
+    call: &mut OrcaCall<'_>,
+    wanted: &BTreeSet<u64>,
+    thresholds: WorkerThresholds,
+    now: WallTime,
+    deadline: Instant,
+) -> Result<Vec<WorkerBeat>, String> {
     if wanted.is_empty() {
         return Ok(Vec::new());
     }
@@ -700,31 +948,56 @@ pub fn read_workers(call: &mut OrcaCall<'_>, wanted: &BTreeSet<u64>, thresholds:
         }
         let answer = call(&words, deadline)?;
         let result = object(&answer, "worker-list's result")?;
-        if result.get("scope").and_then(Value::as_object).and_then(|scope| scope.get("source")).is_some_and(|source| !source.is_null() && source.as_str() != Some("all")) {
+        if result
+            .get("scope")
+            .and_then(Value::as_object)
+            .and_then(|scope| scope.get("source"))
+            .is_some_and(|source| !source.is_null() && source.as_str() != Some("all"))
+        {
             return Err("orca: worker-list is limited to a run".to_owned());
         }
         let listed = result.get("workers").is_some_and(truthy);
         for worker in objects(result.get("workers")) {
-            let outcome = worker.get("projection").and_then(Value::as_object).and_then(|projection| projection.get("outcome")).and_then(Value::as_str);
+            let outcome = worker
+                .get("projection")
+                .and_then(Value::as_object)
+                .and_then(|projection| projection.get("outcome"))
+                .and_then(Value::as_str);
             if outcome == Some("in_progress")
                 && let Some(dispatch) = text_of(worker, "dispatchId")
             {
-                active.push((dispatch.to_owned(), text_of(worker, "taskId").map(str::to_owned), text_of(worker, "runId").map(str::to_owned)));
+                active.push((
+                    dispatch.to_owned(),
+                    text_of(worker, "taskId").map(str::to_owned),
+                    text_of(worker, "runId").map(str::to_owned),
+                ));
             }
         }
         let page = result.get("page").and_then(Value::as_object);
-        cursor = page.and_then(|page| text_of(page, "nextCursor")).or_else(|| text_of(result, "nextCursor")).map(str::to_owned);
-        if cursor.is_none() || page.and_then(|page| page.get("hasMore")) == Some(&Value::Bool(false)) || !listed {
+        cursor = page
+            .and_then(|page| text_of(page, "nextCursor"))
+            .or_else(|| text_of(result, "nextCursor"))
+            .map(str::to_owned);
+        if cursor.is_none()
+            || page.and_then(|page| page.get("hasMore")) == Some(&Value::Bool(false))
+            || !listed
+        {
             break;
         }
     }
     // The task's number of each of Orca's tasks, from the titles of the tasks of their runs.
-    let runs: BTreeSet<&str> = active.iter().filter_map(|(_, _, run)| run.as_deref()).collect();
+    let runs: BTreeSet<&str> = active
+        .iter()
+        .filter_map(|(_, _, run)| run.as_deref())
+        .collect();
     let mut numbers: BTreeMap<String, u64> = BTreeMap::new();
     for run in runs {
         let answer = call(&["task-list", "--run", run], deadline)?;
         for task in objects(object(&answer, "task-list's result")?.get("tasks")) {
-            let title = task.get("title").and_then(Value::as_str).unwrap_or_default();
+            let title = task
+                .get("title")
+                .and_then(Value::as_str)
+                .unwrap_or_default();
             if let (Some(found), Some(id)) = (TASK_TITLE.captures(title), text_of(task, "id"))
                 && let Ok(number) = found[1].parse::<u64>()
             {
@@ -735,13 +1008,21 @@ pub fn read_workers(call: &mut OrcaCall<'_>, wanted: &BTreeSet<u64>, thresholds:
     let mut beats = Vec::new();
     let elapsed = |at: WallTime| (now.unix_micros() - at.unix_micros()) as f64 / 1e6;
     for (dispatch, task, _) in &active {
-        let Some(number) = task.as_ref().and_then(|task| numbers.get(task)).copied().filter(|number| wanted.contains(number)) else { continue };
+        let Some(number) = task
+            .as_ref()
+            .and_then(|task| numbers.get(task))
+            .copied()
+            .filter(|number| wanted.contains(number))
+        else {
+            continue;
+        };
         let read = (|| -> Result<(Option<WallTime>, Transcript, bool), String> {
             let transcript = read_transcript(call, deadline, dispatch)?;
             let mut last = transcript.last;
             let mut waiting = false;
             // Past the threshold: Orca's own beat, when it gives one, and whether a person is awaited.
-            if last.is_none_or(|last| elapsed(last) > thresholds.silence_s.min(thresholds.block_s)) {
+            if last.is_none_or(|last| elapsed(last) > thresholds.silence_s.min(thresholds.block_s))
+            {
                 let shown = call(&["worker-show", "--dispatch", dispatch, "--full"], deadline)?;
                 let shown = object(&shown, "worker-show's result")?;
                 let of_dispatch = shown.get("dispatch").filter(|value| !value.is_null());
@@ -753,7 +1034,10 @@ pub fn read_workers(call: &mut OrcaCall<'_>, wanted: &BTreeSet<u64>, thresholds:
                     (None, Some(beat)) => Some(beat),
                     (None, None) => orca_instant(field("dispatchedAt")),
                 };
-                waiting = shown.get("observation").and_then(|observation| observation.get("agentWait")).is_some_and(truthy);
+                waiting = shown
+                    .get("observation")
+                    .and_then(|observation| observation.get("agentWait"))
+                    .is_some_and(truthy);
             }
             Ok((last, transcript, waiting))
         })();
@@ -772,7 +1056,12 @@ pub fn read_workers(call: &mut OrcaCall<'_>, wanted: &BTreeSet<u64>, thresholds:
             } else {
                 None
             };
-            beats.push(WorkerBeat { task: number, last, waiting, blocked });
+            beats.push(WorkerBeat {
+                task: number,
+                last,
+                waiting,
+                blocked,
+            });
         }
     }
     Ok(beats)
@@ -840,7 +1129,12 @@ struct Listed {
 /// `projection.stage.activity` of a record of `worker-list --full` or `worker-show --full`, trimmed and lowercase; `None`
 /// when it is missing, empty or not a text.
 fn activity_of(record: &serde_json::Map<String, Value>) -> Option<String> {
-    let activity = record.get("projection")?.get("stage")?.get("activity")?.as_str()?.trim();
+    let activity = record
+        .get("projection")?
+        .get("stage")?
+        .get("activity")?
+        .as_str()?
+        .trim();
     (!activity.is_empty()).then(|| activity.to_lowercase())
 }
 
@@ -856,22 +1150,45 @@ fn all_in_progress(call: &mut OrcaCall<'_>, deadline: Instant) -> Result<Vec<Lis
         }
         let answer = call(&words, deadline)?;
         let result = object(&answer, "worker-list's result")?;
-        if result.get("scope").and_then(Value::as_object).and_then(|scope| scope.get("source")).is_some_and(|source| !source.is_null() && source.as_str() != Some("all")) {
+        if result
+            .get("scope")
+            .and_then(Value::as_object)
+            .and_then(|scope| scope.get("source"))
+            .is_some_and(|source| !source.is_null() && source.as_str() != Some("all"))
+        {
             return Err("orca: worker-list is limited to a run".to_owned());
         }
         let listed = result.get("workers").is_some_and(truthy);
         for worker in objects(result.get("workers")) {
-            let outcome = worker.get("projection").and_then(Value::as_object).and_then(|projection| projection.get("outcome")).and_then(Value::as_str);
+            let outcome = worker
+                .get("projection")
+                .and_then(Value::as_object)
+                .and_then(|projection| projection.get("outcome"))
+                .and_then(Value::as_str);
             if outcome == Some("in_progress")
                 && let Some(dispatch) = text_of(worker, "dispatchId")
             {
-                let (task, run) = (text_of(worker, "taskId").map(str::to_owned), text_of(worker, "runId").map(str::to_owned));
-                found.push(Listed { dispatch: dispatch.to_owned(), task, run, activity: activity_of(worker) });
+                let (task, run) = (
+                    text_of(worker, "taskId").map(str::to_owned),
+                    text_of(worker, "runId").map(str::to_owned),
+                );
+                found.push(Listed {
+                    dispatch: dispatch.to_owned(),
+                    task,
+                    run,
+                    activity: activity_of(worker),
+                });
             }
         }
         let page = result.get("page").and_then(Value::as_object);
-        cursor = page.and_then(|page| text_of(page, "nextCursor")).or_else(|| text_of(result, "nextCursor")).map(str::to_owned);
-        if cursor.is_none() || page.and_then(|page| page.get("hasMore")) == Some(&Value::Bool(false)) || !listed {
+        cursor = page
+            .and_then(|page| text_of(page, "nextCursor"))
+            .or_else(|| text_of(result, "nextCursor"))
+            .map(str::to_owned);
+        if cursor.is_none()
+            || page.and_then(|page| page.get("hasMore")) == Some(&Value::Bool(false))
+            || !listed
+        {
             return Ok(found);
         }
     }
@@ -879,12 +1196,19 @@ fn all_in_progress(call: &mut OrcaCall<'_>, deadline: Instant) -> Result<Vec<Lis
 }
 
 /// The prototype's `_numeri_dei_task`: the task's number of each of Orca's tasks of `runs`, from its title.
-fn task_numbers(call: &mut OrcaCall<'_>, deadline: Instant, runs: &BTreeSet<&str>) -> Result<BTreeMap<String, u64>, String> {
+fn task_numbers(
+    call: &mut OrcaCall<'_>,
+    deadline: Instant,
+    runs: &BTreeSet<&str>,
+) -> Result<BTreeMap<String, u64>, String> {
     let mut numbers = BTreeMap::new();
     for run in runs {
         let answer = call(&["task-list", "--run", run], deadline)?;
         for task in objects(object(&answer, "task-list's result")?.get("tasks")) {
-            let title = task.get("title").and_then(Value::as_str).unwrap_or_default();
+            let title = task
+                .get("title")
+                .and_then(Value::as_str)
+                .unwrap_or_default();
             if let (Some(found), Some(id)) = (TASK_TITLE.captures(title), text_of(task, "id"))
                 && let Ok(number) = found[1].parse::<u64>()
             {
@@ -898,12 +1222,22 @@ fn task_numbers(call: &mut OrcaCall<'_>, deadline: Instant, runs: &BTreeSet<&str
 /// The prototype's `_leggi_dispatch`: a dispatch read as [`read_workers`] reads a worker, with the wait of its activity,
 /// which the list's record holds already, under the thresholds too. `None` when there is no instant; otherwise what it
 /// read, with its activity, the list's or else `worker-show`'s.
-fn read_dispatch(call: &mut OrcaCall<'_>, deadline: Instant, listed: &Listed, thresholds: WorkerThresholds, now: WallTime) -> Result<Option<(DispatchRead, Option<String>)>, String> {
+fn read_dispatch(
+    call: &mut OrcaCall<'_>,
+    deadline: Instant,
+    listed: &Listed,
+    thresholds: WorkerThresholds,
+    now: WallTime,
+) -> Result<Option<(DispatchRead, Option<String>)>, String> {
     let elapsed = |at: WallTime| (now.unix_micros() - at.unix_micros()) as f64 / 1e6;
     let transcript = read_transcript(call, deadline, &listed.dispatch)?;
-    let (mut last, mut activity, mut agent_wait) = (transcript.last, listed.activity.clone(), false);
+    let (mut last, mut activity, mut agent_wait) =
+        (transcript.last, listed.activity.clone(), false);
     if last.is_none_or(|last| elapsed(last) > thresholds.silence_s.min(thresholds.block_s)) {
-        let shown = call(&["worker-show", "--dispatch", &listed.dispatch, "--full"], deadline)?;
+        let shown = call(
+            &["worker-show", "--dispatch", &listed.dispatch, "--full"],
+            deadline,
+        )?;
         let shown = object(&shown, "worker-show's result")?;
         let of_dispatch = shown.get("dispatch").filter(|value| !value.is_null());
         let field = |key: &str| of_dispatch.and_then(|dispatch| dispatch.get(key));
@@ -914,13 +1248,21 @@ fn read_dispatch(call: &mut OrcaCall<'_>, deadline: Instant, listed: &Listed, th
             (None, Some(beat)) => Some(beat),
             (None, None) => orca_instant(field("dispatchedAt")),
         };
-        agent_wait = shown.get("observation").and_then(|observation| observation.get("agentWait")).is_some_and(truthy);
+        agent_wait = shown
+            .get("observation")
+            .and_then(|observation| observation.get("agentWait"))
+            .is_some_and(truthy);
         activity = activity.or_else(|| activity_of(shown));
     }
     let Some(last) = last else { return Ok(None) };
-    let waiting = agent_wait || activity.as_deref().is_some_and(|activity| WAITING_ACTIVITIES.contains(&activity));
+    let waiting = agent_wait
+        || activity
+            .as_deref()
+            .is_some_and(|activity| WAITING_ACTIVITIES.contains(&activity));
     // The cause of a session holds over an open call, and a wait for a person over the cause (#644 of the dossier).
-    let cause = transcript.cause.filter(|_| elapsed(last) > thresholds.silence_s && !(waiting || transcript.permission));
+    let cause = transcript
+        .cause
+        .filter(|_| elapsed(last) > thresholds.silence_s && !(waiting || transcript.permission));
     let blocked = if elapsed(last) <= thresholds.block_s {
         None
     } else if waiting || transcript.permission {
@@ -930,7 +1272,15 @@ fn read_dispatch(call: &mut OrcaCall<'_>, deadline: Instant, listed: &Listed, th
     } else {
         None
     };
-    Ok(Some((DispatchRead { last, waiting, blocked, cause }, activity)))
+    Ok(Some((
+        DispatchRead {
+            last,
+            waiting,
+            blocked,
+            cause,
+        },
+        activity,
+    )))
 }
 
 /// The prototype's `osserva_dispatch`, its reading (#698 of the dossier): for each of `tasks`, in their order, every
@@ -942,15 +1292,32 @@ fn read_dispatch(call: &mut OrcaCall<'_>, deadline: Instant, listed: &Listed, th
 ///
 /// When Orca does not answer `worker-list` or `task-list`, answers them with something that is not one, or with a list
 /// that does not end.
-pub fn read_dispatches(call: &mut OrcaCall<'_>, tasks: &[u64], thresholds: WorkerThresholds, now: WallTime, deadline: Instant) -> Result<Vec<TaskDispatches>, String> {
+pub fn read_dispatches(
+    call: &mut OrcaCall<'_>,
+    tasks: &[u64],
+    thresholds: WorkerThresholds,
+    now: WallTime,
+    deadline: Instant,
+) -> Result<Vec<TaskDispatches>, String> {
     let listed = all_in_progress(call, deadline)?;
-    let runs: BTreeSet<&str> = listed.iter().filter_map(|dispatch| dispatch.run.as_deref()).collect();
+    let runs: BTreeSet<&str> = listed
+        .iter()
+        .filter_map(|dispatch| dispatch.run.as_deref())
+        .collect();
     let numbers = task_numbers(call, deadline, &runs)?;
     let wanted: BTreeSet<u64> = tasks.iter().copied().collect();
     let mut by_task: BTreeMap<u64, Vec<DispatchState>> = BTreeMap::new();
     let mut expired = false;
     for dispatch in &listed {
-        let Some(number) = dispatch.task.as_ref().and_then(|task| numbers.get(task)).copied().filter(|number| wanted.contains(number)) else { continue };
+        let Some(number) = dispatch
+            .task
+            .as_ref()
+            .and_then(|task| numbers.get(task))
+            .copied()
+            .filter(|number| wanted.contains(number))
+        else {
+            continue;
+        };
         let mut found = None;
         if !expired {
             match read_dispatch(call, deadline, dispatch, thresholds, now) {
@@ -962,9 +1329,20 @@ pub fn read_dispatches(call: &mut OrcaCall<'_>, tasks: &[u64], thresholds: Worke
             Some((read, activity)) => (Some(read), activity),
             None => (None, dispatch.activity.clone()),
         };
-        by_task.entry(number).or_default().push(DispatchState { dispatch_id: dispatch.dispatch.clone(), run_id: dispatch.run.clone(), activity, read });
+        by_task.entry(number).or_default().push(DispatchState {
+            dispatch_id: dispatch.dispatch.clone(),
+            run_id: dispatch.run.clone(),
+            activity,
+            read,
+        });
     }
-    Ok(tasks.iter().map(|task| TaskDispatches { task: *task, dispatches: by_task.get(task).cloned().unwrap_or_default() }).collect())
+    Ok(tasks
+        .iter()
+        .map(|task| TaskDispatches {
+            task: *task,
+            dispatches: by_task.get(task).cloned().unwrap_or_default(),
+        })
+        .collect())
 }
 
 /// The workers of Orca on `orca` as setup finds it, or pinned: `orca orchestration <words> --json` for each call, with no
@@ -991,7 +1369,13 @@ impl OrcaWorkers {
     /// # Errors
     ///
     /// When `orca` cannot be found, or does not answer the lists.
-    pub fn read(&self, wanted: &BTreeSet<u64>, thresholds: WorkerThresholds, now: WallTime, deadline: Instant) -> Result<Vec<WorkerBeat>, String> {
+    pub fn read(
+        &self,
+        wanted: &BTreeSet<u64>,
+        thresholds: WorkerThresholds,
+        now: WallTime,
+        deadline: Instant,
+    ) -> Result<Vec<WorkerBeat>, String> {
         let pin = self.pin()?;
         read_workers(&mut orca_call(&pin), wanted, thresholds, now, deadline)
     }
@@ -1001,7 +1385,13 @@ impl OrcaWorkers {
     /// # Errors
     ///
     /// When `orca` cannot be found, or does not answer the lists.
-    pub fn read_dispatches(&self, tasks: &[u64], thresholds: WorkerThresholds, now: WallTime, deadline: Instant) -> Result<Vec<TaskDispatches>, String> {
+    pub fn read_dispatches(
+        &self,
+        tasks: &[u64],
+        thresholds: WorkerThresholds,
+        now: WallTime,
+        deadline: Instant,
+    ) -> Result<Vec<TaskDispatches>, String> {
         let pin = self.pin()?;
         read_dispatches(&mut orca_call(&pin), tasks, thresholds, now, deadline)
     }
@@ -1009,7 +1399,8 @@ impl OrcaWorkers {
     fn pin(&self) -> Result<Pin, String> {
         match &self.pin {
             Some(pin) => Ok(pin.clone()),
-            None => Pin::resolve(Program::Orca).map_err(|error| format!("orca is not available: {error}")),
+            None => Pin::resolve(Program::Orca)
+                .map_err(|error| format!("orca is not available: {error}")),
         }
     }
 }
@@ -1023,13 +1414,29 @@ fn orca_call(pin: &Pin) -> impl FnMut(&[&str], Instant) -> Result<Value, String>
             return Err("orca: the deadline ran out".to_owned());
         }
         let args = orchestration(words)?;
-        let output = pin.launch(args, &neutral_folder()).limits(Limits { timeout: PER_CALL.min(left), ..Limits::default() }).run().map_err(|error| format!("orca {}: {error}", words[0]))?;
-        let answer: Value = serde_json::from_slice(&output.stdout).map_err(|_| format!("orca {}: an answer that is not JSON", words[0]))?;
+        let output = pin
+            .launch(args, &neutral_folder())
+            .limits(Limits {
+                timeout: PER_CALL.min(left),
+                ..Limits::default()
+            })
+            .run()
+            .map_err(|error| format!("orca {}: {error}", words[0]))?;
+        let answer: Value = serde_json::from_slice(&output.stdout)
+            .map_err(|_| format!("orca {}: an answer that is not JSON", words[0]))?;
         if !answer.get("ok").is_some_and(truthy) {
-            let code = answer.get("error").and_then(|error| error.get("code")).and_then(Value::as_str).unwrap_or("error");
+            let code = answer
+                .get("error")
+                .and_then(|error| error.get("code"))
+                .and_then(Value::as_str)
+                .unwrap_or("error");
             return Err(format!("orca {}: {code}", words[0]));
         }
-        Ok(answer.get("result").filter(|result| truthy(result)).cloned().unwrap_or_else(|| json!({})))
+        Ok(answer
+            .get("result")
+            .filter(|result| truthy(result))
+            .cloned()
+            .unwrap_or_else(|| json!({})))
     }
 }
 
@@ -1039,7 +1446,12 @@ fn orca_call(pin: &Pin) -> impl FnMut(&[&str], Instant) -> Result<Value, String>
 /// # Errors
 ///
 /// When the app cannot be found, or does not answer the lists.
-pub fn running_workers(wanted: &BTreeSet<u64>, thresholds: WorkerThresholds, now: WallTime, deadline: Instant) -> Result<Vec<WorkerBeat>, String> {
+pub fn running_workers(
+    wanted: &BTreeSet<u64>,
+    thresholds: WorkerThresholds,
+    now: WallTime,
+    deadline: Instant,
+) -> Result<Vec<WorkerBeat>, String> {
     OrcaWorkers::new().read(wanted, thresholds, now, deadline)
 }
 
@@ -1049,7 +1461,12 @@ pub fn running_workers(wanted: &BTreeSet<u64>, thresholds: WorkerThresholds, now
 /// # Errors
 ///
 /// When the app cannot be found, or does not answer the lists.
-pub fn running_dispatches(tasks: &[u64], thresholds: WorkerThresholds, now: WallTime, deadline: Instant) -> Result<Vec<TaskDispatches>, String> {
+pub fn running_dispatches(
+    tasks: &[u64],
+    thresholds: WorkerThresholds,
+    now: WallTime,
+    deadline: Instant,
+) -> Result<Vec<TaskDispatches>, String> {
     OrcaWorkers::new().read_dispatches(tasks, thresholds, now, deadline)
 }
 
@@ -1073,14 +1490,33 @@ impl OrcaWorkers {
     /// # Errors
     ///
     /// When `orca` cannot be found, or does not take the message: its code, as the other calls give it.
-    pub fn send_status(&self, message: &StatusMessage<'_>, deadline: Instant) -> Result<Option<String>, String> {
+    pub fn send_status(
+        &self,
+        message: &StatusMessage<'_>,
+        deadline: Instant,
+    ) -> Result<Option<String>, String> {
         let pin = self.pin()?;
-        let mut words = vec!["send", "--from", message.from, "--to", message.to, "--type", "status", "--subject", message.subject, "--body", message.body];
+        let mut words = vec![
+            "send",
+            "--from",
+            message.from,
+            "--to",
+            message.to,
+            "--type",
+            "status",
+            "--subject",
+            message.subject,
+            "--body",
+            message.body,
+        ];
         if let Some((task, dispatch)) = message.ids {
             words.extend(["--task-id", task, "--dispatch-id", dispatch]);
         }
         let result = orca_call(&pin)(&words, deadline)?;
-        Ok(result.get("messageId").and_then(Value::as_str).map(str::to_owned))
+        Ok(result
+            .get("messageId")
+            .and_then(Value::as_str)
+            .map(str::to_owned))
     }
 }
 
@@ -1098,10 +1534,19 @@ fn orchestration(words: &[&str]) -> Result<Args, String> {
             "send" => args.word("send"),
             "--type" => match rest.next() {
                 Some(&"status") => args.word("--type=status"),
-                other => return Err(format!("orca: --type {} is not sent", other.copied().unwrap_or_default())),
+                other => {
+                    return Err(format!(
+                        "orca: --type {} is not sent",
+                        other.copied().unwrap_or_default()
+                    ));
+                }
             },
             flag @ ("--from" | "--to" | "--subject" | "--body" | "--task-id" | "--dispatch-id") => {
-                let value = Text::parse(rest.next().ok_or_else(|| format!("orca: {flag} without a value"))?).map_err(|error| format!("orca: {flag}: {error}"))?;
+                let value = Text::parse(
+                    rest.next()
+                        .ok_or_else(|| format!("orca: {flag} without a value"))?,
+                )
+                .map_err(|error| format!("orca: {flag}: {error}"))?;
                 let name = match flag {
                     "--from" => "--from",
                     "--to" => "--to",
@@ -1114,7 +1559,11 @@ fn orchestration(words: &[&str]) -> Result<Args, String> {
             }
             "--full" => args.word("--full"),
             flag @ ("--limit" | "--cursor" | "--dispatch" | "--run") => {
-                let value = Text::parse(rest.next().ok_or_else(|| format!("orca: {flag} without a value"))?).map_err(|error| format!("orca: {flag}: {error}"))?;
+                let value = Text::parse(
+                    rest.next()
+                        .ok_or_else(|| format!("orca: {flag} without a value"))?,
+                )
+                .map_err(|error| format!("orca: {flag}: {error}"))?;
                 let name = match flag {
                     "--limit" => "--limit",
                     "--cursor" => "--cursor",
@@ -1147,12 +1596,31 @@ mod tests {
     #[test]
     fn a_long_or_invalid_prompt_goes_in_a_file_and_the_marker_is_its_start() {
         let file = std::env::current_dir().unwrap().join("1.prompt.md");
-        assert_eq!(argument("do the step", &file).unwrap().as_str(), "do the step");
-        for prompt in ["x".repeat(PROMPT_IN_ARGV_MAX + 1), "- a list first".to_owned()] {
+        assert_eq!(
+            argument("do the step", &file).unwrap().as_str(),
+            "do the step"
+        );
+        for prompt in [
+            "x".repeat(PROMPT_IN_ARGV_MAX + 1),
+            "- a list first".to_owned(),
+        ] {
             let text = argument(&prompt, &file).unwrap();
-            assert!(text.as_str().starts_with("Read the file ") && text.as_str().contains(&file.display().to_string()), "{}", text.as_str());
+            assert!(
+                text.as_str().starts_with("Read the file ")
+                    && text.as_str().contains(&file.display().to_string()),
+                "{}",
+                text.as_str()
+            );
         }
-        assert_eq!(argument(&"è".repeat(PROMPT_IN_ARGV_MAX), &file).unwrap().as_str().chars().count(), PROMPT_IN_ARGV_MAX, "characters, not bytes");
+        assert_eq!(
+            argument(&"è".repeat(PROMPT_IN_ARGV_MAX), &file)
+                .unwrap()
+                .as_str()
+                .chars()
+                .count(),
+            PROMPT_IN_ARGV_MAX,
+            "characters, not bytes"
+        );
         assert_eq!(marker(&"é".repeat(100)).chars().count(), MARKER_CHARS);
         assert_eq!(marker("short"), "short");
     }
@@ -1162,32 +1630,80 @@ mod tests {
         let codex = AgentService::known(ServiceId::Codex);
         let sid = "11111111-2222-3333-4444-555555555555";
         let name = |name: &str| session_of(&codex, Path::new(name));
-        assert_eq!(name(&format!("rollout-2026-10-21T12-00-00-{sid}.jsonl")).as_deref(), Some(sid));
+        assert_eq!(
+            name(&format!("rollout-2026-10-21T12-00-00-{sid}.jsonl")).as_deref(),
+            Some(sid)
+        );
         assert_eq!(name(&format!("rollout--{sid}.jsonl")).as_deref(), Some(sid));
         let upper = "ABCDEF11-2222-3333-4444-555555555555";
-        for other in [format!("rollout-{sid}.jsonl"), format!("other-x-{sid}.jsonl"), "rollout-x-1111.jsonl".to_owned(), format!("rollout-x-{upper}.jsonl")] {
+        for other in [
+            format!("rollout-{sid}.jsonl"),
+            format!("other-x-{sid}.jsonl"),
+            "rollout-x-1111.jsonl".to_owned(),
+            format!("rollout-x-{upper}.jsonl"),
+        ] {
             assert_eq!(name(&other), None, "{other}");
         }
-        assert_eq!(session_of(&AgentService::known(ServiceId::Claude), Path::new(&format!("{sid}.jsonl"))).as_deref(), Some(sid));
+        assert_eq!(
+            session_of(
+                &AgentService::known(ServiceId::Claude),
+                Path::new(&format!("{sid}.jsonl"))
+            )
+            .as_deref(),
+            Some(sid)
+        );
     }
 
     /// The argv of the resume's message, as the probe of #576 sent it to the real Orca: one token a flag, `--json` last;
     /// a type other than a status, an outcome, or a value that reads as a flag is refused before `orca` starts.
     #[test]
     fn the_resume_s_message_is_the_only_send_and_a_status() {
-        let tokens = |words: &[&str]| orchestration(words).map(|args| args.tokens().map(|token| token.to_string_lossy().into_owned()).collect::<Vec<_>>());
+        let tokens = |words: &[&str]| {
+            orchestration(words).map(|args| {
+                args.tokens()
+                    .map(|token| token.to_string_lossy().into_owned())
+                    .collect::<Vec<_>>()
+            })
+        };
         let words = [
-            "send", "--from", "app-x", "--to", "dispatch:ctx_1", "--type", "status", "--subject", "Continue where you left off", "--body",
-            "The limit's reset is past: café", "--task-id", "task_1", "--dispatch-id", "ctx_1",
+            "send",
+            "--from",
+            "app-x",
+            "--to",
+            "dispatch:ctx_1",
+            "--type",
+            "status",
+            "--subject",
+            "Continue where you left off",
+            "--body",
+            "The limit's reset is past: café",
+            "--task-id",
+            "task_1",
+            "--dispatch-id",
+            "ctx_1",
         ];
         assert_eq!(
             tokens(&words).unwrap(),
             [
-                "orchestration", "send", "--from=app-x", "--to=dispatch:ctx_1", "--type=status", "--subject=Continue where you left off",
-                "--body=The limit's reset is past: café", "--task-id=task_1", "--dispatch-id=ctx_1", "--json",
+                "orchestration",
+                "send",
+                "--from=app-x",
+                "--to=dispatch:ctx_1",
+                "--type=status",
+                "--subject=Continue where you left off",
+                "--body=The limit's reset is past: café",
+                "--task-id=task_1",
+                "--dispatch-id=ctx_1",
+                "--json",
             ]
         );
-        for refused in [&["send", "--type", "question"][..], &["send", "--type"], &["send", "--outcome", "succeeded"], &["send", "--body", "-x"], &["send", "--payload", "{}"]] {
+        for refused in [
+            &["send", "--type", "question"][..],
+            &["send", "--type"],
+            &["send", "--outcome", "succeeded"],
+            &["send", "--body", "-x"],
+            &["send", "--payload", "{}"],
+        ] {
             assert!(tokens(refused).is_err(), "{refused:?}");
         }
     }
@@ -1201,10 +1717,27 @@ mod tests {
             (found.silence_s, found.block_s)
         };
         assert_eq!(read(None), (1800.0, 10800.0));
-        assert_eq!(read(Some("# a comment\nsilenzio_minuti: 45  # why\nblocco_minuti: 90\n")), (2700.0, 5400.0));
-        assert_eq!(read(Some("silenzio_minuti: 200\nblocco_minuti: 90\n")), (12000.0, 12000.0), "never before the silence");
-        assert_eq!(read(Some("silenzio_minuti: 45\naltro: 3\n")), (1800.0, 10800.0), "a key it does not know");
-        assert_eq!(read(Some("silenzio_minuti: 0\nblocco_minuti: -5\n")), (1800.0, 10800.0), "at least one minute, digits only");
+        assert_eq!(
+            read(Some(
+                "# a comment\nsilenzio_minuti: 45  # why\nblocco_minuti: 90\n"
+            )),
+            (2700.0, 5400.0)
+        );
+        assert_eq!(
+            read(Some("silenzio_minuti: 200\nblocco_minuti: 90\n")),
+            (12000.0, 12000.0),
+            "never before the silence"
+        );
+        assert_eq!(
+            read(Some("silenzio_minuti: 45\naltro: 3\n")),
+            (1800.0, 10800.0),
+            "a key it does not know"
+        );
+        assert_eq!(
+            read(Some("silenzio_minuti: 0\nblocco_minuti: -5\n")),
+            (1800.0, 10800.0),
+            "at least one minute, digits only"
+        );
     }
 
     /// The prototype's `leggi` against an injected Orca: a silent worker, one with an open call and one asking a
@@ -1216,9 +1749,30 @@ mod tests {
         let ms = |minutes_ago: i64| json!(now.unix_micros() / 1000 - minutes_ago * 60_000);
         let line = |minutes_ago: i64, blocks: Value| json!({"role": "assistant", "timestamp": ms(minutes_ago), "blocks": blocks});
         let transcripts = BTreeMap::from([
-            ("d1", vec![line(40, json!([{"type": "text", "text": "working"}])), json!({"role": "user", "timestamp": ms(1)})]),
-            ("d2", vec![line(200, json!([{"type": "tool-call", "callId": "c", "state": "running", "name": "Bash"}]))]),
-            ("d3", vec![line(200, json!([{"type": "tool-call", "callId": "c", "state": "completed"}])), json!({"role": "system", "timestamp": ms(200), "blocks": [{"type": "text", "text": "Allow Bash?"}]})]),
+            (
+                "d1",
+                vec![
+                    line(40, json!([{"type": "text", "text": "working"}])),
+                    json!({"role": "user", "timestamp": ms(1)}),
+                ],
+            ),
+            (
+                "d2",
+                vec![line(
+                    200,
+                    json!([{"type": "tool-call", "callId": "c", "state": "running", "name": "Bash"}]),
+                )],
+            ),
+            (
+                "d3",
+                vec![
+                    line(
+                        200,
+                        json!([{"type": "tool-call", "callId": "c", "state": "completed"}]),
+                    ),
+                    json!({"role": "system", "timestamp": ms(200), "blocks": [{"type": "text", "text": "Allow Bash?"}]}),
+                ],
+            ),
             ("d4", vec![line(50, json!([]))]),
             ("d5", vec![line(10, json!([]))]),
         ]);
@@ -1237,22 +1791,70 @@ mod tests {
                 "worker-list" => Ok(json!({"workers": workers, "page": {"hasMore": false}})),
                 "task-list" => Ok(json!({"tasks": tasks})),
                 "worker-read" if words[2] == "d7" => Err("orca worker-read: error".to_owned()),
-                "worker-read" if words.contains(&"--cursor") => Ok(json!({"transcript": {"messages": []}})),
-                "worker-read" => Ok(json!({"transcript": {"messages": transcripts[words[2]], "nextCursor": "page-1"}})),
-                "worker-show" => Ok(json!({"dispatch": {"lastHeartbeatAt": null}, "observation": {"agentWait": words[2] == "d4"}})),
+                "worker-read" if words.contains(&"--cursor") => {
+                    Ok(json!({"transcript": {"messages": []}}))
+                }
+                "worker-read" => Ok(
+                    json!({"transcript": {"messages": transcripts[words[2]], "nextCursor": "page-1"}}),
+                ),
+                "worker-show" => Ok(
+                    json!({"dispatch": {"lastHeartbeatAt": null}, "observation": {"agentWait": words[2] == "d4"}}),
+                ),
                 other => Err(format!("unexpected {other}")),
             }
         };
         let wanted: BTreeSet<u64> = [1, 2, 3, 4, 6, 7].into();
         let thresholds = WorkerThresholds::from_policy(None);
-        let beats = read_workers(&mut call, &wanted, thresholds, now, Instant::now() + Duration::from_secs(60)).unwrap();
-        let summary: Vec<(u64, i64, bool, Option<Blocked>)> =
-            beats.iter().map(|beat| (beat.task, (now.unix_micros() - beat.last.unix_micros()) / 60_000_000, beat.waiting, beat.blocked)).collect();
-        assert_eq!(summary, [(1, 40, false, None), (2, 200, false, Some(Blocked::OpenCall)), (3, 200, false, Some(Blocked::WaitingForPerson)), (4, 50, true, None)]);
-        assert!(!asked.iter().any(|call| call.contains("d5") || call.contains("d6") || call.contains("d8")), "not wanted, another title, not in progress: {asked:?}");
-        let mut limited = |_: &[&str], _: Instant| Ok(json!({"scope": {"source": "run"}, "workers": []}));
-        assert!(read_workers(&mut limited, &wanted, thresholds, now, Instant::now() + Duration::from_secs(60)).is_err());
-        assert_eq!(orca_instant(Some(&json!("2026-01-10 08:00:00"))), WallTime::parse_iso("2026-01-10T08:00:00Z"));
+        let beats = read_workers(
+            &mut call,
+            &wanted,
+            thresholds,
+            now,
+            Instant::now() + Duration::from_secs(60),
+        )
+        .unwrap();
+        let summary: Vec<(u64, i64, bool, Option<Blocked>)> = beats
+            .iter()
+            .map(|beat| {
+                (
+                    beat.task,
+                    (now.unix_micros() - beat.last.unix_micros()) / 60_000_000,
+                    beat.waiting,
+                    beat.blocked,
+                )
+            })
+            .collect();
+        assert_eq!(
+            summary,
+            [
+                (1, 40, false, None),
+                (2, 200, false, Some(Blocked::OpenCall)),
+                (3, 200, false, Some(Blocked::WaitingForPerson)),
+                (4, 50, true, None)
+            ]
+        );
+        assert!(
+            !asked
+                .iter()
+                .any(|call| call.contains("d5") || call.contains("d6") || call.contains("d8")),
+            "not wanted, another title, not in progress: {asked:?}"
+        );
+        let mut limited =
+            |_: &[&str], _: Instant| Ok(json!({"scope": {"source": "run"}, "workers": []}));
+        assert!(
+            read_workers(
+                &mut limited,
+                &wanted,
+                thresholds,
+                now,
+                Instant::now() + Duration::from_secs(60)
+            )
+            .is_err()
+        );
+        assert_eq!(
+            orca_instant(Some(&json!("2026-01-10 08:00:00"))),
+            WallTime::parse_iso("2026-01-10T08:00:00Z")
+        );
         assert_eq!(orca_instant(Some(&json!(true))), None);
     }
 
@@ -1261,11 +1863,24 @@ mod tests {
     #[test]
     fn the_cause_of_a_session_is_the_prototype_s() {
         let limit = "You've hit your session limit · resets 3:30pm (Europe/Rome)";
-        let billing: String = "Claude Code can't use your Claude subscription, usually because a payment is past due".chars().take(80).collect();
+        let billing: String =
+            "Claude Code can't use your Claude subscription, usually because a payment is past due"
+                .chars()
+                .take(80)
+                .collect();
         assert_eq!(session_cause(&[limit]), Some(SessionCause::Limit));
-        assert_eq!(session_cause(&["Claude hit its session limit."]), Some(SessionCause::Limit));
-        assert_eq!(session_cause(&[billing.as_str()]), Some(SessionCause::Billing));
-        assert_eq!(session_cause(&[limit, billing.as_str()]), Some(SessionCause::Billing));
+        assert_eq!(
+            session_cause(&["Claude hit its session limit."]),
+            Some(SessionCause::Limit)
+        );
+        assert_eq!(
+            session_cause(&[billing.as_str()]),
+            Some(SessionCause::Billing)
+        );
+        assert_eq!(
+            session_cause(&[limit, billing.as_str()]),
+            Some(SessionCause::Billing)
+        );
         assert_eq!(session_cause(&["Allow Bash?", "x"]), None);
         assert_eq!(session_cause::<&str>(&[]), None);
     }
@@ -1280,8 +1895,29 @@ mod tests {
         let ms = |minutes_ago: i64| json!(now.unix_micros() / 1000 - minutes_ago * 60_000);
         let line = |minutes_ago: i64, role: &str, blocks: Value| json!({"role": role, "timestamp": ms(minutes_ago), "blocks": blocks});
         let transcripts = BTreeMap::from([
-            ("d1", vec![line(2, "assistant", json!([{"type": "text", "text": "ok"}]))]),
-            ("d2", vec![line(240, "assistant", json!([{"type": "tool-call", "callId": "c", "state": "running"}])), line(240, "system", json!([{"type": "text", "text": "Claude hit its session limit."}]))]),
+            (
+                "d1",
+                vec![line(
+                    2,
+                    "assistant",
+                    json!([{"type": "text", "text": "ok"}]),
+                )],
+            ),
+            (
+                "d2",
+                vec![
+                    line(
+                        240,
+                        "assistant",
+                        json!([{"type": "tool-call", "callId": "c", "state": "running"}]),
+                    ),
+                    line(
+                        240,
+                        "system",
+                        json!([{"type": "text", "text": "Claude hit its session limit."}]),
+                    ),
+                ],
+            ),
             ("d4", vec![line(5, "assistant", json!([]))]),
             ("d5", vec![line(240, "assistant", json!([]))]),
         ]);
@@ -1293,8 +1929,12 @@ mod tests {
             record
         };
         let workers = json!([
-            record("d1", "t1", "in_progress", None), record("d2", "t1b", "in_progress", None), record("d3", "t1", "succeeded", None),
-            record("d4", "t2", "in_progress", Some(" Blocked ")), record("d5", "t3", "in_progress", None), record("d6", "t3", "in_progress", None),
+            record("d1", "t1", "in_progress", None),
+            record("d2", "t1b", "in_progress", None),
+            record("d3", "t1", "succeeded", None),
+            record("d4", "t2", "in_progress", Some(" Blocked ")),
+            record("d5", "t3", "in_progress", None),
+            record("d6", "t3", "in_progress", None),
         ]);
         let title = |n: u64| format!("{} #{n} work", regia_identity::PRODUCT_NAME);
         let tasks = json!([{"id": "t1", "title": title(1)}, {"id": "t1b", "title": title(1)}, {"id": "t2", "title": title(2)}, {"id": "t3", "title": title(3)}]);
@@ -1305,28 +1945,60 @@ mod tests {
             match words[0] {
                 "worker-list" => Ok(json!({"workers": workers, "page": {"hasMore": false}})),
                 "task-list" => Ok(json!({"tasks": tasks})),
-                "worker-read" if words[2] == failing.get() => Err("orca worker-read: source_changed".to_owned()),
-                "worker-read" if words.contains(&"--cursor") => Ok(json!({"transcript": {"messages": []}})),
-                "worker-read" => Ok(json!({"transcript": {"messages": transcripts[words[2]], "nextCursor": "page-1"}})),
-                "worker-show" if words[2] == "d5" => Ok(json!({"dispatch": {}, "projection": {"stage": {"activity": "needs-input"}}})),
+                "worker-read" if words[2] == failing.get() => {
+                    Err("orca worker-read: source_changed".to_owned())
+                }
+                "worker-read" if words.contains(&"--cursor") => {
+                    Ok(json!({"transcript": {"messages": []}}))
+                }
+                "worker-read" => Ok(
+                    json!({"transcript": {"messages": transcripts[words[2]], "nextCursor": "page-1"}}),
+                ),
+                "worker-show" if words[2] == "d5" => Ok(
+                    json!({"dispatch": {}, "projection": {"stage": {"activity": "needs-input"}}}),
+                ),
                 "worker-show" => Ok(json!({"dispatch": {}, "observation": {}})),
                 other => Err(format!("unexpected {other}")),
             }
         };
         let thresholds = WorkerThresholds::from_policy(None);
         let summary = |found: &[TaskDispatches]| -> Vec<String> {
-            let minutes = |read: &DispatchRead| (now.unix_micros() - read.last.unix_micros()) / 60_000_000;
+            let minutes =
+                |read: &DispatchRead| (now.unix_micros() - read.last.unix_micros()) / 60_000_000;
             found
                 .iter()
-                .flat_map(|task| task.dispatches.iter().map(move |dispatch| (task.task, dispatch)))
+                .flat_map(|task| {
+                    task.dispatches
+                        .iter()
+                        .map(move |dispatch| (task.task, dispatch))
+                })
                 .map(|(task, dispatch)| {
-                    let read = dispatch.read.as_ref().map(|read| (minutes(read), read.waiting, read.blocked, read.cause));
-                    format!("{task} {} {:?} {read:?}", dispatch.dispatch_id, dispatch.activity)
+                    let read = dispatch
+                        .read
+                        .as_ref()
+                        .map(|read| (minutes(read), read.waiting, read.blocked, read.cause));
+                    format!(
+                        "{task} {} {:?} {read:?}",
+                        dispatch.dispatch_id, dispatch.activity
+                    )
                 })
                 .collect()
         };
-        let found = read_dispatches(&mut call, &[1, 2, 3, 9], thresholds, now, Instant::now() + Duration::from_secs(60)).unwrap();
-        assert_eq!(found.iter().map(|task| (task.task, task.dispatches.len())).collect::<Vec<_>>(), [(1, 2), (2, 1), (3, 2), (9, 0)]);
+        let found = read_dispatches(
+            &mut call,
+            &[1, 2, 3, 9],
+            thresholds,
+            now,
+            Instant::now() + Duration::from_secs(60),
+        )
+        .unwrap();
+        assert_eq!(
+            found
+                .iter()
+                .map(|task| (task.task, task.dispatches.len()))
+                .collect::<Vec<_>>(),
+            [(1, 2), (2, 1), (3, 2), (9, 0)]
+        );
         assert_eq!(
             summary(&found),
             [
@@ -1337,14 +2009,46 @@ mod tests {
                 "3 d6 None None",
             ]
         );
-        assert!(!asked.borrow().iter().any(|call| call.contains("worker-show --dispatch d4")), "a recent dispatch is not shown: {:?}", asked.borrow());
+        assert!(
+            !asked
+                .borrow()
+                .iter()
+                .any(|call| call.contains("worker-show --dispatch d4")),
+            "a recent dispatch is not shown: {:?}",
+            asked.borrow()
+        );
         failing.set("d5");
         asked.borrow_mut().clear();
-        let found = read_dispatches(&mut call, &[3], thresholds, now, Instant::now() + Duration::from_millis(500)).unwrap();
+        let found = read_dispatches(
+            &mut call,
+            &[3],
+            thresholds,
+            now,
+            Instant::now() + Duration::from_millis(500),
+        )
+        .unwrap();
         assert_eq!(summary(&found), ["3 d5 None None", "3 d6 None None"]);
-        assert!(!asked.borrow().iter().any(|call| call.contains("d6")), "past the deadline nothing more is read: {:?}", asked.borrow());
-        let mut endless = |_: &[&str], _: Instant| Ok(json!({"workers": [record("d1", "t1", "in_progress", None)], "page": {"hasMore": true, "nextCursor": "more"}}));
-        assert!(read_dispatches(&mut endless, &[1], thresholds, now, Instant::now() + Duration::from_secs(60)).is_err(), "a list without end is no answer");
+        assert!(
+            !asked.borrow().iter().any(|call| call.contains("d6")),
+            "past the deadline nothing more is read: {:?}",
+            asked.borrow()
+        );
+        let mut endless = |_: &[&str], _: Instant| {
+            Ok(
+                json!({"workers": [record("d1", "t1", "in_progress", None)], "page": {"hasMore": true, "nextCursor": "more"}}),
+            )
+        };
+        assert!(
+            read_dispatches(
+                &mut endless,
+                &[1],
+                thresholds,
+                now,
+                Instant::now() + Duration::from_secs(60)
+            )
+            .is_err(),
+            "a list without end is no answer"
+        );
     }
 
     #[test]

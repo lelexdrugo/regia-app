@@ -28,7 +28,9 @@ fn series_of(row: &Value) -> Option<Map<String, Value>> {
     let words = &format().series;
     let series = row.as_object()?.get(&words.key)?.as_object()?;
     let readable = series.get(&words.digest).is_some_and(Value::is_string)
-        && series.get(&words.count).is_some_and(|count| count.is_i64() || count.is_u64())
+        && series
+            .get(&words.count)
+            .is_some_and(|count| count.is_i64() || count.is_u64())
         && series.get(&words.since).is_some_and(truthy);
     readable.then(|| series.clone())
 }
@@ -58,26 +60,57 @@ pub(crate) struct Accounted {
 
 /// The prototype's `aggiorna_contabilita` for `project` at `now`: the tick counts when `countable`, with
 /// the digest of what it observed. Writes the detector's row, and reads the controller's signals.
-pub(crate) fn account(sources: &dyn Sources, project: &str, countable: bool, observed: Option<&str>, now: WallTime) -> Result<Accounted, Fault> {
+pub(crate) fn account(
+    sources: &dyn Sources,
+    project: &str,
+    countable: bool,
+    observed: Option<&str>,
+    now: WallTime,
+) -> Result<Accounted, Fault> {
     let words = &format().series;
     let version = &format().detector.version;
-    let row = |series: Value| Value::Object(Map::from_iter([(version.clone(), Value::from(1)), (words.key.clone(), series)]));
+    let row = |series: Value| {
+        Value::Object(Map::from_iter([
+            (version.clone(), Value::from(1)),
+            (words.key.clone(), series),
+        ]))
+    };
     let series = series_of(&sources.detector(project).map_err(Fault::runtime)?);
     if !countable {
         if series.is_some() {
-            sources.write_detector(project, row(Value::Null)).map_err(Fault::runtime)?;
+            sources
+                .write_detector(project, row(Value::Null))
+                .map_err(Fault::runtime)?;
         }
         return Ok(Accounted::default());
     }
-    let signal = |owner: &str| sources.signal(owner, &words.postponement).map(|value| postponement(&value)).map_err(Fault::runtime);
-    let (own, global) = (signal(project)?, signal(&format().detector.global_project)?);
-    let mut seen = series.as_ref().and_then(|series| series.get(&words.seen)).and_then(Value::as_object).cloned().unwrap_or_default();
-    let fresh = |signal: &Option<Postponement>, key: &str| -> Result<bool, Fault> {
-        let (Some(signal), Some(series)) = (signal, series.as_ref()) else { return Ok(false) };
-        let last = series.get(&words.last).ok_or_else(|| Fault::internal(format!("the series has no `{}`", words.last)))?;
-        Ok(signal.at >= instant(last)? && seen.get(key).and_then(Value::as_str) != Some(signal.id.as_str()))
+    let signal = |owner: &str| {
+        sources
+            .signal(owner, &words.postponement)
+            .map(|value| postponement(&value))
+            .map_err(Fault::runtime)
     };
-    let (waited, postponed) = (fresh(&global, &words.seen_global)?, fresh(&own, &words.seen_project)?);
+    let (own, global) = (signal(project)?, signal(&format().detector.global_project)?);
+    let mut seen = series
+        .as_ref()
+        .and_then(|series| series.get(&words.seen))
+        .and_then(Value::as_object)
+        .cloned()
+        .unwrap_or_default();
+    let fresh = |signal: &Option<Postponement>, key: &str| -> Result<bool, Fault> {
+        let (Some(signal), Some(series)) = (signal, series.as_ref()) else {
+            return Ok(false);
+        };
+        let last = series
+            .get(&words.last)
+            .ok_or_else(|| Fault::internal(format!("the series has no `{}`", words.last)))?;
+        Ok(signal.at >= instant(last)?
+            && seen.get(key).and_then(Value::as_str) != Some(signal.id.as_str()))
+    };
+    let (waited, postponed) = (
+        fresh(&global, &words.seen_global)?,
+        fresh(&own, &words.seen_project)?,
+    );
     for (key, signal) in [(&words.seen_project, &own), (&words.seen_global, &global)] {
         if let Some(signal) = signal {
             seen.insert(key.clone(), Value::from(signal.id.as_str()));
@@ -86,12 +119,20 @@ pub(crate) fn account(sources: &dyn Sources, project: &str, countable: bool, obs
     let series = if waited { None } else { series };
     let now_text = now.to_iso_seconds();
     let observed = observed.unwrap_or_default();
-    let same = series.as_ref().filter(|series| series.get(&words.digest).and_then(Value::as_str) == Some(observed));
+    let same = series
+        .as_ref()
+        .filter(|series| series.get(&words.digest).and_then(Value::as_str) == Some(observed));
     let (series, postponed) = match same {
         Some(series) => {
             let mut series = series.clone();
-            let count = series.get(&words.count).and_then(Value::as_i64).unwrap_or(0);
-            series.insert(words.count.clone(), Value::from(if postponed { count } else { count + 1 }));
+            let count = series
+                .get(&words.count)
+                .and_then(Value::as_i64)
+                .unwrap_or(0);
+            series.insert(
+                words.count.clone(),
+                Value::from(if postponed { count } else { count + 1 }),
+            );
             series.insert(words.last.clone(), Value::from(now_text.as_str()));
             series.insert(words.seen.clone(), Value::Object(seen));
             (series, postponed)
@@ -106,15 +147,33 @@ pub(crate) fn account(sources: &dyn Sources, project: &str, countable: bool, obs
             (series, false)
         }
     };
-    let count = series.get(&words.count).and_then(Value::as_i64).unwrap_or(1);
+    let count = series
+        .get(&words.count)
+        .and_then(Value::as_i64)
+        .unwrap_or(1);
     let since = series.get(&words.since).cloned();
-    sources.write_detector(project, row(Value::Object(series))).map_err(Fault::runtime)?;
-    let since = since.map(|since| since.as_str().map_or_else(|| since.to_string(), str::to_owned));
-    Ok(Accounted { count, since, postponed })
+    sources
+        .write_detector(project, row(Value::Object(series)))
+        .map_err(Fault::runtime)?;
+    let since = since.map(|since| {
+        since
+            .as_str()
+            .map_or_else(|| since.to_string(), str::to_owned)
+    });
+    Ok(Accounted {
+        count,
+        since,
+        postponed,
+    })
 }
 
 /// `in_stallo`: at least `ticks` ticks, and `seconds` from the series' start to `now`.
-pub(crate) fn stalled(accounted: &Accounted, ticks: i64, seconds: f64, now: WallTime) -> Result<bool, Fault> {
+pub(crate) fn stalled(
+    accounted: &Accounted,
+    ticks: i64,
+    seconds: f64,
+    now: WallTime,
+) -> Result<bool, Fault> {
     if accounted.count < ticks {
         return Ok(false);
     }
@@ -124,14 +183,27 @@ pub(crate) fn stalled(accounted: &Accounted, ticks: i64, seconds: f64, now: Wall
 
 /// `stallo_segnalato`: the Objective is in decision, a fact of the tracker, or the alerting step wrote
 /// the stall of this digest less than `realert_s` seconds before `now`.
-pub(crate) fn reported(sources: &dyn Sources, project: &str, objective_in_decision: bool, observed: &str, realert_s: f64, now: WallTime) -> Result<bool, Fault> {
+pub(crate) fn reported(
+    sources: &dyn Sources,
+    project: &str,
+    objective_in_decision: bool,
+    observed: &str,
+    realert_s: f64,
+    now: WallTime,
+) -> Result<bool, Fault> {
     if objective_in_decision {
         return Ok(true);
     }
     let words = &format().series;
-    let reports = sources.signal(project, &words.reports).map_err(Fault::runtime)?;
+    let reports = sources
+        .signal(project, &words.reports)
+        .map_err(Fault::runtime)?;
     let key = words.reported.replace("{digest}", observed);
-    match reports.as_object().and_then(|reports| reports.get(&key)).filter(|when| !when.is_null()) {
+    match reports
+        .as_object()
+        .and_then(|reports| reports.get(&key))
+        .filter(|when| !when.is_null())
+    {
         Some(when) => Ok(instant(when)?.seconds_until(now) < realert_s),
         None => Ok(false),
     }
@@ -146,12 +218,30 @@ mod tests {
     #[test]
     fn the_digest_is_the_prototype_s() {
         let words = &format().series;
-        let lock = Json::List(vec![Json::Str(words.lock.clone()), Json::Str(words.contended.clone()), Json::Null, Json::Null, Json::Null, Json::Null]);
+        let lock = Json::List(vec![
+            Json::Str(words.lock.clone()),
+            Json::Str(words.contended.clone()),
+            Json::Null,
+            Json::Null,
+            Json::Null,
+            Json::Null,
+        ]);
         assert_eq!(digest(&lock), "362ddf8a6d92");
         let empty = || Json::List(Vec::new());
-        let ready = Json::List(vec![Json::Str(words.events.clone()), Json::List(vec![Json::Int(2)]), empty(), empty(), empty(), empty()]);
+        let ready = Json::List(vec![
+            Json::Str(words.events.clone()),
+            Json::List(vec![Json::Int(2)]),
+            empty(),
+            empty(),
+            empty(),
+            empty(),
+        ]);
         assert_eq!(digest(&ready), "d336feef640d");
         let abc = Sha256::digest(b"abc");
-        assert_eq!(format!("{:02x}{:02x}{:02x}", abc[0], abc[1], abc[2]), "ba7816", "the standard's vector");
+        assert_eq!(
+            format!("{:02x}{:02x}{:02x}", abc[0], abc[1], abc[2]),
+            "ba7816",
+            "the standard's vector"
+        );
     }
 }

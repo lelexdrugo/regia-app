@@ -192,8 +192,13 @@ enum Shape {
 fn ends_plainly(text: &str, lines: &[&str]) -> bool {
     let mut rest = text;
     for line in lines {
-        let Some(after) = rest.strip_prefix(line) else { return false };
-        match after.strip_prefix("\r\n").or_else(|| after.strip_prefix('\n')) {
+        let Some(after) = rest.strip_prefix(line) else {
+            return false;
+        };
+        match after
+            .strip_prefix("\r\n")
+            .or_else(|| after.strip_prefix('\n'))
+        {
             Some(next) => rest = next,
             None => return false,
         }

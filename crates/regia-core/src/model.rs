@@ -15,8 +15,15 @@ pub enum Status {
 }
 
 impl Status {
-    pub const ALL: [Status; 7] =
-        [Status::Inbox, Status::Proposal, Status::Approved, Status::InProgress, Status::Decision, Status::Done, Status::Discarded];
+    pub const ALL: [Status; 7] = [
+        Status::Inbox,
+        Status::Proposal,
+        Status::Approved,
+        Status::InProgress,
+        Status::Decision,
+        Status::Done,
+        Status::Discarded,
+    ];
 
     /// The status of a canonical id.
     pub fn parse(id: &str) -> Option<Status> {
@@ -42,7 +49,10 @@ impl Status {
 
     /// Approved work, whether it waits to start, runs, or waits for a decision: what `unblocks` counts.
     pub fn is_approved_work(self) -> bool {
-        matches!(self, Status::Approved | Status::InProgress | Status::Decision)
+        matches!(
+            self,
+            Status::Approved | Status::InProgress | Status::Decision
+        )
     }
 
     /// Why an issue closes when its task takes this status: done and discarded close it, any other
@@ -75,7 +85,9 @@ impl Maturity {
 
     /// The maturity of a canonical id.
     pub fn parse(id: &str) -> Option<Maturity> {
-        Maturity::ALL.into_iter().find(|maturity| maturity.id() == id)
+        Maturity::ALL
+            .into_iter()
+            .find(|maturity| maturity.id() == id)
     }
 
     pub fn id(self) -> &'static str {
@@ -145,7 +157,10 @@ impl Task {
             && self.state == IssueState::Open
             && self.status == Some(Status::Approved)
             && self.maturity == Some(Maturity::Ready)
-            && self.blocked_by.iter().all(|(_, state)| *state == IssueState::Closed)
+            && self
+                .blocked_by
+                .iter()
+                .all(|(_, state)| *state == IssueState::Closed)
             && self.blocked_by_total <= self.blocked_by.len() as u64
     }
 }

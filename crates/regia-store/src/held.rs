@@ -34,7 +34,11 @@ impl Store {
     /// lock is still the holder's before it reads or writes.
     #[must_use]
     pub fn as_holder<'a>(&'a self, lock: &'a ProjectId, holder: &'a Holder) -> AsHolder<'a> {
-        AsHolder { store: self, lock, holder }
+        AsHolder {
+            store: self,
+            lock,
+            holder,
+        }
     }
 }
 
@@ -45,7 +49,11 @@ impl AsHolder<'_> {
     /// # Errors
     ///
     /// [`StoreError::InUse`] when the database is held beyond the wait, or when it cannot be read.
-    pub fn cursor(&self, project: &ProjectId, name: &CursorName) -> Result<Fenced<Value>, StoreError> {
+    pub fn cursor(
+        &self,
+        project: &ProjectId,
+        name: &CursorName,
+    ) -> Result<Fenced<Value>, StoreError> {
         self.write_cursor(project, name, |stored| (None, stored))
     }
 
@@ -66,14 +74,25 @@ impl AsHolder<'_> {
         let key = name.key(project);
         let written = self.store.db.write(|conn| {
             let lock = db::select(conn, &kinds.lock, self.lock.as_str())?;
-            let lock_holder = lock.as_ref().and_then(|doc| doc.get(&format().lock.holder)).cloned();
+            let lock_holder = lock
+                .as_ref()
+                .and_then(|doc| doc.get(&format().lock.holder))
+                .cloned();
             if lock_holder.as_ref().and_then(Value::as_str) != Some(self.holder.as_str()) {
-                return Ok(Fenced::LockLost { holder: lock_holder.filter(named) });
+                return Ok(Fenced::LockLost {
+                    holder: lock_holder.filter(named),
+                });
             }
-            let stored = db::select(conn, &kinds.cursor, &key)?.and_then(|doc| doc.get(&format().cursor.value).cloned());
+            let stored = db::select(conn, &kinds.cursor, &key)?
+                .and_then(|doc| doc.get(&format().cursor.value).cloned());
             let (value, out) = update(stored.unwrap_or(Value::Null));
             if let Some(value) = value {
-                db::upsert(conn, &kinds.cursor, &key, &cursor_doc(value, self.store.clock.now()))?;
+                db::upsert(
+                    conn,
+                    &kinds.cursor,
+                    &key,
+                    &cursor_doc(value, self.store.clock.now()),
+                )?;
             }
             Ok(Fenced::Done(out))
         });

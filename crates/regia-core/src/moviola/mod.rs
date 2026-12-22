@@ -35,24 +35,30 @@ use chrono::{DateTime, Duration, Utc};
 use serde::Serialize;
 
 pub use collect::{
-    COMMIT_LIMIT, CollectError, CommitFact, Commits, DecisionFact, Facts, IssueFact, Issues, ReportFact, Since, SinceFrom, collect,
-    commits_since, issue_record, issues_variable,
+    COMMIT_LIMIT, CollectError, CommitFact, Commits, DecisionFact, Facts, IssueFact, Issues,
+    ReportFact, Since, SinceFrom, collect, commits_since, issue_record, issues_variable,
 };
 pub use consolidate::{Consolidated, aggregates_file, consolidate};
 pub use due::{Due, DueKind, DueReason, DueSettings, Exception, due, due_variables};
+pub use links::{
+    CommitLink, IssueLink, LinkSettings, Links, ReportKind, ReportLink, links, normalize_remote,
+};
 pub use lock::{is_transient, versioned_folder};
-pub use links::{CommitLink, IssueLink, LinkSettings, Links, ReportKind, ReportLink, links, normalize_remote};
 pub use record::{
-    DirectionOutcome, MAX_TEXT, MilestoneRequest, Problem, ProblemKind, RecordError, RecordedDirection, RecordedMilestone, Undone, new_id,
-    random_bits, record_direction, record_milestone, undo,
+    DirectionOutcome, MAX_TEXT, MilestoneRequest, Problem, ProblemKind, RecordError,
+    RecordedDirection, RecordedMilestone, Undone, new_id, random_bits, record_direction,
+    record_milestone, undo,
 };
 pub use records::{
-    Aggregate, AggregateDefects, Author, Check, Deviation, Direction, DirectionStatus, Health, Milestone, MilestoneKind, ModelUse,
-    Process, ProcessDefects, Refs, Snapshot, Tokens,
+    Aggregate, AggregateDefects, Author, Check, Deviation, Direction, DirectionStatus, Health,
+    Milestone, MilestoneKind, ModelUse, Process, ProcessDefects, Refs, Snapshot, Tokens,
 };
 pub use registry::{RegistryError, registry_folder, registry_variable};
 pub use report::{Report, front_matter, read_reports};
-pub use store::{ActivityStore, Pruned, Upserted, fingerprint, folder_rule, folder_variable, key, line, needs_consolidation, task_key};
+pub use store::{
+    ActivityStore, Pruned, Upserted, fingerprint, folder_rule, folder_variable, key, line,
+    needs_consolidation, task_key,
+};
 
 use crate::comment::parse_instant;
 use crate::pystr;
@@ -64,9 +70,15 @@ use format::format;
 #[derive(Debug, thiserror::Error)]
 pub enum MoviolaError {
     #[error("{file}: {source}")]
-    Read { file: String, source: std::io::Error },
+    Read {
+        file: String,
+        source: std::io::Error,
+    },
     #[error("{file}: not written: {source}")]
-    Write { file: String, source: std::io::Error },
+    Write {
+        file: String,
+        source: std::io::Error,
+    },
     #[error("{place}: {problem}")]
     Invalid { place: String, problem: String },
     #[error("{0}: a link, which the moviola does not follow")]
@@ -113,13 +125,19 @@ pub fn read_milestones(folder: &Path) -> Result<Vec<Milestone>, MoviolaError> {
 /// The directions, in the file's order (`dati.direzioni`).
 pub fn read_directions(folder: &Path) -> Result<Vec<Direction>, MoviolaError> {
     let dir = moviola_dir(folder)?;
-    read_lines(dir.as_deref(), &format().directions)?.iter().map(|(place, record)| records::direction(&Fields::new(place, record))).collect()
+    read_lines(dir.as_deref(), &format().directions)?
+        .iter()
+        .map(|(place, record)| records::direction(&Fields::new(place, record)))
+        .collect()
 }
 
 /// The tasks' aggregates, in the file's order (`dati.aggregati`).
 pub fn read_aggregates(folder: &Path) -> Result<Vec<Aggregate>, MoviolaError> {
     let dir = moviola_dir(folder)?;
-    read_lines(dir.as_deref(), &format().aggregates)?.iter().map(|(place, record)| records::aggregate(&Fields::new(place, record))).collect()
+    read_lines(dir.as_deref(), &format().aggregates)?
+        .iter()
+        .map(|(place, record)| records::aggregate(&Fields::new(place, record)))
+        .collect()
 }
 
 /// L0, one project: how many milestones and directions it has, the health and the main fields of its last
@@ -159,7 +177,11 @@ pub fn portfolio(projects: &[Project]) -> Result<Vec<ProjectSummary>, MoviolaErr
             let last = milestones.last();
             Ok(ProjectSummary {
                 id: project.id.clone(),
-                title: project.title.as_deref().filter(|title| !title.is_empty()).map(|title| normalize_title(title).text),
+                title: project
+                    .title
+                    .as_deref()
+                    .filter(|title| !title.is_empty())
+                    .map(|title| normalize_title(title).text),
                 milestones: milestones.len() as u64,
                 directions: directions.len() as u64,
                 health: last.map(|last| last.health),
@@ -234,9 +256,19 @@ impl Range {
                 let whole_day = {
                     let date = pystr::strip(text).as_bytes();
                     date.len() == 10
-                        && date.iter().enumerate().all(|(i, byte)| if i == 4 || i == 7 { *byte == b'-' } else { byte.is_ascii_digit() })
+                        && date.iter().enumerate().all(|(i, byte)| {
+                            if i == 4 || i == 7 {
+                                *byte == b'-'
+                            } else {
+                                byte.is_ascii_digit()
+                            }
+                        })
                 };
-                Some(if whole_day { at + Duration::days(1) } else { at })
+                Some(if whole_day {
+                    at + Duration::days(1)
+                } else {
+                    at
+                })
             }
         };
         Ok(Range { from, to })
@@ -253,12 +285,19 @@ impl Range {
 
 /// The timeline of `project`, with the milestones inside `range` only: directions and aggregates are always
 /// whole. With the whole range, a milestone's instant is not read, as in the prototype's viewer.
-pub fn timeline(project: &Project, settings: &LinkSettings, range: &Range) -> Result<Timeline, MoviolaError> {
+pub fn timeline(
+    project: &Project,
+    settings: &LinkSettings,
+    range: &Range,
+) -> Result<Timeline, MoviolaError> {
     let folder = &project.folder;
     let mut milestones = Vec::new();
     for milestone in read_milestones(folder)? {
         if !range.is_all() {
-            let at = parse_ts(&milestone.ts).ok_or_else(|| MoviolaError::NotAnInstant { id: milestone.id.clone(), ts: milestone.ts.clone() })?;
+            let at = parse_ts(&milestone.ts).ok_or_else(|| MoviolaError::NotAnInstant {
+                id: milestone.id.clone(),
+                ts: milestone.ts.clone(),
+            })?;
             if !range.contains(at) {
                 continue;
             }
@@ -280,7 +319,10 @@ pub fn timeline(project: &Project, settings: &LinkSettings, range: &Range) -> Re
 /// no sidecar. The id is compared with the milestones' ids, and the sidecar found by listing its folder: it never
 /// becomes part of a path (threat model T05).
 pub fn snapshot(folder: &Path, id: &str) -> Result<Option<Snapshot>, MoviolaError> {
-    if !read_milestones(folder)?.iter().any(|milestone| milestone.id == id) {
+    if !read_milestones(folder)?
+        .iter()
+        .any(|milestone| milestone.id == id)
+    {
         return Ok(None);
     }
     let dir = moviola_dir(folder)?;
@@ -310,19 +352,52 @@ mod tests {
             assert_eq!(closed::<T>(list, "none of them"), None);
         }
         use MilestoneKind as K;
-        both_ways(&format.kinds, &[K::Milestone, K::Decision, K::Gate, K::Exception, K::Exploration, K::Rejoin, K::Abandonment]);
-        both_ways(&format.health, &[Health::Healthy, Health::AtRisk, Health::WaitingOnOwner]);
-        both_ways(&format.direction_status, &[DirectionStatus::Active, DirectionStatus::Abandoned, DirectionStatus::Rejoined]);
+        both_ways(
+            &format.kinds,
+            &[
+                K::Milestone,
+                K::Decision,
+                K::Gate,
+                K::Exception,
+                K::Exploration,
+                K::Rejoin,
+                K::Abandonment,
+            ],
+        );
+        both_ways(
+            &format.health,
+            &[Health::Healthy, Health::AtRisk, Health::WaitingOnOwner],
+        );
+        both_ways(
+            &format.direction_status,
+            &[
+                DirectionStatus::Active,
+                DirectionStatus::Abandoned,
+                DirectionStatus::Rejoined,
+            ],
+        );
     }
 
     #[test]
     fn a_remote_becomes_its_web_page_without_credentials() {
         let cases = [
-            ("https://user:secret@github.com/acme/p.git", Some("https://github.com/acme/p")),
-            ("git@github.com:acme/p.git", Some("https://github.com/acme/p")),
-            ("ssh://git@host.example:2222/acme/p.git/", Some("https://host.example/acme/p")),
+            (
+                "https://user:secret@github.com/acme/p.git",
+                Some("https://github.com/acme/p"),
+            ),
+            (
+                "git@github.com:acme/p.git",
+                Some("https://github.com/acme/p"),
+            ),
+            (
+                "ssh://git@host.example:2222/acme/p.git/",
+                Some("https://host.example/acme/p"),
+            ),
             ("http://host/a/b/", Some("http://host/a/b")),
-            ("https://github.com/acme/p.git\n", Some("https://github.com/acme/p")),
+            (
+                "https://github.com/acme/p.git\n",
+                Some("https://github.com/acme/p"),
+            ),
             ("file:///srv/p.git", None),
             ("/srv/p.git", None),
             ("", None),
@@ -336,12 +411,33 @@ mod tests {
     fn a_range_reads_dates_and_instants_and_takes_the_whole_last_day() {
         let at = |text: &str| parse_ts(text).unwrap();
         let range = Range::parse(Some("2026-10-15"), Some("2026-10-19")).unwrap();
-        assert_eq!(range, Range { from: Some(at("2026-10-15T00:00:00Z")), to: Some(at("2026-10-20T00:00:00Z")) });
-        assert!(range.contains(at("2026-10-19T23:59:59Z")) && !range.contains(at("2026-10-20T00:00:00Z")));
+        assert_eq!(
+            range,
+            Range {
+                from: Some(at("2026-10-15T00:00:00Z")),
+                to: Some(at("2026-10-20T00:00:00Z"))
+            }
+        );
+        assert!(
+            range.contains(at("2026-10-19T23:59:59Z"))
+                && !range.contains(at("2026-10-20T00:00:00Z"))
+        );
         let range = Range::parse(None, Some("2026-10-19T12:00:00+02:00")).unwrap();
-        assert_eq!(range.to, Some(at("2026-10-19T10:00:00Z")), "an instant is not widened");
-        assert_eq!(parse_ts("2026-10-14 17:43:17"), Some(at("2026-10-14T17:43:17Z")), "SQLite's form, in UTC");
-        assert_eq!(parse_ts("2026-10-14T17:43:17"), Some(at("2026-10-14T17:43:17Z")), "no offset is UTC");
+        assert_eq!(
+            range.to,
+            Some(at("2026-10-19T10:00:00Z")),
+            "an instant is not widened"
+        );
+        assert_eq!(
+            parse_ts("2026-10-14 17:43:17"),
+            Some(at("2026-10-14T17:43:17Z")),
+            "SQLite's form, in UTC"
+        );
+        assert_eq!(
+            parse_ts("2026-10-14T17:43:17"),
+            Some(at("2026-10-14T17:43:17Z")),
+            "no offset is UTC"
+        );
         assert!(Range::parse(Some("yesterday"), None).is_err());
         assert!(Range::parse(None, Some("")).is_err());
         assert!(Range::default().is_all() && Range::default().contains(at("1999-01-01")));

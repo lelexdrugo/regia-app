@@ -87,50 +87,70 @@ pub trait Tracker {
 
     /// Every issue, open and closed, in tracker order.
     fn all_issues(&self) -> Result<Vec<RawIssue>, TrackerError> {
-        Err(TrackerError::Unavailable("this tracker reads the open issues only".to_owned()))
+        Err(TrackerError::Unavailable(
+            "this tracker reads the open issues only".to_owned(),
+        ))
     }
 
     /// The comments of an issue, oldest first; `None` if the tracker has no such issue.
     fn comments(&self, number: u64) -> Result<Option<Vec<RawComment>>, TrackerError> {
-        Err(TrackerError::Unavailable(format!("this tracker does not read the comments of #{number}")))
+        Err(TrackerError::Unavailable(format!(
+            "this tracker does not read the comments of #{number}"
+        )))
     }
 
     /// The instant of the last edit of an issue's body, in ISO 8601, or `None` inside if the body was never
     /// edited (`Issue.lastEditedAt`, not `updatedAt`, which a comment moves too); `None` outside if the
     /// tracker has no such issue.
     fn body_edited_at(&self, number: u64) -> Result<Option<Option<String>>, TrackerError> {
-        Err(TrackerError::Unavailable(format!("this tracker does not read when the body of #{number} was edited")))
+        Err(TrackerError::Unavailable(format!(
+            "this tracker does not read when the body of #{number} was edited"
+        )))
     }
 
     /// The changes of Status since `since` of every issue labelled `label`, open and closed, in tracker
     /// order: where the Proposals of a week are counted. The Status does not move an issue's `updatedAt`.
-    fn status_histories(&self, label: &str, since: DateTime<Utc>) -> Result<Vec<StatusHistory>, TrackerError> {
+    fn status_histories(
+        &self,
+        label: &str,
+        since: DateTime<Utc>,
+    ) -> Result<Vec<StatusHistory>, TrackerError> {
         let since = since.to_rfc3339_opts(SecondsFormat::Secs, true);
-        Err(TrackerError::Unavailable(format!("this tracker does not read the changes of Status of `{label}` since {since}")))
+        Err(TrackerError::Unavailable(format!(
+            "this tracker does not read the changes of Status of `{label}` since {since}"
+        )))
     }
 
     /// The issues, open and closed, updated since `since`, newest first, each with its last twenty comments: what
     /// the checks read of the comments, in one paged read for every project (`commenti_recenti`).
     fn recent_comments(&self, since: DateTime<Utc>) -> Result<Vec<RecentComments>, TrackerError> {
         let since = since.to_rfc3339_opts(SecondsFormat::Secs, true);
-        Err(TrackerError::Unavailable(format!("this tracker does not read the comments since {since}")))
+        Err(TrackerError::Unavailable(format!(
+            "this tracker does not read the comments since {since}"
+        )))
     }
 
     /// Every closed issue, in the light read of the checks (`issue_chiuse`): no children, blockers or fields.
     fn closed_issues(&self) -> Result<Vec<ClosedIssue>, TrackerError> {
-        Err(TrackerError::Unavailable("this tracker does not read the closed issues".to_owned()))
+        Err(TrackerError::Unavailable(
+            "this tracker does not read the closed issues".to_owned(),
+        ))
     }
 
     /// The names of an issue's labels: a comment reads its issue's project from them.
     fn labels(&self, number: u64) -> Result<Vec<String>, TrackerError> {
-        Err(TrackerError::Unavailable(format!("this tracker does not read the labels of #{number}")))
+        Err(TrackerError::Unavailable(format!(
+            "this tracker does not read the labels of #{number}"
+        )))
     }
 
     /// Writes `body` as a comment on the issue, and returns what the tracker answered: the comment's URL,
     /// whose end is its id.
     fn add_comment(&self, number: u64, body: &str) -> Result<String, TrackerError> {
         let _ = body;
-        Err(TrackerError::Unavailable(format!("this tracker does not write comments on #{number}")))
+        Err(TrackerError::Unavailable(format!(
+            "this tracker does not write comments on #{number}"
+        )))
     }
 
     /// Writes `body` as a comment on the issue, passed as an argument, and reads nothing back: the form a
@@ -143,7 +163,9 @@ pub trait Tracker {
     /// The node of issue `number`, its id and state, which the writes name it by; `None` if the tracker
     /// has no such issue.
     fn issue_node(&self, number: u64) -> Result<Option<IssueRef>, TrackerError> {
-        Err(TrackerError::Unavailable(format!("this tracker does not read the node of #{number}")))
+        Err(TrackerError::Unavailable(format!(
+            "this tracker does not read the node of #{number}"
+        )))
     }
 
     /// The id of the issue's item in the configured Project. An issue that is not in the Project is
@@ -166,7 +188,12 @@ pub trait Tracker {
     }
 
     /// Makes `child` a sub-issue of `parent`; with `replace_parent`, leaving the parent it had.
-    fn add_sub_issue(&self, parent: &str, child: &str, replace_parent: bool) -> Result<(), TrackerError> {
+    fn add_sub_issue(
+        &self,
+        parent: &str,
+        child: &str,
+        replace_parent: bool,
+    ) -> Result<(), TrackerError> {
         let _ = replace_parent;
         Err(not_written(format!("{child} under {parent}")))
     }
@@ -178,23 +205,34 @@ pub trait Tracker {
 
     /// Removes `blocker` from the issues that block `issue`.
     fn remove_blocked_by(&self, issue: &str, blocker: &str) -> Result<(), TrackerError> {
-        Err(not_written(format!("the removal of {blocker} blocking {issue}")))
+        Err(not_written(format!(
+            "the removal of {blocker} blocking {issue}"
+        )))
     }
 
     /// The numbers of the issues that block `number`, every page of them, in the tracker's order; `None`
     /// if the tracker has no such issue.
     fn blocker_numbers(&self, number: u64) -> Result<Option<Vec<u64>>, TrackerError> {
-        Err(TrackerError::Unavailable(format!("this tracker does not read the blockers of #{number}")))
+        Err(TrackerError::Unavailable(format!(
+            "this tracker does not read the blockers of #{number}"
+        )))
     }
 
     /// How many sub-issues `number` has, closed ones included, as the tracker's cap counts them; `None` if
     /// the tracker has no such issue.
     fn sub_issue_count(&self, number: u64) -> Result<Option<u64>, TrackerError> {
-        Err(TrackerError::Unavailable(format!("this tracker does not count the sub-issues of #{number}")))
+        Err(TrackerError::Unavailable(format!(
+            "this tracker does not count the sub-issues of #{number}"
+        )))
     }
 
     /// Creates an issue with its labels, and returns what the tracker printed: the issue's URL, last.
-    fn create_issue(&self, title: &str, body: &str, labels: &[String]) -> Result<String, TrackerError> {
+    fn create_issue(
+        &self,
+        title: &str,
+        body: &str,
+        labels: &[String],
+    ) -> Result<String, TrackerError> {
         let _ = (body, labels);
         Err(not_written(format!("an issue «{title}»")))
     }
@@ -206,7 +244,12 @@ pub trait Tracker {
     }
 
     /// Adds the label `add` to issue `number`, and takes `remove` off it.
-    fn edit_labels(&self, number: u64, add: &str, remove: Option<&str>) -> Result<(), TrackerError> {
+    fn edit_labels(
+        &self,
+        number: u64,
+        add: &str,
+        remove: Option<&str>,
+    ) -> Result<(), TrackerError> {
         let _ = remove;
         Err(not_written(format!("the label {add} on #{number}")))
     }
@@ -260,11 +303,23 @@ pub fn created_issue_number(printed: &str) -> Option<u64> {
 /// list query reads only the first sub-issues of a parent, and reading the rest can fail: the children
 /// read in the list still reach their parent. A child already there is not added twice.
 pub fn add_children_from_parents(issues: &mut [RawIssue]) {
-    let position: HashMap<u64, usize> = issues.iter().enumerate().map(|(i, issue)| (issue.number, i)).collect();
-    let mut known: Vec<BTreeSet<u64>> =
-        issues.iter().map(|issue| issue.sub_issues.iter().map(|(number, _)| *number).collect()).collect();
+    let position: HashMap<u64, usize> = issues
+        .iter()
+        .enumerate()
+        .map(|(i, issue)| (issue.number, i))
+        .collect();
+    let mut known: Vec<BTreeSet<u64>> = issues
+        .iter()
+        .map(|issue| issue.sub_issues.iter().map(|(number, _)| *number).collect())
+        .collect();
     for i in 0..issues.len() {
-        let Some(&parent) = issues[i].parent.as_ref().and_then(|parent| position.get(parent)) else { continue };
+        let Some(&parent) = issues[i]
+            .parent
+            .as_ref()
+            .and_then(|parent| position.get(parent))
+        else {
+            continue;
+        };
         let (child, state) = (issues[i].number, issues[i].state);
         if known[parent].insert(child) {
             issues[parent].sub_issues.push((child, state));
@@ -299,19 +354,37 @@ mod tests {
 
     #[test]
     fn a_child_missing_from_its_parent_is_added_once_in_list_order() {
-        let mut issues = vec![raw(1, None, &[7]), raw(3, Some(1), &[]), raw(2, Some(1), &[]), raw(7, Some(1), &[])];
+        let mut issues = vec![
+            raw(1, None, &[7]),
+            raw(3, Some(1), &[]),
+            raw(2, Some(1), &[]),
+            raw(7, Some(1), &[]),
+        ];
         add_children_from_parents(&mut issues);
         let numbers: Vec<u64> = issues[0].sub_issues.iter().map(|(n, _)| *n).collect();
-        assert_eq!(numbers, [7, 3, 2], "7 was already there, closed, and stays as it was");
+        assert_eq!(
+            numbers,
+            [7, 3, 2],
+            "7 was already there, closed, and stays as it was"
+        );
         assert_eq!(issues[0].sub_issues[1], (3, IssueState::Open));
     }
 
     /// G2: the number is the last segment of the last line `gh issue create` printed.
     #[test]
     fn a_created_issue_s_number_is_the_end_of_the_last_line() {
-        assert_eq!(created_issue_number("https://tracker.invalid/issues/9\n"), Some(9));
-        assert_eq!(created_issue_number("Creating issue in o/r\n\nhttps://tracker.invalid/issues/12/\n"), Some(12));
-        assert_eq!(created_issue_number("https://tracker.invalid/issues/x"), None);
+        assert_eq!(
+            created_issue_number("https://tracker.invalid/issues/9\n"),
+            Some(9)
+        );
+        assert_eq!(
+            created_issue_number("Creating issue in o/r\n\nhttps://tracker.invalid/issues/12/\n"),
+            Some(12)
+        );
+        assert_eq!(
+            created_issue_number("https://tracker.invalid/issues/x"),
+            None
+        );
         assert_eq!(created_issue_number("  \n"), None);
     }
 

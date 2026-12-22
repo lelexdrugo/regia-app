@@ -33,9 +33,16 @@ fn main() {
     }
 
     let smoke = std::env::var_os("CARGO_FEATURE_SMOKE").is_some();
-    let commands: &'static [&'static str] =
-        if smoke { Vec::leak([COMMANDS, SMOKE_COMMANDS].concat()) } else { COMMANDS };
-    let capabilities = if smoke { "./capabilities/**/*.json" } else { "./capabilities/*.json" };
+    let commands: &'static [&'static str] = if smoke {
+        Vec::leak([COMMANDS, SMOKE_COMMANDS].concat())
+    } else {
+        COMMANDS
+    };
+    let capabilities = if smoke {
+        "./capabilities/**/*.json"
+    } else {
+        "./capabilities/*.json"
+    };
     let attributes = Attributes::new()
         .app_manifest(AppManifest::new().commands(commands))
         .capabilities_path_pattern(capabilities);

@@ -327,5 +327,7 @@ pub(crate) struct OptionDefaults {
 
 pub(crate) fn format() -> &'static Format {
     static FORMAT_V1: OnceLock<Format> = OnceLock::new();
-    FORMAT_V1.get_or_init(|| toml::from_str(FORMAT).expect("the embedded v1 format of the precheck is valid"))
+    FORMAT_V1.get_or_init(|| {
+        toml::from_str(FORMAT).expect("the embedded v1 format of the precheck is valid")
+    })
 }

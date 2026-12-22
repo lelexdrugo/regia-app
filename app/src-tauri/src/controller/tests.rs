@@ -34,10 +34,15 @@ pub struct Stand {
 
 impl Stand {
     pub fn new(name: &str) -> Stand {
-        let folder = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../target/test-state").join(name);
+        let folder = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("../../target/test-state")
+            .join(name);
         let _ = fs::remove_dir_all(&folder);
         fs::create_dir_all(folder.join("state")).unwrap();
-        Stand { folder, clock: ManualClock::new(WallTime::now(), 1000.0, "rust/test") }
+        Stand {
+            folder,
+            clock: ManualClock::new(WallTime::now(), 1000.0, "rust/test"),
+        }
     }
 
     pub fn state(&self) -> PathBuf {
@@ -57,12 +62,17 @@ impl Stand {
     }
 
     pub fn store(&self) -> rt::Store {
-        rt::Store::at(self.state()).unwrap().with_clock(self.clock.clone())
+        rt::Store::at(self.state())
+            .unwrap()
+            .with_clock(self.clock.clone())
     }
 
     /// The controller's lock, taken by another controller of this machine.
     pub fn take_lock(&self) -> String {
-        let holder = format!("{}-424242-0badc0de", rt::format_word("controller", "reserved_project").unwrap());
+        let holder = format!(
+            "{}-424242-0badc0de",
+            rt::format_word("controller", "reserved_project").unwrap()
+        );
         assert!(rt::hold_controller_lock(&self.store(), &holder, true).unwrap());
         holder
     }
@@ -77,14 +87,23 @@ impl Engine for Stand {
         Ok(self.state())
     }
 
-    fn spec(&self, folder: PathBuf, rounds: u64, stop: Arc<AtomicBool>, console: Arc<dyn Console>) -> ResidentSpec {
+    fn spec(
+        &self,
+        folder: PathBuf,
+        rounds: u64,
+        stop: Arc<AtomicBool>,
+        console: Arc<dyn Console>,
+    ) -> ResidentSpec {
         let mut spec = ResidentSpec::new(folder, Wiring::Dry, Arc::clone(&stop), console);
         spec.rounds = rounds;
         spec.home = None;
         spec.precheck = Some(Arc::new(rt::IdlePrecheck));
         spec.folders = Some(Arc::new(rt::NoFolders));
         spec.clock = Some(self.clock.clone());
-        spec.sleep = Some(Arc::new(ClockSleep { clock: self.clock.clone(), stop }));
+        spec.sleep = Some(Arc::new(ClockSleep {
+            clock: self.clock.clone(),
+            stop,
+        }));
         spec
     }
 
@@ -93,7 +112,9 @@ impl Engine for Stand {
     }
 
     fn store(&self, folder: &Path) -> Result<rt::Store, String> {
-        rt::Store::at(folder).map(|store| store.with_clock(self.clock.clone())).map_err(|error| error.to_string())
+        rt::Store::at(folder)
+            .map(|store| store.with_clock(self.clock.clone()))
+            .map_err(|error| error.to_string())
     }
 }
 
@@ -106,7 +127,11 @@ pub struct Answer {
 
 impl Answer {
     pub fn new(yes: bool) -> Arc<Answer> {
-        Arc::new(Answer { yes: AtomicBool::new(yes), asked: Mutex::default(), told: AtomicUsize::new(0) })
+        Arc::new(Answer {
+            yes: AtomicBool::new(yes),
+            asked: Mutex::default(),
+            told: AtomicUsize::new(0),
+        })
     }
 }
 
@@ -141,7 +166,14 @@ fn an_hour_passes(stand: &Stand) {
 }
 
 fn consented(stand: &Stand) {
-    let prefs = Prefs { desired: Desired::Off, consent: Some(Consent { at: "2026-12-16T10:00:00Z".into(), mode: mode() }), close_told: false };
+    let prefs = Prefs {
+        desired: Desired::Off,
+        consent: Some(Consent {
+            at: "2026-12-16T10:00:00Z".into(),
+            mode: mode(),
+        }),
+        close_told: false,
+    };
     fs::create_dir_all(stand.prefs()).unwrap();
     fs::write(stand.prefs().join(FILE), toml::to_string(&prefs).unwrap()).unwrap();
 }
@@ -152,12 +184,18 @@ fn a_fresh_install_is_off_and_launches_nothing_in_an_hour() {
     let stand = Arc::new(Stand::new("app-fresh"));
     let host = stand.host();
     let status = host.boot().unwrap();
-    assert_eq!((status.state, status.consent.clone(), status.desired), (State::Off, None, Desired::Off));
+    assert_eq!(
+        (status.state, status.consent.clone(), status.desired),
+        (State::Off, None, Desired::Off)
+    );
     an_hour_passes(&stand);
     assert_eq!(stand.rounds(), 0, "no round");
     assert_eq!(rt::controller_holder(&stand.store()), None, "no lock");
     assert!(rt::steps(&stand.store()).unwrap().is_empty(), "no step");
-    assert!(!host.keeps_running(), "closing the window quits an app whose controller is off");
+    assert!(
+        !host.keeps_running(),
+        "closing the window quits an app whose controller is off"
+    );
     assert!(host.journal().is_empty());
 }
 
@@ -172,20 +210,40 @@ fn the_first_start_asks_the_consent_and_a_no_starts_nothing() {
     assert_eq!((status.state, status.consent.clone()), (State::Off, None));
     let question = answer.asked.lock().unwrap()[0].clone();
     for (_, flag) in WORKER_PERMISSIONS {
-        assert!(question.contains(flag), "the question shows {flag}: {question}");
+        assert!(
+            question.contains(flag),
+            "the question shows {flag}: {question}"
+        );
     }
     assert!(question.contains(&english().message("console-permission-mode")));
-    assert!(question.contains(&english().message("console-consent-first")), "the first time, the yes is the consent");
+    assert!(
+        question.contains(&english().message("console-consent-first")),
+        "the first time, the yes is the consent"
+    );
     an_hour_passes(&stand);
     assert_eq!(stand.rounds(), 0, "a no starts nothing");
-    assert_eq!(host.journal().last().map(|entry| entry.outcome), Some(Outcome::NotConfirmed));
-    assert!(!stand.prefs().join(FILE).exists() || read_prefs(Some(&stand.prefs())).consent.is_none());
+    assert_eq!(
+        host.journal().last().map(|entry| entry.outcome),
+        Some(Outcome::NotConfirmed)
+    );
+    assert!(
+        !stand.prefs().join(FILE).exists() || read_prefs(Some(&stand.prefs())).consent.is_none()
+    );
 
     answer.yes.store(true, Ordering::SeqCst);
     let status = host.start(answer.as_ref(), &english()).unwrap();
     assert_eq!(status.state, State::On);
-    assert_eq!(status.consent.as_ref().map(|consent| consent.mode.clone()), Some(mode()));
-    assert!(host.journal().last().is_some_and(|entry| entry.action == Action::Start && entry.outcome == Outcome::Done && entry.consent));
+    assert_eq!(
+        status.consent.as_ref().map(|consent| consent.mode.clone()),
+        Some(mode())
+    );
+    assert!(
+        host.journal()
+            .last()
+            .is_some_and(|entry| entry.action == Action::Start
+                && entry.outcome == Outcome::Done
+                && entry.consent)
+    );
     assert!(wait_rounds(&stand, 1) >= 1, "the controller runs");
     assert_eq!(read_prefs(Some(&stand.prefs())).desired, Desired::On);
 
@@ -196,8 +254,14 @@ fn the_first_start_asks_the_consent_and_a_no_starts_nothing() {
     let again = host.round(answer.as_ref(), &english()).unwrap();
     assert!(again.round || host.idle(Duration::from_secs(5)));
     let last = answer.asked.lock().unwrap().last().cloned().unwrap();
-    assert!(!last.contains(&english().message("console-consent-first")), "the consent is asked once: {last}");
-    assert!(last.contains(WORKER_PERMISSIONS[0].1), "but every start shows the mode");
+    assert!(
+        !last.contains(&english().message("console-consent-first")),
+        "the consent is asked once: {last}"
+    );
+    assert!(
+        last.contains(WORKER_PERMISSIONS[0].1),
+        "but every start shows the mode"
+    );
 }
 
 /// #481 acceptance 6: while paused no round runs, an hour long; resume starts the next round, and under another
@@ -208,35 +272,72 @@ fn pause_runs_no_round_and_resume_starts_one_under_the_lock_rule() {
     consented(&stand);
     let host = stand.host();
     let yes = Answer::new(true);
-    assert_eq!(host.start(yes.as_ref(), &english()).unwrap().state, State::On);
+    assert_eq!(
+        host.start(yes.as_ref(), &english()).unwrap().state,
+        State::On
+    );
     assert!(wait_rounds(&stand, 2) >= 2, "rounds run while on");
     let status = host.pause().unwrap();
     assert_eq!(status.state, State::Paused);
-    assert!(host.idle(Duration::from_secs(5)), "the resident ends at its round's end");
-    assert_eq!(rt::controller_holder(&stand.store()), None, "the lock is released");
+    assert!(
+        host.idle(Duration::from_secs(5)),
+        "the resident ends at its round's end"
+    );
+    assert_eq!(
+        rt::controller_holder(&stand.store()),
+        None,
+        "the lock is released"
+    );
     let paused = stand.rounds();
     an_hour_passes(&stand);
     an_hour_passes(&stand);
     assert_eq!(stand.rounds(), paused, "no round while paused");
     assert_eq!(host.status().state, State::Paused);
 
-    assert_eq!(host.resume(Some(yes.as_ref()), &english()).unwrap().state, State::On);
-    assert!(wait_rounds(&stand, paused + 1) > paused, "the next round starts");
+    assert_eq!(
+        host.resume(Some(yes.as_ref()), &english()).unwrap().state,
+        State::On
+    );
+    assert!(
+        wait_rounds(&stand, paused + 1) > paused,
+        "the next round starts"
+    );
     host.pause().unwrap();
     assert!(host.idle(Duration::from_secs(5)));
 
     let holder = stand.take_lock();
     let before = stand.rounds();
     let status = host.resume(None, &english()).unwrap();
-    assert_eq!(status.state, State::Blocked, "another controller holds the lock");
+    assert_eq!(
+        status.state,
+        State::Blocked,
+        "another controller holds the lock"
+    );
     assert_eq!(status.ended, Some(Ended::Another(Some(holder.clone()))));
-    assert!(host.journal().last().is_some_and(|entry| entry.outcome == Outcome::Blocked && entry.detail.as_deref() == Some(holder.as_str())));
-    assert_eq!(rt::controller_holder(&stand.store()).as_deref(), Some(holder.as_str()), "another's lock is left alone");
+    assert!(
+        host.journal()
+            .last()
+            .is_some_and(|entry| entry.outcome == Outcome::Blocked
+                && entry.detail.as_deref() == Some(holder.as_str()))
+    );
+    assert_eq!(
+        rt::controller_holder(&stand.store()).as_deref(),
+        Some(holder.as_str()),
+        "another's lock is left alone"
+    );
     an_hour_passes(&stand);
-    assert_eq!(stand.rounds(), before, "and starts nothing, not even once that lock expired: the app does not retry");
+    assert_eq!(
+        stand.rounds(),
+        before,
+        "and starts nothing, not even once that lock expired: the app does not retry"
+    );
 
     stand.release_lock(&holder);
-    assert_eq!(host.resume(None, &english()).unwrap().state, State::On, "the tray's resume, once the lock is free");
+    assert_eq!(
+        host.resume(None, &english()).unwrap().state,
+        State::On,
+        "the tray's resume, once the lock is free"
+    );
     assert_eq!(yes.asked.lock().unwrap().len(), 2, "the tray asked nothing");
     host.quit();
     assert_eq!(rt::controller_holder(&stand.store()), None);
@@ -250,22 +351,50 @@ fn closing_the_window_leaves_a_running_controller_running() {
     let stand = Arc::new(Stand::new("app-close"));
     consented(&stand);
     let host = stand.host();
-    assert!(!crate::hides_on_close("main", true, host.keeps_running()), "off: the window closes");
+    assert!(
+        !crate::hides_on_close("main", true, host.keeps_running()),
+        "off: the window closes"
+    );
     let yes = Answer::new(true);
-    assert_eq!(host.start(yes.as_ref(), &english()).unwrap().state, State::On);
+    assert_eq!(
+        host.start(yes.as_ref(), &english()).unwrap().state,
+        State::On
+    );
     assert!(wait_rounds(&stand, 1) >= 1);
-    assert!(crate::hides_on_close("main", true, host.keeps_running()), "on: the window hides");
-    assert!(!crate::hides_on_close("main", false, host.keeps_running()), "with no icon the window closes");
-    assert!(!crate::hides_on_close("another", true, host.keeps_running()), "another window closes");
+    assert!(
+        crate::hides_on_close("main", true, host.keeps_running()),
+        "on: the window hides"
+    );
+    assert!(
+        !crate::hides_on_close("main", false, host.keeps_running()),
+        "with no icon the window closes"
+    );
+    assert!(
+        !crate::hides_on_close("another", true, host.keeps_running()),
+        "another window closes"
+    );
     let hidden = stand.rounds();
-    assert!(wait_rounds(&stand, hidden + 2) >= hidden + 2, "the rounds go on with the window hidden");
+    assert!(
+        wait_rounds(&stand, hidden + 2) >= hidden + 2,
+        "the rounds go on with the window hidden"
+    );
     assert_eq!(host.status().state, State::On);
     host.pause().unwrap();
-    assert!(crate::hides_on_close("main", true, host.keeps_running()), "paused: the window hides too");
+    assert!(
+        crate::hides_on_close("main", true, host.keeps_running()),
+        "paused: the window hides too"
+    );
     host.resume(None, &english()).unwrap();
     host.quit();
-    assert!(host.idle(Duration::from_secs(5)), "«Quit» stops the resident");
-    assert_eq!(rt::controller_holder(&stand.store()), None, "and the lock is released");
+    assert!(
+        host.idle(Duration::from_secs(5)),
+        "«Quit» stops the resident"
+    );
+    assert_eq!(
+        rt::controller_holder(&stand.store()),
+        None,
+        "and the lock is released"
+    );
 }
 
 /// #481 acceptance 2 and R07: one round is one tick under the lock, and another controller's lock stops a start
@@ -279,7 +408,11 @@ fn one_round_is_one_tick_and_another_holder_blocks_it() {
     host.round(yes.as_ref(), &english()).unwrap();
     assert!(host.idle(Duration::from_secs(5)));
     assert_eq!(stand.rounds(), 1, "one round");
-    assert_eq!(host.status().state, State::Off, "a round does not turn the controller on");
+    assert_eq!(
+        host.status().state,
+        State::Off,
+        "a round does not turn the controller on"
+    );
     assert_eq!(rt::controller_holder(&stand.store()), None);
 
     let holder = stand.take_lock();
@@ -290,7 +423,10 @@ fn one_round_is_one_tick_and_another_holder_blocks_it() {
     an_hour_passes(&stand);
     assert_eq!(stand.rounds(), 1, "nothing ran under another's lock");
     let outcomes: Vec<Outcome> = host.journal().iter().map(|entry| entry.outcome).collect();
-    assert_eq!(outcomes, [Outcome::Done, Outcome::Blocked, Outcome::Blocked]);
+    assert_eq!(
+        outcomes,
+        [Outcome::Done, Outcome::Blocked, Outcome::Blocked]
+    );
 }
 
 /// #481 acceptance 7: the app's start, at login as at any other time, never turns the controller on without a
@@ -300,22 +436,44 @@ fn the_app_s_start_needs_the_consent() {
     let stand = Arc::new(Stand::new("app-boot"));
     fs::create_dir_all(stand.prefs()).unwrap();
     let left_on = |consent: Option<Consent>| {
-        let prefs = Prefs { desired: Desired::On, consent, close_told: true };
+        let prefs = Prefs {
+            desired: Desired::On,
+            consent,
+            close_told: true,
+        };
         fs::write(stand.prefs().join(FILE), toml::to_string(&prefs).unwrap()).unwrap();
     };
     left_on(None);
     assert_eq!(stand.host().boot().unwrap().state, State::Off, "no consent");
     an_hour_passes(&stand);
     assert_eq!(stand.rounds(), 0);
-    assert_eq!(read_prefs(Some(&stand.prefs())).desired, Desired::Off, "and it stays off");
+    assert_eq!(
+        read_prefs(Some(&stand.prefs())).desired,
+        Desired::Off,
+        "and it stays off"
+    );
 
-    left_on(Some(Consent { at: "2026-12-01T10:00:00Z".into(), mode: "claude --a-milder-mode".into() }));
-    assert_eq!(stand.host().boot().unwrap().state, State::Off, "a consent to another mode is none");
+    left_on(Some(Consent {
+        at: "2026-12-01T10:00:00Z".into(),
+        mode: "claude --a-milder-mode".into(),
+    }));
+    assert_eq!(
+        stand.host().boot().unwrap().state,
+        State::Off,
+        "a consent to another mode is none"
+    );
     assert_eq!(stand.rounds(), 0);
 
-    left_on(Some(Consent { at: "2026-12-01T10:00:00Z".into(), mode: mode() }));
+    left_on(Some(Consent {
+        at: "2026-12-01T10:00:00Z".into(),
+        mode: mode(),
+    }));
     let host = stand.host();
-    assert_eq!(host.boot().unwrap().state, State::On, "consented, it starts again");
+    assert_eq!(
+        host.boot().unwrap().state,
+        State::On,
+        "consented, it starts again"
+    );
     assert!(wait_rounds(&stand, 1) >= 1);
     host.quit();
 }
@@ -328,20 +486,37 @@ fn quit_stops_the_resident_and_releases_the_lock() {
     consented(&stand);
     let host = stand.host();
     host.start(Answer::new(true).as_ref(), &english()).unwrap();
-    assert!(host.keeps_running(), "closing the window keeps the controller");
+    assert!(
+        host.keeps_running(),
+        "closing the window keeps the controller"
+    );
     assert!(host.first_close(), "the first close is explained");
     assert!(!host.first_close(), "once");
     assert!(read_prefs(Some(&stand.prefs())).close_told);
     assert!(wait_rounds(&stand, 1) >= 1);
-    assert!(rt::controller_holder(&stand.store()).is_some(), "held while on");
+    assert!(
+        rt::controller_holder(&stand.store()).is_some(),
+        "held while on"
+    );
     host.quit();
-    assert_eq!(rt::controller_holder(&stand.store()), None, "released at the exit");
+    assert_eq!(
+        rt::controller_holder(&stand.store()),
+        None,
+        "released at the exit"
+    );
     assert!(host.idle(Duration::from_secs(1)));
     let after = stand.rounds();
     an_hour_passes(&stand);
     assert_eq!(stand.rounds(), after);
-    assert_eq!(read_prefs(Some(&stand.prefs())).desired, Desired::On, "the next start finds it on");
-    assert_eq!(host.journal().last().map(|entry| entry.action), Some(Action::Quit));
+    assert_eq!(
+        read_prefs(Some(&stand.prefs())).desired,
+        Desired::On,
+        "the next start finds it on"
+    );
+    assert_eq!(
+        host.journal().last().map(|entry| entry.action),
+        Some(Action::Quit)
+    );
 }
 
 /// The journal keeps every action, in the order done, across a restart (#439/D14): never only the last state.
@@ -357,7 +532,12 @@ fn the_journal_keeps_every_action_in_order() {
     host.resume(Some(yes.as_ref()), &english()).unwrap();
     host.stop().unwrap();
     assert!(host.idle(Duration::from_secs(5)));
-    let actions = |host: &ControllerHost| host.journal().iter().map(|entry| (entry.action, entry.outcome)).collect::<Vec<_>>();
+    let actions = |host: &ControllerHost| {
+        host.journal()
+            .iter()
+            .map(|entry| (entry.action, entry.outcome))
+            .collect::<Vec<_>>()
+    };
     let expected = [
         (Action::Start, Outcome::Done),
         (Action::Pause, Outcome::Done),
@@ -366,5 +546,9 @@ fn the_journal_keeps_every_action_in_order() {
         (Action::Stop, Outcome::Done),
     ];
     assert_eq!(actions(&host), expected);
-    assert_eq!(actions(&stand.host()), expected, "read back after a restart");
+    assert_eq!(
+        actions(&stand.host()),
+        expected,
+        "read back after a restart"
+    );
 }

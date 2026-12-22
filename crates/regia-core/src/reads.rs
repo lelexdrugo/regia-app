@@ -35,11 +35,19 @@ pub struct ListedTask {
 /// on. The graph is of every issue read, other projects' too: the scope filters the list, not the graph.
 pub fn task_list(tasks: Vec<Task>, options: &ListOptions) -> (Vec<ListedTask>, GraphOrder) {
     let graph = graph_order(&tasks);
-    let project = options.project.as_deref().filter(|project| !project.is_empty());
+    let project = options
+        .project
+        .as_deref()
+        .filter(|project| !project.is_empty());
     let mut kept: Vec<Task> = tasks
         .into_iter()
         .filter(|task| project.is_none() || task.project.as_deref() == project)
-        .filter(|task| options.statuses.as_ref().is_none_or(|statuses| task.status.is_some_and(|status| statuses.contains(&status))))
+        .filter(|task| {
+            options
+                .statuses
+                .as_ref()
+                .is_none_or(|statuses| task.status.is_some_and(|status| statuses.contains(&status)))
+        })
         .filter(|task| !options.ready || task.is_ready())
         .filter(|task| !options.waiting_on_owner || task.status.is_some_and(Status::waits_on_owner))
         .filter(|task| options.objectives || !task.objective)
@@ -47,7 +55,13 @@ pub fn task_list(tasks: Vec<Task>, options: &ListOptions) -> (Vec<ListedTask>, G
     if options.ready || options.by_graph {
         kept.sort_by_key(|task| graph.sort_key(task.number));
     }
-    let listed = kept.into_iter().map(|task| ListedTask { metrics: graph.metrics_of(task.number), task }).collect();
+    let listed = kept
+        .into_iter()
+        .map(|task| ListedTask {
+            metrics: graph.metrics_of(task.number),
+            task,
+        })
+        .collect();
     (listed, graph)
 }
 

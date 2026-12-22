@@ -52,7 +52,10 @@ pub struct Turn(());
 
 impl Turn {
     pub fn take() -> Option<Turn> {
-        RUNNING.compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire).ok().map(|_| Turn(()))
+        RUNNING
+            .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
+            .ok()
+            .map(|_| Turn(()))
     }
 }
 
@@ -77,7 +80,9 @@ impl Ready {
     /// Verifies the package (the key of this build, the version its signature carries), then installs it. On
     /// Windows the plugin starts the installer and ends this process.
     pub fn install(self) -> Result<(), String> {
-        self.update.install(&self.bytes).map_err(|error| error.to_string())
+        self.update
+            .install(&self.bytes)
+            .map_err(|error| error.to_string())
     }
 }
 
@@ -88,7 +93,11 @@ pub struct Pending(Mutex<Option<Ready>>);
 impl Pending {
     /// The version waiting, if any.
     pub fn version(&self) -> Option<String> {
-        self.0.lock().ok()?.as_ref().map(|ready| ready.version().to_owned())
+        self.0
+            .lock()
+            .ok()?
+            .as_ref()
+            .map(|ready| ready.version().to_owned())
     }
 
     pub fn put(&self, ready: Box<Ready>) {
@@ -112,7 +121,12 @@ pub enum Found {
 /// The endpoint the plugin's builder asks for. It is never requested: the update is restored from the
 /// manifest the channel read.
 fn endpoint() -> Url {
-    let url = format!("{}/repos/{}/{}/releases/latest", regia_update::API, regia_update::OWNER, regia_update::REPO);
+    let url = format!(
+        "{}/repos/{}/{}/releases/latest",
+        regia_update::API,
+        regia_update::OWNER,
+        regia_update::REPO
+    );
     Url::parse(&url).expect("a constant URL")
 }
 
@@ -130,10 +144,15 @@ pub fn offered<R: Runtime>(
         .endpoints(vec![endpoint()])
         .and_then(|builder| builder.build())
         .map_err(|error| error.to_string())?;
-    let Some(update) = updater.restore_update(manifest).map_err(|error| error.to_string())? else {
+    let Some(update) = updater
+        .restore_update(manifest)
+        .map_err(|error| error.to_string())?
+    else {
         return Ok(None);
     };
-    let asset = asset_for(release, update.download_url.as_str()).map_err(|error| error.to_string())?.clone();
+    let asset = asset_for(release, update.download_url.as_str())
+        .map_err(|error| error.to_string())?
+        .clone();
     Ok(Some((update, asset)))
 }
 
@@ -146,12 +165,18 @@ pub fn fetch<R: Runtime, T: Transport>(
     selector: &Selector,
     pubkey: &str,
 ) -> Result<Found, String> {
-    let release = channel.release(token, selector).map_err(|error| error.to_string())?;
-    let manifest = channel.manifest(token, &release).map_err(|error| error.to_string())?;
+    let release = channel
+        .release(token, selector)
+        .map_err(|error| error.to_string())?;
+    let manifest = channel
+        .manifest(token, &release)
+        .map_err(|error| error.to_string())?;
     let Some((update, asset)) = offered(app, pubkey, manifest, &release)? else {
         return Ok(Found::UpToDate);
     };
-    let bytes = channel.download(token, &asset, PACKAGE_LIMIT).map_err(|error| error.to_string())?;
+    let bytes = channel
+        .download(token, &asset, PACKAGE_LIMIT)
+        .map_err(|error| error.to_string())?;
     Ok(Found::Ready(Box::new(Ready { update, bytes })))
 }
 
@@ -180,7 +205,9 @@ mod native {
             let found = Selector::from_env()
                 .and_then(|selector| Token::for_selector(&selector).map(|token| (selector, token)))
                 .map_err(|error| error.to_string())
-                .and_then(|(selector, token)| fetch(&app, &Channel::github(), token.as_ref(), &selector, pubkey));
+                .and_then(|(selector, token)| {
+                    fetch(&app, &Channel::github(), token.as_ref(), &selector, pubkey)
+                });
             match found {
                 Ok(Found::UpToDate) => UpdateCheck::UpToDate,
                 Ok(Found::Ready(ready)) => {
@@ -204,7 +231,10 @@ mod native {
         };
         let installed = tauri::async_runtime::spawn_blocking(move || -> Result<(), String> {
             let _turn = turn;
-            let ready = app.state::<Pending>().take().ok_or_else(|| "no update is ready".to_owned())?;
+            let ready = app
+                .state::<Pending>()
+                .take()
+                .ok_or_else(|| "no update is ready".to_owned())?;
             ready.install()?;
             app.restart()
         })

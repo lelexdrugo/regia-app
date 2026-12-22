@@ -18,12 +18,19 @@ use std::sync::Arc;
 
 use clap::builder::PossibleValuesParser;
 use clap::{Parser, Subcommand};
-use regia_agents::{ChatHost, Cli, DryMessenger, Env, Https, LaunchSurface, Messenger, NoChatHost, Policy, Role, SurfaceKind, UsageProbes, chat_host, messenger};
+use regia_agents::{
+    ChatHost, Cli, DryMessenger, Env, Https, LaunchSurface, Messenger, NoChatHost, Policy, Role,
+    SurfaceKind, UsageProbes, chat_host, messenger,
+};
 use regia_controller::engine::native::{NativePrecheck, Processes, TrackerFolders, random_id};
 use regia_controller::interrupt::stop_on_interrupt;
-use regia_controller::resident::{Config, Console, Exit, HostPorts, Notice, Resident, StopSleep, Summary};
+use regia_controller::resident::{
+    Config, Console, Exit, HostPorts, Notice, Resident, StopSleep, Summary,
+};
 use regia_controller::resume::{CliResumer, DryResumer, Resume, Resumer, Settings, app_sender};
-use regia_controller::schedule::{ChatAgent, ChatSurface, Maintenance, Operations, Source, StoreSchedule, chat_surface_kind};
+use regia_controller::schedule::{
+    ChatAgent, ChatSurface, Maintenance, Operations, Source, StoreSchedule, chat_surface_kind,
+};
 use regia_controller::shadow;
 use regia_exec::{Effort, ModelId};
 use regia_i18n::{Catalog, Language};
@@ -102,7 +109,9 @@ struct RunArgs {
 /// `controller` with its arguments: its exit code, or the error to print.
 pub(crate) fn run(args: &[String], catalog: &Catalog) -> Result<u8, String> {
     match parse::<ControllerArgs>("controller", args) {
-        Ok(ControllerArgs { command: ControllerCommand::Run(args) }) => controller_run(&args, catalog),
+        Ok(ControllerArgs {
+            command: ControllerCommand::Run(args),
+        }) => controller_run(&args, catalog),
         Err(code) => Ok(code),
     }
 }
@@ -113,7 +122,10 @@ fn config_of(args: &RunArgs, folder: PathBuf, policy: &Policy) -> Result<Config,
     let mut config = Config::new(folder);
     config.rounds = if args.once { 1 } else { args.rounds };
     config.interval_s = args.interval.unwrap_or(config.interval_s);
-    let mut options = config.options.clone().assigned(&policy.assign(Role::Replanning, None));
+    let mut options = config
+        .options
+        .clone()
+        .assigned(&policy.assign(Role::Replanning, None));
     options.projects.clone_from(&args.projects);
     options.max_steps = args.max_steps.unwrap_or(options.max_steps);
     options.step_limit_s = args.step_limit_s.unwrap_or(options.step_limit_s);
@@ -135,8 +147,14 @@ const FAKE: &str = "fake";
 /// The values of `--launcher`: `auto` first, as the default, then the other surfaces that start something, then
 /// [`FAKE`].
 fn launchers() -> Vec<&'static str> {
-    let starting = SurfaceKind::ALL.into_iter().filter(|kind| !matches!(kind, SurfaceKind::Auto | SurfaceKind::Dry));
-    std::iter::once(SurfaceKind::Auto).chain(starting).map(SurfaceKind::id).chain([FAKE]).collect()
+    let starting = SurfaceKind::ALL
+        .into_iter()
+        .filter(|kind| !matches!(kind, SurfaceKind::Auto | SurfaceKind::Dry));
+    std::iter::once(SurfaceKind::Auto)
+        .chain(starting)
+        .map(SurfaceKind::id)
+        .chain([FAKE])
+        .collect()
 }
 
 /// A surface of `kind` on this process's environment, shared by the rounds: the agents' own, which names its surfaces
@@ -169,15 +187,35 @@ fn controller_run(args: &RunArgs, catalog: &Catalog) -> Result<u8, String> {
     }
     let clock = Clock::read()?;
     let fixed = match clock.fixed() {
-        true if config.rounds != 1 => return Err(catalog.message_with("controller-fixed-clock", "variable", &env_var("NOW"))),
+        true if config.rounds != 1 => {
+            return Err(catalog.message_with(
+                "controller-fixed-clock",
+                "variable",
+                &env_var("NOW"),
+            ));
+        }
         true => Some(clock.wall()?),
         false => None,
     };
     let folder = if args.shadow {
-        let copy = shadow::fresh(&live, &shadow::folder_of(&live).map_err(|error| error.to_string())?).map_err(|error| error.to_string())?;
-        println!("{}", catalog.message_with("controller-shadow", "folder", &copy.folder.display().to_string()));
+        let copy = shadow::fresh(
+            &live,
+            &shadow::folder_of(&live).map_err(|error| error.to_string())?,
+        )
+        .map_err(|error| error.to_string())?;
+        println!(
+            "{}",
+            catalog.message_with(
+                "controller-shadow",
+                "folder",
+                &copy.folder.display().to_string()
+            )
+        );
         if let Some(holder) = &copy.released {
-            println!("{}", catalog.message_with("controller-shadow-released", "holder", holder));
+            println!(
+                "{}",
+                catalog.message_with("controller-shadow-released", "holder", holder)
+            );
         }
         copy.folder
     } else {
@@ -195,39 +233,68 @@ fn controller_run(args: &RunArgs, catalog: &Catalog) -> Result<u8, String> {
     };
     let env = Env::of_this_process();
     let dry = args.shadow || args.launcher == FAKE;
-    let kind = if dry { SurfaceKind::Dry } else { SurfaceKind::parse(&args.launcher).unwrap_or(SurfaceKind::Auto) };
-    let chat = chat_kind(kind).map_or(ChatSurface::None, |chat| ChatSurface::Open(surface_of(chat, &env)));
+    let kind = if dry {
+        SurfaceKind::Dry
+    } else {
+        SurfaceKind::parse(&args.launcher).unwrap_or(SurfaceKind::Auto)
+    };
+    let chat = chat_kind(kind).map_or(ChatSurface::None, |chat| {
+        ChatSurface::Open(surface_of(chat, &env))
+    });
     let token_expiry: Option<Arc<dyn Fn() -> Option<String> + Send + Sync>> = (!dry).then(|| {
         let env = env.clone();
-        Arc::new(move || UsageProbes::new(consent, env.clone(), Https::new()).claude_token_expiry()) as Arc<dyn Fn() -> Option<String> + Send + Sync>
+        Arc::new(move || UsageProbes::new(consent, env.clone(), Https::new()).claude_token_expiry())
+            as Arc<dyn Fn() -> Option<String> + Send + Sync>
     });
     let stop = stop_on_interrupt()?;
-    let agent = ChatAgent { service: config.options.service, model: config.options.model.clone(), effort: config.options.effort };
+    let agent = ChatAgent {
+        service: config.options.service,
+        model: config.options.model.clone(),
+        effort: config.options.effort,
+    };
     let ports = HostPorts {
         store: store.clone(),
         clock: store_clock,
         sleep: Arc::new(StopSleep::new(Arc::clone(&stop))),
-        precheck: Arc::new(NativePrecheck { fixed, folder: Some(folder.clone()) }),
-        folders: Arc::new(TrackerFolders { folder: Some(folder.clone()) }),
+        precheck: Arc::new(NativePrecheck {
+            fixed,
+            folder: Some(folder.clone()),
+        }),
+        folders: Arc::new(TrackerFolders {
+            folder: Some(folder.clone()),
+        }),
         liveness: Arc::new(Processes::new()),
         surface: surface_of(kind, &env),
         ids: Arc::new(random_id),
         consent,
         token_expiry,
-        console: Arc::new(Terminal { language: Language::detect() }),
+        console: Arc::new(Terminal {
+            language: Language::detect(),
+        }),
         stop,
     };
     let pid = config.pid;
     let mut resident = Resident::new(config, ports);
     if !args.no_resume {
-        resident = resident.with_before_precheck(Box::new(resume_of(args, &folder, &env, dry, pid)));
+        resident =
+            resident.with_before_precheck(Box::new(resume_of(args, &folder, &env, dry, pid)));
     }
     let state = Arc::new(StoreSchedule::new(store, resident.holder().clone()));
     let home = dossier_dir();
-    let source = args.config.clone().map_or_else(|| Source::of_home(home.as_deref()), Source::File);
+    let source = args
+        .config
+        .clone()
+        .map_or_else(|| Source::of_home(home.as_deref()), Source::File);
     // A run that starts nothing changes nothing: its maintenance only counts (#471).
-    let maintenance = if dry { Maintenance::live(&folder).always_dry() } else { Maintenance::live(&folder) };
-    let operations = Operations::new(source, state, chat).with_home(home).with_agent(agent).with_maintenance(maintenance);
+    let maintenance = if dry {
+        Maintenance::live(&folder).always_dry()
+    } else {
+        Maintenance::live(&folder)
+    };
+    let operations = Operations::new(source, state, chat)
+        .with_home(home)
+        .with_agent(agent)
+        .with_maintenance(maintenance);
     let exit = resident.with_before_precheck(Box::new(operations)).run();
     report(&exit, catalog);
     Ok(exit.code())
@@ -237,13 +304,31 @@ fn controller_run(args: &RunArgs, catalog: &Catalog) -> Result<u8, String> {
 /// run that starts nothing resumes nothing, asks no app and sends no message: a session the regia did not start stays
 /// the owner's. A session of the app is woken by a message from the app's own label (#576).
 fn resume_of(args: &RunArgs, folder: &std::path::Path, env: &Env, dry: bool, pid: u32) -> Resume {
-    let (resumer, host, messenger): (Arc<dyn Resumer>, Arc<dyn ChatHost>, Arc<dyn Messenger>) = if dry {
-        (Arc::new(DryResumer), Arc::new(NoChatHost), Arc::new(DryMessenger))
-    } else {
-        (Arc::new(CliResumer::new(Cli::new(env.clone()).with_state(folder.to_path_buf()))), Arc::from(chat_host()), Arc::from(messenger()))
+    let (resumer, host, messenger): (Arc<dyn Resumer>, Arc<dyn ChatHost>, Arc<dyn Messenger>) =
+        if dry {
+            (
+                Arc::new(DryResumer),
+                Arc::new(NoChatHost),
+                Arc::new(DryMessenger),
+            )
+        } else {
+            (
+                Arc::new(CliResumer::new(
+                    Cli::new(env.clone()).with_state(folder.to_path_buf()),
+                )),
+                Arc::from(chat_host()),
+                Arc::from(messenger()),
+            )
+        };
+    let settings = Settings {
+        opt_in: args.opt_in.clone(),
+        only_project: args.only_project_of_resumed,
+        sender: Some(app_sender()),
     };
-    let settings = Settings { opt_in: args.opt_in.clone(), only_project: args.only_project_of_resumed, sender: Some(app_sender()) };
-    Resume::new(folder, env.clone(), resumer, host).with_settings(settings).with_messenger(messenger).with_pid(pid)
+    Resume::new(folder, env.clone(), resumer, host)
+        .with_settings(settings)
+        .with_messenger(messenger)
+        .with_pid(pid)
 }
 
 /// What the user reads of a resident's exit.
@@ -259,9 +344,15 @@ fn report(exit: &Exit, catalog: &Catalog) {
             }
             eprintln!("{line}");
         }
-        Exit::LockLost(error) => eprintln!("{}", catalog.message_with("controller-lock-lost", "error", error)),
+        Exit::LockLost(error) => eprintln!(
+            "{}",
+            catalog.message_with("controller-lock-lost", "error", error)
+        ),
         Exit::BadConfig(_) => eprintln!("{}", catalog.message("controller-bad-option")),
-        Exit::Failed(error) => eprintln!("{}", catalog.message_with("controller-failed", "error", error)),
+        Exit::Failed(error) => eprintln!(
+            "{}",
+            catalog.message_with("controller-failed", "error", error)
+        ),
     }
 }
 
@@ -277,8 +368,13 @@ impl Console for Terminal {
         let catalog = Catalog::new(self.language);
         match notice {
             Notice::Ticked(record) => println!("{}", round_line(&Summary::of(record), &catalog)),
-            Notice::BudgetAlarm { rounds, since, reason } => {
-                let mut line = catalog.message_with("controller-budget-alarm", "rounds", &rounds.to_string());
+            Notice::BudgetAlarm {
+                rounds,
+                since,
+                reason,
+            } => {
+                let mut line =
+                    catalog.message_with("controller-budget-alarm", "rounds", &rounds.to_string());
                 if let Some(since) = since {
                     line.push(' ');
                     line.push_str(&catalog.message_with("controller-budget-since", "since", since));
@@ -286,14 +382,27 @@ impl Console for Terminal {
                 line.push_str(&catalog.message("controller-budget-stand-still"));
                 if let Some(reason) = reason {
                     line.push(' ');
-                    line.push_str(&catalog.message_with("controller-budget-reason", "reason", reason));
+                    line.push_str(&catalog.message_with(
+                        "controller-budget-reason",
+                        "reason",
+                        reason,
+                    ));
                 }
                 eprintln!("{line}");
             }
-            Notice::TickFailed { round, error } => eprintln!("{} {error}", catalog.message_with("controller-round-failed", "round", &round.to_string())),
+            Notice::TickFailed { round, error } => eprintln!(
+                "{} {error}",
+                catalog.message_with("controller-round-failed", "round", &round.to_string())
+            ),
             Notice::Wakeup => println!("{}", catalog.message("controller-wakeup")),
-            Notice::LogNotWritten(error) => eprintln!("{}", catalog.message_with("controller-log-not-written", "error", error)),
-            Notice::StatusNotWritten(error) => eprintln!("{}", catalog.message_with("controller-status-not-written", "error", error)),
+            Notice::LogNotWritten(error) => eprintln!(
+                "{}",
+                catalog.message_with("controller-log-not-written", "error", error)
+            ),
+            Notice::StatusNotWritten(error) => eprintln!(
+                "{}",
+                catalog.message_with("controller-status-not-written", "error", error)
+            ),
         }
     }
 }
@@ -303,39 +412,74 @@ impl Console for Terminal {
 /// operations that did something, the token's wake-up and the wake from a suspension.
 fn round_line(summary: &Summary, catalog: &Catalog) -> String {
     let text = |value: &Option<String>| value.clone().unwrap_or_else(|| "-".to_owned());
-    let mut line = format!("{} {}: ", catalog.message_with("controller-round", "round", &summary.round.to_string()), summary.t);
+    let mut line = format!(
+        "{} {}: ",
+        catalog.message_with("controller-round", "round", &summary.round.to_string()),
+        summary.t
+    );
     match &summary.precheck {
         Some(precheck) => {
-            let exit = precheck.exit.map_or_else(|| "-".to_owned(), |exit| exit.to_string());
-            line.push_str(&format!("{} {}/{}", catalog.message_with("controller-precheck", "exit", &exit), text(&precheck.outcome), text(&precheck.reason)));
+            let exit = precheck
+                .exit
+                .map_or_else(|| "-".to_owned(), |exit| exit.to_string());
+            line.push_str(&format!(
+                "{} {}/{}",
+                catalog.message_with("controller-precheck", "exit", &exit),
+                text(&precheck.outcome),
+                text(&precheck.reason)
+            ));
         }
         None => line.push_str(&catalog.message("controller-no-precheck")),
     }
     line.push_str(&format!(" -> {}", text(&summary.decision)));
     if !summary.launched.is_empty() {
-        let launched: Vec<String> = summary.launched.iter().map(|(project, surface)| format!("{project} ({surface})")).collect();
+        let launched: Vec<String> = summary
+            .launched
+            .iter()
+            .map(|(project, surface)| format!("{project} ({surface})"))
+            .collect();
         line.push_str(&format!(" [{}]", launched.join(", ")));
     }
     if !summary.resumes.is_empty() {
-        let resumes: Vec<String> = summary.resumes.iter().map(|(session, surface)| format!("{session} ({surface})")).collect();
+        let resumes: Vec<String> = summary
+            .resumes
+            .iter()
+            .map(|(session, surface)| format!("{session} ({surface})"))
+            .collect();
         line.push(' ');
         line.push_str(&catalog.message_with("controller-resumes", "list", &resumes.join(", ")));
     }
     // The messages the round tried to send to the app's sessions (#576): after the resumes, and only when it tried
     // one, where the prototype's summary has them.
     if !summary.messages.is_empty() {
-        let messages: Vec<String> = summary.messages.iter().map(|(session, channel, outcome)| format!("{session} ({channel}: {outcome})")).collect();
+        let messages: Vec<String> = summary
+            .messages
+            .iter()
+            .map(|(session, channel, outcome)| format!("{session} ({channel}: {outcome})"))
+            .collect();
         line.push(' ');
-        line.push_str(&catalog.message_with("controller-resume-messages", "list", &messages.join(", ")));
+        line.push_str(&catalog.message_with(
+            "controller-resume-messages",
+            "list",
+            &messages.join(", "),
+        ));
     }
     if let Some(until) = &summary.suspended_until {
         line.push(' ');
         line.push_str(&catalog.message_with("controller-suspended-until", "until", until));
     }
     if !summary.operations.is_empty() {
-        let operations: Vec<String> = summary.operations.iter().map(|(name, action)| format!("{name} {action}")).collect();
+        let operations: Vec<String> = summary
+            .operations
+            .iter()
+            .map(|(name, action)| format!("{name} {action}"))
+            .collect();
         line.push(' ');
-        line.push_str(&catalog.message_with("controller-operations", "list", &operations.join(", ")));
+        line.push_str(&catalog.message_with(
+            "controller-operations",
+            "list",
+            &operations.join(", "),
+        ));
     }
     if let Some(wake) = &summary.wake {
         let mut outcome = if wake.ok {
@@ -373,27 +517,97 @@ mod tests {
     /// The names of the facade table, and the prototype's defaults where an argument says nothing.
     #[test]
     fn the_arguments_are_the_table_s_and_the_defaults_the_prototype_s() {
-        let args = parsed(&["--once", "--shadow", "--launcher", "fake", "--project", "alpha", "--project", "beta", "--no-wake"]).unwrap();
+        let args = parsed(&[
+            "--once",
+            "--shadow",
+            "--launcher",
+            "fake",
+            "--project",
+            "alpha",
+            "--project",
+            "beta",
+            "--no-wake",
+        ])
+        .unwrap();
         assert!(args.once && args.shadow && args.no_wake);
-        assert_eq!((args.launcher.as_str(), args.projects.as_slice()), ("fake", &["alpha".to_owned(), "beta".to_owned()][..]));
+        assert_eq!(
+            (args.launcher.as_str(), args.projects.as_slice()),
+            ("fake", &["alpha".to_owned(), "beta".to_owned()][..])
+        );
         let policy = Policy::new(regia_agents::Settings::default()).unwrap();
         let config = config_of(&parsed(&[]).unwrap(), PathBuf::from("state"), &policy).unwrap();
-        assert_eq!((config.rounds, config.interval_s, config.options.max_steps), (0, 900.0, 1));
-        assert_eq!((config.options.step_limit_s, config.options.precheck_timeout_s), (3600.0, 120.0));
-        let argv = ["--rounds", "3", "--interval", "60", "--max-steps", "2", "--step-limit-s", "10", "--precheck-timeout", "5", "--model", "haiku", "--effort", "low"];
+        assert_eq!(
+            (config.rounds, config.interval_s, config.options.max_steps),
+            (0, 900.0, 1)
+        );
+        assert_eq!(
+            (
+                config.options.step_limit_s,
+                config.options.precheck_timeout_s
+            ),
+            (3600.0, 120.0)
+        );
+        let argv = [
+            "--rounds",
+            "3",
+            "--interval",
+            "60",
+            "--max-steps",
+            "2",
+            "--step-limit-s",
+            "10",
+            "--precheck-timeout",
+            "5",
+            "--model",
+            "haiku",
+            "--effort",
+            "low",
+        ];
         let config = config_of(&parsed(&argv).unwrap(), PathBuf::from("state"), &policy).unwrap();
-        assert_eq!((config.rounds, config.interval_s, config.options.max_steps), (3, 60.0, 2));
-        assert_eq!((config.options.model.as_ref().map(ModelId::as_str), config.options.effort), (Some("haiku"), Some(Effort::Low)));
-        assert_eq!(config_of(&parsed(&["--once", "--rounds", "5"]).unwrap(), PathBuf::from("state"), &policy).unwrap().rounds, 1);
-        for wrong in [&["--launcher", "dry"][..], &["--rounds", "-1"], &["--max-steps", "x"], &["--nope"], &["--opt-in"]] {
+        assert_eq!(
+            (config.rounds, config.interval_s, config.options.max_steps),
+            (3, 60.0, 2)
+        );
+        assert_eq!(
+            (
+                config.options.model.as_ref().map(ModelId::as_str),
+                config.options.effort
+            ),
+            (Some("haiku"), Some(Effort::Low))
+        );
+        assert_eq!(
+            config_of(
+                &parsed(&["--once", "--rounds", "5"]).unwrap(),
+                PathBuf::from("state"),
+                &policy
+            )
+            .unwrap()
+            .rounds,
+            1
+        );
+        for wrong in [
+            &["--launcher", "dry"][..],
+            &["--rounds", "-1"],
+            &["--max-steps", "x"],
+            &["--nope"],
+            &["--opt-in"],
+        ] {
             assert!(parsed(wrong).is_err(), "{wrong:?}");
         }
         // The resume's (#470): the table's `--no-resume`, `--opt-in <file>` and `--only-project-of-resumed`.
-        let resume = parsed(&["--no-resume", "--opt-in", "allowed.json", "--only-project-of-resumed"]).unwrap();
+        let resume = parsed(&[
+            "--no-resume",
+            "--opt-in",
+            "allowed.json",
+            "--only-project-of-resumed",
+        ])
+        .unwrap();
         assert!(resume.no_resume && resume.only_project_of_resumed);
         assert_eq!(resume.opt_in, Some(PathBuf::from("allowed.json")));
         let defaults = parsed(&[]).unwrap();
-        assert!(!defaults.no_resume && !defaults.only_project_of_resumed && defaults.opt_in.is_none());
+        assert!(
+            !defaults.no_resume && !defaults.only_project_of_resumed && defaults.opt_in.is_none()
+        );
     }
 
     /// `test_il_lanciatore_di_chat_dipende_dall_adapter`: the fake launcher's chat starts nothing, the `cli` one opens no
@@ -404,12 +618,21 @@ mod tests {
         assert_eq!(chat_kind(SurfaceKind::Dry), Some(SurfaceKind::Dry));
         assert_eq!(chat_kind(SurfaceKind::Cli), None);
         let chat = chat_surface_kind().expect("the format's surface of a chat");
-        assert!(!matches!(chat, SurfaceKind::Auto | SurfaceKind::Cli | SurfaceKind::Dry));
-        for kind in SurfaceKind::ALL.into_iter().filter(|kind| !matches!(kind, SurfaceKind::Cli | SurfaceKind::Dry)) {
+        assert!(!matches!(
+            chat,
+            SurfaceKind::Auto | SurfaceKind::Cli | SurfaceKind::Dry
+        ));
+        for kind in SurfaceKind::ALL
+            .into_iter()
+            .filter(|kind| !matches!(kind, SurfaceKind::Cli | SurfaceKind::Dry))
+        {
             assert_eq!(chat_kind(kind), Some(chat), "{kind:?}");
         }
         assert_eq!(launchers().first().copied(), Some("auto"));
-        assert_eq!((launchers().len(), launchers().last().copied()), (SurfaceKind::ALL.len(), Some(FAKE)));
+        assert_eq!(
+            (launchers().len(), launchers().last().copied()),
+            (SurfaceKind::ALL.len(), Some(FAKE))
+        );
     }
 
     /// The prototype's summary line: the round and its instant, the precheck, the decision, then what the round did.
@@ -419,11 +642,19 @@ mod tests {
         let summary = Summary {
             round: 2,
             t: "2026-10-22T07:00:00Z".to_owned(),
-            precheck: Some(PrecheckSummary { exit: Some(0), outcome: Some("new-activity".to_owned()), reason: Some("ready".to_owned()) }),
+            precheck: Some(PrecheckSummary {
+                exit: Some(0),
+                outcome: Some("new-activity".to_owned()),
+                reason: Some("ready".to_owned()),
+            }),
             decision: Some("launch".to_owned()),
             launched: vec![("alpha".to_owned(), "cli".to_owned())],
             operations: vec![("dailies".to_owned(), "launched".to_owned())],
-            wake: Some(WakeSummary { ok: true, error: None, renewed: true }),
+            wake: Some(WakeSummary {
+                ok: true,
+                error: None,
+                renewed: true,
+            }),
             wakeup: true,
             resumes: Vec::new(),
             messages: Vec::new(),
@@ -435,8 +666,22 @@ mod tests {
             "round 2 2026-10-22T07:00:00Z: precheck exit 0 new-activity/ready -> launch [alpha (cli)] [operations: dailies launched] \
              [wake-up: ok, token renewed] (wake-up from a suspension)"
         );
-        let bare = Summary { precheck: None, launched: Vec::new(), operations: Vec::new(), wake: Some(WakeSummary { ok: false, error: None, renewed: false }), wakeup: false, ..summary };
-        assert_eq!(round_line(&bare, &Catalog::new(Language::En)), "round 2 2026-10-22T07:00:00Z: precheck not run -> launch [wake-up: failed (-)]");
+        let bare = Summary {
+            precheck: None,
+            launched: Vec::new(),
+            operations: Vec::new(),
+            wake: Some(WakeSummary {
+                ok: false,
+                error: None,
+                renewed: false,
+            }),
+            wakeup: false,
+            ..summary
+        };
+        assert_eq!(
+            round_line(&bare, &Catalog::new(Language::En)),
+            "round 2 2026-10-22T07:00:00Z: precheck not run -> launch [wake-up: failed (-)]"
+        );
     }
 
     /// The prototype's summary of a round with the resume (#470): the resumes after the launches, and the wait for a
@@ -451,8 +696,16 @@ mod tests {
             ..Summary::default()
         };
         let english = round_line(&summary, &Catalog::new(Language::En));
-        assert_eq!(english, "round 3 2026-10-22T07:00:00Z: precheck not run -> ripresa [resume: s-a (cli)]");
-        let waiting = Summary { decision: Some("attesa-sospesa".to_owned()), resumes: Vec::new(), suspended_until: Some("2026-10-22T07:30:00Z".to_owned()), ..summary };
+        assert_eq!(
+            english,
+            "round 3 2026-10-22T07:00:00Z: precheck not run -> ripresa [resume: s-a (cli)]"
+        );
+        let waiting = Summary {
+            decision: Some("attesa-sospesa".to_owned()),
+            resumes: Vec::new(),
+            suspended_until: Some("2026-10-22T07:30:00Z".to_owned()),
+            ..summary
+        };
         assert_eq!(
             round_line(&waiting, &Catalog::new(Language::En)),
             "round 3 2026-10-22T07:00:00Z: precheck not run -> attesa-sospesa [suspended until 2026-10-22T07:30:00Z]"
@@ -470,7 +723,10 @@ mod tests {
             t: "2026-10-22T07:00:00Z".to_owned(),
             decision: Some("wait".to_owned()),
             resumes: vec![("s-a".to_owned(), "cli".to_owned())],
-            messages: vec![("s-b".to_owned(), "step".to_owned(), "sent".to_owned()), ("w-1".to_owned(), "worker".to_owned(), "error".to_owned())],
+            messages: vec![
+                ("s-b".to_owned(), "step".to_owned(), "sent".to_owned()),
+                ("w-1".to_owned(), "worker".to_owned(), "error".to_owned()),
+            ],
             suspended_until: Some("2026-10-22T07:30:00Z".to_owned()),
             ..Summary::default()
         };
@@ -480,8 +736,14 @@ mod tests {
              [suspended until 2026-10-22T07:30:00Z]"
         );
         let italian = round_line(&summary, &Catalog::new(Language::It));
-        assert!(italian.contains(" [messaggio di ripresa: s-b (step: sent), w-1 (worker: error)] "), "{italian}");
-        let none = Summary { messages: Vec::new(), ..summary };
+        assert!(
+            italian.contains(" [messaggio di ripresa: s-b (step: sent), w-1 (worker: error)] "),
+            "{italian}"
+        );
+        let none = Summary {
+            messages: Vec::new(),
+            ..summary
+        };
         assert_eq!(
             round_line(&none, &Catalog::new(Language::En)),
             "round 4 2026-10-22T07:00:00Z: precheck not run -> wait [resume: s-a (cli)] [suspended until 2026-10-22T07:30:00Z]"

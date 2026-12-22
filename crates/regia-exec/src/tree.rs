@@ -20,12 +20,13 @@ mod windows {
         CreateToolhelp32Snapshot, TH32CS_SNAPTHREAD, THREADENTRY32, Thread32First, Thread32Next,
     };
     use windows_sys::Win32::System::JobObjects::{
-        AssignProcessToJobObject, CreateJobObjectW, JOB_OBJECT_LIMIT_BREAKAWAY_OK, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
-        JOBOBJECT_EXTENDED_LIMIT_INFORMATION, JobObjectExtendedLimitInformation, SetInformationJobObject,
-        TerminateJobObject,
+        AssignProcessToJobObject, CreateJobObjectW, JOB_OBJECT_LIMIT_BREAKAWAY_OK,
+        JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE, JOBOBJECT_EXTENDED_LIMIT_INFORMATION,
+        JobObjectExtendedLimitInformation, SetInformationJobObject, TerminateJobObject,
     };
     use windows_sys::Win32::System::Threading::{
-        GetProcessIdOfThread, OpenThread, ResumeThread, THREAD_QUERY_LIMITED_INFORMATION, THREAD_SUSPEND_RESUME,
+        GetProcessIdOfThread, OpenThread, ResumeThread, THREAD_QUERY_LIMITED_INFORMATION,
+        THREAD_SUSPEND_RESUME,
     };
 
     /// The release app has no console: without this flag every program would flash a window.
@@ -70,7 +71,10 @@ mod windows {
         /// program in the job, then starts it. An error leaves the program suspended: the caller
         /// kills it.
         pub fn adopt(child: &Child) -> io::Result<Tree> {
-            let tree = Tree::with_limits(child, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE | JOB_OBJECT_LIMIT_BREAKAWAY_OK)?;
+            let tree = Tree::with_limits(
+                child,
+                JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE | JOB_OBJECT_LIMIT_BREAKAWAY_OK,
+            )?;
             resume(child)?;
             Ok(tree)
         }
@@ -98,9 +102,16 @@ mod windows {
                 // Breakaway stays allowed: a program that detaches on purpose, as the prototype's
                 // launcher does, still can.
                 info.BasicLimitInformation.LimitFlags = limits;
-                let size = u32::try_from(size_of::<JOBOBJECT_EXTENDED_LIMIT_INFORMATION>()).expect("a small struct");
+                let size = u32::try_from(size_of::<JOBOBJECT_EXTENDED_LIMIT_INFORMATION>())
+                    .expect("a small struct");
                 let info = std::ptr::from_ref(&info).cast();
-                if SetInformationJobObject(job.as_raw_handle(), JobObjectExtendedLimitInformation, info, size) == 0 {
+                if SetInformationJobObject(
+                    job.as_raw_handle(),
+                    JobObjectExtendedLimitInformation,
+                    info,
+                    size,
+                ) == 0
+                {
                     return Err(io::Error::last_os_error());
                 }
                 if AssignProcessToJobObject(job.as_raw_handle(), child.as_raw_handle()) == 0 {
@@ -157,13 +168,21 @@ mod windows {
                             u32::MAX => return Err(io::Error::last_os_error()),
                             // Someone else holds it suspended too: it would not run.
                             0 | 1 => resumed = true,
-                            _ => return Err(io::Error::other("the program is still suspended by another")),
+                            _ => {
+                                return Err(io::Error::other(
+                                    "the program is still suspended by another",
+                                ));
+                            }
                         }
                     }
                 }
                 more = Thread32Next(snapshot.as_raw_handle(), &mut entry) != 0;
             }
-            if resumed { Ok(()) } else { Err(io::Error::other("the program has no thread to start")) }
+            if resumed {
+                Ok(())
+            } else {
+                Err(io::Error::other("the program has no thread to start"))
+            }
         }
     }
 
@@ -181,8 +200,8 @@ mod windows {
         use windows_sys::Win32::Foundation::{WAIT_OBJECT_0, WAIT_TIMEOUT};
         use windows_sys::Win32::System::JobObjects::IsProcessInJob;
         use windows_sys::Win32::System::Threading::{
-            OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SYNCHRONIZE, PROCESS_TERMINATE, TerminateProcess,
-            WaitForSingleObject,
+            OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SYNCHRONIZE, PROCESS_TERMINATE,
+            TerminateProcess, WaitForSingleObject,
         };
 
         use super::{Child, Command, Tree, prepare, spawn_detached};
@@ -215,26 +234,37 @@ mod windows {
                 // A caller of `spawn_detached`: it starts a session and ends.
                 "caller" => {
                     let mut command = this_binary("sleeper");
-                    command.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
+                    command
+                        .stdin(Stdio::null())
+                        .stdout(Stdio::null())
+                        .stderr(Stdio::null());
                     // The session is meant to outlive this caller: nobody waits for it.
                     #[allow(clippy::zombie_processes)]
                     let session = spawn_detached(&mut command).expect("the session starts");
                     Tree::adopt_detached(&session).expect("the session starts");
                     println!("SESSION={}", session.id());
                 }
-                "marker" => fs::write(env::var(MARKER).expect("a marker"), "ran").expect("the marker is written"),
+                "marker" => fs::write(env::var(MARKER).expect("a marker"), "ran")
+                    .expect("the marker is written"),
                 other => panic!("no role {other}"),
             }
         }
 
         fn this_binary(role: &str) -> Command {
             let mut command = new_command(&env::current_exe().expect("the test binary"));
-            command.args(["--exact", "tree::windows::tests::role", "--nocapture"]).env(ROLE, role);
+            command
+                .args(["--exact", "tree::windows::tests::role", "--nocapture"])
+                .env(ROLE, role);
             command
         }
 
         fn sleeper(stdio: Stdio) -> Child {
-            this_binary("sleeper").stdin(Stdio::null()).stdout(stdio).stderr(Stdio::null()).spawn().expect("a grandchild")
+            this_binary("sleeper")
+                .stdin(Stdio::null())
+                .stdout(stdio)
+                .stderr(Stdio::null())
+                .spawn()
+                .expect("a grandchild")
         }
 
         /// A handle to a process, taken while its pid is certainly its own, that ends it on drop.
@@ -243,8 +273,18 @@ mod windows {
         impl Watched {
             fn open(pid: u32) -> Watched {
                 // SAFETY: OpenProcess takes plain values; the handle it returns is owned from here.
-                let raw = unsafe { OpenProcess(PROCESS_SYNCHRONIZE | PROCESS_TERMINATE | PROCESS_QUERY_LIMITED_INFORMATION, 0, pid) };
-                assert!(!raw.is_null(), "process {pid} cannot be opened: {}", std::io::Error::last_os_error());
+                let raw = unsafe {
+                    OpenProcess(
+                        PROCESS_SYNCHRONIZE | PROCESS_TERMINATE | PROCESS_QUERY_LIMITED_INFORMATION,
+                        0,
+                        pid,
+                    )
+                };
+                assert!(
+                    !raw.is_null(),
+                    "process {pid} cannot be opened: {}",
+                    std::io::Error::last_os_error()
+                );
                 // SAFETY: a non-null handle OpenProcess just returned, owned by no one else.
                 Watched(unsafe { OwnedHandle::from_raw_handle(raw) })
             }
@@ -254,7 +294,10 @@ mod windows {
                 let millis = u32::try_from(wait.as_millis()).expect("a short wait");
                 // SAFETY: the handle is open and owned by `self`.
                 let result = unsafe { WaitForSingleObject(self.0.as_raw_handle(), millis) };
-                assert!(result == WAIT_OBJECT_0 || result == WAIT_TIMEOUT, "the wait failed: {result}");
+                assert!(
+                    result == WAIT_OBJECT_0 || result == WAIT_TIMEOUT,
+                    "the wait failed: {result}"
+                );
                 result == WAIT_OBJECT_0
             }
         }
@@ -281,7 +324,9 @@ mod windows {
             });
             let prefix = format!("{key}=");
             loop {
-                let line = receiver.recv_timeout(Duration::from_secs(30)).expect("the program announces itself");
+                let line = receiver
+                    .recv_timeout(Duration::from_secs(30))
+                    .expect("the program announces itself");
                 if let Some(pid) = line.strip_prefix(&prefix) {
                     return pid.trim().parse().expect("a pid");
                 }
@@ -297,14 +342,23 @@ mod windows {
             for round in 1..=25 {
                 let mut command = this_binary("spawner");
                 prepare(&mut command);
-                command.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null());
+                command
+                    .stdin(Stdio::null())
+                    .stdout(Stdio::piped())
+                    .stderr(Stdio::null());
                 let mut child = command.spawn().expect("the program starts");
                 thread::sleep(PREEMPTED);
                 let tree = Tree::adopt(&child).expect("the tree is made");
                 let grandchild = Watched::open(announced(&mut child, "GRANDCHILD"));
-                assert!(!grandchild.ends_within(Duration::ZERO), "round {round}: the grandchild ended by itself");
+                assert!(
+                    !grandchild.ends_within(Duration::ZERO),
+                    "round {round}: the grandchild ended by itself"
+                );
                 tree.kill();
-                assert!(grandchild.ends_within(Duration::from_secs(10)), "round {round}: the grandchild escaped the job");
+                assert!(
+                    grandchild.ends_within(Duration::from_secs(10)),
+                    "round {round}: the grandchild escaped the job"
+                );
                 child.wait().expect("the program is reaped");
             }
         }
@@ -317,7 +371,11 @@ mod windows {
             let start = |marker: &std::path::Path| {
                 let mut command = this_binary("marker");
                 prepare(&mut command);
-                command.env(MARKER, marker).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
+                command
+                    .env(MARKER, marker)
+                    .stdin(Stdio::null())
+                    .stdout(Stdio::null())
+                    .stderr(Stdio::null());
                 command.spawn().expect("the program starts")
             };
 
@@ -348,7 +406,11 @@ mod windows {
             let _ = fs::remove_file(&marker);
             let mut command = this_binary("caller");
             prepare(&mut command);
-            command.env(MARKER, &marker).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null());
+            command
+                .env(MARKER, &marker)
+                .stdin(Stdio::null())
+                .stdout(Stdio::piped())
+                .stderr(Stdio::null());
             let mut caller = command.spawn().expect("the caller starts");
             let job = Tree::adopt(&caller).expect("the caller's tree is made");
             let session = Watched::open(announced(&mut caller, "SESSION"));
@@ -356,19 +418,34 @@ mod windows {
             // The session was started, not left suspended: it writes its marker.
             let waited = std::time::Instant::now();
             while !marker.exists() {
-                assert!(waited.elapsed() < Duration::from_secs(30), "the session never ran");
+                assert!(
+                    waited.elapsed() < Duration::from_secs(30),
+                    "the session never ran"
+                );
                 thread::sleep(Duration::from_millis(20));
             }
             let _ = fs::remove_file(&marker);
 
             let mut inside = 0;
             // SAFETY: both handles are open and owned here; `inside` is a BOOL that the call sets.
-            let checked = unsafe { IsProcessInJob(session.0.as_raw_handle(), job.job.as_raw_handle(), &mut inside) };
+            let checked = unsafe {
+                IsProcessInJob(
+                    session.0.as_raw_handle(),
+                    job.job.as_raw_handle(),
+                    &mut inside,
+                )
+            };
             assert!(checked != 0, "the membership of the session cannot be read");
-            assert_eq!(inside, 0, "the session is in the job of its caller: the breakaway was refused");
+            assert_eq!(
+                inside, 0,
+                "the session is in the job of its caller: the breakaway was refused"
+            );
 
             drop(job);
-            assert!(!session.ends_within(Duration::from_millis(500)), "the session ended with the job of its caller");
+            assert!(
+                !session.ends_within(Duration::from_millis(500)),
+                "the session ended with the job of its caller"
+            );
         }
     }
 }
@@ -390,7 +467,13 @@ mod unix {
     pub fn spawn_detached(command: &mut Command) -> io::Result<Child> {
         // SAFETY: `setsid` is async-signal-safe and touches no memory of the parent.
         unsafe {
-            command.pre_exec(|| if libc::setsid() == -1 { Err(io::Error::last_os_error()) } else { Ok(()) });
+            command.pre_exec(|| {
+                if libc::setsid() == -1 {
+                    Err(io::Error::last_os_error())
+                } else {
+                    Ok(())
+                }
+            });
         }
         command.spawn()
     }
@@ -403,12 +486,18 @@ mod unix {
 
     impl Tree {
         pub fn adopt(child: &Child) -> io::Result<Tree> {
-            Ok(Tree { group: group_of(child)?, kill_on_drop: true })
+            Ok(Tree {
+                group: group_of(child)?,
+                kill_on_drop: true,
+            })
         }
 
         /// The session of a detached program: it leads its own group.
         pub fn adopt_detached(child: &Child) -> io::Result<Option<Tree>> {
-            Ok(group_of(child).ok().map(|group| Tree { group, kill_on_drop: false }))
+            Ok(group_of(child).ok().map(|group| Tree {
+                group,
+                kill_on_drop: false,
+            }))
         }
 
         pub fn kill(&self) {

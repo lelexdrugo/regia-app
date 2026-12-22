@@ -25,15 +25,24 @@ impl Clock {
         match value.filter(|value| !value.is_empty()) {
             Some(value) => DateTime::parse_from_rfc3339(&value)
                 .map(|now| Clock { now, fixed: true })
-                .map_err(|_| format!("{name} is `{value}`, not an ISO 8601 instant with its offset")),
-            None => Ok(Clock { now: Utc::now().fixed_offset(), fixed: false }),
+                .map_err(|_| {
+                    format!("{name} is `{value}`, not an ISO 8601 instant with its offset")
+                }),
+            None => Ok(Clock {
+                now: Utc::now().fixed_offset(),
+                fixed: false,
+            }),
         }
     }
 
     /// Today: the instant's own day when the clock is fixed, otherwise the machine's day in its zone, as the prototype
     /// dates what it reads (#444).
     pub(crate) fn today(&self) -> chrono::NaiveDate {
-        if self.fixed { self.now.date_naive() } else { chrono::Local::now().date_naive() }
+        if self.fixed {
+            self.now.date_naive()
+        } else {
+            chrono::Local::now().date_naive()
+        }
     }
 
     /// Whether `REGIA_NOW` fixes the clock.
@@ -44,13 +53,18 @@ impl Clock {
     /// With the clock fixed, a commit is made at its instant, so it has the same id on every run;
     /// otherwise git dates it, as the user's own git would.
     pub(crate) fn commit_date(&self) -> Option<GitDate> {
-        self.fixed.then(|| GitDate::new(self.now.timestamp(), self.now.offset().local_minus_utc()))
+        self.fixed
+            .then(|| GitDate::new(self.now.timestamp(), self.now.offset().local_minus_utc()))
     }
 
     /// The local day, as the prototype dates the scaffold (`time.strftime`): a fixed clock's in its own offset,
     /// which stands for the zone of its instant; otherwise the system's in the system's zone.
     pub(crate) fn local_day(&self) -> NaiveDate {
-        if self.fixed { self.now.date_naive() } else { self.now.with_timezone(&Local).date_naive() }
+        if self.fixed {
+            self.now.date_naive()
+        } else {
+            self.now.with_timezone(&Local).date_naive()
+        }
     }
 
     /// The machine's state database, on this clock: fixed, the state's clock stands still at its instant
@@ -65,8 +79,12 @@ impl Clock {
 
     /// The clock's instant, as the state writes its dates.
     pub(crate) fn wall(&self) -> Result<WallTime, String> {
-        WallTime::from_unix_micros(self.now.timestamp_micros())
-            .ok_or_else(|| format!("{} is out of the range of the state's dates", self.now.to_rfc3339()))
+        WallTime::from_unix_micros(self.now.timestamp_micros()).ok_or_else(|| {
+            format!(
+                "{} is out of the range of the state's dates",
+                self.now.to_rfc3339()
+            )
+        })
     }
 }
 
@@ -79,12 +97,40 @@ mod tests {
     #[test]
     fn the_fixed_clock_dates_the_commit() {
         let fixed = Clock::of("REGIA_NOW", Some("2026-01-10T09:00:00Z".to_owned())).unwrap();
-        assert_eq!(fixed.now.with_timezone(&Utc).format("%Y-%m-%dT%H:%M:%SZ").to_string(), "2026-01-10T09:00:00Z");
-        assert_eq!(fixed.commit_date().map(|date| date.as_env()).as_deref(), Some("@1768035600 +0000"));
+        assert_eq!(
+            fixed
+                .now
+                .with_timezone(&Utc)
+                .format("%Y-%m-%dT%H:%M:%SZ")
+                .to_string(),
+            "2026-01-10T09:00:00Z"
+        );
+        assert_eq!(
+            fixed.commit_date().map(|date| date.as_env()).as_deref(),
+            Some("@1768035600 +0000")
+        );
         let east = Clock::of("REGIA_NOW", Some("2026-01-10T10:30:00+01:30".to_owned())).unwrap();
-        assert_eq!(east.commit_date().map(|date| date.as_env()).as_deref(), Some("@1768035600 +0130"));
-        assert!(Clock::of("REGIA_NOW", Some("2026-01-10".to_owned())).unwrap_err().contains("REGIA_NOW"));
-        assert!(Clock::of("REGIA_NOW", None).unwrap().commit_date().is_none());
-        assert!(Clock::of("REGIA_NOW", Some(String::new())).unwrap().commit_date().is_none(), "empty is unset");
+        assert_eq!(
+            east.commit_date().map(|date| date.as_env()).as_deref(),
+            Some("@1768035600 +0130")
+        );
+        assert!(
+            Clock::of("REGIA_NOW", Some("2026-01-10".to_owned()))
+                .unwrap_err()
+                .contains("REGIA_NOW")
+        );
+        assert!(
+            Clock::of("REGIA_NOW", None)
+                .unwrap()
+                .commit_date()
+                .is_none()
+        );
+        assert!(
+            Clock::of("REGIA_NOW", Some(String::new()))
+                .unwrap()
+                .commit_date()
+                .is_none(),
+            "empty is unset"
+        );
     }
 }

@@ -26,7 +26,8 @@ use std::path::{Path, PathBuf};
 use chrono::{DateTime, Utc};
 use regia_core::moviola::pyjson::{self, Json, Object};
 use regia_core::moviola::{
-    self, CollectError, DueReason, DueSettings, Exception, LinkSettings, MilestoneRequest, Problem, ProblemKind, ProjectGit, RecordError,
+    self, CollectError, DueReason, DueSettings, Exception, LinkSettings, MilestoneRequest, Problem,
+    ProblemKind, ProjectGit, RecordError,
 };
 use regia_core::{Tracker, TrackerBinding};
 use regia_git::{Checkpoint, Git, Outcome};
@@ -46,7 +47,9 @@ impl ProjectGit for DossierGit {
     }
 
     fn has_commit(&self, folder: &Path, hash: &str) -> bool {
-        self.0.as_ref().is_some_and(|git| git.has_commit(folder, hash))
+        self.0
+            .as_ref()
+            .is_some_and(|git| git.has_commit(folder, hash))
     }
 
     fn full_hash(&self, folder: &Path, hash: &str) -> Option<String> {
@@ -70,7 +73,11 @@ macro_rules! json_text {
 }
 
 fn folder(project: &str, registry: Option<&Path>, catalog: &Catalog) -> Result<PathBuf, String> {
-    project_folder_of(project, registry_file(registry, std::env::var_os(moviola::registry_variable())).as_deref(), catalog)
+    project_folder_of(
+        project,
+        registry_file(registry, std::env::var_os(moviola::registry_variable())).as_deref(),
+        catalog,
+    )
 }
 
 /// The issues of `project`: the file `--tracker` names, else the prototype's variable's, else the tracker's.
@@ -78,8 +85,16 @@ fn issues(project: &str, tracker: Option<&Path>, catalog: &Catalog) -> Result<Ve
     let Some(file) = registry_file(tracker, std::env::var_os(moviola::issues_variable())) else {
         return tracker_issues(project, catalog);
     };
-    let unreadable =
-        |reason: &dyn Display| format!("{}: {reason}", catalog.message_with("moviola-issues-unreadable", "file", &file.display().to_string()));
+    let unreadable = |reason: &dyn Display| {
+        format!(
+            "{}: {reason}",
+            catalog.message_with(
+                "moviola-issues-unreadable",
+                "file",
+                &file.display().to_string()
+            )
+        )
+    };
     let text = std::fs::read_to_string(&file).map_err(|error| unreadable(&error))?;
     let Json::List(items) = pyjson::loads(&text).map_err(|error| unreadable(&error))? else {
         return Err(catalog.message("moviola-issues-not-a-list"));
@@ -95,11 +110,16 @@ fn issues(project: &str, tracker: Option<&Path>, catalog: &Catalog) -> Result<Ve
 
 /// The project's issues on the tracker, closed ones and Objectives included: those with the project's label.
 fn tracker_issues(project: &str, catalog: &Catalog) -> Result<Vec<Object>, String> {
-    let failed = |reason: &dyn Display| catalog.message_with("moviola-issues-tracker", "reason", &reason.to_string());
+    let failed = |reason: &dyn Display| {
+        catalog.message_with("moviola-issues-tracker", "reason", &reason.to_string())
+    };
     let config = crate::tracker_config().map_err(|reason| failed(&reason))?;
     let binding = TrackerBinding::new(&config).map_err(|error| failed(&error))?;
     let mut out = Vec::new();
-    for raw in GhTracker::new(&config).all_issues().map_err(|error| failed(&error))? {
+    for raw in GhTracker::new(&config)
+        .all_issues()
+        .map_err(|error| failed(&error))?
+    {
         let task = binding.resolve(raw).map_err(|error| failed(&error))?;
         if task.project.as_deref() == Some(project) {
             out.push(moviola::issue_record(&task));
@@ -123,51 +143,125 @@ fn due_settings(catalog: &Catalog) -> Result<DueSettings, String> {
             let text = value.to_string_lossy().into_owned();
             pyjson::int_of_text(&text)
                 .and_then(|value| i64::try_from(value).ok())
-                .ok_or_else(|| format!("{name}: {}", catalog.message_with("moviola-not-a-whole-number", "value", &text)))
+                .ok_or_else(|| {
+                    format!(
+                        "{name}: {}",
+                        catalog.message_with("moviola-not-a-whole-number", "value", &text)
+                    )
+                })
         }
     };
-    Ok(DueSettings { stall_hours: read(stall, defaults.stall_hours)?, round_cap: read(rounds, defaults.round_cap)? })
+    Ok(DueSettings {
+        stall_hours: read(stall, defaults.stall_hours)?,
+        round_cap: read(rounds, defaults.round_cap)?,
+    })
 }
 
 /// `moviola due`: `{due, reason, kind}`, the reason in the catalog's words.
-pub(super) fn due(project: &str, registry: Option<&Path>, manual: bool, tracker: Option<&Path>, catalog: &Catalog) -> Result<String, String> {
+pub(super) fn due(
+    project: &str,
+    registry: Option<&Path>,
+    manual: bool,
+    tracker: Option<&Path>,
+    catalog: &Catalog,
+) -> Result<String, String> {
     let folder = folder(project, registry, catalog)?;
-    let issues = if manual { Vec::new() } else { issues(project, tracker, catalog)? };
+    let issues = if manual {
+        Vec::new()
+    } else {
+        issues(project, tracker, catalog)?
+    };
     let now = now()?;
     let settings = due_settings(catalog)?;
-    let links = if manual { LinkSettings::default() } else { links()? };
-    let due = moviola::due(project, &folder, &issues, manual, now, settings, &links, &dossier_git()).map_err(|error| collect_error(&error, catalog))?;
+    let links = if manual {
+        LinkSettings::default()
+    } else {
+        links()?
+    };
+    let due = moviola::due(
+        project,
+        &folder,
+        &issues,
+        manual,
+        now,
+        settings,
+        &links,
+        &dossier_git(),
+    )
+    .map_err(|error| collect_error(&error, catalog))?;
     json_text!(json!({"due": due.due, "reason": reason(&due.reason, catalog), "kind": due.kind}))
 }
 
 /// `moviola collect`: the facts, as pointers.
-pub(super) fn collect(project: &str, registry: Option<&Path>, since: Option<&str>, tracker: Option<&Path>, catalog: &Catalog) -> Result<String, String> {
+pub(super) fn collect(
+    project: &str,
+    registry: Option<&Path>,
+    since: Option<&str>,
+    tracker: Option<&Path>,
+    catalog: &Catalog,
+) -> Result<String, String> {
     let folder = folder(project, registry, catalog)?;
     let issues = issues(project, tracker, catalog)?;
     let now = now()?;
     let links = links()?;
-    let facts = moviola::collect(project, &folder, since, &issues, now, &links, &dossier_git()).map_err(|error| collect_error(&error, catalog))?;
+    let facts = moviola::collect(
+        project,
+        &folder,
+        since,
+        &issues,
+        now,
+        &links,
+        &dossier_git(),
+    )
+    .map_err(|error| collect_error(&error, catalog))?;
     json_text!(facts)
 }
 
 /// `moviola record milestone`.
-pub(super) fn record_milestone(project: &str, registry: Option<&Path>, file: &Path, ts: Option<&str>, catalog: &Catalog) -> Result<String, String> {
+pub(super) fn record_milestone(
+    project: &str,
+    registry: Option<&Path>,
+    file: &Path,
+    ts: Option<&str>,
+    catalog: &Catalog,
+) -> Result<String, String> {
     let folder = folder(project, registry, catalog)?;
     let record = read_record(file, catalog)?;
     let git = dossier_git();
-    let request = MilestoneRequest { project, folder: &folder, record: &record, ts, now: now()?, random: moviola::random_bits(), git: &git };
+    let request = MilestoneRequest {
+        project,
+        folder: &folder,
+        record: &record,
+        ts,
+        now: now()?,
+        random: moviola::random_bits(),
+        git: &git,
+    };
     json_text!(moviola::record_milestone(&request).map_err(|error| record_error(&error, catalog))?)
 }
 
 /// `moviola record direction`.
-pub(super) fn record_direction(project: &str, registry: Option<&Path>, file: &Path, catalog: &Catalog) -> Result<String, String> {
+pub(super) fn record_direction(
+    project: &str,
+    registry: Option<&Path>,
+    file: &Path,
+    catalog: &Catalog,
+) -> Result<String, String> {
     let folder = folder(project, registry, catalog)?;
     let record = read_record(file, catalog)?;
-    json_text!(moviola::record_direction(&folder, &record).map_err(|error| record_error(&error, catalog))?)
+    json_text!(
+        moviola::record_direction(&folder, &record)
+            .map_err(|error| record_error(&error, catalog))?
+    )
 }
 
 /// `moviola record undo`.
-pub(super) fn undo(project: &str, registry: Option<&Path>, id: &str, catalog: &Catalog) -> Result<String, String> {
+pub(super) fn undo(
+    project: &str,
+    registry: Option<&Path>,
+    id: &str,
+    catalog: &Catalog,
+) -> Result<String, String> {
     let folder = folder(project, registry, catalog)?;
     json_text!(moviola::undo(project, &folder, id).map_err(|error| record_error(&error, catalog))?)
 }
@@ -177,13 +271,20 @@ pub(super) fn undo(project: &str, registry: Option<&Path>, id: &str, catalog: &C
 /// without them: a step of the orchestrator may be writing the dossier's state or decisions at that moment, which is why
 /// the prototype's chronicler never runs `checkpoint`. A writer's lock or temporary file stays out. The outcome is in
 /// `checkpoint`'s keys, and one that is not a commit is not an error: exit 0, as `checkpoint`'s.
-pub(super) fn commit(project: &str, registry: Option<&Path>, message: Option<&str>, catalog: &Catalog) -> Result<String, String> {
+pub(super) fn commit(
+    project: &str,
+    registry: Option<&Path>,
+    message: Option<&str>,
+    catalog: &Catalog,
+) -> Result<String, String> {
     let folder = folder(project, registry, catalog)?;
     let clock = Clock::read()?;
     let message = match message {
         Some(message) => message.to_owned(),
         None => {
-            let last = moviola::read_milestones(&folder).ok().and_then(|milestones| milestones.last().map(|milestone| milestone.id.clone()));
+            let last = moviola::read_milestones(&folder)
+                .ok()
+                .and_then(|milestones| milestones.last().map(|milestone| milestone.id.clone()));
             match last {
                 Some(id) => format!("{project}: moviola {id}"),
                 None => format!("{project}: moviola"),
@@ -192,7 +293,12 @@ pub(super) fn commit(project: &str, registry: Option<&Path>, message: Option<&st
     };
     let files = [moviola::versioned_folder()];
     let shown = folder.display().to_string();
-    let request = Checkpoint { folder: &shown, message: &message, files: &files, date: clock.commit_date() };
+    let request = Checkpoint {
+        folder: &shown,
+        message: &message,
+        files: &files,
+        date: clock.commit_date(),
+    };
     let dossier = regia_git::sync_only(&request, &moviola::is_transient);
     let ok = dossier.outcome != Outcome::Unavailable;
     json_text!(json!({"ok": ok, "project": project, "dossier": dossier}))
@@ -207,8 +313,18 @@ fn read_record(file: &Path, catalog: &Catalog) -> Result<Json, String> {
     } else {
         std::fs::read_to_string(file)
     };
-    let text = text.map_err(|error| format!("{}: {error}", catalog.message_with("moviola-record-unreadable", "file", &shown)))?;
-    pyjson::loads(&text).map_err(|error| format!("{shown}: {}", catalog.message_with("moviola-record-not-json", "reason", &error.to_string())))
+    let text = text.map_err(|error| {
+        format!(
+            "{}: {error}",
+            catalog.message_with("moviola-record-unreadable", "file", &shown)
+        )
+    })?;
+    pyjson::loads(&text).map_err(|error| {
+        format!(
+            "{shown}: {}",
+            catalog.message_with("moviola-record-not-json", "reason", &error.to_string())
+        )
+    })
 }
 
 fn collect_error(error: &CollectError, catalog: &Catalog) -> String {
@@ -221,13 +337,24 @@ fn collect_error(error: &CollectError, catalog: &Catalog) -> String {
 /// Why `record` wrote nothing, in the prototype's sentences: a refused record lists its problems, one a line.
 fn record_error(error: &RecordError, catalog: &Catalog) -> String {
     match error {
-        RecordError::Invalid(problems) => problems.iter().fold(catalog.message("moviola-invalid-record"), |text, problem| {
-            format!("{text}\n  - {}", problem_text(problem, catalog))
-        }),
+        RecordError::Invalid(problems) => problems.iter().fold(
+            catalog.message("moviola-invalid-record"),
+            |text, problem| format!("{text}\n  - {}", problem_text(problem, catalog)),
+        ),
         RecordError::Moviola(error) => error.to_string(),
-        RecordError::NotFound { id, project } => format!("{} {project}", catalog.message_with("moviola-undo-not-found", "id", id)),
-        RecordError::Parent { id, children } => format!("{id} {}", catalog.message_with("moviola-undo-parent", "children", &children.join(", "))),
-        RecordError::DirectionInUse { direction, id, users } => format!(
+        RecordError::NotFound { id, project } => format!(
+            "{} {project}",
+            catalog.message_with("moviola-undo-not-found", "id", id)
+        ),
+        RecordError::Parent { id, children } => format!(
+            "{id} {}",
+            catalog.message_with("moviola-undo-parent", "children", &children.join(", "))
+        ),
+        RecordError::DirectionInUse {
+            direction,
+            id,
+            users,
+        } => format!(
             "{} {id} {}",
             catalog.message_with("moviola-undo-direction-opened", "direction", direction),
             catalog.message_with("moviola-undo-direction-used", "users", &users.join(", "))
@@ -247,7 +374,11 @@ fn problem_text(problem: &Problem, catalog: &Catalog) -> String {
         ProblemKind::Missing => plain("moviola-problem-missing"),
         ProblemKind::Numeric => plain("moviola-problem-numeric"),
         ProblemKind::Url => plain("moviola-problem-url"),
-        ProblemKind::TooLong { length, max } => with("moviola-problem-too-long", "length", &format!("{length} > {max}")),
+        ProblemKind::TooLong { length, max } => with(
+            "moviola-problem-too-long",
+            "length",
+            &format!("{length} > {max}"),
+        ),
         ProblemKind::NotAString => plain("moviola-problem-not-a-string"),
         ProblemKind::Empty => plain("moviola-problem-empty"),
         ProblemKind::NotAListOfStrings => plain("moviola-problem-not-a-list-of-strings"),
@@ -258,21 +389,36 @@ fn problem_text(problem: &Problem, catalog: &Catalog) -> String {
         ProblemKind::CommitHashes => plain("moviola-problem-commit-hashes"),
         ProblemKind::NoCommit(hash) => with("moviola-problem-no-commit", "hash", hash),
         ProblemKind::ReportPaths => plain("moviola-problem-report-paths"),
-        ProblemKind::ReportOutside(report) => with("moviola-problem-report-outside", "report", report),
+        ProblemKind::ReportOutside(report) => {
+            with("moviola-problem-report-outside", "report", report)
+        }
         ProblemKind::NoReport(report) => with("moviola-problem-no-report", "report", report),
         ProblemKind::OneOf { words, quoted } => {
-            let words: Vec<String> = words.iter().map(|word| if *quoted { format!("«{word}»") } else { word.clone() }).collect();
+            let words: Vec<String> = words
+                .iter()
+                .map(|word| {
+                    if *quoted {
+                        format!("«{word}»")
+                    } else {
+                        word.clone()
+                    }
+                })
+                .collect();
             with("moviola-problem-one-of", "words", &words.join(", "))
         }
         ProblemKind::StringOrNull => plain("moviola-problem-string-or-null"),
         ProblemKind::Slug => plain("moviola-problem-slug"),
-        ProblemKind::DirectionExists(direction) => with("moviola-problem-direction-exists", "direction", direction),
+        ProblemKind::DirectionExists(direction) => {
+            with("moviola-problem-direction-exists", "direction", direction)
+        }
         ProblemKind::ParentIds => plain("moviola-problem-parent-ids"),
         ProblemKind::NoParent(id) => with("moviola-problem-no-parent", "id", id),
         ProblemKind::DuplicateIds => plain("moviola-problem-duplicate-ids"),
         ProblemKind::NoParents => plain("moviola-problem-no-parents"),
         ProblemKind::DirectionMismatch => plain("moviola-problem-direction-mismatch"),
-        ProblemKind::NoDirection(direction) => with("moviola-problem-no-direction", "direction", direction),
+        ProblemKind::NoDirection(direction) => {
+            with("moviola-problem-no-direction", "direction", direction)
+        }
         ProblemKind::NotAMilestone => plain("moviola-problem-not-a-milestone"),
         ProblemKind::ReasonRequired => plain("moviola-problem-reason-required"),
         ProblemKind::Immutable => plain("moviola-problem-immutable"),
@@ -284,17 +430,37 @@ fn problem_text(problem: &Problem, catalog: &Catalog) -> String {
 fn reason(reason: &DueReason, catalog: &Catalog) -> String {
     match reason {
         DueReason::Manual => catalog.message("moviola-due-manual"),
-        DueReason::Exceptions(found) => found.iter().map(|found| exception(found, catalog)).collect::<Vec<_>>().join("; "),
+        DueReason::Exceptions(found) => found
+            .iter()
+            .map(|found| exception(found, catalog))
+            .collect::<Vec<_>>()
+            .join("; "),
         DueReason::DailyCap(id) => catalog.message_with("moviola-due-daily-cap", "id", id),
         DueReason::NoChange => catalog.message("moviola-due-no-change"),
         DueReason::EndOfPhase(numbers) => {
-            let numbers: Vec<String> = numbers.iter().map(|number| format!("#{}", number.py_str())).collect();
+            let numbers: Vec<String> = numbers
+                .iter()
+                .map(|number| format!("#{}", number.py_str()))
+                .collect();
             catalog.message_with("moviola-due-end-of-phase", "issues", &numbers.join(", "))
         }
-        DueReason::Changes { since_start, issues, reports, commits } => {
-            let since = catalog.message(if *since_start { "moviola-due-changes-since-start" } else { "moviola-due-changes-since-last" });
-            let counts = [("moviola-due-issues", issues), ("moviola-due-reports", reports), ("moviola-due-commits", commits)]
-                .map(|(id, count)| catalog.message_with(id, "n", &count.to_string()));
+        DueReason::Changes {
+            since_start,
+            issues,
+            reports,
+            commits,
+        } => {
+            let since = catalog.message(if *since_start {
+                "moviola-due-changes-since-start"
+            } else {
+                "moviola-due-changes-since-last"
+            });
+            let counts = [
+                ("moviola-due-issues", issues),
+                ("moviola-due-reports", reports),
+                ("moviola-due-commits", commits),
+            ]
+            .map(|(id, count)| catalog.message_with(id, "n", &count.to_string()));
             format!("{since}: {}", counts.join(", "))
         }
     }
@@ -302,8 +468,14 @@ fn reason(reason: &DueReason, catalog: &Catalog) -> String {
 
 fn exception(exception: &Exception, catalog: &Catalog) -> String {
     match exception {
-        Exception::Failed { task, path } => format!("{} ({path})", catalog.message_with("moviola-due-failed", "task", &task.to_string())),
-        Exception::Defects { task, path } => format!("{} ({path})", catalog.message_with("moviola-due-defects", "task", &task.to_string())),
+        Exception::Failed { task, path } => format!(
+            "{} ({path})",
+            catalog.message_with("moviola-due-failed", "task", &task.to_string())
+        ),
+        Exception::Defects { task, path } => format!(
+            "{} ({path})",
+            catalog.message_with("moviola-due-defects", "task", &task.to_string())
+        ),
         Exception::Stall { number, hours } => format!(
             "{} {}",
             catalog.message_with("moviola-due-stall", "issue", &number.py_str()),
@@ -326,7 +498,10 @@ mod tests {
     use super::*;
 
     fn problem(path: &str, kind: ProblemKind) -> Problem {
-        Problem { path: path.to_owned(), kind }
+        Problem {
+            path: path.to_owned(),
+            kind,
+        }
     }
 
     /// One problem a line, each after its path; `--ts`'s is a sentence of its own. The Italian ones are the
@@ -335,9 +510,21 @@ mod tests {
     fn a_refused_record_lists_its_problems_one_a_line() {
         let error = RecordError::Invalid(vec![
             problem("snapshot.risks[0]", ProblemKind::Numeric),
-            problem("health", ProblemKind::OneOf { words: vec!["healthy".to_owned(), "at risk".to_owned()], quoted: true }),
+            problem(
+                "health",
+                ProblemKind::OneOf {
+                    words: vec!["healthy".to_owned(), "at risk".to_owned()],
+                    quoted: true,
+                },
+            ),
             problem("--ts", ProblemKind::NotAnInstant("yesterday".to_owned())),
-            problem("snapshot.changed[0]", ProblemKind::TooLong { length: 2001, max: 2000 }),
+            problem(
+                "snapshot.changed[0]",
+                ProblemKind::TooLong {
+                    length: 2001,
+                    max: 2000,
+                },
+            ),
         ]);
         assert_eq!(
             record_error(&error, &Catalog::new(Language::En)),
@@ -352,16 +539,53 @@ mod tests {
     fn why_a_snapshot_is_due_joins_its_pieces() {
         let en = Catalog::new(Language::En);
         let found = DueReason::Exceptions(vec![
-            Exception::Stall { number: Json::Int(40), hours: 16 },
-            Exception::Rounds { task: Json::Int(50), round: Json::Int(2), cap: 2 },
+            Exception::Stall {
+                number: Json::Int(40),
+                hours: 16,
+            },
+            Exception::Rounds {
+                task: Json::Int(50),
+                round: Json::Int(2),
+                cap: 2,
+            },
         ]);
-        assert_eq!(reason(&found, &en), "stall: #40 in progress with no update for 16 h; #50 is at round 2 (cap 2)");
-        let changes = DueReason::Changes { since_start: true, issues: 1, reports: 0, commits: 1 };
-        assert_eq!(reason(&changes, &en), "changes since the start (no milestone): issues 1, reports 0, commits 1");
-        assert_eq!(reason(&DueReason::EndOfPhase(vec![Json::Int(38), Json::Int(40)]), &en), "end of a phase: the parent issue closed, #38, #40");
-        let undo = RecordError::DirectionInUse { direction: "branch".to_owned(), id: "01A".to_owned(), users: vec!["01B".to_owned(), "01C".to_owned()] };
-        assert_eq!(record_error(&undo, &en), "the direction «branch» opened by 01A is used by 01B, 01C");
-        let not_found = RecordError::NotFound { id: "01A".to_owned(), project: "alpha".to_owned() };
-        assert_eq!(record_error(&not_found, &en), "milestone 01A not found in alpha");
+        assert_eq!(
+            reason(&found, &en),
+            "stall: #40 in progress with no update for 16 h; #50 is at round 2 (cap 2)"
+        );
+        let changes = DueReason::Changes {
+            since_start: true,
+            issues: 1,
+            reports: 0,
+            commits: 1,
+        };
+        assert_eq!(
+            reason(&changes, &en),
+            "changes since the start (no milestone): issues 1, reports 0, commits 1"
+        );
+        assert_eq!(
+            reason(
+                &DueReason::EndOfPhase(vec![Json::Int(38), Json::Int(40)]),
+                &en
+            ),
+            "end of a phase: the parent issue closed, #38, #40"
+        );
+        let undo = RecordError::DirectionInUse {
+            direction: "branch".to_owned(),
+            id: "01A".to_owned(),
+            users: vec!["01B".to_owned(), "01C".to_owned()],
+        };
+        assert_eq!(
+            record_error(&undo, &en),
+            "the direction «branch» opened by 01A is used by 01B, 01C"
+        );
+        let not_found = RecordError::NotFound {
+            id: "01A".to_owned(),
+            project: "alpha".to_owned(),
+        };
+        assert_eq!(
+            record_error(&not_found, &en),
+            "milestone 01A not found in alpha"
+        );
     }
 }

@@ -305,13 +305,22 @@ impl Verdict {
     /// The verdict of a fault: an error, with its detail.
     #[must_use]
     pub fn of_fault(fault: &Fault) -> Verdict {
-        Verdict { reason: fault.reason, cursor: Json::Null, payload: error_payload(&fault.detail) }
+        Verdict {
+            reason: fault.reason,
+            cursor: Json::Null,
+            payload: error_payload(&fault.detail),
+        }
     }
 
     /// The exit code and the outcome line, at `now`.
     #[must_use]
     pub fn line(&self, now: WallTime) -> (u8, String) {
-        outcome_line(self.reason, &self.cursor, &self.payload, &now.to_iso_seconds())
+        outcome_line(
+            self.reason,
+            &self.cursor,
+            &self.payload,
+            &now.to_iso_seconds(),
+        )
     }
 }
 

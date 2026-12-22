@@ -6,7 +6,10 @@
 use std::path::Path;
 
 use regia_core::moviola::{LinkSettings, Project, normalize_remote};
-use regia_core::{EntryError, Registry, Tracker, TrackerBinding, TrackerConfigV1, TrackerError, V1Error, project_entry};
+use regia_core::{
+    EntryError, Registry, Tracker, TrackerBinding, TrackerConfigV1, TrackerError, V1Error,
+    project_entry,
+};
 use regia_git::Git;
 use regia_github::GhTracker;
 use regia_identity::{config_dir, state_dir};
@@ -27,7 +30,11 @@ pub enum MoviolaError {
 /// The projects of the registry whose folder is a folder on this machine, read from the tracker: see
 /// [`registry_projects`].
 pub fn moviola_projects() -> Result<Vec<Project>, MoviolaError> {
-    let config = TrackerConfigV1::load(state_dir().as_deref(), dossier_dir().as_deref(), config_dir().as_deref())?;
+    let config = TrackerConfigV1::load(
+        state_dir().as_deref(),
+        dossier_dir().as_deref(),
+        config_dir().as_deref(),
+    )?;
     let binding = TrackerBinding::new(&config)?;
     registry_projects(&GhTracker::new(&config), &binding, &config.owner)
 }
@@ -36,7 +43,11 @@ pub fn moviola_projects() -> Result<Vec<Project>, MoviolaError> {
 /// open Objective as `projects` builds it, so the registry's own `id` and title win over the Objective's, and the
 /// first of two entries with one id is kept. Only the Objectives count, and their status plays no part: an option
 /// the configuration does not bind on some issue does not stop the list.
-pub fn registry_projects(tracker: &impl Tracker, binding: &TrackerBinding, owner: &str) -> Result<Vec<Project>, MoviolaError> {
+pub fn registry_projects(
+    tracker: &impl Tracker,
+    binding: &TrackerBinding,
+    owner: &str,
+) -> Result<Vec<Project>, MoviolaError> {
     let mut projects: Vec<Project> = Vec::new();
     for mut issue in tracker.open_issues()? {
         let body = std::mem::take(&mut issue.body);
@@ -46,10 +57,22 @@ pub fn registry_projects(tracker: &impl Tracker, binding: &TrackerBinding, owner
             continue;
         }
         let entry = project_entry(&task, &Registry::parse(&body), owner)?;
-        let text = |key: &str| entry.get(key).and_then(|value| value.as_str()).filter(|value| !value.is_empty()).map(str::to_owned);
-        let (Some(id), Some(folder)) = (text("id"), text("folder")) else { continue };
+        let text = |key: &str| {
+            entry
+                .get(key)
+                .and_then(|value| value.as_str())
+                .filter(|value| !value.is_empty())
+                .map(str::to_owned)
+        };
+        let (Some(id), Some(folder)) = (text("id"), text("folder")) else {
+            continue;
+        };
         if Path::new(&folder).is_dir() && !projects.iter().any(|project| project.id == id) {
-            projects.push(Project { id, folder: folder.into(), title: text("title") });
+            projects.push(Project {
+                id,
+                folder: folder.into(),
+                title: text("title"),
+            });
         }
     }
     Ok(projects)
@@ -59,13 +82,19 @@ pub fn registry_projects(tracker: &impl Tracker, binding: &TrackerBinding, owner
 /// configuration that does not read is an error, which names it; with none, or the dossier's unreadable, the links
 /// have no URL. The remote is not here: it is each project's own ([`project_links`]).
 pub fn tracker_links() -> Result<LinkSettings, MoviolaError> {
-    let config = TrackerConfigV1::load_for_links(state_dir().as_deref(), dossier_dir().as_deref(), config_dir().as_deref())?;
-    Ok(config.map_or_else(LinkSettings::default, |config| LinkSettings {
-        owner: Some(config.owner),
-        repo: Some(config.repo),
-        project_url: config.project_url,
-        remote: None,
-    }))
+    let config = TrackerConfigV1::load_for_links(
+        state_dir().as_deref(),
+        dossier_dir().as_deref(),
+        config_dir().as_deref(),
+    )?;
+    Ok(
+        config.map_or_else(LinkSettings::default, |config| LinkSettings {
+            owner: Some(config.owner),
+            repo: Some(config.repo),
+            project_url: config.project_url,
+            remote: None,
+        }),
+    )
 }
 
 /// The web page of the repo in `folder`, from the URL of its `origin`: the prototype's `url_remote`. `None` when
@@ -79,5 +108,8 @@ pub fn project_remote(folder: &Path) -> Option<String> {
 /// The settings of the links of the project in `folder`: those the tracker gives, with the remote of this
 /// project's repo and no other.
 pub fn project_links(tracker: &LinkSettings, folder: &Path) -> LinkSettings {
-    LinkSettings { remote: project_remote(folder), ..tracker.clone() }
+    LinkSettings {
+        remote: project_remote(folder),
+        ..tracker.clone()
+    }
 }

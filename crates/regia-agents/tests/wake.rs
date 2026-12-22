@@ -12,7 +12,9 @@ use std::time::Duration;
 
 use chrono::{TimeZone, Utc};
 use common::{Trial, args, env_of};
-use regia_agents::{Cli, Env, LaunchSurface, ProbeConsent, SurfaceKind, WAKE_PROMPT, WakeUp, Waits, surface};
+use regia_agents::{
+    Cli, Env, LaunchSurface, ProbeConsent, SurfaceKind, WAKE_PROMPT, Waits, WakeUp, surface,
+};
 
 /// The argv of the wake-up: `claude::wake` of regia-exec, every token as the fake received it.
 const ARGV: [&str; 9] = [
@@ -39,22 +41,50 @@ fn the_wake_up_is_the_smallest_session_and_its_answer_is_read() {
     let trial = Trial::new("wake");
     let outcome = trial.cli().wake();
     assert!(outcome.ok && !outcome.fake, "{outcome:?}");
-    assert_eq!((outcome.exit, outcome.cost_usd, outcome.error.as_deref()), (Some(0), Some(0.00015), None));
+    assert_eq!(
+        (outcome.exit, outcome.cost_usd, outcome.error.as_deref()),
+        (Some(0), Some(0.00015), None)
+    );
     assert!(outcome.duration_s.is_some_and(|seconds| seconds >= 0.0));
 
     let record = trial.record("claude", 0);
     assert_eq!(args(&record), ARGV);
-    assert_eq!(record["stdin"], WAKE_PROMPT, "the prompt is on stdin, not in argv");
-    assert!(same_place(Path::new(record["cwd"].as_str().unwrap()), &trial.state), "{}", record["cwd"]);
+    assert_eq!(
+        record["stdin"], WAKE_PROMPT,
+        "the prompt is on stdin, not in argv"
+    );
+    assert!(
+        same_place(Path::new(record["cwd"].as_str().unwrap()), &trial.state),
+        "{}",
+        record["cwd"]
+    );
     let env = env_of(&record);
-    assert_eq!(env.get("CLAUDE_CONFIG_DIR").map(Path::new), Some(trial.claude_home().as_path()));
+    assert_eq!(
+        env.get("CLAUDE_CONFIG_DIR").map(Path::new),
+        Some(trial.claude_home().as_path())
+    );
     // This process may run under an agent: those variables are really there to leave out.
     for name in env.keys() {
-        assert!(!["CLAUDECODE", "CLAUDE_CODE_", "ORCA_"].iter().any(|prefix| name.starts_with(prefix)), "the wake-up sees {name}");
+        assert!(
+            !["CLAUDECODE", "CLAUDE_CODE_", "ORCA_"]
+                .iter()
+                .any(|prefix| name.starts_with(prefix)),
+            "the wake-up sees {name}"
+        );
     }
-    assert!(!env.contains_key("REGIA_RUNTIME") && !env.contains_key("PYTHONUTF8"), "claude's allow-list only: {env:?}");
-    assert!(!trial.claude_home().join("projects").exists(), "--no-session-persistence keeps nothing");
-    assert!(trial.steps().is_empty(), "a wake-up is not a step: {:?}", trial.steps());
+    assert!(
+        !env.contains_key("REGIA_RUNTIME") && !env.contains_key("PYTHONUTF8"),
+        "claude's allow-list only: {env:?}"
+    );
+    assert!(
+        !trial.claude_home().join("projects").exists(),
+        "--no-session-persistence keeps nothing"
+    );
+    assert!(
+        trial.steps().is_empty(),
+        "a wake-up is not a step: {:?}",
+        trial.steps()
+    );
 }
 
 /// The prototype's `test_errore_di_claude`.
@@ -73,16 +103,39 @@ fn an_error_of_claude_is_in_the_outcome() {
 fn a_timeout_and_a_missing_program_are_values() {
     let trial = Trial::new("wake-late");
     trial.mode("slow");
-    let waits = Waits { session: Duration::from_secs(20), transcript: Duration::from_secs(4), wake: Duration::from_secs(1), tick: Duration::from_millis(50) };
+    let waits = Waits {
+        session: Duration::from_secs(20),
+        transcript: Duration::from_secs(4),
+        wake: Duration::from_secs(1),
+        tick: Duration::from_millis(50),
+    };
     let outcome = trial.cli().with_waits(waits).wake();
     assert!(!outcome.ok && outcome.exit.is_none(), "{outcome:?}");
-    assert!(outcome.error.as_deref().is_some_and(|error| error.contains("did not finish within 1 s")), "{outcome:?}");
-    assert!(outcome.duration_s.is_some_and(|seconds| seconds < 8.0), "killed at the deadline, not at the end: {outcome:?}");
+    assert!(
+        outcome
+            .error
+            .as_deref()
+            .is_some_and(|error| error.contains("did not finish within 1 s")),
+        "{outcome:?}"
+    );
+    assert!(
+        outcome.duration_s.is_some_and(|seconds| seconds < 8.0),
+        "killed at the deadline, not at the end: {outcome:?}"
+    );
 
     let missing = Trial::new("wake-missing");
-    let outcome = Cli::new(missing.env()).with_state(missing.state.clone()).with_search(missing.nowhere()).wake();
+    let outcome = Cli::new(missing.env())
+        .with_state(missing.state.clone())
+        .with_search(missing.nowhere())
+        .wake();
     assert!(!outcome.ok && outcome.exit.is_none(), "{outcome:?}");
-    assert!(outcome.error.as_deref().is_some_and(|error| error.contains("not found")), "{outcome:?}");
+    assert!(
+        outcome
+            .error
+            .as_deref()
+            .is_some_and(|error| error.contains("not found")),
+        "{outcome:?}"
+    );
     assert!(!missing.started("claude"));
 }
 
@@ -93,9 +146,16 @@ fn with_an_injected_surface_the_wake_up_is_fake() {
     let dry = surface(SurfaceKind::Dry, Env::default());
     let mut wake_up = WakeUp::new(ProbeConsent::Granted);
     let now = Utc.with_ymd_and_hms(2026, 10, 23, 0, 30, 0).unwrap();
-    let attempt = wake_up.round(true, now, || dry.wake()).cloned().expect("a wake-up");
+    let attempt = wake_up
+        .round(true, now, || dry.wake())
+        .cloned()
+        .expect("a wake-up");
     assert!(attempt.outcome.fake && !attempt.outcome.ok, "{attempt:?}");
-    assert_eq!(serde_json::to_value(&attempt).unwrap()["fake"], true, "the round's log says so");
+    assert_eq!(
+        serde_json::to_value(&attempt).unwrap()["fake"],
+        true,
+        "the round's log says so"
+    );
 
     let trial = Trial::new("wake-injected");
     assert!(!trial.cli().wake().fake, "the Cli surface wakes for real");
@@ -111,9 +171,19 @@ fn the_wake_up_through_a_cmd_shim_gets_every_argument_whole() {
     let shim = trial.dir.join("shim");
     fs::create_dir_all(&shim).unwrap();
     let script = shim.join("claude.cmd");
-    fs::write(&script, format!("@\"{}\" %*\r\n", trial.bin.join(common::exe("claude")).display())).unwrap();
+    fs::write(
+        &script,
+        format!(
+            "@\"{}\" %*\r\n",
+            trial.bin.join(common::exe("claude")).display()
+        ),
+    )
+    .unwrap();
     let pin = regia_exec::Pin::at(regia_exec::Program::Claude, &script).unwrap();
-    let outcome = trial.cli().with_pin(regia_agents::ServiceId::Claude, pin).wake();
+    let outcome = trial
+        .cli()
+        .with_pin(regia_agents::ServiceId::Claude, pin)
+        .wake();
     assert!(outcome.ok, "{outcome:?}");
     let record = trial.record("claude", 0);
     assert_eq!(args(&record), ARGV);

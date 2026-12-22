@@ -20,23 +20,148 @@ macro_rules! keys {
     };
 }
 
-keys!(MilestoneKeys { schema, project, snapshot, id, ts, kind, title, direction, parents, health, opens_direction, refs, process, author });
-keys!(RefsKeys { issue, commit, report });
-keys!(ProcessKeys { round, checks, defects });
-keys!(DefectsKeys { found, closed, closes });
-keys!(AuthorKeys { role, agent, model, session });
-keys!(DirectionKeys { schema, id, title, opened_by, status, reason });
-keys!(AggregateKeys { schema, project, task, window, round, declared_subagents, models, checks, defects, tokens });
-keys!(ModelKeys { agent, model, effort, sessions, via });
-keys!(CheckKeys { kind, outcome, defects, model });
-keys!(TokensKeys { input, output, cache_read, cache_write });
-keys!(SnapshotKeys { schema, id, project, ts, changed, direction, open_decisions, risks, next, in_brief, changed_claims, deviations, process });
-keys!(SchemaKeys { milestone, snapshot, direction, facts });
-keys!(IssueKeys { variable, number, url, status, state, updated, objective, subs, open, closed });
-keys!(DecisionsKeys { folder, file, archive_prefix, archive_suffix });
-keys!(DeviationKeys { plan, deviation, reason, impact });
-keys!(RecordKeys { start, end, project, task, agent, model, effort, session, source, dispatch, attribution, tokens, outcome, running });
-keys!(RegistryKeys { variable, id, folder });
+keys!(MilestoneKeys {
+    schema,
+    project,
+    snapshot,
+    id,
+    ts,
+    kind,
+    title,
+    direction,
+    parents,
+    health,
+    opens_direction,
+    refs,
+    process,
+    author
+});
+keys!(RefsKeys {
+    issue,
+    commit,
+    report
+});
+keys!(ProcessKeys {
+    round,
+    checks,
+    defects
+});
+keys!(DefectsKeys {
+    found,
+    closed,
+    closes
+});
+keys!(AuthorKeys {
+    role,
+    agent,
+    model,
+    session
+});
+keys!(DirectionKeys {
+    schema,
+    id,
+    title,
+    opened_by,
+    status,
+    reason
+});
+keys!(AggregateKeys {
+    schema,
+    project,
+    task,
+    window,
+    round,
+    declared_subagents,
+    models,
+    checks,
+    defects,
+    tokens
+});
+keys!(ModelKeys {
+    agent,
+    model,
+    effort,
+    sessions,
+    via
+});
+keys!(CheckKeys {
+    kind,
+    outcome,
+    defects,
+    model
+});
+keys!(TokensKeys {
+    input,
+    output,
+    cache_read,
+    cache_write
+});
+keys!(SnapshotKeys {
+    schema,
+    id,
+    project,
+    ts,
+    changed,
+    direction,
+    open_decisions,
+    risks,
+    next,
+    in_brief,
+    changed_claims,
+    deviations,
+    process
+});
+keys!(SchemaKeys {
+    milestone,
+    snapshot,
+    direction,
+    facts
+});
+keys!(IssueKeys {
+    variable,
+    number,
+    url,
+    status,
+    state,
+    updated,
+    objective,
+    subs,
+    open,
+    closed
+});
+keys!(DecisionsKeys {
+    folder,
+    file,
+    archive_prefix,
+    archive_suffix
+});
+keys!(DeviationKeys {
+    plan,
+    deviation,
+    reason,
+    impact
+});
+keys!(RecordKeys {
+    start,
+    end,
+    project,
+    task,
+    agent,
+    model,
+    effort,
+    session,
+    source,
+    dispatch,
+    attribution,
+    tokens,
+    outcome,
+    running
+});
+keys!(RegistryKeys {
+    variable,
+    id,
+    folder
+});
 
 /// The raw activity store: where it is, its files, and its record of what `consolidate` protected.
 #[derive(Debug, Deserialize)]
@@ -93,12 +218,26 @@ pub(crate) struct ReportFormat {
 impl ReportFormat {
     /// The fields the moviola reads (`CAMPI` of the prototype's `report.py`), in their order.
     pub fn fields(&self) -> [&str; 8] {
-        [&self.kind, &self.task, &self.stop_reason, &self.round, &self.session, &self.subagents, &self.checks, &self.closed_defects]
+        [
+            &self.kind,
+            &self.task,
+            &self.stop_reason,
+            &self.round,
+            &self.session,
+            &self.subagents,
+            &self.checks,
+            &self.closed_defects,
+        ]
     }
 
     /// The fields that make a report one with process fields (`ha_processo`).
     pub fn process_fields(&self) -> [&str; 4] {
-        [&self.round, &self.subagents, &self.checks, &self.closed_defects]
+        [
+            &self.round,
+            &self.subagents,
+            &self.checks,
+            &self.closed_defects,
+        ]
     }
 }
 
@@ -150,14 +289,22 @@ pub(crate) fn format() -> &'static Format {
 
 /// The value of a closed list that `word` names, through the product's id the list gives it; `None` for a word
 /// the list does not have.
-pub(crate) fn closed<T: DeserializeOwned>(list: &BTreeMap<String, String>, word: &str) -> Option<T> {
-    let id = list.iter().find_map(|(id, known)| (known == word).then_some(id))?;
+pub(crate) fn closed<T: DeserializeOwned>(
+    list: &BTreeMap<String, String>,
+    word: &str,
+) -> Option<T> {
+    let id = list
+        .iter()
+        .find_map(|(id, known)| (known == word).then_some(id))?;
     serde_json::from_value(serde_json::Value::String(id.clone())).ok()
 }
 
 /// The prototype's word for a value of a closed list.
 #[cfg(test)]
-pub(crate) fn word_of<T: serde::Serialize>(list: &BTreeMap<String, String>, value: &T) -> Option<String> {
+pub(crate) fn word_of<T: serde::Serialize>(
+    list: &BTreeMap<String, String>,
+    value: &T,
+) -> Option<String> {
     let id = serde_json::to_value(value).ok()?;
     list.get(id.as_str()?).cloned()
 }

@@ -50,21 +50,31 @@ pub struct GitDate {
 
 impl GitDate {
     pub fn new(epoch: i64, offset_seconds: i32) -> Self {
-        Self { epoch, offset_minutes: offset_seconds / 60 }
+        Self {
+            epoch,
+            offset_minutes: offset_seconds / 60,
+        }
     }
 
     /// `@<epoch> +hhmm`, git's own form.
     pub fn as_env(&self) -> String {
         let sign = if self.offset_minutes < 0 { '-' } else { '+' };
         let minutes = self.offset_minutes.unsigned_abs();
-        format!("@{} {sign}{:02}{:02}", self.epoch, minutes / 60, minutes % 60)
+        format!(
+            "@{} {sign}{:02}{:02}",
+            self.epoch,
+            minutes / 60,
+            minutes % 60
+        )
     }
 }
 
 impl Git {
     /// `REGIA_GIT` when it is set, otherwise the search of this process (regia-exec).
     pub fn resolve() -> Result<Git, ExecError> {
-        Ok(Git { pin: Pin::resolve(Program::Git)? })
+        Ok(Git {
+            pin: Pin::resolve(Program::Git)?,
+        })
     }
 
     /// The git at `pin`.
@@ -87,7 +97,11 @@ impl Git {
     pub fn file_at(&self, folder: &Path, rev: &GitRef, path: &DossierPath) -> Run {
         match Text::parse(&format!("{}:{}", rev.as_str(), path.as_str())) {
             Ok(spec) => self.run(folder, call::show_file(&spec), None),
-            Err(error) => Run { code: NOT_RUN, stdout: String::new(), stderr: error.to_string() },
+            Err(error) => Run {
+                code: NOT_RUN,
+                stdout: String::new(),
+                stderr: error.to_string(),
+            },
         }
     }
 
@@ -107,7 +121,8 @@ impl Git {
     /// Whether `name` names a commit of the repo in `folder` (`git cat-file -e <name>^{commit}`), as the moviola's
     /// `commit_esiste` asks. A name that is no value of an argument names none.
     pub fn has_commit(&self, folder: &Path, name: &str) -> bool {
-        Text::parse(&format!("{name}^{{commit}}")).is_ok_and(|spec| self.run(folder, call::object_exists(&spec), None).ok())
+        Text::parse(&format!("{name}^{{commit}}"))
+            .is_ok_and(|spec| self.run(folder, call::object_exists(&spec), None).ok())
     }
 
     /// The full hash of the commit `name` names (`git rev-parse --verify --quiet <name>^{commit}`), as the moviola's
@@ -124,45 +139,85 @@ impl Git {
     }
 
     /// [`Git::run`] with a deadline of its own, `limit`, in place of [`TIMEOUT`].
-    pub(crate) fn run_within(&self, folder: &Path, args: Args, date: Option<GitDate>, limit: Duration) -> Run {
-        let subcommand = args.tokens().next().map_or_else(String::new, |token| token.to_string_lossy().into_owned());
-        let mut launch = self.pin.launch(args, folder).limits(Limits { timeout: limit, ..Limits::default() });
+    pub(crate) fn run_within(
+        &self,
+        folder: &Path,
+        args: Args,
+        date: Option<GitDate>,
+        limit: Duration,
+    ) -> Run {
+        let subcommand = args
+            .tokens()
+            .next()
+            .map_or_else(String::new, |token| token.to_string_lossy().into_owned());
+        let mut launch = self.pin.launch(args, folder).limits(Limits {
+            timeout: limit,
+            ..Limits::default()
+        });
         if WRITES.contains(&subcommand.as_str()) {
             launch = launch.writing();
         }
         if let Some(date) = date {
-            launch = launch.env("GIT_AUTHOR_DATE", date.as_env()).env("GIT_COMMITTER_DATE", date.as_env());
+            launch = launch
+                .env("GIT_AUTHOR_DATE", date.as_env())
+                .env("GIT_COMMITTER_DATE", date.as_env());
         }
         match launch.run() {
             Ok(output) => Run {
                 code: output.status.code().unwrap_or(-1),
-                stdout: decoded(&output.stdout).trim_end_matches(['\r', '\n']).to_owned(),
+                stdout: decoded(&output.stdout)
+                    .trim_end_matches(['\r', '\n'])
+                    .to_owned(),
                 stderr: decoded(&output.stderr).trim().to_owned(),
             },
             Err(ExecError::TimedOut { limit, .. }) => Run {
                 code: TIMED_OUT,
                 stdout: String::new(),
-                stderr: format!("git {subcommand}: no answer within {} s", limit.as_secs_f64()),
+                stderr: format!(
+                    "git {subcommand}: no answer within {} s",
+                    limit.as_secs_f64()
+                ),
             },
-            Err(error) => Run { code: NOT_RUN, stdout: String::new(), stderr: format!("git cannot run: {error}") },
+            Err(error) => Run {
+                code: NOT_RUN,
+                stdout: String::new(),
+                stderr: format!("git cannot run: {error}"),
+            },
         }
     }
 }
 
 /// Python's text mode: invalid UTF-8 replaced, `\r\n` and `\r` read as `\n`.
 fn decoded(bytes: &[u8]) -> String {
-    String::from_utf8_lossy(bytes).replace("\r\n", "\n").replace('\r', "\n")
+    String::from_utf8_lossy(bytes)
+        .replace("\r\n", "\n")
+        .replace('\r', "\n")
 }
 
 /// The last line of `text` that is not blank, trimmed: the prototype's `_ultima`, the part of git's
 /// stderr a reason quotes.
 pub(crate) fn last_line(text: &str) -> String {
-    text.split(is_line_break).map(str::trim).rfind(|line| !line.is_empty()).unwrap_or("(no message)").to_owned()
+    text.split(is_line_break)
+        .map(str::trim)
+        .rfind(|line| !line.is_empty())
+        .unwrap_or("(no message)")
+        .to_owned()
 }
 
 /// The line boundaries of Python's `str.splitlines`.
 pub(crate) fn is_line_break(c: char) -> bool {
-    matches!(c, '\n' | '\r' | '\u{b}' | '\u{c}' | '\u{1c}' | '\u{1d}' | '\u{1e}' | '\u{85}' | '\u{2028}' | '\u{2029}')
+    matches!(
+        c,
+        '\n' | '\r'
+            | '\u{b}'
+            | '\u{c}'
+            | '\u{1c}'
+            | '\u{1d}'
+            | '\u{1e}'
+            | '\u{85}'
+            | '\u{2028}'
+            | '\u{2029}'
+    )
 }
 
 /// The argv of each call, in the prototype's order. Values are typed; paths come after `--`.
@@ -175,7 +230,11 @@ pub(crate) mod call {
 
     /// The current branch, short; fails on a detached HEAD.
     pub fn branch() -> Args {
-        Args::new().word("symbolic-ref").word("--short").word("-q").word("HEAD")
+        Args::new()
+            .word("symbolic-ref")
+            .word("--short")
+            .word("-q")
+            .word("HEAD")
     }
 
     /// The current branch as the warnings read it: nothing, and no failure, on a detached HEAD.
@@ -195,11 +254,22 @@ pub(crate) mod call {
 
     /// How many commits of `branch` none of `against` has.
     pub fn count_not(branch: &Text, against: &[Text]) -> Args {
-        against.iter().fold(Args::new().word("rev-list").word("--count").value(branch).word("--not"), Args::value)
+        against.iter().fold(
+            Args::new()
+                .word("rev-list")
+                .word("--count")
+                .value(branch)
+                .word("--not"),
+            Args::value,
+        )
     }
 
     pub fn upstream() -> Args {
-        Args::new().word("rev-parse").word("--abbrev-ref").word("--symbolic-full-name").word("@{u}")
+        Args::new()
+            .word("rev-parse")
+            .word("--abbrev-ref")
+            .word("--symbolic-full-name")
+            .word("@{u}")
     }
 
     pub fn fetch() -> Args {
@@ -208,12 +278,18 @@ pub(crate) mod call {
 
     /// How many commits of the upstream the branch lacks.
     pub fn behind() -> Args {
-        Args::new().word("rev-list").word("--count").word("HEAD..@{u}")
+        Args::new()
+            .word("rev-list")
+            .word("--count")
+            .word("HEAD..@{u}")
     }
 
     /// How many commits of the branch the upstream lacks.
     pub fn ahead() -> Args {
-        Args::new().word("rev-list").word("--count").word("@{u}..HEAD")
+        Args::new()
+            .word("rev-list")
+            .word("--count")
+            .word("@{u}..HEAD")
     }
 
     pub fn fast_forward() -> Args {
@@ -222,7 +298,14 @@ pub(crate) mod call {
 
     /// What changed under `paths`, untracked files one by one, separated by NUL.
     pub fn status(paths: &[DossierPath]) -> Args {
-        with_paths(Args::new().word("status").word("--porcelain=v1").word("-z").word("--untracked-files=all"), paths)
+        with_paths(
+            Args::new()
+                .word("status")
+                .word("--porcelain=v1")
+                .word("-z")
+                .word("--untracked-files=all"),
+            paths,
+        )
     }
 
     pub fn add(paths: &[DossierPath]) -> Args {
@@ -231,7 +314,13 @@ pub(crate) mod call {
 
     /// A commit of `paths` alone, whatever else is staged.
     pub fn commit(message: &Text, paths: &[DossierPath]) -> Args {
-        with_literal_paths(Args::new().word("commit").word("--only").opt("--message", message), paths)
+        with_literal_paths(
+            Args::new()
+                .word("commit")
+                .word("--only")
+                .opt("--message", message),
+            paths,
+        )
     }
 
     pub fn head() -> Args {
@@ -255,12 +344,19 @@ pub(crate) mod call {
 
     /// The object a name gives, checked, and nothing on stderr when there is none: a read.
     pub fn verify(spec: &Text) -> Args {
-        Args::new().word("rev-parse").word("--verify").word("--quiet").value(spec)
+        Args::new()
+            .word("rev-parse")
+            .word("--verify")
+            .word("--quiet")
+            .value(spec)
     }
 
     /// The last two commits that touched `path`: a read.
     pub fn last_two_commits_of(path: &DossierPath) -> Args {
-        with_paths(Args::new().word("log").word("-2").word("--format=%H"), std::slice::from_ref(path))
+        with_paths(
+            Args::new().word("log").word("-2").word("--format=%H"),
+            std::slice::from_ref(path),
+        )
     }
 
     pub fn remotes() -> Args {
@@ -279,7 +375,11 @@ pub(crate) mod call {
 
     /// `HEAD` to `refspec` of `remote`: never `--force`, never a `+` (the refspec starts with `HEAD:`).
     pub fn push(remote: &Text, refspec: &Text) -> Args {
-        Args::new().word("push").word("--end-of-options").value(remote).value(refspec)
+        Args::new()
+            .word("push")
+            .word("--end-of-options")
+            .value(remote)
+            .value(refspec)
     }
 
     /// A read: the environment makes the pathspecs literal.
@@ -301,20 +401,35 @@ mod tests {
     use super::*;
 
     fn tokens(args: &Args) -> Vec<String> {
-        args.tokens().map(|token| token.to_string_lossy().into_owned()).collect()
+        args.tokens()
+            .map(|token| token.to_string_lossy().into_owned())
+            .collect()
     }
 
     #[test]
     fn a_date_is_git_s_own_form() {
         assert_eq!(GitDate::new(1_768_035_600, 0).as_env(), "@1768035600 +0000");
-        assert_eq!(GitDate::new(1_768_035_600, 5400).as_env(), "@1768035600 +0130");
-        assert_eq!(GitDate::new(1_768_035_600, -3600).as_env(), "@1768035600 -0100");
+        assert_eq!(
+            GitDate::new(1_768_035_600, 5400).as_env(),
+            "@1768035600 +0130"
+        );
+        assert_eq!(
+            GitDate::new(1_768_035_600, -3600).as_env(),
+            "@1768035600 -0100"
+        );
     }
 
     #[test]
     fn the_last_line_is_the_last_that_is_not_blank() {
-        assert_eq!(last_line("fatal: one\n\n  and the repository exists.  \n\n"), "and the repository exists.");
-        assert_eq!(last_line("a\rb"), "b", "a bare \\r breaks a line, as in Python");
+        assert_eq!(
+            last_line("fatal: one\n\n  and the repository exists.  \n\n"),
+            "and the repository exists."
+        );
+        assert_eq!(
+            last_line("a\rb"),
+            "b",
+            "a bare \\r breaks a line, as in Python"
+        );
         assert_eq!(last_line(" \n "), "(no message)");
         assert_eq!(last_line(""), "(no message)");
     }
@@ -323,18 +438,54 @@ mod tests {
     /// paths after `--` and the message as one token.
     #[test]
     fn the_writes_never_force_and_name_only_their_paths() {
-        let push = tokens(&call::push(&Text::parse("origin").unwrap(), &Text::parse("HEAD:refs/heads/main").unwrap()));
-        assert_eq!(push, ["push", "--end-of-options", "origin", "HEAD:refs/heads/main"]);
-        assert!(!push.iter().any(|token| token == "-f" || token.starts_with("--force") || token.starts_with('+')));
-        let paths = [DossierPath::parse(".regia/journal").unwrap(), DossierPath::parse("docs/plan.md").unwrap()];
-        let commit = tokens(&call::commit(&Text::parse("alpha: checkpoint 2026-01-10T09:00:00Z").unwrap(), &paths));
+        let push = tokens(&call::push(
+            &Text::parse("origin").unwrap(),
+            &Text::parse("HEAD:refs/heads/main").unwrap(),
+        ));
+        assert_eq!(
+            push,
+            ["push", "--end-of-options", "origin", "HEAD:refs/heads/main"]
+        );
+        assert!(
+            !push.iter().any(|token| token == "-f"
+                || token.starts_with("--force")
+                || token.starts_with('+'))
+        );
+        let paths = [
+            DossierPath::parse(".regia/journal").unwrap(),
+            DossierPath::parse("docs/plan.md").unwrap(),
+        ];
+        let commit = tokens(&call::commit(
+            &Text::parse("alpha: checkpoint 2026-01-10T09:00:00Z").unwrap(),
+            &paths,
+        ));
         assert_eq!(
             commit,
-            ["commit", "--only", "--message=alpha: checkpoint 2026-01-10T09:00:00Z", "--", ":(literal).regia/journal", ":(literal)docs/plan.md"]
+            [
+                "commit",
+                "--only",
+                "--message=alpha: checkpoint 2026-01-10T09:00:00Z",
+                "--",
+                ":(literal).regia/journal",
+                ":(literal)docs/plan.md"
+            ]
         );
-        assert_eq!(tokens(&call::add(&paths[..1])), ["add", "--", ":(literal).regia/journal"]);
+        assert_eq!(
+            tokens(&call::add(&paths[..1])),
+            ["add", "--", ":(literal).regia/journal"]
+        );
         let status = tokens(&call::status(&paths[1..]));
-        assert_eq!(status, ["status", "--porcelain=v1", "-z", "--untracked-files=all", "--", "docs/plan.md"]);
+        assert_eq!(
+            status,
+            [
+                "status",
+                "--porcelain=v1",
+                "-z",
+                "--untracked-files=all",
+                "--",
+                "docs/plan.md"
+            ]
+        );
     }
 
     /// The URL of `origin` is asked with `get-url`, a read: no `--push`, no other remote, nothing from the folder.

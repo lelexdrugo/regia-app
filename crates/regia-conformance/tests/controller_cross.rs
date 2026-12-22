@@ -35,9 +35,20 @@ use regia_store::{LockStatus, ProjectId, Store, SystemClock};
 use serde_json::{Value, json};
 
 fn dossier() -> PathBuf {
-    let home = std::env::var_os(prototype_env_var("HOME")).filter(|value| !value.is_empty()).map(PathBuf::from);
-    let home = home.unwrap_or_else(|| panic!("set {} to the dossier: these tests run its controller and its brief", prototype_env_var("HOME")));
-    assert!(home.join("tools").join("controller.py").is_file(), "no tools/controller.py in {}", home.display());
+    let home = std::env::var_os(prototype_env_var("HOME"))
+        .filter(|value| !value.is_empty())
+        .map(PathBuf::from);
+    let home = home.unwrap_or_else(|| {
+        panic!(
+            "set {} to the dossier: these tests run its controller and its brief",
+            prototype_env_var("HOME")
+        )
+    });
+    assert!(
+        home.join("tools").join("controller.py").is_file(),
+        "no tools/controller.py in {}",
+        home.display()
+    );
     home
 }
 
@@ -46,7 +57,9 @@ fn python() -> Pin {
 }
 
 fn oracle(name: &str) -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("oracle").join(name)
+    Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("oracle")
+        .join(name)
 }
 
 fn text(path: &Path) -> String {
@@ -59,7 +72,9 @@ fn words(list: &[&str]) -> Vec<String> {
 
 /// A fresh, empty state folder under `target/`.
 fn folder(label: &str) -> PathBuf {
-    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join("controller-cross").join(label);
+    let dir = Path::new(env!("CARGO_TARGET_TMPDIR"))
+        .join("controller-cross")
+        .join(label);
     if dir.exists() {
         fs::remove_dir_all(&dir).unwrap_or_else(|error| panic!("{}: {error}", dir.display()));
     }
@@ -160,7 +175,10 @@ fn resident(dir: &Path, answer: Arc<Answer>, rounds: u64, stop: Arc<AtomicBool>)
 }
 
 fn answer(unknown_budget: bool) -> Arc<Answer> {
-    Arc::new(Answer { unknown_budget, calls: AtomicUsize::new(0) })
+    Arc::new(Answer {
+        unknown_budget,
+        calls: AtomicUsize::new(0),
+    })
 }
 
 // ---------- Acceptance 2 ----------
@@ -178,7 +196,10 @@ fn the_python_controller_exits_3_while_the_rust_resident_holds_the_lock() {
     let store = Store::at(&dir).unwrap();
     let deadline = Instant::now() + Duration::from_secs(30);
     while holder_of_the_lock(&store).as_deref() != Some(holder.as_str()) {
-        assert!(Instant::now() < deadline, "the Rust resident did not take the lock");
+        assert!(
+            Instant::now() < deadline,
+            "the Rust resident did not take the lock"
+        );
         std::thread::sleep(Duration::from_millis(50));
     }
 
@@ -186,20 +207,53 @@ fn the_python_controller_exits_3_while_the_rust_resident_holds_the_lock() {
     let argv = [
         words(&["-X", "utf8", "-B"]),
         vec![text(&dossier.join("tools").join("controller.py"))],
-        words(&["--una-volta", "--lancio", "finto", "--no-ripresa", "--no-sveglia", "--progetto", "p468", "--config"]),
+        words(&[
+            "--una-volta",
+            "--lancio",
+            "finto",
+            "--no-ripresa",
+            "--no-sveglia",
+            "--progetto",
+            "p468",
+            "--config",
+        ]),
         vec![text(&dir.join("no-operations.json"))],
     ]
     .concat();
-    let output = harness::program(&python(), &argv, &dir).env(&prototype_env_var("RUNTIME"), &dir).run().expect("run controller.py");
+    let output = harness::program(&python(), &argv, &dir)
+        .env(&prototype_env_var("RUNTIME"), &dir)
+        .run()
+        .expect("run controller.py");
     let stderr = String::from_utf8_lossy(&output.stderr);
-    println!("controller.py exit {:?}\nstderr: {stderr}", output.status.code());
-    assert_eq!(output.status.code(), Some(3), "controller.py must stop: {stderr}");
-    assert!(stderr.contains("un altro controller è attivo") && stderr.contains(&holder), "it saw this lock, not another: {stderr}");
-    assert_eq!(holder_of_the_lock(&store).as_deref(), Some(holder.as_str()), "its release did not touch the Rust lock");
+    println!(
+        "controller.py exit {:?}\nstderr: {stderr}",
+        output.status.code()
+    );
+    assert_eq!(
+        output.status.code(),
+        Some(3),
+        "controller.py must stop: {stderr}"
+    );
+    assert!(
+        stderr.contains("un altro controller è attivo") && stderr.contains(&holder),
+        "it saw this lock, not another: {stderr}"
+    );
+    assert_eq!(
+        holder_of_the_lock(&store).as_deref(),
+        Some(holder.as_str()),
+        "its release did not touch the Rust lock"
+    );
 
     stop.store(true, Ordering::SeqCst);
-    assert_eq!(running.join().expect("the resident's thread"), Exit::Stopped);
-    assert_eq!(store.lock_status(&reserved()).unwrap(), LockStatus::Free, "the Rust resident released its lock");
+    assert_eq!(
+        running.join().expect("the resident's thread"),
+        Exit::Stopped
+    );
+    assert_eq!(
+        store.lock_status(&reserved()).unwrap(),
+        LockStatus::Free,
+        "the Rust resident released its lock"
+    );
 }
 
 /// The prototype's controller holds the lock, past its first tick: the Rust resident exits with 3 before its
@@ -218,24 +272,53 @@ fn the_rust_resident_exits_3_while_the_python_controller_holds_the_lock() {
         vec![text(&dir)],
     ]
     .concat();
-    let mut python_controller = harness::start(harness::program(&python(), &argv, &dir)).expect("start the prototype's controller");
-    let ready: Value = serde_json::from_str(&python_controller.read_line().expect("its line")).expect("a JSON line");
-    let python_holder = ready["ready"].as_str().unwrap_or_else(|| panic!("not ready: {ready}")).to_owned();
-    assert!(python_holder.starts_with("controller-"), "the prototype's controller's holder: {python_holder}");
-    let python_status: Value = serde_json::from_slice(&fs::read(dir.join("controller-stato.json")).expect("its state file")).unwrap();
+    let mut python_controller = harness::start(harness::program(&python(), &argv, &dir))
+        .expect("start the prototype's controller");
+    let ready: Value = serde_json::from_str(&python_controller.read_line().expect("its line"))
+        .expect("a JSON line");
+    let python_holder = ready["ready"]
+        .as_str()
+        .unwrap_or_else(|| panic!("not ready: {ready}"))
+        .to_owned();
+    assert!(
+        python_holder.starts_with("controller-"),
+        "the prototype's controller's holder: {python_holder}"
+    );
+    let python_status: Value = serde_json::from_slice(
+        &fs::read(dir.join("controller-stato.json")).expect("its state file"),
+    )
+    .unwrap();
     assert_eq!(python_status["proprietario"], python_holder.as_str());
 
     let precheck = answer(false);
     let exit = resident(&dir, precheck.clone(), 1, Arc::new(AtomicBool::new(false))).run();
     println!("the Rust resident while the Python holds the lock: {exit:?}");
-    assert_eq!((exit.clone(), exit.code()), (Exit::AnotherController { holder: Some(python_holder.clone()) }, 3));
+    assert_eq!(
+        (exit.clone(), exit.code()),
+        (
+            Exit::AnotherController {
+                holder: Some(python_holder.clone())
+            },
+            3
+        )
+    );
     assert_eq!(precheck.calls.load(Ordering::SeqCst), 0);
     let store = Store::at(&dir).unwrap();
-    assert_eq!(holder_of_the_lock(&store).as_deref(), Some(python_holder.as_str()), "the Rust's release did not touch it");
+    assert_eq!(
+        holder_of_the_lock(&store).as_deref(),
+        Some(python_holder.as_str()),
+        "the Rust's release did not touch it"
+    );
 
-    let status = python_controller.finish().expect("the prototype's controller ends");
+    let status = python_controller
+        .finish()
+        .expect("the prototype's controller ends");
     assert!(status.success(), "{status:?}");
-    assert_eq!(store.lock_status(&reserved()).unwrap(), LockStatus::Free, "the prototype's controller let its lock go");
+    assert_eq!(
+        store.lock_status(&reserved()).unwrap(),
+        LockStatus::Free,
+        "the prototype's controller let its lock go"
+    );
 }
 
 // ---------- Acceptance 3, the X ----------
@@ -250,10 +333,17 @@ fn python_brief(dossier: &Path, dir: &Path) -> Value {
         vec![text(dir)],
     ]
     .concat();
-    let output = harness::program(&python(), &argv, dir).run().expect("run the prototype's brief");
+    let output = harness::program(&python(), &argv, dir)
+        .run()
+        .expect("run the prototype's brief");
     let stdout = String::from_utf8_lossy(&output.stdout);
-    assert!(output.status.success(), "the brief failed: {}\n{stdout}", String::from_utf8_lossy(&output.stderr));
-    serde_json::from_str(stdout.lines().last().unwrap_or("null")).unwrap_or_else(|error| panic!("not JSON ({error}): {stdout}"))
+    assert!(
+        output.status.success(),
+        "the brief failed: {}\n{stdout}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    serde_json::from_str(stdout.lines().last().unwrap_or("null"))
+        .unwrap_or_else(|error| panic!("not JSON ({error}): {stdout}"))
 }
 
 /// The state file the Rust resident wrote, read by the Python brief: its alarm, before what waits for the owner.
@@ -265,22 +355,55 @@ fn the_python_brief_shows_the_alarm_the_rust_resident_wrote() {
         let exit = resident(&dir, answer(true), 1, Arc::new(AtomicBool::new(false))).run();
         assert_eq!(exit, Exit::Done, "run {run}");
         if run == 2 {
-            assert_eq!(python_brief(&dossier, &dir)["warnings"], Value::Null, "two ticks: below the threshold, no warning");
+            assert_eq!(
+                python_brief(&dossier, &dir)["warnings"],
+                Value::Null,
+                "two ticks: below the threshold, no warning"
+            );
         }
     }
-    let status: Value = serde_json::from_slice(&fs::read(dir.join("controller-stato.json")).unwrap()).unwrap();
-    assert_eq!((status["budget_sconosciuto"]["giri"].clone(), status["budget_sconosciuto"]["allarme"].clone()), (json!(4), json!(true)));
+    let status: Value =
+        serde_json::from_slice(&fs::read(dir.join("controller-stato.json")).unwrap()).unwrap();
+    assert_eq!(
+        (
+            status["budget_sconosciuto"]["giri"].clone(),
+            status["budget_sconosciuto"]["allarme"].clone()
+        ),
+        (json!(4), json!(true))
+    );
 
     let brief = python_brief(&dossier, &dir);
-    println!("the Python brief on the Rust's state file:\n{}", brief["text"].as_str().unwrap_or_default());
+    println!(
+        "the Python brief on the Rust's state file:\n{}",
+        brief["text"].as_str().unwrap_or_default()
+    );
     let warnings = &brief["warnings"];
-    assert_eq!((warnings["budget"]["giri"].clone(), warnings["budget"]["allarme"].clone()), (json!(4), json!(true)), "{warnings}");
-    assert_eq!(warnings["budget"]["motivo"], "sonda: troppe richieste (HTTP 429)");
-    assert_eq!((warnings["vecchio"].clone(), warnings["ultimo_giro"].clone()), (json!(false), status["ultimo_giro"].clone()));
+    assert_eq!(
+        (
+            warnings["budget"]["giri"].clone(),
+            warnings["budget"]["allarme"].clone()
+        ),
+        (json!(4), json!(true)),
+        "{warnings}"
+    );
+    assert_eq!(
+        warnings["budget"]["motivo"],
+        "sonda: troppe richieste (HTTP 429)"
+    );
+    assert_eq!(
+        (warnings["vecchio"].clone(), warnings["ultimo_giro"].clone()),
+        (json!(false), status["ultimo_giro"].clone())
+    );
     let text = brief["text"].as_str().unwrap();
-    let alarm = text.find("BUDGET DI CLAUDE SCONOSCIUTO da 4 giri").unwrap_or_else(|| panic!("no alarm in the brief:\n{text}"));
+    let alarm = text
+        .find("BUDGET DI CLAUDE SCONOSCIUTO da 4 giri")
+        .unwrap_or_else(|| panic!("no alarm in the brief:\n{text}"));
     assert!(text.contains("troppe richieste (HTTP 429)"));
-    assert!(text.find("== Aspetta te").is_some_and(|waiting| alarm < waiting), "the alarm comes first:\n{text}");
+    assert!(
+        text.find("== Aspetta te")
+            .is_some_and(|waiting| alarm < waiting),
+        "the alarm comes first:\n{text}"
+    );
     assert_eq!(brief["json"]["controller"]["budget"]["giri"], 4);
 }
 
@@ -292,10 +415,24 @@ fn the_python_brief_shows_the_alarm_the_rust_resident_wrote() {
 fn the_prototype_s_tests_of_the_registry_pass_on_the_dossier() {
     let dossier = dossier();
     let tests = dossier.join("tools").join("tests");
-    let classes = ["test_controller.TestRegistroCaricatoDopoIlLock", "test_controller_lock_lanci.TestSalvataggioRegistroSenzaLock"];
-    let argv = [words(&["-X", "utf8", "-B", "-m", "unittest", "-v"]), words(&classes)].concat();
-    let output = harness::program(&python(), &argv, &tests).run().expect("run the prototype's tests");
+    let classes = [
+        "test_controller.TestRegistroCaricatoDopoIlLock",
+        "test_controller_lock_lanci.TestSalvataggioRegistroSenzaLock",
+    ];
+    let argv = [
+        words(&["-X", "utf8", "-B", "-m", "unittest", "-v"]),
+        words(&classes),
+    ]
+    .concat();
+    let output = harness::program(&python(), &argv, &tests)
+        .run()
+        .expect("run the prototype's tests");
     let stderr = String::from_utf8_lossy(&output.stderr);
     println!("{stderr}");
-    assert!(output.status.success() && stderr.contains("Ran 6 tests") && stderr.trim_end().ends_with("OK"), "{stderr}");
+    assert!(
+        output.status.success()
+            && stderr.contains("Ran 6 tests")
+            && stderr.trim_end().ends_with("OK"),
+        "{stderr}"
+    );
 }

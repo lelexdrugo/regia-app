@@ -11,25 +11,48 @@
 use std::fs;
 use std::path::PathBuf;
 
-use regia_store::{CompactionPolicy, WallTime, compact_declarations, default_folder, is_within, read_declarations};
+use regia_store::{
+    CompactionPolicy, WallTime, compact_declarations, default_folder, is_within, read_declarations,
+};
 
 #[test]
 #[ignore = "local only: compacts the copy named by COMPACTION_COPY"]
 fn compacts_a_copy_and_the_reader_sees_the_same() {
-    let folder = PathBuf::from(std::env::var_os("COMPACTION_COPY").expect("set COMPACTION_COPY to a copy's log folder"));
+    let folder = PathBuf::from(
+        std::env::var_os("COMPACTION_COPY").expect("set COMPACTION_COPY to a copy's log folder"),
+    );
     if let Ok(live) = default_folder() {
-        assert!(!is_within(&folder, &live), "{} is inside the machine's own state: only a copy is compacted", folder.display());
+        assert!(
+            !is_within(&folder, &live),
+            "{} is inside the machine's own state: only a copy is compacted",
+            folder.display()
+        );
     }
-    let seen = |events: Vec<regia_store::LoggedDeclaration>| events.into_iter().map(|event| (event.at.unix_micros(), event.line)).collect::<Vec<_>>();
+    let seen = |events: Vec<regia_store::LoggedDeclaration>| {
+        events
+            .into_iter()
+            .map(|event| (event.at.unix_micros(), event.line))
+            .collect::<Vec<_>>()
+    };
     let before = seen(read_declarations(&folder).unwrap());
     if let Some(dump) = std::env::var_os("COMPACTION_DUMP") {
-        let text: String = before.iter().map(|pair| format!("{}\n", serde_json::to_string(pair).unwrap())).collect();
+        let text: String = before
+            .iter()
+            .map(|pair| format!("{}\n", serde_json::to_string(pair).unwrap()))
+            .collect();
         fs::write(dump, text).unwrap();
     }
     let files = fs::read_dir(&folder).unwrap().count();
-    let done = compact_declarations(&folder, &CompactionPolicy::at(WallTime::now(), false)).unwrap();
+    let done =
+        compact_declarations(&folder, &CompactionPolicy::at(WallTime::now(), false)).unwrap();
     let after = seen(read_declarations(&folder).unwrap());
-    eprintln!("files before {files}, after {}; {done:?}", fs::read_dir(&folder).unwrap().count());
+    eprintln!(
+        "files before {files}, after {}; {done:?}",
+        fs::read_dir(&folder).unwrap().count()
+    );
     assert!(done.merged > 0, "nothing merged: {done:?}");
-    assert_eq!(after, before, "the reader sees the same events in the same order");
+    assert_eq!(
+        after, before,
+        "the reader sees the same events in the same order"
+    );
 }

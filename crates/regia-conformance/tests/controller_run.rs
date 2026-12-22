@@ -21,7 +21,10 @@ use std::hash::{DefaultHasher, Hash, Hasher};
 use std::path::{Path, PathBuf};
 
 use regia_agents::claude_slug;
-use regia_conformance::{FIXTURE_NOW, StateRow, bin_dir, fixture_for_rust, fixtures_root, prepare_state_dir, read_json, regia_binary, write_state};
+use regia_conformance::{
+    FIXTURE_NOW, StateRow, bin_dir, fixture_for_rust, fixtures_root, prepare_state_dir, read_json,
+    regia_binary, write_state,
+};
 use regia_controller::engine::native::new_record;
 use regia_controller::engine::{LaunchedStep, StepReceipt};
 use regia_exec::Program;
@@ -34,15 +37,28 @@ const DOSSIER: &str = "{dossier}";
 const LIVE_HOLDER: &str = "controller-4242-live0000";
 
 fn case_file(name: &str) -> Value {
-    read_json(&fixtures_root().join("controller").join("cases").join("no-work").join(name))
+    read_json(
+        &fixtures_root()
+            .join("controller")
+            .join("cases")
+            .join("no-work")
+            .join(name),
+    )
 }
 
 /// `{dossier}` replaced by `dossier` in every string of `value`.
 fn placed(value: &Value, dossier: &str) -> Value {
     match value {
         Value::String(text) => Value::String(text.replace(DOSSIER, dossier)),
-        Value::Array(items) => Value::Array(items.iter().map(|item| placed(item, dossier)).collect()),
-        Value::Object(fields) => Value::Object(fields.iter().map(|(key, item)| (key.clone(), placed(item, dossier))).collect()),
+        Value::Array(items) => {
+            Value::Array(items.iter().map(|item| placed(item, dossier)).collect())
+        }
+        Value::Object(fields) => Value::Object(
+            fields
+                .iter()
+                .map(|(key, item)| (key.clone(), placed(item, dossier)))
+                .collect(),
+        ),
         other => other.clone(),
     }
 }
@@ -54,12 +70,23 @@ fn fake_gh_responses(responses: &Value) -> Value {
     for (number, data) in responses["comments"].as_object().into_iter().flatten() {
         let mut issue = data["repository"]["issue"].clone();
         if let Some(comments) = issue.get_mut("comments").and_then(Value::as_object_mut) {
-            comments.entry("pageInfo").or_insert(json!({"hasNextPage": false, "endCursor": null}));
+            comments
+                .entry("pageInfo")
+                .or_insert(json!({"hasNextPage": false, "endCursor": null}));
         }
-        if let Some(nodes) = issue.pointer_mut("/comments/nodes").and_then(Value::as_array_mut) {
+        if let Some(nodes) = issue
+            .pointer_mut("/comments/nodes")
+            .and_then(Value::as_array_mut)
+        {
             for node in nodes {
-                let url = format!("https://tracker.invalid/issues/{number}#issuecomment-{}", node["databaseId"]);
-                node.as_object_mut().expect("a comment").entry("url").or_insert(json!(url));
+                let url = format!(
+                    "https://tracker.invalid/issues/{number}#issuecomment-{}",
+                    node["databaseId"]
+                );
+                node.as_object_mut()
+                    .expect("a comment")
+                    .entry("url")
+                    .or_insert(json!(url));
             }
         }
         issues.insert(number.clone(), issue);
@@ -87,19 +114,32 @@ struct Fixture {
 /// The calls of the fake `orca` a run may make: the reads of the agents' app the precheck makes (#599), and the resume's
 /// status message to a stopped session of the app (#576), which launches nothing. A run that starts nothing sends no
 /// message: its resume is dry, and [`Fixture::orca_sends`] counts them apart.
-const ORCA_READS: [&str; 5] = ["worker-list", "task-list", "worker-read", "worker-show", "send"];
+const ORCA_READS: [&str; 5] = [
+    "worker-list",
+    "task-list",
+    "worker-read",
+    "worker-show",
+    "send",
+];
 
 /// The fake `orca` of a run's folder, answering that there is no worker, with the log of its calls beside it.
 fn fake_orca(run: &Path) -> (PathBuf, PathBuf) {
     let dir = run.join("fake-orca");
     fs::create_dir_all(&dir).unwrap();
     let target = dir.join(format!("orca{}", std::env::consts::EXE_SUFFIX));
-    regia_conformance::place_fake(&bin_dir().join(format!("fake-orca{}", std::env::consts::EXE_SUFFIX)), &target);
+    regia_conformance::place_fake(
+        &bin_dir().join(format!("fake-orca{}", std::env::consts::EXE_SUFFIX)),
+        &target,
+    );
     let answers = dir.join("answers.json");
     let none = json!({"orca": {"worker_list": [{"scope": {"source": "all"}, "workers": [], "page": {"hasMore": false, "nextCursor": null}}], "task_lists": {}, "transcripts": {}, "shows": {}}});
     fs::write(&answers, none.to_string()).unwrap();
     let log = dir.join("calls.log");
-    fs::write(dir.join("fixture.json"), json!({"responses": answers, "log": log}).to_string()).unwrap();
+    fs::write(
+        dir.join("fixture.json"),
+        json!({"responses": answers, "log": log}).to_string(),
+    )
+    .unwrap();
     (target, log)
 }
 
@@ -109,23 +149,45 @@ impl Fixture {
         let calls = fs::read_to_string(&self.orca_log).unwrap_or_default();
         let read = |line: &str| {
             let words: Vec<&str> = line.split_whitespace().collect();
-            words.first() == Some(&"orchestration") && words.get(1).is_some_and(|verb| ORCA_READS.contains(verb))
+            words.first() == Some(&"orchestration")
+                && words.get(1).is_some_and(|verb| ORCA_READS.contains(verb))
         };
-        calls.lines().filter(|line| !read(line)).map(str::to_owned).collect()
+        calls
+            .lines()
+            .filter(|line| !read(line))
+            .map(str::to_owned)
+            .collect()
     }
 
     /// The resume's messages through the fake `orca` (#576).
     fn orca_sends(&self) -> usize {
         let calls = fs::read_to_string(&self.orca_log).unwrap_or_default();
-        calls.lines().filter(|line| line.split_whitespace().take(2).eq(["orchestration", "send"])).count()
+        calls
+            .lines()
+            .filter(|line| {
+                line.split_whitespace()
+                    .take(2)
+                    .eq(["orchestration", "send"])
+            })
+            .count()
     }
 }
 
 impl Fixture {
     fn new(label: &str) -> Fixture {
         let run = prepare_state_dir(&format!("controller-run-{label}"));
-        let (live, copy, home, dossier) = (run.join("live"), run.join("live-shadow"), run.join("home"), run.join("dossier"));
-        for folder in [&live, &home.join("config"), &dossier.join("alpha"), &dossier.join("beta")] {
+        let (live, copy, home, dossier) = (
+            run.join("live"),
+            run.join("live-shadow"),
+            run.join("home"),
+            run.join("dossier"),
+        );
+        for folder in [
+            &live,
+            &home.join("config"),
+            &dossier.join("alpha"),
+            &dossier.join("beta"),
+        ] {
             fs::create_dir_all(folder).unwrap();
         }
         let slashed = dossier.display().to_string().replace('\\', "/");
@@ -134,27 +196,60 @@ impl Fixture {
             .as_array()
             .unwrap()
             .iter()
-            .map(|row| StateRow { kind: row["tipo"].as_str().unwrap().to_owned(), key: row["chiave"].as_str().unwrap().to_owned(), doc: row["doc"].clone() })
+            .map(|row| StateRow {
+                kind: row["tipo"].as_str().unwrap().to_owned(),
+                key: row["chiave"].as_str().unwrap().to_owned(),
+                doc: row["doc"].clone(),
+            })
             .collect();
         write_state(&live, &rows);
         for (name, content) in state["files"].as_object().unwrap() {
-            let text = content.as_str().map_or_else(|| serde_json::to_string_pretty(content).unwrap(), str::to_owned);
+            let text = content.as_str().map_or_else(
+                || serde_json::to_string_pretty(content).unwrap(),
+                str::to_owned,
+            );
             fs::write(live.join(name), text).unwrap();
         }
         // A trace of the controller before: what the shadow reads back, and where it adds its own line.
-        fs::write(live.join("controller.log"), "{\"v\":1,\"giro\":7,\"decisione\":\"attesa-idle\"}\n").unwrap();
+        fs::write(
+            live.join("controller.log"),
+            "{\"v\":1,\"giro\":7,\"decisione\":\"attesa-idle\"}\n",
+        )
+        .unwrap();
         let config = json!({"operazioni": [{"nome": "giornalieri", "ora": "00:00", "giorni": "tutti", "azione": "chat", "prompt": "regia: giornalieri"}]});
-        fs::write(home.join("config").join("controller.json"), config.to_string()).unwrap();
+        fs::write(
+            home.join("config").join("controller.json"),
+            config.to_string(),
+        )
+        .unwrap();
         let responses = run.join("responses.json");
-        fs::write(&responses, fake_gh_responses(&placed(&case_file("responses.json"), &slashed)).to_string()).unwrap();
+        fs::write(
+            &responses,
+            fake_gh_responses(&placed(&case_file("responses.json"), &slashed)).to_string(),
+        )
+        .unwrap();
         let probes = run.join("probes");
         fs::create_dir_all(&probes).unwrap();
         let probe = bin_dir().join(format!("probe{}", std::env::consts::EXE_SUFFIX));
         for program in ["claude", "codex", "orca"] {
-            fs::copy(&probe, probes.join(format!("{program}{}", std::env::consts::EXE_SUFFIX))).unwrap();
+            fs::copy(
+                &probe,
+                probes.join(format!("{program}{}", std::env::consts::EXE_SUFFIX)),
+            )
+            .unwrap();
         }
         let (orca, orca_log) = fake_orca(&run);
-        Fixture { beat: run.join("a-launch-ran.txt"), run, live, copy, home, responses, probes, orca, orca_log }
+        Fixture {
+            beat: run.join("a-launch-ran.txt"),
+            run,
+            live,
+            copy,
+            home,
+            responses,
+            probes,
+            orca,
+            orca_log,
+        }
     }
 
     /// The command against the fixture: the live state folder, the regia's home, and every program a launch would
@@ -162,8 +257,15 @@ impl Fixture {
     /// `orca`, whose reads are the precheck's and no launch.
     fn command(&self, args: &[&str], language: &str) -> Ran {
         let args: Vec<String> = args.iter().map(|arg| (*arg).to_owned()).collect();
-        let (launch, _) = fixture_for_rust(launch(&regia_binary(), &args, &self.run), &self.responses, &self.run);
-        let path = std::env::join_paths(std::iter::once(self.probes.clone()).chain(std::env::split_paths(&std::env::var_os("PATH").unwrap_or_default()))).unwrap();
+        let (launch, _) = fixture_for_rust(
+            launch(&regia_binary(), &args, &self.run),
+            &self.responses,
+            &self.run,
+        );
+        let path = std::env::join_paths(std::iter::once(self.probes.clone()).chain(
+            std::env::split_paths(&std::env::var_os("PATH").unwrap_or_default()),
+        ))
+        .unwrap();
         let mut launch = launch
             .env(&prototype_env_var("RUNTIME"), &self.live)
             .env(&prototype_env_var("HOME"), &self.home)
@@ -173,11 +275,19 @@ impl Fixture {
             .env("REGIA_PROBE_BEAT", &self.beat);
         for program in [Program::Claude, Program::Codex] {
             let name = program.name().to_owned();
-            launch = launch.env(&program.env_name(), self.probes.join(format!("{name}{}", std::env::consts::EXE_SUFFIX)));
+            launch = launch.env(
+                &program.env_name(),
+                self.probes
+                    .join(format!("{name}{}", std::env::consts::EXE_SUFFIX)),
+            );
         }
         let launch = launch.env(&Program::Orca.env_name(), &self.orca);
         let output = launch.run().expect("the command runs");
-        Ran { code: output.status.code(), stdout: output.stdout, stderr: output.stderr }
+        Ran {
+            code: output.status.code(),
+            stdout: output.stdout,
+            stderr: output.stderr,
+        }
     }
 }
 
@@ -196,7 +306,12 @@ fn files(folder: &Path) -> BTreeMap<String, Vec<u8>> {
             if path.is_dir() {
                 walk(root, &path, out);
             } else {
-                let name = path.strip_prefix(root).unwrap().display().to_string().replace('\\', "/");
+                let name = path
+                    .strip_prefix(root)
+                    .unwrap()
+                    .display()
+                    .to_string()
+                    .replace('\\', "/");
                 out.insert(name, fs::read(&path).unwrap());
             }
         }
@@ -221,7 +336,10 @@ fn stderr(run: &Ran) -> String {
 }
 
 fn controller_lock(folder: &Path) -> LockStatus {
-    Store::at(folder).unwrap().lock_status(&ProjectId::new("controller").unwrap()).unwrap()
+    Store::at(folder)
+        .unwrap()
+        .lock_status(&ProjectId::new("controller").unwrap())
+        .unwrap()
 }
 
 /// Acceptance 2.
@@ -229,47 +347,137 @@ fn controller_lock(folder: &Path) -> LockStatus {
 fn a_shadow_round_runs_on_a_fresh_copy_and_launches_nothing() {
     let fixture = Fixture::new("shadow");
     let before = files(&fixture.live);
-    assert!(before.contains_key(regia_store::database_name().as_str()) && before.contains_key("tracker.json"));
+    assert!(
+        before.contains_key(regia_store::database_name().as_str())
+            && before.contains_key("tracker.json")
+    );
     let run = fixture.command(&["controller", "run", "--once", "--shadow"], "en");
     assert_eq!(run.code, Some(0), "{}\n{}", stdout(&run), stderr(&run));
     let after = files(&fixture.live);
-    assert_eq!(after.keys().collect::<Vec<_>>(), before.keys().collect::<Vec<_>>(), "no file added to the live folder, none removed");
-    assert!(after == before, "the live folder is the same, byte for byte");
-    println!("live folder: {} files, digest {} before and {} after", before.len(), digest(&before), digest(&after));
-    assert!(!fixture.beat.exists(), "no program a launch starts was started");
-    assert_eq!(fixture.orca_calls_besides_the_reads(), Vec::<String>::new(), "no launch through the agents' app");
-    assert_eq!(fixture.orca_sends(), 0, "no message: the shadow's resume is dry");
+    assert_eq!(
+        after.keys().collect::<Vec<_>>(),
+        before.keys().collect::<Vec<_>>(),
+        "no file added to the live folder, none removed"
+    );
+    assert!(
+        after == before,
+        "the live folder is the same, byte for byte"
+    );
+    println!(
+        "live folder: {} files, digest {} before and {} after",
+        before.len(),
+        digest(&before),
+        digest(&after)
+    );
+    assert!(
+        !fixture.beat.exists(),
+        "no program a launch starts was started"
+    );
+    assert_eq!(
+        fixture.orca_calls_besides_the_reads(),
+        Vec::<String>::new(),
+        "no launch through the agents' app"
+    );
+    assert_eq!(
+        fixture.orca_sends(),
+        0,
+        "no message: the shadow's resume is dry"
+    );
     match controller_lock(&fixture.live) {
-        LockStatus::Held(view) => assert_eq!(view.holder(), Some(LIVE_HOLDER), "the live controller keeps its lock"),
+        LockStatus::Held(view) => assert_eq!(
+            view.holder(),
+            Some(LIVE_HOLDER),
+            "the live controller keeps its lock"
+        ),
         other => panic!("{other:?}"),
     }
 
     let out = stdout(&run);
     assert!(out.contains(&fixture.copy.display().to_string()), "{out}");
-    assert!(out.contains(LIVE_HOLDER), "the copy's lock of the live controller is released, and the run says so: {out}");
-    assert!(out.contains("round 1 2026-01-10T09:00:00Z: precheck exit 3 idle/"), "{out}");
+    assert!(
+        out.contains(LIVE_HOLDER),
+        "the copy's lock of the live controller is released, and the run says so: {out}"
+    );
+    assert!(
+        out.contains("round 1 2026-01-10T09:00:00Z: precheck exit 3 idle/"),
+        "{out}"
+    );
     assert!(out.contains("[operations: giornalieri lanciata]"), "{out}");
-    assert!(fixture.copy.join(regia_controller::shadow::MARKER).is_file());
-    let log: Vec<Value> = fs::read_to_string(fixture.copy.join("controller.log")).unwrap().lines().map(|line| serde_json::from_str(line).unwrap()).collect();
-    assert_eq!(log.len(), 2, "the trace before, then the shadow's line beside it");
+    assert!(
+        fixture
+            .copy
+            .join(regia_controller::shadow::MARKER)
+            .is_file()
+    );
+    let log: Vec<Value> = fs::read_to_string(fixture.copy.join("controller.log"))
+        .unwrap()
+        .lines()
+        .map(|line| serde_json::from_str(line).unwrap())
+        .collect();
+    assert_eq!(
+        log.len(),
+        2,
+        "the trace before, then the shadow's line beside it"
+    );
     let shadow = &log[1];
-    assert_eq!((shadow["giro"].clone(), shadow["decisione"].clone(), shadow["lanciati"].clone()), (json!(1), json!("attesa-idle"), json!([])));
-    assert_eq!((shadow["operazioni"][0]["azione"].clone(), shadow["operazioni"][0]["adapter"].clone()), (json!("lanciata"), json!("finto")), "the chat on Dry");
+    assert_eq!(
+        (
+            shadow["giro"].clone(),
+            shadow["decisione"].clone(),
+            shadow["lanciati"].clone()
+        ),
+        (json!(1), json!("attesa-idle"), json!([]))
+    );
+    assert_eq!(
+        (
+            shadow["operazioni"][0]["azione"].clone(),
+            shadow["operazioni"][0]["adapter"].clone()
+        ),
+        (json!("lanciata"), json!("finto")),
+        "the chat on Dry"
+    );
     let status: Value = read_json(&fixture.copy.join("controller-stato.json"));
     assert_eq!(status["operazioni"]["giornalieri"]["esito"], "lanciata");
-    assert_eq!(controller_lock(&fixture.copy), LockStatus::Free, "the shadow's own lock is released at its exit");
-    let cursor = Store::at(&fixture.copy).unwrap().cursor(&ProjectId::new("controller").unwrap(), &regia_store::CursorName::new("operazioni").unwrap()).unwrap();
-    assert_eq!(cursor["ops"]["giornalieri"]["esito"], "lanciata", "the cursor of the operations is the copy's");
+    assert_eq!(
+        controller_lock(&fixture.copy),
+        LockStatus::Free,
+        "the shadow's own lock is released at its exit"
+    );
+    let cursor = Store::at(&fixture.copy)
+        .unwrap()
+        .cursor(
+            &ProjectId::new("controller").unwrap(),
+            &regia_store::CursorName::new("operazioni").unwrap(),
+        )
+        .unwrap();
+    assert_eq!(
+        cursor["ops"]["giornalieri"]["esito"], "lanciata",
+        "the cursor of the operations is the copy's"
+    );
 
     // A second run replaces the copy, which carries its marker; a folder without it is left alone, and the run stops.
     let again = fixture.command(&["controller", "run", "--once", "--shadow"], "en");
     assert_eq!(again.code, Some(0), "{}", stderr(&again));
-    assert_eq!(fs::read_to_string(fixture.copy.join("controller.log")).unwrap().lines().count(), 2, "a fresh copy, not the old one");
+    assert_eq!(
+        fs::read_to_string(fixture.copy.join("controller.log"))
+            .unwrap()
+            .lines()
+            .count(),
+        2,
+        "a fresh copy, not the old one"
+    );
     fs::remove_file(fixture.copy.join(regia_controller::shadow::MARKER)).unwrap();
     let refused = fixture.command(&["controller", "run", "--once", "--shadow"], "en");
     assert_eq!(refused.code, Some(1), "{}", stdout(&refused));
-    assert!(stderr(&refused).contains("is not a shadow copy"), "{}", stderr(&refused));
-    assert!(fixture.copy.join("controller.log").is_file(), "the folder is left as it is");
+    assert!(
+        stderr(&refused).contains("is not a shadow copy"),
+        "{}",
+        stderr(&refused)
+    );
+    assert!(
+        fixture.copy.join("controller.log").is_file(),
+        "the folder is left as it is"
+    );
     assert!(files(&fixture.live) == before);
 }
 
@@ -279,11 +487,29 @@ fn a_second_controller_from_the_command_line_exits_3() {
     let fixture = Fixture::new("second");
     let run = fixture.command(&["controller", "run", "--once", "--launcher", "fake"], "en");
     assert_eq!(run.code, Some(3), "{}", stderr(&run));
-    assert!(stderr(&run).contains(&format!("controller: another controller is active ({LIVE_HOLDER})")), "{}", stderr(&run));
-    assert!(!fixture.live.join("controller-stato.json").exists() && fs::read_to_string(fixture.live.join("controller.log")).unwrap().lines().count() == 1, "no round ran");
+    assert!(
+        stderr(&run).contains(&format!(
+            "controller: another controller is active ({LIVE_HOLDER})"
+        )),
+        "{}",
+        stderr(&run)
+    );
+    assert!(
+        !fixture.live.join("controller-stato.json").exists()
+            && fs::read_to_string(fixture.live.join("controller.log"))
+                .unwrap()
+                .lines()
+                .count()
+                == 1,
+        "no round ran"
+    );
     let italian = fixture.command(&["controller", "run", "--once", "--launcher", "fake"], "it");
     assert_eq!(italian.code, Some(3));
-    assert!(stderr(&italian).contains("un altro controller è attivo"), "{}", stderr(&italian));
+    assert!(
+        stderr(&italian).contains("un altro controller è attivo"),
+        "{}",
+        stderr(&italian)
+    );
     assert!(!fixture.beat.exists());
     assert_eq!(fixture.orca_calls_besides_the_reads(), Vec::<String>::new());
     assert_eq!(fixture.orca_sends(), 0);
@@ -304,18 +530,36 @@ fn wrong_arguments_exit_1_not_2() {
         &["--nope"],
         &["--rounds", "2"],
     ] {
-        let argv: Vec<&str> = ["controller", "run"].into_iter().chain(args.iter().copied()).collect();
+        let argv: Vec<&str> = ["controller", "run"]
+            .into_iter()
+            .chain(args.iter().copied())
+            .collect();
         let run = fixture.command(&argv, "en");
         assert_eq!(run.code, Some(1), "{args:?}: {}", stderr(&run));
     }
     let fixed = fixture.command(&["controller", "run", "--rounds", "2"], "en");
-    assert!(stderr(&fixed).contains("fixes the clock"), "{}", stderr(&fixed));
-    assert_eq!(fixture.command(&["controller"], "en").code, Some(1), "no subcommand");
+    assert!(
+        stderr(&fixed).contains("fixes the clock"),
+        "{}",
+        stderr(&fixed)
+    );
+    assert_eq!(
+        fixture.command(&["controller"], "en").code,
+        Some(1),
+        "no subcommand"
+    );
     let help = fixture.command(&["controller", "run", "--help"], "en");
     assert_eq!(help.code, Some(0));
-    assert!(stdout(&help).contains("--shadow") && stdout(&help).contains("--launcher"), "{}", stdout(&help));
+    assert!(
+        stdout(&help).contains("--shadow") && stdout(&help).contains("--launcher"),
+        "{}",
+        stdout(&help)
+    );
     assert!(files(&fixture.live).contains_key("tracker.json"));
-    assert!(!fixture.live.join("controller-stato.json").exists(), "no round ran");
+    assert!(
+        !fixture.live.join("controller-stato.json").exists(),
+        "no round ran"
+    );
 }
 
 /// A round's line in Italian, with the prototype's words: the catalog's `giro`, `operazioni` and `precheck exit`.
@@ -325,7 +569,11 @@ fn a_round_s_line_in_italian() {
     let run = fixture.command(&["controller", "run", "--once", "--shadow"], "it");
     assert_eq!(run.code, Some(0), "{}", stderr(&run));
     let out = stdout(&run);
-    assert!(out.contains("giro in ombra") && out.contains("giro 1 2026-01-10T09:00:00Z: precheck exit 3 idle/"), "{out}");
+    assert!(
+        out.contains("giro in ombra")
+            && out.contains("giro 1 2026-01-10T09:00:00Z: precheck exit 3 idle/"),
+        "{out}"
+    );
     assert!(out.contains("[operazioni: giornalieri lanciata]"), "{out}");
 }
 
@@ -337,13 +585,27 @@ const APP_CHAT: &str = "claude_shadow_1";
 
 /// The registry of the steps in a state folder, by key: the controller's cursor `passi`.
 fn registry(folder: &Path) -> Map<String, Value> {
-    let doc = Store::at(folder).unwrap().cursor(&ProjectId::new("controller").unwrap(), &CursorName::new("passi").unwrap()).unwrap();
-    doc.get("passi").and_then(Value::as_object).cloned().unwrap_or_default()
+    let doc = Store::at(folder)
+        .unwrap()
+        .cursor(
+            &ProjectId::new("controller").unwrap(),
+            &CursorName::new("passi").unwrap(),
+        )
+        .unwrap();
+    doc.get("passi")
+        .and_then(Value::as_object)
+        .cloned()
+        .unwrap_or_default()
 }
 
 /// The outcomes of the resume's messages a record of the registry holds, in order.
 fn outcomes(record: &Value) -> Vec<Value> {
-    record["nudge"].as_array().into_iter().flatten().map(|attempt| attempt["esito"].clone()).collect()
+    record["nudge"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(|attempt| attempt["esito"].clone())
+        .collect()
 }
 
 /// The last line of a state folder's `controller.log`: the round's own.
@@ -358,12 +620,24 @@ impl Fixture {
     /// Its transcript is synthetic, with the shape of a real one, in the run's own folder. A live round wakes it with
     /// the resume's message. Its key in the registry.
     fn stopped_app_step(&self) -> String {
-        let now = chrono::DateTime::parse_from_rfc3339(FIXTURE_NOW).unwrap().timestamp();
-        let stamp = |at: i64| chrono::DateTime::from_timestamp(at, 0).unwrap().format("%Y-%m-%dT%H:%M:%S.000Z").to_string();
+        let now = chrono::DateTime::parse_from_rfc3339(FIXTURE_NOW)
+            .unwrap()
+            .timestamp();
+        let stamp = |at: i64| {
+            chrono::DateTime::from_timestamp(at, 0)
+                .unwrap()
+                .format("%Y-%m-%dT%H:%M:%S.000Z")
+                .to_string()
+        };
         let (limit_at, resets) = (now - 3600, now - 600);
         let work = self.run.join("work");
         fs::create_dir_all(&work).unwrap();
-        let transcript = self.run.join("claude").join("projects").join(claude_slug(&work)).join(format!("{APP_SESSION}.jsonl"));
+        let transcript = self
+            .run
+            .join("claude")
+            .join("projects")
+            .join(claude_slug(&work))
+            .join(format!("{APP_SESSION}.jsonl"));
         fs::create_dir_all(transcript.parent().unwrap()).unwrap();
         let entries = [
             json!({"type": "user", "timestamp": stamp(limit_at - 60), "sessionId": APP_SESSION, "entrypoint": "sdk-ts",
@@ -373,7 +647,14 @@ impl Fixture {
                    "apiError": "usage_limit_reached", "error": "rate_limit", "isApiErrorMessage": true, "apiErrorStatus": 429,
                    "quotaLimits": {"status": "rejected", "resetsAt": resets, "rateLimitType": "five_hour", "isUsingOverage": false}}),
         ];
-        fs::write(&transcript, entries.iter().map(|entry| format!("{entry}\n")).collect::<String>()).unwrap();
+        fs::write(
+            &transcript,
+            entries
+                .iter()
+                .map(|entry| format!("{entry}\n"))
+                .collect::<String>(),
+        )
+        .unwrap();
         let receipt = StepReceipt {
             adapter: "orca".to_owned(),
             agent: "claude".to_owned(),
@@ -388,16 +669,35 @@ impl Fixture {
             marker: Some("passo".to_owned()),
         };
         let folder = work.display().to_string();
-        let (key, record) = new_record(&LaunchedStep { project: "alpha", folder: &folder, prompt: "passo", receipt: &receipt }, (limit_at - 120) as f64);
+        let (key, record) = new_record(
+            &LaunchedStep {
+                project: "alpha",
+                folder: &folder,
+                prompt: "passo",
+                receipt: &receipt,
+            },
+            (limit_at - 120) as f64,
+        );
         let store = Store::at(&self.live).unwrap();
-        store.write_cursor(&ProjectId::new("controller").unwrap(), &CursorName::new("passi").unwrap(), json!({"v": 1, "passi": {key.as_str(): record}})).unwrap();
+        store
+            .write_cursor(
+                &ProjectId::new("controller").unwrap(),
+                &CursorName::new("passi").unwrap(),
+                json!({"v": 1, "passi": {key.as_str(): record}}),
+            )
+            .unwrap();
         key
     }
 
     /// The live controller of the fixture gone: its lock released, so a run on the live folder takes it.
     fn without_the_live_controller(&self) {
         let store = Store::at(&self.live).unwrap();
-        let released = store.release_lock(&ProjectId::new("controller").unwrap(), &Holder::new(LIVE_HOLDER).unwrap()).unwrap();
+        let released = store
+            .release_lock(
+                &ProjectId::new("controller").unwrap(),
+                &Holder::new(LIVE_HOLDER).unwrap(),
+            )
+            .unwrap();
         assert!(released.is_ok());
         assert_eq!(controller_lock(&self.live), LockStatus::Free);
     }
@@ -412,21 +712,65 @@ fn a_live_round_sends_the_resume_s_message_to_a_stopped_step_of_the_app() {
     let fixture = Fixture::new("nudge-live");
     let key = fixture.stopped_app_step();
     fixture.without_the_live_controller();
-    fs::write(fixture.home.join("config").join("controller.json"), json!({"operazioni": []}).to_string()).unwrap();
-    let run = fixture.command(&["controller", "run", "--once", "--launcher", "cli", "--no-wake"], "it");
+    fs::write(
+        fixture.home.join("config").join("controller.json"),
+        json!({"operazioni": []}).to_string(),
+    )
+    .unwrap();
+    let run = fixture.command(
+        &[
+            "controller",
+            "run",
+            "--once",
+            "--launcher",
+            "cli",
+            "--no-wake",
+        ],
+        "it",
+    );
     assert_eq!(run.code, Some(0), "{}\n{}", stdout(&run), stderr(&run));
     assert_eq!(fixture.orca_sends(), 1, "the message, through the app");
-    let send = fs::read_to_string(&fixture.orca_log).unwrap().lines().find(|line| line.starts_with("orchestration send")).map(str::to_owned).unwrap();
-    assert!(send.contains(&format!("--to orca_session_id:{APP_CHAT}")) && send.contains(&format!("--from {}", regia_controller::resume::app_sender())), "{send}");
-    assert!(!fixture.beat.exists(), "no program a launch starts was started");
-    assert_eq!(fixture.orca_calls_besides_the_reads(), Vec::<String>::new(), "no launch through the agents' app");
+    let send = fs::read_to_string(&fixture.orca_log)
+        .unwrap()
+        .lines()
+        .find(|line| line.starts_with("orchestration send"))
+        .map(str::to_owned)
+        .unwrap();
+    assert!(
+        send.contains(&format!("--to orca_session_id:{APP_CHAT}"))
+            && send.contains(&format!(
+                "--from {}",
+                regia_controller::resume::app_sender()
+            )),
+        "{send}"
+    );
+    assert!(
+        !fixture.beat.exists(),
+        "no program a launch starts was started"
+    );
+    assert_eq!(
+        fixture.orca_calls_besides_the_reads(),
+        Vec::<String>::new(),
+        "no launch through the agents' app"
+    );
     let record = &registry(&fixture.live)[&key];
     assert_eq!(outcomes(record), [json!("inviato")], "{record}");
-    assert_eq!(record["nudge"][0]["messaggio"], "msg-fake", "the app's id of the message");
+    assert_eq!(
+        record["nudge"][0]["messaggio"], "msg-fake",
+        "the app's id of the message"
+    );
     let line = last_line(&fixture.live);
-    assert_eq!(line["nudge"], json!([{"progetto": "alpha", "sessione": APP_SESSION, "canale": "passo", "esito": "inviato", "inviato": record["nudge"][0]["inviato"]}]));
+    assert_eq!(
+        line["nudge"],
+        json!([{"progetto": "alpha", "sessione": APP_SESSION, "canale": "passo", "esito": "inviato", "inviato": record["nudge"][0]["inviato"]}])
+    );
     let out = stdout(&run);
-    assert!(out.contains(&format!("[messaggio di ripresa: {APP_SESSION} (passo: inviato)]")), "the summary names the message: {out}");
+    assert!(
+        out.contains(&format!(
+            "[messaggio di ripresa: {APP_SESSION} (passo: inviato)]"
+        )),
+        "the summary names the message: {out}"
+    );
 }
 
 /// Change 2 of #765 (#576/V9): the same state in a shadow round. The shadow decides as the live controller would, so
@@ -441,16 +785,40 @@ fn a_shadow_round_sends_no_resume_message_to_a_stopped_step_of_the_app() {
     let before = files(&fixture.live);
     let run = fixture.command(&["controller", "run", "--once", "--shadow"], "en");
     assert_eq!(run.code, Some(0), "{}\n{}", stdout(&run), stderr(&run));
-    assert_eq!(fixture.orca_sends(), 0, "no message: the shadow's resume is dry");
+    assert_eq!(
+        fixture.orca_sends(),
+        0,
+        "no message: the shadow's resume is dry"
+    );
     assert_eq!(fixture.orca_calls_besides_the_reads(), Vec::<String>::new());
     assert!(!fixture.beat.exists());
-    assert!(files(&fixture.live) == before, "the live folder is the same, byte for byte");
+    assert!(
+        files(&fixture.live) == before,
+        "the live folder is the same, byte for byte"
+    );
     let live = &registry(&fixture.live)[&key];
-    assert!(live.get("nudge").is_none(), "the live registry has no attempt: {live}");
+    assert!(
+        live.get("nudge").is_none(),
+        "the live registry has no attempt: {live}"
+    );
     let copy = &registry(&fixture.copy)[&key];
-    assert!(!outcomes(copy).contains(&json!("in-invio")), "no attempt left being sent in the copy: {copy}");
-    assert_eq!((outcomes(copy), copy["nudge"][0]["messaggio"].clone()), (vec![json!("inviato")], Value::Null), "the dry messenger's attempt: {copy}");
+    assert!(
+        !outcomes(copy).contains(&json!("in-invio")),
+        "no attempt left being sent in the copy: {copy}"
+    );
+    assert_eq!(
+        (outcomes(copy), copy["nudge"][0]["messaggio"].clone()),
+        (vec![json!("inviato")], Value::Null),
+        "the dry messenger's attempt: {copy}"
+    );
     // The round reached the message, as the live round above: the shadow's zero is not a round that never got there.
     let line = last_line(&fixture.copy);
-    assert_eq!((line["nudge"][0]["sessione"].clone(), line["nudge"][0]["canale"].clone()), (json!(APP_SESSION), json!("passo")), "{line}");
+    assert_eq!(
+        (
+            line["nudge"][0]["sessione"].clone(),
+            line["nudge"][0]["canale"].clone()
+        ),
+        (json!(APP_SESSION), json!("passo")),
+        "{line}"
+    );
 }

@@ -490,7 +490,12 @@ fn a_dry_resident_runs_one_round_and_respects_another_holder() {
             ("alpha", false, LockState::Free)
         ]
     );
-    assert!(last_resident(&folder).and_then(|last| last.last_round).is_some(), "the state file is written");
+    assert!(
+        last_resident(&folder)
+            .and_then(|last| last.last_round)
+            .is_some(),
+        "the state file is written"
+    );
 
     let other = Holder::new(format!("{}-424242-0badc0de", c("reserved_project"))).unwrap();
     let ttl = Ttl::from_secs(600).unwrap();

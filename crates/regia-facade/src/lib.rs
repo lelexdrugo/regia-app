@@ -17,7 +17,11 @@ const FILES: &[(&str, &str)] = include!(concat!(env!("OUT_DIR"), "/tables.rs"));
 pub const SCRIPT: &str = "tools/regia.py";
 
 /// A command of the prototype reads the tracker and may write: generous, but bounded.
-pub const PROTOTYPE_LIMITS: Limits = Limits { timeout: Duration::from_secs(600), stdout: 64 << 20, stderr: 4 << 20 };
+pub const PROTOTYPE_LIMITS: Limits = Limits {
+    timeout: Duration::from_secs(600),
+    stdout: 64 << 20,
+    stderr: 4 << 20,
+};
 
 #[derive(Debug, thiserror::Error)]
 pub enum FacadeError {
@@ -38,9 +42,16 @@ pub enum FacadeError {
     #[error("two keys at `{path}` translate to `{key}`")]
     KeyCollision { path: String, key: String },
     #[error("value `{value}` at `{path}` is not in the enum `{name}` of the facade table")]
-    UnknownEnumValue { path: String, name: String, value: String },
+    UnknownEnumValue {
+        path: String,
+        name: String,
+        value: String,
+    },
     #[error("expected {expected} at `{path}`")]
-    WrongType { path: String, expected: &'static str },
+    WrongType {
+        path: String,
+        expected: &'static str,
+    },
     #[error("`{0}` is not ported, and there is no prototype to run it")]
     NotPorted(String),
     #[error("`{0}` was sent to the prototype, and there is no prototype here")]
@@ -64,7 +75,10 @@ pub struct TableError {
 }
 
 fn problem<T>(file: &str, problem: String) -> Result<T, TableError> {
-    Err(TableError { file: file.to_owned(), problem })
+    Err(TableError {
+        file: file.to_owned(),
+        problem,
+    })
 }
 
 /// Where a command runs: in this binary, or on the prototype through the table.
@@ -231,10 +245,18 @@ pub struct Table {
     reverse: BTreeMap<String, BTreeMap<String, String>>,
 }
 
-fn merge<V>(into: &mut BTreeMap<String, V>, from: BTreeMap<String, V>, what: &str, file: &str) -> Result<(), TableError> {
+fn merge<V>(
+    into: &mut BTreeMap<String, V>,
+    from: BTreeMap<String, V>,
+    what: &str,
+    file: &str,
+) -> Result<(), TableError> {
     for (name, value) in from {
         if into.contains_key(&name) {
-            return problem(file, format!("{what} `{name}` is defined in another file too"));
+            return problem(
+                file,
+                format!("{what} `{name}` is defined in another file too"),
+            );
         }
         into.insert(name, value);
     }
@@ -254,7 +276,9 @@ impl Table {
 
     /// The files of a table, merged and checked: a name defined twice, a reference to nothing, or an enum
     /// two values of which read the same in English is an error.
-    pub fn from_files<'a>(files: impl IntoIterator<Item = (&'a str, &'a str)>) -> Result<Self, TableError> {
+    pub fn from_files<'a>(
+        files: impl IntoIterator<Item = (&'a str, &'a str)>,
+    ) -> Result<Self, TableError> {
         let mut table = Table {
             groups: BTreeMap::new(),
             commands: BTreeMap::new(),
@@ -263,7 +287,8 @@ impl Table {
             reverse: BTreeMap::new(),
         };
         for (name, text) in files {
-            let file: TableFile = toml::from_str(text).or_else(|error| problem(name, error.to_string()))?;
+            let file: TableFile =
+                toml::from_str(text).or_else(|error| problem(name, error.to_string()))?;
             if file.schema != 1 {
                 return problem(name, format!("unsupported schema {}", file.schema));
             }
@@ -278,48 +303,128 @@ impl Table {
 
     fn check(&mut self) -> Result<(), TableError> {
         let file = "the merged table";
-        let has_enum = |name: &Option<String>| name.as_ref().is_none_or(|name| self.enums.contains_key(name));
-        let has_shape = |name: &Option<String>| name.as_ref().is_none_or(|name| self.shapes.contains_key(name));
+        let has_enum = |name: &Option<String>| {
+            name.as_ref()
+                .is_none_or(|name| self.enums.contains_key(name))
+        };
+        let has_shape = |name: &Option<String>| {
+            name.as_ref()
+                .is_none_or(|name| self.shapes.contains_key(name))
+        };
         for (name, command) in &self.commands {
             let words: Vec<&str> = name.split(' ').collect();
-            if words.len() > 2 || words.iter().any(|word| word.is_empty() || !word.chars().all(|c| c.is_ascii_lowercase())) {
-                return problem(file, format!("command `{name}` is not one or two lowercase words"));
+            if words.len() > 2
+                || words
+                    .iter()
+                    .any(|word| word.is_empty() || !word.chars().all(|c| c.is_ascii_lowercase()))
+            {
+                return problem(
+                    file,
+                    format!("command `{name}` is not one or two lowercase words"),
+                );
             }
             if !self.groups.contains_key(&command.group) {
-                return problem(file, format!("command `{name}` is in group `{}`, which does not exist", command.group));
+                return problem(
+                    file,
+                    format!(
+                        "command `{name}` is in group `{}`, which does not exist",
+                        command.group
+                    ),
+                );
             }
             if !has_shape(&command.output) || command.python.is_empty() {
-                return problem(file, format!("command `{name}` names an output shape that does not exist, or no prototype command"));
+                return problem(
+                    file,
+                    format!(
+                        "command `{name}` names an output shape that does not exist, or no prototype command"
+                    ),
+                );
             }
             for (argument, spec) in &command.args {
-                let enums = has_enum(&spec.enum_name().map(str::to_owned)) && has_enum(&spec.keywords().map(str::to_owned));
-                if !argument.starts_with("--") || argument.contains('=') || !spec.to().starts_with("--") || !enums {
-                    return problem(file, format!("argument `{argument}` of `{name}` is not an option, or names an unknown enum"));
+                let enums = has_enum(&spec.enum_name().map(str::to_owned))
+                    && has_enum(&spec.keywords().map(str::to_owned));
+                if !argument.starts_with("--")
+                    || argument.contains('=')
+                    || !spec.to().starts_with("--")
+                    || !enums
+                {
+                    return problem(
+                        file,
+                        format!(
+                            "argument `{argument}` of `{name}` is not an option, or names an unknown enum"
+                        ),
+                    );
                 }
                 if spec.flag() && spec.many() {
-                    return problem(file, format!("argument `{argument}` of `{name}` cannot be a flag and take many values"));
+                    return problem(
+                        file,
+                        format!(
+                            "argument `{argument}` of `{name}` cannot be a flag and take many values"
+                        ),
+                    );
                 }
-                if (spec.list() && spec.enum_name().is_none()) || (spec.keywords().is_some() && spec.enum_name().is_some()) {
-                    return problem(file, format!("argument `{argument}` of `{name}` has a list without an enum, or two enums"));
+                if (spec.list() && spec.enum_name().is_none())
+                    || (spec.keywords().is_some() && spec.enum_name().is_some())
+                {
+                    return problem(
+                        file,
+                        format!(
+                            "argument `{argument}` of `{name}` has a list without an enum, or two enums"
+                        ),
+                    );
                 }
             }
-            if !command.positionals.iter().all(|positional| has_enum(&positional.enum_name)) {
-                return problem(file, format!("a positional argument of `{name}` names an unknown enum"));
+            if !command
+                .positionals
+                .iter()
+                .all(|positional| has_enum(&positional.enum_name))
+            {
+                return problem(
+                    file,
+                    format!("a positional argument of `{name}` names an unknown enum"),
+                );
             }
         }
         for (name, shape) in &self.shapes {
-            let kinds = [shape.fields.is_some(), shape.key_enum.is_some(), shape.items_of.is_some()];
-            if kinds.iter().filter(|kind| **kind).count() != 1 || (shape.open && shape.fields.is_none()) {
-                return problem(file, format!("shape `{name}` needs exactly one of fields, key_enum, items_of, and only fields can be open"));
+            let kinds = [
+                shape.fields.is_some(),
+                shape.key_enum.is_some(),
+                shape.items_of.is_some(),
+            ];
+            if kinds.iter().filter(|kind| **kind).count() != 1
+                || (shape.open && shape.fields.is_none())
+            {
+                return problem(
+                    file,
+                    format!(
+                        "shape `{name}` needs exactly one of fields, key_enum, items_of, and only fields can be open"
+                    ),
+                );
             }
             if !has_enum(&shape.key_enum) || !has_shape(&shape.items_of) {
-                return problem(file, format!("shape `{name}` refers to something that does not exist"));
+                return problem(
+                    file,
+                    format!("shape `{name}` refers to something that does not exist"),
+                );
             }
             for (key, field) in shape.fields.iter().flatten() {
-                let kinds = [field.enum_name.is_some(), field.shape.is_some(), field.items.is_some(), field.values.is_some()];
-                let resolved = has_enum(&field.enum_name) && has_shape(&field.shape) && has_shape(&field.items) && has_shape(&field.values);
+                let kinds = [
+                    field.enum_name.is_some(),
+                    field.shape.is_some(),
+                    field.items.is_some(),
+                    field.values.is_some(),
+                ];
+                let resolved = has_enum(&field.enum_name)
+                    && has_shape(&field.shape)
+                    && has_shape(&field.items)
+                    && has_shape(&field.values);
                 if kinds.iter().filter(|kind| **kind).count() > 1 || !resolved {
-                    return problem(file, format!("field `{key}` of shape `{name}` refers to something that does not exist, or to two things"));
+                    return problem(
+                        file,
+                        format!(
+                            "field `{key}` of shape `{name}` refers to something that does not exist, or to two things"
+                        ),
+                    );
                 }
             }
         }
@@ -327,7 +432,10 @@ impl Table {
             let mut reverse = BTreeMap::new();
             for (python, english) in values {
                 if reverse.insert(english.clone(), python.clone()).is_some() {
-                    return problem(file, format!("enum `{name}` has two values that read `{english}` in English"));
+                    return problem(
+                        file,
+                        format!("enum `{name}` has two values that read `{english}` in English"),
+                    );
                 }
             }
             self.reverse.insert(name.clone(), reverse);
@@ -336,7 +444,9 @@ impl Table {
     }
 
     fn command(&self, command: &str) -> Result<&CommandEntry, FacadeError> {
-        self.commands.get(command).ok_or_else(|| FacadeError::UnknownCommand(command.to_owned()))
+        self.commands
+            .get(command)
+            .ok_or_else(|| FacadeError::UnknownCommand(command.to_owned()))
     }
 
     pub fn knows_command(&self, command: &str) -> bool {
@@ -345,7 +455,9 @@ impl Table {
 
     /// Whether `command` prints JSON that the table translates, when `--json` is asked.
     pub fn has_output(&self, command: &str) -> bool {
-        self.commands.get(command).is_some_and(|entry| entry.output.is_some())
+        self.commands
+            .get(command)
+            .is_some_and(|entry| entry.output.is_some())
     }
 
     /// The command named by the first one or two words of `argv`, the longer name first, and the rest.
@@ -363,7 +475,13 @@ impl Table {
     /// Where `command` runs. `native` says whether this binary implements it, `prototype` whether this
     /// machine has the prototype, and `forced` comes from `REGIA_ENGINE`. Without a choice forced, the
     /// switch of the command's group decides, and falls back to the other side when its own is not there.
-    pub fn engine(&self, command: &str, native: bool, prototype: bool, forced: Option<Engine>) -> Result<Engine, FacadeError> {
+    pub fn engine(
+        &self,
+        command: &str,
+        native: bool,
+        prototype: bool,
+        forced: Option<Engine>,
+    ) -> Result<Engine, FacadeError> {
         let entry = self.command(command)?;
         let switch = self.groups[&entry.group].route;
         let not_ported = || FacadeError::NotPorted(command.to_owned());
@@ -411,7 +529,11 @@ impl Table {
                         let (command, argument) = error(name);
                         return Err(FacadeError::FlagWithValue { command, argument });
                     }
-                    rest.push(format!("{}={}", spec.to(), self.option_value(spec, value, &path)?));
+                    rest.push(format!(
+                        "{}={}",
+                        spec.to(),
+                        self.option_value(spec, value, &path)?
+                    ));
                     continue;
                 }
                 rest.push(spec.to().to_owned());
@@ -420,10 +542,13 @@ impl Table {
                         rest.push(self.option_value(spec, value, &path)?);
                     }
                 } else if !spec.flag() {
-                    let value = args.next().filter(|value| !value.starts_with('-')).ok_or_else(|| {
-                        let (command, argument) = error(name);
-                        FacadeError::MissingValue { command, argument }
-                    })?;
+                    let value = args
+                        .next()
+                        .filter(|value| !value.starts_with('-'))
+                        .ok_or_else(|| {
+                            let (command, argument) = error(name);
+                            FacadeError::MissingValue { command, argument }
+                        })?;
                     rest.push(self.option_value(spec, value, &path)?);
                 }
             } else {
@@ -435,36 +560,58 @@ impl Table {
             }
         }
         let json = json.then(|| "--json".to_owned());
-        Ok(json.into_iter().chain(entry.python.iter().cloned()).chain(rest).collect())
+        Ok(json
+            .into_iter()
+            .chain(entry.python.iter().cloned())
+            .chain(rest)
+            .collect())
     }
 
     /// The value of an option: through its enum, item by item for a list, or as it is unless it is one
     /// of the words of its keywords.
     fn option_value(&self, spec: &Arg, value: &str, path: &str) -> Result<String, FacadeError> {
         if let Some(name) = spec.keywords() {
-            return Ok(self.reverse[name].get(value).cloned().unwrap_or_else(|| value.to_owned()));
+            return Ok(self.reverse[name]
+                .get(value)
+                .cloned()
+                .unwrap_or_else(|| value.to_owned()));
         }
         if spec.list() {
-            let items: Result<Vec<String>, FacadeError> =
-                value.split(',').map(|item| self.argument_value(spec.enum_name(), item.trim(), path)).collect();
+            let items: Result<Vec<String>, FacadeError> = value
+                .split(',')
+                .map(|item| self.argument_value(spec.enum_name(), item.trim(), path))
+                .collect();
             return Ok(items?.join(","));
         }
         self.argument_value(spec.enum_name(), value, path)
     }
 
-    fn argument_value(&self, enum_name: Option<&str>, value: &str, path: &str) -> Result<String, FacadeError> {
-        let Some(name) = enum_name else { return Ok(value.to_owned()) };
-        self.reverse[name].get(value).cloned().ok_or_else(|| FacadeError::UnknownEnumValue {
-            path: path.to_owned(),
-            name: name.to_owned(),
-            value: value.to_owned(),
-        })
+    fn argument_value(
+        &self,
+        enum_name: Option<&str>,
+        value: &str,
+        path: &str,
+    ) -> Result<String, FacadeError> {
+        let Some(name) = enum_name else {
+            return Ok(value.to_owned());
+        };
+        self.reverse[name]
+            .get(value)
+            .cloned()
+            .ok_or_else(|| FacadeError::UnknownEnumValue {
+                path: path.to_owned(),
+                name: name.to_owned(),
+                value: value.to_owned(),
+            })
     }
 
     /// The prototype's JSON → the English contract.
     pub fn translate_output(&self, command: &str, value: &Value) -> Result<Value, FacadeError> {
         let entry = self.command(command)?;
-        let shape = entry.output.as_deref().ok_or_else(|| FacadeError::NoOutputShape(command.to_owned()))?;
+        let shape = entry
+            .output
+            .as_deref()
+            .ok_or_else(|| FacadeError::NoOutputShape(command.to_owned()))?;
         self.translate_shape(shape, value, "$")
     }
 
@@ -474,35 +621,59 @@ impl Table {
             return self.translate_items(item, value, path);
         }
         let Value::Object(object) = value else {
-            return Err(FacadeError::WrongType { path: path.to_owned(), expected: "an object" });
+            return Err(FacadeError::WrongType {
+                path: path.to_owned(),
+                expected: "an object",
+            });
         };
         let mut output = Map::new();
         for (key, inner) in object {
             let (to, translated) = match (&shape.key_enum, &shape.fields) {
                 (Some(enum_name), _) => (self.translate_enum(enum_name, key, path)?, inner.clone()),
                 (None, Some(fields)) => match fields.get(key) {
-                    Some(field) => (field.to.clone(), self.translate_field(field, inner, &format!("{path}.{key}"))?),
+                    Some(field) => (
+                        field.to.clone(),
+                        self.translate_field(field, inner, &format!("{path}.{key}"))?,
+                    ),
                     None if shape.open => (key.clone(), inner.clone()),
-                    None => return Err(FacadeError::UnknownKey { path: path.to_owned(), key: key.clone() }),
+                    None => {
+                        return Err(FacadeError::UnknownKey {
+                            path: path.to_owned(),
+                            key: key.clone(),
+                        });
+                    }
                 },
                 (None, None) => unreachable!("a checked shape has fields, key_enum or items_of"),
             };
             if output.insert(to.clone(), translated).is_some() {
-                return Err(FacadeError::KeyCollision { path: path.to_owned(), key: to });
+                return Err(FacadeError::KeyCollision {
+                    path: path.to_owned(),
+                    key: to,
+                });
             }
         }
         Ok(Value::Object(output))
     }
 
-    fn translate_field(&self, field: &Field, value: &Value, path: &str) -> Result<Value, FacadeError> {
+    fn translate_field(
+        &self,
+        field: &Field,
+        value: &Value,
+        path: &str,
+    ) -> Result<Value, FacadeError> {
         if value.is_null() {
             return Ok(Value::Null);
         }
         if let Some(enum_name) = &field.enum_name {
             let Value::String(text) = value else {
-                return Err(FacadeError::WrongType { path: path.to_owned(), expected: "a string" });
+                return Err(FacadeError::WrongType {
+                    path: path.to_owned(),
+                    expected: "a string",
+                });
             };
-            return self.translate_enum(enum_name, text, path).map(Value::String);
+            return self
+                .translate_enum(enum_name, text, path)
+                .map(Value::String);
         }
         if let Some(shape) = &field.shape {
             return self.translate_shape(shape, value, path);
@@ -512,21 +683,35 @@ impl Table {
         }
         if let Some(values) = &field.values {
             let Value::Object(object) = value else {
-                return Err(FacadeError::WrongType { path: path.to_owned(), expected: "an object" });
+                return Err(FacadeError::WrongType {
+                    path: path.to_owned(),
+                    expected: "an object",
+                });
             };
             let mut output = Map::new();
             for (key, inner) in object {
                 let inner_path = format!("{path}[{key}]");
-                output.insert(key.clone(), self.translate_shape(values, inner, &inner_path)?);
+                output.insert(
+                    key.clone(),
+                    self.translate_shape(values, inner, &inner_path)?,
+                );
             }
             return Ok(Value::Object(output));
         }
         Ok(value.clone())
     }
 
-    fn translate_items(&self, shape: &str, value: &Value, path: &str) -> Result<Value, FacadeError> {
+    fn translate_items(
+        &self,
+        shape: &str,
+        value: &Value,
+        path: &str,
+    ) -> Result<Value, FacadeError> {
         let Value::Array(items) = value else {
-            return Err(FacadeError::WrongType { path: path.to_owned(), expected: "a list" });
+            return Err(FacadeError::WrongType {
+                path: path.to_owned(),
+                expected: "a list",
+            });
         };
         items
             .iter()
@@ -551,10 +736,21 @@ impl Table {
     /// Runs `command` on the prototype and carries back its exit code, its stderr, and its stdout: JSON
     /// translated when `--json` was asked and the command has an output shape, even on a refusal, and
     /// text as it is otherwise.
-    pub fn run_prototype(&self, prototype: &PythonPrototype, command: &str, args: &[String]) -> Result<Run, FacadeError> {
+    pub fn run_prototype(
+        &self,
+        prototype: &PythonPrototype,
+        command: &str,
+        args: &[String],
+    ) -> Result<Run, FacadeError> {
         let argv = self.python_argv(command, args)?;
-        let json = argv.first().is_some_and(|arg| arg == "--json") && self.command(command)?.output.is_some();
-        let output = if reads_the_callers_folder(command, args) { prototype.launch_in_callers_folder(&argv)? } else { prototype.launch(&argv)? }.run()?;
+        let json = argv.first().is_some_and(|arg| arg == "--json")
+            && self.command(command)?.output.is_some();
+        let output = if reads_the_callers_folder(command, args) {
+            prototype.launch_in_callers_folder(&argv)?
+        } else {
+            prototype.launch(&argv)?
+        }
+        .run()?;
         let exit = output
             .status
             .code()
@@ -566,7 +762,11 @@ impl Table {
         } else {
             Printed::Text(output.stdout)
         };
-        Ok(Run { exit, stdout, stderr: output.stderr })
+        Ok(Run {
+            exit,
+            stdout,
+            stderr: output.stderr,
+        })
     }
 }
 
@@ -574,7 +774,10 @@ impl Table {
 /// resolves a reference in the working folder, which must then be the caller's, as it is for the native `path`
 /// (#448/V3, #701). No other command is started anywhere but the dossier's root.
 fn reads_the_callers_folder(command: &str, args: &[String]) -> bool {
-    command == "path" && !args.iter().any(|arg| arg == "--project" || arg.starts_with("--project="))
+    command == "path"
+        && !args
+            .iter()
+            .any(|arg| arg == "--project" || arg.starts_with("--project="))
 }
 
 /// Where the prototype lives: `tools/regia.py` of the dossier.
@@ -587,7 +790,11 @@ pub struct PythonPrototype {
 
 impl PythonPrototype {
     pub fn in_dossier(dossier: &Path, interpreter: Option<String>) -> Self {
-        Self { dossier: dossier.to_path_buf(), script: dossier.join("tools").join("regia.py"), interpreter }
+        Self {
+            dossier: dossier.to_path_buf(),
+            script: dossier.join("tools").join("regia.py"),
+            interpreter,
+        }
     }
 
     /// The prototype of `dossier`, if there is a dossier and it has the prototype's entry point.
@@ -609,7 +816,10 @@ impl PythonPrototype {
     pub fn launch(&self, argv: &[String]) -> Result<Launch, FacadeError> {
         let script = DossierPath::parse(SCRIPT).map_err(ExecError::from)?;
         let args = regia_exec::python::prototype(&script, argv).map_err(ExecError::from)?;
-        Ok(self.interpreter()?.launch(args, &self.dossier).limits(PROTOTYPE_LIMITS))
+        Ok(self
+            .interpreter()?
+            .launch(args, &self.dossier)
+            .limits(PROTOTYPE_LIMITS))
     }
 
     /// As [`launch`](Self::launch), but started in the folder of the caller, with the script named in full: for
@@ -619,7 +829,10 @@ impl PythonPrototype {
         let script = std::path::absolute(&self.script).map_err(FacadeError::CallersPath)?;
         let script = AbsolutePath::new(&script).map_err(ExecError::from)?;
         let args = regia_exec::python::prototype_at(&script, argv).map_err(ExecError::from)?;
-        Ok(self.interpreter()?.launch(args, &here).limits(PROTOTYPE_LIMITS))
+        Ok(self
+            .interpreter()?
+            .launch(args, &here)
+            .limits(PROTOTYPE_LIMITS))
     }
 }
 
@@ -636,7 +849,10 @@ mod tests {
     fn data_used_as_keys_is_never_translated() {
         let input = json!({"per_progetto": {"pronti": {"Approvato": 1, "—": 2}}});
         let output = Table::embedded().translate_output("brief", &input).unwrap();
-        assert_eq!(output, json!({"by_project": {"pronti": {"approved": 1, "unset": 2}}}));
+        assert_eq!(
+            output,
+            json!({"by_project": {"pronti": {"approved": 1, "unset": 2}}})
+        );
     }
 
     #[test]
@@ -646,7 +862,10 @@ mod tests {
         assert!(matches!(key, Err(FacadeError::UnknownKey { .. })));
         let value = table.translate_output("brief", &json!({"in_corso": [{"stato": "Boh"}]}));
         assert!(matches!(value, Err(FacadeError::UnknownEnumValue { .. })));
-        let lock = table.translate_output("lock renew", &json!({"ok": false, "stato": "altrui", "nuova": 1}));
+        let lock = table.translate_output(
+            "lock renew",
+            &json!({"ok": false, "stato": "altrui", "nuova": 1}),
+        );
         assert!(matches!(lock, Err(FacadeError::UnknownKey { .. })));
     }
 
@@ -654,7 +873,10 @@ mod tests {
     fn null_fields_stay_null() {
         let input = json!({"pronti": [{"stato": null, "maturita": null, "sblocca": null}]});
         let output = Table::embedded().translate_output("brief", &input).unwrap();
-        assert_eq!(output, json!({"ready": [{"status": null, "maturity": null, "unblocks": null}]}));
+        assert_eq!(
+            output,
+            json!({"ready": [{"status": null, "maturity": null, "unblocks": null}]})
+        );
     }
 
     #[test]
@@ -698,21 +920,35 @@ mod tests {
             ("raccolta-fallita", "collection_failed"),
             ("saltato-budget", "skipped_for_budget"),
         ];
-        assert_eq!(table.enums["standup_outcome"].len(), failed.len() + 1, "the six outcomes of the prototype");
+        assert_eq!(
+            table.enums["standup_outcome"].len(),
+            failed.len() + 1,
+            "the six outcomes of the prototype"
+        );
         for (python, english) in failed {
             let input = json!({"standup": {"data": "2026-01-09", "esito": python, "cartella": "/fake/standup/2026-01-09", "audio": null}});
             let output = table.translate_output("brief", &input).unwrap();
-            assert_eq!((&output["standup"]["outcome"], &output["standup"]["audio"]), (&json!(english), &Value::Null), "{python}");
+            assert_eq!(
+                (&output["standup"]["outcome"], &output["standup"]["audio"]),
+                (&json!(english), &Value::Null),
+                "{python}"
+            );
         }
         let unknown = json!({"standup": {"data": "2026-01-09", "esito": "rimandato", "cartella": "/fake/standup/2026-01-09", "audio": null}});
-        assert!(matches!(table.translate_output("brief", &unknown), Err(FacadeError::UnknownEnumValue { .. })));
+        assert!(matches!(
+            table.translate_output("brief", &unknown),
+            Err(FacadeError::UnknownEnumValue { .. })
+        ));
     }
 
     /// Codex's token warning (#550): a sentence in the prototype's language, which passes as data under its own name.
     #[test]
     fn the_codex_token_warning_passes_as_data() {
         let input = json!({"token_codex": "token scade tra 2 giorni (il 12/01 10:00): fai girare Codex per rinnovarlo"});
-        assert_eq!(Table::embedded().translate_output("brief", &input).unwrap(), input);
+        assert_eq!(
+            Table::embedded().translate_output("brief", &input).unwrap(),
+            input
+        );
     }
 
     /// The scheduled chats of today that did not start because the one before has no closing file (#209): the
@@ -726,12 +962,21 @@ mod tests {
             "precedente_aperta": [{"nome": "giornalieri", "giorno": "2026-01-10", "aperta_dal": "2026-01-09T08:00:00Z"}],
         }});
         let output = table.translate_output("brief", &held).unwrap();
-        assert_eq!(output["controller"]["precedente_aperta"], json!([{"name": "giornalieri", "day": "2026-01-10", "aperta_dal": "2026-01-09T08:00:00Z"}]));
+        assert_eq!(
+            output["controller"]["precedente_aperta"],
+            json!([{"name": "giornalieri", "day": "2026-01-10", "aperta_dal": "2026-01-09T08:00:00Z"}])
+        );
         assert_eq!(output["controller"]["last_round"], "t");
         let none = json!({"controller": {"ultimo_giro": "t", "vecchio": false, "budget": null, "da_aprire": [], "precedente_aperta": [], "da_riprendere": [{"progetto": "x"}]}});
-        assert_eq!(table.translate_output("brief", &none).unwrap()["controller"]["precedente_aperta"], json!([]));
+        assert_eq!(
+            table.translate_output("brief", &none).unwrap()["controller"]["precedente_aperta"],
+            json!([])
+        );
         let unknown = json!({"controller": {"precedente_aperta": [{"nome": "giornalieri", "chiave_nuova": 1}]}});
-        assert!(matches!(table.translate_output("brief", &unknown), Err(FacadeError::UnknownKey { .. })));
+        assert!(matches!(
+            table.translate_output("brief", &unknown),
+            Err(FacadeError::UnknownKey { .. })
+        ));
     }
 
     /// A product repo without its clone says whether the registry declares where the clone is (#646): `sede` keeps its
@@ -742,7 +987,13 @@ mod tests {
             "progetto": "x", "cartella": "/fake/x", "problema": "prodotto-senza-clone", "branch": null, "avanti": null, "repo": "o/r", "sede": true, "dettaglio": "d",
         }]});
         let output = Table::embedded().translate_output("brief", &input).unwrap();
-        assert_eq!((&output["dossier"][0]["problem"], &output["dossier"][0]["sede"]), (&json!("product_without_clone"), &json!(true)));
+        assert_eq!(
+            (
+                &output["dossier"][0]["problem"],
+                &output["dossier"][0]["sede"]
+            ),
+            (&json!("product_without_clone"), &json!(true))
+        );
         assert_eq!(output["dossier"][0]["folder"], "/fake/x");
     }
 
@@ -757,12 +1008,26 @@ mod tests {
             table.python_argv("brief", &strings(&["--project", "--json"])),
             Err(FacadeError::MissingValue { .. })
         ));
-        assert_eq!(table.python_argv("brief", &strings(&["--json", "--project", "alpha"])).unwrap(), ["--json", "brief", "--progetto", "alpha"]);
+        assert_eq!(
+            table
+                .python_argv("brief", &strings(&["--json", "--project", "alpha"]))
+                .unwrap(),
+            ["--json", "brief", "--progetto", "alpha"]
+        );
         // `--json` goes first wherever it was written, and a project called like an enum value stays.
         let renew = strings(&["alpha", "--holder", "ready", "--ttl", "60", "--json"]);
         assert_eq!(
             table.python_argv("lock renew", &renew).unwrap(),
-            ["--json", "lock", "rinnova", "alpha", "--proprietario", "ready", "--ttl", "60"]
+            [
+                "--json",
+                "lock",
+                "rinnova",
+                "alpha",
+                "--proprietario",
+                "ready",
+                "--ttl",
+                "60"
+            ]
         );
     }
 
@@ -771,16 +1036,42 @@ mod tests {
     #[test]
     fn an_option_with_many_values_takes_those_that_follow() {
         let table = Table::embedded();
-        let argv = strings(&["--project", "alpha", "--reports-processed", "a.md", "b.md", "--no-push", "--json"]);
+        let argv = strings(&[
+            "--project",
+            "alpha",
+            "--reports-processed",
+            "a.md",
+            "b.md",
+            "--no-push",
+            "--json",
+        ]);
         assert_eq!(
             table.python_argv("step finish", &argv).unwrap(),
-            ["--json", "passo", "fine", "--progetto", "alpha", "--report-elaborati", "a.md", "b.md", "--no-push"]
+            [
+                "--json",
+                "passo",
+                "fine",
+                "--progetto",
+                "alpha",
+                "--report-elaborati",
+                "a.md",
+                "b.md",
+                "--no-push"
+            ]
         );
         let empty = strings(&["--reports-processed", "--project", "alpha"]);
-        assert_eq!(table.python_argv("step finish", &empty).unwrap(), ["passo", "fine", "--report-elaborati", "--progetto", "alpha"]);
+        assert_eq!(
+            table.python_argv("step finish", &empty).unwrap(),
+            ["passo", "fine", "--report-elaborati", "--progetto", "alpha"]
+        );
         let both = "schema = 1\n[commands.x]\npython = [\"x\"]\ngroup = \"reads\"\n[commands.x.args]\n\"--y\" = { to = \"--y\", flag = true, many = true }\n";
         let files = [FILES.to_vec(), vec![("x.toml", both)]].concat();
-        assert!(Table::from_files(files).unwrap_err().problem.contains("many values"));
+        assert!(
+            Table::from_files(files)
+                .unwrap_err()
+                .problem
+                .contains("many values")
+        );
     }
 
     /// `--name=value` carries a value that starts with a dash, joined, as the prototype's parser takes
@@ -789,21 +1080,46 @@ mod tests {
     fn a_joined_value_passes_joined_and_may_start_with_a_dash() {
         let table = Table::embedded();
         let body = strings(&["12", "--body=- a list item", "--json"]);
-        assert_eq!(table.python_argv("comment", &body).unwrap(), ["--json", "commento", "12", "--corpo=- a list item"]);
+        assert_eq!(
+            table.python_argv("comment", &body).unwrap(),
+            ["--json", "commento", "12", "--corpo=- a list item"]
+        );
         let status = strings(&["--project=alpha", "--title", "t", "--status=approved"]);
         assert_eq!(
             table.python_argv("task new", &status).unwrap(),
-            ["task", "new", "--progetto=alpha", "--titolo", "t", "--stato=Approvato"]
+            [
+                "task",
+                "new",
+                "--progetto=alpha",
+                "--titolo",
+                "t",
+                "--stato=Approvato"
+            ]
         );
         let empty = strings(&["12", "--body="]);
-        assert_eq!(table.python_argv("comment", &empty).unwrap(), ["commento", "12", "--corpo="]);
+        assert_eq!(
+            table.python_argv("comment", &empty).unwrap(),
+            ["commento", "12", "--corpo="]
+        );
         let flag = table.python_argv("comment", &strings(&["12", "--on-behalf-of-owner=yes"]));
         assert!(matches!(flag, Err(FacadeError::FlagWithValue { .. })));
-        assert!(matches!(table.python_argv("comment", &strings(&["12", "--body", "-x"])), Err(FacadeError::MissingValue { .. })));
+        assert!(matches!(
+            table.python_argv("comment", &strings(&["12", "--body", "-x"])),
+            Err(FacadeError::MissingValue { .. })
+        ));
         let refused = table.python_argv("task new", &strings(&["--status=pronto"]));
         assert!(matches!(refused, Err(FacadeError::UnknownEnumValue { .. })));
         let reports = strings(&["--project", "alpha", "--reports-processed=-odd.md"]);
-        assert_eq!(table.python_argv("step finish", &reports).unwrap(), ["passo", "fine", "--progetto", "alpha", "--report-elaborati=-odd.md"]);
+        assert_eq!(
+            table.python_argv("step finish", &reports).unwrap(),
+            [
+                "passo",
+                "fine",
+                "--progetto",
+                "alpha",
+                "--report-elaborati=-odd.md"
+            ]
+        );
     }
 
     /// A list of statuses translates item by item, and a keyword translates only when it is one.
@@ -811,14 +1127,46 @@ mod tests {
     fn lists_and_keywords_translate_their_items() {
         let table = Table::embedded();
         let list = strings(&["--status", "approved, in_progress", "--project", "alpha"]);
-        assert_eq!(table.python_argv("task list", &list).unwrap(), ["task", "list", "--stato", "Approvato,In corso", "--progetto", "alpha"]);
-        assert!(table.python_argv("task list", &strings(&["--status", "approved,Fatto"])).is_err());
+        assert_eq!(
+            table.python_argv("task list", &list).unwrap(),
+            [
+                "task",
+                "list",
+                "--stato",
+                "Approvato,In corso",
+                "--progetto",
+                "alpha"
+            ]
+        );
+        assert!(
+            table
+                .python_argv("task list", &strings(&["--status", "approved,Fatto"]))
+                .is_err()
+        );
         let none = strings(&["--project", "alpha", "--products", "none"]);
-        assert_eq!(table.python_argv("project set", &none).unwrap(), ["progetto", "set", "--progetto", "alpha", "--prodotti", "nessuno"]);
+        assert_eq!(
+            table.python_argv("project set", &none).unwrap(),
+            [
+                "progetto",
+                "set",
+                "--progetto",
+                "alpha",
+                "--prodotti",
+                "nessuno"
+            ]
+        );
         let repos = strings(&["--project", "alpha", "--products", "o/a,o/b"]);
-        assert_eq!(table.python_argv("project set", &repos).unwrap()[5], "o/a,o/b");
+        assert_eq!(
+            table.python_argv("project set", &repos).unwrap()[5],
+            "o/a,o/b"
+        );
         let both = "schema = 1\n[commands.x]\npython = [\"x\"]\ngroup = \"reads\"\n[commands.x.args]\n\"--y\" = { to = \"--y\", list = true }\n";
-        assert!(Table::from_files([FILES.to_vec(), vec![("x.toml", both)]].concat()).unwrap_err().problem.contains("list"));
+        assert!(
+            Table::from_files([FILES.to_vec(), vec![("x.toml", both)]].concat())
+                .unwrap_err()
+                .problem
+                .contains("list")
+        );
     }
 
     /// Each command of the tracker reaches the prototype's argv: the subcommands, their options, their
@@ -829,27 +1177,165 @@ mod tests {
         let cases: &[(&str, &[&str], &[&str])] = &[
             ("projects", &["--json"], &["--json", "progetti"]),
             ("setup", &[], &["setup"]),
-            ("task status", &["12", "done", "--comment", "c", "--on-behalf-of-owner"], &["task", "stato", "12", "Fatto", "--commento", "c", "--per-conto-del-titolare"]),
-            ("task block", &["12", "--by", "3,#4"], &["task", "blocca", "12", "--da", "3,#4"]),
-            ("task unblock", &["12", "--by", "3", "--reason", "r", "--role", "worker", "--json"], &["--json", "task", "sblocca", "12", "--da", "3", "--motivo", "r", "--ruolo", "worker"]),
+            (
+                "task status",
+                &["12", "done", "--comment", "c", "--on-behalf-of-owner"],
+                &[
+                    "task",
+                    "stato",
+                    "12",
+                    "Fatto",
+                    "--commento",
+                    "c",
+                    "--per-conto-del-titolare",
+                ],
+            ),
+            (
+                "task block",
+                &["12", "--by", "3,#4"],
+                &["task", "blocca", "12", "--da", "3,#4"],
+            ),
+            (
+                "task unblock",
+                &[
+                    "12", "--by", "3", "--reason", "r", "--role", "worker", "--json",
+                ],
+                &[
+                    "--json", "task", "sblocca", "12", "--da", "3", "--motivo", "r", "--ruolo",
+                    "worker",
+                ],
+            ),
             ("task parent", &["12", "3"], &["task", "padre", "12", "3"]),
-            ("task move", &["12", "--project", "beta", "--parent", "7"], &["task", "sposta", "12", "--progetto", "beta", "--padre", "7"]),
-            ("task show", &["12", "--comments", "--since", "2026-01-09T00:00:00Z", "--short"], &["task", "show", "12", "--commenti", "--dal", "2026-01-09T00:00:00Z", "--breve"]),
-            ("task list", &["--ready", "--waiting-on-owner", "--objectives", "--include-closed", "--order", "graph"], &["task", "list", "--pronti", "--aspetta-me", "--obiettivi", "--anche-chiusi", "--ordine", "grafo"]),
-            ("plan", &["--root", "1", "--mermaid", "--max-nodes", "5"], &["piano", "--radice", "1", "--mermaid", "--max-nodi", "5"]),
-            ("project new", &["--id", "x", "--title", "t", "--objective", "o", "--definition-of-done", "d", "--mandate", "m", "--auto-defaults", "no", "--color", "aaaaaa", "--folder", "f"], &["progetto", "new", "--id", "x", "--titolo", "t", "--obiettivo", "o", "--fatto", "d", "--mandato", "m", "--default-automatici", "no", "--colore", "aaaaaa", "--cartella", "f"]),
-            ("project mirror", &["--dry-run", "--pause", "0"], &["progetto", "riempi", "--dry-run", "--pausa", "0"]),
+            (
+                "task move",
+                &["12", "--project", "beta", "--parent", "7"],
+                &["task", "sposta", "12", "--progetto", "beta", "--padre", "7"],
+            ),
+            (
+                "task show",
+                &[
+                    "12",
+                    "--comments",
+                    "--since",
+                    "2026-01-09T00:00:00Z",
+                    "--short",
+                ],
+                &[
+                    "task",
+                    "show",
+                    "12",
+                    "--commenti",
+                    "--dal",
+                    "2026-01-09T00:00:00Z",
+                    "--breve",
+                ],
+            ),
+            (
+                "task list",
+                &[
+                    "--ready",
+                    "--waiting-on-owner",
+                    "--objectives",
+                    "--include-closed",
+                    "--order",
+                    "graph",
+                ],
+                &[
+                    "task",
+                    "list",
+                    "--pronti",
+                    "--aspetta-me",
+                    "--obiettivi",
+                    "--anche-chiusi",
+                    "--ordine",
+                    "grafo",
+                ],
+            ),
+            (
+                "plan",
+                &["--root", "1", "--mermaid", "--max-nodes", "5"],
+                &["piano", "--radice", "1", "--mermaid", "--max-nodi", "5"],
+            ),
+            (
+                "project new",
+                &[
+                    "--id",
+                    "x",
+                    "--title",
+                    "t",
+                    "--objective",
+                    "o",
+                    "--definition-of-done",
+                    "d",
+                    "--mandate",
+                    "m",
+                    "--auto-defaults",
+                    "no",
+                    "--color",
+                    "aaaaaa",
+                    "--folder",
+                    "f",
+                ],
+                &[
+                    "progetto",
+                    "new",
+                    "--id",
+                    "x",
+                    "--titolo",
+                    "t",
+                    "--obiettivo",
+                    "o",
+                    "--fatto",
+                    "d",
+                    "--mandato",
+                    "m",
+                    "--default-automatici",
+                    "no",
+                    "--colore",
+                    "aaaaaa",
+                    "--cartella",
+                    "f",
+                ],
+            ),
+            (
+                "project mirror",
+                &["--dry-run", "--pause", "0"],
+                &["progetto", "riempi", "--dry-run", "--pausa", "0"],
+            ),
             ("init", &["--json"], &["--json", "init"]),
-            ("init plan", &["--owner", "o", "--project-title", "P"], &["init", "piano", "--owner", "o", "--progetto-titolo", "P"]),
-            ("init derive", &["--destination", "d", "--overwrite"], &["init", "ricava", "--destinazione", "d", "--sovrascrivi"]),
-            ("init apply", &["--dry-run", "--json"], &["--json", "init", "applica", "--a-secco"]),
+            (
+                "init plan",
+                &["--owner", "o", "--project-title", "P"],
+                &["init", "piano", "--owner", "o", "--progetto-titolo", "P"],
+            ),
+            (
+                "init derive",
+                &["--destination", "d", "--overwrite"],
+                &["init", "ricava", "--destinazione", "d", "--sovrascrivi"],
+            ),
+            (
+                "init apply",
+                &["--dry-run", "--json"],
+                &["--json", "init", "applica", "--a-secco"],
+            ),
         ];
         for (command, args, python) in cases {
-            assert_eq!(table.python_argv(command, &strings(args)).unwrap(), *python, "{command}");
+            assert_eq!(
+                table.python_argv(command, &strings(args)).unwrap(),
+                *python,
+                "{command}"
+            );
         }
-        let (command, _) = table.split_command(&strings(&["init", "apply", "--dry-run"])).unwrap();
+        let (command, _) = table
+            .split_command(&strings(&["init", "apply", "--dry-run"]))
+            .unwrap();
         assert_eq!(command, "init apply");
-        assert!(table.python_argv("init", &strings(&["--owner", "o"])).is_err(), "options belong to `init plan`");
+        assert!(
+            table
+                .python_argv("init", &strings(&["--owner", "o"]))
+                .is_err(),
+            "options belong to `init plan`"
+        );
     }
 
     /// Every shape of the table that lists its keys refuses one it does not list, and an open shape lets
@@ -860,26 +1346,55 @@ mod tests {
         let unknown = json!({"chiave_nuova": 1});
         for (name, shape) in &table.shapes {
             let item = shape.items_of.as_ref().map(|item| &table.shapes[item]);
-            let value = if item.is_some() { json!([unknown]) } else { unknown.clone() };
+            let value = if item.is_some() {
+                json!([unknown])
+            } else {
+                unknown.clone()
+            };
             let output = table.translate_shape(name, &value, "$");
             if shape.open || item.is_some_and(|item| item.open) {
                 assert_eq!(output.unwrap(), value, "{name} is open");
             } else if shape.key_enum.is_some() {
-                assert!(matches!(output, Err(FacadeError::UnknownEnumValue { .. })), "{name}: {output:?}");
+                assert!(
+                    matches!(output, Err(FacadeError::UnknownEnumValue { .. })),
+                    "{name}: {output:?}"
+                );
             } else {
-                assert!(matches!(output, Err(FacadeError::UnknownKey { .. })), "{name}: {output:?}");
+                assert!(
+                    matches!(output, Err(FacadeError::UnknownKey { .. })),
+                    "{name}: {output:?}"
+                );
             }
         }
-        assert!(table.shapes.len() >= 50, "only {} shapes", table.shapes.len());
+        assert!(
+            table.shapes.len() >= 50,
+            "only {} shapes",
+            table.shapes.len()
+        );
     }
 
     #[test]
     fn positional_values_translate_through_their_enum() {
         let table = Table::embedded();
-        assert_eq!(table.python_argv("task maturity", &strings(&["3", "ready"])).unwrap(), ["task", "maturita", "3", "pronto"]);
-        assert_eq!(table.python_argv("task maturity", &strings(&["3", "draft"])).unwrap(), ["task", "maturita", "3", "abbozzo"]);
+        assert_eq!(
+            table
+                .python_argv("task maturity", &strings(&["3", "ready"]))
+                .unwrap(),
+            ["task", "maturita", "3", "pronto"]
+        );
+        assert_eq!(
+            table
+                .python_argv("task maturity", &strings(&["3", "draft"]))
+                .unwrap(),
+            ["task", "maturita", "3", "abbozzo"]
+        );
         for refused in [&["3", "pronto"][..], &["3", "ready", "4"], &["3", "-x"]] {
-            assert!(table.python_argv("task maturity", &strings(refused)).is_err(), "{refused:?}");
+            assert!(
+                table
+                    .python_argv("task maturity", &strings(refused))
+                    .is_err(),
+                "{refused:?}"
+            );
         }
     }
 
@@ -899,25 +1414,57 @@ mod tests {
     fn a_command_runs_where_the_switch_and_the_machine_allow() {
         let table = Table::embedded();
         let engine = |native, prototype, forced| table.engine("brief", native, prototype, forced);
-        assert_eq!(engine(true, true, None).unwrap(), Engine::Prototype, "the default is the prototype, where there is one");
-        assert_eq!(engine(true, false, None).unwrap(), Engine::Native, "a colleague's machine runs what is ported");
-        assert_eq!(engine(true, true, Some(Engine::Native)).unwrap(), Engine::Native);
-        assert!(matches!(engine(true, false, Some(Engine::Prototype)), Err(FacadeError::NoPrototype(_))));
-        let renew = |native, prototype, forced| table.engine("lock renew", native, prototype, forced);
+        assert_eq!(
+            engine(true, true, None).unwrap(),
+            Engine::Prototype,
+            "the default is the prototype, where there is one"
+        );
+        assert_eq!(
+            engine(true, false, None).unwrap(),
+            Engine::Native,
+            "a colleague's machine runs what is ported"
+        );
+        assert_eq!(
+            engine(true, true, Some(Engine::Native)).unwrap(),
+            Engine::Native
+        );
+        assert!(matches!(
+            engine(true, false, Some(Engine::Prototype)),
+            Err(FacadeError::NoPrototype(_))
+        ));
+        let renew =
+            |native, prototype, forced| table.engine("lock renew", native, prototype, forced);
         assert_eq!(renew(false, true, None).unwrap(), Engine::Prototype);
-        assert!(matches!(renew(false, false, None), Err(FacadeError::NotPorted(_))));
-        assert!(matches!(renew(false, true, Some(Engine::Native)), Err(FacadeError::NotPorted(_))));
+        assert!(matches!(
+            renew(false, false, None),
+            Err(FacadeError::NotPorted(_))
+        ));
+        assert!(matches!(
+            renew(false, true, Some(Engine::Native)),
+            Err(FacadeError::NotPorted(_))
+        ));
     }
 
     /// A switch flipped to native keeps a ported command in the binary even where the prototype is.
     #[test]
     fn a_flipped_switch_keeps_the_command_native() {
-        let mut files: Vec<(&str, &str)> = FILES.iter().copied().filter(|(name, _)| *name != "groups.toml").collect();
+        let mut files: Vec<(&str, &str)> = FILES
+            .iter()
+            .copied()
+            .filter(|(name, _)| *name != "groups.toml")
+            .collect();
         let groups = "schema = 1\n[groups.reads]\nroute = \"prototype\"\n[groups.writes]\nroute = \"prototype\"\n[groups.state]\nroute = \"native\"\n";
         files.push(("groups.toml", groups));
         let table = Table::from_files(files).unwrap();
-        assert_eq!(table.engine("brief", true, true, None).unwrap(), Engine::Native);
-        assert_eq!(table.engine("lock renew", false, true, None).unwrap(), Engine::Prototype, "not ported: the prototype still runs it");
+        assert_eq!(
+            table.engine("brief", true, true, None).unwrap(),
+            Engine::Native
+        );
+        assert_eq!(
+            table.engine("lock renew", false, true, None).unwrap(),
+            Engine::Prototype,
+            "not ported: the prototype still runs it"
+        );
     }
 
     /// The registry of a project is a free block: an open shape lets its keys through as data, and still
@@ -943,24 +1490,69 @@ mod tests {
         let table = Table::from_files([("test.toml", test)]).unwrap();
         let input = json!([{"id": "alpha", "titolo": "A", "colore_a_mano": "blu"}]);
         let output = table.translate_output("things", &input).unwrap();
-        assert_eq!(output, json!([{"id": "alpha", "title": "A", "colore_a_mano": "blu"}]));
+        assert_eq!(
+            output,
+            json!([{"id": "alpha", "title": "A", "colore_a_mano": "blu"}])
+        );
         let collision = table.translate_output("things", &json!([{"titolo": "A", "title": "B"}]));
         assert!(matches!(collision, Err(FacadeError::KeyCollision { .. })));
         let closed = Table::embedded().translate_output("brief", &json!({"colore_a_mano": "blu"}));
-        assert!(matches!(closed, Err(FacadeError::UnknownKey { .. })), "a shape that is not open stays closed");
+        assert!(
+            matches!(closed, Err(FacadeError::UnknownKey { .. })),
+            "a shape that is not open stays closed"
+        );
     }
 
     #[test]
     fn a_table_that_does_not_fit_together_is_refused() {
         let base: Vec<(&str, &str)> = FILES.to_vec();
-        let twice = [base.clone(), vec![("again.toml", "schema = 1\n[enums.maturity]\nabbozzo = \"draft\"\n")]].concat();
-        assert!(Table::from_files(twice).unwrap_err().problem.contains("another file"));
-        let ambiguous = [base.clone(), vec![("x.toml", "schema = 1\n[enums.both]\nuno = \"one\"\nuna = \"one\"\n")]].concat();
-        assert!(Table::from_files(ambiguous).unwrap_err().problem.contains("two values"));
-        let dangling = [base.clone(), vec![("x.toml", "schema = 1\n[commands.x]\npython = [\"x\"]\ngroup = \"nowhere\"\n")]].concat();
-        assert!(Table::from_files(dangling).unwrap_err().problem.contains("does not exist"));
+        let twice = [
+            base.clone(),
+            vec![(
+                "again.toml",
+                "schema = 1\n[enums.maturity]\nabbozzo = \"draft\"\n",
+            )],
+        ]
+        .concat();
+        assert!(
+            Table::from_files(twice)
+                .unwrap_err()
+                .problem
+                .contains("another file")
+        );
+        let ambiguous = [
+            base.clone(),
+            vec![(
+                "x.toml",
+                "schema = 1\n[enums.both]\nuno = \"one\"\nuna = \"one\"\n",
+            )],
+        ]
+        .concat();
+        assert!(
+            Table::from_files(ambiguous)
+                .unwrap_err()
+                .problem
+                .contains("two values")
+        );
+        let dangling = [
+            base.clone(),
+            vec![(
+                "x.toml",
+                "schema = 1\n[commands.x]\npython = [\"x\"]\ngroup = \"nowhere\"\n",
+            )],
+        ]
+        .concat();
+        assert!(
+            Table::from_files(dangling)
+                .unwrap_err()
+                .problem
+                .contains("does not exist")
+        );
         let typo = [base, vec![("x.toml", "schema = 1\n[commands.x]\npython = [\"x\"]\ngroup = \"reads\"\noutptu = \"brief\"\n")]].concat();
-        assert!(Table::from_files(typo).is_err(), "an unknown field of the table is an error");
+        assert!(
+            Table::from_files(typo).is_err(),
+            "an unknown field of the table is an error"
+        );
     }
 
     /// The build embeds the whole folder: a file added for a group is never left out.

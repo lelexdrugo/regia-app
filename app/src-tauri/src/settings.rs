@@ -108,7 +108,8 @@ impl Settings {
     /// The language the app speaks: `<PRODUCT>_LANG` when it is set, then the one chosen here, then the
     /// system's. The variable comes first so that `app-smoke` and a terminal can still ask for one.
     pub fn speaks(&self) -> Language {
-        let variable = std::env::var(regia_identity::env_var("LANG")).is_ok_and(|value| !value.is_empty());
+        let variable =
+            std::env::var(regia_identity::env_var("LANG")).is_ok_and(|value| !value.is_empty());
         match self.language {
             Some(tag) if !variable => tag.language(),
             _ => Language::detect(),
@@ -144,7 +145,10 @@ pub struct Store {
 
 /// One key of the file, read as `T`, or `None` when it is missing or holds a value the app does not know.
 fn key<T: for<'de> Deserialize<'de>>(table: &toml::Table, name: &str) -> Option<T> {
-    table.get(name).cloned().and_then(|value| value.try_into().ok())
+    table
+        .get(name)
+        .cloned()
+        .and_then(|value| value.try_into().ok())
 }
 
 impl Store {
@@ -177,7 +181,9 @@ impl Store {
     /// Writes the fields of `change` and keeps every other key of the file, then answers what is saved. The
     /// file is replaced whole, through a temporary one, so a crash leaves the old one or the new one.
     pub fn change(&self, change: SettingsChange) -> Result<Settings, String> {
-        let path = self.path().ok_or("this system has no configuration folder")?;
+        let path = self
+            .path()
+            .ok_or("this system has no configuration folder")?;
         let mut table = self.table();
         let mut set = |name: &str, value: Option<&'static str>| {
             if let Some(value) = value {
@@ -214,7 +220,9 @@ impl Login {
 
     #[cfg(any(test, feature = "smoke"))]
     pub fn answered(answer: impl Fn(bool) -> Result<(), String> + Send + Sync + 'static) -> Login {
-        Login { answer: Some(Box::new(answer)) }
+        Login {
+            answer: Some(Box::new(answer)),
+        }
     }
 
     /// Adds the app to the programs opened at login, or takes it away.
@@ -224,7 +232,11 @@ impl Login {
         }
         use tauri_plugin_autostart::ManagerExt as _;
         let manager = app.autolaunch();
-        let done = if on { manager.enable() } else { manager.disable() };
+        let done = if on {
+            manager.enable()
+        } else {
+            manager.disable()
+        };
         done.map_err(|error| error.to_string())
     }
 }
@@ -247,7 +259,8 @@ pub fn first_paint(page: &str, settings: &Settings) -> Option<String> {
         settings.direction.name(),
         settings.density.name()
     );
-    page.contains("<html>").then(|| page.replacen("<html>", &root, 1))
+    page.contains("<html>")
+        .then(|| page.replacen("<html>", &root, 1))
 }
 
 /// The app's files as Tauri serves them, with `index.html` drawn in the saved settings (`first_paint`). Every
@@ -290,7 +303,9 @@ impl<R: Runtime> tauri::Assets<R> for Assets<R> {
         if key.as_ref() != "/index.html" {
             return Some(file);
         }
-        let drawn = std::str::from_utf8(&file).ok().and_then(|page| first_paint(page, &self.store.load()));
+        let drawn = std::str::from_utf8(&file)
+            .ok()
+            .and_then(|page| first_paint(page, &self.store.load()));
         Some(drawn.map_or(file, |page| Cow::Owned(page.into_bytes())))
     }
 
@@ -309,35 +324,75 @@ mod tests {
 
     /// A folder of its own under the workspace's `target/`, emptied first: never the user's configuration.
     fn folder(name: &str) -> PathBuf {
-        let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../target/test-settings").join(name);
+        let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("../../target/test-settings")
+            .join(name);
         let _ = std::fs::remove_dir_all(&dir);
         dir
     }
 
     fn page() -> String {
         let path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../ui/dist/index.html");
-        std::fs::read_to_string(path).expect("app/ui/dist/index.html: build.rs refuses to build without it")
+        std::fs::read_to_string(path)
+            .expect("app/ui/dist/index.html: build.rs refuses to build without it")
     }
 
     #[test]
     fn without_a_file_the_app_is_in_the_defaults() {
         let store = Store::new(Some(folder("none")));
-        assert_eq!(store.load(), Settings { direction: Direction::Montaggio, density: Density::Compact, language: None, open_at_login: false });
+        assert_eq!(
+            store.load(),
+            Settings {
+                direction: Direction::Montaggio,
+                density: Density::Compact,
+                language: None,
+                open_at_login: false
+            }
+        );
         assert_eq!(Store::new(None).load(), Settings::default());
-        assert!(Store::new(None).change(SettingsChange::default()).is_err(), "no folder, nothing to write");
+        assert!(
+            Store::new(None).change(SettingsChange::default()).is_err(),
+            "no folder, nothing to write"
+        );
     }
 
     #[test]
     fn a_change_is_saved_and_read_back_and_other_keys_stay() {
         let dir = folder("change");
         std::fs::create_dir_all(&dir).unwrap();
-        std::fs::write(dir.join(FILE), "future = \"kept\"\ndensity = \"comfortable\"\n").unwrap();
+        std::fs::write(
+            dir.join(FILE),
+            "future = \"kept\"\ndensity = \"comfortable\"\n",
+        )
+        .unwrap();
         let store = Store::new(Some(dir.clone()));
-        let saved = store.change(SettingsChange { direction: Some(Direction::Nero), ..Default::default() }).unwrap();
-        assert_eq!(saved, Settings { direction: Direction::Nero, density: Density::Comfortable, language: None, open_at_login: false });
-        let saved = store.change(SettingsChange { language: Some(LanguageTag::It), ..Default::default() }).unwrap();
+        let saved = store
+            .change(SettingsChange {
+                direction: Some(Direction::Nero),
+                ..Default::default()
+            })
+            .unwrap();
+        assert_eq!(
+            saved,
+            Settings {
+                direction: Direction::Nero,
+                density: Density::Comfortable,
+                language: None,
+                open_at_login: false
+            }
+        );
+        let saved = store
+            .change(SettingsChange {
+                language: Some(LanguageTag::It),
+                ..Default::default()
+            })
+            .unwrap();
         assert_eq!(saved.language, Some(LanguageTag::It));
-        assert_eq!(saved.direction, Direction::Nero, "a change leaves the other fields as they were");
+        assert_eq!(
+            saved.direction,
+            Direction::Nero,
+            "a change leaves the other fields as they were"
+        );
         let text = std::fs::read_to_string(dir.join(FILE)).unwrap();
         assert!(text.contains("future = \"kept\""), "{text}");
         assert!(!dir.join("interface.toml.partial").exists());
@@ -349,10 +404,28 @@ mod tests {
         let dir = folder("login");
         let store = Store::new(Some(dir.clone()));
         assert!(!store.load().open_at_login);
-        let saved = store.change(SettingsChange { open_at_login: Some(true), ..Default::default() }).unwrap();
+        let saved = store
+            .change(SettingsChange {
+                open_at_login: Some(true),
+                ..Default::default()
+            })
+            .unwrap();
         assert!(saved.open_at_login);
-        assert!(std::fs::read_to_string(dir.join(FILE)).unwrap().contains("open_at_login = true"));
-        assert!(store.change(SettingsChange { density: Some(Density::Comfortable), ..Default::default() }).unwrap().open_at_login, "kept");
+        assert!(
+            std::fs::read_to_string(dir.join(FILE))
+                .unwrap()
+                .contains("open_at_login = true")
+        );
+        assert!(
+            store
+                .change(SettingsChange {
+                    density: Some(Density::Comfortable),
+                    ..Default::default()
+                })
+                .unwrap()
+                .open_at_login,
+            "kept"
+        );
         std::fs::write(dir.join(FILE), "open_at_login = \"yes\"\n").unwrap();
         assert!(!store.load().open_at_login);
     }
@@ -361,7 +434,11 @@ mod tests {
     fn a_value_the_app_does_not_know_reads_as_the_default() {
         let dir = folder("unknown");
         std::fs::create_dir_all(&dir).unwrap();
-        std::fs::write(dir.join(FILE), "direction = \"purple\"\ndensity = 3\nlanguage = \"fr\"\n").unwrap();
+        std::fs::write(
+            dir.join(FILE),
+            "direction = \"purple\"\ndensity = 3\nlanguage = \"fr\"\n",
+        )
+        .unwrap();
         assert_eq!(Store::new(Some(dir.clone())).load(), Settings::default());
         std::fs::write(dir.join(FILE), "not toml at all [").unwrap();
         assert_eq!(Store::new(Some(dir)).load(), Settings::default());
@@ -369,37 +446,77 @@ mod tests {
 
     #[test]
     fn the_saved_language_is_spoken_unless_the_variable_asks_for_one() {
-        let saved = Settings { language: Some(LanguageTag::It), ..Default::default() };
-        let asked = std::env::var(regia_identity::env_var("LANG")).is_ok_and(|value| !value.is_empty());
-        let expected = if asked { Language::detect() } else { Language::It };
+        let saved = Settings {
+            language: Some(LanguageTag::It),
+            ..Default::default()
+        };
+        let asked =
+            std::env::var(regia_identity::env_var("LANG")).is_ok_and(|value| !value.is_empty());
+        let expected = if asked {
+            Language::detect()
+        } else {
+            Language::It
+        };
         assert_eq!(saved.speaks(), expected);
-        assert_eq!(Settings::default().speaks(), Language::detect(), "nothing saved: the variable, then the system");
+        assert_eq!(
+            Settings::default().speaks(),
+            Language::detect(),
+            "nothing saved: the variable, then the system"
+        );
     }
 
     #[test]
     fn the_change_refuses_a_field_it_does_not_know() {
         let known: SettingsChange = serde_json::from_str(r#"{"direction":"foglio"}"#).unwrap();
         assert_eq!(known.direction, Some(Direction::Foglio));
-        for refused in [r#"{"theme":"nero"}"#, r#"{"direction":"purple"}"#, r#"{"direction":"<script>"}"#, r#"{"path":"/x"}"#] {
-            assert!(serde_json::from_str::<SettingsChange>(refused).is_err(), "{refused}");
+        for refused in [
+            r#"{"theme":"nero"}"#,
+            r#"{"direction":"purple"}"#,
+            r#"{"direction":"<script>"}"#,
+            r#"{"path":"/x"}"#,
+        ] {
+            assert!(
+                serde_json::from_str::<SettingsChange>(refused).is_err(),
+                "{refused}"
+            );
         }
     }
 
     #[test]
     fn the_served_page_is_drawn_in_the_saved_settings() {
         let page = page();
-        assert_eq!(page.matches("<html").count(), 1, "one root element, written bare: {page}");
+        assert_eq!(
+            page.matches("<html").count(),
+            1,
+            "one root element, written bare: {page}"
+        );
         for (direction, density) in [
             (Direction::Montaggio, Density::Compact),
             (Direction::Foglio, Density::Comfortable),
             (Direction::Nero, Density::Compact),
         ] {
-            let settings = Settings { direction, density, language: Some(LanguageTag::It), open_at_login: false };
+            let settings = Settings {
+                direction,
+                density,
+                language: Some(LanguageTag::It),
+                open_at_login: false,
+            };
             let drawn = first_paint(&page, &settings).expect("index.html has a bare <html>");
             let start = drawn.find("<html").unwrap();
             let root = &drawn[start..=start + drawn[start..].find('>').unwrap()];
-            assert!(root.ends_with(&format!("data-dir=\"{}\" data-density=\"{}\">", direction.name(), density.name())), "{root}");
-            assert_eq!(drawn.replacen(root, "<html>", 1), page, "only the root element changes");
+            assert!(
+                root.ends_with(&format!(
+                    "data-dir=\"{}\" data-density=\"{}\">",
+                    direction.name(),
+                    density.name()
+                )),
+                "{root}"
+            );
+            assert_eq!(
+                drawn.replacen(root, "<html>", 1),
+                page,
+                "only the root element changes"
+            );
         }
     }
 
@@ -411,18 +528,32 @@ mod tests {
         let settings = Store::new(Some(dir)).load();
         assert_eq!(settings, Settings::default());
         let drawn = first_paint(&page(), &settings).unwrap();
-        assert!(!drawn.contains("script>alert") && !drawn.contains("onload"), "{drawn}");
+        assert!(
+            !drawn.contains("script>alert") && !drawn.contains("onload"),
+            "{drawn}"
+        );
         assert!(drawn.contains("data-dir=\"montaggio\""));
     }
 
     #[test]
     fn the_window_colour_is_the_ground_of_tokens_css() {
-        let css = std::fs::read_to_string(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../ui/src/tokens.css")).unwrap();
+        let css = std::fs::read_to_string(
+            PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../ui/src/tokens.css"),
+        )
+        .unwrap();
         for direction in [Direction::Montaggio, Direction::Foglio, Direction::Nero] {
-            let block = css.split(&format!("[data-dir=\"{}\"]", direction.name())).nth(1).expect("the direction's block");
+            let block = css
+                .split(&format!("[data-dir=\"{}\"]", direction.name()))
+                .nth(1)
+                .expect("the direction's block");
             let ground = block.split("--ground:").nth(1).unwrap().trim_start()[..7].to_lowercase();
             let Color(r, g, b, _) = direction.ground();
-            assert_eq!(ground, format!("#{r:02x}{g:02x}{b:02x}"), "{}", direction.name());
+            assert_eq!(
+                ground,
+                format!("#{r:02x}{g:02x}{b:02x}"),
+                "{}",
+                direction.name()
+            );
         }
     }
 }

@@ -38,20 +38,41 @@ impl WriteLock {
             match OpenOptions::new().write(true).create_new(true).open(&path) {
                 Ok(mut file) => {
                     // Who holds it, for the error of a writer that waits in vain: the process and the instant.
-                    let holder = format!("{} {}\n", std::process::id(), chrono::Utc::now().format("%Y-%m-%dT%H:%M:%SZ"));
+                    let holder = format!(
+                        "{} {}\n",
+                        std::process::id(),
+                        chrono::Utc::now().format("%Y-%m-%dT%H:%M:%SZ")
+                    );
                     let _ = file.write_all(holder.as_bytes());
-                    return Ok(WriteLock { path, file: Some(file) });
+                    return Ok(WriteLock {
+                        path,
+                        file: Some(file),
+                    });
                 }
                 // Held; on Windows also a lock file that its holder is removing.
-                Err(error) if matches!(error.kind(), ErrorKind::AlreadyExists | ErrorKind::PermissionDenied) => {}
-                Err(source) => return Err(MoviolaError::Write { file: file_shown, source }),
+                Err(error)
+                    if matches!(
+                        error.kind(),
+                        ErrorKind::AlreadyExists | ErrorKind::PermissionDenied
+                    ) => {}
+                Err(source) => {
+                    return Err(MoviolaError::Write {
+                        file: file_shown,
+                        source,
+                    });
+                }
             }
             if fs::symlink_metadata(&path).is_ok_and(|metadata| metadata.file_type().is_symlink()) {
                 return Err(MoviolaError::Link(file_shown));
             }
             if Instant::now() >= deadline {
-                let holder = fs::read_to_string(&path).map(|text| text.trim().to_owned()).unwrap_or_default();
-                return Err(MoviolaError::Busy { file: file_shown, holder });
+                let holder = fs::read_to_string(&path)
+                    .map(|text| text.trim().to_owned())
+                    .unwrap_or_default();
+                return Err(MoviolaError::Busy {
+                    file: file_shown,
+                    holder,
+                });
             }
             std::thread::sleep(pause);
             pause = (pause * 2).min(Duration::from_millis(20));
@@ -87,7 +108,10 @@ mod tests {
     use super::*;
 
     fn folder(tag: &str) -> PathBuf {
-        let dir = std::env::temp_dir().join(format!("regia-core-moviola-lock-{}-{tag}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!(
+            "regia-core-moviola-lock-{}-{tag}",
+            std::process::id()
+        ));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
         dir
@@ -100,9 +124,20 @@ mod tests {
         assert_eq!(dir, ".regia/moviola");
         let snapshots = format!("{dir}/{}", format().snapshots);
         assert!(is_transient(&format!("{dir}/{}", format().lock)));
-        assert!(is_transient(&format!("{snapshots}/01M5AN40800000000000000001.json.7{}", super::super::store::TEMPORARY)));
-        assert!(is_transient(&format!("{dir}/{}.7{}", format().milestones, super::super::store::TEMPORARY)));
-        for kept in [format!("{dir}/{}", format().milestones), format!("{dir}/{}", format().directions), format!("{snapshots}/01M5AN40800000000000000001.json")] {
+        assert!(is_transient(&format!(
+            "{snapshots}/01M5AN40800000000000000001.json.7{}",
+            super::super::store::TEMPORARY
+        )));
+        assert!(is_transient(&format!(
+            "{dir}/{}.7{}",
+            format().milestones,
+            super::super::store::TEMPORARY
+        )));
+        for kept in [
+            format!("{dir}/{}", format().milestones),
+            format!("{dir}/{}", format().directions),
+            format!("{snapshots}/01M5AN40800000000000000001.json"),
+        ] {
             assert!(!is_transient(&kept), "{kept}");
         }
     }
@@ -122,11 +157,18 @@ mod tests {
             })
         };
         std::thread::sleep(Duration::from_millis(100));
-        assert!(receiver.try_recv().is_err(), "the second writer went in while the first held the lock");
+        assert!(
+            receiver.try_recv().is_err(),
+            "the second writer went in while the first held the lock"
+        );
         drop(first);
         waiting.join().unwrap();
         receiver.recv().unwrap();
-        assert_eq!(fs::read_dir(&dir).unwrap().count(), 0, "the lock is not left in the folder");
+        assert_eq!(
+            fs::read_dir(&dir).unwrap().count(),
+            0,
+            "the lock is not left in the folder"
+        );
         let _ = fs::remove_dir_all(&dir);
     }
 }

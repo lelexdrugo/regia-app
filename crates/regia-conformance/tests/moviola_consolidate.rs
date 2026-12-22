@@ -37,7 +37,10 @@ mod common;
 use common::Bin;
 
 /// The product's binary, of another package: built (or found fresh) first.
-const BINARIES: [Bin; 1] = [Bin { package: "regia-cli", name: regia_identity::BIN_NAME }];
+const BINARIES: [Bin; 1] = [Bin {
+    package: "regia-cli",
+    name: regia_identity::BIN_NAME,
+}];
 
 /// How a `consolidate` step runs on the product.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -51,7 +54,11 @@ enum Via {
 /// The prototype's command line and its JSON, in the names the owner decided for the product (#491, Decision A): the
 /// arguments, then the keys, the prototype's first. A key missing here fails the test that meets it; an argument
 /// missing here passes as it is, as a value or the wrong argument of a case does.
-const ARGUMENTS: [(&str, &[&str]); 3] = [("consolida", &["moviola", "consolidate"]), ("--progetto", &["--project"]), ("--registro", &["--registry"])];
+const ARGUMENTS: [(&str, &[&str]); 3] = [
+    ("consolida", &["moviola", "consolidate"]),
+    ("--progetto", &["--project"]),
+    ("--registro", &["--registry"]),
+];
 const KEYS: [(&str, &str); 10] = [
     ("progetto", "project"),
     ("aggregati", "aggregates"),
@@ -74,7 +81,9 @@ const TEMPORARY: &str = "<temp>";
 const REFUSED: &str = "regia-moviola-refused-store";
 
 fn fixtures() -> PathBuf {
-    workspace_root().join("fixtures").join("moviola-consolidate")
+    workspace_root()
+        .join("fixtures")
+        .join("moviola-consolidate")
 }
 
 /// The recording, read with the keys in their order: the records of a step go to the store as written.
@@ -83,15 +92,24 @@ fn recording() -> Json {
 }
 
 fn cases(recording: &Json) -> &[Json] {
-    recording.as_object().unwrap().value("cases").as_list().unwrap()
+    recording
+        .as_object()
+        .unwrap()
+        .value("cases")
+        .as_list()
+        .unwrap()
 }
 
 fn text<'a>(step: &'a Object, key: &str) -> &'a str {
-    step.value(key).as_str().unwrap_or_else(|| panic!("`{key}` of a step"))
+    step.value(key)
+        .as_str()
+        .unwrap_or_else(|| panic!("`{key}` of a step"))
 }
 
 fn instant(text: &str) -> DateTime<Utc> {
-    DateTime::parse_from_rfc3339(text).unwrap().with_timezone(&Utc)
+    DateTime::parse_from_rfc3339(text)
+        .unwrap()
+        .with_timezone(&Utc)
 }
 
 /// A value of the product as `serde_json` reads it, for a comparison that does not depend on the keys' order.
@@ -100,11 +118,20 @@ fn value(json: &Json) -> Value {
 }
 
 fn object(pairs: Vec<(&str, Json)>) -> Json {
-    Json::Object(pairs.into_iter().map(|(key, value)| (key.to_owned(), value)).collect())
+    Json::Object(
+        pairs
+            .into_iter()
+            .map(|(key, value)| (key.to_owned(), value))
+            .collect(),
+    )
 }
 
 fn int(value: impl TryInto<i128>) -> Json {
-    Json::Int(value.try_into().unwrap_or_else(|_| panic!("a count past i128")))
+    Json::Int(
+        value
+            .try_into()
+            .unwrap_or_else(|_| panic!("a count past i128")),
+    )
 }
 
 fn ints(values: &[i128]) -> Json {
@@ -128,12 +155,17 @@ fn upserted(stats: Upserted) -> Json {
 }
 
 fn pruned(stats: Pruned) -> Json {
-    object(vec![("eliminati", int(stats.removed)), ("trattenuti_non_consolidati", int(stats.kept_unconsolidated))])
+    object(vec![
+        ("eliminati", int(stats.removed)),
+        ("trattenuti_non_consolidati", int(stats.kept_unconsolidated)),
+    ])
 }
 
 /// A path as the oracle writes it: under the case's folder, `<root>` and `/`.
 fn shown(path: &Path, root: &Path) -> String {
-    let relative = path.strip_prefix(root).unwrap_or_else(|_| panic!("{} is not under {}", path.display(), root.display()));
+    let relative = path
+        .strip_prefix(root)
+        .unwrap_or_else(|_| panic!("{} is not under {}", path.display(), root.display()));
     format!("<root>/{}", relative.to_string_lossy().replace('\\', "/"))
 }
 
@@ -144,7 +176,10 @@ fn consolidated(outcome: &Consolidated, root: &Path) -> Json {
         ("ricalcolati", ints(&outcome.recomputed)),
         ("rinviati_in_corso", ints(&outcome.deferred_in_progress)),
         ("solo_report", ints(&outcome.report_only)),
-        ("senza_campi_di_processo", ints(&outcome.without_process_fields)),
+        (
+            "senza_campi_di_processo",
+            ints(&outcome.without_process_fields),
+        ),
         ("file", Json::Str(shown(&outcome.file, root))),
         ("potatura", pruned(outcome.pruning)),
     ])
@@ -160,15 +195,33 @@ fn report(report: &Report) -> Json {
         ("round", optional(report.round)),
         ("sessione", report.session.clone()),
         ("sottoagenti", optional(report.subagents)),
-        ("controlli", Json::List(report.checks.iter().cloned().map(Json::Object).collect())),
+        (
+            "controlli",
+            Json::List(report.checks.iter().cloned().map(Json::Object).collect()),
+        ),
         ("ha_controlli", Json::Bool(report.has_checks)),
         ("ha_processo", Json::Bool(report.has_process)),
-        ("difetti_chiusi", Json::List(report.closed_defects.iter().cloned().map(Json::Str).collect())),
+        (
+            "difetti_chiusi",
+            Json::List(
+                report
+                    .closed_defects
+                    .iter()
+                    .cloned()
+                    .map(Json::Str)
+                    .collect(),
+            ),
+        ),
     ])
 }
 
 fn records(step: &Object) -> Vec<Object> {
-    step.value("records").as_list().unwrap().iter().map(|record| record.as_object().unwrap().clone()).collect()
+    step.value("records")
+        .as_list()
+        .unwrap()
+        .iter()
+        .map(|record| record.as_object().unwrap().clone())
+        .collect()
 }
 
 /// The instant the oracle writes for the store's clock.
@@ -182,7 +235,9 @@ fn without_stamps(text: &str) -> String {
     while let Some(at) = rest.find(marker) {
         let (before, after) = rest.split_at(at + marker.len());
         out.push_str(before);
-        let instant = after.get(..20).filter(|candidate| candidate.ends_with('Z') && DateTime::parse_from_rfc3339(candidate).is_ok());
+        let instant = after.get(..20).filter(|candidate| {
+            candidate.ends_with('Z') && DateTime::parse_from_rfc3339(candidate).is_ok()
+        });
         match instant {
             Some(instant) => {
                 out.push_str(STAMP);
@@ -204,9 +259,16 @@ fn snapshot(root: &Path) -> BTreeMap<String, String> {
                 walk(&path, root, out);
                 continue;
             }
-            let name = path.strip_prefix(root).unwrap().to_string_lossy().replace('\\', "/");
+            let name = path
+                .strip_prefix(root)
+                .unwrap()
+                .to_string_lossy()
+                .replace('\\', "/");
             let mut text = String::from_utf8(fs::read(&path).unwrap()).unwrap();
-            if path.file_name().is_some_and(|file| file == "consolidati.json") {
+            if path
+                .file_name()
+                .is_some_and(|file| file == "consolidati.json")
+            {
                 text = without_stamps(&text);
             }
             out.insert(name, text);
@@ -238,7 +300,9 @@ fn registry_text(step: &Object, root: &Path) -> String {
     let entries = entries
         .iter()
         .map(|entry| match entry.as_list().unwrap() {
-            [Json::Str(id), Json::Str(folder)] => json!({"id": id, "cartella": root.join(folder).display().to_string()}),
+            [Json::Str(id), Json::Str(folder)] => {
+                json!({"id": id, "cartella": root.join(folder).display().to_string()})
+            }
             [Json::Str(id), Json::Null] => json!({"id": id}),
             other => panic!("a registry's entry {other:?}"),
         })
@@ -270,11 +334,14 @@ fn command_store(step: &Object, root: &Path) -> Option<PathBuf> {
 /// names one, the variable out of the environment otherwise. Nothing of the machine's dossier or engine.
 fn launch(args: &[String], step: &Object, root: &Path, registry: Option<&Path>) -> Ran {
     common::built(&BINARIES);
-    let launch = own_folders(regia_exec::harness::launch(&regia_binary(), args, root), &root.join("rt"))
-        .env(&env_var("NOW"), text(step, "now"))
-        .env(&env_var("LANG"), "it")
-        .without(&env_var("ENGINE"))
-        .without(&prototype_env_var("HOME"));
+    let launch = own_folders(
+        regia_exec::harness::launch(&regia_binary(), args, root),
+        &root.join("rt"),
+    )
+    .env(&env_var("NOW"), text(step, "now"))
+    .env(&env_var("LANG"), "it")
+    .without(&env_var("ENGINE"))
+    .without(&prototype_env_var("HOME"));
     let launch = match command_store(step, root) {
         Some(folder) => launch.env(moviola::folder_variable(), folder),
         None => launch.without(moviola::folder_variable()),
@@ -285,17 +352,23 @@ fn launch(args: &[String], step: &Object, root: &Path, registry: Option<&Path>) 
     };
     let output = launch.run().expect("run the product's binary");
     let text = |bytes: Vec<u8>| lf(&String::from_utf8(bytes).expect("the product writes UTF-8"));
-    Ran { exit: output.status.code(), stdout: text(output.stdout), stderr: text(output.stderr) }
+    Ran {
+        exit: output.status.code(),
+        stdout: text(output.stdout),
+        stderr: text(output.stderr),
+    }
 }
 
 /// The prototype's arguments in the product's names (`ARGUMENTS`); any other, a value or the wrong argument of a case,
 /// as it is.
 fn translated(args: &[&str]) -> Vec<String> {
     args.iter()
-        .flat_map(|arg| match ARGUMENTS.iter().find(|(prototype, _)| prototype == arg) {
-            Some((_, product)) => product.iter().map(|word| (*word).to_owned()).collect(),
-            None => vec![(*arg).to_owned()],
-        })
+        .flat_map(
+            |arg| match ARGUMENTS.iter().find(|(prototype, _)| prototype == arg) {
+                Some((_, product)) => product.iter().map(|word| (*word).to_owned()).collect(),
+                None => vec![(*arg).to_owned()],
+            },
+        )
         .collect()
 }
 
@@ -315,12 +388,23 @@ fn in_the_prototype_s_names(value: Value, root: &Path) -> Value {
             fields
                 .into_iter()
                 .map(|(key, value)| {
-                    let (prototype, _) = KEYS.iter().find(|(_, product)| *product == key).unwrap_or_else(|| panic!("`{key}`: a key the owner did not decide"));
-                    ((*prototype).to_owned(), in_the_prototype_s_names(value, root))
+                    let (prototype, _) = KEYS
+                        .iter()
+                        .find(|(_, product)| *product == key)
+                        .unwrap_or_else(|| panic!("`{key}`: a key the owner did not decide"));
+                    (
+                        (*prototype).to_owned(),
+                        in_the_prototype_s_names(value, root),
+                    )
                 })
                 .collect(),
         ),
-        Value::Array(items) => Value::Array(items.into_iter().map(|item| in_the_prototype_s_names(item, root)).collect()),
+        Value::Array(items) => Value::Array(
+            items
+                .into_iter()
+                .map(|item| in_the_prototype_s_names(item, root))
+                .collect(),
+        ),
         Value::String(text) => Value::String(relative(&text, root)),
         other => other,
     }
@@ -331,7 +415,10 @@ fn in_the_prototype_s_names(value: Value, root: &Path) -> Value {
 fn scrubbed(text: &str, root: &Path) -> String {
     text.replace(&registry_file(root).display().to_string(), "<registry>")
         .replace(&root.display().to_string(), "<root>")
-        .replace(&regia_store::temporary_folder().display().to_string(), TEMPORARY)
+        .replace(
+            &regia_store::temporary_folder().display().to_string(),
+            TEMPORARY,
+        )
 }
 
 /// A `consolidate` step through `moviola consolidate`: a registry beside the case's folder names its dossier, with
@@ -342,15 +429,33 @@ fn through_the_command(step: &Object, root: &Path) -> Result<Json, String> {
     let entries = json!([{"id": text(step, "project"), "cartella": root.join("project").display().to_string()}]);
     fs::write(&registry, entries.to_string()).unwrap();
     let file = registry.display().to_string();
-    let ran = launch(&translated(&["consolida", "--progetto", text(step, "project"), "--registro", &file]), step, root, None);
+    let ran = launch(
+        &translated(&[
+            "consolida",
+            "--progetto",
+            text(step, "project"),
+            "--registro",
+            &file,
+        ]),
+        step,
+        root,
+        None,
+    );
     match ran.exit {
         Some(0) => {
-            assert_eq!(ran.stderr, "", "`moviola consolidate` said something when it succeeded");
-            let printed: Value = serde_json::from_str(&ran.stdout).unwrap_or_else(|error| panic!("not JSON ({error}): {}", ran.stdout));
+            assert_eq!(
+                ran.stderr, "",
+                "`moviola consolidate` said something when it succeeded"
+            );
+            let printed: Value = serde_json::from_str(&ran.stdout)
+                .unwrap_or_else(|error| panic!("not JSON ({error}): {}", ran.stdout));
             Ok(pyjson::loads(&in_the_prototype_s_names(printed, root).to_string()).unwrap())
         }
         Some(1) if ran.stdout.is_empty() && ran.stderr.starts_with(ERROR) => Err(ran.stderr),
-        _ => panic!("`moviola consolidate` exited {:?}: {}{}", ran.exit, ran.stdout, ran.stderr),
+        _ => panic!(
+            "`moviola consolidate` exited {:?}: {}{}",
+            ran.exit, ran.stdout, ran.stderr
+        ),
     }
 }
 
@@ -360,36 +465,68 @@ fn through_the_command(step: &Object, root: &Path) -> Result<Json, String> {
 /// refusal when it exits 2, and otherwise a sentence of the catalog that starts as the prototype's, word for word as far
 /// as the step's `same_up_to`. A store in the temporary folder is never made.
 fn command_step(step: &Object, recorded: &Object, root: &Path, what: &str) {
-    let args: Vec<&str> = step.value("args").as_list().unwrap().iter().map(|arg| arg.as_str().unwrap()).collect();
+    let args: Vec<&str> = step
+        .value("args")
+        .as_list()
+        .unwrap()
+        .iter()
+        .map(|arg| arg.as_str().unwrap())
+        .collect();
     let ran = launch(&translated(&args), step, root, Some(&registry_file(root)));
     let exit = match recorded.value("exit") {
         Json::Int(code) => i32::try_from(*code).unwrap(),
         other => panic!("{what}: an exit {other:?}"),
     };
-    assert_eq!(ran.exit, Some(exit), "{what}: the exit; stdout {:?}, stderr {:?}", ran.stdout, ran.stderr);
+    assert_eq!(
+        ran.exit,
+        Some(exit),
+        "{what}: the exit; stdout {:?}, stderr {:?}",
+        ran.stdout,
+        ran.stderr
+    );
     match recorded.value("stdout") {
         Json::Null => assert_eq!(ran.stdout, "", "{what}: stdout"),
         json => {
-            let printed: Value = serde_json::from_str(&ran.stdout).unwrap_or_else(|error| panic!("{what}: not JSON ({error}): {}", ran.stdout));
-            assert_eq!(in_the_prototype_s_names(printed, root), value(json), "{what}: the JSON");
+            let printed: Value = serde_json::from_str(&ran.stdout)
+                .unwrap_or_else(|error| panic!("{what}: not JSON ({error}): {}", ran.stdout));
+            assert_eq!(
+                in_the_prototype_s_names(printed, root),
+                value(json),
+                "{what}: the JSON"
+            );
         }
     }
     let said = scrubbed(&ran.stderr, root);
     let prototype = recorded.value("stderr").as_str().unwrap();
     match exit {
         0 => assert_eq!(said, prototype, "{what}: stderr"),
-        2 => assert!(!said.trim().is_empty(), "{what}: the parser refused in silence"),
+        2 => assert!(
+            !said.trim().is_empty(),
+            "{what}: the parser refused in silence"
+        ),
         _ => {
-            let words = step.get("same_up_to").and_then(Json::as_str).map_or(ERROR, |marker| {
-                let at = prototype.find(marker).unwrap_or_else(|| panic!("{what}: no {marker:?} in the prototype's {prototype:?}"));
-                &prototype[..at + marker.len()]
-            });
-            assert!(said.starts_with(ERROR) && said.starts_with(words), "{what}: the product said {said:?}, the prototype {prototype:?}");
+            let words = step
+                .get("same_up_to")
+                .and_then(Json::as_str)
+                .map_or(ERROR, |marker| {
+                    let at = prototype.find(marker).unwrap_or_else(|| {
+                        panic!("{what}: no {marker:?} in the prototype's {prototype:?}")
+                    });
+                    &prototype[..at + marker.len()]
+                });
+            assert!(
+                said.starts_with(ERROR) && said.starts_with(words),
+                "{what}: the product said {said:?}, the prototype {prototype:?}"
+            );
         }
     }
     if step.value("store").as_str() == Some(TEMPORARY) {
         let refused = command_store(step, root).unwrap();
-        assert!(!refused.exists(), "{what}: the product made {}", refused.display());
+        assert!(
+            !refused.exists(),
+            "{what}: the product made {}",
+            refused.display()
+        );
     }
 }
 
@@ -410,15 +547,31 @@ fn execute(step: &Object, root: &Path, via: Via) -> Result<Json, String> {
             Json::Null
         }
         op @ ("write" | "report") => {
-            let path = if op == "write" { root.join(text(step, "path")) } else { project.join(".regia").join("report").join(text(step, "name")) };
+            let path = if op == "write" {
+                root.join(text(step, "path"))
+            } else {
+                project
+                    .join(".regia")
+                    .join("report")
+                    .join(text(step, "name"))
+            };
             fs::create_dir_all(path.parent().unwrap()).unwrap();
             fs::write(path, text(step, "text")).unwrap();
             Json::Null
         }
         "upsert" => {
-            let remove: Vec<String> =
-                step.get("remove").and_then(Json::as_list).unwrap_or_default().iter().map(|key| key.as_str().unwrap().to_owned()).collect();
-            upserted(store().upsert(&records(step), &remove, now()).map_err(error)?)
+            let remove: Vec<String> = step
+                .get("remove")
+                .and_then(Json::as_list)
+                .unwrap_or_default()
+                .iter()
+                .map(|key| key.as_str().unwrap().to_owned())
+                .collect();
+            upserted(
+                store()
+                    .upsert(&records(step), &remove, now())
+                    .map_err(error)?,
+            )
         }
         "mark" => {
             let records = records(step);
@@ -427,16 +580,37 @@ fn execute(step: &Object, root: &Path, via: Via) -> Result<Json, String> {
                 other => panic!("a task {other:?}"),
             };
             // The prototype takes the instant from its clock, which the recording leaves out.
-            store().mark_consolidated(text(step, "project"), task, &records.iter().collect::<Vec<_>>(), Utc::now()).map_err(error)?;
+            store()
+                .mark_consolidated(
+                    text(step, "project"),
+                    task,
+                    &records.iter().collect::<Vec<_>>(),
+                    Utc::now(),
+                )
+                .map_err(error)?;
             Json::Null
         }
         "prune" => pruned(store().prune(now()).map_err(error)?),
         "consolidate" => match via {
-            Via::Library => consolidated(&moviola::consolidate(text(step, "project"), &project, &store(), now()).map_err(error)?, root),
+            Via::Library => consolidated(
+                &moviola::consolidate(text(step, "project"), &project, &store(), now())
+                    .map_err(error)?,
+                root,
+            ),
             Via::Command => through_the_command(step, root)?,
         },
         "read" => Json::List(
-            store().read().map_err(error)?.iter().map(|(key, record)| Json::List(vec![Json::Str(key.to_owned()), Json::Object(record.clone())])).collect(),
+            store()
+                .read()
+                .map_err(error)?
+                .iter()
+                .map(|(key, record)| {
+                    Json::List(vec![
+                        Json::Str(key.to_owned()),
+                        Json::Object(record.clone()),
+                    ])
+                })
+                .collect(),
         ),
         "consolidated" => {
             let mut out = Object::new();
@@ -454,15 +628,25 @@ fn execute(step: &Object, root: &Path, via: Via) -> Result<Json, String> {
             Json::Object(out)
         }
         "front_matter" => Json::Object(moviola::front_matter(text(step, "text"))),
-        "reports" => Json::List(moviola::read_reports(&project).map_err(error)?.iter().map(report).collect()),
-        "fingerprint" => Json::Str(moviola::fingerprint(&records(step).iter().collect::<Vec<_>>())?),
+        "reports" => Json::List(
+            moviola::read_reports(&project)
+                .map_err(error)?
+                .iter()
+                .map(report)
+                .collect(),
+        ),
+        "fingerprint" => Json::Str(moviola::fingerprint(
+            &records(step).iter().collect::<Vec<_>>(),
+        )?),
         other => panic!("a step the oracle does not know: {other}"),
     })
 }
 
 /// The folder of a case for the product, emptied.
 fn case_folder(name: &str) -> PathBuf {
-    let root = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("moviola-consolidate").join(name);
+    let root = PathBuf::from(env!("CARGO_TARGET_TMPDIR"))
+        .join("moviola-consolidate")
+        .join(name);
     let _ = fs::remove_dir_all(&root);
     fs::create_dir_all(&root).unwrap();
     root
@@ -470,7 +654,11 @@ fn case_folder(name: &str) -> PathBuf {
 
 /// Whether a recorded case has a `consolidate` step, which runs through the command too.
 fn consolidates(case: &Object) -> bool {
-    case.value("steps").as_list().unwrap().iter().any(|step| step.as_object().unwrap().value("op").as_str() == Some("consolidate"))
+    case.value("steps")
+        .as_list()
+        .unwrap()
+        .iter()
+        .any(|step| step.as_object().unwrap().value("op").as_str() == Some("consolidate"))
 }
 
 /// Runs the recorded case `name` on the product, step by step, its `consolidate` steps `via` the library or the
@@ -492,12 +680,26 @@ fn run(name: &str, via: Via) {
         let expected = step.value("expected").as_object().unwrap();
         let what = format!("{name}, step {at} ({}, {via:?})", text(step, "op"));
         if text(step, "op") == "command" {
-            command_step(step, expected.value("result").as_object().unwrap(), &root, &what);
+            command_step(
+                step,
+                expected.value("result").as_object().unwrap(),
+                &root,
+                &what,
+            );
         } else {
             match (expected.get("error"), execute(step, &root, via)) {
-                (Some(raised), Ok(result)) => panic!("{what}: the prototype raised {raised:?}, the product gave {}", pyjson::dumps(&result)),
-                (None, Err(error)) => panic!("{what}: the product failed where the prototype did not: {error}"),
-                (None, Ok(result)) => assert_eq!(value(&result), value(expected.value("result")), "{what}: the result"),
+                (Some(raised), Ok(result)) => panic!(
+                    "{what}: the prototype raised {raised:?}, the product gave {}",
+                    pyjson::dumps(&result)
+                ),
+                (None, Err(error)) => {
+                    panic!("{what}: the product failed where the prototype did not: {error}")
+                }
+                (None, Ok(result)) => assert_eq!(
+                    value(&result),
+                    value(expected.value("result")),
+                    "{what}: the result"
+                ),
                 (Some(_), Err(_)) => {}
             }
         }
@@ -647,12 +849,27 @@ fn without_a_store_nothing_fails_and_no_store_is_made() {
     let project = root.join("project");
     let reports = project.join(".regia").join("report");
     fs::create_dir_all(&reports).unwrap();
-    fs::write(reports.join("2026-11-02-7-a.md"), "---\ntipo: done\ntask: 7\nround: 2\n---\n").unwrap();
+    fs::write(
+        reports.join("2026-11-02-7-a.md"),
+        "---\ntipo: done\ntask: 7\nround: 2\n---\n",
+    )
+    .unwrap();
     let store = ActivityStore::new(root.join("no-store"));
-    let outcome = moviola::consolidate("alpha", &project, &store, instant("2026-11-26T00:00:00Z")).unwrap();
-    assert_eq!((outcome.aggregates, outcome.report_only.clone(), outcome.recomputed.clone()), (1, vec![7], vec![]));
+    let outcome =
+        moviola::consolidate("alpha", &project, &store, instant("2026-11-26T00:00:00Z")).unwrap();
+    assert_eq!(
+        (
+            outcome.aggregates,
+            outcome.report_only.clone(),
+            outcome.recomputed.clone()
+        ),
+        (1, vec![7], vec![])
+    );
     assert_eq!(outcome.pruning, Pruned::default());
-    assert!(!root.join("no-store").exists(), "the store's folder was made");
+    assert!(
+        !root.join("no-store").exists(),
+        "the store's folder was made"
+    );
     let rows = fs::read_to_string(moviola::aggregates_file(&project)).unwrap();
     let row = pyjson::loads(rows.trim_end()).unwrap();
     let row = row.as_object().unwrap();
@@ -672,15 +889,31 @@ fn a_row_past_the_reader_s_limits_is_an_error_and_the_file_stays() {
     let text = "{\"task\": 3, \"round\": NaN}\nnot json\n";
     fs::write(&file, text).unwrap();
     let store = ActivityStore::new(root.join("no-store"));
-    assert!(moviola::consolidate("alpha", &project, &store, instant("2026-11-26T00:00:00Z")).is_err());
+    assert!(
+        moviola::consolidate("alpha", &project, &store, instant("2026-11-26T00:00:00Z")).is_err()
+    );
     assert_eq!(fs::read_to_string(&file).unwrap(), text);
 }
 
 /// The copy of the prototype in `REGIA_HOME`.
 fn prototype() -> PathBuf {
-    let home = std::env::var_os(prototype_env_var("HOME")).filter(|value| !value.is_empty()).map(PathBuf::from);
-    let home = home.unwrap_or_else(|| panic!("set {} to a copy of the prototype's tools/", prototype_env_var("HOME")));
-    assert!(home.join("tools").join("moviola").join("consolida.py").is_file(), "no tools/moviola/consolida.py in {}", home.display());
+    let home = std::env::var_os(prototype_env_var("HOME"))
+        .filter(|value| !value.is_empty())
+        .map(PathBuf::from);
+    let home = home.unwrap_or_else(|| {
+        panic!(
+            "set {} to a copy of the prototype's tools/",
+            prototype_env_var("HOME")
+        )
+    });
+    assert!(
+        home.join("tools")
+            .join("moviola")
+            .join("consolida.py")
+            .is_file(),
+        "no tools/moviola/consolida.py in {}",
+        home.display()
+    );
     home
 }
 
@@ -688,7 +921,11 @@ fn prototype() -> PathBuf {
 #[ignore = "needs a copy of the prototype in REGIA_HOME"]
 fn the_prototype_gives_the_recorded_answers() {
     let home = prototype();
-    let script = workspace_root().join("crates").join("regia-conformance").join("oracle").join("consolidate_oracle.py");
+    let script = workspace_root()
+        .join("crates")
+        .join("regia-conformance")
+        .join("oracle")
+        .join("consolidate_oracle.py");
     let work = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("moviola-consolidate-oracle");
     let _ = fs::remove_dir_all(&work);
     fs::create_dir_all(&work).unwrap();
@@ -701,12 +938,20 @@ fn the_prototype_gives_the_recorded_answers() {
         .run()
         .expect("run the oracle");
     let stdout = String::from_utf8_lossy(&output.stdout).replace("\r\n", "\n");
-    assert_eq!(output.status.code(), Some(0), "{}", String::from_utf8_lossy(&output.stderr));
+    assert_eq!(
+        output.status.code(),
+        Some(0),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
     let recorded = fixtures().join("oracle.json");
     if std::env::var_os("RECORD_MOVIOLA_CONSOLIDATE").is_some() {
         fs::write(&recorded, &stdout).unwrap();
     }
     let answers: Value = serde_json::from_str(&stdout).unwrap();
     let kept: Value = serde_json::from_str(&fs::read_to_string(&recorded).unwrap()).unwrap();
-    assert_eq!(answers, kept, "the prototype's answers changed: record them again");
+    assert_eq!(
+        answers, kept,
+        "the prototype's answers changed: record them again"
+    );
 }

@@ -12,7 +12,11 @@ use crate::{Holder, LeaseEntry, LockState, ProjectId, Store, StoreError, TaskNum
 fn store(label: &str) -> Store {
     // The unit test's executable is in `target/<profile>/deps`: a folder the temporary-folder refusal lets in.
     let exe = std::env::current_exe().expect("the test's executable");
-    let dir: PathBuf = exe.parent().expect("deps folder").join("store-faults").join(label);
+    let dir: PathBuf = exe
+        .parent()
+        .expect("deps folder")
+        .join("store-faults")
+        .join(label);
     if dir.exists() {
         std::fs::remove_dir_all(&dir).unwrap_or_else(|error| panic!("{}: {error}", dir.display()));
     }
@@ -33,7 +37,9 @@ fn secs(secs: u64) -> Ttl {
 
 fn held_ttl(store: &Store) -> Option<serde_json::Value> {
     let status = store.lock_status(&project()).expect("status");
-    status.lock().and_then(|view| view.field(crate::ViewField::TtlS).cloned())
+    status
+        .lock()
+        .and_then(|view| view.field(crate::ViewField::TtlS).cloned())
 }
 
 /// `test_errore_transitorio_di_apertura_viene_ritentato`: "unable to open database file" twice, as a file an
@@ -41,12 +47,24 @@ fn held_ttl(store: &Store) -> Option<serde_json::Value> {
 #[test]
 fn a_transient_error_at_open_is_retried() {
     let store = store("transient-open");
-    assert_eq!(store.acquire_lock(&project(), &holder("a"), secs(60)).unwrap().state(), LockState::Taken);
+    assert_eq!(
+        store
+            .acquire_lock(&project(), &holder("a"), secs(60))
+            .unwrap()
+            .state(),
+        LockState::Taken
+    );
     let before = store.db.faults().opens();
     store.db.faults().fail_next_opens(2);
-    let renewed = store.renew_lock(&project(), &holder("a"), secs(120)).unwrap();
+    let renewed = store
+        .renew_lock(&project(), &holder("a"), secs(120))
+        .unwrap();
     assert_eq!(renewed.state(), LockState::Renewed);
-    assert_eq!(store.db.faults().opens() - before, 3, "two failed attempts and the one that worked");
+    assert_eq!(
+        store.db.faults().opens() - before,
+        3,
+        "two failed attempts and the one that worked"
+    );
     assert_eq!(held_ttl(&store), Some(serde_json::json!(120)));
 }
 
@@ -55,7 +73,9 @@ fn a_transient_error_at_open_is_retried() {
 fn a_persistent_error_at_open_is_an_error_after_the_attempts() {
     let store = store("persistent-open");
     store.db.faults().fail_next_opens(1000);
-    let error = store.acquire_lock(&project(), &holder("a"), secs(60)).expect_err("an error, not an outcome");
+    let error = store
+        .acquire_lock(&project(), &holder("a"), secs(60))
+        .expect_err("an error, not an outcome");
     assert!(matches!(error, StoreError::Unavailable { .. }), "{error:?}");
     assert_eq!(store.db.faults().opens(), 40, "the prototype's RETRY_IO");
 }
@@ -66,16 +86,26 @@ fn a_persistent_error_at_open_is_an_error_after_the_attempts() {
 #[test]
 fn a_persistent_commit_error_keeps_the_previous_document() {
     let store = store("persistent-commit");
-    assert_eq!(store.acquire_lock(&project(), &holder("a"), secs(60)).unwrap().state(), LockState::Taken);
+    assert_eq!(
+        store
+            .acquire_lock(&project(), &holder("a"), secs(60))
+            .unwrap()
+            .state(),
+        LockState::Taken
+    );
     store.db.faults().fail_commits(true);
-    let error = store.renew_lock(&project(), &holder("a"), secs(120)).expect_err("a failed commit is an error");
+    let error = store
+        .renew_lock(&project(), &holder("a"), secs(120))
+        .expect_err("a failed commit is an error");
     assert!(matches!(error, StoreError::WriteFailed(_)), "{error:?}");
     store.db.faults().fail_commits(false);
     assert_eq!(held_ttl(&store), Some(serde_json::json!(60)));
     let status = store.lock_status(&project()).unwrap();
     assert_eq!(status.lock().and_then(|view| view.holder()), Some("a"));
-    let mut left: Vec<String> =
-        std::fs::read_dir(store.folder()).unwrap().map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned()).collect();
+    let mut left: Vec<String> = std::fs::read_dir(store.folder())
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
+        .collect();
     left.sort();
     assert_eq!(left, [crate::database_name()]);
 }
@@ -88,11 +118,23 @@ fn a_write_that_is_not_persisted_does_not_confirm_a_lease() {
     let task = TaskNumber::new(12);
     store.db.faults().fail_commits(true);
     let first = store.acquire_lease(task, &project(), &holder("first"), secs(3600));
-    assert!(first.as_ref().map_or(true, |outcome| !outcome.is_ok()), "success was declared for a lease never stored: {first:?}");
+    assert!(
+        first.as_ref().map_or(true, |outcome| !outcome.is_ok()),
+        "success was declared for a lease never stored: {first:?}"
+    );
     store.db.faults().fail_commits(false);
-    assert!(store.leases(false).unwrap().is_empty(), "the failed write left a row");
-    let second = store.acquire_lease(task, &project(), &holder("second"), secs(3600)).unwrap();
-    assert_eq!(second.state(), LockState::Taken, "the failed write must not block the next holder");
+    assert!(
+        store.leases(false).unwrap().is_empty(),
+        "the failed write left a row"
+    );
+    let second = store
+        .acquire_lease(task, &project(), &holder("second"), secs(3600))
+        .unwrap();
+    assert_eq!(
+        second.state(),
+        LockState::Taken,
+        "the failed write must not block the next holder"
+    );
     let holders: Vec<Option<String>> = store
         .leases(false)
         .unwrap()
@@ -110,9 +152,17 @@ fn a_write_that_is_not_persisted_does_not_confirm_a_lease() {
 #[test]
 fn an_error_after_the_commit_does_not_turn_the_success_into_an_error() {
     let store = store("after-commit");
-    assert_eq!(store.acquire_lock(&project(), &holder("a"), secs(60)).unwrap().state(), LockState::Taken);
+    assert_eq!(
+        store
+            .acquire_lock(&project(), &holder("a"), secs(60))
+            .unwrap()
+            .state(),
+        LockState::Taken
+    );
     store.db.faults().fail_closes(true);
-    let renewed = store.renew_lock(&project(), &holder("a"), secs(120)).expect("the commit happened: not an error");
+    let renewed = store
+        .renew_lock(&project(), &holder("a"), secs(120))
+        .expect("the commit happened: not an error");
     assert!(renewed.is_ok(), "{renewed:?}");
     assert_eq!(renewed.state(), LockState::Renewed);
     store.db.faults().fail_closes(false);

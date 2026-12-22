@@ -47,7 +47,10 @@ fn install() -> Result<(), String> {
         // SAFETY: the handler is a plain function that lives as long as the process and only stores an atomic.
         let previous = unsafe { libc::signal(signal, handler as libc::sighandler_t) };
         if previous == libc::SIG_ERR {
-            return Err(format!("signal {signal}: {}", std::io::Error::last_os_error()));
+            return Err(format!(
+                "signal {signal}: {}",
+                std::io::Error::last_os_error()
+            ));
         }
     }
     Ok(())

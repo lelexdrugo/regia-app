@@ -8,11 +8,14 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
-use regia_agents::{Dry, LaunchError, LaunchRequest, LaunchSurface, ProbeConsent, Receipt, SurfaceKind, WakeOutcome, WakeUp};
+use regia_agents::{
+    Dry, LaunchError, LaunchRequest, LaunchSurface, ProbeConsent, Receipt, SurfaceKind,
+    WakeOutcome, WakeUp,
+};
 use regia_controller::engine::native::{Processes, StoreLock, process_alive};
 use regia_controller::engine::{
-    Controller, ControllerLock, Folders, LaunchedStep, Liveness, LockLost, Options, Ports, Precheck, PrecheckRun, Signals, StateError, Steps,
-    TickError, UnknownBudget,
+    Controller, ControllerLock, Folders, LaunchedStep, Liveness, LockLost, Options, Ports,
+    Precheck, PrecheckRun, Signals, StateError, Steps, TickError, UnknownBudget,
 };
 use regia_exec::{Effort, ModelId};
 use regia_store::{Holder, ManualClock, ProjectId, Store, Ttl, WallTime};
@@ -35,7 +38,13 @@ fn ready(id: &str) -> Value {
 }
 
 /// A run of the precheck that printed this line, as `test_controller.esito` builds it.
-fn line(outcome: &str, reason: &str, projects: Value, exit: Option<i32>, budget: Option<Value>) -> PrecheckRun {
+fn line(
+    outcome: &str,
+    reason: &str,
+    projects: Value,
+    exit: Option<i32>,
+    budget: Option<Value>,
+) -> PrecheckRun {
     let code = exit.unwrap_or(match outcome {
         "new-activity" | "terminal-state" => 0,
         "idle" => 3,
@@ -50,7 +59,13 @@ fn line(outcome: &str, reason: &str, projects: Value, exit: Option<i32>, budget:
 }
 
 fn work(projects: &[&str]) -> PrecheckRun {
-    line("new-activity", "pronti", Value::Array(projects.iter().map(|id| ready(id)).collect()), None, None)
+    line(
+        "new-activity",
+        "pronti",
+        Value::Array(projects.iter().map(|id| ready(id)).collect()),
+        None,
+        None,
+    )
 }
 
 fn nothing() -> PrecheckRun {
@@ -58,7 +73,13 @@ fn nothing() -> PrecheckRun {
 }
 
 fn idle_budget(budget: Value) -> PrecheckRun {
-    line("idle", "budget", json!([entry("a", "idle", "budget")]), None, Some(budget))
+    line(
+        "idle",
+        "budget",
+        json!([entry("a", "idle", "budget")]),
+        None,
+        Some(budget),
+    )
 }
 
 // ---------- the fakes ----------
@@ -71,9 +92,16 @@ struct FakePrecheck {
 
 impl Precheck for FakePrecheck {
     fn run(&self, projects: &[String], timeout_s: f64) -> PrecheckRun {
-        self.calls.lock().unwrap().push((projects.to_vec(), timeout_s));
+        self.calls
+            .lock()
+            .unwrap()
+            .push((projects.to_vec(), timeout_s));
         let mut answers = self.answers.lock().unwrap();
-        if answers.len() > 1 { answers.remove(0) } else { answers[0].clone() }
+        if answers.len() > 1 {
+            answers.remove(0)
+        } else {
+            answers[0].clone()
+        }
     }
 }
 
@@ -105,11 +133,22 @@ struct FakeSurface {
 
 impl FakeSurface {
     fn new(pid: Option<u32>) -> FakeSurface {
-        FakeSurface { pid, failing: BTreeSet::new(), calls: Mutex::new(Vec::new()), after: Mutex::new(None), wakes: AtomicUsize::new(0) }
+        FakeSurface {
+            pid,
+            failing: BTreeSet::new(),
+            calls: Mutex::new(Vec::new()),
+            after: Mutex::new(None),
+            wakes: AtomicUsize::new(0),
+        }
     }
 
     fn projects(&self) -> Vec<String> {
-        self.calls.lock().unwrap().iter().map(|request| request.label.as_str().to_owned()).collect()
+        self.calls
+            .lock()
+            .unwrap()
+            .iter()
+            .map(|request| request.label.as_str().to_owned())
+            .collect()
     }
 }
 
@@ -151,7 +190,9 @@ impl ControllerLock for FakeLock {
     fn renew(&self) -> Result<(), StateError> {
         let n = self.renewals.fetch_add(1, Ordering::SeqCst) + 1;
         match *self.lost_from.lock().unwrap() {
-            Some(from) if n >= from => Err(StateError::LockLost(LockLost("another controller is active".to_owned()))),
+            Some(from) if n >= from => Err(StateError::LockLost(LockLost(
+                "another controller is active".to_owned(),
+            ))),
             _ => Ok(()),
         }
     }
@@ -168,7 +209,10 @@ impl Signals for FakeSignals {
         if let Some(failure) = self.failure.lock().unwrap().clone() {
             return Err(failure);
         }
-        self.written.lock().unwrap().push((project.to_owned(), value));
+        self.written
+            .lock()
+            .unwrap()
+            .push((project.to_owned(), value));
         Ok(())
     }
 }
@@ -183,11 +227,18 @@ struct FakeSteps {
 
 impl Steps for FakeSteps {
     fn launched(&self, step: &LaunchedStep<'_>, at: f64) -> Result<String, StateError> {
-        self.launched.lock().unwrap().push((step.project.to_owned(), at));
+        self.launched
+            .lock()
+            .unwrap()
+            .push((step.project.to_owned(), at));
         if let Some(after) = self.after.lock().unwrap().as_mut() {
             after(step.project);
         }
-        Ok(format!("{}/{}", step.project, step.receipt.session.clone().unwrap_or_default()))
+        Ok(format!(
+            "{}/{}",
+            step.project,
+            step.receipt.session.clone().unwrap_or_default()
+        ))
     }
 
     fn finished(&self, key: &str, _at: f64) -> Result<(), StateError> {
@@ -226,12 +277,21 @@ struct Harness {
 impl Harness {
     fn new(answers: Vec<PrecheckRun>, pid: Option<u32>) -> Harness {
         let folder = std::env::current_dir().unwrap().display().to_string();
-        let map = ["a", "b", "c"].iter().map(|id| ((*id).to_owned(), Some(folder.clone()))).collect();
+        let map = ["a", "b", "c"]
+            .iter()
+            .map(|id| ((*id).to_owned(), Some(folder.clone())))
+            .collect();
         let fake_lock = Arc::new(FakeLock::default());
         Harness {
             clock: ManualClock::fixed(WallTime::parse_iso(T0).unwrap()),
-            precheck: Arc::new(FakePrecheck { answers: Mutex::new(answers), calls: Mutex::new(Vec::new()) }),
-            folders: Arc::new(FakeFolders { map, hook: Mutex::new(None) }),
+            precheck: Arc::new(FakePrecheck {
+                answers: Mutex::new(answers),
+                calls: Mutex::new(Vec::new()),
+            }),
+            folders: Arc::new(FakeFolders {
+                map,
+                hook: Mutex::new(None),
+            }),
             surface: Arc::new(FakeSurface::new(pid)),
             lock: fake_lock.clone(),
             fake_lock,
@@ -242,7 +302,11 @@ impl Harness {
     }
 
     fn options() -> Options {
-        Options { model: Some(ModelId::parse("opus").unwrap()), effort: Some(Effort::High), ..Options::default() }
+        Options {
+            model: Some(ModelId::parse("opus").unwrap()),
+            effort: Some(Effort::High),
+            ..Options::default()
+        }
     }
 
     fn controller(&self, options: Options) -> Controller {
@@ -266,7 +330,12 @@ impl Harness {
 }
 
 fn actions(record: &Value) -> Vec<String> {
-    record["progetti"].as_array().unwrap().iter().map(|row| row["azione"].as_str().unwrap().to_owned()).collect()
+    record["progetti"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|row| row["azione"].as_str().unwrap().to_owned())
+        .collect()
 }
 
 // ---------- TestPrecheck ----------
@@ -283,24 +352,71 @@ fn a_precheck_without_new_activity_launches_nothing() {
         }
     }
     let cases: Vec<(PrecheckRun, &str)> = vec![
-        (line("idle", "attesa-del-titolare", json!([{"id": "a", "esito": "idle"}]), None, None), "attesa-idle"),
-        (line("error", "tracker", Value::Null, None, None), "attesa-errore"),
+        (
+            line(
+                "idle",
+                "attesa-del-titolare",
+                json!([{"id": "a", "esito": "idle"}]),
+                None,
+                None,
+            ),
+            "attesa-idle",
+        ),
+        (
+            line("error", "tracker", Value::Null, None, None),
+            "attesa-errore",
+        ),
         (PrecheckRun::from_output(Some(1), ""), "attesa-errore"),
-        (PrecheckRun::failed("timeout after 120 s"), "attesa-precheck-guasto"),
-        (PrecheckRun::from_output(Some(2), ""), "attesa-exit-inatteso"),
+        (
+            PrecheckRun::failed("timeout after 120 s"),
+            "attesa-precheck-guasto",
+        ),
+        (
+            PrecheckRun::from_output(Some(2), ""),
+            "attesa-exit-inatteso",
+        ),
         (PrecheckRun::from_output(Some(0), ""), "attesa-incoerente"),
-        (PrecheckRun { exit: Some(0), ..line("idle", "nessun-evento", json!([ready("a")]), Some(3), None) }, "attesa-incoerente"),
-        (PrecheckRun { exit: Some(0), ..line("new-activity", "pronti", json!([ready("a")]), Some(3), None) }, "attesa-incoerente"),
+        (
+            PrecheckRun {
+                exit: Some(0),
+                ..line("idle", "nessun-evento", json!([ready("a")]), Some(3), None)
+            },
+            "attesa-incoerente",
+        ),
+        (
+            PrecheckRun {
+                exit: Some(0),
+                ..line("new-activity", "pronti", json!([ready("a")]), Some(3), None)
+            },
+            "attesa-incoerente",
+        ),
         (truncated, "attesa-payload-troncato"),
-        (line("new-activity", "pronti", json!([entry("a", "idle", "budget")]), None, None), "attesa-incoerente"),
+        (
+            line(
+                "new-activity",
+                "pronti",
+                json!([entry("a", "idle", "budget")]),
+                None,
+                None,
+            ),
+            "attesa-incoerente",
+        ),
     ];
     for (run, decision) in cases {
         let h = Harness::new(vec![run.clone()], Some(4242));
         let record = h.controller(Harness::options()).tick(false).unwrap();
         assert_eq!(record["decisione"], json!(decision), "{run:?}");
-        assert!(h.surface.calls.lock().unwrap().is_empty(), "{decision}: nothing launched");
+        assert!(
+            h.surface.calls.lock().unwrap().is_empty(),
+            "{decision}: nothing launched"
+        );
         if decision == "attesa-precheck-guasto" {
-            assert!(record["precheck"]["errore"].as_str().unwrap().contains("timeout"));
+            assert!(
+                record["precheck"]["errore"]
+                    .as_str()
+                    .unwrap()
+                    .contains("timeout")
+            );
         }
         if decision == "attesa-idle" {
             assert_eq!(record["precheck"]["motivo"], "attesa-del-titolare");
@@ -311,9 +427,15 @@ fn a_precheck_without_new_activity_launches_nothing() {
 #[test]
 fn the_precheck_gets_the_projects_and_the_timeout() {
     let h = Harness::new(vec![nothing()], None);
-    let options = Options { projects: vec!["a".to_owned(), "b".to_owned()], ..Harness::options() };
+    let options = Options {
+        projects: vec!["a".to_owned(), "b".to_owned()],
+        ..Harness::options()
+    };
     h.controller(options).tick(false).unwrap();
-    assert_eq!(*h.precheck.calls.lock().unwrap(), vec![(vec!["a".to_owned(), "b".to_owned()], 120.0)]);
+    assert_eq!(
+        *h.precheck.calls.lock().unwrap(),
+        vec![(vec!["a".to_owned(), "b".to_owned()], 120.0)]
+    );
 }
 
 // ---------- TestLanci ----------
@@ -327,8 +449,20 @@ fn exit_0_launches_a_step_with_its_prompt_model_and_effort() {
     assert_eq!(record["lanciati"][0]["sessione"], "sess-a");
     assert_eq!(record["lanciati"][0]["pid"], 4242);
     let request = h.surface.calls.lock().unwrap()[0].clone();
-    assert_eq!((request.model.unwrap().as_str(), request.effort.unwrap().as_str()), ("opus", "high"));
-    for part in ["regia step start --project a", "ONE orchestrator step", "\"progetti\":[{", "\"id\":\"a\"", "§1.3"] {
+    assert_eq!(
+        (
+            request.model.unwrap().as_str(),
+            request.effort.unwrap().as_str()
+        ),
+        ("opus", "high")
+    );
+    for part in [
+        "regia step start --project a",
+        "ONE orchestrator step",
+        "\"progetti\":[{",
+        "\"id\":\"a\"",
+        "§1.3",
+    ] {
         assert!(request.prompt.contains(part), "{part}");
     }
 }
@@ -336,10 +470,20 @@ fn exit_0_launches_a_step_with_its_prompt_model_and_effort() {
 #[test]
 fn model_and_effort_from_the_options() {
     let h = Harness::new(vec![work(&["a"])], Some(4242));
-    let options = Options { model: Some(ModelId::parse("sonnet").unwrap()), effort: Some(Effort::Medium), ..Harness::options() };
+    let options = Options {
+        model: Some(ModelId::parse("sonnet").unwrap()),
+        effort: Some(Effort::Medium),
+        ..Harness::options()
+    };
     h.controller(options).tick(false).unwrap();
     let request = h.surface.calls.lock().unwrap()[0].clone();
-    assert_eq!((request.model.unwrap().as_str(), request.effort.unwrap().as_str()), ("sonnet", "medium"));
+    assert_eq!(
+        (
+            request.model.unwrap().as_str(),
+            request.effort.unwrap().as_str()
+        ),
+        ("sonnet", "medium")
+    );
 }
 
 #[test]
@@ -350,11 +494,25 @@ fn no_second_step_while_the_first_lives_another_once_it_ended() {
     c.tick(false).unwrap();
     h.advance(900.0);
     let record = c.tick(false).unwrap();
-    assert_eq!((actions(&record), record["decisione"].clone(), record["passi_vivi"].clone()), (vec!["saltato-passo-vivo".to_owned()], json!("nessun-lancio"), json!(["a"])));
+    assert_eq!(
+        (
+            actions(&record),
+            record["decisione"].clone(),
+            record["passi_vivi"].clone()
+        ),
+        (
+            vec!["saltato-passo-vivo".to_owned()],
+            json!("nessun-lancio"),
+            json!(["a"])
+        )
+    );
     h.liveness.alive.lock().unwrap().clear();
     h.advance(900.0);
     let record = c.tick(false).unwrap();
-    assert_eq!(record["passi_finiti"], json!([{"progetto": "a", "perche": "terminato"}]));
+    assert_eq!(
+        record["passi_finiti"],
+        json!([{"progetto": "a", "perche": "terminato"}])
+    );
     assert_eq!(h.surface.projects(), ["a", "a"]);
     assert_eq!(*h.steps.finished.lock().unwrap(), ["a/sess-a"]);
 }
@@ -363,7 +521,10 @@ fn no_second_step_while_the_first_lives_another_once_it_ended() {
 fn past_the_limit_a_step_counts_no_more_even_alive() {
     let h = Harness::new(vec![work(&["a"])], Some(4242));
     h.liveness.alive.lock().unwrap().insert(4242);
-    let mut c = h.controller(Options { step_limit_s: 3600.0, ..Harness::options() });
+    let mut c = h.controller(Options {
+        step_limit_s: 3600.0,
+        ..Harness::options()
+    });
     c.tick(false).unwrap();
     h.advance(3599.0);
     c.tick(false).unwrap();
@@ -371,7 +532,10 @@ fn past_the_limit_a_step_counts_no_more_even_alive() {
     h.advance(2.0);
     let record = c.tick(false).unwrap();
     assert_eq!(h.surface.projects().len(), 2);
-    assert_eq!(record["passi_finiti"], json!([{"progetto": "a", "perche": "tetto"}]));
+    assert_eq!(
+        record["passi_finiti"],
+        json!([{"progetto": "a", "perche": "tetto"}])
+    );
     assert_eq!(Options::default().step_limit_s, 3600.0);
 }
 
@@ -386,7 +550,10 @@ fn without_a_pid_the_window_of_grace_holds() {
     h.advance(2.0);
     let record = c.tick(false).unwrap();
     assert_eq!(h.surface.projects().len(), 2);
-    assert_eq!(record["passi_finiti"], json!([{"progetto": "a", "perche": "senza pid: grazia finita"}]));
+    assert_eq!(
+        record["passi_finiti"],
+        json!([{"progetto": "a", "perche": "senza pid: grazia finita"}])
+    );
 }
 
 #[test]
@@ -394,9 +561,15 @@ fn one_step_a_tick_and_one_a_project() {
     let h = Harness::new(vec![work(&["a", "b"])], Some(4242));
     h.liveness.alive.lock().unwrap().insert(4242);
     let mut c = h.controller(Harness::options());
-    assert_eq!(actions(&c.tick(false).unwrap()), ["lanciato", "rinviato-limite-giro"]);
+    assert_eq!(
+        actions(&c.tick(false).unwrap()),
+        ["lanciato", "rinviato-limite-giro"]
+    );
     h.advance(900.0);
-    assert_eq!(actions(&c.tick(false).unwrap()), ["saltato-passo-vivo", "lanciato"]);
+    assert_eq!(
+        actions(&c.tick(false).unwrap()),
+        ["saltato-passo-vivo", "lanciato"]
+    );
     h.advance(900.0);
     c.tick(false).unwrap();
     assert_eq!(h.surface.projects(), ["a", "b"]);
@@ -405,52 +578,104 @@ fn one_step_a_tick_and_one_a_project() {
 #[test]
 fn the_steps_of_a_tick_are_an_option() {
     let h = Harness::new(vec![work(&["a", "b", "c"])], Some(4242));
-    let record = h.controller(Options { max_steps: 2, ..Harness::options() }).tick(false).unwrap();
-    let launched: Vec<&str> = record["lanciati"].as_array().unwrap().iter().map(|x| x["progetto"].as_str().unwrap()).collect();
+    let record = h
+        .controller(Options {
+            max_steps: 2,
+            ..Harness::options()
+        })
+        .tick(false)
+        .unwrap();
+    let launched: Vec<&str> = record["lanciati"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|x| x["progetto"].as_str().unwrap())
+        .collect();
     assert_eq!(launched, ["a", "b"]);
 }
 
 #[test]
 fn a_terminal_state_goes_first_with_the_reporting_prompt() {
-    let h = Harness::new(vec![line("terminal-state", "stallo", json!([ready("a"), entry("b", "terminal-state", "stallo")]), None, None)], Some(4242));
+    let h = Harness::new(
+        vec![line(
+            "terminal-state",
+            "stallo",
+            json!([ready("a"), entry("b", "terminal-state", "stallo")]),
+            None,
+            None,
+        )],
+        Some(4242),
+    );
     h.controller(Harness::options()).tick(false).unwrap();
     let request = h.surface.calls.lock().unwrap()[0].clone();
     assert_eq!(request.label.as_str(), "b");
-    assert!(request.prompt.contains("REPORTS") && request.prompt.contains("does NOT start with `regia step start`"));
+    assert!(
+        request.prompt.contains("REPORTS")
+            && request
+                .prompt
+                .contains("does NOT start with `regia step start`")
+    );
     assert!(!request.prompt.contains("regia step start --project b"));
 }
 
 #[test]
 fn a_failed_launch_is_recorded_retried_at_each_tick_and_leaves_its_place() {
     let mut h = Harness::new(vec![work(&["a", "b"])], Some(4242));
-    Arc::get_mut(&mut h.surface).unwrap().failing.insert("a".to_owned());
+    Arc::get_mut(&mut h.surface)
+        .unwrap()
+        .failing
+        .insert("a".to_owned());
     h.liveness.alive.lock().unwrap().insert(4242);
     let mut c = h.controller(Harness::options());
     let record = c.tick(false).unwrap();
     assert_eq!(actions(&record), ["errore-lancio", "lanciato"]);
-    assert!(record["progetti"][0]["errore"].as_str().unwrap().contains("claude not found"));
+    assert!(
+        record["progetti"][0]["errore"]
+            .as_str()
+            .unwrap()
+            .contains("claude not found")
+    );
     assert_eq!(record["decisione"], "lancio");
     h.advance(10.0);
     c.tick(false).unwrap();
-    assert_eq!(h.surface.projects(), ["a", "b", "a"], "nothing remembered of a: tried again, b is alive");
+    assert_eq!(
+        h.surface.projects(),
+        ["a", "b", "a"],
+        "nothing remembered of a: tried again, b is alive"
+    );
 }
 
 #[test]
 fn a_project_without_its_folder_is_a_launch_error() {
     let mut h = Harness::new(vec![work(&["a"])], Some(4242));
-    Arc::get_mut(&mut h.folders).unwrap().map.insert("a".to_owned(), Some("no-such-folder".to_owned()));
+    Arc::get_mut(&mut h.folders)
+        .unwrap()
+        .map
+        .insert("a".to_owned(), Some("no-such-folder".to_owned()));
     let record = h.controller(Harness::options()).tick(false).unwrap();
-    assert_eq!((actions(&record), record["decisione"].clone()), (vec!["errore-lancio".to_owned()], json!("nessun-lancio")));
+    assert_eq!(
+        (actions(&record), record["decisione"].clone()),
+        (vec!["errore-lancio".to_owned()], json!("nessun-lancio"))
+    );
     assert!(h.surface.calls.lock().unwrap().is_empty());
 }
 
 #[test]
 fn a_dry_launch_starts_nothing_and_keeps_the_request() {
     let dry = Dry::new();
-    let request = LaunchRequest::new(regia_agents::ServiceId::Claude, "a", &std::env::current_dir().unwrap(), "the prompt").unwrap();
+    let request = LaunchRequest::new(
+        regia_agents::ServiceId::Claude,
+        "a",
+        &std::env::current_dir().unwrap(),
+        "the prompt",
+    )
+    .unwrap();
     let receipt = dry.launch(&request).unwrap();
     let step = regia_controller::engine::StepReceipt::of(&receipt);
-    assert_eq!((step.adapter.as_str(), step.started, step.pid, step.log), ("finto", false, None, None));
+    assert_eq!(
+        (step.adapter.as_str(), step.started, step.pid, step.log),
+        ("finto", false, None, None)
+    );
     assert_eq!(dry.requests()[0]["prompt"], "the prompt");
 }
 
@@ -466,11 +691,19 @@ impl OnTheStore {
     fn new(answers: Vec<PrecheckRun>) -> OnTheStore {
         static RUNS: AtomicUsize = AtomicUsize::new(0);
         let run = RUNS.fetch_add(1, Ordering::SeqCst);
-        let state = regia_conformance::prepare_state_dir(&format!("controller-d1-{}-{run}", std::process::id()));
+        let state = regia_conformance::prepare_state_dir(&format!(
+            "controller-d1-{}-{run}",
+            std::process::id()
+        ));
         let mut harness = Harness::new(answers, None);
         let store = Store::at(&state).unwrap().with_clock(harness.clock.clone());
         let holder = Holder::new("controller-rust").unwrap();
-        assert!(store.acquire_lock(&reserved(), &holder, Ttl::from_secs(600).unwrap()).unwrap().is_ok());
+        assert!(
+            store
+                .acquire_lock(&reserved(), &holder, Ttl::from_secs(600).unwrap())
+                .unwrap()
+                .is_ok()
+        );
         harness.lock = Arc::new(StoreLock::new(store.clone(), holder));
         OnTheStore { harness, store }
     }
@@ -479,7 +712,13 @@ impl OnTheStore {
     fn steal(store: &Store, clock: &ManualClock) {
         clock.advance(601.0);
         let thief = Holder::new("controller-thief").unwrap();
-        assert!(store.acquire_lock(&reserved(), &thief, Ttl::from_secs(600).unwrap()).unwrap().is_ok(), "the thief takes the expired lock");
+        assert!(
+            store
+                .acquire_lock(&reserved(), &thief, Ttl::from_secs(600).unwrap())
+                .unwrap()
+                .is_ok(),
+            "the thief takes the expired lock"
+        );
     }
 
     fn thief_holds(&self) -> bool {
@@ -504,9 +743,13 @@ fn lost(result: Result<Value, TickError>) -> bool {
 fn a_lock_stolen_between_the_renewal_and_the_launch_launches_nothing() {
     let on = OnTheStore::new(vec![work(&["a"])]);
     let (store, clock) = (on.store.clone(), on.harness.clock.clone());
-    *on.harness.folders.hook.lock().unwrap() = Some(Box::new(move || OnTheStore::steal(&store, &clock)));
+    *on.harness.folders.hook.lock().unwrap() =
+        Some(Box::new(move || OnTheStore::steal(&store, &clock)));
     let mut c = on.harness.controller(Harness::options());
-    assert!(lost(c.tick(false)), "a LockLost, not a launch error the tick would record and forget");
+    assert!(
+        lost(c.tick(false)),
+        "a LockLost, not a launch error the tick would record and forget"
+    );
     assert!(on.harness.surface.calls.lock().unwrap().is_empty());
     assert!(on.harness.steps.launched.lock().unwrap().is_empty());
     assert!(c.alive_projects().is_empty());
@@ -529,9 +772,16 @@ fn with_two_candidates_a_lock_stolen_during_the_first_launch_stops_the_second() 
         } else {
             *on.harness.surface.after.lock().unwrap() = Some(steal);
         }
-        let mut c = on.harness.controller(Options { max_steps: 2, ..Harness::options() });
+        let mut c = on.harness.controller(Options {
+            max_steps: 2,
+            ..Harness::options()
+        });
         assert!(lost(c.tick(false)));
-        assert_eq!(on.harness.surface.projects(), ["a"], "after the registry: {after_the_registry}");
+        assert_eq!(
+            on.harness.surface.projects(),
+            ["a"],
+            "after the registry: {after_the_registry}"
+        );
         assert!(on.thief_holds());
         if after_the_registry {
             assert_eq!(c.alive_projects(), ["a"]);
@@ -549,8 +799,18 @@ fn a_lock_lost_before_the_wake_up_wakes_nothing() {
     assert_eq!(h.surface.wakes.load(Ordering::SeqCst), 0);
     let h = Harness::new(vec![idle_budget(json!({"claude_5h_pct": null}))], None);
     let record = h.controller(Harness::options()).tick(false).unwrap();
-    assert_eq!((h.surface.wakes.load(Ordering::SeqCst), record["sveglia"]["finta"].clone()), (1, json!(true)));
-    assert_eq!(h.fake_lock.renewals.load(Ordering::SeqCst), 4, "the wake-up renews before and after");
+    assert_eq!(
+        (
+            h.surface.wakes.load(Ordering::SeqCst),
+            record["sveglia"]["finta"].clone()
+        ),
+        (1, json!(true))
+    );
+    assert_eq!(
+        h.fake_lock.renewals.load(Ordering::SeqCst),
+        4,
+        "the wake-up renews before and after"
+    );
 }
 
 /// `test_lock_preso_da_un_altro_durante_il_giro_esce_3`: lost before the tick, no precheck.
@@ -566,38 +826,72 @@ fn a_lock_lost_before_the_tick_runs_no_precheck() {
 
 #[test]
 fn the_unknown_budget_is_counted_and_raises_the_alarm_at_the_fourth_tick() {
-    let h = Harness::new(vec![idle_budget(json!({"claude_5h_pct": null, "motivo": "sonda: troppe richieste (HTTP 429)"}))], None);
-    let mut c = h.controller(Options { no_wake: true, ..Harness::options() });
+    let h = Harness::new(
+        vec![idle_budget(
+            json!({"claude_5h_pct": null, "motivo": "sonda: troppe richieste (HTTP 429)"}),
+        )],
+        None,
+    );
+    let mut c = h.controller(Options {
+        no_wake: true,
+        ..Harness::options()
+    });
     let mut seen = Vec::new();
     for _ in 0..5 {
         let record = c.tick(false).unwrap();
-        seen.push((record["budget"]["giri"].clone(), record["budget"]["allarme"].clone(), record["budget"]["da"].clone()));
+        seen.push((
+            record["budget"]["giri"].clone(),
+            record["budget"]["allarme"].clone(),
+            record["budget"]["da"].clone(),
+        ));
         h.advance(10.0);
     }
     let rounds: Vec<Value> = seen.iter().map(|(rounds, _, _)| rounds.clone()).collect();
     let alarms: Vec<Value> = seen.iter().map(|(_, alarm, _)| alarm.clone()).collect();
     assert_eq!(rounds, [json!(1), json!(2), json!(3), json!(4), json!(5)]);
-    assert_eq!(alarms, [json!(false), json!(false), json!(false), json!(true), json!(true)]);
+    assert_eq!(
+        alarms,
+        [
+            json!(false),
+            json!(false),
+            json!(false),
+            json!(true),
+            json!(true)
+        ]
+    );
     assert!(seen.iter().all(|(_, _, since)| *since == json!(T0)));
     assert!(c.budget_alarm());
-    assert_eq!(c.unknown_budget().reason.as_deref(), Some("sonda: troppe richieste (HTTP 429)"));
+    assert_eq!(
+        c.unknown_budget().reason.as_deref(),
+        Some("sonda: troppe richieste (HTTP 429)")
+    );
 }
 
 #[test]
 fn a_known_budget_resets_the_count_and_a_full_one_is_no_alarm() {
     let h = Harness::new(
-        vec![idle_budget(json!({"claude_5h_pct": null})), idle_budget(json!({"claude_5h_pct": 82.0, "stale": true})), idle_budget(json!({"claude_5h_pct": null}))],
+        vec![
+            idle_budget(json!({"claude_5h_pct": null})),
+            idle_budget(json!({"claude_5h_pct": 82.0, "stale": true})),
+            idle_budget(json!({"claude_5h_pct": null})),
+        ],
         None,
     );
     let mut c = h.controller(Harness::options());
     assert_eq!(c.tick(false).unwrap()["budget"]["giri"], 1);
-    assert_eq!(c.tick(false).unwrap()["budget"], json!({"sconosciuto": false, "claude_5h_pct": 82.0, "stale": true}));
+    assert_eq!(
+        c.tick(false).unwrap()["budget"],
+        json!({"sconosciuto": false, "claude_5h_pct": 82.0, "stale": true})
+    );
     assert_eq!(c.tick(false).unwrap()["budget"]["giri"], 1);
 }
 
 #[test]
 fn without_a_candidate_the_count_stays() {
-    let h = Harness::new(vec![idle_budget(json!({"claude_5h_pct": null})), nothing()], None);
+    let h = Harness::new(
+        vec![idle_budget(json!({"claude_5h_pct": null})), nothing()],
+        None,
+    );
     let mut c = h.controller(Harness::options());
     c.tick(false).unwrap();
     assert_eq!(c.tick(false).unwrap()["budget"], Value::Null);
@@ -612,11 +906,22 @@ fn the_count_goes_on_across_a_restart() {
     let mut alarms = Vec::new();
     for _ in 0..5 {
         let h = Harness::new(vec![idle_budget(json!({"claude_5h_pct": null}))], None);
-        let mut c = h.controller(Harness::options()).with_unknown_budget(count.clone());
+        let mut c = h
+            .controller(Harness::options())
+            .with_unknown_budget(count.clone());
         alarms.push(c.tick(false).unwrap()["budget"]["allarme"].clone());
         count = c.unknown_budget().clone();
     }
-    assert_eq!(alarms, [json!(false), json!(false), json!(false), json!(true), json!(true)]);
+    assert_eq!(
+        alarms,
+        [
+            json!(false),
+            json!(false),
+            json!(false),
+            json!(true),
+            json!(true)
+        ]
+    );
     assert_eq!(count.rounds, 5);
 }
 
@@ -628,21 +933,43 @@ fn a_postponed_project_gets_its_signal_with_instant_reason_and_id() {
     let record = h.controller(Harness::options()).tick(false).unwrap();
     assert_eq!(actions(&record), ["lanciato", "rinviato-limite-giro"]);
     let written = h.signals.written.lock().unwrap().clone();
-    assert_eq!(written, [("b".to_owned(), json!({"v": 1, "t": T0, "id": "id-fixed", "motivo": "rinviato-limite-giro", "giro": 1}))]);
+    assert_eq!(
+        written,
+        [(
+            "b".to_owned(),
+            json!({"v": 1, "t": T0, "id": "id-fixed", "motivo": "rinviato-limite-giro", "giro": 1})
+        )]
+    );
 }
 
 #[test]
 fn a_step_alive_or_a_failed_launch_writes_no_signal_a_suspended_one_does() {
     let mut h = Harness::new(vec![work(&["a", "b", "c"])], Some(4242));
-    Arc::get_mut(&mut h.surface).unwrap().failing.insert("c".to_owned());
+    Arc::get_mut(&mut h.surface)
+        .unwrap()
+        .failing
+        .insert("c".to_owned());
     h.liveness.alive.lock().unwrap().insert(4242);
     h.steps.suspended.lock().unwrap().insert("b".to_owned());
-    let mut c = h.controller(Options { max_steps: 3, ..Harness::options() });
+    let mut c = h.controller(Options {
+        max_steps: 3,
+        ..Harness::options()
+    });
     c.tick(false).unwrap();
     h.advance(900.0);
     let record = c.tick(false).unwrap();
-    assert_eq!(actions(&record), ["saltato-passo-vivo", "saltato-sospesa", "errore-lancio"]);
-    let projects: Vec<String> = h.signals.written.lock().unwrap().iter().map(|(project, value)| format!("{project} {}", value["motivo"])).collect();
+    assert_eq!(
+        actions(&record),
+        ["saltato-passo-vivo", "saltato-sospesa", "errore-lancio"]
+    );
+    let projects: Vec<String> = h
+        .signals
+        .written
+        .lock()
+        .unwrap()
+        .iter()
+        .map(|(project, value)| format!("{project} {}", value["motivo"]))
+        .collect();
     assert_eq!(projects, ["b \"saltato-sospesa\"", "b \"saltato-sospesa\""]);
 }
 
@@ -654,7 +981,8 @@ fn a_failed_signal_is_recorded_a_lost_lock_stops_the_tick() {
     let record = h.controller(Harness::options()).tick(false).unwrap();
     assert_eq!(record["rinvio_errore"], json!(["b: disk full"]));
     let h = Harness::new(vec![work(&["a", "b"])], Some(4242));
-    *h.signals.failure.lock().unwrap() = Some(StateError::LockLost(LockLost("not ours".to_owned())));
+    *h.signals.failure.lock().unwrap() =
+        Some(StateError::LockLost(LockLost("not ours".to_owned())));
     assert!(lost(h.controller(Harness::options()).tick(false)));
 }
 
@@ -663,7 +991,11 @@ fn a_failed_signal_is_recorded_a_lost_lock_stops_the_tick() {
 struct Waiting;
 
 impl regia_controller::engine::BeforePrecheck for Waiting {
-    fn before(&mut self, record: &mut serde_json::Map<String, Value>, _tick: &regia_controller::engine::TickContext<'_>) -> Result<bool, TickError> {
+    fn before(
+        &mut self,
+        record: &mut serde_json::Map<String, Value>,
+        _tick: &regia_controller::engine::TickContext<'_>,
+    ) -> Result<bool, TickError> {
         record.insert("decisione".to_owned(), json!("attesa-sospesa"));
         Ok(true)
     }
@@ -672,12 +1004,19 @@ impl regia_controller::engine::BeforePrecheck for Waiting {
 #[test]
 fn a_tick_that_ends_before_the_precheck_postpones_every_project() {
     let h = Harness::new(vec![work(&["a"])], None);
-    let record = h.controller(Harness::options()).with_before_precheck(Box::new(Waiting)).tick(false).unwrap();
+    let record = h
+        .controller(Harness::options())
+        .with_before_precheck(Box::new(Waiting))
+        .tick(false)
+        .unwrap();
     assert_eq!(record["decisione"], "attesa-sospesa");
     assert!(h.precheck.calls.lock().unwrap().is_empty());
     let written = h.signals.written.lock().unwrap().clone();
     assert_eq!(written.len(), 1);
-    assert_eq!((written[0].0.as_str(), written[0].1["motivo"].clone()), ("controller", json!("attesa-sospesa")));
+    assert_eq!(
+        (written[0].0.as_str(), written[0].1["motivo"].clone()),
+        ("controller", json!("attesa-sospesa"))
+    );
 }
 
 // ---------- processo_vivo and the reaping (#460/V5) ----------
@@ -687,7 +1026,8 @@ fn a_tick_that_ends_before_the_precheck_postpones_every_project() {
 #[test]
 fn a_process_is_alive_until_it_ends_and_an_ended_session_is_reaped() {
     let probe = regia_conformance::bin_dir().join(format!("probe{}", std::env::consts::EXE_SUFFIX));
-    let state = regia_conformance::prepare_state_dir(&format!("controller-reap-{}", std::process::id()));
+    let state =
+        regia_conformance::prepare_state_dir(&format!("controller-reap-{}", std::process::id()));
     let input = state.join("input.txt");
     std::fs::write(&input, "").unwrap();
     let launch = |mode: &str, name: &str| {

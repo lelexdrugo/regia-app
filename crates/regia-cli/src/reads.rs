@@ -5,8 +5,9 @@
 
 use clap::Parser;
 use regia_core::{
-    BodyEdit, GraphOrder, IssueState, ListOptions, ListedTask, Registry, ShownTask, Status, Task, Tracker, TrackerBinding, TrackerConfigV1,
-    UNSET_STATUS, comments, parse_instant, project_entry, task_list,
+    BodyEdit, GraphOrder, IssueState, ListOptions, ListedTask, Registry, ShownTask, Status, Task,
+    Tracker, TrackerBinding, TrackerConfigV1, UNSET_STATUS, comments, parse_instant, project_entry,
+    task_list,
 };
 use regia_github::GhTracker;
 use regia_i18n::Catalog;
@@ -66,11 +67,16 @@ struct TaskListArgs {
 
 /// The arguments, or the exit of a wrong one: 1, as the prototype's parser exits, and 0 for help.
 pub(crate) fn parse<T: Parser>(name: &str, args: &[String]) -> Result<T, u8> {
-    T::try_parse_from(std::iter::once(name).chain(args.iter().map(String::as_str))).map_err(|error| {
-        let _ = error.print();
-        let shown = matches!(error.kind(), clap::error::ErrorKind::DisplayHelp | clap::error::ErrorKind::DisplayVersion);
-        if shown { 0 } else { 1 }
-    })
+    T::try_parse_from(std::iter::once(name).chain(args.iter().map(String::as_str))).map_err(
+        |error| {
+            let _ = error.print();
+            let shown = matches!(
+                error.kind(),
+                clap::error::ErrorKind::DisplayHelp | clap::error::ErrorKind::DisplayVersion
+            );
+            if shown { 0 } else { 1 }
+        },
+    )
 }
 
 /// `command` natively, if this module has it: its exit code, or the error to print.
@@ -78,7 +84,9 @@ pub(crate) fn run(command: &str, args: &[String], catalog: &Catalog) -> Option<R
     let outcome = match command {
         "projects" => parse::<ProjectsArgs>(command, args).map(projects),
         "task show" => parse::<TaskShowArgs>(command, args).map(task_show),
-        "task list" => parse::<TaskListArgs>(command, args).map(|args| task_list_command(&args, catalog)),
+        "task list" => {
+            parse::<TaskListArgs>(command, args).map(|args| task_list_command(&args, catalog))
+        }
         _ => return None,
     };
     Some(outcome.unwrap_or_else(Ok))
@@ -104,8 +112,11 @@ fn projects(args: ProjectsArgs) -> Result<u8, String> {
         if !task.objective {
             continue;
         }
-        task.status = binding.status(task.number, option.as_deref()).map_err(|error| error.to_string())?;
-        let entry = project_entry(&task, &Registry::parse(&body), &config.owner).map_err(|error| error.to_string())?;
+        task.status = binding
+            .status(task.number, option.as_deref())
+            .map_err(|error| error.to_string())?;
+        let entry = project_entry(&task, &Registry::parse(&body), &config.owner)
+            .map_err(|error| error.to_string())?;
         entries.push(Value::Object(entry));
     }
     if args.json {
@@ -155,43 +166,79 @@ pub(crate) fn python_int(text: &str) -> Option<i64> {
 /// `task show`: the issue in any state, with its body, and with `--comments` or `--since` its comments. Only
 /// its own status is read, so an option the config does not bind on another issue does not hide it.
 fn task_show(args: TaskShowArgs) -> Result<u8, String> {
-    let number = python_int(&args.number).ok_or_else(|| format!("argument number: invalid int value: '{}'", args.number))?;
+    let number = python_int(&args.number)
+        .ok_or_else(|| format!("argument number: invalid int value: '{}'", args.number))?;
     let (_, binding, tracker) = tracker()?;
     let issues = tracker.all_issues().map_err(|error| error.to_string())?;
-    let mut issue = issues.into_iter().find(|issue| i64::try_from(issue.number).is_ok_and(|n| n == number)).ok_or_else(|| format!("#{number} not found"))?;
+    let mut issue = issues
+        .into_iter()
+        .find(|issue| i64::try_from(issue.number).is_ok_and(|n| n == number))
+        .ok_or_else(|| format!("#{number} not found"))?;
     let body = std::mem::take(&mut issue.body);
     let option = issue.status_option_id.take();
     let mut task = binding.resolve(issue).map_err(|error| error.to_string())?;
-    task.status = binding.status(task.number, option.as_deref()).map_err(|error| error.to_string())?;
+    task.status = binding
+        .status(task.number, option.as_deref())
+        .map_err(|error| error.to_string())?;
     let since = args.since.as_deref().filter(|since| !since.is_empty());
     let with_comments = args.comments || args.since.is_some();
     let comments = if with_comments {
-        let since = since.map(parse_instant).transpose().map_err(|error| error.to_string())?;
-        let raw = tracker.comments(task.number).map_err(|error| error.to_string())?.ok_or_else(|| format!("issue #{number} not found"))?;
+        let since = since
+            .map(parse_instant)
+            .transpose()
+            .map_err(|error| error.to_string())?;
+        let raw = tracker
+            .comments(task.number)
+            .map_err(|error| error.to_string())?
+            .ok_or_else(|| format!("issue #{number} not found"))?;
         Some(comments(raw, since).map_err(|error| error.to_string())?)
     } else {
         None
     };
     // Only with `--since`, as the prototype asks it: one more call, after the comments.
     let body_edit = if let Some(given) = &args.since {
-        let edited = tracker.body_edited_at(task.number).map_err(|error| error.to_string())?.ok_or_else(|| format!("issue #{number} not found"))?;
+        let edited = tracker
+            .body_edited_at(task.number)
+            .map_err(|error| error.to_string())?
+            .ok_or_else(|| format!("issue #{number} not found"))?;
         let after = match &edited {
-            Some(edited) => parse_instant(edited).map_err(|error| error.to_string())? > parse_instant(given).map_err(|error| error.to_string())?,
+            Some(edited) => {
+                parse_instant(edited).map_err(|error| error.to_string())?
+                    > parse_instant(given).map_err(|error| error.to_string())?
+            }
             None => false,
         };
-        Some(BodyEdit { body_edited_at: edited, body_edited_after_since: after })
+        Some(BodyEdit {
+            body_edited_at: edited,
+            body_edited_after_since: after,
+        })
     } else {
         None
     };
-    let shown = ShownTask { task, body, comments, body_edit };
+    let shown = ShownTask {
+        task,
+        body,
+        comments,
+        body_edit,
+    };
     if args.json {
         print_json(&serde_json::to_value(&shown).map_err(|error| error.to_string())?)?;
         return Ok(0);
     }
     let task = &shown.task;
     println!("{}", task_line(task));
-    println!("project: {}  ·  state: {}  ·  {}", task.project.as_deref().unwrap_or("-"), state(task.state), task.url);
-    let pairs = |list: &[(u64, IssueState)]| list.iter().map(|(n, s)| format!("#{n} ({})", state(*s))).collect::<Vec<_>>().join(", ");
+    println!(
+        "project: {}  ·  state: {}  ·  {}",
+        task.project.as_deref().unwrap_or("-"),
+        state(task.state),
+        task.url
+    );
+    let pairs = |list: &[(u64, IssueState)]| {
+        list.iter()
+            .map(|(n, s)| format!("#{n} ({})", state(*s)))
+            .collect::<Vec<_>>()
+            .join(", ")
+    };
     if !task.sub_issues.is_empty() {
         println!("sub_issues: {}", pairs(&task.sub_issues));
     }
@@ -208,11 +255,20 @@ fn task_show(args: TaskShowArgs) -> Result<u8, String> {
         println!("\n! body edited after {given}: {edited}");
     }
     if let Some(comments) = &shown.comments {
-        let after = since.map(|since| format!(" since {since}")).unwrap_or_default();
+        let after = since
+            .map(|since| format!(" since {since}"))
+            .unwrap_or_default();
         println!("\ncomments{after}: {}", comments.len());
         for comment in comments {
-            println!("\n[{} · {}] {}", comment.created_at, comment.role, comment.url);
-            println!("{}{}", comment.body, if comment.shortened { "  (…)" } else { "" });
+            println!(
+                "\n[{} · {}] {}",
+                comment.created_at, comment.role, comment.url
+            );
+            println!(
+                "{}{}",
+                comment.body,
+                if comment.shortened { "  (…)" } else { "" }
+            );
         }
     }
     Ok(0)
@@ -243,7 +299,11 @@ fn task_list_command(args: &TaskListArgs, catalog: &Catalog) -> Result<u8, Strin
         by_graph: args.order.is_some(),
     };
     let (_, binding, tracker) = tracker()?;
-    let issues = if args.include_closed { tracker.all_issues() } else { tracker.open_issues() };
+    let issues = if args.include_closed {
+        tracker.all_issues()
+    } else {
+        tracker.open_issues()
+    };
     let tasks: Vec<Task> = issues
         .map_err(|error| error.to_string())?
         .into_iter()
@@ -257,7 +317,15 @@ fn task_list_command(args: &TaskListArgs, catalog: &Catalog) -> Result<u8, Strin
     warn_about(&graph, catalog);
     let by_graph = options.ready || options.by_graph;
     for entry in &listed {
-        println!("{}{}", task_line(&entry.task), if by_graph { graph_suffix(entry) } else { String::new() });
+        println!(
+            "{}{}",
+            task_line(&entry.task),
+            if by_graph {
+                graph_suffix(entry)
+            } else {
+                String::new()
+            }
+        );
     }
     if listed.is_empty() {
         println!("{}", catalog.message("brief-nothing"));
@@ -278,15 +346,29 @@ fn task_line(task: &Task) -> String {
     if let Some(maturity) = task.maturity {
         flags.push(maturity.id().to_owned());
     }
-    let open: Vec<String> = task.blocked_by.iter().filter(|(_, state)| *state == IssueState::Open).map(|(n, _)| format!("#{n}")).collect();
+    let open: Vec<String> = task
+        .blocked_by
+        .iter()
+        .filter(|(_, state)| *state == IssueState::Open)
+        .map(|(n, _)| format!("#{n}"))
+        .collect();
     if !open.is_empty() {
         flags.push(format!("blocked_by {}", open.join(",")));
     }
     if let Some(parent) = task.parent {
         flags.push(format!("parent #{parent}"));
     }
-    let extra = if flags.is_empty() { String::new() } else { format!("  ({})", flags.join("; ")) };
-    format!("#{:<4} [{}] {}{extra}", task.number, task.status.map_or("-", Status::id), task.title)
+    let extra = if flags.is_empty() {
+        String::new()
+    } else {
+        format!("  ({})", flags.join("; "))
+    };
+    format!(
+        "#{:<4} [{}] {}{extra}",
+        task.number,
+        task.status.map_or("-", Status::id),
+        task.title
+    )
 }
 
 /// The graph's measures after a line: nothing for a task that unblocks nothing.
@@ -296,22 +378,43 @@ fn graph_suffix(entry: &ListedTask) -> String {
         return "  · cycle".to_owned();
     }
     let unblocks = metrics.unblocks.unwrap_or(0);
-    let total = metrics.unblocks_total.filter(|total| *total != 0).unwrap_or(unblocks);
+    let total = metrics
+        .unblocks_total
+        .filter(|total| *total != 0)
+        .unwrap_or(unblocks);
     if total == 0 {
         return String::new();
     }
-    let with = if total == unblocks { String::new() } else { format!(" (unblocks_total {total})") };
-    format!("  · unblocks {unblocks}{with} · chain {}", metrics.chain.unwrap_or(0))
+    let with = if total == unblocks {
+        String::new()
+    } else {
+        format!(" (unblocks_total {total})")
+    };
+    format!(
+        "  · unblocks {unblocks}{with} · chain {}",
+        metrics.chain.unwrap_or(0)
+    )
 }
 
 /// The graph's warnings, on stderr, as the prototype prints them beside its text.
 fn warn_about(graph: &GraphOrder, catalog: &Catalog) {
-    let numbers = |list: &[u64]| list.iter().map(|n| format!("#{n}")).collect::<Vec<_>>().join(", ");
+    let numbers = |list: &[u64]| {
+        list.iter()
+            .map(|n| format!("#{n}"))
+            .collect::<Vec<_>>()
+            .join(", ")
+    };
     for cycle in &graph.cycles {
-        eprintln!("  ! {}", catalog.message_with("brief-cycle", "reason", &numbers(cycle)));
+        eprintln!(
+            "  ! {}",
+            catalog.message_with("brief-cycle", "reason", &numbers(cycle))
+        );
     }
     if !graph.truncated.is_empty() {
-        eprintln!("  ! {}", catalog.message_with("brief-truncated", "reason", &numbers(&graph.truncated)));
+        eprintln!(
+            "  ! {}",
+            catalog.message_with("brief-truncated", "reason", &numbers(&graph.truncated))
+        );
     }
 }
 
@@ -321,7 +424,14 @@ mod tests {
 
     #[test]
     fn a_number_reads_as_python_s_int() {
-        for (text, value) in [("5", Some(5)), (" 7 ", Some(7)), ("+3", Some(3)), ("-2", Some(-2)), ("1_0", Some(10)), ("05", Some(5))] {
+        for (text, value) in [
+            ("5", Some(5)),
+            (" 7 ", Some(7)),
+            ("+3", Some(3)),
+            ("-2", Some(-2)),
+            ("1_0", Some(10)),
+            ("05", Some(5)),
+        ] {
             assert_eq!(python_int(text), value, "{text}");
         }
         for wrong in ["", "x", "1__0", "_1", "1_", "0x5", "5.0", "--5"] {
@@ -331,8 +441,15 @@ mod tests {
 
     #[test]
     fn statuses_read_as_the_facade_reads_them() {
-        assert_eq!(statuses("approved, in_progress").unwrap(), [Status::Approved, Status::InProgress]);
-        assert_eq!(statuses(UNSET_STATUS).unwrap(), [], "a value that keeps nothing");
+        assert_eq!(
+            statuses("approved, in_progress").unwrap(),
+            [Status::Approved, Status::InProgress]
+        );
+        assert_eq!(
+            statuses(UNSET_STATUS).unwrap(),
+            [],
+            "a value that keeps nothing"
+        );
         for wrong in ["", "approved,", "Approved", "approved;done"] {
             assert!(statuses(wrong).is_err(), "{wrong}");
         }

@@ -17,7 +17,9 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use regia_conformance::{fixture_for_python, fixture_for_rust, lf, prepare_state_dir, regia_binary};
+use regia_conformance::{
+    fixture_for_python, fixture_for_rust, lf, prepare_state_dir, regia_binary,
+};
 use regia_core::policy::local_file_name;
 use regia_exec::{Pin, Program, python};
 use regia_facade::PROTOTYPE_LIMITS;
@@ -28,8 +30,13 @@ use serde_json::Value;
 const T0: &str = "2026-10-20T12:00:00Z";
 
 /// The instants the runs read the policy at, in hours after [`T0`], as `REGIA_NOW` takes them.
-const AFTER: [(u32, &str); 5] =
-    [(0, T0), (1, "2026-10-20T13:00:00Z"), (11, "2026-10-20T23:00:00Z"), (13, "2026-10-21T01:00:00Z"), (96, "2026-10-24T12:00:00Z")];
+const AFTER: [(u32, &str); 5] = [
+    (0, T0),
+    (1, "2026-10-20T13:00:00Z"),
+    (11, "2026-10-20T23:00:00Z"),
+    (13, "2026-10-21T01:00:00Z"),
+    (96, "2026-10-24T12:00:00Z"),
+];
 
 /// The prototype's side, written into the run's folder. `precheck <hours>` runs the case of `TestPrecheck`
 /// with the policy read `hours` after T0; `cli <hours> <argv>` runs `politica_budget.main` at that instant.
@@ -100,14 +107,28 @@ struct Ran {
 }
 
 fn copy() -> PathBuf {
-    let home = std::env::var_os(prototype_env_var("HOME")).filter(|value| !value.is_empty()).map(PathBuf::from);
-    let home = home.unwrap_or_else(|| panic!("set {} to a copy of the prototype's tools/ and policies/", prototype_env_var("HOME")));
-    assert!(home.join("tools").join("politica_budget.py").is_file(), "no tools/politica_budget.py in {}", home.display());
+    let home = std::env::var_os(prototype_env_var("HOME"))
+        .filter(|value| !value.is_empty())
+        .map(PathBuf::from);
+    let home = home.unwrap_or_else(|| {
+        panic!(
+            "set {} to a copy of the prototype's tools/ and policies/",
+            prototype_env_var("HOME")
+        )
+    });
+    assert!(
+        home.join("tools").join("politica_budget.py").is_file(),
+        "no tools/politica_budget.py in {}",
+        home.display()
+    );
     home
 }
 
 fn now_after(hours: u32) -> &'static str {
-    AFTER.iter().find(|(after, _)| *after == hours).map_or_else(|| panic!("no instant {hours} hours after T0"), |(_, at)| *at)
+    AFTER.iter().find(|(after, _)| *after == hours).map_or_else(
+        || panic!("no instant {hours} hours after T0"),
+        |(_, at)| *at,
+    )
 }
 
 fn empty_responses(state: &Path) -> PathBuf {
@@ -119,8 +140,15 @@ fn empty_responses(state: &Path) -> PathBuf {
 /// The product, in Italian, on the state folder `state`, `hours` after T0, with the copy as its dossier.
 fn product(home: &Path, state: &Path, hours: u32, args: &[&str]) -> Ran {
     let args: Vec<String> = args.iter().map(|arg| (*arg).to_owned()).collect();
-    let (launch, _) = fixture_for_rust(regia_exec::harness::launch(&regia_binary(), &args, state), &empty_responses(state), state);
-    let launch = launch.env(&prototype_env_var("HOME"), home).env(&env_var("NOW"), now_after(hours)).env(&env_var("LANG"), "it");
+    let (launch, _) = fixture_for_rust(
+        regia_exec::harness::launch(&regia_binary(), &args, state),
+        &empty_responses(state),
+        state,
+    );
+    let launch = launch
+        .env(&prototype_env_var("HOME"), home)
+        .env(&env_var("NOW"), now_after(hours))
+        .env(&env_var("LANG"), "it");
     let output = launch.run().expect("run the product");
     Ran {
         exit: output.status.code(),
@@ -138,9 +166,16 @@ fn prototype(home: &Path, state: &Path, args: &[String]) -> Value {
     argv.extend([script.display().to_string(), home.display().to_string()]);
     argv.extend(args.iter().cloned());
     let launch = regia_exec::harness::program(&interpreter, &argv, home).limits(PROTOTYPE_LIMITS);
-    let output = fixture_for_python(launch, &empty_responses(state), state).env(&prototype_env_var("HOME"), home).run().expect("run the prototype");
+    let output = fixture_for_python(launch, &empty_responses(state), state)
+        .env(&prototype_env_var("HOME"), home)
+        .run()
+        .expect("run the prototype");
     let stdout = String::from_utf8_lossy(&output.stdout);
-    assert!(output.status.success(), "the prototype's side failed\nstdout: {stdout}\nstderr: {}", String::from_utf8_lossy(&output.stderr));
+    assert!(
+        output.status.success(),
+        "the prototype's side failed\nstdout: {stdout}\nstderr: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
     let last = stdout.lines().last().unwrap_or_default();
     serde_json::from_str(last).unwrap_or_else(|error| panic!("{error}: {stdout}"))
 }
@@ -149,9 +184,22 @@ fn prototype(home: &Path, state: &Path, args: &[String]) -> Value {
 /// source and the override's status, as the prototype names them.
 fn precheck(home: &Path, state: &Path, hours: u32) -> (i64, String, String, Option<String>) {
     let out = prototype(home, state, &["precheck".to_owned(), hours.to_string()]);
-    assert_eq!(out["t0"], "2026-10-20T12:00:00+00:00", "the product's T0 is the prototype's");
-    let text = |key: &str| out[key].as_str().unwrap_or_else(|| panic!("no {key}: {out}")).to_owned();
-    (out["codice"].as_i64().expect("the exit"), text("motivo"), text("politica"), out["locale"].as_str().map(str::to_owned))
+    assert_eq!(
+        out["t0"], "2026-10-20T12:00:00+00:00",
+        "the product's T0 is the prototype's"
+    );
+    let text = |key: &str| {
+        out[key]
+            .as_str()
+            .unwrap_or_else(|| panic!("no {key}: {out}"))
+            .to_owned()
+    };
+    (
+        out["codice"].as_i64().expect("the exit"),
+        text("motivo"),
+        text("politica"),
+        out["locale"].as_str().map(str::to_owned),
+    )
 }
 
 /// `politica_budget.py` with `argv`, `hours` after T0.
@@ -159,15 +207,36 @@ fn prototype_cli(home: &Path, state: &Path, hours: u32, argv: &[&str]) -> Ran {
     let mut args = vec!["cli".to_owned(), hours.to_string()];
     args.extend(argv.iter().map(|arg| (*arg).to_owned()));
     let out = prototype(home, state, &args);
-    let text = |key: &str| lf(out[key].as_str().unwrap_or_else(|| panic!("no {key}: {out}")));
-    Ran { exit: out["codice"].as_i64().and_then(|code| i32::try_from(code).ok()), stdout: text("out"), stderr: text("err") }
+    let text = |key: &str| {
+        lf(out[key]
+            .as_str()
+            .unwrap_or_else(|| panic!("no {key}: {out}")))
+    };
+    Ran {
+        exit: out["codice"]
+            .as_i64()
+            .and_then(|code| i32::try_from(code).ok()),
+        stdout: text("out"),
+        stderr: text("err"),
+    }
 }
 
 /// The prototype's JSON of the policy with the product's names.
 fn in_english(python: &Value) -> Value {
-    let rename = |pairs: &[(&str, &str)], text: &str| pairs.iter().find(|(theirs, _)| *theirs == text).map_or(text, |(_, ours)| *ours).to_owned();
+    let rename = |pairs: &[(&str, &str)], text: &str| {
+        pairs
+            .iter()
+            .find(|(theirs, _)| *theirs == text)
+            .map_or(text, |(_, ours)| *ours)
+            .to_owned()
+    };
     match python {
-        Value::Object(fields) => Value::Object(fields.iter().map(|(key, value)| (rename(KEYS, key), in_english(value))).collect()),
+        Value::Object(fields) => Value::Object(
+            fields
+                .iter()
+                .map(|(key, value)| (rename(KEYS, key), in_english(value)))
+                .collect(),
+        ),
         Value::String(text) => Value::String(rename(VALUES, text)),
         other => other.clone(),
     }
@@ -179,70 +248,149 @@ fn the_precheck_applies_the_override_the_product_writes() {
     let home = copy();
     let state = prepare_state_dir("policy-cross-precheck");
     let held = (3, "proposte-esaurite".to_owned(), "file".to_owned(), None);
-    assert_eq!(precheck(&home, &state, 0), held, "with the caps on, three Proposals hold the Inbox back");
+    assert_eq!(
+        precheck(&home, &state, 0),
+        held,
+        "with the caps on, three Proposals hold the Inbox back"
+    );
 
     let set = product(&home, &state, 0, &["policy", "set", "proposal_caps=off"]);
     assert_eq!(set.exit, Some(0), "{}", set.stderr);
-    let applied = (0, "inbox".to_owned(), "file+locale".to_owned(), Some("attivo".to_owned()));
-    assert_eq!(precheck(&home, &state, 0), applied, "the override the product wrote applies");
-    assert_eq!(precheck(&home, &state, 13), applied, "without an expiry it still holds");
+    let applied = (
+        0,
+        "inbox".to_owned(),
+        "file+locale".to_owned(),
+        Some("attivo".to_owned()),
+    );
+    assert_eq!(
+        precheck(&home, &state, 0),
+        applied,
+        "the override the product wrote applies"
+    );
+    assert_eq!(
+        precheck(&home, &state, 13),
+        applied,
+        "without an expiry it still holds"
+    );
 
     // Acceptance 2 across the two languages: until 12 hours later, it holds at 11 and no longer at 13.
-    let set = product(&home, &state, 0, &["policy", "set", "proposal_caps=off", "--until", "12h"]);
+    let set = product(
+        &home,
+        &state,
+        0,
+        &["policy", "set", "proposal_caps=off", "--until", "12h"],
+    );
     assert_eq!(set.exit, Some(0), "{}", set.stderr);
     assert_eq!(precheck(&home, &state, 11), applied);
-    assert_eq!(precheck(&home, &state, 13), (3, "proposte-esaurite".to_owned(), "file".to_owned(), Some("scaduto".to_owned())));
+    assert_eq!(
+        precheck(&home, &state, 13),
+        (
+            3,
+            "proposte-esaurite".to_owned(),
+            "file".to_owned(),
+            Some("scaduto".to_owned())
+        )
+    );
 }
 
 #[test]
 #[ignore = "needs a copy of the prototype in REGIA_HOME"]
 fn the_same_commands_write_the_same_file_and_print_the_same_text() {
     let home = copy();
-    let (ours, theirs) = (prepare_state_dir("policy-cross-product"), prepare_state_dir("policy-cross-prototype"));
+    let (ours, theirs) = (
+        prepare_state_dir("policy-cross-product"),
+        prepare_state_dir("policy-cross-prototype"),
+    );
     let file = |state: &Path| fs::read(state.join(local_file_name())).ok();
     // Hours after T0, the product's argv and the prototype's.
     let steps: [(u32, &[&str], &[&str]); 14] = [
         (0, &["policy", "show"], &["politica"]),
         (0, &["policy", "show", "--json"], &["politica", "--json"]),
-        (0, &["policy", "set", "proposal_caps=off", "backfill=off", "--until", "3d", "--note", "solo regia"], &[
-            "imposta",
-            "tetti_proposte=off",
-            "riempimento=off",
-            "--fino",
-            "3g",
-            "--nota",
-            "solo regia",
-        ]),
-        (0, &["policy", "set", "automatic_max_pct=80"], &["imposta", "automatico_max_pct=80"]),
+        (
+            0,
+            &[
+                "policy",
+                "set",
+                "proposal_caps=off",
+                "backfill=off",
+                "--until",
+                "3d",
+                "--note",
+                "solo regia",
+            ],
+            &[
+                "imposta",
+                "tetti_proposte=off",
+                "riempimento=off",
+                "--fino",
+                "3g",
+                "--nota",
+                "solo regia",
+            ],
+        ),
+        (
+            0,
+            &["policy", "set", "automatic_max_pct=80"],
+            &["imposta", "automatico_max_pct=80"],
+        ),
         (1, &["policy", "show"], &["politica"]),
         (1, &["policy", "show", "--json"], &["politica", "--json"]),
         // Above the automatic threshold once backfill is on again: refused, nothing written.
-        (1, &["policy", "set", "backfill_max_pct=90", "backfill=on"], &["imposta", "riempimento_max_pct=90", "riempimento=on"]),
+        (
+            1,
+            &["policy", "set", "backfill_max_pct=90", "backfill=on"],
+            &["imposta", "riempimento_max_pct=90", "riempimento=on"],
+        ),
         (96, &["policy", "show"], &["politica"]),
         (96, &["policy", "show", "--json"], &["politica", "--json"]),
         // Over an expired override: neither its values nor its expiry nor its note stay.
-        (96, &["policy", "set", "open_per_project=2"], &["imposta", "aperte_per_progetto=2"]),
+        (
+            96,
+            &["policy", "set", "open_per_project=2"],
+            &["imposta", "aperte_per_progetto=2"],
+        ),
         (96, &["policy", "show", "--json"], &["politica", "--json"]),
         (96, &["policy", "reset"], &["azzera"]),
         (96, &["policy", "reset"], &["azzera"]),
         (96, &["policy", "show"], &["politica"]),
     ];
     for (hours, argv, python) in steps {
-        let (rust, proto) = (product(&home, &ours, hours, argv), prototype_cli(&home, &theirs, hours, python));
-        assert_eq!(rust.exit, proto.exit, "{argv:?}: the exit\nproduct: {rust:?}\nprototype: {proto:?}");
+        let (rust, proto) = (
+            product(&home, &ours, hours, argv),
+            prototype_cli(&home, &theirs, hours, python),
+        );
+        assert_eq!(
+            rust.exit, proto.exit,
+            "{argv:?}: the exit\nproduct: {rust:?}\nprototype: {proto:?}"
+        );
         if argv.contains(&"--json") {
-            let json: Value = serde_json::from_str(&rust.stdout).unwrap_or_else(|error| panic!("{argv:?}: {error}: {}", rust.stdout));
-            let python: Value = serde_json::from_str(&proto.stdout).unwrap_or_else(|error| panic!("{python:?}: {error}: {}", proto.stdout));
+            let json: Value = serde_json::from_str(&rust.stdout)
+                .unwrap_or_else(|error| panic!("{argv:?}: {error}: {}", rust.stdout));
+            let python: Value = serde_json::from_str(&proto.stdout)
+                .unwrap_or_else(|error| panic!("{python:?}: {error}: {}", proto.stdout));
             assert_eq!(json, in_english(&python), "{argv:?}: the JSON");
         } else {
             assert_eq!(rust.stdout, proto.stdout, "{argv:?}: the text");
-            assert_eq!(rust.stdout.is_empty(), rust.exit == Some(2), "{argv:?}: text, unless refused");
+            assert_eq!(
+                rust.stdout.is_empty(),
+                rust.exit == Some(2),
+                "{argv:?}: text, unless refused"
+            );
         }
         if rust.exit == Some(2) {
             let frame = "override non scritto: ";
-            assert!(rust.stderr.starts_with(frame) && proto.stderr.starts_with(frame), "{argv:?}\nproduct: {}\nprototype: {}", rust.stderr, proto.stderr);
+            assert!(
+                rust.stderr.starts_with(frame) && proto.stderr.starts_with(frame),
+                "{argv:?}\nproduct: {}\nprototype: {}",
+                rust.stderr,
+                proto.stderr
+            );
         } else {
-            assert_eq!((rust.stderr.as_str(), proto.stderr.as_str()), ("", ""), "{argv:?}: stderr");
+            assert_eq!(
+                (rust.stderr.as_str(), proto.stderr.as_str()),
+                ("", ""),
+                "{argv:?}: stderr"
+            );
         }
         assert_eq!(file(&ours), file(&theirs), "{argv:?}: the override's bytes");
     }

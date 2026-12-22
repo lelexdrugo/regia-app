@@ -1,7 +1,9 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 #[cfg(all(feature = "smoke", not(debug_assertions)))]
-compile_error!("the smoke feature lets the webview write a file and quit the app: never in a release build");
+compile_error!(
+    "the smoke feature lets the webview write a file and quit the app: never in a release build"
+);
 
 mod console;
 mod controller;
@@ -11,7 +13,13 @@ mod navigation;
 mod settings;
 #[cfg(feature = "smoke")]
 mod smoke;
-#[cfg_attr(feature = "smoke", expect(dead_code, reason = "a smoke run has no icon: only `refresh` runs, and finds none"))]
+#[cfg_attr(
+    feature = "smoke",
+    expect(
+        dead_code,
+        reason = "a smoke run has no icon: only `refresh` runs, and finds none"
+    )
+)]
 mod tray;
 mod update;
 
@@ -23,7 +31,9 @@ use regia_i18n::Catalog;
 use regia_runtime::console::Wiring;
 use regia_runtime::{BriefError, config_message, load_brief};
 use tauri::webview::NewWindowResponse;
-use tauri::{AppHandle, Manager, RunEvent, Runtime, State, WebviewWindow, WebviewWindowBuilder, WindowEvent};
+use tauri::{
+    AppHandle, Manager, RunEvent, Runtime, State, WebviewWindow, WebviewWindowBuilder, WindowEvent,
+};
 
 use crate::console::ConsoleReads;
 use crate::controller::{Confirm as _, ControllerHost, Machine, Native};
@@ -70,10 +80,13 @@ fn get_brief(store: State<'_, Store>) -> Result<BriefView, String> {
 /// (`Settings::speaks`), read only then; any other as it is. The pattern of the moviola's `said`, for the brief's own
 /// error (#767, #750/V3); the CLI says it in the system's language.
 fn brief_view(read: Result<Brief, BriefError>, store: &Store) -> Result<BriefView, String> {
-    read.map(|brief| BriefView::from(&brief)).map_err(|error| match error {
-        BriefError::Format(error) => config_message(&error, &Catalog::new(store.load().speaks())),
-        other => other.to_string(),
-    })
+    read.map(|brief| BriefView::from(&brief))
+        .map_err(|error| match error {
+            BriefError::Format(error) => {
+                config_message(&error, &Catalog::new(store.load().speaks()))
+            }
+            other => other.to_string(),
+        })
 }
 
 /// The direction, the density and the language chosen in the app (`settings.rs`).
@@ -99,7 +112,10 @@ fn set_settings<R: Runtime>(
     if let Some(on) = asked
         && let Err(error) = login.set(&app, on)
     {
-        let _ = store.change(SettingsChange { open_at_login: Some(before), ..SettingsChange::default() });
+        let _ = store.change(SettingsChange {
+            open_at_login: Some(before),
+            ..SettingsChange::default()
+        });
         return Err(error);
     }
     // Cosmetic: the page has its colours already, and a system that cannot change these keeps the old ones.
@@ -123,7 +139,13 @@ fn settings_dir() -> Option<PathBuf> {
 /// function: the two handlers that keep the webview inside the app exist only on the builder (V09). Its
 /// colour is the saved direction's ground from the start, so the frame before the page is not white.
 fn open_main_window<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<()> {
-    let config = app.config().app.windows.iter().find(|window| window.label == "main").cloned();
+    let config = app
+        .config()
+        .app
+        .windows
+        .iter()
+        .find(|window| window.label == "main")
+        .cloned();
     let config = config.expect("tauri.conf.json declares the main window");
     let direction = app.state::<Store>().load().direction;
     let origin = AppOrigin::current();
@@ -150,7 +172,12 @@ impl Console {
     #[cfg(not(feature = "smoke"))]
     fn of_this_machine() -> Console {
         Console {
-            host: ControllerHost::new(Arc::new(Machine { wiring: Wiring::Live }), settings_dir()),
+            host: ControllerHost::new(
+                Arc::new(Machine {
+                    wiring: Wiring::Live,
+                }),
+                settings_dir(),
+            ),
             reads: ConsoleReads::new(Arc::new(console::MachineReads), true),
             login: Login::system(),
         }
@@ -160,11 +187,18 @@ impl Console {
     /// turns on there, no slow read, and a login list the system never hears of.
     #[cfg(feature = "smoke")]
     fn of_this_machine() -> Console {
-        let host = ControllerHost::new(Arc::new(Machine { wiring: Wiring::Dry }), settings_dir());
+        let host = ControllerHost::new(
+            Arc::new(Machine {
+                wiring: Wiring::Dry,
+            }),
+            settings_dir(),
+        );
         Console {
             host: host.with_confirm(Arc::new(controller::Refuse)),
             reads: ConsoleReads::new(Arc::new(console::QuietReads), true),
-            login: Login::answered(|_| Err("a smoke run does not change the programs opened at login".to_owned())),
+            login: Login::answered(|_| {
+                Err("a smoke run does not change the programs opened at login".to_owned())
+            }),
         }
     }
 }
@@ -176,15 +210,27 @@ impl Console {
     fn quiet() -> Console {
         use std::sync::atomic::{AtomicUsize, Ordering};
         static NEXT: AtomicUsize = AtomicUsize::new(0);
-        let stand = Arc::new(controller::tests::Stand::new(&format!("app-{}", NEXT.fetch_add(1, Ordering::SeqCst))));
-        let login = Login::answered(|_| Err("a test has no list of programs opened at login".to_owned()));
+        let stand = Arc::new(controller::tests::Stand::new(&format!(
+            "app-{}",
+            NEXT.fetch_add(1, Ordering::SeqCst)
+        )));
+        let login =
+            Login::answered(|_| Err("a test has no list of programs opened at login".to_owned()));
         Console::of(&stand, controller::tests::Answer::new(false), login)
     }
 
     /// The host on `stand`, whose native confirmation `answer` stands in for; no slow read; `login` in place of the
     /// system's list of programs opened at login.
-    fn of(stand: &Arc<controller::tests::Stand>, answer: Arc<controller::tests::Answer>, login: Login) -> Console {
-        Console { host: stand.host().with_confirm(answer), reads: ConsoleReads::new(Arc::new(console::QuietReads), false), login }
+    fn of(
+        stand: &Arc<controller::tests::Stand>,
+        answer: Arc<controller::tests::Answer>,
+        login: Login,
+    ) -> Console {
+        Console {
+            host: stand.host().with_confirm(answer),
+            reads: ConsoleReads::new(Arc::new(console::QuietReads), false),
+            login,
+        }
     }
 }
 
@@ -192,7 +238,12 @@ impl Console {
 /// its four commands to the webview (threat model §3.9), and `update.rs` calls it from Rust. Its default
 /// version comparator stays: none is set, so a lower or equal version is never offered (§3.10 point 5). The
 /// autostart plugin likewise: no capability grants `autostart:*` (V03), and `set_settings` calls it from Rust.
-fn builder<R: Runtime>(builder: tauri::Builder<R>, store: Store, moviola: Moviola, console: Console) -> tauri::Builder<R> {
+fn builder<R: Runtime>(
+    builder: tauri::Builder<R>,
+    store: Store,
+    moviola: Moviola,
+    console: Console,
+) -> tauri::Builder<R> {
     let builder = builder
         .manage(store)
         .manage(moviola)
@@ -201,7 +252,10 @@ fn builder<R: Runtime>(builder: tauri::Builder<R>, store: Store, moviola: Moviol
         .manage(console.login)
         .manage(update::Pending::default())
         .plugin(tauri_plugin_updater::Builder::new().build())
-        .plugin(tauri_plugin_autostart::init(tauri_plugin_autostart::MacosLauncher::LaunchAgent, None));
+        .plugin(tauri_plugin_autostart::init(
+            tauri_plugin_autostart::MacosLauncher::LaunchAgent,
+            None,
+        ));
     #[cfg(feature = "smoke")]
     let builder = builder.invoke_handler(tauri::generate_handler![
         get_app_info,
@@ -241,9 +295,15 @@ fn builder<R: Runtime>(builder: tauri::Builder<R>, store: Store, moviola: Moviol
 /// notification area (ADR 0002); the first time, a native message says so. Off, or without an icon (a smoke run, a
 /// system without a notification area), the window closes and the app exits.
 fn close_to_tray<R: Runtime>(window: &tauri::Window<R>, event: &WindowEvent) {
-    let WindowEvent::CloseRequested { api, .. } = event else { return };
+    let WindowEvent::CloseRequested { api, .. } = event else {
+        return;
+    };
     let app = window.app_handle();
-    if !hides_on_close(window.label(), app.tray_by_id(tray::ID).is_some(), app.state::<ControllerHost>().keeps_running()) {
+    if !hides_on_close(
+        window.label(),
+        app.tray_by_id(tray::ID).is_some(),
+        app.state::<ControllerHost>().keeps_running(),
+    ) {
         return;
     }
     api.prevent_close();
@@ -253,7 +313,10 @@ fn close_to_tray<R: Runtime>(window: &tauri::Window<R>, event: &WindowEvent) {
         let app = app.clone();
         std::thread::spawn(move || {
             let words = Catalog::new(app.state::<Store>().load().speaks());
-            Native { app: app.clone() }.tell(&words.message("console-confirm-title"), &words.message("console-close-told"));
+            Native { app: app.clone() }.tell(
+                &words.message("console-confirm-title"),
+                &words.message("console-close-told"),
+            );
         });
     }
 }
@@ -270,24 +333,29 @@ fn main() {
     let store = Store::new(settings_dir());
     let mut context = tauri::generate_context!();
     settings::draw_first_paint(&mut context, store.clone());
-    let app = builder(tauri::Builder::default(), store, Moviola::default(), Console::of_this_machine())
-        .setup(|app| {
-            #[cfg(feature = "smoke")]
-            smoke::start_pings(app.handle().clone());
-            open_main_window(app.handle())?;
-            // A smoke run shows no icon in the tray: it proves the webview, alone.
-            #[cfg(not(feature = "smoke"))]
-            tray::build(app.handle())?;
-            // A controller left on starts again only with the owner's consent to the current permission mode.
-            if let Err(error) = app.state::<ControllerHost>().boot() {
-                eprintln!("console: {error}");
-            }
-            tray::refresh(app.handle());
-            Ok(())
-        })
-        .on_window_event(close_to_tray)
-        .build(context)
-        .expect("the app builds");
+    let app = builder(
+        tauri::Builder::default(),
+        store,
+        Moviola::default(),
+        Console::of_this_machine(),
+    )
+    .setup(|app| {
+        #[cfg(feature = "smoke")]
+        smoke::start_pings(app.handle().clone());
+        open_main_window(app.handle())?;
+        // A smoke run shows no icon in the tray: it proves the webview, alone.
+        #[cfg(not(feature = "smoke"))]
+        tray::build(app.handle())?;
+        // A controller left on starts again only with the owner's consent to the current permission mode.
+        if let Err(error) = app.state::<ControllerHost>().boot() {
+            eprintln!("console: {error}");
+        }
+        tray::refresh(app.handle());
+        Ok(())
+    })
+    .on_window_event(close_to_tray)
+    .build(context)
+    .expect("the app builds");
     app.run(|app, event| {
         // However the app ends, the resident stops at its round's end and releases the lock.
         if let RunEvent::Exit = event {
@@ -310,10 +378,23 @@ mod brief_language {
     /// The error of a `tracker.json` that names another tracker than the app's anchor, as the brief's read gives it.
     fn anchor_error() -> V1Error {
         let tracker = |owner: &str| {
-            Box::new(TrackerNames { owner: owner.into(), repo: "tracker".into(), project_number: "1".into(), project_id: "PROJECT_FIXTURE".into() })
+            Box::new(TrackerNames {
+                owner: owner.into(),
+                repo: "tracker".into(),
+                project_number: "1".into(),
+                project_id: "PROJECT_FIXTURE".into(),
+            })
         };
-        let (file, anchor) = (local_config_file(Path::new("state")), anchor_file(Path::new("config")));
-        V1Error::AnchorMismatch { file, anchor, found: tracker("example"), anchored: tracker("example-other") }
+        let (file, anchor) = (
+            local_config_file(Path::new("state")),
+            anchor_file(Path::new("config")),
+        );
+        V1Error::AnchorMismatch {
+            file,
+            anchor,
+            found: tracker("example"),
+            anchored: tracker("example-other"),
+        }
     }
 
     /// With the app's settings in one language and the system's in the other, the brief says an error of the
@@ -323,23 +404,54 @@ mod brief_language {
     #[test]
     fn the_brief_says_the_anchor_s_error_in_the_language_of_the_settings() {
         let detected = Language::detect();
-        let chosen = if detected == Language::It { LanguageTag::En } else { LanguageTag::It };
-        let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../target/test-settings/brief-language");
+        let chosen = if detected == Language::It {
+            LanguageTag::En
+        } else {
+            LanguageTag::It
+        };
+        let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("../../target/test-settings/brief-language");
         let _ = std::fs::remove_dir_all(&dir);
         let store = Store::new(Some(dir));
-        let spoken = store.change(SettingsChange { language: Some(chosen), ..SettingsChange::default() }).unwrap().speaks();
-        let asked = std::env::var(regia_identity::env_var("LANG")).is_ok_and(|value| !value.is_empty());
-        assert_eq!(spoken == chosen.language(), !asked, "the settings' language, unless the variable asks for one");
+        let spoken = store
+            .change(SettingsChange {
+                language: Some(chosen),
+                ..SettingsChange::default()
+            })
+            .unwrap()
+            .speaks();
+        let asked =
+            std::env::var(regia_identity::env_var("LANG")).is_ok_and(|value| !value.is_empty());
+        assert_eq!(
+            spoken == chosen.language(),
+            !asked,
+            "the settings' language, unless the variable asks for one"
+        );
         let expected = config_message(&anchor_error(), &Catalog::new(spoken));
         if !asked {
-            assert_ne!(expected, BriefError::Format(anchor_error()).to_string(), "the system's language is the other one");
+            assert_ne!(
+                expected,
+                BriefError::Format(anchor_error()).to_string(),
+                "the system's language is the other one"
+            );
         }
 
         let said = brief_view(Err(BriefError::Format(anchor_error())), &store).err();
-        assert_eq!(said.as_deref(), Some(expected.as_str()), "the anchor's error");
-        let today = BriefError::Today { name: regia_identity::env_var("TODAY"), value: "yesterday".to_owned() };
+        assert_eq!(
+            said.as_deref(),
+            Some(expected.as_str()),
+            "the anchor's error"
+        );
+        let today = BriefError::Today {
+            name: regia_identity::env_var("TODAY"),
+            value: "yesterday".to_owned(),
+        };
         let as_it_is = today.to_string();
-        assert_eq!(brief_view(Err(today), &store).err(), Some(as_it_is), "any other error as it is");
+        assert_eq!(
+            brief_view(Err(today), &store).err(),
+            Some(as_it_is),
+            "any other error as it is"
+        );
     }
 }
 
@@ -363,7 +475,10 @@ mod acl {
     /// A stand of the test's own: a state folder under `target/`, never the machine's state.
     fn stand() -> Arc<Stand> {
         static NEXT: AtomicUsize = AtomicUsize::new(0);
-        Arc::new(Stand::new(&format!("acl-{}", NEXT.fetch_add(1, Ordering::SeqCst))))
+        Arc::new(Stand::new(&format!(
+            "acl-{}",
+            NEXT.fetch_add(1, Ordering::SeqCst)
+        )))
     }
 
     /// The settings stay in a folder of the test's own, never the user's configuration.
@@ -375,9 +490,17 @@ mod acl {
         window_of_console(store, moviola, Console::quiet())
     }
 
-    fn window_of_console(store: Store, moviola: Moviola, console: Console) -> WebviewWindow<MockRuntime> {
-        let app = builder(mock_builder(), store, moviola, console).build(tauri::generate_context!()).expect("the mock app");
-        WebviewWindowBuilder::new(&app, "main", WebviewUrl::default()).build().expect("the main window")
+    fn window_of_console(
+        store: Store,
+        moviola: Moviola,
+        console: Console,
+    ) -> WebviewWindow<MockRuntime> {
+        let app = builder(mock_builder(), store, moviola, console)
+            .build(tauri::generate_context!())
+            .expect("the mock app");
+        WebviewWindowBuilder::new(&app, "main", WebviewUrl::default())
+            .build()
+            .expect("the main window")
     }
 
     fn window() -> WebviewWindow<MockRuntime> {
@@ -391,7 +514,12 @@ mod acl {
         }
     }
 
-    fn invoke(window: &WebviewWindow<MockRuntime>, command: &str, args: Value, from: &str) -> Result<Value, Value> {
+    fn invoke(
+        window: &WebviewWindow<MockRuntime>,
+        command: &str,
+        args: Value,
+        from: &str,
+    ) -> Result<Value, Value> {
         let request = InvokeRequest {
             cmd: command.to_owned(),
             callback: CallbackFn(0),
@@ -408,23 +536,50 @@ mod acl {
     fn assert_refused(outcome: Result<Value, Value>, call: &str) {
         match outcome {
             Ok(value) => panic!("{call} was allowed: {value}"),
-            Err(error) => assert!(error.to_string().contains("not allowed"), "{call} failed after the ACL: {error}"),
+            Err(error) => assert!(
+                error.to_string().contains("not allowed"),
+                "{call} failed after the ACL: {error}"
+            ),
         }
     }
 
     #[test]
     fn the_webview_reaches_its_own_commands() {
         let window = window();
-        let info = invoke(&window, "get_app_info", json!({}), origin()).expect("get_app_info is allowed");
+        let info =
+            invoke(&window, "get_app_info", json!({}), origin()).expect("get_app_info is allowed");
         assert_eq!(info["product_name"], regia_identity::PRODUCT_NAME);
         // A command without arguments ignores extra fields, and none of this build's commands panics.
-        invoke(&window, "get_app_info", json!({ "extra": [1, 2, 3] }), origin()).expect("extra fields are ignored");
-        let settings = invoke(&window, "get_settings", json!({}), origin()).expect("get_settings is allowed");
-        assert_eq!(settings, json!({ "direction": "montaggio", "density": "compact", "language": null, "open_at_login": false }));
-        let status = invoke(&window, "get_controller_status", json!({}), origin()).expect("get_controller_status is allowed");
-        assert_eq!(status["state"], "off", "a fresh install: the controller is off");
-        let feed = invoke(&window, "get_console_feed", json!({ "cursor": 5 }), origin()).expect("get_console_feed is allowed");
-        assert_eq!((feed["status"]["state"].clone(), feed["rounds"].clone()), (json!("off"), json!([])));
+        invoke(
+            &window,
+            "get_app_info",
+            json!({ "extra": [1, 2, 3] }),
+            origin(),
+        )
+        .expect("extra fields are ignored");
+        let settings =
+            invoke(&window, "get_settings", json!({}), origin()).expect("get_settings is allowed");
+        assert_eq!(
+            settings,
+            json!({ "direction": "montaggio", "density": "compact", "language": null, "open_at_login": false })
+        );
+        let status = invoke(&window, "get_controller_status", json!({}), origin())
+            .expect("get_controller_status is allowed");
+        assert_eq!(
+            status["state"], "off",
+            "a fresh install: the controller is off"
+        );
+        let feed = invoke(
+            &window,
+            "get_console_feed",
+            json!({ "cursor": 5 }),
+            origin(),
+        )
+        .expect("get_console_feed is allowed");
+        assert_eq!(
+            (feed["status"]["state"].clone(), feed["rounds"].clone()),
+            (json!("off"), json!([]))
+        );
     }
 
     /// V26 through the IPC (D1, V25): the webview asks for a start, the native confirmation says no, and nothing runs,
@@ -435,17 +590,38 @@ mod acl {
         let answer = Answer::new(false);
         let console = Console::of(&stand, Arc::clone(&answer), Login::answered(|_| Ok(())));
         let window = window_of_console(Store::new(None), Moviola::default(), console);
-        let refused = invoke(&window, "set_controller_state", json!({ "action": "start" }), origin()).expect("set_controller_state is allowed");
+        let refused = invoke(
+            &window,
+            "set_controller_state",
+            json!({ "action": "start" }),
+            origin(),
+        )
+        .expect("set_controller_state is allowed");
         assert_eq!(refused["state"], "off");
         let asked = answer.asked.lock().unwrap().clone();
         assert_eq!(asked.len(), 1, "the native confirmation asked once");
-        assert!(asked[0].contains("--dangerously-skip-permissions"), "the question names the permission mode: {}", asked[0]);
+        assert!(
+            asked[0].contains("--dangerously-skip-permissions"),
+            "the question names the permission mode: {}",
+            asked[0]
+        );
         stand.clock.advance(3600.0);
         std::thread::sleep(Duration::from_millis(100));
         assert_eq!(stand.rounds(), 0, "no round without the owner's yes");
         let feed = invoke(&window, "get_console_feed", json!({}), origin()).unwrap();
-        assert_eq!((feed["journal"][0]["action"].clone(), feed["journal"][0]["outcome"].clone()), (json!("start"), json!("not_confirmed")));
-        for wrong in [json!({ "action": "launch" }), json!({ "action": "Start" }), json!({ "enabled": true }), json!({})] {
+        assert_eq!(
+            (
+                feed["journal"][0]["action"].clone(),
+                feed["journal"][0]["outcome"].clone()
+            ),
+            (json!("start"), json!("not_confirmed"))
+        );
+        for wrong in [
+            json!({ "action": "launch" }),
+            json!({ "action": "Start" }),
+            json!({ "enabled": true }),
+            json!({}),
+        ] {
             let outcome = invoke(&window, "set_controller_state", wrong.clone(), origin());
             assert!(outcome.is_err(), "{wrong} was accepted: {outcome:?}");
         }
@@ -461,9 +637,13 @@ mod acl {
     /// webview hears why; a change of another field leaves the list alone.
     #[test]
     fn open_at_login_is_off_by_default_and_goes_to_the_system() {
-        let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../target/test-settings/open-at-login");
+        let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("../../target/test-settings/open-at-login");
         let _ = std::fs::remove_dir_all(&dir);
-        let (told, refuse) = (Arc::new(Mutex::new(Vec::new())), Arc::new(AtomicBool::new(false)));
+        let (told, refuse) = (
+            Arc::new(Mutex::new(Vec::new())),
+            Arc::new(AtomicBool::new(false)),
+        );
         let (kept, refuses) = (Arc::clone(&told), Arc::clone(&refuse));
         let login = Login::answered(move |on| {
             if refuses.load(Ordering::SeqCst) {
@@ -472,23 +652,69 @@ mod acl {
             kept.lock().unwrap().push(on);
             Ok(())
         });
-        let window = window_of_console(Store::new(Some(dir.clone())), Moviola::default(), Console::of(&stand(), Answer::new(false), login));
-        assert_eq!(invoke(&window, "get_settings", json!({}), origin()).unwrap()["open_at_login"], false);
-        assert!(told.lock().unwrap().is_empty(), "nothing asked of the system before the owner");
-        let saved = invoke(&window, "set_settings", json!({ "settings": { "open_at_login": true } }), origin());
+        let window = window_of_console(
+            Store::new(Some(dir.clone())),
+            Moviola::default(),
+            Console::of(&stand(), Answer::new(false), login),
+        );
+        assert_eq!(
+            invoke(&window, "get_settings", json!({}), origin()).unwrap()["open_at_login"],
+            false
+        );
+        assert!(
+            told.lock().unwrap().is_empty(),
+            "nothing asked of the system before the owner"
+        );
+        let saved = invoke(
+            &window,
+            "set_settings",
+            json!({ "settings": { "open_at_login": true } }),
+            origin(),
+        );
         assert_eq!(saved.expect("saved")["open_at_login"], true);
         assert_eq!(*told.lock().unwrap(), [true]);
-        assert!(std::fs::read_to_string(dir.join(settings::FILE)).unwrap().contains("open_at_login = true"));
+        assert!(
+            std::fs::read_to_string(dir.join(settings::FILE))
+                .unwrap()
+                .contains("open_at_login = true")
+        );
 
         refuse.store(true, Ordering::SeqCst);
-        let outcome = invoke(&window, "set_settings", json!({ "settings": { "open_at_login": false } }), origin());
+        let outcome = invoke(
+            &window,
+            "set_settings",
+            json!({ "settings": { "open_at_login": false } }),
+            origin(),
+        );
         assert!(outcome.is_err_and(|error| error.to_string().contains("the system refused")));
-        assert_eq!(invoke(&window, "get_settings", json!({}), origin()).unwrap()["open_at_login"], true, "the file says what the system does");
+        assert_eq!(
+            invoke(&window, "get_settings", json!({}), origin()).unwrap()["open_at_login"],
+            true,
+            "the file says what the system does"
+        );
 
         refuse.store(false, Ordering::SeqCst);
-        invoke(&window, "set_settings", json!({ "settings": { "density": "comfortable" } }), origin()).unwrap();
-        assert_eq!(*told.lock().unwrap(), [true], "another field leaves the list alone");
-        assert!(invoke(&window, "set_settings", json!({ "settings": { "open_at_login": "yes" } }), origin()).is_err());
+        invoke(
+            &window,
+            "set_settings",
+            json!({ "settings": { "density": "comfortable" } }),
+            origin(),
+        )
+        .unwrap();
+        assert_eq!(
+            *told.lock().unwrap(),
+            [true],
+            "another field leaves the list alone"
+        );
+        assert!(
+            invoke(
+                &window,
+                "set_settings",
+                json!({ "settings": { "open_at_login": "yes" } }),
+                origin()
+            )
+            .is_err()
+        );
     }
 
     #[test]
@@ -496,32 +722,82 @@ mod acl {
         let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../target/test-settings/acl");
         let _ = std::fs::remove_dir_all(&dir);
         let window = window_with(Some(dir.clone()));
-        let saved = invoke(&window, "set_settings", json!({ "settings": { "direction": "nero" } }), origin());
+        let saved = invoke(
+            &window,
+            "set_settings",
+            json!({ "settings": { "direction": "nero" } }),
+            origin(),
+        );
         assert_eq!(saved.expect("a known field is saved")["direction"], "nero");
-        assert_eq!(invoke(&window, "get_settings", json!({}), origin()).unwrap()["direction"], "nero");
-        assert!(std::fs::read_to_string(dir.join(settings::FILE)).unwrap().contains("direction = \"nero\""));
-        for refused in [json!({ "theme": "nero" }), json!({ "direction": "purple" }), json!({ "path": "/etc" })] {
-            let outcome = invoke(&window, "set_settings", json!({ "settings": refused }), origin());
+        assert_eq!(
+            invoke(&window, "get_settings", json!({}), origin()).unwrap()["direction"],
+            "nero"
+        );
+        assert!(
+            std::fs::read_to_string(dir.join(settings::FILE))
+                .unwrap()
+                .contains("direction = \"nero\"")
+        );
+        for refused in [
+            json!({ "theme": "nero" }),
+            json!({ "direction": "purple" }),
+            json!({ "path": "/etc" }),
+        ] {
+            let outcome = invoke(
+                &window,
+                "set_settings",
+                json!({ "settings": refused }),
+                origin(),
+            );
             assert!(outcome.is_err(), "{refused} was accepted");
         }
-        assert_eq!(invoke(&window, "get_settings", json!({}), origin()).unwrap()["direction"], "nero");
+        assert_eq!(
+            invoke(&window, "get_settings", json!({}), origin()).unwrap()["direction"],
+            "nero"
+        );
         // Without a configuration folder, nothing is written, and the webview hears why.
-        assert!(invoke(&self::window(), "set_settings", json!({ "settings": { "density": "comfortable" } }), origin()).is_err());
+        assert!(
+            invoke(
+                &self::window(),
+                "set_settings",
+                json!({ "settings": { "density": "comfortable" } }),
+                origin()
+            )
+            .is_err()
+        );
     }
 
     #[test]
     fn everything_else_is_refused() {
         let window = window();
         let mut refused = vec![
-            ("plugin:shell|execute", json!({ "program": "probe", "args": ["--version"] })),
-            ("plugin:shell|spawn", json!({ "program": "probe", "args": [] })),
+            (
+                "plugin:shell|execute",
+                json!({ "program": "probe", "args": ["--version"] }),
+            ),
+            (
+                "plugin:shell|spawn",
+                json!({ "program": "probe", "args": [] }),
+            ),
             ("plugin:fs|read_file", json!({ "path": "/etc/passwd" })),
-            ("plugin:opener|open_url", json!({ "url": "https://example.invalid" })),
-            ("plugin:window|set_title", json!({ "label": "main", "value": "x" })),
-            ("plugin:webview|create_webview_window", json!({ "options": { "label": "x", "url": "https://example.invalid" } })),
+            (
+                "plugin:opener|open_url",
+                json!({ "url": "https://example.invalid" }),
+            ),
+            (
+                "plugin:window|set_title",
+                json!({ "label": "main", "value": "x" }),
+            ),
+            (
+                "plugin:webview|create_webview_window",
+                json!({ "options": { "label": "x", "url": "https://example.invalid" } }),
+            ),
             ("plugin:webview|internal_toggle_devtools", json!({})),
             ("plugin:event|emit", json!({ "event": "x", "payload": 1 })),
-            ("plugin:event|listen", json!({ "event": "x", "target": { "kind": "Any" }, "handler": 3 })),
+            (
+                "plugin:event|listen",
+                json!({ "event": "x", "target": { "kind": "Any" }, "handler": 3 }),
+            ),
             ("plugin:app|version", json!({})),
             ("plugin:path|resolve_directory", json!({ "directory": 1 })),
             // Registered for the core, never granted to the webview (threat model §3.9).
@@ -550,38 +826,76 @@ mod acl {
     #[test]
     fn a_remote_page_reaches_nothing() {
         let window = window();
-        for from in ["https://example.invalid", "http://tauri.localhost.attacker.com", "tauri://localhost.attacker.com"] {
-            assert_refused(invoke(&window, "get_app_info", json!({}), from), &format!("get_app_info from {from}"));
+        for from in [
+            "https://example.invalid",
+            "http://tauri.localhost.attacker.com",
+            "tauri://localhost.attacker.com",
+        ] {
+            assert_refused(
+                invoke(&window, "get_app_info", json!({}), from),
+                &format!("get_app_info from {from}"),
+            );
         }
     }
 
     /// The moviola's fixtures, known as the registry would give them, so the commands never read the tracker.
     fn moviola_window() -> WebviewWindow<MockRuntime> {
         use regia_core::moviola::{LinkSettings, Project};
-        let projects = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/moviola/projects");
-        let project = |id: &str| Project { id: id.to_owned(), folder: projects.join(id), title: None };
-        let links = LinkSettings { owner: Some("acme".to_owned()), repo: Some("tasks".to_owned()), ..LinkSettings::default() };
-        window_of(Store::new(None), Moviola::with(vec![project("alpha"), project("beta")], links))
+        let projects =
+            PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/moviola/projects");
+        let project = |id: &str| Project {
+            id: id.to_owned(),
+            folder: projects.join(id),
+            title: None,
+        };
+        let links = LinkSettings {
+            owner: Some("acme".to_owned()),
+            repo: Some("tasks".to_owned()),
+            ..LinkSettings::default()
+        };
+        window_of(
+            Store::new(None),
+            Moviola::with(vec![project("alpha"), project("beta")], links),
+        )
     }
 
     #[test]
     fn the_moviola_answers_by_its_ids_with_snake_case_arguments() {
         let window = moviola_window();
-        let timeline = invoke(&window, "get_timeline", json!({ "project_id": "alpha" }), origin()).expect("get_timeline is allowed");
+        let timeline = invoke(
+            &window,
+            "get_timeline",
+            json!({ "project_id": "alpha" }),
+            origin(),
+        )
+        .expect("get_timeline is allowed");
         assert_eq!(timeline["project"], "alpha");
         assert_eq!(timeline["milestones"].as_array().map(Vec::len), Some(7));
         let first = &timeline["milestones"][0];
-        assert_eq!(first["links"]["issue"][0], json!({ "text": "#12", "url": "https://github.com/acme/tasks/issues/12" }));
+        assert_eq!(
+            first["links"]["issue"][0],
+            json!({ "text": "#12", "url": "https://github.com/acme/tasks/issues/12" })
+        );
         assert_eq!(first["kind"], "milestone");
-        assert!(timeline.get("snapshot").is_none() && first.get("snapshot").is_none(), "the sidecars come one at a time");
+        assert!(
+            timeline.get("snapshot").is_none() && first.get("snapshot").is_none(),
+            "the sidecars come one at a time"
+        );
         let range = json!({ "project_id": "alpha", "from": "2026-10-21", "to": null });
         let late = invoke(&window, "get_timeline", range, origin()).expect("a range");
         assert_eq!(late["milestones"].as_array().map(Vec::len), Some(1));
-        let snapshot = json!({ "project_id": "alpha", "milestone_id": "01JCM100000000000000000000" });
-        let sidecar = invoke(&window, "get_snapshot", snapshot, origin()).expect("get_snapshot is allowed");
+        let snapshot =
+            json!({ "project_id": "alpha", "milestone_id": "01JCM100000000000000000000" });
+        let sidecar =
+            invoke(&window, "get_snapshot", snapshot, origin()).expect("get_snapshot is allowed");
         assert_eq!(sidecar["in_brief"], "The project starts. Nothing is late.");
-        let elsewhere = json!({ "project_id": "beta", "milestone_id": "01JCM100000000000000000000" });
-        assert_eq!(invoke(&window, "get_snapshot", elsewhere, origin()).unwrap(), Value::Null, "another project's milestone");
+        let elsewhere =
+            json!({ "project_id": "beta", "milestone_id": "01JCM100000000000000000000" });
+        assert_eq!(
+            invoke(&window, "get_snapshot", elsewhere, origin()).unwrap(),
+            Value::Null,
+            "another project's milestone"
+        );
     }
 
     #[test]
@@ -595,22 +909,50 @@ mod acl {
             ("get_timeline", json!({ "project_id": "ALPHA" })),
             ("get_timeline", json!({ "project_id": long })),
             ("get_timeline", json!({ "project_id": 7 })),
-            ("get_timeline", json!({ "project_id": "alpha", "from": "yesterday" })),
-            ("get_timeline", json!({ "project_id": "alpha", "to": "2026-10-21".repeat(8) })),
+            (
+                "get_timeline",
+                json!({ "project_id": "alpha", "from": "yesterday" }),
+            ),
+            (
+                "get_timeline",
+                json!({ "project_id": "alpha", "to": "2026-10-21".repeat(8) }),
+            ),
             ("get_snapshot", json!({ "project_id": "alpha" })),
-            ("get_snapshot", json!({ "project_id": "alpha", "milestone_id": "../01JCM100000000000000000000" })),
-            ("get_snapshot", json!({ "project_id": "alpha", "milestone_id": "01JCM100000000000000000000.json" })),
-            ("get_snapshot", json!({ "project_id": "alpha", "milestone_id": "" })),
+            (
+                "get_snapshot",
+                json!({ "project_id": "alpha", "milestone_id": "../01JCM100000000000000000000" }),
+            ),
+            (
+                "get_snapshot",
+                json!({ "project_id": "alpha", "milestone_id": "01JCM100000000000000000000.json" }),
+            ),
+            (
+                "get_snapshot",
+                json!({ "project_id": "alpha", "milestone_id": "" }),
+            ),
         ];
         for (command, args) in refused {
             let outcome = invoke(&window, command, args.clone(), origin());
-            assert!(outcome.is_err(), "{command} {args} was answered: {outcome:?}");
+            assert!(
+                outcome.is_err(),
+                "{command} {args} was answered: {outcome:?}"
+            );
         }
-        let unknown = json!({ "project_id": "alpha", "milestone_id": "01JCZZZZZZZZZZZZZZZZZZZZZZ" });
-        assert_eq!(invoke(&window, "get_snapshot", unknown, origin()).unwrap(), Value::Null);
-        for from in ["https://example.invalid", "http://tauri.localhost.attacker.com"] {
+        let unknown =
+            json!({ "project_id": "alpha", "milestone_id": "01JCZZZZZZZZZZZZZZZZZZZZZZ" });
+        assert_eq!(
+            invoke(&window, "get_snapshot", unknown, origin()).unwrap(),
+            Value::Null
+        );
+        for from in [
+            "https://example.invalid",
+            "http://tauri.localhost.attacker.com",
+        ] {
             let args = json!({ "project_id": "alpha" });
-            assert_refused(invoke(&window, "get_timeline", args, from), &format!("get_timeline from {from}"));
+            assert_refused(
+                invoke(&window, "get_timeline", args, from),
+                &format!("get_timeline from {from}"),
+            );
         }
     }
 }

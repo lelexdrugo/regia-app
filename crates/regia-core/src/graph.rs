@@ -93,7 +93,9 @@ fn components(nodes: &[u64], successors: &BTreeMap<u64, Vec<u64>>) -> Vec<Vec<u6
 fn successors(nodes: &[u64], arcs: &BTreeSet<(u64, u64)>) -> BTreeMap<u64, Vec<u64>> {
     let mut out: BTreeMap<u64, Vec<u64>> = nodes.iter().map(|&n| (n, Vec::new())).collect();
     for &(blocker, blocked) in arcs {
-        out.get_mut(&blocker).expect("arcs join open tasks").push(blocked);
+        out.get_mut(&blocker)
+            .expect("arcs join open tasks")
+            .push(blocked);
     }
     out
 }
@@ -101,7 +103,10 @@ fn successors(nodes: &[u64], arcs: &BTreeSet<(u64, u64)>) -> BTreeMap<u64, Vec<u
 /// The arcs child → parent between open tasks that are not written already. The parent is read from the
 /// child (`parent`) and from the parent's list (`sub_issues`): they agree, but data read in part loses
 /// neither.
-fn computed_arcs(open: &BTreeMap<u64, &Task>, written: &BTreeSet<(u64, u64)>) -> BTreeSet<(u64, u64)> {
+fn computed_arcs(
+    open: &BTreeMap<u64, &Task>,
+    written: &BTreeSet<(u64, u64)>,
+) -> BTreeSet<(u64, u64)> {
     let mut arcs = BTreeSet::new();
     for (&number, task) in open {
         if let Some(parent) = task.parent.filter(|parent| open.contains_key(parent)) {
@@ -138,16 +143,26 @@ pub fn graph_order(tasks: &[Task]) -> GraphOrder {
 
     // Components with the written arcs, then with all of them. A component that is a cycle only in the
     // second loses every computed arc inside it: one at a time is not enough, two can close a cycle together.
-    let before: BTreeSet<Vec<u64>> = components(&nodes, &successors(&nodes, &written)).into_iter().collect();
+    let before: BTreeSet<Vec<u64>> = components(&nodes, &successors(&nodes, &written))
+        .into_iter()
+        .collect();
     let all: BTreeSet<(u64, u64)> = written.union(&computed).copied().collect();
     let mut lost: BTreeSet<(u64, u64)> = BTreeSet::new();
     for component in components(&nodes, &successors(&nodes, &all)) {
         if component.len() > 1 && !before.contains(&component) {
             let inside = |n: &u64| component.binary_search(n).is_ok();
-            lost.extend(computed.iter().filter(|(child, parent)| inside(child) && inside(parent)));
+            lost.extend(
+                computed
+                    .iter()
+                    .filter(|(child, parent)| inside(child) && inside(parent)),
+            );
         }
     }
-    let kept: BTreeSet<(u64, u64)> = written.iter().chain(computed.difference(&lost)).copied().collect();
+    let kept: BTreeSet<(u64, u64)> = written
+        .iter()
+        .chain(computed.difference(&lost))
+        .copied()
+        .collect();
     let successors = successors(&nodes, &kept);
 
     let comps = components(&nodes, &successors);
@@ -177,7 +192,10 @@ pub fn graph_order(tasks: &[Task]) -> GraphOrder {
     }
 
     let count = |reached: &BTreeSet<u64>, counts: fn(Status) -> bool| {
-        reached.iter().filter(|n| open[*n].status.is_some_and(counts)).count() as u64
+        reached
+            .iter()
+            .filter(|n| open[*n].status.is_some_and(counts))
+            .count() as u64
     };
     let mut metrics = HashMap::new();
     let mut cycles = Vec::new();
@@ -188,7 +206,12 @@ pub fn graph_order(tasks: &[Task]) -> GraphOrder {
         }
         for &node in comp {
             let entry = if cycle {
-                Metrics { unblocks: None, unblocks_total: None, chain: None, cycle: true }
+                Metrics {
+                    unblocks: None,
+                    unblocks_total: None,
+                    chain: None,
+                    cycle: true,
+                }
             } else {
                 Metrics {
                     unblocks: Some(count(&reached[i], Status::is_approved_work)),
@@ -207,7 +230,12 @@ pub fn graph_order(tasks: &[Task]) -> GraphOrder {
         .copied()
         .filter(|n| open[n].blocked_by_total > open[n].blocked_by.len() as u64)
         .collect();
-    GraphOrder { metrics, cycles, truncated, children_waiting: lost.into_iter().collect() }
+    GraphOrder {
+        metrics,
+        cycles,
+        truncated,
+        children_waiting: lost.into_iter().collect(),
+    }
 }
 
 impl GraphOrder {
@@ -215,18 +243,22 @@ impl GraphOrder {
     /// graph go last, by number.
     pub fn sort_key(&self, number: u64) -> (u8, i64, i64, u64) {
         match self.metrics.get(&number) {
-            Some(Metrics { unblocks: Some(unblocks), chain: Some(chain), .. }) => {
-                (0, -(*chain as i64), -(*unblocks as i64), number)
-            }
+            Some(Metrics {
+                unblocks: Some(unblocks),
+                chain: Some(chain),
+                ..
+            }) => (0, -(*chain as i64), -(*unblocks as i64), number),
             _ => (1, 0, 0, number),
         }
     }
 
     pub fn metrics_of(&self, number: u64) -> Metrics {
-        self.metrics
-            .get(&number)
-            .copied()
-            .unwrap_or(Metrics { unblocks: None, unblocks_total: None, chain: None, cycle: false })
+        self.metrics.get(&number).copied().unwrap_or(Metrics {
+            unblocks: None,
+            unblocks_total: None,
+            chain: None,
+            cycle: false,
+        })
     }
 }
 
@@ -244,7 +276,14 @@ mod tests {
     }
 
     fn spec(number: u64, blocked_by: &[u64]) -> Spec {
-        Spec { number, blocked_by: blocked_by.to_vec(), parent: None, status: Some(Status::Approved), open: true, objective: false }
+        Spec {
+            number,
+            blocked_by: blocked_by.to_vec(),
+            parent: None,
+            status: Some(Status::Approved),
+            open: true,
+            objective: false,
+        }
     }
 
     impl Spec {
@@ -270,7 +309,11 @@ mod tests {
         Task {
             number: spec.number,
             title: String::new(),
-            state: if spec.open { IssueState::Open } else { IssueState::Closed },
+            state: if spec.open {
+                IssueState::Open
+            } else {
+                IssueState::Closed
+            },
             state_reason: None,
             status: spec.status,
             project: None,
@@ -280,7 +323,11 @@ mod tests {
             labels: vec![],
             parent: spec.parent,
             sub_issues: vec![],
-            blocked_by: spec.blocked_by.iter().map(|&b| (b, IssueState::Open)).collect(),
+            blocked_by: spec
+                .blocked_by
+                .iter()
+                .map(|&b| (b, IssueState::Open))
+                .collect(),
             blocked_by_total: spec.blocked_by.len() as u64,
             url: String::new(),
             updated_at: String::new(),
@@ -294,7 +341,11 @@ mod tests {
     fn graph(specs: Vec<Spec>) -> Vec<Task> {
         let mut tasks: Vec<Task> = specs.iter().map(task_of).collect();
         for spec in &specs {
-            let state = if spec.open { IssueState::Open } else { IssueState::Closed };
+            let state = if spec.open {
+                IssueState::Open
+            } else {
+                IssueState::Closed
+            };
             if let Some(parent) = tasks.iter_mut().find(|t| Some(t.number) == spec.parent) {
                 parent.sub_issues.push((spec.number, state));
             }
@@ -308,7 +359,11 @@ mod tests {
 
     /// (unblocks, chain) of every node.
     fn measures(tasks: &[Task]) -> BTreeMap<u64, (Option<u64>, Option<u64>)> {
-        graph_order(tasks).metrics.into_iter().map(|(n, m)| (n, (m.unblocks, m.chain))).collect()
+        graph_order(tasks)
+            .metrics
+            .into_iter()
+            .map(|(n, m)| (n, (m.unblocks, m.chain)))
+            .collect()
     }
 
     fn order(tasks: &[Task], among: &[u64]) -> Vec<u64> {
@@ -339,8 +394,15 @@ mod tests {
 
     #[test]
     fn a_deep_chain_does_not_overflow_the_stack() {
-        let tasks: Vec<Task> =
-            (1..=3_000u64).map(|n| if n == 1 { task(1, &[]) } else { task(n, &[n - 1]) }).collect();
+        let tasks: Vec<Task> = (1..=3_000u64)
+            .map(|n| {
+                if n == 1 {
+                    task(1, &[])
+                } else {
+                    task(n, &[n - 1])
+                }
+            })
+            .collect();
         let graph = graph_order(&tasks);
         assert_eq!(graph.metrics[&1].chain, Some(3_000));
     }
@@ -350,15 +412,27 @@ mod tests {
     #[test]
     fn an_open_child_counts_as_a_blocker_of_its_parent() {
         let without = graph(vec![spec(10, &[]), spec(11, &[]), spec(20, &[10])]);
-        let with = graph(vec![spec(10, &[]), spec(11, &[]).parent(10), spec(20, &[10])]);
+        let with = graph(vec![
+            spec(10, &[]),
+            spec(11, &[]).parent(10),
+            spec(20, &[10]),
+        ]);
         assert_eq!(measures(&without)[&11], (Some(0), Some(1)));
         assert_eq!(measures(&with)[&11], (Some(2), Some(3)));
-        assert_eq!(measures(&with)[&10], (Some(1), Some(2)), "the parent does not change");
+        assert_eq!(
+            measures(&with)[&10],
+            (Some(1), Some(2)),
+            "the parent does not change"
+        );
     }
 
     #[test]
     fn the_parent_field_or_the_list_of_sub_issues_is_enough() {
-        let only_parent = vec![task(10, &[]), task_of(&spec(11, &[]).parent(10)), task(20, &[10])];
+        let only_parent = vec![
+            task(10, &[]),
+            task_of(&spec(11, &[]).parent(10)),
+            task(20, &[10]),
+        ];
         let mut only_list = vec![task(10, &[]), task(11, &[]), task(20, &[10])];
         only_list[0].sub_issues.push((11, IssueState::Open));
         for tasks in [only_parent, only_list] {
@@ -368,7 +442,12 @@ mod tests {
 
     #[test]
     fn the_arc_is_transitive_over_levels_of_children() {
-        let tasks = graph(vec![spec(1, &[]), spec(2, &[]).parent(1), spec(3, &[]).parent(2), spec(9, &[1])]);
+        let tasks = graph(vec![
+            spec(1, &[]),
+            spec(2, &[]).parent(1),
+            spec(3, &[]).parent(2),
+            spec(9, &[1]),
+        ]);
         let expected: BTreeMap<u64, (Option<u64>, Option<u64>)> = [
             (1, (Some(1), Some(2))),
             (2, (Some(2), Some(3))),
@@ -381,12 +460,21 @@ mod tests {
 
     #[test]
     fn a_closed_child_or_an_objective_parent_makes_no_arc() {
-        let closed = graph(vec![spec(10, &[]), spec(11, &[]).parent(10).closed(), spec(20, &[10])]);
+        let closed = graph(vec![
+            spec(10, &[]),
+            spec(11, &[]).parent(10).closed(),
+            spec(20, &[10]),
+        ]);
         let expected: BTreeMap<u64, (Option<u64>, Option<u64>)> =
             [(10, (Some(1), Some(2))), (20, (Some(0), Some(1)))].into();
         assert_eq!(measures(&closed), expected);
-        let epic = graph(vec![spec(1, &[]).objective(), spec(2, &[]).parent(1), spec(3, &[2])]);
-        let expected: BTreeMap<u64, (Option<u64>, Option<u64>)> = [(2, (Some(1), Some(2))), (3, (Some(0), Some(1)))].into();
+        let epic = graph(vec![
+            spec(1, &[]).objective(),
+            spec(2, &[]).parent(1),
+            spec(3, &[2]),
+        ]);
+        let expected: BTreeMap<u64, (Option<u64>, Option<u64>)> =
+            [(2, (Some(1), Some(2))), (3, (Some(0), Some(1)))].into();
         assert_eq!(measures(&epic), expected);
     }
 
@@ -402,7 +490,15 @@ mod tests {
             spec(31, &[30]),
         ]);
         assert_eq!(order(&tasks, &[101, 102, 30]), [101, 102, 30]);
-        let without = graph(vec![spec(100, &[]), spec(101, &[]), spec(102, &[]), spec(200, &[100]), spec(201, &[200]), spec(30, &[]), spec(31, &[30])]);
+        let without = graph(vec![
+            spec(100, &[]),
+            spec(101, &[]),
+            spec(102, &[]),
+            spec(200, &[100]),
+            spec(201, &[200]),
+            spec(30, &[]),
+            spec(31, &[30]),
+        ]);
         assert_eq!(order(&without, &[101, 102, 30]), [30, 101, 102]);
     }
 
@@ -419,23 +515,45 @@ mod tests {
         assert!(graph.cycles.is_empty());
         assert!(!graph.metrics[&69].cycle);
         assert_eq!(graph.children_waiting, [(209, 69)]);
-        assert_eq!((graph.metrics[&69].unblocks, graph.metrics[&69].unblocks_total), (Some(0), Some(1)));
+        assert_eq!(
+            (
+                graph.metrics[&69].unblocks,
+                graph.metrics[&69].unblocks_total
+            ),
+            (Some(0), Some(1))
+        );
         assert_eq!(order(&tasks, &[69, 70]), [70, 69]);
         let all = order(&tasks, &[69, 70, 71, 209]);
-        assert!(all.iter().position(|&n| n == 69) < all.iter().position(|&n| n == 71), "not last, with the cycles");
+        assert!(
+            all.iter().position(|&n| n == 69) < all.iter().position(|&n| n == 71),
+            "not last, with the cycles"
+        );
     }
 
     #[test]
     fn two_computed_arcs_that_close_a_cycle_together_both_drop() {
-        let tasks = graph(vec![spec(1, &[]), spec(2, &[]), spec(3, &[1]).parent(2), spec(4, &[2]).parent(1)]);
+        let tasks = graph(vec![
+            spec(1, &[]),
+            spec(2, &[]),
+            spec(3, &[1]).parent(2),
+            spec(4, &[2]).parent(1),
+        ]);
         let nodes = [1, 2, 3, 4];
         let written: BTreeSet<(u64, u64)> = [(1, 3), (2, 4)].into();
         for alone in [(3, 2), (4, 1)] {
             let arcs: BTreeSet<(u64, u64)> = written.iter().copied().chain([alone]).collect();
-            assert!(components(&nodes, &successors(&nodes, &arcs)).iter().all(|c| c.len() == 1), "{alone:?}");
+            assert!(
+                components(&nodes, &successors(&nodes, &arcs))
+                    .iter()
+                    .all(|c| c.len() == 1),
+                "{alone:?}"
+            );
         }
         let both: BTreeSet<(u64, u64)> = written.iter().copied().chain([(3, 2), (4, 1)]).collect();
-        assert_eq!(components(&nodes, &successors(&nodes, &both)), [vec![1, 2, 3, 4]]);
+        assert_eq!(
+            components(&nodes, &successors(&nodes, &both)),
+            [vec![1, 2, 3, 4]]
+        );
         let graph = graph_order(&tasks);
         assert!(graph.cycles.is_empty());
         assert_eq!(graph.children_waiting, [(3, 2), (4, 1)]);
@@ -458,13 +576,29 @@ mod tests {
         let written: BTreeSet<(u64, u64)> = [(1, 4), (2, 5), (3, 6)].into();
         let computed: BTreeSet<(u64, u64)> = [(4, 2), (5, 3), (6, 1)].into();
         for left_out in &computed {
-            let arcs: BTreeSet<(u64, u64)> = written.iter().chain(computed.iter().filter(|a| *a != left_out)).copied().collect();
-            assert!(components(&nodes, &successors(&nodes, &arcs)).iter().all(|c| c.len() == 1), "{left_out:?}");
+            let arcs: BTreeSet<(u64, u64)> = written
+                .iter()
+                .chain(computed.iter().filter(|a| *a != left_out))
+                .copied()
+                .collect();
+            assert!(
+                components(&nodes, &successors(&nodes, &arcs))
+                    .iter()
+                    .all(|c| c.len() == 1),
+                "{left_out:?}"
+            );
         }
         let graph = graph_order(&tasks);
         assert!(graph.cycles.is_empty());
         assert_eq!(graph.children_waiting, [(4, 2), (5, 3), (6, 1)]);
-        let without = vec![task(1, &[]), task(2, &[]), task(3, &[]), task(4, &[1]), task(5, &[2]), task(6, &[3])];
+        let without = vec![
+            task(1, &[]),
+            task(2, &[]),
+            task(3, &[]),
+            task(4, &[1]),
+            task(5, &[2]),
+            task(6, &[3]),
+        ];
         assert_eq!(graph.metrics, graph_order(&without).metrics);
     }
 
@@ -474,7 +608,15 @@ mod tests {
         let graph = graph_order(&tasks);
         assert_eq!(graph.cycles, [vec![2, 3]]);
         assert!(graph.children_waiting.is_empty());
-        assert_eq!(graph.metrics[&4], Metrics { unblocks: Some(2), unblocks_total: Some(2), chain: Some(3), cycle: false });
+        assert_eq!(
+            graph.metrics[&4],
+            Metrics {
+                unblocks: Some(2),
+                unblocks_total: Some(2),
+                chain: Some(3),
+                cycle: false
+            }
+        );
     }
 
     #[test]
@@ -488,7 +630,13 @@ mod tests {
 
     #[test]
     fn the_arcs_of_other_cycles_still_count() {
-        let tasks = graph(vec![spec(1, &[]), spec(3, &[1]).parent(1), spec(10, &[]), spec(11, &[]).parent(10), spec(20, &[10])]);
+        let tasks = graph(vec![
+            spec(1, &[]),
+            spec(3, &[1]).parent(1),
+            spec(10, &[]),
+            spec(11, &[]).parent(10),
+            spec(20, &[10]),
+        ]);
         let graph = graph_order(&tasks);
         assert_eq!(graph.children_waiting, [(3, 1)]);
         assert_eq!(graph.metrics[&11].unblocks, Some(2));
@@ -498,11 +646,25 @@ mod tests {
 
     #[test]
     fn unblocks_counts_approved_in_progress_and_decision_and_the_total_every_status() {
-        let statuses = [Status::Approved, Status::InProgress, Status::Decision, Status::Inbox, Status::Proposal];
+        let statuses = [
+            Status::Approved,
+            Status::InProgress,
+            Status::Decision,
+            Status::Inbox,
+            Status::Proposal,
+        ];
         let mut tasks = vec![task(1, &[])];
-        tasks.extend(statuses.iter().zip(10..).map(|(&status, n)| task_of(&spec(n, &[1]).status(Some(status)))));
+        tasks.extend(
+            statuses
+                .iter()
+                .zip(10..)
+                .map(|(&status, n)| task_of(&spec(n, &[1]).status(Some(status)))),
+        );
         let one = graph_order(&tasks).metrics[&1];
-        assert_eq!((one.unblocks, one.unblocks_total, one.chain), (Some(3), Some(5), Some(2)));
+        assert_eq!(
+            (one.unblocks, one.unblocks_total, one.chain),
+            (Some(3), Some(5), Some(2))
+        );
     }
 
     #[test]
@@ -514,7 +676,10 @@ mod tests {
             task(4, &[3]),
         ];
         let one = graph_order(&tasks).metrics[&1];
-        assert_eq!((one.unblocks, one.unblocks_total, one.chain), (Some(1), Some(3), Some(4)));
+        assert_eq!(
+            (one.unblocks, one.unblocks_total, one.chain),
+            (Some(1), Some(3), Some(4))
+        );
         let unset = vec![
             task(1, &[]),
             task_of(&spec(2, &[1]).status(Some(Status::Inbox))),
@@ -522,7 +687,10 @@ mod tests {
             task_of(&spec(4, &[3]).status(Some(Status::Proposal))),
         ];
         let one = graph_order(&unset).metrics[&1];
-        assert_eq!((one.unblocks, one.unblocks_total, one.chain), (Some(0), Some(2), Some(3)));
+        assert_eq!(
+            (one.unblocks, one.unblocks_total, one.chain),
+            (Some(0), Some(2), Some(3))
+        );
     }
 
     #[test]
@@ -539,7 +707,11 @@ mod tests {
 
     #[test]
     fn a_node_of_a_cycle_downstream_counts_once_if_approved() {
-        let tasks = vec![task(1, &[]), task(2, &[1, 3]), task_of(&spec(3, &[2]).status(Some(Status::Inbox)))];
+        let tasks = vec![
+            task(1, &[]),
+            task(2, &[1, 3]),
+            task_of(&spec(3, &[2]).status(Some(Status::Inbox))),
+        ];
         let one = graph_order(&tasks).metrics[&1];
         assert_eq!((one.unblocks, one.unblocks_total), (Some(1), Some(2)));
     }
@@ -550,14 +722,23 @@ mod tests {
 
     impl Lcg {
         fn below(&mut self, bound: u64) -> u64 {
-            self.0 = self.0.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1_442_695_040_888_963_407);
+            self.0 = self
+                .0
+                .wrapping_mul(6_364_136_223_846_793_005)
+                .wrapping_add(1_442_695_040_888_963_407);
             (self.0 >> 33) % bound
         }
     }
 
     fn random_tasks(random: &mut Lcg) -> Vec<Task> {
         let count = 2 + random.below(9);
-        let statuses = [None, Some(Status::Inbox), Some(Status::Proposal), Some(Status::Approved), Some(Status::Decision)];
+        let statuses = [
+            None,
+            Some(Status::Inbox),
+            Some(Status::Proposal),
+            Some(Status::Approved),
+            Some(Status::Decision),
+        ];
         (1..=count)
             .map(|n| {
                 let blocked_by: Vec<u64> = (1..=count).filter(|_| random.below(5) == 0).collect();
@@ -589,7 +770,10 @@ mod tests {
 
     /// The nodes that reach `node` and that it reaches, itself included.
     fn component_of(node: u64, arcs: &BTreeSet<(u64, u64)>) -> BTreeSet<u64> {
-        let mut out: BTreeSet<u64> = reach(node, arcs).into_iter().filter(|m| reach(*m, arcs).contains(&node)).collect();
+        let mut out: BTreeSet<u64> = reach(node, arcs)
+            .into_iter()
+            .filter(|m| reach(*m, arcs).contains(&node))
+            .collect();
         out.insert(node);
         out
     }
@@ -597,8 +781,17 @@ mod tests {
     /// The most nodes on a path from `node`, a component counting all its nodes.
     fn longest(node: u64, arcs: &BTreeSet<(u64, u64)>) -> u64 {
         let own = component_of(node, arcs);
-        let next: BTreeSet<u64> = arcs.iter().filter(|(a, b)| own.contains(a) && !own.contains(b)).map(|&(_, b)| b).collect();
-        own.len() as u64 + next.into_iter().map(|m| longest(m, arcs)).max().unwrap_or(0)
+        let next: BTreeSet<u64> = arcs
+            .iter()
+            .filter(|(a, b)| own.contains(a) && !own.contains(b))
+            .map(|&(_, b)| b)
+            .collect();
+        own.len() as u64
+            + next
+                .into_iter()
+                .map(|m| longest(m, arcs))
+                .max()
+                .unwrap_or(0)
     }
 
     #[test]
@@ -607,11 +800,19 @@ mod tests {
         for _ in 0..500 {
             let tasks = random_tasks(&mut random);
             let graph = graph_order(&tasks);
-            let open: BTreeMap<u64, &Task> =
-                tasks.iter().filter(|t| t.state == IssueState::Open).map(|t| (t.number, t)).collect();
+            let open: BTreeMap<u64, &Task> = tasks
+                .iter()
+                .filter(|t| t.state == IssueState::Open)
+                .map(|t| (t.number, t))
+                .collect();
             let written: BTreeSet<(u64, u64)> = open
                 .values()
-                .flat_map(|t| t.blocked_by.iter().filter(|(b, _)| open.contains_key(b)).map(|&(b, _)| (b, t.number)))
+                .flat_map(|t| {
+                    t.blocked_by
+                        .iter()
+                        .filter(|(b, _)| open.contains_key(b))
+                        .map(|&(b, _)| (b, t.number))
+                })
                 .collect();
             let computed = computed_arcs(&open, &written);
             let all: BTreeSet<(u64, u64)> = written.union(&computed).copied().collect();
@@ -625,24 +826,52 @@ mod tests {
                     component.contains(&parent) && component != component_of(child, &written)
                 })
                 .collect();
-            assert_eq!(graph.children_waiting.iter().copied().collect::<BTreeSet<_>>(), dropped);
+            assert_eq!(
+                graph
+                    .children_waiting
+                    .iter()
+                    .copied()
+                    .collect::<BTreeSet<_>>(),
+                dropped
+            );
 
             // So the cycles that remain are those of the written arcs alone.
             let cyclic = |arcs: &BTreeSet<(u64, u64)>, n: u64| reach(n, arcs).contains(&n);
-            let expected: BTreeSet<u64> = open.keys().copied().filter(|&n| cyclic(&written, n)).collect();
-            assert_eq!(graph.cycles.iter().flatten().copied().collect::<BTreeSet<_>>(), expected);
+            let expected: BTreeSet<u64> = open
+                .keys()
+                .copied()
+                .filter(|&n| cyclic(&written, n))
+                .collect();
+            assert_eq!(
+                graph
+                    .cycles
+                    .iter()
+                    .flatten()
+                    .copied()
+                    .collect::<BTreeSet<_>>(),
+                expected
+            );
 
             let kept: BTreeSet<(u64, u64)> = all.difference(&dropped).copied().collect();
             for &n in open.keys() {
                 let metrics = graph.metrics[&n];
                 assert_eq!(metrics.cycle, cyclic(&kept, n), "#{n}");
                 if metrics.cycle {
-                    assert_eq!((metrics.unblocks, metrics.unblocks_total, metrics.chain), (None, None, None));
+                    assert_eq!(
+                        (metrics.unblocks, metrics.unblocks_total, metrics.chain),
+                        (None, None, None)
+                    );
                     continue;
                 }
                 let downstream = reach(n, &kept);
-                let approved = downstream.iter().filter(|m| open[*m].status.is_some_and(Status::is_approved_work)).count();
-                let total = downstream.iter().filter(|m| open[*m].status.is_some()).count();
+                let approved = downstream
+                    .iter()
+                    .filter(|m| open[*m].status.is_some_and(Status::is_approved_work))
+                    .count();
+                let total = downstream
+                    .iter()
+                    .filter(|m| open[*m].status.is_some())
+                    .count();
                 assert_eq!(metrics.unblocks, Some(approved as u64), "#{n}");
                 assert_eq!(metrics.unblocks_total, Some(total as u64), "#{n}");
                 assert_eq!(metrics.chain, Some(longest(n, &kept)), "#{n}");

@@ -56,7 +56,12 @@ pub struct Issues<'a> {
 impl<'a> Issues<'a> {
     /// `tasks` with the measures of `graph`, which is theirs: a task outside the graph has none.
     pub fn new(tasks: &'a [Task], graph: &GraphOrder) -> Self {
-        Issues { by_number: tasks.iter().map(|task| (task.number, (task, graph.metrics_of(task.number)))).collect() }
+        Issues {
+            by_number: tasks
+                .iter()
+                .map(|task| (task.number, (task, graph.metrics_of(task.number))))
+                .collect(),
+        }
     }
 
     pub fn task(&self, number: u64) -> Option<&'a Task> {
@@ -65,19 +70,28 @@ impl<'a> Issues<'a> {
 
     /// The measures of `number`: none, and not in a cycle, for an issue outside the graph.
     pub fn metrics(&self, number: u64) -> Metrics {
-        self.by_number
-            .get(&number)
-            .map_or(Metrics { unblocks: None, unblocks_total: None, chain: None, cycle: false }, |(_, metrics)| *metrics)
+        self.by_number.get(&number).map_or(
+            Metrics {
+                unblocks: None,
+                unblocks_total: None,
+                chain: None,
+                cycle: false,
+            },
+            |(_, metrics)| *metrics,
+        )
     }
 
     /// Whether any issue read has the label of `project`, closed ones and Objectives too.
     pub fn has_project(&self, project: &str) -> bool {
-        self.by_number.values().any(|(task, _)| task.project.as_deref() == Some(project))
+        self.by_number
+            .values()
+            .any(|(task, _)| task.project.as_deref() == Some(project))
     }
 
     /// Open and not an Objective: a task the graph has.
     fn is_open(&self, number: u64) -> bool {
-        self.task(number).is_some_and(|task| task.state == IssueState::Open && !task.objective)
+        self.task(number)
+            .is_some_and(|task| task.state == IssueState::Open && !task.objective)
     }
 
     fn status(&self, number: u64) -> Option<Status> {
@@ -115,7 +129,10 @@ pub struct PlanGraph {
 fn children(issues: &Issues) -> BTreeMap<u64, BTreeSet<u64>> {
     let mut out: BTreeMap<u64, BTreeSet<u64>> = BTreeMap::new();
     for (&number, (task, _)) in &issues.by_number {
-        if let Some(parent) = task.parent.filter(|parent| issues.by_number.contains_key(parent)) {
+        if let Some(parent) = task
+            .parent
+            .filter(|parent| issues.by_number.contains_key(parent))
+        {
             out.entry(parent).or_default().insert(number);
         }
         for &(child, _) in &task.sub_issues {
@@ -142,7 +159,11 @@ fn descendants(issues: &Issues, root: u64) -> BTreeSet<u64> {
 }
 
 /// The boxes (child → parent), the edges they hide, and the edges to draw.
-type Containment = (BTreeMap<u64, u64>, BTreeSet<(u64, u64)>, BTreeSet<(u64, u64)>);
+type Containment = (
+    BTreeMap<u64, u64>,
+    BTreeSet<(u64, u64)>,
+    BTreeSet<(u64, u64)>,
+);
 
 /// The boxes drawn among `nodes` (child → parent: neither one step outside), the edges a box hides because one of
 /// their ends holds the other at some depth, and the edges left to draw. Only the `parent` of a node makes a box,
@@ -176,8 +197,16 @@ fn containment(
         }
         false
     };
-    let within: BTreeSet<(u64, u64)> = edges.iter().copied().filter(|(from, to)| nodes.contains(from) && nodes.contains(to)).collect();
-    let hidden: BTreeSet<(u64, u64)> = within.iter().copied().filter(|&(from, to)| holds(from, to) || holds(to, from)).collect();
+    let within: BTreeSet<(u64, u64)> = edges
+        .iter()
+        .copied()
+        .filter(|(from, to)| nodes.contains(from) && nodes.contains(to))
+        .collect();
+    let hidden: BTreeSet<(u64, u64)> = within
+        .iter()
+        .copied()
+        .filter(|&(from, to)| holds(from, to) || holds(to, from))
+        .collect();
     let drawn = within.difference(&hidden).copied().collect();
     (boxes, hidden, drawn)
 }
@@ -196,8 +225,17 @@ fn rank(issues: &Issues, number: u64) -> (u64, u64) {
 /// are chosen on the drawn edges, not on the chain of the graph, which can count edges that are not drawn. Between
 /// paths of one length: the longer chain, then more unblocked, then the lower number, for the start and for each
 /// next step. Fewer than two nodes: no line. No recursion, so a chain of any length is fine.
-fn main_line(issues: &Issues, nodes: &BTreeSet<u64>, drawn: &BTreeSet<(u64, u64)>, perimeter: &BTreeSet<u64>) -> Vec<u64> {
-    let fine: BTreeSet<u64> = nodes.iter().copied().filter(|&node| !issues.metrics(node).cycle).collect();
+fn main_line(
+    issues: &Issues,
+    nodes: &BTreeSet<u64>,
+    drawn: &BTreeSet<(u64, u64)>,
+    perimeter: &BTreeSet<u64>,
+) -> Vec<u64> {
+    let fine: BTreeSet<u64> = nodes
+        .iter()
+        .copied()
+        .filter(|&node| !issues.metrics(node).cycle)
+        .collect();
     let mut next: BTreeMap<u64, Vec<u64>> = BTreeMap::new();
     let mut incoming: BTreeMap<u64, usize> = fine.iter().map(|&node| (node, 0)).collect();
     for &(from, to) in drawn {
@@ -208,7 +246,11 @@ fn main_line(issues: &Issues, nodes: &BTreeSet<u64>, drawn: &BTreeSet<(u64, u64)
     }
     // Kahn's order: the tasks outside a cycle have none among them.
     let mut order = Vec::new();
-    let mut queue: Vec<u64> = fine.iter().copied().filter(|node| incoming[node] == 0).collect();
+    let mut queue: Vec<u64> = fine
+        .iter()
+        .copied()
+        .filter(|node| incoming[node] == 0)
+        .collect();
     while let Some(node) = queue.pop() {
         order.push(node);
         for &to in next.get(&node).into_iter().flatten() {
@@ -231,13 +273,22 @@ fn main_line(issues: &Issues, nodes: &BTreeSet<u64>, drawn: &BTreeSet<(u64, u64)
                 let (chain, unblocks) = rank(issues, to);
                 (length, chain, unblocks, Reverse(to))
             });
-        longest.insert(node, best.map_or((1, None), |(length, to)| (length + 1, Some(to))));
+        longest.insert(
+            node,
+            best.map_or((1, None), |(length, to)| (length + 1, Some(to))),
+        );
     }
-    let start = fine.iter().copied().filter(|node| perimeter.contains(node) && longest.contains_key(node)).max_by_key(|&node| {
-        let (chain, unblocks) = rank(issues, node);
-        (longest[&node].0, chain, unblocks, Reverse(node))
-    });
-    let Some(start) = start.filter(|start| longest[start].0 >= 2) else { return Vec::new() };
+    let start = fine
+        .iter()
+        .copied()
+        .filter(|node| perimeter.contains(node) && longest.contains_key(node))
+        .max_by_key(|&node| {
+            let (chain, unblocks) = rank(issues, node);
+            (longest[&node].0, chain, unblocks, Reverse(node))
+        });
+    let Some(start) = start.filter(|start| longest[start].0 >= 2) else {
+        return Vec::new();
+    };
     let mut line = vec![start];
     let mut at = longest[&start].1;
     while let Some(node) = at {
@@ -254,11 +305,16 @@ pub fn plan_graph(issues: &Issues, scope: Scope, max_nodes: usize) -> PlanGraph 
         Scope::Project(_) => None,
     };
     let perimeter: BTreeSet<u64> = match scope {
-        Scope::Root(root) => descendants(issues, root).into_iter().filter(|&node| issues.is_open(node)).collect(),
+        Scope::Root(root) => descendants(issues, root)
+            .into_iter()
+            .filter(|&node| issues.is_open(node))
+            .collect(),
         Scope::Project(project) => issues
             .by_number
             .iter()
-            .filter(|(number, (task, _))| task.project.as_deref() == Some(project) && issues.is_open(**number))
+            .filter(|(number, (task, _))| {
+                task.project.as_deref() == Some(project) && issues.is_open(**number)
+            })
             .map(|(&number, _)| number)
             .collect(),
     };
@@ -275,14 +331,21 @@ pub fn plan_graph(issues: &Issues, scope: Scope, max_nodes: usize) -> PlanGraph 
         .filter(|(from, to)| perimeter.contains(from) || perimeter.contains(to))
         .collect();
     // The root holds the whole perimeter: its edges go in the note, and it is never a node.
-    let root_edges: BTreeSet<(u64, u64)> = all.iter().copied().filter(|&(from, to)| root.is_some_and(|root| root == from || root == to)).collect();
+    let root_edges: BTreeSet<(u64, u64)> = all
+        .iter()
+        .copied()
+        .filter(|&(from, to)| root.is_some_and(|root| root == from || root == to))
+        .collect();
     let edges: BTreeSet<(u64, u64)> = all.difference(&root_edges).copied().collect();
     let external: BTreeSet<u64> = ends(&edges).difference(&perimeter).copied().collect();
 
     let mut nodes: BTreeSet<u64> = perimeter.union(&external).copied().collect();
     let linked = ends(&containment(issues, &nodes, &external, &edges).2);
-    let inbox_hidden: Vec<u64> =
-        perimeter.iter().copied().filter(|&node| issues.status(node) == Some(Status::Inbox) && !linked.contains(&node)).collect();
+    let inbox_hidden: Vec<u64> = perimeter
+        .iter()
+        .copied()
+        .filter(|&node| issues.status(node) == Some(Status::Inbox) && !linked.contains(&node))
+        .collect();
     for node in &inbox_hidden {
         nodes.remove(node);
     }
@@ -292,11 +355,22 @@ pub fn plan_graph(issues: &Issues, scope: Scope, max_nodes: usize) -> PlanGraph 
     let mut truncated = Vec::new();
     let mut edges_lost = 0;
     if nodes.len() > max_nodes {
-        let position: BTreeMap<u64, usize> = line.iter().enumerate().map(|(at, &node)| (node, at)).collect();
+        let position: BTreeMap<u64, usize> = line
+            .iter()
+            .enumerate()
+            .map(|(at, &node)| (node, at))
+            .collect();
         let priority = |node: u64| {
             let (chain, unblocks) = rank(issues, node);
             let waits = issues.status(node).is_some_and(Status::waits_on_owner);
-            (position.get(&node).copied().unwrap_or(line.len()), !linked.contains(&node), !waits, Reverse(chain), Reverse(unblocks), node)
+            (
+                position.get(&node).copied().unwrap_or(line.len()),
+                !linked.contains(&node),
+                !waits,
+                Reverse(chain),
+                Reverse(unblocks),
+                node,
+            )
         };
         let before = nodes;
         let mut ordered: Vec<u64> = before.iter().copied().collect();
@@ -304,21 +378,41 @@ pub fn plan_graph(issues: &Issues, scope: Scope, max_nodes: usize) -> PlanGraph 
         nodes = ordered.into_iter().take(max_nodes).collect();
         (boxes, hidden, drawn) = containment(issues, &nodes, &external, &edges);
         // One step outside with no edge left, a node explains nothing.
-        let alone: Vec<u64> = nodes.intersection(&external).copied().filter(|node| !drawn.iter().any(|(from, to)| from == node || to == node)).collect();
+        let alone: Vec<u64> = nodes
+            .intersection(&external)
+            .copied()
+            .filter(|node| !drawn.iter().any(|(from, to)| from == node || to == node))
+            .collect();
         for node in alone {
             nodes.remove(&node);
         }
         truncated = before.difference(&nodes).copied().collect();
         edges_lost = edges
             .iter()
-            .filter(|(from, to)| before.contains(from) && before.contains(to) && !(nodes.contains(from) && nodes.contains(to)))
+            .filter(|(from, to)| {
+                before.contains(from)
+                    && before.contains(to)
+                    && !(nodes.contains(from) && nodes.contains(to))
+            })
             .count() as u64;
     }
     let kept = |node: u64| nodes.contains(&node) || Some(node) == root;
-    let nested: BTreeSet<(u64, u64)> = hidden.iter().copied().chain(root_edges.iter().copied().filter(|&(from, to)| kept(from) && kept(to))).collect();
+    let nested: BTreeSet<(u64, u64)> = hidden
+        .iter()
+        .copied()
+        .chain(
+            root_edges
+                .iter()
+                .copied()
+                .filter(|&(from, to)| kept(from) && kept(to)),
+        )
+        .collect();
     PlanGraph {
         external: external.intersection(&nodes).copied().collect(),
-        main_line: line.into_iter().filter(|node| nodes.contains(node)).collect(),
+        main_line: line
+            .into_iter()
+            .filter(|node| nodes.contains(node))
+            .collect(),
         boxes,
         edges: drawn.into_iter().collect(),
         nested: nested.into_iter().collect(),
@@ -338,7 +432,11 @@ pub fn plan_graph(issues: &Issues, scope: Scope, max_nodes: usize) -> PlanGraph 
 fn letter_prefix() -> &'static Regex {
     static PREFIX: OnceLock<Regex> = OnceLock::new();
     PREFIX.get_or_init(|| {
-        let pattern = format!(r"^\[#\d+[ .]([{word}.]+)\]{space}*", word = pystr::WORD, space = pystr::SPACE);
+        let pattern = format!(
+            r"^\[#\d+[ .]([{word}.]+)\]{space}*",
+            word = pystr::WORD,
+            space = pystr::SPACE
+        );
         Regex::new(&pattern).expect("the prefix's pattern")
     })
 }
@@ -353,9 +451,18 @@ fn number_and_semicolon() -> &'static Regex {
 /// task's own project dropped (others' stay), at most `width` characters with `…`. `escaped`, for a label of the
 /// diagram between quotes: `"`, `<` and `>` as their entities, and `#12;` as `#12#59;`.
 pub fn title_label(task: &Task, width: usize, escaped: bool) -> String {
-    let words: Vec<&str> = task.title.split(pystr::is_space).filter(|word| !word.is_empty()).collect();
-    let mut title = letter_prefix().replace(&words.join(" "), "${1} · ").into_owned();
-    if let Some(project) = task.project.as_deref().filter(|project| !project.is_empty())
+    let words: Vec<&str> = task
+        .title
+        .split(pystr::is_space)
+        .filter(|word| !word.is_empty())
+        .collect();
+    let mut title = letter_prefix()
+        .replace(&words.join(" "), "${1} · ")
+        .into_owned();
+    if let Some(project) = task
+        .project
+        .as_deref()
+        .filter(|project| !project.is_empty())
         && let Some(rest) = title.strip_prefix(&format!("[{project}]"))
     {
         title = rest.trim_start_matches(pystr::is_space).to_owned();
@@ -367,7 +474,11 @@ pub fn title_label(task: &Task, width: usize, escaped: bool) -> String {
     if !escaped {
         return title;
     }
-    number_and_semicolon().replace_all(&title, "${1}#59;").replace('"', "#quot;").replace('<', "#lt;").replace('>', "#gt;")
+    number_and_semicolon()
+        .replace_all(&title, "${1}#59;")
+        .replace('"', "#quot;")
+        .replace('<', "#lt;")
+        .replace('>', "#gt;")
 }
 
 /// What a task unblocks and its chain, as a plan shows them.
@@ -385,8 +496,15 @@ pub fn measures(metrics: &Metrics) -> Option<Measures> {
         return None;
     }
     let unblocks = metrics.unblocks.unwrap_or(0);
-    let total = metrics.unblocks_total.filter(|total| *total != 0).unwrap_or(unblocks);
-    (total != 0).then(|| Measures { unblocks, total, chain: metrics.chain.unwrap_or(0) })
+    let total = metrics
+        .unblocks_total
+        .filter(|total| *total != 0)
+        .unwrap_or(unblocks);
+    (total != 0).then(|| Measures {
+        unblocks,
+        total,
+        chain: metrics.chain.unwrap_or(0),
+    })
 }
 
 #[derive(Debug, Clone, Copy, Deserialize, PartialEq, Eq)]
@@ -476,7 +594,12 @@ fn fill(template: &str, values: &[(&str, &str)]) -> String {
     while let Some(open) = rest.find('{') {
         out.push_str(&rest[..open]);
         let after = &rest[open + 1..];
-        let named = after.find('}').and_then(|close| values.iter().find(|(name, _)| *name == &after[..close]).map(|(_, value)| (close, value)));
+        let named = after.find('}').and_then(|close| {
+            values
+                .iter()
+                .find(|(name, _)| *name == &after[..close])
+                .map(|(_, value)| (close, value))
+        });
         match named {
             Some((close, value)) => {
                 out.push_str(value);
@@ -494,21 +617,51 @@ fn fill(template: &str, values: &[(&str, &str)]) -> String {
 
 /// The second line of a node's label, and the end of a box's title: the status, the word of a draft for an approved
 /// task in draft, then in a cycle or the measures when something is downstream, then the project of a node outside.
-pub fn status_line(binding: &TrackerBinding, task: &Task, metrics: &Metrics, external: bool) -> String {
+pub fn status_line(
+    binding: &TrackerBinding,
+    task: &Task,
+    metrics: &Metrics,
+    external: bool,
+) -> String {
     let words = &format().diagram;
-    let mut parts = vec![task.status.and_then(|status| binding.status_name(status)).unwrap_or(&words.unknown).to_owned()];
+    let mut parts = vec![
+        task.status
+            .and_then(|status| binding.status_name(status))
+            .unwrap_or(&words.unknown)
+            .to_owned(),
+    ];
     if task.status == Some(Status::Approved) && task.maturity == Some(Maturity::Draft) {
         parts.push(words.draft.clone());
     }
     if metrics.cycle {
         parts.push(words.cycle.clone());
     } else if let Some(shown) = measures(metrics) {
-        let (unblocks, total, chain) = (shown.unblocks.to_string(), shown.total.to_string(), shown.chain.to_string());
-        let template = if shown.total == shown.unblocks { &words.unblocks } else { &words.unblocks_total };
-        parts.push(fill(template, &[("unblocks", unblocks.as_str()), ("total", total.as_str()), ("chain", chain.as_str())]));
+        let (unblocks, total, chain) = (
+            shown.unblocks.to_string(),
+            shown.total.to_string(),
+            shown.chain.to_string(),
+        );
+        let template = if shown.total == shown.unblocks {
+            &words.unblocks
+        } else {
+            &words.unblocks_total
+        };
+        parts.push(fill(
+            template,
+            &[
+                ("unblocks", unblocks.as_str()),
+                ("total", total.as_str()),
+                ("chain", chain.as_str()),
+            ],
+        ));
     }
     if external {
-        parts.push(task.project.clone().filter(|project| !project.is_empty()).unwrap_or_else(|| words.unknown.clone()));
+        parts.push(
+            task.project
+                .clone()
+                .filter(|project| !project.is_empty())
+                .unwrap_or_else(|| words.unknown.clone()),
+        );
     }
     parts.join(" · ")
 }
@@ -521,7 +674,11 @@ pub enum Note {
     /// The edges between a box and what it holds, and the root's.
     Nested(Vec<(u64, u64)>),
     /// The nodes the cap cut and the edges lost with them; `root_hint` for a project's plan, which a root narrows.
-    Truncated { numbers: Vec<u64>, edges_lost: u64, root_hint: bool },
+    Truncated {
+        numbers: Vec<u64>,
+        edges_lost: u64,
+        root_hint: bool,
+    },
 }
 
 /// The notes of `graph`, in their order; `root_hint` with the cut of a project's plan.
@@ -534,7 +691,11 @@ pub fn notes(graph: &PlanGraph, root_hint: bool) -> Vec<Note> {
         out.push(Note::Nested(graph.nested.clone()));
     }
     if !graph.truncated.is_empty() {
-        out.push(Note::Truncated { numbers: graph.truncated.clone(), edges_lost: graph.edges_lost, root_hint });
+        out.push(Note::Truncated {
+            numbers: graph.truncated.clone(),
+            edges_lost: graph.edges_lost,
+            root_hint,
+        });
     }
     out
 }
@@ -542,7 +703,11 @@ pub fn notes(graph: &PlanGraph, root_hint: bool) -> Vec<Note> {
 /// `#1, #2, …`: the first [`NOTE_MAX`] of `items`, then ` …` if there are more.
 fn capped<T>(items: &[T], show: impl Fn(&T) -> String) -> String {
     let shown: Vec<String> = items.iter().take(NOTE_MAX).map(show).collect();
-    format!("{}{}", shown.join(", "), if items.len() > NOTE_MAX { " …" } else { "" })
+    format!(
+        "{}{}",
+        shown.join(", "),
+        if items.len() > NOTE_MAX { " …" } else { "" }
+    )
 }
 
 /// The numbers of a note: `#20, #21`, the first [`NOTE_MAX`] then ` …`.
@@ -559,12 +724,37 @@ pub fn edge_numbers(list: &[(u64, u64)]) -> String {
 pub fn diagram_note(note: &Note, root_option: &str) -> String {
     let words = &format().notes;
     match note {
-        Note::InboxHidden(list) => fill(&words.inbox, &[("count", list.len().to_string().as_str()), ("numbers", numbers(list).as_str())]),
+        Note::InboxHidden(list) => fill(
+            &words.inbox,
+            &[
+                ("count", list.len().to_string().as_str()),
+                ("numbers", numbers(list).as_str()),
+            ],
+        ),
         Note::Nested(list) => fill(&words.nested, &[("edges", edge_numbers(list).as_str())]),
-        Note::Truncated { numbers: list, edges_lost, root_hint } => {
-            let (count, lost, shown) = (list.len().to_string(), edges_lost.to_string(), numbers(list));
-            let text = fill(&words.truncated, &[("count", count.as_str()), ("lost", lost.as_str()), ("numbers", shown.as_str())]);
-            if *root_hint { text + &fill(&words.root_hint, &[("option", root_option)]) } else { text }
+        Note::Truncated {
+            numbers: list,
+            edges_lost,
+            root_hint,
+        } => {
+            let (count, lost, shown) = (
+                list.len().to_string(),
+                edges_lost.to_string(),
+                numbers(list),
+            );
+            let text = fill(
+                &words.truncated,
+                &[
+                    ("count", count.as_str()),
+                    ("lost", lost.as_str()),
+                    ("numbers", shown.as_str()),
+                ],
+            );
+            if *root_hint {
+                text + &fill(&words.root_hint, &[("option", root_option)])
+            } else {
+                text
+            }
         }
     }
 }
@@ -589,17 +779,38 @@ pub struct Quoted<'a> {
 
 /// The mermaid diagram of `graph`, its comment line first: data in the prototype's words, with the status of each
 /// task by the name of its option in the Project.
-pub fn diagram(issues: &Issues, graph: &PlanGraph, binding: &TrackerBinding, quoted: Quoted) -> String {
+pub fn diagram(
+    issues: &Issues,
+    graph: &PlanGraph,
+    binding: &TrackerBinding,
+    quoted: Quoted,
+) -> String {
     let format = format();
     let words = &format.diagram;
-    let line_edges: BTreeSet<(u64, u64)> = graph.main_line.windows(2).map(|pair| (pair[0], pair[1])).collect();
+    let line_edges: BTreeSet<(u64, u64)> = graph
+        .main_line
+        .windows(2)
+        .map(|pair| (pair[0], pair[1]))
+        .collect();
     let children = box_children(graph);
-    let mut lines = vec![fill(&words.head, &[("command", quoted.command), ("date", quoted.date)]), words.direction.clone()];
+    let mut lines = vec![
+        fill(
+            &words.head,
+            &[("command", quoted.command), ("date", quoted.date)],
+        ),
+        words.direction.clone(),
+    ];
     enum Step {
         Node(u64, usize),
         End(usize),
     }
-    let mut steps: Vec<Step> = graph.nodes.iter().rev().filter(|node| !graph.boxes.contains_key(node)).map(|&node| Step::Node(node, 1)).collect();
+    let mut steps: Vec<Step> = graph
+        .nodes
+        .iter()
+        .rev()
+        .filter(|node| !graph.boxes.contains_key(node))
+        .map(|&node| Step::Node(node, 1))
+        .collect();
     while let Some(step) = steps.pop() {
         let (node, depth) = match step {
             Step::End(depth) => {
@@ -609,15 +820,29 @@ pub fn diagram(issues: &Issues, graph: &PlanGraph, binding: &TrackerBinding, quo
             Step::Node(node, depth) => (node, depth),
         };
         let indent = "  ".repeat(depth);
-        let Some(task) = issues.task(node) else { continue };
+        let Some(task) = issues.task(node) else {
+            continue;
+        };
         let metrics = issues.metrics(node);
         let waits = task.status.is_some_and(Status::waits_on_owner);
         if let Some(inside) = children.get(&node) {
-            let hand = if waits { format!("{} ", words.hand) } else { String::new() };
+            let hand = if waits {
+                format!("{} ", words.hand)
+            } else {
+                String::new()
+            };
             let title = title_label(task, BOX_TITLE, true);
-            lines.push(format!("{indent}subgraph n{node} [\"{hand}#{node} {title} · {}\"]", status_line(binding, task, &metrics, false)));
+            lines.push(format!(
+                "{indent}subgraph n{node} [\"{hand}#{node} {title} · {}\"]",
+                status_line(binding, task, &metrics, false)
+            ));
             steps.push(Step::End(depth));
-            steps.extend(inside.iter().rev().map(|&child| Step::Node(child, depth + 1)));
+            steps.extend(
+                inside
+                    .iter()
+                    .rev()
+                    .map(|&child| Step::Node(child, depth + 1)),
+            );
             continue;
         }
         let text = format!(
@@ -625,24 +850,59 @@ pub fn diagram(issues: &Issues, graph: &PlanGraph, binding: &TrackerBinding, quo
             title_label(task, NODE_TITLE, true),
             status_line(binding, task, &metrics, graph.external.contains(&node))
         );
-        lines.push(if waits { format!("{indent}n{node}{{{{\"{} {text}\"}}}}", words.hand) } else { format!("{indent}n{node}[\"{text}\"]") });
+        lines.push(if waits {
+            format!("{indent}n{node}{{{{\"{} {text}\"}}}}", words.hand)
+        } else {
+            format!("{indent}n{node}[\"{text}\"]")
+        });
     }
     for &(from, to) in &graph.edges {
-        lines.push(format!("  n{from} {} n{to}", if line_edges.contains(&(from, to)) { "==>" } else { "-->" }));
+        lines.push(format!(
+            "  n{from} {} n{to}",
+            if line_edges.contains(&(from, to)) {
+                "==>"
+            } else {
+                "-->"
+            }
+        ));
     }
-    let notes: Vec<String> = notes(graph, graph.root.is_none()).iter().map(|note| diagram_note(note, quoted.root_option)).collect();
+    let notes: Vec<String> = notes(graph, graph.root.is_none())
+        .iter()
+        .map(|note| diagram_note(note, quoted.root_option))
+        .collect();
     if !notes.is_empty() {
-        lines.push(format!("  {}[\"{}\"]", words.note_node, notes.join("<br/>")));
-        lines.push(format!("  class {} {}", words.note_node, format.class(Class::Note)));
+        lines.push(format!(
+            "  {}[\"{}\"]",
+            words.note_node,
+            notes.join("<br/>")
+        ));
+        lines.push(format!(
+            "  class {} {}",
+            words.note_node,
+            format.class(Class::Note)
+        ));
     }
-    let order = [Class::Waiting, Class::InProgress, Class::Draft, Class::Ready, Class::Inbox, Class::External, Class::MainLine];
+    let order = [
+        Class::Waiting,
+        Class::InProgress,
+        Class::Draft,
+        Class::Ready,
+        Class::Inbox,
+        Class::External,
+        Class::MainLine,
+    ];
     let mut classes: BTreeMap<usize, BTreeSet<u64>> = BTreeMap::new();
     let mut add = |class: Class, node: u64| {
-        let at = order.iter().position(|known| *known == class).unwrap_or(order.len());
+        let at = order
+            .iter()
+            .position(|known| *known == class)
+            .unwrap_or(order.len());
         classes.entry(at).or_default().insert(node);
     };
     for &node in &graph.nodes {
-        let Some(task) = issues.task(node).filter(|_| !children.contains_key(&node)) else { continue };
+        let Some(task) = issues.task(node).filter(|_| !children.contains_key(&node)) else {
+            continue;
+        };
         let class = if graph.external.contains(&node) {
             Some(Class::External)
         } else if task.status.is_some_and(Status::waits_on_owner) {
@@ -665,11 +925,22 @@ pub fn diagram(issues: &Issues, graph: &PlanGraph, binding: &TrackerBinding, quo
             add(Class::MainLine, node);
         }
     }
-    lines.extend(format.styles.iter().map(|style| format!("  classDef {} {}", format.class(style.class), style.style)));
+    lines.extend(
+        format
+            .styles
+            .iter()
+            .map(|style| format!("  classDef {} {}", format.class(style.class), style.style)),
+    );
     for (at, nodes) in classes {
-        let Some(&class) = order.get(at) else { continue };
+        let Some(&class) = order.get(at) else {
+            continue;
+        };
         let list: Vec<String> = nodes.iter().map(|node| format!("n{node}")).collect();
-        lines.push(format!("  class {} {}", list.join(","), format.class(class)));
+        lines.push(format!(
+            "  class {} {}",
+            list.join(","),
+            format.class(class)
+        ));
     }
     lines.join("\n") + "\n"
 }
@@ -710,26 +981,50 @@ pub fn tree<'a>(issues: &Issues<'a>, graph: &PlanGraph) -> Vec<TreeLine<'a>> {
     let walk = |top: Vec<(u64, usize)>, out: &mut Vec<TreeLine<'a>>| {
         let mut stack: Vec<(u64, usize)> = top.into_iter().rev().collect();
         while let Some((node, depth)) = stack.pop() {
-            let Some(task) = issues.task(node) else { continue };
+            let Some(task) = issues.task(node) else {
+                continue;
+            };
             out.push(TreeLine::Task(TreeTask {
                 depth,
                 on_main_line: graph.main_line.contains(&node),
                 task,
                 metrics: issues.metrics(node),
                 external: graph.external.contains(&node),
-                waits_for: blockers.get(&node).map(|set| set.iter().copied().collect()).unwrap_or_default(),
+                waits_for: blockers
+                    .get(&node)
+                    .map(|set| set.iter().copied().collect())
+                    .unwrap_or_default(),
             }));
-            stack.extend(children.get(&node).into_iter().flatten().rev().map(|&child| (child, depth + 1)));
+            stack.extend(
+                children
+                    .get(&node)
+                    .into_iter()
+                    .flatten()
+                    .rev()
+                    .map(|&child| (child, depth + 1)),
+            );
         }
     };
-    let top: Vec<(u64, usize)> =
-        graph.nodes.iter().copied().filter(|node| !graph.external.contains(node) && !graph.boxes.contains_key(node)).map(|node| (node, 0)).collect();
+    let top: Vec<(u64, usize)> = graph
+        .nodes
+        .iter()
+        .copied()
+        .filter(|node| !graph.external.contains(node) && !graph.boxes.contains_key(node))
+        .map(|node| (node, 0))
+        .collect();
     walk(top, &mut out);
     if !graph.external.is_empty() {
         out.push(TreeLine::Outside);
-        walk(graph.external.iter().map(|&node| (node, 1)).collect(), &mut out);
+        walk(
+            graph.external.iter().map(|&node| (node, 1)).collect(),
+            &mut out,
+        );
     }
-    out.extend(notes(graph, graph.root.is_none()).into_iter().map(TreeLine::Note));
+    out.extend(
+        notes(graph, graph.root.is_none())
+            .into_iter()
+            .map(TreeLine::Note),
+    );
     if !graph.main_line.is_empty() {
         out.push(TreeLine::MainLine(graph.main_line.clone()));
     }
@@ -770,7 +1065,13 @@ pub struct PlanOutput {
 }
 
 /// The JSON of `graph`, its nodes in order.
-pub fn output(issues: &Issues, graph: &PlanGraph, command: String, date: String, mermaid: Option<String>) -> PlanOutput {
+pub fn output(
+    issues: &Issues,
+    graph: &PlanGraph,
+    command: String,
+    date: String,
+    mermaid: Option<String>,
+) -> PlanOutput {
     let nodes = graph
         .nodes
         .iter()
@@ -814,17 +1115,37 @@ mod tests {
     #[test]
     fn the_format_names_every_class_and_styles_each_once() {
         let format = format();
-        let all = [Class::Waiting, Class::InProgress, Class::Draft, Class::Ready, Class::Inbox, Class::External, Class::Note, Class::MainLine];
+        let all = [
+            Class::Waiting,
+            Class::InProgress,
+            Class::Draft,
+            Class::Ready,
+            Class::Inbox,
+            Class::External,
+            Class::Note,
+            Class::MainLine,
+        ];
         for class in all {
             assert!(!format.class(class).is_empty(), "{class:?}");
-            assert_eq!(format.styles.iter().filter(|style| style.class == class).count(), 1, "{class:?}");
+            assert_eq!(
+                format
+                    .styles
+                    .iter()
+                    .filter(|style| style.class == class)
+                    .count(),
+                1,
+                "{class:?}"
+            );
         }
         assert_eq!(format.classes.len(), all.len());
     }
 
     #[test]
     fn a_template_is_filled_once() {
-        assert_eq!(fill("{a} and {b}", &[("a", "{b}"), ("b", "2")]), "{b} and 2");
+        assert_eq!(
+            fill("{a} and {b}", &[("a", "{b}"), ("b", "2")]),
+            "{b} and 2"
+        );
         assert_eq!(fill("{c} {a", &[("a", "1")]), "{c} {a");
     }
 

@@ -1092,7 +1092,9 @@ pub fn hold_controller_lock(store: &Store, holder: &str, take: bool) -> Result<b
     } else {
         store.release_lock(&reserved()?, &holder)
     };
-    outcome.map(|outcome| outcome.is_ok()).map_err(|error| error.to_string())
+    outcome
+        .map(|outcome| outcome.is_ok())
+        .map_err(|error| error.to_string())
 }
 
 /// A precheck that answers the same line at every round: idle, nothing new.

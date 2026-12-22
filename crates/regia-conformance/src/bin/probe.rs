@@ -20,8 +20,12 @@ fn main() {
         "tree" => {
             let exe = std::env::current_exe().expect("own path");
             let beat = std::env::var_os(BEAT).expect("REGIA_PROBE_BEAT");
-            regia_exec::harness::spawn_background(&exe, &[], &[(MODE, OsStr::new("beat")), (BEAT, &beat)])
-                .expect("the grandchild starts");
+            regia_exec::harness::spawn_background(
+                &exe,
+                &[],
+                &[(MODE, OsStr::new("beat")), (BEAT, &beat)],
+            )
+            .expect("the grandchild starts");
             loop {
                 std::thread::sleep(Duration::from_secs(60));
             }
@@ -48,7 +52,9 @@ fn echo() {
     let mut stdin = Vec::new();
     let _ = std::io::stdin().read_to_end(&mut stdin);
     let lossy = |value: &OsStr| value.to_string_lossy().into_owned();
-    let env: BTreeMap<String, String> = std::env::vars_os().map(|(name, value)| (lossy(&name), lossy(&value))).collect();
+    let env: BTreeMap<String, String> = std::env::vars_os()
+        .map(|(name, value)| (lossy(&name), lossy(&value)))
+        .collect();
     let report = serde_json::json!({
         "exe": std::env::current_exe().map(|path| path.display().to_string()).unwrap_or_default(),
         "argv": std::env::args_os().skip(1).map(|arg| lossy(&arg)).collect::<Vec<_>>(),

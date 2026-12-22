@@ -29,19 +29,47 @@ fn live_check_starts_the_rust_side_without_the_fixed_day_and_on_the_native_engin
     // SAFETY: as above.
     unsafe { std::env::set_var(&home, "poisoned-home") };
     let dossier = workspace_root();
-    let output = live_rust_launch(Path::new(PROBE), &["brief".to_owned()], &dossier).run().expect("the probe runs");
+    let output = live_rust_launch(Path::new(PROBE), &["brief".to_owned()], &dossier)
+        .run()
+        .expect("the probe runs");
     let report: Value = serde_json::from_slice(&output.stdout).expect("the probe prints JSON");
-    let env = report["env"].as_object().expect("the probe lists its environment");
+    let env = report["env"]
+        .as_object()
+        .expect("the probe lists its environment");
     // Never print the environment: it holds the session's own tokens.
-    assert!(!env.contains_key(&today), "{today} reached the Rust side of live-check");
-    assert!(!env.contains_key(&now), "{now} reached the Rust side of live-check");
-    assert_eq!(env.get(&env_var("ENGINE")).and_then(Value::as_str), Some("rust"));
+    assert!(
+        !env.contains_key(&today),
+        "{today} reached the Rust side of live-check"
+    );
+    assert!(
+        !env.contains_key(&now),
+        "{now} reached the Rust side of live-check"
+    );
+    assert_eq!(
+        env.get(&env_var("ENGINE")).and_then(Value::as_str),
+        Some("rust")
+    );
     assert_eq!(report["argv"], serde_json::json!(["brief"]));
-    assert!(!env.contains_key(&gh), "{gh} reached the Rust side of live-check");
-    assert_eq!(env.get(&home).and_then(Value::as_str), dossier.to_str(), "{home} of the Rust side is not the dossier named");
+    assert!(
+        !env.contains_key(&gh),
+        "{gh} reached the Rust side of live-check"
+    );
+    assert_eq!(
+        env.get(&home).and_then(Value::as_str),
+        dossier.to_str(),
+        "{home} of the Rust side is not the dossier named"
+    );
 
     // The prototype side: the same dossier, whatever the shell says.
-    let python = live_python_launch(regia_exec::harness::launch(Path::new(PROBE), &[], &dossier), &dossier);
-    let report: Value = serde_json::from_slice(&python.run().expect("the probe runs").stdout).expect("the probe prints JSON");
-    assert_eq!(report["env"][&home].as_str(), dossier.to_str(), "{home} of the prototype side is not the dossier named");
+    let python = live_python_launch(
+        regia_exec::harness::launch(Path::new(PROBE), &[], &dossier),
+        &dossier,
+    );
+    let report: Value = serde_json::from_slice(&python.run().expect("the probe runs").stdout)
+        .expect("the probe prints JSON");
+    assert_eq!(
+        report["env"][&home].as_str(),
+        dossier.to_str(),
+        "{home} of the prototype side is not the dossier named"
+    );
 }

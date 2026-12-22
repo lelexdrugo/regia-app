@@ -87,7 +87,13 @@ pub fn link(git: &Git, folder: &Path, url: &str) -> Result<Linked, LinkError> {
 /// The first commit of `folder`, with `files` alone and `message`, dated `date` when given, then pushed to
 /// `origin` with its upstream: the branch HEAD names, as git names it.
 #[must_use]
-pub fn first_push(git: &Git, folder: &Path, files: &[DossierPath], message: &Text, date: Option<GitDate>) -> FirstPush {
+pub fn first_push(
+    git: &Git,
+    folder: &Path,
+    files: &[DossierPath],
+    message: &Text,
+    date: Option<GitDate>,
+) -> FirstPush {
     let branch = git.run(folder, call::branch(), None);
     if !branch.ok() {
         return FirstPush::NoBranch(last_line(&branch.stderr));
@@ -100,11 +106,22 @@ pub fn first_push(git: &Git, folder: &Path, files: &[DossierPath], message: &Tex
         Err(error) => return FirstPush::NoBranch(error.to_string()),
     };
     let origin = Text::parse("origin").expect("a valid text");
-    let steps = [(PushStep::Add, call::add(files)), (PushStep::Commit, call::commit(message)), (PushStep::Push, call::push(&origin, &branch))];
+    let steps = [
+        (PushStep::Add, call::add(files)),
+        (PushStep::Commit, call::commit(message)),
+        (PushStep::Push, call::push(&origin, &branch)),
+    ];
     for (step, args) in steps {
-        let run = git.run(folder, args, (step == PushStep::Commit).then_some(date).flatten());
+        let run = git.run(
+            folder,
+            args,
+            (step == PushStep::Commit).then_some(date).flatten(),
+        );
         if !run.ok() {
-            return FirstPush::Failed { step, reason: last_line(&run.stderr) };
+            return FirstPush::Failed {
+                step,
+                reason: last_line(&run.stderr),
+            };
         }
     }
     FirstPush::Pushed(git.run(folder, call::short_head(), None).stdout)
@@ -115,31 +132,53 @@ mod call {
     use super::*;
 
     pub fn init() -> Args {
-        Args::new().word("init").word("--quiet").word("--initial-branch=main")
+        Args::new()
+            .word("init")
+            .word("--quiet")
+            .word("--initial-branch=main")
     }
 
     pub fn add_origin(url: &Text) -> Args {
-        Args::new().word("remote").word("add").word("--").word("origin").value(url)
+        Args::new()
+            .word("remote")
+            .word("add")
+            .word("--")
+            .word("origin")
+            .value(url)
     }
 
     /// The branch HEAD names, short; git says why when it names none.
     pub fn branch() -> Args {
-        Args::new().word("symbolic-ref").word("--short").word("HEAD")
+        Args::new()
+            .word("symbolic-ref")
+            .word("--short")
+            .word("HEAD")
     }
 
     /// A write: each pathspec says it is literal, as the dossier's other writes do.
     pub fn add(paths: &[DossierPath]) -> Args {
-        paths.iter().fold(Args::new().word("add").word("--"), Args::pathspec)
+        paths
+            .iter()
+            .fold(Args::new().word("add").word("--"), Args::pathspec)
     }
 
     /// What is staged, which in a repo just made is what was added.
     pub fn commit(message: &Text) -> Args {
-        Args::new().word("commit").word("--quiet").opt("--message", message)
+        Args::new()
+            .word("commit")
+            .word("--quiet")
+            .opt("--message", message)
     }
 
     /// Never `--force`: the branch to the same name on `remote`, which becomes its upstream.
     pub fn push(remote: &Text, branch: &Text) -> Args {
-        Args::new().word("push").word("--quiet").word("--set-upstream").word("--end-of-options").value(remote).value(branch)
+        Args::new()
+            .word("push")
+            .word("--quiet")
+            .word("--set-upstream")
+            .word("--end-of-options")
+            .value(remote)
+            .value(branch)
     }
 
     pub fn short_head() -> Args {
@@ -152,16 +191,38 @@ mod tests {
     use super::*;
 
     fn tokens(args: &Args) -> Vec<String> {
-        args.tokens().map(|token| token.to_string_lossy().into_owned()).collect()
+        args.tokens()
+            .map(|token| token.to_string_lossy().into_owned())
+            .collect()
     }
 
     /// The push never forces, and the add names its paths literally.
     #[test]
     fn the_first_push_never_forces_and_names_only_its_paths() {
         let paths = [DossierPath::parse(".regia/notes.md").unwrap()];
-        let push = tokens(&call::push(&Text::parse("origin").unwrap(), &Text::parse("main").unwrap()));
-        assert_eq!(push, ["push", "--quiet", "--set-upstream", "--end-of-options", "origin", "main"]);
-        assert!(!push.iter().any(|token| token.contains("force") || token.starts_with('+')));
-        assert_eq!(tokens(&call::add(&paths)), ["add", "--", ":(literal).regia/notes.md"]);
+        let push = tokens(&call::push(
+            &Text::parse("origin").unwrap(),
+            &Text::parse("main").unwrap(),
+        ));
+        assert_eq!(
+            push,
+            [
+                "push",
+                "--quiet",
+                "--set-upstream",
+                "--end-of-options",
+                "origin",
+                "main"
+            ]
+        );
+        assert!(
+            !push
+                .iter()
+                .any(|token| token.contains("force") || token.starts_with('+'))
+        );
+        assert_eq!(
+            tokens(&call::add(&paths)),
+            ["add", "--", ":(literal).regia/notes.md"]
+        );
     }
 }

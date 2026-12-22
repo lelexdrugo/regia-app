@@ -5,7 +5,10 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use super::{CheckId, Finding, clean, found, has_word, lowercase, normalized_line, pattern, references, why, without_bullet, words};
+use super::{
+    CheckId, Finding, clean, found, has_word, lowercase, normalized_line, pattern, references, why,
+    without_bullet, words,
+};
 use crate::model::Status;
 use crate::pystr;
 
@@ -31,13 +34,20 @@ pub fn segments(line: &str) -> Vec<String> {
         current.push(c);
     }
     out.push(current);
-    out.into_iter().filter(|segment| has_word(&segment.replace(hand, ""))).map(|segment| pystr::strip(&segment).to_owned()).collect()
+    out.into_iter()
+        .filter(|segment| has_word(&segment.replace(hand, "")))
+        .map(|segment| pystr::strip(&segment).to_owned())
+        .collect()
 }
 
 /// The markers of a line: for the owner, for work, and those that count only for a removed line.
 fn markers(line: &str) -> (bool, bool, bool) {
     let lower = lowercase(line);
-    (found("owner", &lower), found("work", &lower), found("extra", &lower))
+    (
+        found("owner", &lower),
+        found("work", &lower),
+        found("extra", &lower),
+    )
 }
 
 /// The length of a line's indentation, in characters.
@@ -68,8 +78,14 @@ fn marked_lines(text: &str, with_extra: bool, inherit: bool) -> Vec<(usize, Stri
             if let Some(&(_, top_owner, top_work, top_extra, true)) = stack.last() {
                 (owner, work, extra) = (owner || top_owner, work || top_work, extra || top_extra);
             }
-            let next = lines[i + 1..].iter().find(|next| !pystr::strip(next).is_empty()).copied().unwrap_or_default();
-            heading = (owner || work || extra) && line.trim_end_matches([' ', '*', '`']).ends_with(':') && indentation(next) > indent;
+            let next = lines[i + 1..]
+                .iter()
+                .find(|next| !pystr::strip(next).is_empty())
+                .copied()
+                .unwrap_or_default();
+            heading = (owner || work || extra)
+                && line.trim_end_matches([' ', '*', '`']).ends_with(':')
+                && indentation(next) > indent;
             stack.push((indent, owner, work, extra, heading));
         }
         if found("done_box", line) || heading {
@@ -83,25 +99,49 @@ fn marked_lines(text: &str, with_extra: bool, inherit: bool) -> Vec<(usize, Stri
 }
 
 /// `_non_coperto`: `None` if the segment is covered, else why. `open`: the open issues by number, with their status.
-fn uncovered(segment: &str, owner: bool, open: &BTreeMap<u64, Option<Status>>, only_open: bool) -> Option<String> {
+fn uncovered(
+    segment: &str,
+    owner: bool,
+    open: &BTreeMap<u64, Option<Status>>,
+    only_open: bool,
+) -> Option<String> {
     let cited = references(segment);
     if !only_open && !cited.is_empty() {
         return None;
     }
     let is_open = |n: &u64| open.contains_key(n);
     if owner {
-        if cited.iter().any(|n| open.get(n).copied().flatten().is_some_and(Status::waits_on_owner)) {
+        if cited.iter().any(|n| {
+            open.get(n)
+                .copied()
+                .flatten()
+                .is_some_and(Status::waits_on_owner)
+        }) {
             return None;
         }
         if cited.iter().any(is_open) {
             return Some(why("owner_open_not_waiting", &[]));
         }
-        return Some(why(if cited.is_empty() { "owner_no_number" } else { "owner_only_closed" }, &[]));
+        return Some(why(
+            if cited.is_empty() {
+                "owner_no_number"
+            } else {
+                "owner_only_closed"
+            },
+            &[],
+        ));
     }
     if cited.iter().any(is_open) {
         return None;
     }
-    Some(why(if cited.is_empty() { "no_open_number" } else { "only_closed" }, &[]))
+    Some(why(
+        if cited.is_empty() {
+            "no_open_number"
+        } else {
+            "only_closed"
+        },
+        &[],
+    ))
 }
 
 /// `_continuazione`: in a line for the owner, a segment with no marker of its own goes on with the one before,
@@ -111,7 +151,13 @@ fn continuation(segment: &str, owner: bool) -> bool {
 }
 
 /// A finding for every marked segment that is not covered.
-pub fn state_without_issue(text: &str, open: &BTreeMap<u64, Option<Status>>, project: &str, path: &str, inherit: bool) -> Vec<Finding> {
+pub fn state_without_issue(
+    text: &str,
+    open: &BTreeMap<u64, Option<Status>>,
+    project: &str,
+    path: &str,
+    inherit: bool,
+) -> Vec<Finding> {
     let mut out = Vec::new();
     for (n, line, owner) in marked_lines(text, false, inherit) {
         for segment in segments(&line) {
@@ -119,7 +165,13 @@ pub fn state_without_issue(text: &str, open: &BTreeMap<u64, Option<Status>>, pro
                 continue;
             }
             if let Some(reason) = uncovered(&segment, owner, open, true) {
-                out.push(Finding::new(CheckId::StateWithoutIssue, project, format!("{path}:{n}"), &segment, reason));
+                out.push(Finding::new(
+                    CheckId::StateWithoutIssue,
+                    project,
+                    format!("{path}:{n}"),
+                    &segment,
+                    reason,
+                ));
             }
         }
     }
@@ -152,7 +204,13 @@ pub fn state_lines_removed(
             if let Some(reason) = uncovered(&segment, owner, open, only_open)
                 && !new_text.contains(&normalized_line(&segment))
             {
-                out.push(Finding::new(CheckId::StateLinesRemoved, project, format!("{path}:{n}"), &segment, why("removed", &[("why", &reason)])));
+                out.push(Finding::new(
+                    CheckId::StateLinesRemoved,
+                    project,
+                    format!("{path}:{n}"),
+                    &segment,
+                    why("removed", &[("why", &reason)]),
+                ));
             }
         }
     }
@@ -165,7 +223,9 @@ pub fn open_questions(text: &str, project: &str, path: &str) -> Vec<Finding> {
     let lines: Vec<&str> = text.split('\n').collect();
     let mut out = Vec::new();
     for (i, line) in lines.iter().enumerate() {
-        let Ok(Some(captures)) = pattern("open_box").captures(line) else { continue };
+        let Ok(Some(captures)) = pattern("open_box").captures(line) else {
+            continue;
+        };
         let indent = captures.get(1).map_or(0, |m| m.as_str().chars().count());
         let first = captures.get(2).map_or("", |m| m.as_str());
         let mut body = vec![first.to_owned()];
@@ -180,7 +240,13 @@ pub fn open_questions(text: &str, project: &str, path: &str) -> Vec<Finding> {
             j += 1;
         }
         if references(&body.join(" ")).is_empty() {
-            out.push(Finding::new(CheckId::OpenQuestionsWithoutIssue, project, format!("{path}:{}", i + 1), first, why("open_box", &[])));
+            out.push(Finding::new(
+                CheckId::OpenQuestionsWithoutIssue,
+                project,
+                format!("{path}:{}", i + 1),
+                first,
+                why("open_box", &[]),
+            ));
         }
     }
     out

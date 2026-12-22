@@ -14,7 +14,10 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::Duration;
 
-use regia_store::{Clock, Holder, LeaseEntry, LockOutcome, LockState, LockStatus, ProjectId, Store, SystemClock, TaskNumber, Ttl, WallTime};
+use regia_store::{
+    Clock, Holder, LeaseEntry, LockOutcome, LockState, LockStatus, ProjectId, Store, SystemClock,
+    TaskNumber, Ttl, WallTime,
+};
 
 /// The system's clock, except that the named thread stops at its first reading until it is told to go on.
 #[derive(Debug)]
@@ -29,8 +32,16 @@ impl Clock for StallingClock {
     fn now(&self) -> WallTime {
         let me = thread::current();
         if me.name() == Some(self.stalls) && !self.stalled.swap(true, Ordering::SeqCst) {
-            self.reached.lock().unwrap().send(()).expect("the test is listening");
-            self.go_on.lock().unwrap().recv_timeout(Duration::from_secs(5)).expect("the second contender did not finish");
+            self.reached
+                .lock()
+                .unwrap()
+                .send(())
+                .expect("the test is listening");
+            self.go_on
+                .lock()
+                .unwrap()
+                .recv_timeout(Duration::from_secs(5))
+                .expect("the second contender did not finish");
         }
         SystemClock.now()
     }
@@ -45,7 +56,9 @@ impl Clock for StallingClock {
 }
 
 fn folder(label: &str) -> PathBuf {
-    let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("store-stall").join(label);
+    let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR"))
+        .join("store-stall")
+        .join(label);
     if dir.exists() {
         std::fs::remove_dir_all(&dir).unwrap_or_else(|error| panic!("{}: {error}", dir.display()));
     }
@@ -86,8 +99,12 @@ fn stalled_race(
         .name("first-stalled".to_owned())
         .spawn(move || first(&store_of_first))
         .expect("spawn");
-    wait_reached.recv_timeout(Duration::from_secs(5)).expect("the first did not reach the stall inside its transaction");
-    let other = Store::at(&dir).unwrap().with_busy_wait(Duration::from_millis(300));
+    wait_reached
+        .recv_timeout(Duration::from_secs(5))
+        .expect("the first did not reach the stall inside its transaction");
+    let other = Store::at(&dir)
+        .unwrap()
+        .with_busy_wait(Duration::from_millis(300));
     let second = second(&other);
     go_on.send(()).expect("the first is waiting");
     let first = handle.join().expect("the first thread");
@@ -106,15 +123,40 @@ fn a_stalled_contender_on_a_lock_does_not_give_two_winners() {
     let (first, second, store) = stalled_race(
         "lock",
         |store| {
-            store.acquire_lock(&project(), &holder("original"), Ttl::from_secs_f64(0.05).unwrap()).unwrap();
+            store
+                .acquire_lock(
+                    &project(),
+                    &holder("original"),
+                    Ttl::from_secs_f64(0.05).unwrap(),
+                )
+                .unwrap();
         },
-        move |store| store.acquire_lock(&project(), &holder("first"), ttl).unwrap(),
-        |store| store.acquire_lock(&project(), &holder("second"), ttl).unwrap(),
+        move |store| {
+            store
+                .acquire_lock(&project(), &holder("first"), ttl)
+                .unwrap()
+        },
+        |store| {
+            store
+                .acquire_lock(&project(), &holder("second"), ttl)
+                .unwrap()
+        },
     );
     assert_eq!(winners(&[&first, &second]), 1, "{first:?} {second:?}");
-    assert_eq!(first.state(), LockState::Stolen, "the one that held the write lock wins: {first:?}");
-    assert_eq!(second.state(), LockState::Busy, "the other waits its turn and is refused: {second:?}");
-    assert!(matches!(second, LockOutcome::Contended { .. }), "it gave up on the busy database, it did not see a lock: {second:?}");
+    assert_eq!(
+        first.state(),
+        LockState::Stolen,
+        "the one that held the write lock wins: {first:?}"
+    );
+    assert_eq!(
+        second.state(),
+        LockState::Busy,
+        "the other waits its turn and is refused: {second:?}"
+    );
+    assert!(
+        matches!(second, LockOutcome::Contended { .. }),
+        "it gave up on the busy database, it did not see a lock: {second:?}"
+    );
     match store.lock_status(&project()).unwrap() {
         LockStatus::Held(view) => assert_eq!(view.holder(), Some("first")),
         other => panic!("{other:?}"),
@@ -129,10 +171,25 @@ fn a_stalled_contender_on_a_lease_does_not_lose_the_lease_of_the_one_that_took_o
     let (first, second, store) = stalled_race(
         "lease",
         move |store| {
-            store.acquire_lease(task, &project(), &holder("original"), Ttl::from_secs_f64(0.05).unwrap()).unwrap();
+            store
+                .acquire_lease(
+                    task,
+                    &project(),
+                    &holder("original"),
+                    Ttl::from_secs_f64(0.05).unwrap(),
+                )
+                .unwrap();
         },
-        move |store| store.acquire_lease(task, &project(), &holder("first"), ttl).unwrap(),
-        move |store| store.acquire_lease(task, &project(), &holder("second"), ttl).unwrap(),
+        move |store| {
+            store
+                .acquire_lease(task, &project(), &holder("first"), ttl)
+                .unwrap()
+        },
+        move |store| {
+            store
+                .acquire_lease(task, &project(), &holder("second"), ttl)
+                .unwrap()
+        },
     );
     assert_eq!(winners(&[&first, &second]), 1, "{first:?} {second:?}");
     assert_eq!(first.state(), LockState::Stolen, "{first:?}");

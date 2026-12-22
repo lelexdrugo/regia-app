@@ -25,7 +25,9 @@ use std::path::Path;
 use std::sync::Arc;
 
 use chrono::{DateTime, Utc};
-use regia_agents::{LaunchRequest, LaunchSurface, Receipt, ServiceId, SurfaceKind, WakeAttempt, WakeUp};
+use regia_agents::{
+    LaunchRequest, LaunchSurface, Receipt, ServiceId, SurfaceKind, WakeAttempt, WakeUp,
+};
 use regia_exec::{Effort, ModelId};
 use regia_store::{Clock, WallTime};
 use serde_json::{Map, Value, json};
@@ -107,14 +109,26 @@ impl PrecheckRun {
     /// reads as JSON.
     #[must_use]
     pub fn from_output(exit: Option<i32>, stdout: &str) -> PrecheckRun {
-        let line = stdout.lines().rev().filter(|line| line.starts_with('{')).find_map(|line| serde_json::from_str::<Json>(line).ok());
-        PrecheckRun { exit, line, error: None }
+        let line = stdout
+            .lines()
+            .rev()
+            .filter(|line| line.starts_with('{'))
+            .find_map(|line| serde_json::from_str::<Json>(line).ok());
+        PrecheckRun {
+            exit,
+            line,
+            error: None,
+        }
     }
 
     /// A run that did not end: a deadline, a program that did not start.
     #[must_use]
     pub fn failed(error: impl Into<String>) -> PrecheckRun {
-        PrecheckRun { exit: None, line: None, error: Some(error.into()) }
+        PrecheckRun {
+            exit: None,
+            line: None,
+            error: Some(error.into()),
+        }
     }
 }
 
@@ -209,7 +223,11 @@ pub trait BeforePrecheck: Send {
     /// # Errors
     ///
     /// As a tick's.
-    fn before(&mut self, record: &mut Map<String, Value>, tick: &TickContext<'_>) -> Result<bool, TickError>;
+    fn before(
+        &mut self,
+        record: &mut Map<String, Value>,
+        tick: &TickContext<'_>,
+    ) -> Result<bool, TickError>;
 
     /// What it adds to the state document after a tick, by the document's keys: the operations and their chats
     /// to open (#469), the sessions to resume (#470). Nothing by default.
@@ -301,7 +319,11 @@ impl StepReceipt {
     #[must_use]
     pub fn of(receipt: &Receipt) -> StepReceipt {
         let dry = receipt.surface == SurfaceKind::Dry;
-        let adapter = if dry { words().adapters.fake.clone() } else { receipt.surface.id().to_owned() };
+        let adapter = if dry {
+            words().adapters.fake.clone()
+        } else {
+            receipt.surface.id().to_owned()
+        };
         let keys = &words().receipt;
         let value = serde_json::to_value(receipt).unwrap_or_default();
         let text = |key: &str| value.get(key).and_then(Value::as_str).map(str::to_owned);
@@ -421,11 +443,15 @@ pub struct Controller {
 
 /// An instant of the clock as the prototype writes it: UTC, to the second, the second truncated.
 pub(crate) fn iso(secs: f64) -> String {
-    WallTime::from_unix_secs_f64(secs).map(WallTime::to_iso_seconds).unwrap_or_default()
+    WallTime::from_unix_secs_f64(secs)
+        .map(WallTime::to_iso_seconds)
+        .unwrap_or_default()
 }
 
 fn utc(secs: f64) -> DateTime<Utc> {
-    WallTime::from_unix_secs_f64(secs).and_then(|at| DateTime::from_timestamp_micros(at.unix_micros())).unwrap_or_default()
+    WallTime::from_unix_secs_f64(secs)
+        .and_then(|at| DateTime::from_timestamp_micros(at.unix_micros()))
+        .unwrap_or_default()
 }
 
 /// What the prototype keeps of an error's text: its first characters.
@@ -449,7 +475,10 @@ fn truthy(value: Option<&Json>) -> bool {
 /// The outcomes of a project the tick launches, terminal states first: they are rare, and nobody else sees them.
 fn launchable() -> [&'static str; 2] {
     let outcomes = &precheck_words().outcomes;
-    [outcomes.terminal_state.word.as_str(), outcomes.new_activity.word.as_str()]
+    [
+        outcomes.terminal_state.word.as_str(),
+        outcomes.new_activity.word.as_str(),
+    ]
 }
 
 fn push(record: &mut Map<String, Value>, key: &str, value: Value) {
@@ -465,7 +494,10 @@ fn wake_value(attempt: &WakeAttempt) -> Value {
     let w = &words().wake;
     let outcome = &attempt.outcome;
     let mut value = Map::new();
-    value.insert(w.t.clone(), json!(attempt.at.format("%Y-%m-%dT%H:%M:%SZ").to_string()));
+    value.insert(
+        w.t.clone(),
+        json!(attempt.at.format("%Y-%m-%dT%H:%M:%SZ").to_string()),
+    );
     value.insert(w.ok.clone(), json!(outcome.ok));
     if outcome.fake {
         value.insert(w.fake.clone(), json!(true));
@@ -485,7 +517,15 @@ fn wake_value(attempt: &WakeAttempt) -> Value {
 impl Controller {
     #[must_use]
     pub fn new(options: Options, ports: Ports, wake_up: WakeUp) -> Controller {
-        Controller { options, ports, wake_up, before_precheck: Vec::new(), round: 0, alive: Vec::new(), unknown_budget: UnknownBudget::default() }
+        Controller {
+            options,
+            ports,
+            wake_up,
+            before_precheck: Vec::new(),
+            round: 0,
+            alive: Vec::new(),
+            unknown_budget: UnknownBudget::default(),
+        }
     }
 
     /// What runs before the precheck, and may end the tick there: after the hooks given before it.
@@ -498,7 +538,11 @@ impl Controller {
     /// The count of an earlier controller, from its state document.
     #[must_use]
     pub fn with_unknown_budget(mut self, count: UnknownBudget) -> Controller {
-        self.unknown_budget = if count.rounds > 0 { count } else { UnknownBudget::default() };
+        self.unknown_budget = if count.rounds > 0 {
+            count
+        } else {
+            UnknownBudget::default()
+        };
         self
     }
 
@@ -537,7 +581,8 @@ impl Controller {
     /// The projects with a step alive, sorted.
     #[must_use]
     pub fn alive_projects(&self) -> Vec<String> {
-        let mut projects: Vec<String> = self.alive.iter().map(|step| step.project.clone()).collect();
+        let mut projects: Vec<String> =
+            self.alive.iter().map(|step| step.project.clone()).collect();
         projects.sort();
         projects
     }
@@ -585,8 +630,13 @@ impl Controller {
         // runs, the tick ends here when one says so, and the first error stops the others, as the prototype's.
         let mut hooks = std::mem::take(&mut self.before_precheck);
         let ended = {
-            let context = TickContext { controller: self, now: t0 };
-            hooks.iter_mut().try_fold(false, |ended, hook| Ok::<bool, TickError>(hook.before(&mut record, &context)? || ended))
+            let context = TickContext {
+                controller: self,
+                now: t0,
+            };
+            hooks.iter_mut().try_fold(false, |ended, hook| {
+                Ok::<bool, TickError>(hook.before(&mut record, &context)? || ended)
+            })
         };
         self.before_precheck = hooks;
         if ended? {
@@ -597,7 +647,10 @@ impl Controller {
             record.insert(r.alive.clone(), json!(self.alive_projects()));
             return Ok(Value::Object(record));
         }
-        let run = self.ports.precheck.run(&self.options.projects, self.options.precheck_timeout_s);
+        let run = self
+            .ports
+            .precheck
+            .run(&self.options.projects, self.options.precheck_timeout_s);
         self.guard()?;
         let line = run.line.as_ref().filter(|line| line.is_object());
         record.insert(r.precheck.clone(), precheck_record(&run, line));
@@ -607,9 +660,15 @@ impl Controller {
         let candidates = self.evaluate(&mut record, &run, line);
         if let (false, Some(line)) = (candidates.is_empty(), line) {
             self.launch(&mut record, &candidates, line, t0)?;
-            let launched = record.get(&r.launched).and_then(Value::as_array).is_some_and(|items| !items.is_empty());
+            let launched = record
+                .get(&r.launched)
+                .and_then(Value::as_array)
+                .is_some_and(|items| !items.is_empty());
             let d = &words().decisions;
-            record.insert(r.decision.clone(), json!(if launched { &d.launch } else { &d.no_launch }));
+            record.insert(
+                r.decision.clone(),
+                json!(if launched { &d.launch } else { &d.no_launch }),
+            );
         }
         record.insert(r.alive.clone(), json!(self.alive_projects()));
         Ok(Value::Object(record))
@@ -622,14 +681,23 @@ impl Controller {
     fn budget(&mut self, record: &mut Map<String, Value>, line: Option<&Json>) {
         let b = &words().budget;
         let payload_key = &precheck_words().line.keys.payload;
-        let Some(budget) = line.and_then(|line| line.get(payload_key)).filter(|payload| payload.is_object()).and_then(|payload| payload.get(&precheck_words().payload.budget)) else {
+        let Some(budget) = line
+            .and_then(|line| line.get(payload_key))
+            .filter(|payload| payload.is_object())
+            .and_then(|payload| payload.get(&precheck_words().payload.budget))
+        else {
             return;
         };
-        let Some(pct) = budget.get(&b.pct).filter(|_| budget.is_object()) else { return };
+        let Some(pct) = budget.get(&b.pct).filter(|_| budget.is_object()) else {
+            return;
+        };
         let value = if *pct == Json::Null {
             let count = &mut self.unknown_budget;
             if count.rounds == 0 {
-                count.since = record.get(&words().record.t).and_then(Value::as_str).map(str::to_owned);
+                count.since = record
+                    .get(&words().record.t)
+                    .and_then(Value::as_str)
+                    .map(str::to_owned);
             }
             count.rounds += 1;
             if let Some(reason) = budget.get(&b.reason).and_then(Json::as_str) {
@@ -665,7 +733,10 @@ impl Controller {
     /// it waits for its end, so the lock is renewed after it.
     fn wake(&mut self, record: &mut Map<String, Value>, t0: f64) -> Result<(), TickError> {
         let b = &words().budget;
-        let unknown = record.get(&words().record.budget).and_then(|budget| budget.get(&b.unknown)) == Some(&Value::Bool(true));
+        let unknown = record
+            .get(&words().record.budget)
+            .and_then(|budget| budget.get(&b.unknown))
+            == Some(&Value::Bool(true));
         let now = utc(t0);
         if self.options.no_wake || !unknown || !self.wake_up.due(true, now) {
             return Ok(());
@@ -682,7 +753,9 @@ impl Controller {
     /// grace between the launch and the step's start.
     fn is_alive(&self, project: &str, now: f64) -> (bool, &'static str) {
         let notes = &words().finished.notes;
-        let Some(step) = self.alive.iter().find(|step| step.project == project) else { return (false, &notes.not_launched) };
+        let Some(step) = self.alive.iter().find(|step| step.project == project) else {
+            return (false, &notes.not_launched);
+        };
         let age = now - step.t;
         if age >= self.options.step_limit_s {
             return (false, &notes.limit);
@@ -706,7 +779,9 @@ impl Controller {
             if alive {
                 continue;
             }
-            let Some(at) = self.alive.iter().position(|step| step.project == project) else { continue };
+            let Some(at) = self.alive.iter().position(|step| step.project == project) else {
+                continue;
+            };
             let step = self.alive.remove(at);
             self.ports.steps.finished(&step.key, now)?;
             let mut finished = Map::new();
@@ -718,7 +793,12 @@ impl Controller {
     }
 
     /// The decision on the precheck's run: the entries to launch, or none after writing the decision.
-    fn evaluate(&self, record: &mut Map<String, Value>, run: &PrecheckRun, line: Option<&Json>) -> Vec<Json> {
+    fn evaluate(
+        &self,
+        record: &mut Map<String, Value>,
+        run: &PrecheckRun,
+        line: Option<&Json>,
+    ) -> Vec<Json> {
         let d = &words().decisions;
         let r = &words().record;
         let keys = &precheck_words().line.keys;
@@ -735,16 +815,39 @@ impl Controller {
                 }
                 Some(line) => {
                     let outcome = line.get(&keys.outcome);
-                    let launches = outcome.and_then(Json::as_str).is_some_and(|outcome| launchable().contains(&outcome));
+                    let launches = outcome
+                        .and_then(Json::as_str)
+                        .is_some_and(|outcome| launchable().contains(&outcome));
                     if line.get(&keys.exit).and_then(Json::as_i64) != Some(0) || !launches {
-                        let text = |value: Option<&Json>| value.map_or_else(|| "None".to_owned(), |value| value.as_str().map_or_else(|| value.to_ascii(), str::to_owned));
-                        error = Some(format!("exit 0 but JSON {}/exit {}", text(outcome), text(line.get(&keys.exit))));
+                        let text = |value: Option<&Json>| {
+                            value.map_or_else(
+                                || "None".to_owned(),
+                                |value| {
+                                    value
+                                        .as_str()
+                                        .map_or_else(|| value.to_ascii(), str::to_owned)
+                                },
+                            )
+                        };
+                        error = Some(format!(
+                            "exit 0 but JSON {}/exit {}",
+                            text(outcome),
+                            text(line.get(&keys.exit))
+                        ));
                         &d.incoherent
                     } else {
-                        let payload = line.get(&keys.payload).filter(|payload| payload.is_object());
-                        match payload.and_then(|payload| payload.get(&precheck_words().payload.projects)).and_then(Json::as_list) {
+                        let payload = line
+                            .get(&keys.payload)
+                            .filter(|payload| payload.is_object());
+                        match payload
+                            .and_then(|payload| payload.get(&precheck_words().payload.projects))
+                            .and_then(Json::as_list)
+                        {
                             None => {
-                                error = Some("payload truncated or without the list of projects: no launch".to_owned());
+                                error = Some(
+                                    "payload truncated or without the list of projects: no launch"
+                                        .to_owned(),
+                                );
                                 &d.truncated
                             }
                             Some(projects) => {
@@ -753,14 +856,27 @@ impl Controller {
                                 let mut entries: Vec<Json> = projects
                                     .iter()
                                     .filter(|entry| entry.is_object() && truthy(entry.get(&p.id)))
-                                    .filter(|entry| entry.get(&p.outcome).and_then(Json::as_str).is_some_and(|outcome| order.contains(&outcome)))
+                                    .filter(|entry| {
+                                        entry
+                                            .get(&p.outcome)
+                                            .and_then(Json::as_str)
+                                            .is_some_and(|outcome| order.contains(&outcome))
+                                    })
                                     .cloned()
                                     .collect();
-                                let rank = |entry: &Json| order.iter().position(|outcome| Some(*outcome) == entry.get(&p.outcome).and_then(Json::as_str));
+                                let rank = |entry: &Json| {
+                                    order.iter().position(|outcome| {
+                                        Some(*outcome)
+                                            == entry.get(&p.outcome).and_then(Json::as_str)
+                                    })
+                                };
                                 entries.sort_by_key(rank);
                                 if entries.is_empty() {
                                     record.insert(r.decision.clone(), json!(d.incoherent));
-                                    set_error(record, "exit 0 but no project to launch in the payload");
+                                    set_error(
+                                        record,
+                                        "exit 0 but no project to launch in the payload",
+                                    );
                                 }
                                 return entries;
                             }
@@ -778,7 +894,13 @@ impl Controller {
 
     /// One step per candidate, at most `max_steps` in the tick: a project whose step is alive is skipped, one
     /// with a suspended session too, and the rest wait for the next tick with a postponement.
-    fn launch(&mut self, record: &mut Map<String, Value>, entries: &[Json], line: &Json, t0: f64) -> Result<(), TickError> {
+    fn launch(
+        &mut self,
+        record: &mut Map<String, Value>,
+        entries: &[Json],
+        line: &Json,
+        t0: f64,
+    ) -> Result<(), TickError> {
         let keys = &precheck_words().line.keys;
         let p = &precheck_words().project;
         let (row_words, actions, r) = (&words().row, &words().actions, &words().record);
@@ -787,11 +909,19 @@ impl Controller {
         let mut folders: Option<std::collections::BTreeMap<String, Option<String>>> = None;
         let mut launched = 0;
         for entry in entries {
-            let project = entry.get(&p.id).map_or_else(String::new, |id| id.as_str().map_or_else(|| id.to_ascii(), str::to_owned));
+            let project = entry.get(&p.id).map_or_else(String::new, |id| {
+                id.as_str().map_or_else(|| id.to_ascii(), str::to_owned)
+            });
             let mut row = Map::new();
             row.insert(row_words.project.clone(), json!(project));
-            row.insert(row_words.outcome.clone(), entry.get(&p.outcome).map_or(Value::Null, Json::to_value));
-            row.insert(row_words.reason.clone(), entry.get(&p.reason).map_or(Value::Null, Json::to_value));
+            row.insert(
+                row_words.outcome.clone(),
+                entry.get(&p.outcome).map_or(Value::Null, Json::to_value),
+            );
+            row.insert(
+                row_words.reason.clone(),
+                entry.get(&p.reason).map_or(Value::Null, Json::to_value),
+            );
             let action = if self.is_alive(&project, t0).0 {
                 &actions.skipped_alive
             } else if self.ports.steps.suspended_projects().contains(&project) {
@@ -812,7 +942,10 @@ impl Controller {
                         self.guard()?;
                         match self.ports.surface.launch(&request) {
                             Err(error) => {
-                                row.insert(row_words.error.clone(), json!(cut(&error.to_string(), 300)));
+                                row.insert(
+                                    row_words.error.clone(),
+                                    json!(cut(&error.to_string(), 300)),
+                                );
                                 &actions.launch_error
                             }
                             Ok(receipt) => {
@@ -821,10 +954,21 @@ impl Controller {
                                 if let Some(pid) = receipt.pid {
                                     self.ports.liveness.adopt(pid);
                                 }
-                                let step = LaunchedStep { project: &project, folder: &folder, prompt: &text, receipt: &receipt };
+                                let step = LaunchedStep {
+                                    project: &project,
+                                    folder: &folder,
+                                    prompt: &text,
+                                    receipt: &receipt,
+                                };
                                 let key = self.ports.steps.launched(&step, at)?;
                                 self.alive.retain(|alive| alive.project != project);
-                                self.alive.push(AliveStep { project: project.clone(), pid: receipt.pid, t: at, session: receipt.session.clone(), key });
+                                self.alive.push(AliveStep {
+                                    project: project.clone(),
+                                    pid: receipt.pid,
+                                    t: at,
+                                    session: receipt.session.clone(),
+                                    key,
+                                });
                                 push(record, &r.launched, launched_value(&receipt, &project));
                                 launched += 1;
                                 &actions.launched
@@ -857,7 +1001,9 @@ impl Controller {
         if folders.is_none() {
             *folders = Some(self.ports.folders.folders()?);
         }
-        let folder = folders.as_ref().and_then(|folders| folders.get(project).cloned().flatten());
+        let folder = folders
+            .as_ref()
+            .and_then(|folders| folders.get(project).cloned().flatten());
         let folder = match folder {
             Some(folder) if !folder.is_empty() && Path::new(&folder).is_dir() => folder,
             other => return Err(format!("the project's folder was not found: {other:?}")),
@@ -873,7 +1019,12 @@ impl Controller {
     /// The postponement of `project` (#133, §6.3 of the design note), or of the reserved project for a tick
     /// without a precheck: the instant, an id and the reason, which the precheck applies once. A failed write
     /// does not stop the tick, and is recorded; a lost lock does.
-    fn postpone(&self, project: &str, reason: Value, record: &mut Map<String, Value>) -> Result<(), TickError> {
+    fn postpone(
+        &self,
+        project: &str,
+        reason: Value,
+        record: &mut Map<String, Value>,
+    ) -> Result<(), TickError> {
         let w = &words().postpone;
         let mut value = Map::new();
         value.insert(w.v.clone(), json!(1));
@@ -885,7 +1036,11 @@ impl Controller {
             Ok(()) => Ok(()),
             Err(StateError::LockLost(lost)) => Err(TickError::LockLost(lost)),
             Err(StateError::Failed(error)) => {
-                push(record, &words().record.postpone_errors, json!(cut(&format!("{project}: {error}"), 200)));
+                push(
+                    record,
+                    &words().record.postpone_errors,
+                    json!(cut(&format!("{project}: {error}"), 200)),
+                );
                 Ok(())
             }
         }
@@ -920,7 +1075,10 @@ impl Controller {
         status.insert(s.to_resume.clone(), json!(0));
         status.insert(s.to_open.clone(), json!([]));
         status.insert(s.operations.clone(), json!({}));
-        status.insert(s.wake.clone(), self.wake_up.last().map_or(Value::Null, wake_value));
+        status.insert(
+            s.wake.clone(),
+            self.wake_up.last().map_or(Value::Null, wake_value),
+        );
         for hook in &self.before_precheck {
             hook.status(&mut status);
         }
@@ -939,7 +1097,10 @@ fn set_error(record: &mut Map<String, Value>, error: &str) {
 fn precheck_record(run: &PrecheckRun, line: Option<&Json>) -> Value {
     let k = &words().record.precheck_keys;
     let keys = &precheck_words().line.keys;
-    let field = |key: &str| line.and_then(|line| line.get(key)).map_or(Value::Null, Json::to_value);
+    let field = |key: &str| {
+        line.and_then(|line| line.get(key))
+            .map_or(Value::Null, Json::to_value)
+    };
     let mut value = Map::new();
     value.insert(k.exit.clone(), json!(run.exit));
     value.insert(k.outcome.clone(), field(&keys.outcome));
@@ -975,14 +1136,24 @@ mod tests {
     #[test]
     fn the_format_parses_and_its_numbers_are_the_prototype_s() {
         let format = words();
-        assert_eq!((format.step_limit_s, format.grace_without_pid_s, format.budget.alarm_rounds), (3600.0, 300.0, 4));
+        assert_eq!(
+            (
+                format.step_limit_s,
+                format.grace_without_pid_s,
+                format.budget.alarm_rounds
+            ),
+            (3600.0, 300.0, 4)
+        );
         assert_eq!(format.registry.keep_finished_s, 7.0 * 86400.0);
         assert_eq!(Options::default().max_steps, 1);
     }
 
     #[test]
     fn a_run_s_line_is_its_last_json_line_with_its_keys_in_order() {
-        let run = PrecheckRun::from_output(Some(3), "precheck: x=1\n{\"b\":1,\"a\":[2.0,\"\\u00e8\"]}\n{not json\n");
+        let run = PrecheckRun::from_output(
+            Some(3),
+            "precheck: x=1\n{\"b\":1,\"a\":[2.0,\"\\u00e8\"]}\n{not json\n",
+        );
         let line = run.line.expect("a line");
         assert_eq!(line.to_ascii(), "{\"b\":1,\"a\":[2.0,\"\\u00e8\"]}");
         assert_eq!(PrecheckRun::from_output(Some(0), "{non json\n").line, None);

@@ -18,7 +18,12 @@ pub enum Outcome {
 }
 
 impl Outcome {
-    pub const ALL: [Outcome; 4] = [Outcome::NewActivity, Outcome::TerminalState, Outcome::Idle, Outcome::Error];
+    pub const ALL: [Outcome; 4] = [
+        Outcome::NewActivity,
+        Outcome::TerminalState,
+        Outcome::Idle,
+        Outcome::Error,
+    ];
 
     #[must_use]
     pub fn word(self) -> &'static str {
@@ -114,8 +119,14 @@ impl Reason {
     ];
 
     /// The events of a project, first the one that names its new activity.
-    pub const EVENTS_BY_PRIORITY: [Reason; 6] =
-        [Reason::Answers, Reason::Reports, Reason::Leases, Reason::SilentWorkers, Reason::Ready, Reason::Inbox];
+    pub const EVENTS_BY_PRIORITY: [Reason; 6] = [
+        Reason::Answers,
+        Reason::Reports,
+        Reason::Leases,
+        Reason::SilentWorkers,
+        Reason::Ready,
+        Reason::Inbox,
+    ];
 
     /// The reasons to stay idle, first the one that names an idle tick.
     pub const IDLE_BY_PRIORITY: [Reason; 7] = [
@@ -146,15 +157,21 @@ impl Reason {
             | Reason::WaitingOnOwner
             | Reason::WorkInProgress => Outcome::Idle,
             Reason::ObjectiveDone | Reason::Stall => Outcome::TerminalState,
-            Reason::Tracker | Reason::Runtime | Reason::Unreadable | Reason::Internal => Outcome::Error,
+            Reason::Tracker | Reason::Runtime | Reason::Unreadable | Reason::Internal => {
+                Outcome::Error
+            }
         }
     }
 
     #[must_use]
     pub fn word(self) -> &'static str {
         let outcomes = &format().outcomes;
-        let (new, idle, terminal, error) =
-            (&outcomes.new_activity.reasons, &outcomes.idle.reasons, &outcomes.terminal_state.reasons, &outcomes.error.reasons);
+        let (new, idle, terminal, error) = (
+            &outcomes.new_activity.reasons,
+            &outcomes.idle.reasons,
+            &outcomes.terminal_state.reasons,
+            &outcomes.error.reasons,
+        );
         match self {
             Reason::Ready => &new.ready,
             Reason::Reports => &new.reports,
@@ -242,7 +259,10 @@ impl Json {
     #[must_use]
     pub fn get(&self, key: &str) -> Option<&Json> {
         match self {
-            Json::Object(fields) => fields.iter().find(|(name, _)| name == key).map(|(_, value)| value),
+            Json::Object(fields) => fields
+                .iter()
+                .find(|(name, _)| name == key)
+                .map(|(_, value)| value),
             _ => None,
         }
     }
@@ -285,10 +305,17 @@ impl Json {
             Json::Null => Value::Null,
             Json::Bool(value) => Value::Bool(*value),
             Json::Int(value) => Value::from(*value),
-            Json::Float(value) => serde_json::Number::from_f64(*value).map_or(Value::Null, Value::Number),
+            Json::Float(value) => {
+                serde_json::Number::from_f64(*value).map_or(Value::Null, Value::Number)
+            }
             Json::Str(text) => Value::String(text.clone()),
             Json::List(items) => Value::Array(items.iter().map(Json::to_value).collect()),
-            Json::Object(fields) => Value::Object(fields.iter().map(|(key, value)| (key.clone(), value.to_value())).collect()),
+            Json::Object(fields) => Value::Object(
+                fields
+                    .iter()
+                    .map(|(key, value)| (key.clone(), value.to_value()))
+                    .collect(),
+            ),
         }
     }
 }
@@ -366,7 +393,11 @@ fn shortest_digits(value: f64) -> (String, i32) {
     let (mantissa, exponent) = scientific.split_once('e').unwrap_or((&scientific, "0"));
     let digits: String = mantissa.chars().filter(char::is_ascii_digit).collect();
     let digits = digits.trim_end_matches('0');
-    let digits = if digits.is_empty() { "0".to_owned() } else { digits.to_owned() };
+    let digits = if digits.is_empty() {
+        "0".to_owned()
+    } else {
+        digits.to_owned()
+    };
     (digits, exponent.parse::<i32>().unwrap_or(0) + 1)
 }
 
@@ -379,7 +410,11 @@ pub fn python_repr(value: f64) -> String {
         return "NaN".to_owned();
     }
     if value.is_infinite() {
-        return if value > 0.0 { "Infinity".to_owned() } else { "-Infinity".to_owned() };
+        return if value > 0.0 {
+            "Infinity".to_owned()
+        } else {
+            "-Infinity".to_owned()
+        };
     }
     let sign = if value.is_sign_negative() { "-" } else { "" };
     if value == 0.0 {
@@ -389,9 +424,15 @@ pub fn python_repr(value: f64) -> String {
     let count = i32::try_from(digits.len()).unwrap_or(i32::MAX);
     if -4 < point && point <= 16 {
         let body = if point <= 0 {
-            format!("0.{}{digits}", "0".repeat(usize::try_from(-point).unwrap_or(0)))
+            format!(
+                "0.{}{digits}",
+                "0".repeat(usize::try_from(-point).unwrap_or(0))
+            )
         } else if point >= count {
-            format!("{digits}{}.0", "0".repeat(usize::try_from(point - count).unwrap_or(0)))
+            format!(
+                "{digits}{}.0",
+                "0".repeat(usize::try_from(point - count).unwrap_or(0))
+            )
         } else {
             let (whole, fraction) = digits.split_at(usize::try_from(point).unwrap_or(0));
             format!("{whole}.{fraction}")
@@ -399,9 +440,17 @@ pub fn python_repr(value: f64) -> String {
         return format!("{sign}{body}");
     }
     let (first, rest) = digits.split_at(1);
-    let mantissa = if rest.is_empty() { first.to_owned() } else { format!("{first}.{rest}") };
+    let mantissa = if rest.is_empty() {
+        first.to_owned()
+    } else {
+        format!("{first}.{rest}")
+    };
     let exponent = point - 1;
-    format!("{sign}{mantissa}e{}{:02}", if exponent < 0 { '-' } else { '+' }, exponent.abs())
+    format!(
+        "{sign}{mantissa}e{}{:02}",
+        if exponent < 0 { '-' } else { '+' },
+        exponent.abs()
+    )
 }
 
 /// A string as Python's `json` writes it in ASCII: the five short escapes, and `\uXXXX` in lower case for
@@ -439,10 +488,22 @@ pub fn outcome_line(reason: Reason, cursor: &Json, payload: &Json, t: &str) -> (
     let outcome = reason.outcome();
     let build = |cursor: &Json, payload: &Json| {
         Json::Object(vec![
-            (words.keys.version.clone(), Json::Int(i64::from(words.version))),
-            (words.keys.outcome.clone(), Json::Str(outcome.word().to_owned())),
-            (words.keys.exit.clone(), Json::Int(i64::from(outcome.exit()))),
-            (words.keys.reason.clone(), Json::Str(reason.word().to_owned())),
+            (
+                words.keys.version.clone(),
+                Json::Int(i64::from(words.version)),
+            ),
+            (
+                words.keys.outcome.clone(),
+                Json::Str(outcome.word().to_owned()),
+            ),
+            (
+                words.keys.exit.clone(),
+                Json::Int(i64::from(outcome.exit())),
+            ),
+            (
+                words.keys.reason.clone(),
+                Json::Str(reason.word().to_owned()),
+            ),
             (words.keys.cursor.clone(), cursor.clone()),
             (words.keys.payload.clone(), payload.clone()),
             (words.keys.t.clone(), Json::Str(t.to_owned())),
@@ -455,15 +516,21 @@ pub fn outcome_line(reason: Reason, cursor: &Json, payload: &Json, t: &str) -> (
     }
     let payload_words = &format().payload;
     let projects = match payload {
-        Json::Object(fields) => fields.iter().find(|(key, _)| *key == payload_words.projects).map_or(0, |(_, value)| match value {
-            Json::List(items) => items.len(),
-            _ => 0,
-        }),
+        Json::Object(fields) => fields
+            .iter()
+            .find(|(key, _)| *key == payload_words.projects)
+            .map_or(0, |(_, value)| match value {
+                Json::List(items) => items.len(),
+                _ => 0,
+            }),
         _ => 0,
     };
     let reduced = Json::Object(vec![
         (payload_words.truncated.clone(), Json::Bool(true)),
-        (payload_words.projects.clone(), Json::Int(i64::try_from(projects).unwrap_or(i64::MAX))),
+        (
+            payload_words.projects.clone(),
+            Json::Int(i64::try_from(projects).unwrap_or(i64::MAX)),
+        ),
     ]);
     (outcome.exit(), build(&Json::Null, &reduced))
 }
@@ -502,13 +569,21 @@ mod tests {
         }
         assert_eq!(seen.len(), Outcome::ALL.len(), "every outcome has a reason");
         let exits: Vec<u8> = Outcome::ALL.iter().map(|outcome| outcome.exit()).collect();
-        assert_eq!(exits, [0, 0, 3, 1], "new activity, terminal state, idle, error");
+        assert_eq!(
+            exits,
+            [0, 0, 3, 1],
+            "new activity, terminal state, idle, error"
+        );
     }
 
     #[test]
     fn the_words_are_distinct_within_an_outcome() {
         for outcome in Outcome::ALL {
-            let words: Vec<&str> = Reason::ALL.iter().filter(|reason| reason.outcome() == outcome).map(|reason| reason.word()).collect();
+            let words: Vec<&str> = Reason::ALL
+                .iter()
+                .filter(|reason| reason.outcome() == outcome)
+                .map(|reason| reason.word())
+                .collect();
             let unique: std::collections::BTreeSet<&&str> = words.iter().collect();
             assert_eq!(unique.len(), words.len(), "{outcome:?}");
         }
@@ -519,34 +594,82 @@ mod tests {
         let payload = error_payload("perché è così èè 中 \u{1F600} \u{7f}\"\\\n");
         let (exit, line) = outcome_line(Reason::Tracker, &Json::Null, &payload, T);
         assert_eq!(exit, 1);
-        assert!(line.is_ascii() && !line.contains('\n') && !line.contains(", ") && !line.contains(": "), "{line}");
+        assert!(
+            line.is_ascii() && !line.contains('\n') && !line.contains(", ") && !line.contains(": "),
+            "{line}"
+        );
         let keys = &format().line.keys;
-        let order: Vec<&str> = [&keys.version, &keys.outcome, &keys.exit, &keys.reason, &keys.cursor, &keys.payload, &keys.t]
+        let order: Vec<&str> = [
+            &keys.version,
+            &keys.outcome,
+            &keys.exit,
+            &keys.reason,
+            &keys.cursor,
+            &keys.payload,
+            &keys.t,
+        ]
+        .iter()
+        .map(|key| key.as_str())
+        .collect();
+        let positions: Vec<usize> = order
             .iter()
-            .map(|key| key.as_str())
+            .map(|key| line.find(&format!("\"{key}\":")).expect("every key"))
             .collect();
-        let positions: Vec<usize> = order.iter().map(|key| line.find(&format!("\"{key}\":")).expect("every key")).collect();
         assert!(positions.windows(2).all(|pair| pair[0] < pair[1]), "{line}");
         // Lower-case hex, a pair of surrogates past U+FFFF, DEL escaped too, then the short escapes.
-        let escaped: String = ["00e9", "00e8", "00ec", "00e8", "00e8", "4e2d", "d83d", "de00", "007f"].iter().map(|unit| format!("\\u{unit}")).collect();
-        let found: String = line.match_indices("\\u").map(|(at, _)| &line[at..at + 6]).collect();
+        let escaped: String = [
+            "00e9", "00e8", "00ec", "00e8", "00e8", "4e2d", "d83d", "de00", "007f",
+        ]
+        .iter()
+        .map(|unit| format!("\\u{unit}"))
+        .collect();
+        let found: String = line
+            .match_indices("\\u")
+            .map(|(at, _)| &line[at..at + 6])
+            .collect();
         assert_eq!(found, escaped, "{line}");
-        assert!(line.ends_with(&format!("{}\"{}{}{}n\"}},\"{}\":\"{T}\"}}", '\\', '\\', '\\', '\\', keys.t)), "{line}");
-        assert_eq!(parsed(&line)[&keys.payload][&format().payload.detail], "perché è così èè 中 \u{1F600} \u{7f}\"\\\n");
+        assert!(
+            line.ends_with(&format!(
+                "{}\"{}{}{}n\"}},\"{}\":\"{T}\"}}",
+                '\\', '\\', '\\', '\\', keys.t
+            )),
+            "{line}"
+        );
+        assert_eq!(
+            parsed(&line)[&keys.payload][&format().payload.detail],
+            "perché è così èè 中 \u{1F600} \u{7f}\"\\\n"
+        );
     }
 
     #[test]
     fn a_line_too_long_keeps_only_the_count_of_projects() {
-        let projects: Vec<Json> = (0..200).map(|i| Json::Object(vec![("id".to_owned(), Json::Str(format!("p{i}{}", "x".repeat(80))))])).collect();
-        let payload = Json::Object(vec![(format().payload.projects.clone(), Json::List(projects))]);
+        let projects: Vec<Json> = (0..200)
+            .map(|i| {
+                Json::Object(vec![(
+                    "id".to_owned(),
+                    Json::Str(format!("p{i}{}", "x".repeat(80))),
+                )])
+            })
+            .collect();
+        let payload = Json::Object(vec![(
+            format().payload.projects.clone(),
+            Json::List(projects),
+        )]);
         let cursor = Json::List(vec![Json::Null]);
         let (exit, line) = outcome_line(Reason::Ready, &cursor, &payload, T);
         assert_eq!(exit, 0);
         assert!(line.len() <= format().line.max_length);
         let value = parsed(&line);
         let keys = &format().line.keys;
-        assert_eq!(value[&keys.cursor], serde_json::Value::Null, "the cursors go with the projects");
-        assert_eq!(value[&keys.payload], serde_json::json!({format().payload.truncated.as_str(): true, format().payload.projects.as_str(): 200}));
+        assert_eq!(
+            value[&keys.cursor],
+            serde_json::Value::Null,
+            "the cursors go with the projects"
+        );
+        assert_eq!(
+            value[&keys.payload],
+            serde_json::json!({format().payload.truncated.as_str(): true, format().payload.projects.as_str(): 200})
+        );
         assert_eq!(value[&keys.outcome], Outcome::NewActivity.word());
     }
 
@@ -575,8 +698,12 @@ mod tests {
     #[test]
     fn the_detail_of_an_error_is_cut_in_characters() {
         let payload = error_payload(&"é".repeat(400));
-        let Json::Object(fields) = payload else { panic!("an object") };
-        let Json::Str(detail) = &fields[0].1 else { panic!("a string") };
+        let Json::Object(fields) = payload else {
+            panic!("an object")
+        };
+        let Json::Str(detail) = &fields[0].1 else {
+            panic!("a string")
+        };
         assert_eq!(detail.chars().count(), format().line.detail_length);
     }
 }

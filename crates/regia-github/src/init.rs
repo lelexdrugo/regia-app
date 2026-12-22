@@ -8,7 +8,9 @@
 use std::collections::BTreeSet;
 use std::path::PathBuf;
 
-use regia_core::init::{FieldNode, FieldOption, GhSaid, GhUser, InitError, InitReads, ProjectNode, RepoFacts};
+use regia_core::init::{
+    FieldNode, FieldOption, GhSaid, GhUser, InitError, InitReads, ProjectNode, RepoFacts,
+};
 use regia_core::pystr;
 use regia_exec::{Args, Pin, Program, RepoSlug, Text};
 use serde::Deserialize;
@@ -62,7 +64,10 @@ impl GhInit {
     /// Runs `gh`, logged first as `description`. A failure is read as [`printed`] reads it.
     fn run(&mut self, description: String, args: Args) -> Result<String, InitError> {
         self.calls.push(description);
-        let gh = self.gh.as_ref().map_err(|error| InitError::Unavailable(error.clone()))?;
+        let gh = self
+            .gh
+            .as_ref()
+            .map_err(|error| InitError::Unavailable(error.clone()))?;
         let output = gh
             .launch(args, &self.work_dir)
             .run()
@@ -74,9 +79,15 @@ impl GhInit {
     fn get(&mut self, path: &str, include: bool) -> Result<String, InitError> {
         let value = Text::parse(path).map_err(|error| InitError::Unavailable(error.to_string()))?;
         let (args, description) = if include {
-            (Args::new().word("api").word("-i").value(&value), format!("gh api -i {path}"))
+            (
+                Args::new().word("api").word("-i").value(&value),
+                format!("gh api -i {path}"),
+            )
         } else {
-            (Args::new().word("api").value(&value), format!("gh api {path}"))
+            (
+                Args::new().word("api").value(&value),
+                format!("gh api {path}"),
+            )
         };
         self.run(description, args)
     }
@@ -95,7 +106,10 @@ impl GhInit {
         loop {
             let mut variables = Map::new();
             variables.insert("o".to_owned(), json!(owner));
-            let mut description = format!("gh api graphql -f {} -f o={owner}", described(PROJECTS_QUERY));
+            let mut description = format!(
+                "gh api graphql -f {} -f o={owner}",
+                described(PROJECTS_QUERY)
+            );
             if let Some(cursor) = &after {
                 variables.insert("after".to_owned(), json!(cursor));
                 description.push_str(&format!(" -f after={cursor}"));
@@ -104,24 +118,58 @@ impl GhInit {
             let reply = crate::graphql_through(limit, PROJECTS_QUERY, &variables, &mut launch)?;
             let page = parse(&printed(reply)?)?;
             if let Some(errors) = page.get("errors").filter(|errors| truthy(Some(errors))) {
-                let messages: Vec<&str> =
-                    errors.as_array().into_iter().flatten().map(|error| error.get("message").and_then(Value::as_str).unwrap_or_default()).collect();
-                return Err(InitError::Gh { said: GhSaid::Text(messages.join("; ")), not_found: false });
+                let messages: Vec<&str> = errors
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .map(|error| {
+                        error
+                            .get("message")
+                            .and_then(Value::as_str)
+                            .unwrap_or_default()
+                    })
+                    .collect();
+                return Err(InitError::Gh {
+                    said: GhSaid::Text(messages.join("; ")),
+                    not_found: false,
+                });
             }
-            let found = page.get("data").and_then(|data| data.get("repositoryOwner")).filter(|found| truthy(Some(found)));
+            let found = page
+                .get("data")
+                .and_then(|data| data.get("repositoryOwner"))
+                .filter(|found| truthy(Some(found)));
             let Some(found) = found else { return Ok(None) };
-            let connection = found.get("projectsV2").filter(|connection| truthy(Some(connection)));
-            let listed = connection.and_then(|connection| connection.get("nodes")).and_then(Value::as_array);
-            for node in listed.into_iter().flatten().filter(|node| truthy(Some(node))) {
-                let wire: ProjectWire = serde_json::from_value(node.clone()).map_err(|error| InitError::Unreadable(error.to_string()))?;
+            let connection = found
+                .get("projectsV2")
+                .filter(|connection| truthy(Some(connection)));
+            let listed = connection
+                .and_then(|connection| connection.get("nodes"))
+                .and_then(Value::as_array);
+            for node in listed
+                .into_iter()
+                .flatten()
+                .filter(|node| truthy(Some(node)))
+            {
+                let wire: ProjectWire = serde_json::from_value(node.clone())
+                    .map_err(|error| InitError::Unreadable(error.to_string()))?;
                 nodes.push(wire.into_node());
             }
             let info = connection.and_then(|connection| connection.get("pageInfo"));
             if !truthy(info.and_then(|info| info.get("hasNextPage"))) {
                 return Ok(Some(nodes));
             }
-            let cursor = info.and_then(|info| info.get("endCursor")).and_then(Value::as_str);
-            after = Some(cursor.ok_or_else(|| InitError::Unreadable("a page of Projects with more and no cursor".to_owned()))?.to_owned());
+            let cursor = info
+                .and_then(|info| info.get("endCursor"))
+                .and_then(Value::as_str);
+            after = Some(
+                cursor
+                    .ok_or_else(|| {
+                        InitError::Unreadable(
+                            "a page of Projects with more and no cursor".to_owned(),
+                        )
+                    })?
+                    .to_owned(),
+            );
         }
     }
 }
@@ -135,7 +183,9 @@ impl InitReads for GhInit {
     fn repository(&mut self, owner: &str, repo: &str) -> Result<RepoFacts, InitError> {
         let text = self.get(&format!("repos/{}", slug(owner, repo)?.as_str()), false)?;
         let value = parse(&text)?;
-        let object = value.as_object().ok_or_else(|| InitError::Unreadable("the repo is not an object".to_owned()))?;
+        let object = value
+            .as_object()
+            .ok_or_else(|| InitError::Unreadable("the repo is not an object".to_owned()))?;
         let text_of = |value: Option<&Value>| value.and_then(Value::as_str).map(str::to_owned);
         Ok(RepoFacts {
             private: truthy(object.get("private")),
@@ -160,8 +210,15 @@ impl InitReads for GhInit {
         let mut names = BTreeSet::new();
         let mut page = 1;
         loop {
-            let text = self.get(&format!("repos/{}/labels?per_page={LABELS_PAGE}&page={page}", slug.as_str()), false)?;
-            let labels: Vec<LabelWire> = serde_json::from_str(&text).map_err(|error| InitError::Unreadable(error.to_string()))?;
+            let text = self.get(
+                &format!(
+                    "repos/{}/labels?per_page={LABELS_PAGE}&page={page}",
+                    slug.as_str()
+                ),
+                false,
+            )?;
+            let labels: Vec<LabelWire> = serde_json::from_str(&text)
+                .map_err(|error| InitError::Unreadable(error.to_string()))?;
             let count = labels.len();
             names.extend(labels.into_iter().map(|label| label.name));
             if count < LABELS_PAGE {
@@ -219,15 +276,45 @@ struct OptionWire {
 
 impl ProjectWire {
     fn into_node(self) -> ProjectNode {
-        let fields = self.fields.map(|fields| fields.nodes.into_iter().flatten().map(FieldWire::into_node).collect()).unwrap_or_default();
-        ProjectNode { number: self.number, id: self.id, title: self.title, url: self.url, status_field: self.field.map(FieldWire::into_node), fields }
+        let fields = self
+            .fields
+            .map(|fields| {
+                fields
+                    .nodes
+                    .into_iter()
+                    .flatten()
+                    .map(FieldWire::into_node)
+                    .collect()
+            })
+            .unwrap_or_default();
+        ProjectNode {
+            number: self.number,
+            id: self.id,
+            title: self.title,
+            url: self.url,
+            status_field: self.field.map(FieldWire::into_node),
+            fields,
+        }
     }
 }
 
 impl FieldWire {
     fn into_node(self) -> FieldNode {
-        let options = self.options.map(|options| options.into_iter().map(|option| FieldOption { id: option.id, name: option.name }).collect());
-        FieldNode { kind: self.kind, id: self.id, name: self.name, options }
+        let options = self.options.map(|options| {
+            options
+                .into_iter()
+                .map(|option| FieldOption {
+                    id: option.id,
+                    name: option.name,
+                })
+                .collect()
+        });
+        FieldNode {
+            kind: self.kind,
+            id: self.id,
+            name: self.name,
+            options,
+        }
     }
 }
 
@@ -256,7 +343,8 @@ fn printed(reply: Reply) -> Result<String, InitError> {
 
 /// `owner/repo` as a typed value: what reaches argv is a name GitHub allows.
 fn slug(owner: &str, repo: &str) -> Result<RepoSlug, InitError> {
-    RepoSlug::parse(&format!("{owner}/{repo}")).map_err(|error| InitError::Unavailable(format!("not a repo of GitHub: {error}")))
+    RepoSlug::parse(&format!("{owner}/{repo}"))
+        .map_err(|error| InitError::Unavailable(format!("not a repo of GitHub: {error}")))
 }
 
 /// Whether Python reads `value` as true: not null, false, zero, empty text, an empty list or an empty object.
@@ -279,11 +367,22 @@ fn user_of(text: &str) -> Result<GhUser, InitError> {
     for line in pystr::split_lines(head) {
         let (name, value) = line.split_once(':').unwrap_or((line, ""));
         if pystr::strip(name).to_lowercase() == "x-oauth-scopes" {
-            scopes = Some(value.split(',').map(pystr::strip).filter(|scope| !scope.is_empty()).map(str::to_owned).collect());
+            scopes = Some(
+                value
+                    .split(',')
+                    .map(pystr::strip)
+                    .filter(|scope| !scope.is_empty())
+                    .map(str::to_owned)
+                    .collect(),
+            );
         }
     }
-    let login = parse(body)?.get("login").and_then(Value::as_str).map(str::to_owned);
-    let login = login.ok_or_else(|| InitError::Unreadable("the answer names no login".to_owned()))?;
+    let login = parse(body)?
+        .get("login")
+        .and_then(Value::as_str)
+        .map(str::to_owned);
+    let login =
+        login.ok_or_else(|| InitError::Unreadable("the answer names no login".to_owned()))?;
     Ok(GhUser { login, scopes })
 }
 
@@ -312,9 +411,16 @@ fn split_head(text: &str) -> (&str, &str) {
 
 /// The query as the prototype logs it: its blanks as one space, and past 120 characters cut at 117 with `…`.
 fn described(query: &str) -> String {
-    let words: Vec<&str> = query.split(pystr::is_space).filter(|word| !word.is_empty()).collect();
+    let words: Vec<&str> = query
+        .split(pystr::is_space)
+        .filter(|word| !word.is_empty())
+        .collect();
     let text = format!("query={}", words.join(" "));
-    if text.chars().count() > 120 { format!("{}…", text.chars().take(117).collect::<String>()) } else { text }
+    if text.chars().count() > 120 {
+        format!("{}…", text.chars().take(117).collect::<String>())
+    } else {
+        text
+    }
 }
 
 #[cfg(test)]
@@ -445,14 +551,32 @@ mod tests {
     #[test]
     fn the_scopes_come_from_the_head_and_the_login_from_the_body() {
         let user = user_of("HTTP/2.0 200 OK\r\nContent-Type: application/json\r\nx-oauth-scopes: gist,  repo ,project,\r\n\r\n{\"login\":\"me\"}").unwrap();
-        assert_eq!(user, GhUser { login: "me".into(), scopes: Some(["gist", "project", "repo"].map(str::to_owned).into()) });
-        let hidden = user_of("HTTP/2.0 200 OK\nContent-Type: application/json\n\n{\"login\":\"me\"}").unwrap();
+        assert_eq!(
+            user,
+            GhUser {
+                login: "me".into(),
+                scopes: Some(["gist", "project", "repo"].map(str::to_owned).into())
+            }
+        );
+        let hidden =
+            user_of("HTTP/2.0 200 OK\nContent-Type: application/json\n\n{\"login\":\"me\"}")
+                .unwrap();
         assert_eq!(hidden.scopes, None, "a head without them");
         let empty = user_of("HTTP/2.0 200 OK\nX-Oauth-Scopes: \n\n{\"login\":\"me\"}").unwrap();
         assert_eq!(empty.scopes, Some(BTreeSet::new()), "shown, and none");
-        assert_eq!(user_of("{\"login\":\"me\"}").unwrap().scopes, None, "no head");
-        assert!(matches!(user_of("HTTP/2.0 200 OK\n\nnot json"), Err(InitError::Unreadable(_))));
-        assert!(matches!(user_of("HTTP/2.0 200 OK\n\n{\"name\":\"x\"}"), Err(InitError::Unreadable(_))));
+        assert_eq!(
+            user_of("{\"login\":\"me\"}").unwrap().scopes,
+            None,
+            "no head"
+        );
+        assert!(matches!(
+            user_of("HTTP/2.0 200 OK\n\nnot json"),
+            Err(InitError::Unreadable(_))
+        ));
+        assert!(matches!(
+            user_of("HTTP/2.0 200 OK\n\n{\"name\":\"x\"}"),
+            Err(InitError::Unreadable(_))
+        ));
     }
 
     #[test]
@@ -464,10 +588,24 @@ mod tests {
 
     #[test]
     fn truth_is_python_s() {
-        for value in [json!(null), json!(false), json!(0), json!(0.0), json!(""), json!([]), json!({})] {
+        for value in [
+            json!(null),
+            json!(false),
+            json!(0),
+            json!(0.0),
+            json!(""),
+            json!([]),
+            json!({}),
+        ] {
             assert!(!truthy(Some(&value)), "{value}");
         }
-        for value in [json!(true), json!(1), json!("x"), json!([0]), json!({"a": null})] {
+        for value in [
+            json!(true),
+            json!(1),
+            json!("x"),
+            json!([0]),
+            json!({"a": null}),
+        ] {
             assert!(truthy(Some(&value)), "{value}");
         }
         assert!(!truthy(None));

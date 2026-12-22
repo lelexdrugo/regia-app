@@ -9,11 +9,14 @@ use tauri::{Url, WebviewUrl, WebviewWindowBuilder};
 const URL_VAR: &str = "MOVIOLA_BENCH_URL";
 
 fn page() -> Result<Url, String> {
-    let raw = std::env::var(URL_VAR).map_err(|_| format!("{URL_VAR} is not set: start the bench with `npm run bench`"))?;
+    let raw = std::env::var(URL_VAR)
+        .map_err(|_| format!("{URL_VAR} is not set: start the bench with `npm run bench`"))?;
     let url = Url::parse(&raw).map_err(|error| format!("{URL_VAR}: {error}"))?;
     let loopback = matches!(url.host_str(), Some("127.0.0.1" | "localhost"));
     if url.scheme() != "http" || !loopback {
-        return Err(format!("{URL_VAR} must be an http URL on the loopback, not {url}"));
+        return Err(format!(
+            "{URL_VAR} must be an http URL on the loopback, not {url}"
+        ));
     }
     Ok(url)
 }
@@ -50,7 +53,10 @@ fn main() {
                     if to.path() != "/exit" {
                         return true;
                     }
-                    let code = to.query_pairs().find(|(key, _)| key == "code").and_then(|(_, value)| value.parse().ok());
+                    let code = to
+                        .query_pairs()
+                        .find(|(key, _)| key == "code")
+                        .and_then(|(_, value)| value.parse().ok());
                     handle.exit(code.unwrap_or(1));
                     false
                 })

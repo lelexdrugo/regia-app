@@ -13,7 +13,9 @@ mod tracker;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::OnceLock;
 
-use chrono::{DateTime, Datelike, Duration, NaiveDate, NaiveDateTime, NaiveTime, TimeZone, Utc, Weekday};
+use chrono::{
+    DateTime, Datelike, Duration, NaiveDate, NaiveDateTime, NaiveTime, TimeZone, Utc, Weekday,
+};
 use fancy_regex::Regex;
 use serde::Deserialize;
 use serde::ser::{Serialize, SerializeMap, Serializer};
@@ -23,11 +25,14 @@ use crate::pystr;
 
 pub use paths::{absolute_paths, decisions_over_cap};
 pub use remaining::{
-    Destination, IssueFacts, ReconciliationRow, Reconciliations, ReportRemaining, classify_destination, read_reconciliations, read_report,
-    remaining_unreconciled,
+    Destination, IssueFacts, ReconciliationRow, Reconciliations, ReportRemaining,
+    classify_destination, read_reconciliations, read_report, remaining_unreconciled,
 };
 pub use state::{open_questions, segments, state_lines_removed, state_without_issue};
-pub use tracker::{CommentedIssue, approved_never_started, comment_role, comments_after_close, decision_without_flag, inbox_stale, in_progress_stalled, project_field};
+pub use tracker::{
+    CommentedIssue, approved_never_started, comment_role, comments_after_close,
+    decision_without_flag, in_progress_stalled, inbox_stale, project_field,
+};
 
 const FORMAT: &str = include_str!("../../formats/checks_v1.toml");
 /// The product's copy of the prototype's thresholds' file: the defaults.
@@ -104,7 +109,8 @@ struct Compiled {
 fn compiled() -> &'static Compiled {
     static COMPILED: OnceLock<Compiled> = OnceLock::new();
     COMPILED.get_or_init(|| {
-        let format: Format = toml::from_str(FORMAT).expect("the embedded format of the checks is valid");
+        let format: Format =
+            toml::from_str(FORMAT).expect("the embedded format of the checks is valid");
         let word = pystr::WORD;
         let space = r"\s\x1C-\x1F";
         let boundary = format!("(?:(?<=[{word}])(?![{word}])|(?<![{word}])(?=[{word}]))");
@@ -114,12 +120,21 @@ fn compiled() -> &'static Compiled {
             .iter()
             .filter(|(name, _)| name.as_str() != "end")
             .map(|(name, pattern)| {
-                let pattern = pattern.replace("{end}", &end).replace("{w}", word).replace("{s}", space).replace("{b}", &boundary);
-                let regex = Regex::new(&pattern).unwrap_or_else(|error| panic!("pattern {name}: {error}"));
+                let pattern = pattern
+                    .replace("{end}", &end)
+                    .replace("{w}", word)
+                    .replace("{s}", space)
+                    .replace("{b}", &boundary);
+                let regex =
+                    Regex::new(&pattern).unwrap_or_else(|error| panic!("pattern {name}: {error}"));
                 (name.clone(), regex)
             })
             .collect();
-        Compiled { format, patterns, word: regex::Regex::new(&format!("[{word}]")).expect("a valid class") }
+        Compiled {
+            format,
+            patterns,
+            word: regex::Regex::new(&format!("[{word}]")).expect("a valid class"),
+        }
     })
 }
 
@@ -133,7 +148,10 @@ fn words() -> &'static Words {
 
 /// A pattern of the format, by its name.
 fn pattern(name: &str) -> &'static Regex {
-    compiled().patterns.get(name).unwrap_or_else(|| panic!("no pattern {name} in the format of the checks"))
+    compiled()
+        .patterns
+        .get(name)
+        .unwrap_or_else(|| panic!("no pattern {name} in the format of the checks"))
 }
 
 /// Whether `pattern` matches somewhere in `text`. A pattern that runs out of its backtracking budget matches
@@ -143,9 +161,17 @@ fn found(name: &str, text: &str) -> bool {
 }
 
 /// A sentence of the format, with its `{name}` values filled in.
-fn sentence(table: &'static BTreeMap<String, String>, key: &str, values: &[(&str, &str)]) -> String {
-    let template = table.get(key).unwrap_or_else(|| panic!("no sentence {key} in the format of the checks"));
-    values.iter().fold(template.clone(), |text, (name, value)| text.replace(&format!("{{{name}}}"), value))
+fn sentence(
+    table: &'static BTreeMap<String, String>,
+    key: &str,
+    values: &[(&str, &str)],
+) -> String {
+    let template = table
+        .get(key)
+        .unwrap_or_else(|| panic!("no sentence {key} in the format of the checks"));
+    values.iter().fold(template.clone(), |text, (name, value)| {
+        text.replace(&format!("{{{name}}}"), value)
+    })
 }
 
 fn why(key: &str, values: &[(&str, &str)]) -> String {
@@ -243,7 +269,14 @@ pub struct Finding {
 
 impl Finding {
     fn new(check: CheckId, project: &str, location: String, text: &str, why: String) -> Finding {
-        Finding { check, project: project.to_owned(), location, text: truncate(text, words().max_words), why, url: None }
+        Finding {
+            check,
+            project: project.to_owned(),
+            location,
+            text: truncate(text, words().max_words),
+            why,
+            url: None,
+        }
     }
 
     fn with_url(mut self, url: Option<&str>) -> Finding {
@@ -294,9 +327,19 @@ impl Thresholds {
         static DEFAULT: OnceLock<Thresholds> = OnceLock::new();
         *DEFAULT.get_or_init(|| {
             let mut seen = BTreeSet::new();
-            let zero = Thresholds { inbox_days: 0, approved_days: 0, in_progress_days: 0, comment_window_days: 0, brief_max: 0, decisions_cap: 0 };
+            let zero = Thresholds {
+                inbox_days: 0,
+                approved_days: 0,
+                in_progress_days: 0,
+                comment_window_days: 0,
+                brief_max: 0,
+                decisions_cap: 0,
+            };
             let (values, reason) = parse_thresholds(DEFAULTS, "controlli.yaml", zero, &mut seen);
-            assert!(reason.is_none() && seen.len() == 6, "formats/controlli.yaml gives every threshold: {reason:?}");
+            assert!(
+                reason.is_none() && seen.len() == 6,
+                "formats/controlli.yaml gives every threshold: {reason:?}"
+            );
             values
         })
     }
@@ -310,15 +353,33 @@ impl Thresholds {
 
     /// The defaults, and why: the file `name` did not read, for an error of the system of type `kind` (Python's
     /// name of it) with its message, or none.
-    pub fn unreadable(name: &str, kind: &str, message: Option<&str>) -> (Thresholds, Option<String>) {
+    pub fn unreadable(
+        name: &str,
+        kind: &str,
+        message: Option<&str>,
+    ) -> (Thresholds, Option<String>) {
         let reasons = &format().thresholds_reasons;
         let error = format!("{kind}: {}", message.unwrap_or(&reasons["not_readable"]));
-        (Thresholds::defaults(), Some(sentence(reasons, "unreadable", &[("file", name), ("error", &error)])))
+        (
+            Thresholds::defaults(),
+            Some(sentence(
+                reasons,
+                "unreadable",
+                &[("file", name), ("error", &error)],
+            )),
+        )
     }
 
     /// The defaults, and why: the file `name` is not UTF-8.
     pub fn undecodable(name: &str) -> (Thresholds, Option<String>) {
-        (Thresholds::defaults(), Some(sentence(&format().thresholds_reasons, "unreadable", &[("file", name), ("error", "UnicodeDecodeError")])))
+        (
+            Thresholds::defaults(),
+            Some(sentence(
+                &format().thresholds_reasons,
+                "unreadable",
+                &[("file", name), ("error", "UnicodeDecodeError")],
+            )),
+        )
     }
 
     /// The values with the prototype's keys, in its order, for a comparison with its own.
@@ -348,7 +409,12 @@ impl Thresholds {
     }
 }
 
-fn parse_thresholds(text: &str, name: &str, start: Thresholds, seen: &mut BTreeSet<String>) -> (Thresholds, Option<String>) {
+fn parse_thresholds(
+    text: &str,
+    name: &str,
+    start: Thresholds,
+    seen: &mut BTreeSet<String>,
+) -> (Thresholds, Option<String>) {
     let mut values = start;
     for (n, line) in pystr::split_lines(text).into_iter().enumerate() {
         let line = pystr::strip(line.split('#').next().unwrap_or_default());
@@ -357,10 +423,20 @@ fn parse_thresholds(text: &str, name: &str, start: Thresholds, seen: &mut BTreeS
         }
         let invalid = || {
             let shown: String = line.chars().take(40).collect();
-            let reason = sentence(&format().thresholds_reasons, "invalid_line", &[("file", name), ("n", &(n + 1).to_string()), ("line", &shown)]);
+            let reason = sentence(
+                &format().thresholds_reasons,
+                "invalid_line",
+                &[
+                    ("file", name),
+                    ("n", &(n + 1).to_string()),
+                    ("line", &shown),
+                ],
+            );
             (Thresholds::defaults(), Some(reason))
         };
-        let Some((key, value)) = line.split_once(':') else { return invalid() };
+        let Some((key, value)) = line.split_once(':') else {
+            return invalid();
+        };
         let (key, value) = (pystr::strip(key), pystr::strip(value));
         let number = python_int(value).filter(|number| *number >= 1);
         match (values.slot(key), number) {
@@ -384,7 +460,10 @@ pub fn python_int(digits: &str) -> Option<u64> {
     let mut overflow = false;
     for c in digits.chars() {
         let digit = decimal_digit(c)?;
-        match value.checked_mul(10).and_then(|value| value.checked_add(u64::from(digit))) {
+        match value
+            .checked_mul(10)
+            .and_then(|value| value.checked_add(u64::from(digit)))
+        {
             Some(next) => value = next,
             None => overflow = true,
         }
@@ -401,7 +480,9 @@ pub(crate) fn decimal_digit(c: char) -> Option<u32> {
     }
     static DECIMAL: OnceLock<regex::Regex> = OnceLock::new();
     let decimal = DECIMAL.get_or_init(|| regex::Regex::new(r"^\p{Nd}$").expect("a valid class"));
-    let is_decimal = |code: u32| char::from_u32(code).is_some_and(|c| decimal.is_match(c.encode_utf8(&mut [0; 4])));
+    let is_decimal = |code: u32| {
+        char::from_u32(code).is_some_and(|c| decimal.is_match(c.encode_utf8(&mut [0; 4])))
+    };
     let code = u32::from(c);
     if !is_decimal(code) {
         return None;
@@ -421,7 +502,10 @@ fn has_word(text: &str) -> bool {
 /// `_pulito`: no `\r`, the typographic apostrophe as `'`, no variation selector.
 fn clean(text: &str) -> String {
     let w = words();
-    text.chars().filter(|c| *c != '\r' && *c != w.variation_selector).map(|c| if c == w.apostrophe { '\'' } else { c }).collect()
+    text.chars()
+        .filter(|c| *c != '\r' && *c != w.variation_selector)
+        .map(|c| if c == w.apostrophe { '\'' } else { c })
+        .collect()
 }
 
 /// `_minuscolo`: cleaned, in lowercase as Python's `str.lower()`, without `*` and backticks.
@@ -463,8 +547,16 @@ fn normalized_line(text: &str) -> String {
 /// `tronca`: the first `words` words of `text`, without `*` and backticks, and the ellipsis if there were more.
 pub fn truncate(text: &str, words: usize) -> String {
     let text = text.replace(['*', '`'], "");
-    let all: Vec<&str> = text.split(pystr::is_space).filter(|word| !word.is_empty()).collect();
-    let mut out = all.iter().take(words).copied().collect::<Vec<_>>().join(" ");
+    let all: Vec<&str> = text
+        .split(pystr::is_space)
+        .filter(|word| !word.is_empty())
+        .collect();
+    let mut out = all
+        .iter()
+        .take(words)
+        .copied()
+        .collect::<Vec<_>>()
+        .join(" ");
     if all.len() > words {
         out.push_str(&self::words().ellipsis);
     }
@@ -491,22 +583,40 @@ fn instant(text: Option<&str>) -> Option<DateTime<Utc>> {
     let rest: String = text.get(10..)?.chars().skip(1).collect();
     let at = rest.rfind(['+', '-'])?;
     let (time, offset) = rest.split_at(at);
-    let time = NaiveTime::parse_from_str(time, "%H:%M:%S%.f").or_else(|_| NaiveTime::parse_from_str(time, "%H:%M")).ok()?;
+    let time = NaiveTime::parse_from_str(time, "%H:%M:%S%.f")
+        .or_else(|_| NaiveTime::parse_from_str(time, "%H:%M"))
+        .ok()?;
     let sign = if offset.starts_with('-') { -1 } else { 1 };
     let parts: Vec<&str> = offset[1..].split(':').collect();
-    let number = |part: Option<&&str>| part.filter(|part| part.len() == 2).and_then(|part| part.parse::<i32>().ok());
+    let number = |part: Option<&&str>| {
+        part.filter(|part| part.len() == 2)
+            .and_then(|part| part.parse::<i32>().ok())
+    };
     let seconds = match parts.len() {
-        2 | 3 => number(parts.first())? * 3600 + number(parts.get(1))? * 60 + if parts.len() == 3 { number(parts.get(2))? } else { 0 },
+        2 | 3 => {
+            number(parts.first())? * 3600
+                + number(parts.get(1))? * 60
+                + if parts.len() == 3 {
+                    number(parts.get(2))?
+                } else {
+                    0
+                }
+        }
         _ => return None,
     };
     let offset = chrono::FixedOffset::east_opt(sign * seconds)?;
-    offset.from_local_datetime(&NaiveDateTime::new(date, time)).single().map(|instant| instant.with_timezone(&Utc))
+    offset
+        .from_local_datetime(&NaiveDateTime::new(date, time))
+        .single()
+        .map(|instant| instant.with_timezone(&Utc))
 }
 
 /// `_giorni`: the days from `then` to `now`, as Python's float of the microseconds.
 fn days_between(now: DateTime<Utc>, then: DateTime<Utc>) -> Option<f64> {
     #[allow(clippy::cast_precision_loss)]
-    (now - then).num_microseconds().map(|micros| micros as f64 / 1e6 / 86400.0)
+    (now - then)
+        .num_microseconds()
+        .map(|micros| micros as f64 / 1e6 / 86400.0)
 }
 
 /// `_data_roma`: the calendar date in Rome of an instant, by the rule of the European Union since 1996 (summer
@@ -515,7 +625,11 @@ fn days_between(now: DateTime<Utc>, then: DateTime<Utc>) -> Option<f64> {
 pub fn rome_date(text: Option<&str>) -> Option<NaiveDate> {
     let instant = instant(text)?;
     let last_sunday = |year: i32, month: u32| {
-        let first_of_next = if month == 12 { NaiveDate::from_ymd_opt(year + 1, 1, 1) } else { NaiveDate::from_ymd_opt(year, month + 1, 1) };
+        let first_of_next = if month == 12 {
+            NaiveDate::from_ymd_opt(year + 1, 1, 1)
+        } else {
+            NaiveDate::from_ymd_opt(year, month + 1, 1)
+        };
         let mut day = first_of_next? - Duration::days(1);
         while day.weekday() != Weekday::Sun {
             day -= Duration::days(1);
@@ -526,7 +640,11 @@ pub fn rome_date(text: Option<&str>) -> Option<NaiveDate> {
     let one = NaiveTime::from_hms_opt(1, 0, 0)?;
     let start = Utc.from_utc_datetime(&last_sunday(year, 3)?.and_time(one));
     let end = Utc.from_utc_datetime(&last_sunday(year, 10)?.and_time(one));
-    let hours = if instant >= start && instant < end { 2 } else { 1 };
+    let hours = if instant >= start && instant < end {
+        2
+    } else {
+        1
+    };
     Some((instant + Duration::hours(hours)).date_naive())
 }
 
@@ -573,37 +691,91 @@ pub struct AbsoluteInputs<'a> {
 }
 
 /// Every finding of a project (the prototype's check of a project), in the order of the checks.
-pub fn check_project(inputs: &ProjectInputs, now: DateTime<Utc>, thresholds: &Thresholds) -> Vec<Finding> {
+pub fn check_project(
+    inputs: &ProjectInputs,
+    now: DateTime<Utc>,
+    thresholds: &Thresholds,
+) -> Vec<Finding> {
     let project = inputs.project;
     let state_file = &files().state;
     let mut out = Vec::new();
-    let decisions = inputs.decisions.or_else(|| inputs.absolute.and_then(|absolute| absolute.decisions));
+    let decisions = inputs
+        .decisions
+        .or_else(|| inputs.absolute.and_then(|absolute| absolute.decisions));
     if let Some(absolute) = inputs.absolute {
-        out.extend(absolute_paths(inputs.state, absolute.reports, absolute.decisions, project, None));
+        out.extend(absolute_paths(
+            inputs.state,
+            absolute.reports,
+            absolute.decisions,
+            project,
+            None,
+        ));
     }
     if let Some(state) = inputs.state {
-        out.extend(state_without_issue(state, &inputs.open, project, state_file, false));
+        out.extend(state_without_issue(
+            state,
+            &inputs.open,
+            project,
+            state_file,
+            false,
+        ));
         if let Some(previous) = inputs.previous_state {
-            out.extend(state_lines_removed(previous, state, &inputs.open, project, state_file, inputs.only_open_removed, false));
+            out.extend(state_lines_removed(
+                previous,
+                state,
+                &inputs.open,
+                project,
+                state_file,
+                inputs.only_open_removed,
+                false,
+            ));
         }
     }
     if let Some(questions) = inputs.questions {
         out.extend(open_questions(questions, project, &files().questions));
     }
     if let Some(remaining) = inputs.remaining {
-        out.extend(remaining_unreconciled(remaining.reports, remaining.decisions, remaining.issues, project, None));
+        out.extend(remaining_unreconciled(
+            remaining.reports,
+            remaining.decisions,
+            remaining.issues,
+            project,
+            None,
+        ));
     }
     if let Some(comments) = inputs.comments {
-        out.extend(comments_after_close(comments, project, now, thresholds.comment_window_days));
-        out.extend(decision_without_flag(comments, project, now, thresholds.comment_window_days));
+        out.extend(comments_after_close(
+            comments,
+            project,
+            now,
+            thresholds.comment_window_days,
+        ));
+        out.extend(decision_without_flag(
+            comments,
+            project,
+            now,
+            thresholds.comment_window_days,
+        ));
     }
     if let Some(issues) = inputs.issues {
         out.extend(inbox_stale(issues, project, now, thresholds.inbox_days));
         if let Some(with_report) = inputs.with_report {
-            out.extend(approved_never_started(issues, project, now, thresholds.approved_days, with_report));
+            out.extend(approved_never_started(
+                issues,
+                project,
+                now,
+                thresholds.approved_days,
+                with_report,
+            ));
         }
         if let Some(leases) = inputs.live_leases {
-            out.extend(in_progress_stalled(issues, project, now, thresholds.in_progress_days, leases));
+            out.extend(in_progress_stalled(
+                issues,
+                project,
+                now,
+                thresholds.in_progress_days,
+                leases,
+            ));
         }
         if inputs.project_field {
             out.extend(project_field(issues, project));
@@ -613,7 +785,12 @@ pub fn check_project(inputs: &ProjectInputs, now: DateTime<Utc>, thresholds: &Th
         if path == &files().decisions
             && let Some(text) = text
         {
-            out.extend(decisions_over_cap(Some(text), project, thresholds.decisions_cap, path));
+            out.extend(decisions_over_cap(
+                Some(text),
+                project,
+                thresholds.decisions_cap,
+                path,
+            ));
         }
     }
     // Stable: inside a check, the order read.
@@ -625,7 +802,14 @@ pub fn check_project(inputs: &ProjectInputs, now: DateTime<Utc>, thresholds: &Th
 pub fn numbers_with_report<'a>(names: impl IntoIterator<Item = &'a str>) -> BTreeSet<u64> {
     names
         .into_iter()
-        .filter_map(|name| pattern("report_name").captures(name).ok().flatten().and_then(|captures| captures.get(2)).and_then(|n| python_int(n.as_str())))
+        .filter_map(|name| {
+            pattern("report_name")
+                .captures(name)
+                .ok()
+                .flatten()
+                .and_then(|captures| captures.get(2))
+                .and_then(|n| python_int(n.as_str()))
+        })
         .collect()
 }
 
@@ -635,7 +819,12 @@ mod tests {
 
     #[test]
     fn every_pattern_and_sentence_of_the_format_reads() {
-        for name in compiled().format.patterns.keys().filter(|name| name.as_str() != "end") {
+        for name in compiled()
+            .format
+            .patterns
+            .keys()
+            .filter(|name| name.as_str() != "end")
+        {
             let _ = pattern(name);
         }
         assert_eq!(Thresholds::defaults().decisions_cap, 30_000);
@@ -646,8 +835,16 @@ mod tests {
     fn digits_read_as_python_s_int() {
         assert_eq!(python_int("007"), Some(7));
         assert_eq!(python_int("\u{663}\u{664}"), Some(34));
-        assert_eq!(python_int("\u{1d7d9}"), Some(1), "a mathematical digit, in the fourth run of its block");
-        assert_eq!(python_int("\u{b2}"), None, "a superscript is a digit but not a decimal one");
+        assert_eq!(
+            python_int("\u{1d7d9}"),
+            Some(1),
+            "a mathematical digit, in the fourth run of its block"
+        );
+        assert_eq!(
+            python_int("\u{b2}"),
+            None,
+            "a superscript is a digit but not a decimal one"
+        );
         assert_eq!(python_int(""), None);
         assert_eq!(python_int("99999999999999999999999"), Some(u64::MAX));
     }
@@ -655,9 +852,18 @@ mod tests {
     #[test]
     fn instants_read_as_fromisoformat() {
         let at = |text: &str| instant(Some(text)).map(|instant| instant.to_rfc3339());
-        assert_eq!(at("2026-01-02T03:04:05Z").as_deref(), Some("2026-01-02T03:04:05+00:00"));
-        assert_eq!(at("2026-01-02T05:04:05.5+02:00").as_deref(), Some("2026-01-02T03:04:05.500+00:00"));
-        assert_eq!(at("2026-01-02 03:04-01:30").as_deref(), Some("2026-01-02T04:34:00+00:00"));
+        assert_eq!(
+            at("2026-01-02T03:04:05Z").as_deref(),
+            Some("2026-01-02T03:04:05+00:00")
+        );
+        assert_eq!(
+            at("2026-01-02T05:04:05.5+02:00").as_deref(),
+            Some("2026-01-02T03:04:05.500+00:00")
+        );
+        assert_eq!(
+            at("2026-01-02 03:04-01:30").as_deref(),
+            Some("2026-01-02T04:34:00+00:00")
+        );
         assert_eq!(at("2026-01-02T03:04:05"), None, "no offset");
         assert_eq!(at("x"), None);
     }

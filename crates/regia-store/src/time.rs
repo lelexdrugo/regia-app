@@ -24,7 +24,9 @@ impl WallTime {
     /// The instant `micros` microseconds after the Unix epoch, if a `datetime` can hold it.
     #[must_use]
     pub fn from_unix_micros(micros: i64) -> Option<Self> {
-        (MIN_MICROS..=MAX_MICROS).contains(&micros).then_some(Self(micros))
+        (MIN_MICROS..=MAX_MICROS)
+            .contains(&micros)
+            .then_some(Self(micros))
     }
 
     #[must_use]
@@ -43,7 +45,8 @@ impl WallTime {
             Ok(after) => i64::try_from(after.as_micros()).unwrap_or(i64::MAX),
             Err(before) => -i64::try_from(before.duration().as_micros()).unwrap_or(i64::MAX),
         };
-        Self::from_unix_micros(micros).unwrap_or_else(|| panic!("the system clock is out of range: {micros} µs"))
+        Self::from_unix_micros(micros)
+            .unwrap_or_else(|| panic!("the system clock is out of range: {micros} µs"))
     }
 
     /// `self + timedelta(seconds=secs)`, rounded to the microsecond as Python rounds it, or `None` past
@@ -98,7 +101,10 @@ impl WallTime {
         let (year, month, day) = civil_from_days(seconds.div_euclid(SECONDS_PER_DAY));
         let of_day = seconds.rem_euclid(SECONDS_PER_DAY);
         let (hour, minute, second) = (of_day / 3600, of_day / 60 % 60, of_day % 60);
-        (format!("{year:04}-{month:02}-{day:02}"), format!("{hour:02}:{minute:02}:{second:02}"))
+        (
+            format!("{year:04}-{month:02}-{day:02}"),
+            format!("{hour:02}:{minute:02}:{second:02}"),
+        )
     }
 
     /// What the prototype reads from an expiry: `datetime.fromisoformat(text.replace("Z", "+00:00"))`,
@@ -110,7 +116,9 @@ impl WallTime {
         if text.chars().count() < 7 {
             return None;
         }
-        let parser = Parser { bytes: text.as_bytes() };
+        let parser = Parser {
+            bytes: text.as_bytes(),
+        };
         let separator = parser.date_separator()?;
         let (year, month, day) = parser.date(separator)?;
         let mut time = Time::default();
@@ -147,16 +155,27 @@ impl WallTime {
         let local = Local::of(self, offset_s);
         let time = match precision {
             Precision::Minutes => format!("{:02}:{:02}", local.hour, local.minute),
-            Precision::Seconds => format!("{:02}:{:02}:{:02}", local.hour, local.minute, local.second),
+            Precision::Seconds => {
+                format!("{:02}:{:02}:{:02}", local.hour, local.minute, local.second)
+            }
         };
-        format!("{:04}-{:02}-{:02}T{time}{}", local.year, local.month, local.day, offset_text(offset_s))
+        format!(
+            "{:04}-{:02}-{:02}T{time}{}",
+            local.year,
+            local.month,
+            local.day,
+            offset_text(offset_s)
+        )
     }
 
     /// `astimezone().strftime("%d/%m %H:%M")`: the day and time a reason names, `11/11 15:37`.
     #[must_use]
     pub fn to_local_day_time(self, offset_s: i32) -> String {
         let local = Local::of(self, offset_s);
-        format!("{:02}/{:02} {:02}:{:02}", local.day, local.month, local.hour, local.minute)
+        format!(
+            "{:02}/{:02} {:02}:{:02}",
+            local.day, local.month, local.hour, local.minute
+        )
     }
 }
 
@@ -182,7 +201,14 @@ impl Local {
         let seconds = time.0.div_euclid(MICROS_PER_SECOND) + i64::from(offset_s);
         let (year, month, day) = civil_from_days(seconds.div_euclid(SECONDS_PER_DAY));
         let of_day = seconds.rem_euclid(SECONDS_PER_DAY);
-        Self { year, month, day, hour: of_day / 3600, minute: of_day / 60 % 60, second: of_day % 60 }
+        Self {
+            year,
+            month,
+            day,
+            hour: of_day / 3600,
+            minute: of_day / 60 % 60,
+            second: of_day % 60,
+        }
     }
 }
 
@@ -191,7 +217,11 @@ fn offset_text(offset_s: i32) -> String {
     let sign = if offset_s < 0 { '-' } else { '+' };
     let total = offset_s.unsigned_abs();
     let (hours, minutes, seconds) = (total / 3600, total / 60 % 60, total % 60);
-    if seconds == 0 { format!("{sign}{hours:02}:{minutes:02}") } else { format!("{sign}{hours:02}:{minutes:02}:{seconds:02}") }
+    if seconds == 0 {
+        format!("{sign}{hours:02}:{minutes:02}")
+    } else {
+        format!("{sign}{hours:02}:{minutes:02}:{seconds:02}")
+    }
 }
 
 #[derive(Debug, Default)]
@@ -321,7 +351,13 @@ impl Parser<'_> {
         }
         let clock = self.hh_mm_ss_ff(start, zone)?;
         let [hour, minute, second, micros] = clock.values;
-        let mut time = Time { hour, minute, second, micros, offset_micros: 0 };
+        let mut time = Time {
+            hour,
+            minute,
+            second,
+            micros,
+            offset_micros: 0,
+        };
         if zone == end {
             // No offset, so anything left over is an error.
             return (!clock.trailing).then_some(time);
@@ -362,7 +398,10 @@ impl Parser<'_> {
                 separated = byte == b':';
             }
             if at >= end {
-                return Some(Clock4 { values, trailing: byte != 0 });
+                return Some(Clock4 {
+                    values,
+                    trailing: byte != 0,
+                });
             } else if separated && byte == b':' {
                 continue;
             } else if byte == b'.' || byte == b',' {
@@ -383,7 +422,10 @@ impl Parser<'_> {
         while self.at(at).is_ascii_digit() {
             at += 1;
         }
-        Some(Clock4 { values, trailing: self.at(at) != 0 })
+        Some(Clock4 {
+            values,
+            trailing: self.at(at) != 0,
+        })
     }
 }
 
@@ -419,13 +461,20 @@ fn ordinal(year: i64, month: i64, day: i64) -> i64 {
 
 /// The checks of Python's `datetime` constructor, then the instant as if it were UTC.
 fn civil_micros(year: i64, month: i64, day: i64, time: &Time) -> Option<i64> {
-    if !(1..=9999).contains(&year) || !(1..=12).contains(&month) || day < 1 || day > days_in_month(year, month) {
+    if !(1..=9999).contains(&year)
+        || !(1..=12).contains(&month)
+        || day < 1
+        || day > days_in_month(year, month)
+    {
         return None;
     }
     if time.hour > 23 || time.minute > 59 || time.second > 59 {
         return None;
     }
-    let seconds = days_from_civil(year, month, day) * SECONDS_PER_DAY + time.hour * 3600 + time.minute * 60 + time.second;
+    let seconds = days_from_civil(year, month, day) * SECONDS_PER_DAY
+        + time.hour * 3600
+        + time.minute * 60
+        + time.second;
     Some(seconds * MICROS_PER_SECOND + time.micros)
 }
 
@@ -453,11 +502,16 @@ fn civil_from_days(days: i64) -> (i64, i64, i64) {
     let days = days + 719_468;
     let era = days.div_euclid(146_097);
     let day_of_era = days - era * 146_097;
-    let year_of_era = (day_of_era - day_of_era / 1460 + day_of_era / 36_524 - day_of_era / 146_096) / 365;
+    let year_of_era =
+        (day_of_era - day_of_era / 1460 + day_of_era / 36_524 - day_of_era / 146_096) / 365;
     let day_of_year = day_of_era - (365 * year_of_era + year_of_era / 4 - year_of_era / 100);
     let shifted_month = (5 * day_of_year + 2) / 153;
     let day = day_of_year - (153 * shifted_month + 2) / 5 + 1;
-    let month = if shifted_month < 10 { shifted_month + 3 } else { shifted_month - 9 };
+    let month = if shifted_month < 10 {
+        shifted_month + 3
+    } else {
+        shifted_month - 9
+    };
     let year = year_of_era + era * 400 + i64::from(month <= 2);
     (year, month, day)
 }
@@ -472,10 +526,19 @@ mod tests {
 
     #[test]
     fn writes_what_the_prototype_writes() {
-        assert_eq!(WallTime(1_794_278_859_123_456).to_iso(), "2026-11-10T02:47:39.123+00:00");
+        assert_eq!(
+            WallTime(1_794_278_859_123_456).to_iso(),
+            "2026-11-10T02:47:39.123+00:00"
+        );
         assert_eq!(WallTime(-1000).to_iso(), "1969-12-31T23:59:59.999+00:00");
-        assert_eq!(WallTime(MIN_MICROS).to_iso(), "0001-01-01T00:00:00.000+00:00");
-        assert_eq!(WallTime(MAX_MICROS).to_iso(), "9999-12-31T23:59:59.999+00:00");
+        assert_eq!(
+            WallTime(MIN_MICROS).to_iso(),
+            "0001-01-01T00:00:00.000+00:00"
+        );
+        assert_eq!(
+            WallTime(MAX_MICROS).to_iso(),
+            "9999-12-31T23:59:59.999+00:00"
+        );
     }
 
     /// `datetime.fromtimestamp(ts, timezone.utc).isoformat()` on Python 3.12, for the date a step's end
@@ -492,15 +555,30 @@ mod tests {
             (1_762_918_212.345_678_8, "2025-11-12T03:30:12.345679+00:00"),
         ];
         for (timestamp, python) in vectors {
-            assert_eq!(WallTime::from_unix_secs_f64(timestamp).map(WallTime::to_python_iso).as_deref(), Some(python), "{timestamp}");
+            assert_eq!(
+                WallTime::from_unix_secs_f64(timestamp)
+                    .map(WallTime::to_python_iso)
+                    .as_deref(),
+                Some(python),
+                "{timestamp}"
+            );
         }
         // The instant of a step: to the second, truncated.
-        assert_eq!(WallTime(1_768_033_800_999_999).to_iso_seconds(), "2026-01-10T08:30:00Z");
+        assert_eq!(
+            WallTime(1_768_033_800_999_999).to_iso_seconds(),
+            "2026-01-10T08:30:00Z"
+        );
     }
 
     #[test]
     fn reads_back_what_it_writes() {
-        for value in [0, -1000, 1_794_278_859_123_000, MIN_MICROS, MAX_MICROS - 999] {
+        for value in [
+            0,
+            -1000,
+            1_794_278_859_123_000,
+            MIN_MICROS,
+            MAX_MICROS - 999,
+        ] {
             let time = WallTime(value);
             assert_eq!(micros(&time.to_iso()), Some(value), "{}", time.to_iso());
         }
@@ -517,8 +595,14 @@ mod tests {
     #[test]
     fn adds_seconds_as_timedelta_does() {
         let start = WallTime(1_000_000);
-        assert_eq!(start.checked_add_secs(0.05).map(WallTime::unix_micros), Some(1_050_000));
-        assert_eq!(start.checked_add_secs(600.0).map(WallTime::unix_micros), Some(601_000_000));
+        assert_eq!(
+            start.checked_add_secs(0.05).map(WallTime::unix_micros),
+            Some(1_050_000)
+        );
+        assert_eq!(
+            start.checked_add_secs(600.0).map(WallTime::unix_micros),
+            Some(601_000_000)
+        );
         assert_eq!(start.checked_add_secs(1e300), None);
         assert_eq!(WallTime(MAX_MICROS).checked_add_secs(1.0), None);
     }
@@ -526,10 +610,16 @@ mod tests {
     /// The common forms; the full vector comes from the prototype (`store_golden.rs`).
     #[test]
     fn reads_the_forms_the_prototype_reads() {
-        assert_eq!(micros("2026-11-10T02:47:39.123+00:00"), Some(1_794_278_859_123_000));
+        assert_eq!(
+            micros("2026-11-10T02:47:39.123+00:00"),
+            Some(1_794_278_859_123_000)
+        );
         assert_eq!(micros("2026-11-10T02:47:39Z"), Some(1_794_278_859_000_000));
         assert_eq!(micros("2026-11-10T02:47:39"), Some(1_794_278_859_000_000));
-        assert_eq!(micros("2026-11-10T02:47:39-05:30"), Some(1_794_298_659_000_000));
+        assert_eq!(
+            micros("2026-11-10T02:47:39-05:30"),
+            Some(1_794_298_659_000_000)
+        );
         assert_eq!(micros("2026-W45-2"), Some(1_793_664_000_000_000));
         assert_eq!(micros("2026-11-10T02:47.5"), Some(1_794_278_820_500_000));
         assert_eq!(micros("2026-11-10T02:47:39z"), None);
@@ -541,15 +631,38 @@ mod tests {
     #[test]
     fn writes_local_times_as_the_probes_do() {
         let reset = WallTime::from_unix_secs_f64(1_794_380_399.999_999_7).expect("in range");
-        assert_eq!(reset.unix_micros(), 1_794_380_400_000_000, "rounded to the microsecond, half to even");
-        assert_eq!(reset.to_local_iso(3600, Precision::Minutes), "2026-11-11T08:00+01:00");
+        assert_eq!(
+            reset.unix_micros(),
+            1_794_380_400_000_000,
+            "rounded to the microsecond, half to even"
+        );
+        assert_eq!(
+            reset.to_local_iso(3600, Precision::Minutes),
+            "2026-11-11T08:00+01:00"
+        );
         let expiry = WallTime::from_unix_secs_f64(1_794_407_822.75).expect("in range");
-        assert_eq!(expiry.to_local_iso(3600, Precision::Seconds), "2026-11-11T15:37:02+01:00");
-        assert_eq!(expiry.to_local_iso(0, Precision::Seconds), "2026-11-11T14:37:02+00:00");
-        assert_eq!(expiry.to_local_iso(-5 * 3600 - 1800, Precision::Minutes), "2026-11-11T09:07-05:30");
-        assert_eq!(expiry.to_local_iso(3600 + 30, Precision::Minutes), "2026-11-11T15:37+01:00:30");
+        assert_eq!(
+            expiry.to_local_iso(3600, Precision::Seconds),
+            "2026-11-11T15:37:02+01:00"
+        );
+        assert_eq!(
+            expiry.to_local_iso(0, Precision::Seconds),
+            "2026-11-11T14:37:02+00:00"
+        );
+        assert_eq!(
+            expiry.to_local_iso(-5 * 3600 - 1800, Precision::Minutes),
+            "2026-11-11T09:07-05:30"
+        );
+        assert_eq!(
+            expiry.to_local_iso(3600 + 30, Precision::Minutes),
+            "2026-11-11T15:37+01:00:30"
+        );
         assert_eq!(expiry.to_local_day_time(3600), "11/11 15:37");
-        assert_eq!(WallTime::parse_iso(&expiry.to_local_iso(3600, Precision::Seconds)).map(WallTime::unix_micros), Some(1_794_407_822_000_000));
+        assert_eq!(
+            WallTime::parse_iso(&expiry.to_local_iso(3600, Precision::Seconds))
+                .map(WallTime::unix_micros),
+            Some(1_794_407_822_000_000)
+        );
         assert_eq!(WallTime::from_unix_secs_f64(f64::NAN), None);
         assert_eq!(WallTime::from_unix_secs_f64(1e20), None);
     }

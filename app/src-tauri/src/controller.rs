@@ -24,7 +24,9 @@ use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use regia_i18n::Catalog;
-use regia_runtime::console::{self as rt, AgentSettings, Console, Exit, Notice, ResidentSpec, WORKER_PERMISSIONS, Wiring};
+use regia_runtime::console::{
+    self as rt, AgentSettings, Console, Exit, Notice, ResidentSpec, WORKER_PERMISSIONS, Wiring,
+};
 use serde::{Deserialize, Serialize};
 
 /// The owner's choices, in the configuration folder beside `interface.toml`.
@@ -66,13 +68,19 @@ pub struct Prefs {
 
 /// The minutes between two rounds, as the format of the controller sets them.
 pub fn minutes() -> u64 {
-    let seconds = rt::format_word("controller", "resident.interval_s").and_then(|value| value.parse::<f64>().ok()).unwrap_or(900.0);
+    let seconds = rt::format_word("controller", "resident.interval_s")
+        .and_then(|value| value.parse::<f64>().ok())
+        .unwrap_or(900.0);
     (seconds / 60.0).round() as u64
 }
 
 /// The permission mode of the workers, as the consent keeps it: each service and its flag.
 pub fn mode() -> String {
-    WORKER_PERMISSIONS.iter().map(|(service, flag)| format!("{service} {flag}")).collect::<Vec<_>>().join("; ")
+    WORKER_PERMISSIONS
+        .iter()
+        .map(|(service, flag)| format!("{service} {flag}"))
+        .collect::<Vec<_>>()
+        .join("; ")
 }
 
 /// What the owner did, as the journal keeps it.
@@ -162,7 +170,13 @@ pub trait Engine: Send + Sync {
     /// The state folder.
     fn folder(&self) -> Result<PathBuf, String>;
     /// A resident's spec for `rounds` rounds.
-    fn spec(&self, folder: PathBuf, rounds: u64, stop: Arc<AtomicBool>, console: Arc<dyn Console>) -> ResidentSpec;
+    fn spec(
+        &self,
+        folder: PathBuf,
+        rounds: u64,
+        stop: Arc<AtomicBool>,
+        console: Arc<dyn Console>,
+    ) -> ResidentSpec;
     fn settings(&self) -> Result<AgentSettings, String>;
     /// The state's store, on the engine's clock.
     fn store(&self, folder: &std::path::Path) -> Result<rt::Store, String> {
@@ -181,7 +195,13 @@ impl Engine for Machine {
         rt::state_folder()
     }
 
-    fn spec(&self, folder: PathBuf, rounds: u64, stop: Arc<AtomicBool>, console: Arc<dyn Console>) -> ResidentSpec {
+    fn spec(
+        &self,
+        folder: PathBuf,
+        rounds: u64,
+        stop: Arc<AtomicBool>,
+        console: Arc<dyn Console>,
+    ) -> ResidentSpec {
         let mut spec = ResidentSpec::new(folder, self.wiring, stop, console);
         spec.rounds = rounds;
         if self.wiring == Wiring::Dry {
@@ -250,12 +270,19 @@ fn utc_now() -> String {
 }
 
 fn read_prefs(dir: Option<&PathBuf>) -> Prefs {
-    dir.and_then(|dir| fs::read_to_string(dir.join(FILE)).ok()).and_then(|text| toml::from_str(&text).ok()).unwrap_or_default()
+    dir.and_then(|dir| fs::read_to_string(dir.join(FILE)).ok())
+        .and_then(|text| toml::from_str(&text).ok())
+        .unwrap_or_default()
 }
 
 fn read_journal(dir: Option<&PathBuf>) -> Vec<Entry> {
-    let Some(text) = dir.and_then(|dir| fs::read_to_string(dir.join(JOURNAL)).ok()) else { return Vec::new() };
-    let mut entries: Vec<Entry> = text.lines().filter_map(|line| serde_json::from_str(line).ok()).collect();
+    let Some(text) = dir.and_then(|dir| fs::read_to_string(dir.join(JOURNAL)).ok()) else {
+        return Vec::new();
+    };
+    let mut entries: Vec<Entry> = text
+        .lines()
+        .filter_map(|line| serde_json::from_str(line).ok())
+        .collect();
     let extra = entries.len().saturating_sub(JOURNAL_KEPT);
     entries.drain(..extra);
     entries
@@ -263,8 +290,21 @@ fn read_journal(dir: Option<&PathBuf>) -> Vec<Entry> {
 
 impl ControllerHost {
     pub fn new(engine: Arc<dyn Engine>, dir: Option<PathBuf>) -> ControllerHost {
-        let inner = Inner { prefs: read_prefs(dir.as_ref()), running: None, stopping: None, ended: None, journal: read_journal(dir.as_ref()) };
-        ControllerHost { engine, dir, now: Arc::new(utc_now), confirm: None, notices: Arc::default(), inner: Mutex::new(inner) }
+        let inner = Inner {
+            prefs: read_prefs(dir.as_ref()),
+            running: None,
+            stopping: None,
+            ended: None,
+            journal: read_journal(dir.as_ref()),
+        };
+        ControllerHost {
+            engine,
+            dir,
+            now: Arc::new(utc_now),
+            confirm: None,
+            notices: Arc::default(),
+            inner: Mutex::new(inner),
+        }
     }
 
     /// The questions answered by `confirm` instead of a native dialog.
@@ -294,7 +334,9 @@ impl ControllerHost {
     }
 
     fn lock(&self) -> MutexGuard<'_, Inner> {
-        self.inner.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+        self.inner
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
     }
 
     fn save(&self, prefs: &Prefs) -> Result<(), String> {
@@ -302,15 +344,35 @@ impl ControllerHost {
         let text = toml::to_string(prefs).map_err(|error| error.to_string())?;
         fs::create_dir_all(dir).map_err(|error| error.to_string())?;
         let partial = dir.join(format!("{FILE}.partial"));
-        fs::write(&partial, text).and_then(|()| fs::rename(&partial, dir.join(FILE))).map_err(|error| format!("{}: {error}", dir.join(FILE).display()))
+        fs::write(&partial, text)
+            .and_then(|()| fs::rename(&partial, dir.join(FILE)))
+            .map_err(|error| format!("{}: {error}", dir.join(FILE).display()))
     }
 
-    fn record(&self, inner: &mut Inner, action: Action, outcome: Outcome, detail: Option<String>, consent: bool) {
-        let entry = Entry { t: (self.now)(), action, outcome, detail, consent };
+    fn record(
+        &self,
+        inner: &mut Inner,
+        action: Action,
+        outcome: Outcome,
+        detail: Option<String>,
+        consent: bool,
+    ) {
+        let entry = Entry {
+            t: (self.now)(),
+            action,
+            outcome,
+            detail,
+            consent,
+        };
         if let Some(dir) = &self.dir {
             let line = serde_json::to_string(&entry).unwrap_or_default();
             let appended = fs::create_dir_all(dir)
-                .and_then(|()| fs::OpenOptions::new().create(true).append(true).open(dir.join(JOURNAL)))
+                .and_then(|()| {
+                    fs::OpenOptions::new()
+                        .create(true)
+                        .append(true)
+                        .open(dir.join(JOURNAL))
+                })
                 .and_then(|mut file| writeln!(file, "{line}"));
             if let Err(error) = appended {
                 eprintln!("console: the journal was not written: {error}");
@@ -323,14 +385,26 @@ impl ControllerHost {
 
     /// Joins the residents that ended by themselves, and keeps why a continuous one ended.
     fn reap(inner: &mut Inner) {
-        if inner.stopping.as_ref().is_some_and(|running| running.handle.is_finished())
+        if inner
+            .stopping
+            .as_ref()
+            .is_some_and(|running| running.handle.is_finished())
             && let Some(stopped) = inner.stopping.take()
         {
             let _ = stopped.handle.join();
         }
-        if inner.running.as_ref().is_some_and(|running| running.handle.is_finished()) {
-            let Some(ended) = inner.running.take() else { return };
-            let exit = ended.handle.join().unwrap_or_else(|_| Exit::Failed("the controller's thread panicked".to_owned()));
+        if inner
+            .running
+            .as_ref()
+            .is_some_and(|running| running.handle.is_finished())
+        {
+            let Some(ended) = inner.running.take() else {
+                return;
+            };
+            let exit = ended
+                .handle
+                .join()
+                .unwrap_or_else(|_| Exit::Failed("the controller's thread panicked".to_owned()));
             inner.ended = match exit {
                 Exit::Done | Exit::Stopped => None,
                 Exit::AnotherController { holder } => Some(Ended::Another(holder)),
@@ -342,7 +416,10 @@ impl ControllerHost {
     }
 
     fn consented(prefs: &Prefs) -> bool {
-        prefs.consent.as_ref().is_some_and(|consent| consent.mode == mode())
+        prefs
+            .consent
+            .as_ref()
+            .is_some_and(|consent| consent.mode == mode())
     }
 
     pub fn status(&self) -> Status {
@@ -359,8 +436,17 @@ impl ControllerHost {
             (Desired::Paused, _) => State::Paused,
             (Desired::Off, _) => State::Off,
         };
-        let consent = inner.prefs.consent.clone().filter(|consent| consent.mode == mode());
-        let problem = self.notices.problem.lock().ok().and_then(|kept| kept.clone());
+        let consent = inner
+            .prefs
+            .consent
+            .clone()
+            .filter(|consent| consent.mode == mode());
+        let problem = self
+            .notices
+            .problem
+            .lock()
+            .ok()
+            .and_then(|kept| kept.clone());
         Status {
             state,
             round: running == Some(true),
@@ -384,7 +470,11 @@ impl ControllerHost {
             Action::Round => catalog.message("console-confirm-round"),
             _ => catalog.message_with("console-confirm-start", "minutes", &minutes().to_string()),
         };
-        let mut text = vec![what, catalog.message("console-permission-mode"), catalog.message_with("console-permission-flags", "flags", &mode())];
+        let mut text = vec![
+            what,
+            catalog.message("console-permission-mode"),
+            catalog.message_with("console-permission-flags", "flags", &mode()),
+        ];
         if first {
             text.push(catalog.message("console-consent-first"));
         }
@@ -392,23 +482,40 @@ impl ControllerHost {
     }
 
     /// Asks `confirm` and keeps the consent on a yes; `None` asks nothing, as the tray's own gesture. Whether to go on.
-    fn ask(&self, inner: &mut Inner, action: Action, confirm: Option<&dyn Confirm>, catalog: &Catalog) -> Result<bool, String> {
+    fn ask(
+        &self,
+        inner: &mut Inner,
+        action: Action,
+        confirm: Option<&dyn Confirm>,
+        catalog: &Catalog,
+    ) -> Result<bool, String> {
         let first = !Self::consented(&inner.prefs);
-        let Some(confirm) = confirm else { return Ok(!first) };
+        let Some(confirm) = confirm else {
+            return Ok(!first);
+        };
         let title = catalog.message("console-confirm-title");
         if !confirm.confirm(&title, &self.question(action, first, catalog)) {
             self.record(inner, action, Outcome::NotConfirmed, None, false);
             return Ok(false);
         }
         if first {
-            inner.prefs.consent = Some(Consent { at: (self.now)(), mode: mode() });
+            inner.prefs.consent = Some(Consent {
+                at: (self.now)(),
+                mode: mode(),
+            });
             self.save(&inner.prefs)?;
         }
         Ok(true)
     }
 
     /// Starts a resident of `rounds` rounds, unless another controller holds the lock. Whether it started.
-    fn launch(&self, inner: &mut Inner, action: Action, rounds: u64, consent: bool) -> Result<bool, String> {
+    fn launch(
+        &self,
+        inner: &mut Inner,
+        action: Action,
+        rounds: u64,
+        consent: bool,
+    ) -> Result<bool, String> {
         if let Some(stopped) = inner.stopping.take() {
             // A resident asked to stop releases the lock at its round's end: wait for it, or the new one would
             // find this app's own lock.
@@ -423,7 +530,9 @@ impl ControllerHost {
             return Ok(false);
         }
         let stop = Arc::new(AtomicBool::new(false));
-        let spec = self.engine.spec(folder, rounds, Arc::clone(&stop), self.notices.clone());
+        let spec = self
+            .engine
+            .spec(folder, rounds, Arc::clone(&stop), self.notices.clone());
         let resident = rt::resident(spec, self.engine.settings()?);
         let mut resident = match resident {
             Ok(resident) => resident,
@@ -437,7 +546,11 @@ impl ControllerHost {
             .name("controller".to_owned())
             .spawn(move || resident.run())
             .map_err(|error| error.to_string())?;
-        inner.running = Some(Running { round: rounds == 1, stop, handle });
+        inner.running = Some(Running {
+            round: rounds == 1,
+            stop,
+            handle,
+        });
         self.record(inner, action, Outcome::Done, None, consent);
         Ok(true)
     }
@@ -489,15 +602,26 @@ impl ControllerHost {
 
     /// Resumes a paused controller, or retries one another controller blocked: a new resident under the lock's rule.
     /// From the webview `confirm` asks first; from the tray it is `None`.
-    pub fn resume(&self, confirm: Option<&dyn Confirm>, catalog: &Catalog) -> Result<Status, String> {
+    pub fn resume(
+        &self,
+        confirm: Option<&dyn Confirm>,
+        catalog: &Catalog,
+    ) -> Result<Status, String> {
         {
             let mut inner = self.lock();
             Self::reap(&mut inner);
-            let resumable = matches!(inner.prefs.desired, Desired::Paused | Desired::On) && inner.running.is_none();
+            let resumable = matches!(inner.prefs.desired, Desired::Paused | Desired::On)
+                && inner.running.is_none();
             if !resumable {
                 self.record(&mut inner, Action::Resume, Outcome::NotNow, None, false);
             } else if !Self::consented(&inner.prefs) && confirm.is_none() {
-                self.record(&mut inner, Action::Resume, Outcome::NotConfirmed, None, false);
+                self.record(
+                    &mut inner,
+                    Action::Resume,
+                    Outcome::NotConfirmed,
+                    None,
+                    false,
+                );
             } else {
                 let first = !Self::consented(&inner.prefs);
                 if self.ask(&mut inner, Action::Resume, confirm, catalog)? {
@@ -551,7 +675,9 @@ impl ControllerHost {
         if was_running {
             self.record(&mut inner, Action::Quit, Outcome::Done, None, false);
         }
-        let Some(stopping) = inner.stopping.take() else { return };
+        let Some(stopping) = inner.stopping.take() else {
+            return;
+        };
         drop(inner);
         let deadline = Instant::now() + QUIT_WAIT;
         while !stopping.handle.is_finished() && Instant::now() < deadline {
@@ -624,7 +750,12 @@ pub struct Native<R: tauri::Runtime> {
 }
 
 impl<R: tauri::Runtime> Native<R> {
-    fn show(&self, title: &str, text: &str, buttons: rfd::MessageButtons) -> rfd::MessageDialogResult {
+    fn show(
+        &self,
+        title: &str,
+        text: &str,
+        buttons: rfd::MessageButtons,
+    ) -> rfd::MessageDialogResult {
         use tauri::Manager as _;
         let (sent, received) = std::sync::mpsc::channel();
         let window = self.app.get_webview_window("main");
@@ -635,7 +766,10 @@ impl<R: tauri::Runtime> Native<R> {
                 .set_title(title)
                 .set_description(text)
                 .set_buttons(buttons);
-            if let Some(window) = window.as_ref().filter(|window| window.is_visible().unwrap_or(false)) {
+            if let Some(window) = window
+                .as_ref()
+                .filter(|window| window.is_visible().unwrap_or(false))
+            {
                 dialog = dialog.set_parent(window);
             }
             let answer = dialog.show();
@@ -652,7 +786,10 @@ impl<R: tauri::Runtime> Native<R> {
 
 impl<R: tauri::Runtime> Confirm for Native<R> {
     fn confirm(&self, title: &str, text: &str) -> bool {
-        matches!(self.show(title, text, rfd::MessageButtons::YesNo), rfd::MessageDialogResult::Yes | rfd::MessageDialogResult::Ok)
+        matches!(
+            self.show(title, text, rfd::MessageButtons::YesNo),
+            rfd::MessageDialogResult::Yes | rfd::MessageDialogResult::Ok
+        )
     }
 
     fn tell(&self, title: &str, text: &str) {

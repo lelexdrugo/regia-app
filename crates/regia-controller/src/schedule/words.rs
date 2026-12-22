@@ -185,9 +185,15 @@ mod tests {
     #[test]
     fn the_format_parses_and_its_numbers_are_the_prototype_s() {
         let format = format();
-        assert_eq!((format.version, format.lookback_days, format.skipped_kept), (1, 14, 10));
+        assert_eq!(
+            (format.version, format.lookback_days, format.skipped_kept),
+            (1, 14, 10)
+        );
         assert_eq!((format.reason_chars, format.file_error_chars), (300, 200));
         assert_eq!(format.days.names.len(), 7);
-        assert_eq!((format.config_keys.ideas_min, format.config_keys.ideas_max), (1, 5));
+        assert_eq!(
+            (format.config_keys.ideas_min, format.config_keys.ideas_max),
+            (1, 5)
+        );
     }
 }

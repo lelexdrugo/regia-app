@@ -50,7 +50,12 @@ pub struct Report {
 fn key_line() -> &'static Regex {
     static PATTERN: OnceLock<Regex> = OnceLock::new();
     PATTERN.get_or_init(|| {
-        Regex::new(&format!(r"^([A-Za-z_][{word}-]*):(?:{space}+(.*))?$", word = pystr::WORD, space = pystr::SPACE)).expect("a valid pattern")
+        Regex::new(&format!(
+            r"^([A-Za-z_][{word}-]*):(?:{space}+(.*))?$",
+            word = pystr::WORD,
+            space = pystr::SPACE
+        ))
+        .expect("a valid pattern")
     })
 }
 
@@ -68,7 +73,10 @@ fn integer() -> &'static Regex {
 /// A line's key and the rest after it, `None` for the rest when the key ends the line.
 fn key_of(line: &str) -> Option<(&str, Option<&str>)> {
     let captures = key_line().captures(line)?;
-    Some((captures.get(1)?.as_str(), captures.get(2).map(|rest| rest.as_str())))
+    Some((
+        captures.get(1)?.as_str(),
+        captures.get(2).map(|rest| rest.as_str()),
+    ))
 }
 
 /// `_senza_commento`: drops a closing ` # …` outside quotes. A backslash inside double quotes escapes nothing, as
@@ -97,7 +105,8 @@ fn scalar(text: &str) -> Json {
     if text.is_empty() {
         return Json::Null;
     }
-    let quoted = |quote: char| text.chars().count() >= 2 && text.starts_with(quote) && text.ends_with(quote);
+    let quoted =
+        |quote: char| text.chars().count() >= 2 && text.starts_with(quote) && text.ends_with(quote);
     let inner = || {
         let mut chars = text.chars();
         chars.next();
@@ -153,7 +162,13 @@ fn inline_list(text: &str) -> Option<Json> {
         }
     }
     items.push(current);
-    Some(Json::List(items.iter().filter(|item| !pystr::strip(item).is_empty()).map(|item| scalar(item)).collect()))
+    Some(Json::List(
+        items
+            .iter()
+            .filter(|item| !pystr::strip(item).is_empty())
+            .map(|item| scalar(item))
+            .collect(),
+    ))
 }
 
 /// An inline list, else a scalar.
@@ -194,10 +209,15 @@ fn block(lines: &[&str]) -> Json {
 pub fn front_matter(text: &str) -> Object {
     let mut out = Object::new();
     let lines = pystr::split_lines(text.trim_start_matches('\u{feff}'));
-    if lines.first().is_none_or(|first| pystr::strip(first) != "---") {
+    if lines
+        .first()
+        .is_none_or(|first| pystr::strip(first) != "---")
+    {
         return out;
     }
-    let Some(end) = (1..lines.len()).find(|at| pystr::strip(lines[*at]) == "---") else { return out };
+    let Some(end) = (1..lines.len()).find(|at| pystr::strip(lines[*at]) == "---") else {
+        return out;
+    };
     let body = &lines[1..end];
     let fields = format().report.fields();
     let mut at = 0;
@@ -209,7 +229,9 @@ pub fn front_matter(text: &str) -> Object {
         let rest = pystr::strip(rest.unwrap_or(""));
         let mut next = at + 1;
         let found = if rest.is_empty() {
-            while next < body.len() && !(key_of(body[next]).is_some() && !body[next].starts_with([' ', '-'])) {
+            while next < body.len()
+                && !(key_of(body[next]).is_some() && !body[next].starts_with([' ', '-']))
+            {
                 next += 1;
             }
             block(&body[at + 1..next])
@@ -243,18 +265,33 @@ pub fn read_reports(folder: &Path) -> Result<Vec<Report>, MoviolaError> {
         walked.push(segment);
         match fs::symlink_metadata(&dir) {
             Err(error) if error.kind() == ErrorKind::NotFound => return Ok(Vec::new()),
-            Err(source) => return Err(MoviolaError::Read { file: walked.join("/"), source }),
-            Ok(metadata) if metadata.file_type().is_symlink() => return Err(MoviolaError::Link(walked.join("/"))),
+            Err(source) => {
+                return Err(MoviolaError::Read {
+                    file: walked.join("/"),
+                    source,
+                });
+            }
+            Ok(metadata) if metadata.file_type().is_symlink() => {
+                return Err(MoviolaError::Link(walked.join("/")));
+            }
             Ok(metadata) if !metadata.is_dir() => return Ok(Vec::new()),
             Ok(_) => {}
         }
     }
     let shown = walked.join("/");
-    let entries = fs::read_dir(&dir).map_err(|source| MoviolaError::Read { file: shown.clone(), source })?;
+    let entries = fs::read_dir(&dir).map_err(|source| MoviolaError::Read {
+        file: shown.clone(),
+        source,
+    })?;
     let mut names: Vec<(String, std::path::PathBuf)> = Vec::new();
     for entry in entries {
-        let entry = entry.map_err(|source| MoviolaError::Read { file: shown.clone(), source })?;
-        let Some(name) = entry.file_name().to_str().map(str::to_owned) else { continue };
+        let entry = entry.map_err(|source| MoviolaError::Read {
+            file: shown.clone(),
+            source,
+        })?;
+        let Some(name) = entry.file_name().to_str().map(str::to_owned) else {
+            continue;
+        };
         if has_extension(&name, &format.report.extension) {
             names.push((name, entry.path()));
         }
@@ -262,7 +299,9 @@ pub fn read_reports(folder: &Path) -> Result<Vec<Report>, MoviolaError> {
     names.sort_by_cached_key(|(name, _)| sort_key(name));
     let mut out = Vec::new();
     for (name, path) in names {
-        let Some(text) = read_text(&path) else { continue };
+        let Some(text) = read_text(&path) else {
+            continue;
+        };
         if let Some(report) = report_of(&name, &text)? {
             out.push(report);
         }
@@ -273,12 +312,20 @@ pub fn read_reports(folder: &Path) -> Result<Vec<Report>, MoviolaError> {
 /// `*.<extension>`, matched as the prototype's `glob` does: without regard to case on Windows.
 fn has_extension(name: &str, extension: &str) -> bool {
     let suffix = format!(".{extension}");
-    if cfg!(windows) { name.to_lowercase().ends_with(&suffix.to_lowercase()) } else { name.ends_with(&suffix) }
+    if cfg!(windows) {
+        name.to_lowercase().ends_with(&suffix.to_lowercase())
+    } else {
+        name.ends_with(&suffix)
+    }
 }
 
 /// The order Python's `sorted` gives the paths of one folder: by name, without regard to case on Windows.
 fn sort_key(name: &str) -> String {
-    if cfg!(windows) { name.to_lowercase() } else { name.to_owned() }
+    if cfg!(windows) {
+        name.to_lowercase()
+    } else {
+        name.to_owned()
+    }
 }
 
 /// A regular file's text, `None` for a link, for what is not a file, and for what does not read as UTF-8.
@@ -296,12 +343,22 @@ fn report_of(name: &str, text: &str) -> Result<Option<Report>, MoviolaError> {
     let format = &format().report;
     let fields = front_matter(text);
     let named = file_name().captures(name);
-    let task = whole(fields.value(&format.task)).or_else(|| named.as_ref().and_then(|captures| pyjson::int_of_text(&captures[2])));
+    let task = whole(fields.value(&format.task)).or_else(|| {
+        named
+            .as_ref()
+            .and_then(|captures| pyjson::int_of_text(&captures[2]))
+    });
     let Some(task) = task else { return Ok(None) };
     let checks = match fields.value(&format.checks) {
-        Json::List(items) => items.iter().filter_map(|item| item.as_object().cloned()).collect(),
+        Json::List(items) => items
+            .iter()
+            .filter_map(|item| item.as_object().cloned())
+            .collect(),
         Json::Int(_) | Json::Bool(_) | Json::Float(_) if fields.value(&format.checks).truthy() => {
-            return Err(MoviolaError::Invalid { place: name.to_owned(), problem: format!("`{}` is a number", format.checks) });
+            return Err(MoviolaError::Invalid {
+                place: name.to_owned(),
+                problem: format!("`{}` is a number", format.checks),
+            });
         }
         // A string walks as its characters, none of them a map; what is false walks as nothing.
         _ => Vec::new(),
@@ -321,7 +378,10 @@ fn report_of(name: &str, text: &str) -> Result<Option<Report>, MoviolaError> {
         subagents: whole(fields.value(&format.subagents)),
         checks,
         has_checks: fields.contains_key(&format.checks),
-        has_process: format.process_fields().iter().any(|field| fields.contains_key(field)),
+        has_process: format
+            .process_fields()
+            .iter()
+            .any(|field| fields.contains_key(field)),
         closed_defects,
     }))
 }
@@ -337,7 +397,11 @@ mod tests {
         assert_eq!(without_comment("a#b"), "a#b");
         assert_eq!(without_comment("\"a # b\" # c"), "\"a # b\"");
         assert_eq!(without_comment("'a # b'"), "'a # b'");
-        assert_eq!(without_comment("\"a\\\" # b"), "\"a\\\"", "a backslash escapes nothing");
+        assert_eq!(
+            without_comment("\"a\\\" # b"),
+            "\"a\\\"",
+            "a backslash escapes nothing"
+        );
     }
 
     #[test]
@@ -346,10 +410,17 @@ mod tests {
         assert!(scalar("~").is_null());
         assert!(matches!(scalar("true"), Json::Bool(true)));
         assert!(matches!(scalar("-12"), Json::Int(-12)));
-        assert!(matches!(scalar("\u{663}"), Json::Int(3)), "an Arabic-Indic digit is a digit");
+        assert!(
+            matches!(scalar("\u{663}"), Json::Int(3)),
+            "an Arabic-Indic digit is a digit"
+        );
         assert_eq!(scalar("1.5").as_str(), Some("1.5"));
         assert_eq!(scalar("\"a\\u00e8\"").as_str(), Some("a\u{e8}"));
-        assert_eq!(scalar("\"a\" \"b\"").as_str(), Some("a\" \"b"), "quoted, but not one JSON string");
+        assert_eq!(
+            scalar("\"a\" \"b\"").as_str(),
+            Some("a\" \"b"),
+            "quoted, but not one JSON string"
+        );
         assert_eq!(scalar("'it''s'").as_str(), Some("it's"));
         assert_eq!(scalar("\"\"").as_str(), Some(""));
         assert_eq!(scalar("\"").as_str(), Some("\""));
@@ -367,11 +438,17 @@ mod tests {
     #[test]
     fn the_front_matter_keeps_only_the_moviola_s_fields() {
         let format = &format().report;
-        let text = format!("---\nother: 1\n{}: 3\n{}:\n  - \"#1/D1\"\n---\nbody\n", format.round, format.closed_defects);
+        let text = format!(
+            "---\nother: 1\n{}: 3\n{}:\n  - \"#1/D1\"\n---\nbody\n",
+            format.round, format.closed_defects
+        );
         let fields = front_matter(&text);
         assert_eq!(fields.len(), 2);
         assert!(matches!(fields.value(&format.round), Json::Int(3)));
-        assert_eq!(pyjson::dumps(fields.value(&format.closed_defects)), r##"["#1/D1"]"##);
+        assert_eq!(
+            pyjson::dumps(fields.value(&format.closed_defects)),
+            r##"["#1/D1"]"##
+        );
         assert!(front_matter("---\nround: 1\n").is_empty(), "never closed");
         assert!(front_matter("round: 1\n---\n").is_empty(), "never opened");
     }

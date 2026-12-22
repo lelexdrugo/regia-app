@@ -12,28 +12,33 @@ use crate::GhTracker;
 
 const ISSUE_NODE_QUERY: &str = "query($o:String!,$r:String!,$n:Int!){repository(owner:$o,name:$r){issue(number:$n){id state}}}";
 
-const PROJECT_ITEMS_QUERY: &str = "query($id:ID!){node(id:$id){... on Issue{projectItems(first:10){nodes{id project{id}}}}}}";
+const PROJECT_ITEMS_QUERY: &str =
+    "query($id:ID!){node(id:$id){... on Issue{projectItems(first:10){nodes{id project{id}}}}}}";
 
-const ADD_ITEM: &str = "mutation($p:ID!,$c:ID!){addProjectV2ItemById(input:{projectId:$p,contentId:$c}){item{id}}}";
+const ADD_ITEM: &str =
+    "mutation($p:ID!,$c:ID!){addProjectV2ItemById(input:{projectId:$p,contentId:$c}){item{id}}}";
 
-const SET_STATUS: &str = "mutation($p:ID!,$i:ID!,$f:ID!,$o:String!){updateProjectV2ItemFieldValue(input:{
+const SET_STATUS: &str =
+    "mutation($p:ID!,$i:ID!,$f:ID!,$o:String!){updateProjectV2ItemFieldValue(input:{
         projectId:$p,itemId:$i,fieldId:$f,value:{singleSelectOptionId:$o}}){projectV2Item{id}}}";
 
 const CLOSE: &str = "mutation($i:ID!,$r:IssueClosedStateReason!){closeIssue(input:{issueId:$i,stateReason:$r}){issue{id}}}";
 
 const REOPEN: &str = "mutation($i:ID!){reopenIssue(input:{issueId:$i}){issue{id}}}";
 
-const ADD_SUB_ISSUE: &str = "mutation($p:ID!,$c:ID!){addSubIssue(input:{issueId:$p,subIssueId:$c}){issue{id}}}";
+const ADD_SUB_ISSUE: &str =
+    "mutation($p:ID!,$c:ID!){addSubIssue(input:{issueId:$p,subIssueId:$c}){issue{id}}}";
 
 /// The same link, taking the child from the parent it had.
 const MOVE_SUB_ISSUE: &str = "mutation($p:ID!,$c:ID!){addSubIssue(input:{issueId:$p,subIssueId:$c,replaceParent:true}){issue{id}}}";
 
-const ADD_BLOCKED_BY: &str = "mutation($i:ID!,$b:ID!){addBlockedBy(input:{issueId:$i,blockingIssueId:$b}){issue{id}}}";
+const ADD_BLOCKED_BY: &str =
+    "mutation($i:ID!,$b:ID!){addBlockedBy(input:{issueId:$i,blockingIssueId:$b}){issue{id}}}";
 
-const REMOVE_BLOCKED_BY: &str = "mutation($i:ID!,$b:ID!){removeBlockedBy(input:{issueId:$i,blockingIssueId:$b}){issue{id}}}";
+const REMOVE_BLOCKED_BY: &str =
+    "mutation($i:ID!,$b:ID!){removeBlockedBy(input:{issueId:$i,blockingIssueId:$b}){issue{id}}}";
 
-const SUB_ISSUE_COUNT_QUERY: &str =
-    "query($o:String!,$r:String!,$n:Int!){repository(owner:$o,name:$r){issue(number:$n){subIssues(first:1){totalCount}}}}";
+const SUB_ISSUE_COUNT_QUERY: &str = "query($o:String!,$r:String!,$n:Int!){repository(owner:$o,name:$r){issue(number:$n){subIssues(first:1){totalCount}}}}";
 
 impl GhTracker {
     /// `variables` as they are through the one `gh api graphql` of the adapter ([`GhTracker::envelope`]): the
@@ -44,7 +49,10 @@ impl GhTracker {
 
     /// A mutation with string variables.
     fn mutate(&self, query: &str, variables: &[(&str, &str)]) -> Result<Value, TrackerError> {
-        let variables = variables.iter().map(|(name, value)| ((*name).to_owned(), Value::String((*value).to_owned()))).collect();
+        let variables = variables
+            .iter()
+            .map(|(name, value)| ((*name).to_owned(), Value::String((*value).to_owned())))
+            .collect();
         self.request(query, variables)
     }
 
@@ -60,7 +68,10 @@ impl GhTracker {
     pub(crate) fn node_of_issue(&self, number: u64) -> Result<Option<IssueRef>, TrackerError> {
         let data = self.request(ISSUE_NODE_QUERY, self.issue_variables(number))?;
         let issue: Option<NodeAndState> = parse(&data["repository"]["issue"])?;
-        Ok(issue.map(|issue| IssueRef { id: issue.id, state: issue.state }))
+        Ok(issue.map(|issue| IssueRef {
+            id: issue.id,
+            state: issue.state,
+        }))
     }
 
     /// The item of the configured Project among the issue's first ten, or a new one.
@@ -69,7 +80,11 @@ impl GhTracker {
         variables.insert("id".to_owned(), json!(issue));
         let data = self.request(PROJECT_ITEMS_QUERY, variables)?;
         let items: Items = parse(&data["node"]["projectItems"])?;
-        if let Some(item) = items.nodes.into_iter().find(|item| item.project.id == self.project_id) {
+        if let Some(item) = items
+            .nodes
+            .into_iter()
+            .find(|item| item.project.id == self.project_id)
+        {
             return Ok(item.id);
         }
         let data = self.mutate(ADD_ITEM, &[("p", &self.project_id), ("c", issue)])?;
@@ -78,7 +93,12 @@ impl GhTracker {
     }
 
     pub(crate) fn status_option(&self, item: &str, option: &str) -> Result<(), TrackerError> {
-        let variables = [("p", self.project_id.as_str()), ("i", item), ("f", self.status_field_id.as_str()), ("o", option)];
+        let variables = [
+            ("p", self.project_id.as_str()),
+            ("i", item),
+            ("f", self.status_field_id.as_str()),
+            ("o", option),
+        ];
         self.mutate(SET_STATUS, &variables).map(|_| ())
     }
 
@@ -87,21 +107,42 @@ impl GhTracker {
             CloseReason::Completed => "COMPLETED",
             CloseReason::NotPlanned => "NOT_PLANNED",
         };
-        self.mutate(CLOSE, &[("i", issue), ("r", reason)]).map(|_| ())
+        self.mutate(CLOSE, &[("i", issue), ("r", reason)])
+            .map(|_| ())
     }
 
     pub(crate) fn reopen(&self, issue: &str) -> Result<(), TrackerError> {
         self.mutate(REOPEN, &[("i", issue)]).map(|_| ())
     }
 
-    pub(crate) fn sub_issue(&self, parent: &str, child: &str, replace_parent: bool) -> Result<(), TrackerError> {
-        let mutation = if replace_parent { MOVE_SUB_ISSUE } else { ADD_SUB_ISSUE };
-        self.mutate(mutation, &[("p", parent), ("c", child)]).map(|_| ())
+    pub(crate) fn sub_issue(
+        &self,
+        parent: &str,
+        child: &str,
+        replace_parent: bool,
+    ) -> Result<(), TrackerError> {
+        let mutation = if replace_parent {
+            MOVE_SUB_ISSUE
+        } else {
+            ADD_SUB_ISSUE
+        };
+        self.mutate(mutation, &[("p", parent), ("c", child)])
+            .map(|_| ())
     }
 
-    pub(crate) fn blocked_by(&self, issue: &str, blocker: &str, add: bool) -> Result<(), TrackerError> {
-        let mutation = if add { ADD_BLOCKED_BY } else { REMOVE_BLOCKED_BY };
-        self.mutate(mutation, &[("i", issue), ("b", blocker)]).map(|_| ())
+    pub(crate) fn blocked_by(
+        &self,
+        issue: &str,
+        blocker: &str,
+        add: bool,
+    ) -> Result<(), TrackerError> {
+        let mutation = if add {
+            ADD_BLOCKED_BY
+        } else {
+            REMOVE_BLOCKED_BY
+        };
+        self.mutate(mutation, &[("i", issue), ("b", blocker)])
+            .map(|_| ())
     }
 
     /// The blockers of an issue, a page of a hundred at a time, as long as the tracker says there are more.
@@ -114,7 +155,9 @@ impl GhTracker {
                 variables.insert("after".to_owned(), json!(after));
             }
             let data = self.request(crate::BLOCKERS_QUERY, variables)?;
-            let Some(issue) = parse::<Option<BlockersIssue>>(&data["repository"]["issue"])? else { return Ok(None) };
+            let Some(issue) = parse::<Option<BlockersIssue>>(&data["repository"]["issue"])? else {
+                return Ok(None);
+            };
             let page = issue.blocked_by;
             numbers.extend(page.nodes.into_iter().map(|node| node.number));
             if !page.page_info.has_next_page {
@@ -143,8 +186,15 @@ fn answer(mut envelope: Value) -> Result<Value, TrackerError> {
     if !envelope.is_object() {
         return Err(TrackerError::BadResponse(envelope.to_string()));
     }
-    if let Some(errors) = envelope.get("errors").and_then(Value::as_array).filter(|errors| !errors.is_empty()) {
-        let messages: Vec<&str> = errors.iter().map(|error| error["message"].as_str().unwrap_or_default()).collect();
+    if let Some(errors) = envelope
+        .get("errors")
+        .and_then(Value::as_array)
+        .filter(|errors| !errors.is_empty())
+    {
+        let messages: Vec<&str> = errors
+            .iter()
+            .map(|error| error["message"].as_str().unwrap_or_default())
+            .collect();
         return Err(TrackerError::Refused(messages.join("; ")));
     }
     match envelope.get_mut("data") {
@@ -216,11 +266,26 @@ mod tests {
     /// The mutations name their variables as the prototype's do, and carry `replaceParent` in the text.
     #[test]
     fn the_mutations_are_the_prototype_s() {
-        assert_eq!(call(CLOSE), ("closeIssue", "input:{issueId:$i,stateReason:$r}".to_owned()));
-        assert_eq!(call(SET_STATUS).1, "input:{projectId:$p,itemId:$i,fieldId:$f,value:{singleSelectOptionId:$o}}");
-        assert_eq!(call(MOVE_SUB_ISSUE).1, "input:{issueId:$p,subIssueId:$c,replaceParent:true}");
+        assert_eq!(
+            call(CLOSE),
+            ("closeIssue", "input:{issueId:$i,stateReason:$r}".to_owned())
+        );
+        assert_eq!(
+            call(SET_STATUS).1,
+            "input:{projectId:$p,itemId:$i,fieldId:$f,value:{singleSelectOptionId:$o}}"
+        );
+        assert_eq!(
+            call(MOVE_SUB_ISSUE).1,
+            "input:{issueId:$p,subIssueId:$c,replaceParent:true}"
+        );
         assert_eq!(call(ADD_SUB_ISSUE).1, "input:{issueId:$p,subIssueId:$c}");
-        assert_eq!(call(REMOVE_BLOCKED_BY), ("removeBlockedBy", "input:{issueId:$i,blockingIssueId:$b}".to_owned()));
+        assert_eq!(
+            call(REMOVE_BLOCKED_BY),
+            (
+                "removeBlockedBy",
+                "input:{issueId:$i,blockingIssueId:$b}".to_owned()
+            )
+        );
     }
 
     /// Difference 2 and 4 of #595, the writes' side: a non-empty array of `errors` is a refusal with the
@@ -232,9 +297,18 @@ mod tests {
             answer(json!({"data": null, "errors": errors})),
             Err(TrackerError::Refused(text)) if text == "no; nor this; "
         ));
-        assert_eq!(answer(json!({"data": {"x": 1}, "errors": []})).unwrap(), json!({"x": 1}));
-        assert_eq!(answer(json!({"data": {"x": 1}, "errors": null})).unwrap(), json!({"x": 1}));
-        assert_eq!(answer(json!({"data": {"x": 1}, "errors": {"message": "m"}})).unwrap(), json!({"x": 1}));
+        assert_eq!(
+            answer(json!({"data": {"x": 1}, "errors": []})).unwrap(),
+            json!({"x": 1})
+        );
+        assert_eq!(
+            answer(json!({"data": {"x": 1}, "errors": null})).unwrap(),
+            json!({"x": 1})
+        );
+        assert_eq!(
+            answer(json!({"data": {"x": 1}, "errors": {"message": "m"}})).unwrap(),
+            json!({"x": 1})
+        );
         assert_eq!(answer(json!({"data": {"x": 1}})).unwrap(), json!({"x": 1}));
     }
 
@@ -243,7 +317,10 @@ mod tests {
     /// shapes is `lib.rs`'s test of `data_of`.
     fn bad_response(envelope: Value, text: &str) {
         let write = answer(envelope.clone());
-        assert!(matches!(&write, Err(TrackerError::BadResponse(said)) if said == text), "{envelope}: {write:?}");
+        assert!(
+            matches!(&write, Err(TrackerError::BadResponse(said)) if said == text),
+            "{envelope}: {write:?}"
+        );
     }
 
     #[test]
@@ -286,14 +363,20 @@ mod tests {
     #[test]
     fn an_object_with_other_keys_but_no_data_is_a_bad_response() {
         bad_response(json!({"extensions": {}}), r#"{"extensions":{}}"#);
-        bad_response(json!({"extensions": {"cost": 1}, "errors": []}), r#"{"errors":[],"extensions":{"cost":1}}"#);
+        bad_response(
+            json!({"extensions": {"cost": 1}, "errors": []}),
+            r#"{"errors":[],"extensions":{"cost":1}}"#,
+        );
         bad_response(json!({"Data": {"x": 1}}), r#"{"Data":{"x":1}}"#);
     }
 
     #[test]
     fn a_refusal_comes_before_the_missing_data() {
         let write = answer(json!({"errors": [{"message": "no"}]}));
-        assert!(matches!(write, Err(TrackerError::Refused(ref text)) if text == "no"), "{write:?}");
+        assert!(
+            matches!(write, Err(TrackerError::Refused(ref text)) if text == "no"),
+            "{write:?}"
+        );
     }
 
     /// `data: null` is there: the prototype returns `None` and the write goes on, so it is a success with
@@ -301,7 +384,10 @@ mod tests {
     #[test]
     fn a_null_data_is_a_success_with_null() {
         assert_eq!(answer(json!({"data": null})).unwrap(), Value::Null);
-        assert_eq!(answer(json!({"data": null, "errors": []})).unwrap(), Value::Null);
+        assert_eq!(
+            answer(json!({"data": null, "errors": []})).unwrap(),
+            Value::Null
+        );
     }
 
     /// The two sides give the same envelope their own classification and their own text: where they part is
@@ -311,7 +397,9 @@ mod tests {
         let envelope = json!({"data": null, "errors": [{"message": "Could not resolve"}]});
         let read = crate::GhTracker::data_of::<Value>(envelope.clone());
         let write = answer(envelope);
-        assert!(matches!(read, Err(TrackerError::BadResponse(text)) if text == r#"[{"message":"Could not resolve"}]"#));
+        assert!(
+            matches!(read, Err(TrackerError::BadResponse(text)) if text == r#"[{"message":"Could not resolve"}]"#)
+        );
         assert!(matches!(write, Err(TrackerError::Refused(text)) if text == "Could not resolve"));
         // `errors: []`: a success for a write, an error for a read, as today.
         let empty = json!({"data": {"x": 1}, "errors": []});
@@ -332,11 +420,22 @@ mod tests {
         let place = tracker.calls.start();
         let (done, hear) = mpsc::channel();
         std::thread::scope(|scope| {
-            scope.spawn(|| done.send(tracker.request(REOPEN, tracker.issue_variables(1))).unwrap());
-            assert!(hear.recv_timeout(Duration::from_millis(1500)).is_err(), "the write ran without a place");
+            scope.spawn(|| {
+                done.send(tracker.request(REOPEN, tracker.issue_variables(1)))
+                    .unwrap()
+            });
+            assert!(
+                hear.recv_timeout(Duration::from_millis(1500)).is_err(),
+                "the write ran without a place"
+            );
             drop(place);
-            let result = hear.recv_timeout(Duration::from_secs(60)).expect("the write runs once it has a place");
-            assert!(matches!(result, Err(TrackerError::Unavailable(ref text)) if text.starts_with("gh api graphql: ")), "{result:?}");
+            let result = hear
+                .recv_timeout(Duration::from_secs(60))
+                .expect("the write runs once it has a place");
+            assert!(
+                matches!(result, Err(TrackerError::Unavailable(ref text)) if text.starts_with("gh api graphql: ")),
+                "{result:?}"
+            );
         });
     }
 
@@ -360,6 +459,12 @@ mod tests {
                 _ => {}
             }
         }
-        (name, body[open + 1..end].chars().filter(|c| !c.is_whitespace()).collect())
+        (
+            name,
+            body[open + 1..end]
+                .chars()
+                .filter(|c| !c.is_whitespace())
+                .collect(),
+        )
     }
 }

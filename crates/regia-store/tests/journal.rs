@@ -10,7 +10,9 @@ use regia_store::{Holder, LockState, ProjectId, Store, StoreError, Ttl};
 use rusqlite::Connection;
 
 fn folder(label: &str) -> PathBuf {
-    let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("store-journal").join(label);
+    let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR"))
+        .join("store-journal")
+        .join(label);
     if dir.exists() {
         std::fs::remove_dir_all(&dir).unwrap_or_else(|error| panic!("{}: {error}", dir.display()));
     }
@@ -19,7 +21,8 @@ fn folder(label: &str) -> PathBuf {
 }
 
 fn mode_of(conn: &Connection) -> String {
-    conn.query_row("PRAGMA journal_mode", [], |row| row.get(0)).expect("journal mode")
+    conn.query_row("PRAGMA journal_mode", [], |row| row.get(0))
+        .expect("journal mode")
 }
 
 fn journal_of(dir: &Path) -> String {
@@ -28,13 +31,21 @@ fn journal_of(dir: &Path) -> String {
 
 fn take(store: &Store) -> Result<LockState, StoreError> {
     let (project, holder) = (ProjectId::new("alpha").unwrap(), Holder::new("w1").unwrap());
-    store.acquire_lock(&project, &holder, Ttl::from_secs(60).unwrap()).map(|outcome| outcome.state())
+    store
+        .acquire_lock(&project, &holder, Ttl::from_secs(60).unwrap())
+        .map(|outcome| outcome.state())
 }
 
 fn put_in_wal(dir: &Path) {
     let conn = Connection::open(dir.join(regia_store::database_name())).expect("create");
-    assert_eq!(mode_of(&conn), "delete", "a database SQLite creates starts in the rollback journal");
-    let answered: String = conn.query_row("PRAGMA journal_mode=WAL", [], |row| row.get(0)).expect("set WAL");
+    assert_eq!(
+        mode_of(&conn),
+        "delete",
+        "a database SQLite creates starts in the rollback journal"
+    );
+    let answered: String = conn
+        .query_row("PRAGMA journal_mode=WAL", [], |row| row.get(0))
+        .expect("set WAL");
     assert_eq!(answered, "wal");
     conn.close().expect("close");
 }
@@ -54,13 +65,24 @@ fn a_new_database_stays_in_the_rollback_journal() {
 fn a_database_in_wal_is_put_back_in_the_rollback_journal_by_a_write() {
     let dir = folder("wal-back");
     put_in_wal(&dir);
-    assert_eq!(journal_of(&dir), "wal", "the mode persists in the file's header");
+    assert_eq!(
+        journal_of(&dir),
+        "wal",
+        "the mode persists in the file's header"
+    );
     let store = Store::at(&dir).unwrap();
     assert_eq!(take(&store).unwrap(), LockState::Taken);
     assert_eq!(journal_of(&dir), "delete");
-    let mut left: Vec<String> = std::fs::read_dir(&dir).unwrap().map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned()).collect();
+    let mut left: Vec<String> = std::fs::read_dir(&dir)
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
+        .collect();
     left.sort();
-    assert_eq!(left, [regia_store::database_name()], "no WAL file is left beside the database");
+    assert_eq!(
+        left,
+        [regia_store::database_name()],
+        "no WAL file is left beside the database"
+    );
     // And it holds: the next operation finds `delete` and has nothing to change.
     assert_eq!(take(&store).unwrap(), LockState::Renewed);
     assert_eq!(journal_of(&dir), "delete");
@@ -84,14 +106,22 @@ fn a_database_in_wal_that_another_connection_holds_is_an_error_not_a_success() {
     put_in_wal(&dir);
     let holder = Connection::open(dir.join(regia_store::database_name())).expect("open");
     assert_eq!(mode_of(&holder), "wal");
-    holder.execute_batch("BEGIN; SELECT count(*) FROM sqlite_master;").expect("a reader inside WAL");
-    let store = Store::at(&dir).unwrap().with_busy_wait(std::time::Duration::from_millis(200));
+    holder
+        .execute_batch("BEGIN; SELECT count(*) FROM sqlite_master;")
+        .expect("a reader inside WAL");
+    let store = Store::at(&dir)
+        .unwrap()
+        .with_busy_wait(std::time::Duration::from_millis(200));
     match take(&store) {
         Err(StoreError::JournalMode { mode, .. }) => assert_eq!(mode, "wal"),
         other => panic!("expected the journal mode error, got {other:?}"),
     }
     holder.execute_batch("COMMIT").expect("end the read");
     drop(holder);
-    assert_eq!(take(&store).unwrap(), LockState::Taken, "once nobody holds it, the next open puts it back");
+    assert_eq!(
+        take(&store).unwrap(),
+        LockState::Taken,
+        "once nobody holds it, the next open puts it back"
+    );
     assert_eq!(journal_of(&dir), "delete");
 }

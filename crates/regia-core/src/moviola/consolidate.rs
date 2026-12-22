@@ -77,7 +77,11 @@ fn reference() -> &'static Regex {
 /// A closed defect's task and id, as written, and the number of the id.
 fn closed_reference(text: &str) -> Option<(i128, String, i128)> {
     let captures = reference().captures(pystr::strip(text))?;
-    Some((pyjson::int_of_text(&captures[1])?, captures[2].to_owned(), pyjson::int_of_text(&captures[3])?))
+    Some((
+        pyjson::int_of_text(&captures[1])?,
+        captures[2].to_owned(),
+        pyjson::int_of_text(&captures[3])?,
+    ))
 }
 
 /// `_riferimenti_chiusi`: task → the distinct ids the project's reports close.
@@ -98,11 +102,16 @@ fn closes(reports: &[&Report]) -> Vec<String> {
         .flat_map(|report| &report.closed_defects)
         .filter_map(|reference| closed_reference(reference).map(|(task, _, number)| (task, number)))
         .collect();
-    refs.into_iter().map(|(task, number)| format!("#{task}/D{number}")).collect()
+    refs.into_iter()
+        .map(|(task, number)| format!("#{task}/D{number}"))
+        .collect()
 }
 
 fn invalid(place: &str, problem: impl Into<String>) -> MoviolaError {
-    MoviolaError::Invalid { place: place.to_owned(), problem: problem.into() }
+    MoviolaError::Invalid {
+        place: place.to_owned(),
+        problem: problem.into(),
+    }
 }
 
 /// What Python's `for item in value or []` walks: a list's items, a string's characters; nothing for what is false;
@@ -112,7 +121,10 @@ fn walk(value: &Json, place: &str, key: &str) -> Result<Vec<Json>, MoviolaError>
         Json::List(items) => Ok(items.clone()),
         Json::Str(text) => Ok(text.chars().map(|c| Json::Str(c.to_string())).collect()),
         other if !other.truthy() => Ok(Vec::new()),
-        _ => Err(invalid(place, format!("`{key}` is neither a list nor a string"))),
+        _ => Err(invalid(
+            place,
+            format!("`{key}` is neither a list nor a string"),
+        )),
     }
 }
 
@@ -154,8 +166,14 @@ fn sum_tokens(counts: &[&Json], place: &str) -> Result<Json, MoviolaError> {
     }
     let keys = &format().tokens;
     let tokens = &format().record.tokens;
-    let objects: Vec<&Object> =
-        counts.iter().map(|count| count.as_object().ok_or_else(|| invalid(place, format!("`{tokens}` is not an object")))).collect::<Result<_, _>>()?;
+    let objects: Vec<&Object> = counts
+        .iter()
+        .map(|count| {
+            count
+                .as_object()
+                .ok_or_else(|| invalid(place, format!("`{tokens}` is not an object")))
+        })
+        .collect::<Result<_, _>>()?;
     let not_a_number = |key: &str| invalid(place, format!("`{tokens}.{key}` is not a number"));
     let mut out = Object::new();
     for key in [&keys.input, &keys.output] {
@@ -169,7 +187,11 @@ fn sum_tokens(counts: &[&Json], place: &str) -> Result<Json, MoviolaError> {
         out.insert(key.clone(), sum.json());
     }
     for key in [&keys.cache_read, &keys.cache_write] {
-        let values: Vec<&Json> = objects.iter().map(|object| object.value(key)).filter(|value| !value.is_null()).collect();
+        let values: Vec<&Json> = objects
+            .iter()
+            .map(|object| object.value(key))
+            .filter(|value| !value.is_null())
+            .collect();
         if values.is_empty() {
             continue;
         }
@@ -190,11 +212,17 @@ struct Groups<T> {
 
 impl<T> Groups<T> {
     fn new() -> Groups<T> {
-        Groups { entries: Vec::new() }
+        Groups {
+            entries: Vec::new(),
+        }
     }
 
     fn entry(&mut self, key: [Json; 3], empty: impl FnOnce() -> T) -> &mut T {
-        let at = match self.entries.iter().position(|(known, _)| known.iter().zip(&key).all(|(a, b)| a.py_eq(b))) {
+        let at = match self
+            .entries
+            .iter()
+            .position(|(known, _)| known.iter().zip(&key).all(|(a, b)| a.py_eq(b)))
+        {
             Some(at) => at,
             None => {
                 self.entries.push((key, empty()));
@@ -206,7 +234,8 @@ impl<T> Groups<T> {
 
     /// The groups by the `str()` of their key's values, the first written first among equals.
     fn sorted(mut self) -> Vec<([Json; 3], T)> {
-        self.entries.sort_by_cached_key(|(key, _)| key.iter().map(Json::py_str).collect::<Vec<_>>());
+        self.entries
+            .sort_by_cached_key(|(key, _)| key.iter().map(Json::py_str).collect::<Vec<_>>());
         self.entries
     }
 }
@@ -228,20 +257,32 @@ fn model_entry(key: [Json; 3], sessions: usize, via: bool) -> Json {
 
 fn model_key(record: &Object) -> [Json; 3] {
     let keys = &format().record;
-    [record.value(&keys.agent).clone(), record.value(&keys.model).clone(), record.value(&keys.effort).clone()]
+    [
+        record.value(&keys.agent).clone(),
+        record.value(&keys.model).clone(),
+        record.value(&keys.effort).clone(),
+    ]
 }
 
 /// `sessioni_citate`: the records of the whole store with no task whose session or dispatch a report of the task
 /// names in its session field.
 fn cited<'a>(reports: &[&Report], all: &[&'a Object]) -> Vec<&'a Object> {
-    let named: BTreeSet<String> = reports.iter().filter(|report| report.session.truthy()).map(|report| pystr::strip(&report.session.py_str()).to_owned()).collect();
+    let named: BTreeSet<String> = reports
+        .iter()
+        .filter(|report| report.session.truthy())
+        .map(|report| pystr::strip(&report.session.py_str()).to_owned())
+        .collect();
     if named.is_empty() {
         return Vec::new();
     }
     let keys = &format().record;
     let named_here = |value: &Json| value.as_str().is_some_and(|text| named.contains(text));
     all.iter()
-        .filter(|record| record.value(&keys.task).is_null() && (named_here(record.value(&keys.session)) || named_here(record.value(&keys.dispatch))))
+        .filter(|record| {
+            record.value(&keys.task).is_null()
+                && (named_here(record.value(&keys.session))
+                    || named_here(record.value(&keys.dispatch)))
+        })
         .copied()
         .collect()
 }
@@ -252,13 +293,21 @@ fn cited_entries(cited: &[&Object]) -> Vec<Json> {
     let mut groups: Groups<Vec<Json>> = Groups::new();
     for record in cited {
         let session = record.value(&keys.session);
-        let id = if session.truthy() { session.clone() } else { record.value(&keys.dispatch).clone() };
+        let id = if session.truthy() {
+            session.clone()
+        } else {
+            record.value(&keys.dispatch).clone()
+        };
         let ids = groups.entry(model_key(record), Vec::new);
         if !ids.iter().any(|known| known.py_eq(&id)) {
             ids.push(id);
         }
     }
-    groups.sorted().into_iter().map(|(key, ids)| model_entry(key, ids.len(), true)).collect()
+    groups
+        .sorted()
+        .into_iter()
+        .map(|(key, ids)| model_entry(key, ids.len(), true))
+        .collect()
 }
 
 /// A record's instant at `key`, which the window compares as text.
@@ -291,29 +340,50 @@ fn aggregate_task(
             if !record.contains_key(&keys.end) {
                 return Err(invalid(place, format!("`{}` is missing", keys.end)));
             }
-            let end = if record.value(&keys.end).truthy() { instant(record, &keys.end, place)? } else { start };
+            let end = if record.value(&keys.end).truthy() {
+                instant(record, &keys.end, place)?
+            } else {
+                start
+            };
             starts.push(start);
             ends.push(end);
         }
         let first = starts.iter().min().copied().unwrap_or_default();
         let last = ends.iter().max().copied().unwrap_or_default();
-        window = Json::List(vec![Json::Str(first.to_owned()), Json::Str(last.to_owned())]);
+        window = Json::List(vec![
+            Json::Str(first.to_owned()),
+            Json::Str(last.to_owned()),
+        ]);
     }
-    let dispatches: Vec<&&Object> = records.iter().filter(|record| record.value(&keys.dispatch).truthy()).collect();
+    let dispatches: Vec<&&Object> = records
+        .iter()
+        .filter(|record| record.value(&keys.dispatch).truthy())
+        .collect();
     let declared_round = reports.iter().filter_map(|report| report.round).max();
     let round = match declared_round {
         Some(round) => Json::Int(round),
         None if dispatches.is_empty() => Json::Null,
         None => Json::Int(dispatches.len() as i128),
     };
-    let subagents: Vec<i128> = reports.iter().filter_map(|report| report.subagents).collect();
-    let subagents = if subagents.is_empty() { Json::Null } else { Json::Int(subagents.iter().sum()) };
+    let subagents: Vec<i128> = reports
+        .iter()
+        .filter_map(|report| report.subagents)
+        .collect();
+    let subagents = if subagents.is_empty() {
+        Json::Null
+    } else {
+        Json::Int(subagents.iter().sum())
+    };
 
     let mut groups: Groups<usize> = Groups::new();
     for record in &dispatches {
         *groups.entry(model_key(record), || 0) += 1;
     }
-    let mut models: Vec<Json> = groups.sorted().into_iter().map(|(key, count)| model_entry(key, count, false)).collect();
+    let mut models: Vec<Json> = groups
+        .sorted()
+        .into_iter()
+        .map(|(key, count)| model_entry(key, count, false))
+        .collect();
     models.extend(cited_entries(cited));
 
     let check = &format().check;
@@ -327,9 +397,16 @@ fn aggregate_task(
             if !item.value(&check.model).is_null() {
                 entry.insert(check.model.clone(), item.value(&check.model).clone());
             }
-            let defects: Vec<String> = walk(item.value(&check.defects), &report.file, &check.defects)?.iter().map(Json::py_str).collect();
+            let defects: Vec<String> =
+                walk(item.value(&check.defects), &report.file, &check.defects)?
+                    .iter()
+                    .map(Json::py_str)
+                    .collect();
             found.extend(defects.iter().cloned());
-            entry.insert(check.defects.clone(), Json::List(defects.into_iter().map(Json::Str).collect()));
+            entry.insert(
+                check.defects.clone(),
+                Json::List(defects.into_iter().map(Json::Str).collect()),
+            );
             checks.push(Json::Object(entry));
         }
     }
@@ -346,14 +423,24 @@ fn aggregate_task(
     }
     let closing = closes(reports);
     if !closing.is_empty() {
-        defects.insert(defect.closes.clone(), Json::List(closing.into_iter().map(Json::Str).collect()));
+        defects.insert(
+            defect.closes.clone(),
+            Json::List(closing.into_iter().map(Json::Str).collect()),
+        );
     }
 
-    let counts: Vec<&Json> = records.iter().map(|record| record.value(&keys.tokens)).filter(|tokens| tokens.truthy()).collect();
+    let counts: Vec<&Json> = records
+        .iter()
+        .map(|record| record.value(&keys.tokens))
+        .filter(|tokens| tokens.truthy())
+        .collect();
     let tokens = sum_tokens(&counts, place)?;
 
     let mut row = Object::new();
-    row.insert(aggregate.schema.clone(), Json::Str(format().aggregate_schema.clone()));
+    row.insert(
+        aggregate.schema.clone(),
+        Json::Str(format().aggregate_schema.clone()),
+    );
     row.insert(aggregate.project.clone(), Json::Str(project.to_owned()));
     row.insert(aggregate.task.clone(), Json::Int(task));
     row.insert(aggregate.window.clone(), window);
@@ -376,26 +463,58 @@ fn aggregate_reports_only(
     place: &str,
 ) -> Result<Object, MoviolaError> {
     let aggregate = &format().aggregate;
-    let mut dates: Vec<&str> = reports.iter().filter_map(|report| report.date.as_deref()).filter(|date| !date.is_empty()).collect();
+    let mut dates: Vec<&str> = reports
+        .iter()
+        .filter_map(|report| report.date.as_deref())
+        .filter(|date| !date.is_empty())
+        .collect();
     dates.sort_unstable();
     let mut row = aggregate_task(project, task, &[], reports, closed, cited, place)?;
     let window = match (dates.first(), dates.last()) {
-        (Some(first), Some(last)) => Json::List(vec![Json::Str(format!("{first}T00:00:00Z")), Json::Str(format!("{last}T23:59:59Z"))]),
+        (Some(first), Some(last)) => Json::List(vec![
+            Json::Str(format!("{first}T00:00:00Z")),
+            Json::Str(format!("{last}T23:59:59Z")),
+        ]),
         _ => Json::Null,
     };
     row.insert(aggregate.window.clone(), window);
-    row.insert(aggregate.round.clone(), reports.iter().filter_map(|report| report.round).max().map_or(Json::Null, Json::Int));
-    let subagents: Vec<i128> = reports.iter().filter_map(|report| report.subagents).collect();
-    row.insert(aggregate.declared_subagents.clone(), if subagents.is_empty() { Json::Null } else { Json::Int(subagents.iter().sum()) });
+    row.insert(
+        aggregate.round.clone(),
+        reports
+            .iter()
+            .filter_map(|report| report.round)
+            .max()
+            .map_or(Json::Null, Json::Int),
+    );
+    let subagents: Vec<i128> = reports
+        .iter()
+        .filter_map(|report| report.subagents)
+        .collect();
+    row.insert(
+        aggregate.declared_subagents.clone(),
+        if subagents.is_empty() {
+            Json::Null
+        } else {
+            Json::Int(subagents.iter().sum())
+        },
+    );
     Ok(row)
 }
 
 /// The models of a row, as Python's `row.get(models) or []` walks them: each must be an object.
 fn models_of<'a>(row: &'a Object, place: &str) -> Result<Vec<&'a Object>, MoviolaError> {
     let key = &format().aggregate.models;
-    let not_objects = || invalid(place, format!("`{key}` holds a value that is not an object"));
+    let not_objects = || {
+        invalid(
+            place,
+            format!("`{key}` holds a value that is not an object"),
+        )
+    };
     match row.value(key) {
-        Json::List(items) => items.iter().map(|item| item.as_object().ok_or_else(not_objects)).collect(),
+        Json::List(items) => items
+            .iter()
+            .map(|item| item.as_object().ok_or_else(not_objects))
+            .collect(),
         other if !other.truthy() => Ok(Vec::new()),
         _ => Err(not_objects()),
     }
@@ -406,19 +525,44 @@ fn is_via_report(entry: &Object) -> bool {
 }
 
 /// `_con_citate_precedenti`: the `via: report` entries of the row already written that the new one has not, kept.
-fn with_earlier_citations(mut row: Object, existing: Option<&Object>, place: &str) -> Result<Object, MoviolaError> {
-    let Some(existing) = existing.filter(|existing| !existing.is_empty()) else { return Ok(row) };
+fn with_earlier_citations(
+    mut row: Object,
+    existing: Option<&Object>,
+    place: &str,
+) -> Result<Object, MoviolaError> {
+    let Some(existing) = existing.filter(|existing| !existing.is_empty()) else {
+        return Ok(row);
+    };
     let keys = &format().model;
-    let triple = |entry: &Object| [entry.value(&keys.agent).clone(), entry.value(&keys.model).clone(), entry.value(&keys.effort).clone()];
-    let new: Vec<[Json; 3]> = models_of(&row, place)?.into_iter().filter(|entry| is_via_report(entry)).map(triple).collect();
+    let triple = |entry: &Object| {
+        [
+            entry.value(&keys.agent).clone(),
+            entry.value(&keys.model).clone(),
+            entry.value(&keys.effort).clone(),
+        ]
+    };
+    let new: Vec<[Json; 3]> = models_of(&row, place)?
+        .into_iter()
+        .filter(|entry| is_via_report(entry))
+        .map(triple)
+        .collect();
     let kept: Vec<Json> = models_of(existing, place)?
         .into_iter()
-        .filter(|entry| is_via_report(entry) && !new.iter().any(|known| known.iter().zip(&triple(entry)).all(|(a, b)| a.py_eq(b))))
+        .filter(|entry| {
+            is_via_report(entry)
+                && !new
+                    .iter()
+                    .any(|known| known.iter().zip(&triple(entry)).all(|(a, b)| a.py_eq(b)))
+        })
         .map(|entry| Json::Object(entry.clone()))
         .collect();
     if !kept.is_empty() {
         let key = format().aggregate.models.clone();
-        let mut models = row.value(&key).as_list().map(<[Json]>::to_vec).unwrap_or_default();
+        let mut models = row
+            .value(&key)
+            .as_list()
+            .map(<[Json]>::to_vec)
+            .unwrap_or_default();
         models.extend(kept);
         row.insert(key, Json::List(models));
     }
@@ -429,8 +573,12 @@ fn with_earlier_citations(mut row: Object, existing: Option<&Object>, place: &st
 /// is dropped, as the prototype drops it; one that may be JSON to Python and not to this reader is an error.
 fn read_rows(folder: &Path, shown: &str) -> Result<BTreeMap<i128, Object>, MoviolaError> {
     let mut out = BTreeMap::new();
-    let Some(dir) = super::files::moviola_dir(folder)? else { return Ok(out) };
-    let Some(text) = read_regular(&dir.join(&format().aggregates), shown)? else { return Ok(out) };
+    let Some(dir) = super::files::moviola_dir(folder)? else {
+        return Ok(out);
+    };
+    let Some(text) = read_regular(&dir.join(&format().aggregates), shown)? else {
+        return Ok(out);
+    };
     for line in pystr::split_lines(&text) {
         if pystr::strip(line).is_empty() {
             continue;
@@ -439,14 +587,24 @@ fn read_rows(folder: &Path, shown: &str) -> Result<BTreeMap<i128, Object>, Movio
             Ok(Json::Object(row)) => row,
             Ok(_) => continue,
             // Dropped, the row would be lost at the next write, where Python keeps it.
-            Err(_) if pyjson::past_the_limits(line) => return Err(invalid(shown, "a row that Python reads and this port cannot read")),
+            Err(_) if pyjson::past_the_limits(line) => {
+                return Err(invalid(
+                    shown,
+                    "a row that Python reads and this port cannot read",
+                ));
+            }
             Err(_) => continue,
         };
         match row.get(&format().aggregate.task).map(pyjson::int_of) {
             Some(pyjson::IntOf::Value(task)) => {
                 out.insert(task, row);
             }
-            Some(pyjson::IntOf::Overflow) => return Err(invalid(shown, format!("`{}` is an infinite number", format().aggregate.task))),
+            Some(pyjson::IntOf::Overflow) => {
+                return Err(invalid(
+                    shown,
+                    format!("`{}` is an infinite number", format().aggregate.task),
+                ));
+            }
             Some(pyjson::IntOf::Not) | None => {}
         }
     }
@@ -457,7 +615,10 @@ fn read_rows(folder: &Path, shown: &str) -> Result<BTreeMap<i128, Object>, Movio
 /// is not there is made too, as the prototype's `mkdir(parents=True)` makes it.
 pub(crate) fn moviola_dir_for_writing(folder: &Path) -> Result<PathBuf, MoviolaError> {
     if fs::symlink_metadata(folder).is_err_and(|error| error.kind() == ErrorKind::NotFound) {
-        fs::create_dir_all(folder).map_err(|source| MoviolaError::Write { file: folder.display().to_string(), source })?;
+        fs::create_dir_all(folder).map_err(|source| MoviolaError::Write {
+            file: folder.display().to_string(),
+            source,
+        })?;
     }
     let mut dir = folder.to_path_buf();
     let mut walked: Vec<&str> = Vec::new();
@@ -475,14 +636,32 @@ fn folder_segment(dir: &Path, shown: &str) -> Result<(), MoviolaError> {
     let mut made_by_another = false;
     loop {
         match fs::symlink_metadata(dir) {
-            Err(error) if error.kind() == ErrorKind::NotFound && !made_by_another => match fs::create_dir(dir) {
-                Ok(()) => return Ok(()),
-                Err(error) if error.kind() == ErrorKind::AlreadyExists => made_by_another = true,
-                Err(source) => return Err(MoviolaError::Write { file: shown.to_owned(), source }),
-            },
-            Err(source) => return Err(MoviolaError::Read { file: shown.to_owned(), source }),
-            Ok(metadata) if metadata.file_type().is_symlink() => return Err(MoviolaError::Link(shown.to_owned())),
-            Ok(metadata) if !metadata.is_dir() => return Err(MoviolaError::NotAFile(shown.to_owned())),
+            Err(error) if error.kind() == ErrorKind::NotFound && !made_by_another => {
+                match fs::create_dir(dir) {
+                    Ok(()) => return Ok(()),
+                    Err(error) if error.kind() == ErrorKind::AlreadyExists => {
+                        made_by_another = true
+                    }
+                    Err(source) => {
+                        return Err(MoviolaError::Write {
+                            file: shown.to_owned(),
+                            source,
+                        });
+                    }
+                }
+            }
+            Err(source) => {
+                return Err(MoviolaError::Read {
+                    file: shown.to_owned(),
+                    source,
+                });
+            }
+            Ok(metadata) if metadata.file_type().is_symlink() => {
+                return Err(MoviolaError::Link(shown.to_owned()));
+            }
+            Ok(metadata) if !metadata.is_dir() => {
+                return Err(MoviolaError::NotAFile(shown.to_owned()));
+            }
             Ok(_) => return Ok(()),
         }
     }
@@ -491,7 +670,12 @@ fn folder_segment(dir: &Path, shown: &str) -> Result<(), MoviolaError> {
 /// Writes the aggregates of `project`, whose dossier is `folder`, from `store` and the reports, then prunes the
 /// store at `now` (`consolida`). `now` is also the instant written beside each task the store records as
 /// consolidated, which the prototype takes from its clock.
-pub fn consolidate(project: &str, folder: &Path, store: &ActivityStore, now: DateTime<Utc>) -> Result<Consolidated, MoviolaError> {
+pub fn consolidate(
+    project: &str,
+    folder: &Path,
+    store: &ActivityStore,
+    now: DateTime<Utc>,
+) -> Result<Consolidated, MoviolaError> {
     let keys = &format().record;
     let read = store.read()?;
     let all: Vec<&Object> = read.values().collect();
@@ -505,7 +689,12 @@ pub fn consolidate(project: &str, folder: &Path, store: &ActivityStore, now: Dat
         }
         let task = match record.value(&keys.task) {
             Json::Int(task) => *task,
-            _ => return Err(invalid(&store_place, format!("`{}` of a record is not a whole number", keys.task))),
+            _ => {
+                return Err(invalid(
+                    &store_place,
+                    format!("`{}` of a record is not a whole number", keys.task),
+                ));
+            }
         };
         let at = *index.entry(task).or_insert_with(|| {
             per_task.push((task, Vec::new()));
@@ -513,14 +702,24 @@ pub fn consolidate(project: &str, folder: &Path, store: &ActivityStore, now: Dat
         });
         per_task[at].1.push(record);
     }
-    let running = |record: &&Object| record.value(&keys.outcome).as_str() == Some(keys.running.as_str());
-    let mut deferred: Vec<i128> = per_task.iter().filter(|(_, records)| records.iter().any(running)).map(|(task, _)| *task).collect();
+    let running =
+        |record: &&Object| record.value(&keys.outcome).as_str() == Some(keys.running.as_str());
+    let mut deferred: Vec<i128> = per_task
+        .iter()
+        .filter(|(_, records)| records.iter().any(running))
+        .map(|(task, _)| *task)
+        .collect();
     deferred.sort_unstable();
     per_task.retain(|(task, _)| !deferred.contains(task));
 
     let reports = read_reports(folder)?;
     let closed = closed_by_task(&reports);
-    let of_task = |task: i128| reports.iter().filter(|report| report.task == task).collect::<Vec<&Report>>();
+    let of_task = |task: i128| {
+        reports
+            .iter()
+            .filter(|report| report.task == task)
+            .collect::<Vec<&Report>>()
+    };
 
     let file = aggregates_file(folder);
     let dir_shown = format().folder.join("/");
@@ -532,7 +731,15 @@ pub fn consolidate(project: &str, folder: &Path, store: &ActivityStore, now: Dat
 
     for (task, records) in &per_task {
         let reports = of_task(*task);
-        let row = aggregate_task(project, *task, records, &reports, &closed, &cited(&reports, &all), &store_place)?;
+        let row = aggregate_task(
+            project,
+            *task,
+            records,
+            &reports,
+            &closed,
+            &cited(&reports, &all),
+            &store_place,
+        )?;
         let row = with_earlier_citations(row, rows.get(task), &shown)?;
         rows.insert(*task, row);
     }
@@ -540,7 +747,10 @@ pub fn consolidate(project: &str, folder: &Path, store: &ActivityStore, now: Dat
     let reported: BTreeSet<i128> = reports.iter().map(|report| report.task).collect();
     let mut report_only = Vec::new();
     let mut without_process_fields = Vec::new();
-    for task in reported.into_iter().filter(|task| !with_records.contains(task) && !deferred.contains(task)) {
+    for task in reported
+        .into_iter()
+        .filter(|task| !with_records.contains(task) && !deferred.contains(task))
+    {
         let reports = of_task(task);
         let existing = rows.get(&task);
         if !reports.iter().any(|report| report.has_process) {
@@ -550,21 +760,36 @@ pub fn consolidate(project: &str, folder: &Path, store: &ActivityStore, now: Dat
             continue;
         }
         if let Some(existing) = existing
-            && models_of(existing, &shown)?.into_iter().any(|entry| !is_via_report(entry))
+            && models_of(existing, &shown)?
+                .into_iter()
+                .any(|entry| !is_via_report(entry))
         {
             // A row born of raw records now expired: it is kept as it is.
             continue;
         }
-        let row = aggregate_reports_only(project, task, &reports, &closed, &cited(&reports, &all), &store_place)?;
+        let row = aggregate_reports_only(
+            project,
+            task,
+            &reports,
+            &closed,
+            &cited(&reports, &all),
+            &store_place,
+        )?;
         let row = with_earlier_citations(row, existing, &shown)?;
         rows.insert(task, row);
         report_only.push(task);
     }
 
-    let text: String = rows.values().map(|row| format!("{}\n", pyjson::dumps_object(row))).collect();
+    let text: String = rows
+        .values()
+        .map(|row| format!("{}\n", pyjson::dumps_object(row)))
+        .collect();
     let path = dir.join(&format().aggregates);
     if read_regular(&path, &shown)?.as_deref() != Some(text.as_str()) {
-        write_atomic(&path, &text).map_err(|source| MoviolaError::Write { file: shown.clone(), source })?;
+        write_atomic(&path, &text).map_err(|source| MoviolaError::Write {
+            file: shown.clone(),
+            source,
+        })?;
     }
 
     // Only now: the raw records of these tasks are safe in the aggregates.
@@ -591,7 +816,8 @@ mod tests {
     /// V15: writers that find no moviola's folder all make it at once, and none fails because another made it first.
     #[test]
     fn writers_that_make_the_moviola_s_folder_at_once_all_find_it() {
-        let root = std::env::temp_dir().join(format!("regia-core-moviola-folder-{}", std::process::id()));
+        let root =
+            std::env::temp_dir().join(format!("regia-core-moviola-folder-{}", std::process::id()));
         for round in 0..20 {
             let folder = root.join(round.to_string());
             let start = std::sync::Barrier::new(8);
@@ -604,7 +830,10 @@ mod tests {
                         })
                     })
                     .collect();
-                writers.into_iter().map(|writer| writer.join().unwrap()).collect()
+                writers
+                    .into_iter()
+                    .map(|writer| writer.join().unwrap())
+                    .collect()
             });
             for dir in made {
                 assert!(dir.unwrap().is_dir());
@@ -615,7 +844,10 @@ mod tests {
 
     #[test]
     fn a_reference_reads_with_or_without_its_hash_and_is_normalized_where_it_closes() {
-        assert_eq!(closed_reference(" #12/D01 "), Some((12, "D01".to_owned(), 1)));
+        assert_eq!(
+            closed_reference(" #12/D01 "),
+            Some((12, "D01".to_owned(), 1))
+        );
         assert_eq!(closed_reference("12/D3"), Some((12, "D3".to_owned(), 3)));
         assert_eq!(closed_reference("D3"), None);
         assert_eq!(closed_reference("#12/D"), None);
@@ -623,9 +855,20 @@ mod tests {
 
     #[test]
     fn sums_are_python_s() {
-        let sum = |values: &[Json]| values.iter().try_fold(Sum::Int(0), |sum, value| sum.add(value)).map(Sum::json);
-        assert_eq!(sum(&[Json::Int(1), Json::Bool(true)]).map(|value| pyjson::dumps(&value)), Some("2".to_owned()));
-        assert_eq!(sum(&[Json::Int(1), Json::Float(0.5)]).map(|value| pyjson::dumps(&value)), Some("1.5".to_owned()));
+        let sum = |values: &[Json]| {
+            values
+                .iter()
+                .try_fold(Sum::Int(0), |sum, value| sum.add(value))
+                .map(Sum::json)
+        };
+        assert_eq!(
+            sum(&[Json::Int(1), Json::Bool(true)]).map(|value| pyjson::dumps(&value)),
+            Some("2".to_owned())
+        );
+        assert_eq!(
+            sum(&[Json::Int(1), Json::Float(0.5)]).map(|value| pyjson::dumps(&value)),
+            Some("1.5".to_owned())
+        );
         assert!(sum(&[Json::Str("1".to_owned())]).is_none());
     }
 }

@@ -9,15 +9,19 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use regia_i18n::Catalog;
-use regia_runtime::console::{self as rt, Reading, UsageStatus, Warning, Window, WORKER_PERMISSIONS};
+use regia_runtime::console::{
+    self as rt, Reading, UsageStatus, WORKER_PERMISSIONS, Warning, Window,
+};
 use tauri::{AppHandle, Runtime, State};
 
 use crate::controller::{self, Action, Confirm, ControllerHost, Ended, Native, Outcome, Status};
 use crate::ipc::{
-    AgentView, BudgetView, ConsoleFeedView, ControllerAction, ControllerBudgetView, ControllerStateView, ControllerStatusView,
-    ControllerToOpenView, ControllerToResumeView, ControllerView, DossierProblem, DossierView, JournalAction, JournalOutcome,
-    JournalView, LaunchView, LockRowView, LockState, PermissionView, PrecheckView, ProjectCardView, ProjectRowView, ProjectsView,
-    ProviderBudgetView, RoundKind, RoundView, StepView, UsageState, WindowState, WindowView, WordView,
+    AgentView, BudgetView, ConsoleFeedView, ControllerAction, ControllerBudgetView,
+    ControllerStateView, ControllerStatusView, ControllerToOpenView, ControllerToResumeView,
+    ControllerView, DossierProblem, DossierView, JournalAction, JournalOutcome, JournalView,
+    LaunchView, LockRowView, LockState, PermissionView, PrecheckView, ProjectCardView,
+    ProjectRowView, ProjectsView, ProviderBudgetView, RoundKind, RoundView, StepView, UsageState,
+    WindowState, WindowView, WordView,
 };
 use crate::settings::Store;
 
@@ -48,7 +52,9 @@ pub struct MachineReads;
 #[cfg(not(feature = "smoke"))]
 impl Reads for MachineReads {
     fn budget(&self, folder: &Path) -> Result<Reading, String> {
-        let consent = rt::agent_settings().map_or(rt::ProbeConsent::Refused, |settings| settings.probe_consent());
+        let consent = rt::agent_settings().map_or(rt::ProbeConsent::Refused, |settings| {
+            settings.probe_consent()
+        });
         let store = rt::Store::at(folder).map_err(|error| error.to_string())?;
         rt::budget(&store, consent)
     }
@@ -58,7 +64,9 @@ impl Reads for MachineReads {
     }
 
     fn project_url(&self) -> Option<String> {
-        regia_runtime::tracker_links().ok().and_then(|links| links.project_url)
+        regia_runtime::tracker_links()
+            .ok()
+            .and_then(|links| links.project_url)
     }
 }
 
@@ -94,8 +102,13 @@ struct Cache {
 impl Cache {
     fn stale(&self) -> bool {
         let old = |at: &Instant, age: Duration| at.elapsed() > age;
-        self.budget.as_ref().is_none_or(|(at, _)| old(at, BUDGET_AGE))
-            || self.dossier.as_ref().is_none_or(|(at, _)| old(at, DOSSIER_AGE))
+        self.budget
+            .as_ref()
+            .is_none_or(|(at, _)| old(at, BUDGET_AGE))
+            || self
+                .dossier
+                .as_ref()
+                .is_none_or(|(at, _)| old(at, DOSSIER_AGE))
             || self.url.is_none()
     }
 }
@@ -110,23 +123,37 @@ pub struct ConsoleReads {
 
 impl ConsoleReads {
     pub fn new(reads: Arc<dyn Reads>, background: bool) -> ConsoleReads {
-        ConsoleReads { reads, background, cache: Arc::default() }
+        ConsoleReads {
+            reads,
+            background,
+            cache: Arc::default(),
+        }
     }
 
     fn refresh(reads: &dyn Reads, cache: &Mutex<Cache>, folder: &Path) {
         let (budget_due, dossier_due, url_due) = {
-            let cache = cache.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+            let cache = cache
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
             let old = |at: &Instant, age: Duration| at.elapsed() > age;
             (
-                cache.budget.as_ref().is_none_or(|(at, _)| old(at, BUDGET_AGE)),
-                cache.dossier.as_ref().is_none_or(|(at, _)| old(at, DOSSIER_AGE)),
+                cache
+                    .budget
+                    .as_ref()
+                    .is_none_or(|(at, _)| old(at, BUDGET_AGE)),
+                cache
+                    .dossier
+                    .as_ref()
+                    .is_none_or(|(at, _)| old(at, DOSSIER_AGE)),
                 cache.url.is_none(),
             )
         };
         let budget = budget_due.then(|| reads.budget(folder));
         let dossier = dossier_due.then(|| reads.dossier());
         let url = url_due.then(|| reads.project_url());
-        let mut cache = cache.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        let mut cache = cache
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         if let Some(budget) = budget {
             cache.budget = Some((Instant::now(), budget));
         }
@@ -140,23 +167,44 @@ impl ConsoleReads {
     }
 
     /// The last results, after starting a read of what is stale.
-    fn latest(&self, folder: &Path) -> (Option<Result<Reading, String>>, Option<Dossiers>, Option<String>) {
+    fn latest(
+        &self,
+        folder: &Path,
+    ) -> (
+        Option<Result<Reading, String>>,
+        Option<Dossiers>,
+        Option<String>,
+    ) {
         let start = {
-            let mut cache = self.cache.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+            let mut cache = self
+                .cache
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
             let start = cache.stale() && !cache.busy;
             cache.busy |= start;
             start
         };
         if start {
-            let (reads, cache, folder) = (Arc::clone(&self.reads), Arc::clone(&self.cache), folder.to_path_buf());
+            let (reads, cache, folder) = (
+                Arc::clone(&self.reads),
+                Arc::clone(&self.cache),
+                folder.to_path_buf(),
+            );
             if self.background {
                 std::thread::spawn(move || Self::refresh(reads.as_ref(), &cache, &folder));
             } else {
                 Self::refresh(reads.as_ref(), &cache, &folder);
             }
         }
-        let cache = self.cache.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-        (cache.budget.as_ref().map(|(_, read)| read.clone()), cache.dossier.as_ref().map(|(_, read)| read.clone()), cache.url.clone().flatten())
+        let cache = self
+            .cache
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        (
+            cache.budget.as_ref().map(|(_, read)| read.clone()),
+            cache.dossier.as_ref().map(|(_, read)| read.clone()),
+            cache.url.clone().flatten(),
+        )
     }
 }
 
@@ -174,13 +222,27 @@ pub fn status_view(host: &ControllerHost, status: &Status) -> ControllerStatusVi
         Some(Ended::LockLost(error) | Ended::Failed(error)) => (None, Some(error.clone())),
         None => (None, None),
     };
-    let agent = host.settings().and_then(rt::step_agent).ok().map(|(service, model, effort)| AgentView { service, model, effort });
+    let agent = host
+        .settings()
+        .and_then(rt::step_agent)
+        .ok()
+        .map(|(service, model, effort)| AgentView {
+            service,
+            model,
+            effort,
+        });
     ControllerStatusView {
         state,
         round: status.round,
         stopping: status.stopping,
         consent_at: status.consent.as_ref().map(|consent| consent.at.clone()),
-        permissions: WORKER_PERMISSIONS.iter().map(|(service, flag)| PermissionView { service: (*service).to_owned(), flag: (*flag).to_owned() }).collect(),
+        permissions: WORKER_PERMISSIONS
+            .iter()
+            .map(|(service, flag)| PermissionView {
+                service: (*service).to_owned(),
+                flag: (*flag).to_owned(),
+            })
+            .collect(),
         blocked_by,
         error: ended.or_else(|| status.problem.clone()),
         minutes: controller::minutes(),
@@ -189,7 +251,10 @@ pub fn status_view(host: &ControllerHost, status: &Status) -> ControllerStatusVi
 }
 
 fn word(word: &rt::Word) -> WordView {
-    WordView { name: word.name.clone(), word: word.word.clone() }
+    WordView {
+        name: word.name.clone(),
+        word: word.word.clone(),
+    }
 }
 
 fn row(seen: &rt::ProjectSeen) -> ProjectRowView {
@@ -204,17 +269,31 @@ fn row(seen: &rt::ProjectSeen) -> ProjectRowView {
 
 /// The decisions of a round that are failures: the precheck that broke or answered what the tick cannot use, and
 /// a resume that failed. A round that waits, launches or has nothing to do is none.
-const FAILED_DECISIONS: [&str; 6] = ["precheck_broken", "error", "unexpected_exit", "incoherent", "truncated", "resume_error"];
+const FAILED_DECISIONS: [&str; 6] = [
+    "precheck_broken",
+    "error",
+    "unexpected_exit",
+    "incoherent",
+    "truncated",
+    "resume_error",
+];
 
 fn named(word: Option<&rt::Word>, names: &[&str]) -> bool {
-    word.and_then(|word| word.name.as_deref()).is_some_and(|name| names.contains(&name))
+    word.and_then(|word| word.name.as_deref())
+        .is_some_and(|name| names.contains(&name))
 }
 
 fn round_view(round: &rt::Round) -> RoundView {
     let failure = round.kind == rt::RoundKind::Failed
         || named(round.decision.as_ref(), &FAILED_DECISIONS)
-        || round.precheck.as_ref().is_some_and(|precheck| precheck.error.is_some())
-        || round.projects.iter().any(|project| named(project.action.as_ref(), &["launch_error"]));
+        || round
+            .precheck
+            .as_ref()
+            .is_some_and(|precheck| precheck.error.is_some())
+        || round
+            .projects
+            .iter()
+            .any(|project| named(project.action.as_ref(), &["launch_error"]));
     RoundView {
         kind: match round.kind {
             rt::RoundKind::Tick => RoundKind::Tick,
@@ -301,9 +380,22 @@ fn lock_view(lock: &rt::LockRow) -> LockRowView {
 }
 
 fn window_view(name: &str, window: &Window) -> WindowView {
-    let base = WindowView { name: name.to_owned(), state: WindowState::Unknown, used_pct: None, remaining_pct: None, reset: None, reset_in_s: None, reason: None };
+    let base = WindowView {
+        name: name.to_owned(),
+        state: WindowState::Unknown,
+        used_pct: None,
+        remaining_pct: None,
+        reset: None,
+        reset_in_s: None,
+        reason: None,
+    };
     match window {
-        Window::Open { used_pct, remaining_pct, reset, reset_in_s } => WindowView {
+        Window::Open {
+            used_pct,
+            remaining_pct,
+            reset,
+            reset_in_s,
+        } => WindowView {
             state: WindowState::Open,
             used_pct: Some(*used_pct),
             remaining_pct: Some(*remaining_pct),
@@ -311,8 +403,19 @@ fn window_view(name: &str, window: &Window) -> WindowView {
             reset_in_s: Some(*reset_in_s),
             ..base
         },
-        Window::NotOpen { used_pct, remaining_pct } => WindowView { state: WindowState::NotOpen, used_pct: Some(*used_pct), remaining_pct: Some(*remaining_pct), ..base },
-        Window::Unknown { reason } => WindowView { reason: Some(reason.clone()), ..base },
+        Window::NotOpen {
+            used_pct,
+            remaining_pct,
+        } => WindowView {
+            state: WindowState::NotOpen,
+            used_pct: Some(*used_pct),
+            remaining_pct: Some(*remaining_pct),
+            ..base
+        },
+        Window::Unknown { reason } => WindowView {
+            reason: Some(reason.clone()),
+            ..base
+        },
     }
 }
 
@@ -320,8 +423,18 @@ fn window_view(name: &str, window: &Window) -> WindowView {
 /// console says «not measured» and never a missing number.
 pub fn budget_view(read: Option<Result<Reading, String>>) -> BudgetView {
     match read {
-        None => BudgetView { read: false, generated: None, providers: Vec::new(), error: None },
-        Some(Err(error)) => BudgetView { read: true, generated: None, providers: Vec::new(), error: Some(error) },
+        None => BudgetView {
+            read: false,
+            generated: None,
+            providers: Vec::new(),
+            error: None,
+        },
+        Some(Err(error)) => BudgetView {
+            read: true,
+            generated: None,
+            providers: Vec::new(),
+            error: Some(error),
+        },
         Some(Ok(reading)) => BudgetView {
             read: true,
             generated: reading.generated.clone(),
@@ -337,7 +450,11 @@ pub fn budget_view(read: Option<Result<Reading, String>>) -> BudgetView {
                     },
                     plan: usage.plan.clone(),
                     reason: usage.reason.clone(),
-                    windows: usage.windows.iter().map(|(name, window)| window_view(name, window)).collect(),
+                    windows: usage
+                        .windows
+                        .iter()
+                        .map(|(name, window)| window_view(name, window))
+                        .collect(),
                 })
                 .collect(),
             error: None,
@@ -362,7 +479,10 @@ fn problem(problem: rt::Problem) -> DossierProblem {
 /// A warning of `regia-git` in the brief's shape; a warning without a project is filed under its folder.
 fn dossier_view(warning: &Warning) -> DossierView {
     DossierView {
-        project: warning.project.clone().unwrap_or_else(|| warning.folder.clone()),
+        project: warning
+            .project
+            .clone()
+            .unwrap_or_else(|| warning.folder.clone()),
         folder: warning.folder.clone(),
         problem: problem(warning.problem),
         branch: warning.branch.clone(),
@@ -379,43 +499,86 @@ fn projects_view(dossier: Option<Dossiers>, rounds: &[rt::Round]) -> ProjectsVie
         Some(Err(error)) => (true, Some(error), Vec::new(), Vec::new()),
         Some(Ok((ids, warnings))) => (true, None, ids, warnings),
     };
-    let blank = |project: &str| ProjectCardView { project: project.to_owned(), dossier: Vec::new(), last: None, last_t: None };
+    let blank = |project: &str| ProjectCardView {
+        project: project.to_owned(),
+        dossier: Vec::new(),
+        last: None,
+        last_t: None,
+    };
     let mut cards: BTreeMap<String, ProjectCardView> = BTreeMap::new();
     for id in &ids {
         cards.entry(id.clone()).or_insert_with(|| blank(id));
     }
     for warning in &warnings {
         let view = dossier_view(warning);
-        cards.entry(view.project.clone()).or_insert_with(|| blank(&view.project)).dossier.push(view);
+        cards
+            .entry(view.project.clone())
+            .or_insert_with(|| blank(&view.project))
+            .dossier
+            .push(view);
     }
     for round in rounds.iter().rev() {
-        for seen in round.projects.iter().filter(|seen| !seen.project.is_empty()) {
-            let card = cards.entry(seen.project.clone()).or_insert_with(|| blank(&seen.project));
+        for seen in round
+            .projects
+            .iter()
+            .filter(|seen| !seen.project.is_empty())
+        {
+            let card = cards
+                .entry(seen.project.clone())
+                .or_insert_with(|| blank(&seen.project));
             if card.last.is_none() {
                 card.last = Some(row(seen));
                 card.last_t.clone_from(&round.t);
             }
         }
     }
-    ProjectsView { read, error, cards: cards.into_values().collect() }
+    ProjectsView {
+        read,
+        error,
+        cards: cards.into_values().collect(),
+    }
 }
 
 fn warnings_view(warnings: rt::ControllerWarnings) -> ControllerView {
     ControllerView {
         last_round: warnings.last_round,
         stale: warnings.stale,
-        budget: warnings.budget.map(|budget| ControllerBudgetView { rounds: budget.rounds, since: budget.since, reason: budget.reason }),
-        to_open: warnings.to_open.into_iter().map(|open| ControllerToOpenView { name: open.name, folder: open.folder, prompt: open.prompt, reason: open.reason }).collect(),
+        budget: warnings.budget.map(|budget| ControllerBudgetView {
+            rounds: budget.rounds,
+            since: budget.since,
+            reason: budget.reason,
+        }),
+        to_open: warnings
+            .to_open
+            .into_iter()
+            .map(|open| ControllerToOpenView {
+                name: open.name,
+                folder: open.folder,
+                prompt: open.prompt,
+                reason: open.reason,
+            })
+            .collect(),
         to_resume: warnings
             .to_resume
             .into_iter()
-            .map(|resume| ControllerToResumeView { project: resume.project, session: resume.session, resumes: resume.resumes, how: resume.how, reason: resume.reason })
+            .map(|resume| ControllerToResumeView {
+                project: resume.project,
+                session: resume.session,
+                resumes: resume.resumes,
+                how: resume.how,
+                reason: resume.reason,
+            })
             .collect(),
     }
 }
 
 /// The feed at `now`, with the newest `cursor` rounds of the log.
-pub fn feed(host: &ControllerHost, reads: &ConsoleReads, cursor: Option<u32>, now: chrono::DateTime<chrono::FixedOffset>) -> Result<ConsoleFeedView, String> {
+pub fn feed(
+    host: &ControllerHost,
+    reads: &ConsoleReads,
+    cursor: Option<u32>,
+    now: chrono::DateTime<chrono::FixedOffset>,
+) -> Result<ConsoleFeedView, String> {
     let folder: PathBuf = host.folder()?;
     let limit = cursor.unwrap_or(ROUNDS).clamp(1, ROUNDS_MAX) as usize;
     let mut rounds = rt::rounds(&folder, limit + 1);
@@ -457,7 +620,9 @@ pub fn set_controller_state<R: Runtime>(
     action: ControllerAction,
 ) -> Result<ControllerStatusView, String> {
     let catalog = Catalog::new(store.load().speaks());
-    let confirm: Arc<dyn Confirm> = host.confirm_override().unwrap_or_else(|| Arc::new(Native { app: app.clone() }));
+    let confirm: Arc<dyn Confirm> = host
+        .confirm_override()
+        .unwrap_or_else(|| Arc::new(Native { app: app.clone() }));
     let status = match action {
         ControllerAction::Start => host.start(confirm.as_ref(), &catalog),
         ControllerAction::Pause => host.pause(),
@@ -471,7 +636,11 @@ pub fn set_controller_state<R: Runtime>(
 
 /// Off the main thread: the first read of the log and the registry takes a moment.
 #[tauri::command(async)]
-pub fn get_console_feed(host: State<'_, ControllerHost>, reads: State<'_, ConsoleReads>, cursor: Option<u32>) -> Result<ConsoleFeedView, String> {
+pub fn get_console_feed(
+    host: State<'_, ControllerHost>,
+    reads: State<'_, ConsoleReads>,
+    cursor: Option<u32>,
+) -> Result<ConsoleFeedView, String> {
     feed(&host, &reads, cursor, chrono::Local::now().fixed_offset())
 }
 

@@ -10,8 +10,8 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::hash::{BuildHasher, Hasher, RandomState};
 use std::path::PathBuf;
-use std::sync::{Mutex, MutexGuard};
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Mutex, MutexGuard};
 
 use regia_core::{Registry, Tracker, TrackerBinding, TrackerConfigV1, project_entry};
 use regia_github::GhTracker;
@@ -20,7 +20,10 @@ use regia_store::{CursorName, Fenced, Holder, ProjectId, Store, Ttl, WallTime};
 use serde_json::{Map, Value, json};
 
 use super::words::format as words;
-use super::{AliveStep, ControllerLock, Folders, LaunchedStep, Liveness, LockLost, Precheck, PrecheckRun, Signals, StateError, Steps, iso};
+use super::{
+    AliveStep, ControllerLock, Folders, LaunchedStep, Liveness, LockLost, Precheck, PrecheckRun,
+    Signals, StateError, Steps, iso,
+};
 use crate::precheck::{Fault, Verdict, evaluate, live_sources_in};
 
 /// How long the controller's lock lasts from a renewal: the prototype's `LOCK_TTL_S`, the TTL both languages
@@ -40,9 +43,13 @@ pub struct NativePrecheck {
 
 impl Precheck for NativePrecheck {
     fn run(&self, projects: &[String], _timeout_s: f64) -> PrecheckRun {
-        let options = crate::precheck::Options { projects: projects.to_vec(), ..crate::precheck::Options::default() };
+        let options = crate::precheck::Options {
+            projects: projects.to_vec(),
+            ..crate::precheck::Options::default()
+        };
         let now = self.fixed.unwrap_or_else(WallTime::now);
-        let verdict = match live_sources_in(self.folder.as_deref(), options.deadline_s, self.fixed) {
+        let verdict = match live_sources_in(self.folder.as_deref(), options.deadline_s, self.fixed)
+        {
             Ok(sources) => evaluate(&sources, &options, now),
             Err(detail) => Verdict::of_fault(&Fault::internal(detail)),
         };
@@ -60,10 +67,17 @@ pub struct TrackerFolders {
 
 impl Folders for TrackerFolders {
     fn folders(&self) -> Result<BTreeMap<String, Option<String>>, String> {
-        let dossier = std::env::var_os(prototype_env_var("HOME")).filter(|value| !value.is_empty()).map(PathBuf::from);
+        let dossier = std::env::var_os(prototype_env_var("HOME"))
+            .filter(|value| !value.is_empty())
+            .map(PathBuf::from);
         let state = self.folder.clone().or_else(state_dir);
         // An anchor that stops the file is said in the catalog's words (#750): the error of the launch's row.
-        let config = TrackerConfigV1::load(state.as_deref(), dossier.as_deref(), config_dir().as_deref()).map_err(|error| crate::detected(&error))?;
+        let config = TrackerConfigV1::load(
+            state.as_deref(),
+            dossier.as_deref(),
+            config_dir().as_deref(),
+        )
+        .map_err(|error| crate::detected(&error))?;
         let binding = TrackerBinding::new(&config).map_err(|error| crate::detected(&error))?;
         let tracker = GhTracker::new(&config);
         let mut folders = BTreeMap::new();
@@ -74,7 +88,8 @@ impl Folders for TrackerFolders {
             if !task.objective {
                 continue;
             }
-            let entry = project_entry(&task, &Registry::parse(&body), &config.owner).map_err(|error| error.to_string())?;
+            let entry = project_entry(&task, &Registry::parse(&body), &config.owner)
+                .map_err(|error| error.to_string())?;
             let text = |key: &str| entry.get(key).and_then(Value::as_str).map(str::to_owned);
             if let Some(id) = text("id") {
                 folders.insert(id, text("folder"));
@@ -90,7 +105,9 @@ impl Folders for TrackerFolders {
 #[cfg(unix)]
 #[must_use]
 pub fn process_alive(pid: u32) -> bool {
-    let Ok(pid) = libc::pid_t::try_from(pid) else { return false };
+    let Ok(pid) = libc::pid_t::try_from(pid) else {
+        return false;
+    };
     if pid <= 0 {
         return false;
     }
@@ -112,7 +129,9 @@ pub fn process_alive(pid: u32) -> bool {
     use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
 
     use windows_sys::Win32::Foundation::{ERROR_ACCESS_DENIED, STILL_ACTIVE};
-    use windows_sys::Win32::System::Threading::{GetExitCodeProcess, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION};
+    use windows_sys::Win32::System::Threading::{
+        GetExitCodeProcess, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION,
+    };
 
     if pid == 0 {
         return false;
@@ -120,7 +139,8 @@ pub fn process_alive(pid: u32) -> bool {
     // SAFETY: OpenProcess takes plain values; a handle it returns is owned from here.
     let raw = unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid) };
     if raw.is_null() {
-        return std::io::Error::last_os_error().raw_os_error() == i32::try_from(ERROR_ACCESS_DENIED).ok();
+        return std::io::Error::last_os_error().raw_os_error()
+            == i32::try_from(ERROR_ACCESS_DENIED).ok();
     }
     // SAFETY: a non-null handle OpenProcess just returned, owned by no one else.
     let handle = unsafe { OwnedHandle::from_raw_handle(raw) };
@@ -170,7 +190,8 @@ impl Liveness for Processes {
 }
 
 fn reserved() -> Result<ProjectId, StateError> {
-    ProjectId::new(words().reserved_project.clone()).map_err(|error| StateError::Failed(error.to_string()))
+    ProjectId::new(words().reserved_project.clone())
+        .map_err(|error| StateError::Failed(error.to_string()))
 }
 
 /// The lock passed to someone else, or to nobody: `what` was neither read nor written.
@@ -180,11 +201,16 @@ fn lost(what: &str, holder: Option<&Value>) -> StateError {
         Some(other) => format!("{other} holds it"),
         None => "nobody holds it".to_owned(),
     };
-    StateError::LockLost(LockLost(format!("the controller's lock is no longer ours ({now}): {what} is left alone")))
+    StateError::LockLost(LockLost(format!(
+        "the controller's lock is no longer ours ({now}): {what} is left alone"
+    )))
 }
 
 /// What became of an operation as the lock's holder.
-fn fenced<T>(outcome: Result<Fenced<T>, regia_store::StoreError>, what: &str) -> Result<T, StateError> {
+fn fenced<T>(
+    outcome: Result<Fenced<T>, regia_store::StoreError>,
+    what: &str,
+) -> Result<T, StateError> {
     match outcome {
         Ok(Fenced::Done(value)) => Ok(value),
         Ok(Fenced::LockLost { holder }) => Err(lost(what, holder.as_ref())),
@@ -208,7 +234,8 @@ impl StoreLock {
 
 impl ControllerLock for StoreLock {
     fn renew(&self) -> Result<(), StateError> {
-        let ttl = Ttl::from_secs(LOCK_TTL_S).map_err(|error| StateError::Failed(error.to_string()))?;
+        let ttl =
+            Ttl::from_secs(LOCK_TTL_S).map_err(|error| StateError::Failed(error.to_string()))?;
         match self.store.renew_lock(&reserved()?, &self.holder, ttl) {
             Ok(outcome) if outcome.is_ok() => Ok(()),
             Ok(outcome) => Err(StateError::LockLost(LockLost(format!(
@@ -242,9 +269,13 @@ impl Signals for StoreSignals {
     fn postpone(&self, project: &str, value: Value) -> Result<(), StateError> {
         let failed = |error: String| StateError::Failed(error);
         let project = ProjectId::new(project).map_err(|error| failed(error.to_string()))?;
-        let name = CursorName::new(words().postpone.cursor.clone()).map_err(|error| failed(error.to_string()))?;
+        let name = CursorName::new(words().postpone.cursor.clone())
+            .map_err(|error| failed(error.to_string()))?;
         let lock = reserved()?;
-        let written = self.store.as_holder(&lock, &self.holder).write_cursor(&project, &name, |_| (Some(value), ()));
+        let written =
+            self.store
+                .as_holder(&lock, &self.holder)
+                .write_cursor(&project, &name, |_| (Some(value), ()));
         fenced(written, "the postponement")
     }
 }
@@ -255,7 +286,11 @@ pub fn random_id() -> String {
     static COUNTER: AtomicU64 = AtomicU64::new(0);
     let mut hasher = RandomState::new().build_hasher();
     hasher.write_u64(COUNTER.fetch_add(1, Ordering::Relaxed));
-    hasher.write_u128(std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |since| since.as_nanos()));
+    hasher.write_u128(
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |since| since.as_nanos()),
+    );
     format!("{:08x}", hasher.finish() & 0xffff_ffff)
 }
 
@@ -299,19 +334,26 @@ struct Memory {
 }
 
 fn registry_cursor() -> Result<CursorName, StateError> {
-    CursorName::new(words().registry.cursor.clone()).map_err(|error| StateError::Failed(error.to_string()))
+    CursorName::new(words().registry.cursor.clone())
+        .map_err(|error| StateError::Failed(error.to_string()))
 }
 
 /// The records of a stored registry; none when it is missing or does not read as one.
 fn stored_records(doc: &Value) -> Map<String, Value> {
-    doc.get(&words().registry.steps).and_then(Value::as_object).cloned().unwrap_or_default()
+    doc.get(&words().registry.steps)
+        .and_then(Value::as_object)
+        .cloned()
+        .unwrap_or_default()
 }
 
 /// The records as the next read of the state gives them back: written and read as `regia-store` writes and reads a
 /// cursor, with `serde_json` both ways, so each number is the one that read will give, whatever its digits do on the
 /// way (#764).
 fn read_back(records: &Map<String, Value>) -> Map<String, Value> {
-    serde_json::to_string(records).ok().and_then(|text| serde_json::from_str(&text).ok()).unwrap_or_else(|| records.clone())
+    serde_json::to_string(records)
+        .ok()
+        .and_then(|text| serde_json::from_str(&text).ok())
+        .unwrap_or_else(|| records.clone())
 }
 
 /// The line of `controller.log` of a save that dropped changes (#764): the tick's version, the instant the save was
@@ -319,7 +361,10 @@ fn read_back(records: &Map<String, Value>) -> Map<String, Value> {
 /// within a tick, so this line comes before the tick's own, which its host writes once the tick ended.
 fn drop_line(counts: &BTreeMap<String, u32>, dropped: &BTreeSet<String>, at: f64) -> Value {
     let (head, r) = (&words().record, &words().registry);
-    let keys: Map<String, Value> = dropped.iter().map(|key| (key.clone(), json!(counts.get(key).copied().unwrap_or(1)))).collect();
+    let keys: Map<String, Value> = dropped
+        .iter()
+        .map(|key| (key.clone(), json!(counts.get(key).copied().unwrap_or(1))))
+        .collect();
     json!({head.v.as_str(): words().version, head.t.as_str(): iso(at), head.decision.as_str(): r.drop_decision, r.dropped.as_str(): keys})
 }
 
@@ -327,11 +372,21 @@ fn drop_line(counts: &BTreeMap<String, u32>, dropped: &BTreeSet<String>, at: f64
 fn keep_recent(records: &mut Map<String, Value>, at: f64) {
     let r = &words().registry;
     let states = &r.states;
-    let open = [&states.launched, &states.suspended, &states.resuming, &states.to_resume];
+    let open = [
+        &states.launched,
+        &states.suspended,
+        &states.resuming,
+        &states.to_resume,
+    ];
     records.retain(|_, record| {
         let state = record.get(&r.record.state).and_then(Value::as_str);
-        let updated = record.get(&r.record.updated_t).and_then(Value::as_f64).filter(|updated| *updated != 0.0).unwrap_or(at);
-        state.is_some_and(|state| open.iter().any(|open| open.as_str() == state)) || at - updated < r.keep_finished_s
+        let updated = record
+            .get(&r.record.updated_t)
+            .and_then(Value::as_f64)
+            .filter(|updated| *updated != 0.0)
+            .unwrap_or(at);
+        state.is_some_and(|state| open.iter().any(|open| open.as_str() == state))
+            || at - updated < r.keep_finished_s
     });
 }
 
@@ -340,7 +395,11 @@ impl StoreSteps {
     /// the lock is taken.
     #[must_use]
     pub fn new(store: Store, holder: Holder) -> StoreSteps {
-        StoreSteps { store, holder, memory: Mutex::new(Memory::default()) }
+        StoreSteps {
+            store,
+            holder,
+            memory: Mutex::new(Memory::default()),
+        }
     }
 
     /// Reads the registry, in a transaction that first checks the lock is still `holder`'s: the number of records.
@@ -350,17 +409,29 @@ impl StoreSteps {
     /// The lock is not `holder`'s, or the state cannot be read.
     pub fn load(&self) -> Result<usize, StateError> {
         let (lock, name) = (reserved()?, registry_cursor()?);
-        let doc = fenced(self.store.as_holder(&lock, &self.holder).cursor(&lock, &name), "the steps registry")?;
+        let doc = fenced(
+            self.store
+                .as_holder(&lock, &self.holder)
+                .cursor(&lock, &name),
+            "the steps registry",
+        )?;
         let records = stored_records(&doc);
         let mut memory = self.memory()?;
-        *memory = Memory { bases: records.clone(), records, ..Memory::default() };
+        *memory = Memory {
+            bases: records.clone(),
+            records,
+            ..Memory::default()
+        };
         Ok(memory.records.len())
     }
 
     /// The records, by key.
     #[must_use]
     pub fn records(&self) -> Map<String, Value> {
-        self.memory.lock().map(|memory| memory.records.clone()).unwrap_or_default()
+        self.memory
+            .lock()
+            .map(|memory| memory.records.clone())
+            .unwrap_or_default()
     }
 
     /// The keys whose change a save dropped because the stored record was no longer the version the change started
@@ -368,7 +439,10 @@ impl StoreSteps {
     /// save that drops one says it in a line of `controller.log`, with these counts.
     #[must_use]
     pub fn dropped(&self) -> BTreeMap<String, u32> {
-        self.memory.lock().map(|memory| memory.dropped.clone()).unwrap_or_default()
+        self.memory
+            .lock()
+            .map(|memory| memory.dropped.clone())
+            .unwrap_or_default()
     }
 
     /// The steps a controller launched that are still launched, for the tick's memory after a restart, so the
@@ -383,14 +457,31 @@ impl StoreSteps {
             .into_iter()
             .filter_map(|(key, record)| {
                 let text = |name: &str| record.get(name).and_then(Value::as_str);
-                if text(&r.record.origin) != Some(r.origins.controller.as_str()) || text(&r.record.state) != Some(r.states.launched.as_str()) {
+                if text(&r.record.origin) != Some(r.origins.controller.as_str())
+                    || text(&r.record.state) != Some(r.states.launched.as_str())
+                {
                     return None;
                 }
                 let project = text(&r.record.project)?.to_owned();
-                let launched = record.get(&r.record.started_t).and_then(Value::as_f64).filter(|t| *t != 0.0);
-                let pid = record.get(&r.record.pid).and_then(Value::as_u64).and_then(|pid| u32::try_from(pid).ok());
+                let launched = record
+                    .get(&r.record.started_t)
+                    .and_then(Value::as_f64)
+                    .filter(|t| *t != 0.0);
+                let pid = record
+                    .get(&r.record.pid)
+                    .and_then(Value::as_u64)
+                    .and_then(|pid| u32::try_from(pid).ok());
                 let session = text(&r.record.session).map(str::to_owned);
-                Some((launched.unwrap_or(0.0), AliveStep { project, pid, t: launched.unwrap_or(started), session, key }))
+                Some((
+                    launched.unwrap_or(0.0),
+                    AliveStep {
+                        project,
+                        pid,
+                        t: launched.unwrap_or(started),
+                        session,
+                        key,
+                    },
+                ))
             })
             .collect();
         steps.sort_by(|a, b| a.0.total_cmp(&b.0));
@@ -398,31 +489,37 @@ impl StoreSteps {
     }
 
     fn memory(&self) -> Result<MutexGuard<'_, Memory>, StateError> {
-        self.memory.lock().map_err(|_| StateError::Failed("the registry's memory is poisoned".to_owned()))
+        self.memory
+            .lock()
+            .map_err(|_| StateError::Failed("the registry's memory is poisoned".to_owned()))
     }
 
     fn save(&self, memory: &mut Memory, at: f64) -> Result<(), StateError> {
         let (lock, name) = (reserved()?, registry_cursor()?);
         let r = &words().registry;
         let known: &Memory = memory;
-        let written = self.store.as_holder(&lock, &self.holder).write_cursor(&lock, &name, |stored| {
-            let mut merged = stored_records(&stored);
-            let mut dropped = BTreeSet::new();
-            for key in &known.changed {
-                // The version check: the stored record is still the one this change started from.
-                if merged.get(key) == known.bases.get(key) {
-                    match known.records.get(key) {
-                        Some(record) => merged.insert(key.clone(), record.clone()),
-                        None => merged.remove(key),
-                    };
-                } else {
-                    dropped.insert(key.clone());
-                }
-            }
-            keep_recent(&mut merged, at);
-            let doc = json!({r.v.as_str(): 1, r.steps.as_str(): Value::Object(merged.clone())});
-            (Some(doc), (merged, dropped))
-        });
+        let written =
+            self.store
+                .as_holder(&lock, &self.holder)
+                .write_cursor(&lock, &name, |stored| {
+                    let mut merged = stored_records(&stored);
+                    let mut dropped = BTreeSet::new();
+                    for key in &known.changed {
+                        // The version check: the stored record is still the one this change started from.
+                        if merged.get(key) == known.bases.get(key) {
+                            match known.records.get(key) {
+                                Some(record) => merged.insert(key.clone(), record.clone()),
+                                None => merged.remove(key),
+                            };
+                        } else {
+                            dropped.insert(key.clone());
+                        }
+                    }
+                    keep_recent(&mut merged, at);
+                    let doc =
+                        json!({r.v.as_str(): 1, r.steps.as_str(): Value::Object(merged.clone())});
+                    (Some(doc), (merged, dropped))
+                });
         let (merged, dropped) = fenced(written, "the steps registry")?;
         memory.bases = read_back(&merged);
         memory.records = merged;
@@ -436,7 +533,10 @@ impl StoreSteps {
         }
         if !dropped.is_empty() {
             // Not silent (#764), beside the database as the resume's lines: a log that cannot be written fails no tick.
-            let _ = crate::resident::append_line(self.store.folder(), &drop_line(&memory.dropped, &dropped, at));
+            let _ = crate::resident::append_line(
+                self.store.folder(),
+                &drop_line(&memory.dropped, &dropped, at),
+            );
         }
         Ok(())
     }
@@ -448,7 +548,11 @@ impl StoreSteps {
 pub fn new_record(step: &LaunchedStep<'_>, at: f64) -> (String, Value) {
     let (w, r) = (&words().registry.record, step.receipt);
     let own = r.adapter == words().adapters.own_sessions;
-    let resume = if own && (r.transcript.is_none() || r.session == r.surface_session) { None } else { r.session.clone() };
+    let resume = if own && (r.transcript.is_none() || r.session == r.surface_session) {
+        None
+    } else {
+        r.session.clone()
+    };
     let mut record = Map::new();
     record.insert(w.project.clone(), json!(step.project));
     record.insert(w.folder.clone(), json!(step.folder));
@@ -463,7 +567,10 @@ pub fn new_record(step: &LaunchedStep<'_>, at: f64) -> (String, Value) {
     record.insert(w.transcript.clone(), json!(r.transcript));
     record.insert(w.pid.clone(), json!(r.pid));
     record.insert(w.log.clone(), json!(r.log));
-    record.insert(w.marker.clone(), json!(if own { r.marker.clone() } else { None }));
+    record.insert(
+        w.marker.clone(),
+        json!(if own { r.marker.clone() } else { None }),
+    );
     record.insert(w.started_t.clone(), json!(at));
     record.insert(w.started.clone(), json!(iso(at)));
     record.insert(w.state.clone(), json!(words().registry.states.launched));
@@ -471,7 +578,9 @@ pub fn new_record(step: &LaunchedStep<'_>, at: f64) -> (String, Value) {
     record.insert(w.resumes.clone(), json!([]));
     let given = |id: &Option<String>| id.clone().filter(|id| !id.is_empty());
     #[allow(clippy::cast_possible_truncation)]
-    let id = given(&resume).or_else(|| given(&r.session)).unwrap_or_else(|| format!("t{}", at.trunc() as i64));
+    let id = given(&resume)
+        .or_else(|| given(&r.session))
+        .unwrap_or_else(|| format!("t{}", at.trunc() as i64));
     (format!("{}/{id}", step.project), Value::Object(record))
 }
 
@@ -488,7 +597,9 @@ impl Steps for StoreSteps {
     fn finished(&self, key: &str, at: f64) -> Result<(), StateError> {
         let r = &words().registry;
         let mut memory = self.memory()?;
-        let Some(Value::Object(record)) = memory.records.get_mut(key) else { return Ok(()) };
+        let Some(Value::Object(record)) = memory.records.get_mut(key) else {
+            return Ok(());
+        };
         if record.get(&r.record.state).and_then(Value::as_str) != Some(r.states.launched.as_str()) {
             return Ok(());
         }
@@ -503,8 +614,18 @@ impl Steps for StoreSteps {
         let busy = [r.states.suspended.as_str(), r.states.resuming.as_str()];
         StoreSteps::records(self)
             .values()
-            .filter(|record| record.get(&r.record.state).and_then(Value::as_str).is_some_and(|state| busy.contains(&state)))
-            .filter_map(|record| record.get(&r.record.project).and_then(Value::as_str).map(str::to_owned))
+            .filter(|record| {
+                record
+                    .get(&r.record.state)
+                    .and_then(Value::as_str)
+                    .is_some_and(|state| busy.contains(&state))
+            })
+            .filter_map(|record| {
+                record
+                    .get(&r.record.project)
+                    .and_then(Value::as_str)
+                    .map(str::to_owned)
+            })
             .collect()
     }
 

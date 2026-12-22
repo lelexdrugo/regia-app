@@ -196,7 +196,11 @@ impl Reference {
 
     /// [`Reference::render`], with a sentence of the catalog for the form of a reference that is no path:
     /// the reference as written, in backticks, then `: ` and the sentence.
-    pub fn render_with(&self, absent: &str, not_a_path: impl FnOnce(NotAPathForm) -> String) -> String {
+    pub fn render_with(
+        &self,
+        absent: &str,
+        not_a_path: impl FnOnce(NotAPathForm) -> String,
+    ) -> String {
         match self.kind {
             ReferenceKind::NotAPath(form) => format!("`{}`: {}", self.original, not_a_path(form)),
             _ => self.render_path(absent),
@@ -235,13 +239,18 @@ fn is_space(c: char) -> bool {
 /// Why `normalized`, a relative reference that is not the data's, is no path; `None` if it can be one. A
 /// space inside makes it a command, unless a file or folder of that name is in `folder`.
 fn not_a_path(normalized: &str, folder: &Path) -> Option<NotAPathForm> {
-    if let Some((_, form)) = format().forms.iter().find(|(pattern, _)| pattern.is_match(normalized)) {
+    if let Some((_, form)) = format()
+        .forms
+        .iter()
+        .find(|(pattern, _)| pattern.is_match(normalized))
+    {
         return Some(*form);
     }
     let trimmed = normalized.trim_matches(is_space);
     if trimmed.contains(is_space) {
         // An error reading the name is a name that is not there, as the prototype's `except`.
-        return (!folder.join(normalized).try_exists().unwrap_or(false)).then_some(NotAPathForm::Command);
+        return (!folder.join(normalized).try_exists().unwrap_or(false))
+            .then_some(NotAPathForm::Command);
     }
     None
 }
@@ -267,7 +276,9 @@ fn without_verbatim_prefix(path: PathBuf) -> PathBuf {
     let mut components = path.components();
     match components.next() {
         Some(Component::Prefix(prefix)) => match prefix.kind() {
-            std::path::Prefix::VerbatimDisk(letter) => PathBuf::from(format!("{}:", char::from(letter))).join(components.as_path()),
+            std::path::Prefix::VerbatimDisk(letter) => {
+                PathBuf::from(format!("{}:", char::from(letter))).join(components.as_path())
+            }
             _ => path,
         },
         _ => path,
@@ -289,7 +300,11 @@ pub fn resolve(reference: &str, folder: &Path) -> Reference {
     };
     let placeholder = data_placeholder();
     // A whole segment: `{placeholder}-copy/…` is a relative reference.
-    if normalized == placeholder || normalized.strip_prefix(placeholder).is_some_and(|rest| rest.starts_with('/')) {
+    if normalized == placeholder
+        || normalized
+            .strip_prefix(placeholder)
+            .is_some_and(|rest| rest.starts_with('/'))
+    {
         // With a root configured, the rest of the reference would resolve under it here.
         return unresolved(ReferenceKind::Data, Unresolved::DataRootNotConfigured);
     }
@@ -308,7 +323,10 @@ pub fn resolve(reference: &str, folder: &Path) -> Reference {
         return unresolved(ReferenceKind::Outside, Unresolved::LeavesTheDossier);
     }
     // As Python's paths join: no `.` parts, no separator at the end.
-    let relative: PathBuf = Path::new(&normalized).components().filter(|part| !matches!(part, Component::CurDir)).collect();
+    let relative: PathBuf = Path::new(&normalized)
+        .components()
+        .filter(|part| !matches!(part, Component::CurDir))
+        .collect();
     let raw = folder.join(&relative);
     let (Some(path), Some(base)) = (resolve_leniently(&raw), resolve_leniently(folder)) else {
         return unresolved(ReferenceKind::Relative, Unresolved::Absent);
@@ -320,5 +338,13 @@ pub fn resolve(reference: &str, folder: &Path) -> Reference {
     // On the path as written, not on the resolved one.
     let folder = raw.is_dir();
     let exists = folder || raw.is_file();
-    Reference { original, normalized, kind: ReferenceKind::Relative, path: Some(path), exists, folder, reason: (!exists).then_some(Unresolved::Absent) }
+    Reference {
+        original,
+        normalized,
+        kind: ReferenceKind::Relative,
+        path: Some(path),
+        exists,
+        folder,
+        reason: (!exists).then_some(Unresolved::Absent),
+    }
 }

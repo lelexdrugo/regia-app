@@ -57,12 +57,20 @@ static LIMIT: LazyLock<Regex> = LazyLock::new(|| {
 });
 
 /// Any limit message, with or without an hour that reads.
-static ANY_LIMIT: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)^\s*You['’]ve hit your [A-Za-z0-9 \-]{0,40}?limit").expect("the pattern of a limit"));
+static ANY_LIMIT: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"(?i)^\s*You['’]ve hit your [A-Za-z0-9 \-]{0,40}?limit")
+        .expect("the pattern of a limit")
+});
 
 /// Codex's hour, in the machine's local time.
-static CODEX_HOUR: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)try again at (\d{1,2}):(\d{2})\s*(AM|PM)").expect("the pattern of codex's hour"));
+static CODEX_HOUR: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"(?i)try again at (\d{1,2}):(\d{2})\s*(AM|PM)")
+        .expect("the pattern of codex's hour")
+});
 
-const MONTHS: [&str; 12] = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
+const MONTHS: [&str; 12] = [
+    "jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec",
+];
 
 /// What a transcript says of its session.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -162,7 +170,12 @@ pub fn system_offset(at: f64) -> Option<i32> {
     use chrono::{Offset as _, TimeZone as _};
     let micros = seconds_to_micros(at)?;
     let utc = chrono::DateTime::from_timestamp_micros(micros)?;
-    Some(chrono::Local.offset_from_utc_datetime(&utc.naive_utc()).fix().local_minus_utc())
+    Some(
+        chrono::Local
+            .offset_from_utc_datetime(&utc.naive_utc())
+            .fix()
+            .local_minus_utc(),
+    )
 }
 
 /// How a transcript is read: at `now`, with the grace of a resume under way and the machine's offset.
@@ -177,7 +190,11 @@ impl Reading {
     /// At `now`, with the prototype's grace and this machine's offset.
     #[must_use]
     pub fn at(now: f64) -> Reading {
-        Reading { now, grace_s: RESUME_GRACE_S, offset: system_offset }
+        Reading {
+            now,
+            grace_s: RESUME_GRACE_S,
+            offset: system_offset,
+        }
     }
 }
 
@@ -204,7 +221,10 @@ pub fn epoch(value: Option<&Value>) -> Option<f64> {
         Err(_) => {
             use chrono::TimeZone as _;
             let naive = chrono::NaiveDateTime::parse_from_str(text, "%Y-%m-%dT%H:%M:%S%.f").ok()?;
-            chrono::Local.from_local_datetime(&naive).earliest()?.with_timezone(&chrono::Utc)
+            chrono::Local
+                .from_local_datetime(&naive)
+                .earliest()?
+                .with_timezone(&chrono::Utc)
         }
     };
     #[allow(clippy::cast_precision_loss)]
@@ -214,7 +234,11 @@ pub fn epoch(value: Option<&Value>) -> Option<f64> {
 /// A number of seconds, or of milliseconds past 10¹¹, as some fields carry them; nothing else, not a boolean.
 fn epoch_seconds(value: Option<&Value>) -> Option<f64> {
     let number = value?.as_number()?.as_f64()?;
-    Some(if number > 1e11 { number / 1000.0 } else { number })
+    Some(if number > 1e11 {
+        number / 1000.0
+    } else {
+        number
+    })
 }
 
 fn cut(text: &str, chars: usize) -> String {
@@ -227,7 +251,10 @@ fn string(entry: &Map<String, Value>, key: &str) -> Option<String> {
 
 /// The text of a Claude entry: its content when it is a string, else its `text` blocks joined.
 fn text_of(entry: &Map<String, Value>) -> String {
-    let content = entry.get("message").and_then(Value::as_object).and_then(|message| message.get("content"));
+    let content = entry
+        .get("message")
+        .and_then(Value::as_object)
+        .and_then(|message| message.get("content"));
     match content {
         Some(Value::String(text)) => text.clone(),
         Some(Value::Array(blocks)) => blocks
@@ -283,28 +310,58 @@ pub fn reset_from_text(text: &str, reference: Option<f64>) -> Option<TextReset> 
     let zone = TimeZone::get(name).ok()?;
     let pm = captures.name("half")?.as_str().eq_ignore_ascii_case("pm");
     let hour = captures.name("hour")?.as_str().parse::<u32>().ok()? % 12 + if pm { 12 } else { 0 };
-    let minute = captures.name("minute").map_or(Some(0), |minute| minute.as_str().parse::<u32>().ok())?;
+    let minute = captures
+        .name("minute")
+        .map_or(Some(0), |minute| minute.as_str().parse::<u32>().ok())?;
     let (hour, minute) = (i8::try_from(hour).ok()?, i8::try_from(minute).ok()?);
-    let now = Timestamp::from_microsecond(seconds_to_micros(reference)?).ok()?.to_zoned(zone.clone());
-    let at = |year: i16, month: i8, day: i8| -> Option<Zoned> { DateTime::new(year, month, day, hour, minute, 0, 0).ok()?.to_zoned(zone.clone()).ok() };
+    let now = Timestamp::from_microsecond(seconds_to_micros(reference)?)
+        .ok()?
+        .to_zoned(zone.clone());
+    let at = |year: i16, month: i8, day: i8| -> Option<Zoned> {
+        DateTime::new(year, month, day, hour, minute, 0, 0)
+            .ok()?
+            .to_zoned(zone.clone())
+            .ok()
+    };
     let candidate = if let Some(month) = captures.name("month") {
-        let month = MONTHS.iter().position(|name| *name == month.as_str().to_lowercase())?;
-        let (month, day) = (i8::try_from(month + 1).ok()?, captures.name("day")?.as_str().parse::<i8>().ok()?);
+        let month = MONTHS
+            .iter()
+            .position(|name| *name == month.as_str().to_lowercase())?;
+        let (month, day) = (
+            i8::try_from(month + 1).ok()?,
+            captures.name("day")?.as_str().parse::<i8>().ok()?,
+        );
         let candidate = at(now.year(), month, day)?;
-        if candidate.timestamp() <= now.timestamp() { at(now.year().checked_add(1)?, month, day)? } else { candidate }
+        if candidate.timestamp() <= now.timestamp() {
+            at(now.year().checked_add(1)?, month, day)?
+        } else {
+            candidate
+        }
     } else {
         let candidate = at(now.year(), now.month(), now.day())?;
-        if candidate.timestamp() <= now.timestamp() { candidate.checked_add(Span::new().days(1)).ok()? } else { candidate }
+        if candidate.timestamp() <= now.timestamp() {
+            candidate.checked_add(Span::new().days(1)).ok()?
+        } else {
+            candidate
+        }
     };
     #[allow(clippy::cast_precision_loss)]
     let seconds = candidate.timestamp().as_second() as f64;
-    Some(TextReset { at: seconds, zone: name.to_owned() })
+    Some(TextReset {
+        at: seconds,
+        zone: name.to_owned(),
+    })
 }
 
 /// The limit of a Claude assistant entry, and its hour when a field gives it: the structured fields first, then a
 /// short message that is all a limit.
 fn claude_limit(entry: &Map<String, Value>) -> Option<(Source, Option<f64>)> {
-    let rejected = |field: Option<&Value>| field.and_then(Value::as_object).filter(|field| field.get("status").and_then(Value::as_str) == Some("rejected")).cloned();
+    let rejected = |field: Option<&Value>| {
+        field
+            .and_then(Value::as_object)
+            .filter(|field| field.get("status").and_then(Value::as_str) == Some("rejected"))
+            .cloned()
+    };
     if let Some(quota) = rejected(entry.get("quotaLimits")) {
         return Some((Source::QuotaLimits, epoch_seconds(quota.get("resetsAt"))));
     }
@@ -313,13 +370,17 @@ fn claude_limit(entry: &Map<String, Value>) -> Option<(Source, Option<f64>)> {
         return Some((Source::ApiErrorParams, epoch_seconds(info.get("resetsAt"))));
     }
     let text = text_of(entry);
-    let model = entry.get("message").and_then(Value::as_object).and_then(|message| message.get("model"));
+    let model = entry
+        .get("message")
+        .and_then(Value::as_object)
+        .and_then(|message| message.get("model"));
     let synthetic = match model {
         None | Some(Value::Null) => true,
         Some(Value::String(model)) => model == "<synthetic>",
         Some(_) => false,
     };
-    (text.chars().count() < LIMIT_TEXT_MAX && synthetic && ANY_LIMIT.is_match(&text)).then_some((Source::Text, None))
+    (text.chars().count() < LIMIT_TEXT_MAX && synthetic && ANY_LIMIT.is_match(&text))
+        .then_some((Source::Text, None))
 }
 
 fn claude(entries: &[Map<String, Value>], reading: &Reading) -> Analysis {
@@ -329,12 +390,17 @@ fn claude(entries: &[Map<String, Value>], reading: &Reading) -> Analysis {
     base.session = last("sessionId");
     base.entrypoint = last("entrypoint");
     let assistant = entries.iter().rposition(|entry| {
-        entry.get("type").and_then(Value::as_str) == Some("assistant") && entry.get("message").is_some_and(Value::is_object)
+        entry.get("type").and_then(Value::as_str) == Some("assistant")
+            && entry.get("message").is_some_and(Value::is_object)
     });
     let Some(at) = assistant else { return base };
     let entry = &entries[at];
     let Some((source, structured)) = claude_limit(entry) else {
-        return Analysis { state: State::Active, last_at: epoch(entry.get("timestamp")), ..base };
+        return Analysis {
+            state: State::Active,
+            last_at: epoch(entry.get("timestamp")),
+            ..base
+        };
     };
     let limit_at = epoch(entry.get("timestamp"));
     let text = text_of(entry);
@@ -344,7 +410,11 @@ fn claude(entries: &[Map<String, Value>], reading: &Reading) -> Analysis {
             resets = Some(found.at);
             zone = Some(Zone::Named(found.zone));
         }
-    } else if let Some(name) = LIMIT.captures(&text).and_then(|captures| captures.name("zone").map(|zone| zone.as_str().trim().to_owned())) {
+    } else if let Some(name) = LIMIT.captures(&text).and_then(|captures| {
+        captures
+            .name("zone")
+            .map(|zone| zone.as_str().trim().to_owned())
+    }) {
         zone = Some(Zone::Named(name));
     }
     let estimated = resets.is_none();
@@ -395,11 +465,18 @@ fn codex_local_hour(message: &str, limit_at: f64, offset: LocalOffset) -> Option
     let captures = CODEX_HOUR.captures(message)?;
     let pm = captures[3].eq_ignore_ascii_case("pm");
     let hour = captures[1].parse::<u32>().ok()? % 12 + if pm { 12 } else { 0 };
-    let minute = captures[2].parse::<u32>().ok().filter(|minute| *minute < 60)?;
+    let minute = captures[2]
+        .parse::<u32>()
+        .ok()
+        .filter(|minute| *minute < 60)?;
     let offset = f64::from(offset(limit_at)?);
     let day = ((limit_at + offset) / 86_400.0).floor() * 86_400.0;
     let candidate = day + f64::from(hour * 3600 + minute * 60) - offset;
-    Some(if candidate > limit_at { candidate } else { candidate + 86_400.0 })
+    Some(if candidate > limit_at {
+        candidate
+    } else {
+        candidate + 86_400.0
+    })
 }
 
 fn codex(entries: &[Map<String, Value>], reading: &Reading) -> Analysis {
@@ -408,7 +485,12 @@ fn codex(entries: &[Map<String, Value>], reading: &Reading) -> Analysis {
         .iter()
         .rev()
         .find(|entry| entry.get("type").and_then(Value::as_str) == Some("turn_context"))
-        .and_then(|entry| entry.get("payload").and_then(Value::as_object).and_then(|payload| string(payload, "cwd")));
+        .and_then(|entry| {
+            entry
+                .get("payload")
+                .and_then(Value::as_object)
+                .and_then(|payload| string(payload, "cwd"))
+        });
     let (mut end, mut resets) = (None, None);
     for (at, entry) in entries.iter().enumerate() {
         let payload = entry.get("payload").and_then(Value::as_object);
@@ -419,20 +501,36 @@ fn codex(entries: &[Map<String, Value>], reading: &Reading) -> Analysis {
         if kind != Some("event_msg") {
             continue;
         }
-        match payload.and_then(|payload| payload.get("type")).and_then(Value::as_str) {
+        match payload
+            .and_then(|payload| payload.get("type"))
+            .and_then(Value::as_str)
+        {
             Some("token_count") => {
-                let limits = payload.and_then(|payload| payload.get("rate_limits")).and_then(Value::as_object);
-                let primary = limits.and_then(|limits| limits.get("primary")).and_then(Value::as_object);
+                let limits = payload
+                    .and_then(|payload| payload.get("rate_limits"))
+                    .and_then(Value::as_object);
+                let primary = limits
+                    .and_then(|limits| limits.get("primary"))
+                    .and_then(Value::as_object);
                 if let Some(primary) = primary
-                    && primary.get("used_percent").and_then(Value::as_f64).unwrap_or(0.0) >= 100.0
+                    && primary
+                        .get("used_percent")
+                        .and_then(Value::as_f64)
+                        .unwrap_or(0.0)
+                        >= 100.0
                 {
                     resets = epoch_seconds(primary.get("resets_at"));
                 }
             }
             Some("task_started") => (end, resets) = (None, None),
             Some("task_complete") => {
-                let error = payload.and_then(|payload| payload.get("error")).and_then(Value::as_object);
-                match error.filter(|error| error.get("codex_error_info").and_then(Value::as_str) == Some("usage_limit_exceeded")) {
+                let error = payload
+                    .and_then(|payload| payload.get("error"))
+                    .and_then(Value::as_object);
+                match error.filter(|error| {
+                    error.get("codex_error_info").and_then(Value::as_str)
+                        == Some("usage_limit_exceeded")
+                }) {
                     Some(error) => end = Some((at, error.clone())),
                     None => (end, resets) = (None, None),
                 }
@@ -441,7 +539,14 @@ fn codex(entries: &[Map<String, Value>], reading: &Reading) -> Analysis {
         }
     }
     let Some((at, error)) = end else {
-        return Analysis { state: if entries.is_empty() { State::Empty } else { State::Active }, ..base };
+        return Analysis {
+            state: if entries.is_empty() {
+                State::Empty
+            } else {
+                State::Active
+            },
+            ..base
+        };
     };
     let limit_at = epoch(entries[at].get("timestamp"));
     let message = codex_message(&error);
@@ -477,7 +582,12 @@ pub fn analyze(path: &Path, service: ServiceId, reading: &Reading) -> Analysis {
     loop {
         let (entries, whole) = match tail_entries(path, part) {
             Ok(read) => read,
-            Err(error) => return Analysis { error: Some(error.to_string()), ..Analysis::of(State::Unreadable) },
+            Err(error) => {
+                return Analysis {
+                    error: Some(error.to_string()),
+                    ..Analysis::of(State::Unreadable)
+                };
+            }
         };
         let analysis = match service {
             ServiceId::Codex => codex(&entries, reading),
@@ -508,9 +618,17 @@ pub fn suspended_subagents(transcript: &Path, reading: &Reading) -> Vec<Subagent
     for file in jsonl_files(&folder) {
         let analysis = analyze(&file, ServiceId::Claude, reading);
         if analysis.state == State::Suspended {
-            let stem = file.file_stem().map(|stem| stem.to_string_lossy().into_owned()).unwrap_or_default();
+            let stem = file
+                .file_stem()
+                .map(|stem| stem.to_string_lossy().into_owned())
+                .unwrap_or_default();
             let id = stem.strip_prefix("agent-").unwrap_or(&stem).to_owned();
-            found.push(Subagent { id, resets: analysis.resets, limit_at: analysis.limit_at, transcript: file });
+            found.push(Subagent {
+                id,
+                resets: analysis.resets,
+                limit_at: analysis.limit_at,
+                transcript: file,
+            });
         }
     }
     found
@@ -546,13 +664,22 @@ const BEFORE_SLACK_S: f64 = 5.0;
 /// `after` is when the message of the resume was sent.
 #[must_use]
 pub fn resume_cause(path: &Path, after: Option<f64>) -> (ResumeCause, String) {
-    let Ok((entries, _)) = tail_entries(path, TAIL) else { return (ResumeCause::Nothing, String::new()) };
-    let kind = |entry: &Map<String, Value>| entry.get("type").and_then(Value::as_str).map(str::to_owned);
-    let Some(last) = entries.iter().rposition(|entry| kind(entry).as_deref() == Some("assistant") && claude_limit(entry).is_some()) else {
+    let Ok((entries, _)) = tail_entries(path, TAIL) else {
+        return (ResumeCause::Nothing, String::new());
+    };
+    let kind =
+        |entry: &Map<String, Value>| entry.get("type").and_then(Value::as_str).map(str::to_owned);
+    let Some(last) = entries.iter().rposition(|entry| {
+        kind(entry).as_deref() == Some("assistant") && claude_limit(entry).is_some()
+    }) else {
         return (ResumeCause::Nothing, String::new());
     };
     for entry in &entries[last + 1..] {
-        let said = if kind(entry).as_deref() == Some("user") { text_of(entry).trim().to_owned() } else { String::new() };
+        let said = if kind(entry).as_deref() == Some("user") {
+            text_of(entry).trim().to_owned()
+        } else {
+            String::new()
+        };
         if said.is_empty() || said.starts_with('<') {
             continue;
         }
@@ -562,7 +689,9 @@ pub fn resume_cause(path: &Path, after: Option<f64>) -> (ResumeCause, String) {
         {
             return (ResumeCause::Before, start);
         }
-        if said.starts_with("You have ") && cut(&said, ORCHESTRATION_CHARS).contains("orchestration message") {
+        if said.starts_with("You have ")
+            && cut(&said, ORCHESTRATION_CHARS).contains("orchestration message")
+        {
             return (ResumeCause::Message, start);
         }
         if said.starts_with(CONTINUE) {
@@ -575,7 +704,15 @@ pub fn resume_cause(path: &Path, after: Option<f64>) -> (ResumeCause, String) {
 
 /// The `.jsonl` files right in `folder`, sorted.
 fn jsonl_files(folder: &Path) -> Vec<PathBuf> {
-    children(folder).into_iter().filter(|path| path.is_file() && path.extension().is_some_and(|extension| extension == "jsonl")).collect()
+    children(folder)
+        .into_iter()
+        .filter(|path| {
+            path.is_file()
+                && path
+                    .extension()
+                    .is_some_and(|extension| extension == "jsonl")
+        })
+        .collect()
 }
 
 /// The modification time of a file, in seconds since the epoch.
@@ -588,7 +725,9 @@ pub fn modified(path: &Path) -> Option<f64> {
 
 /// Claude's folder of the transcripts of every working folder: `<its home>/projects`.
 fn claude_projects(env: &Env) -> Option<PathBuf> {
-    AgentService::known(ServiceId::Claude).home(env).map(|home| home.join("projects"))
+    AgentService::known(ServiceId::Claude)
+        .home(env)
+        .map(|home| home.join("projects"))
 }
 
 /// A session of a scan: a stopped one, or one with a stopped subagent.
@@ -609,13 +748,18 @@ pub struct Found {
 /// Claude's folders of transcripts for `folders`: each one's own and those of the worktrees nested in it (its name
 /// followed by `-`). With `exact`, its own only.
 fn transcript_folders(env: &Env, folders: &[String], exact: bool) -> Vec<(PathBuf, String)> {
-    let Some(projects) = claude_projects(env) else { return Vec::new() };
+    let Some(projects) = claude_projects(env) else {
+        return Vec::new();
+    };
     let mut out: Vec<(PathBuf, String)> = Vec::new();
     let all = children(&projects);
     for folder in folders {
         let slug = claude_slug(Path::new(folder));
         for dir in all.iter().filter(|dir| dir.is_dir()) {
-            let name = dir.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default();
+            let name = dir
+                .file_name()
+                .map(|name| name.to_string_lossy().into_owned())
+                .unwrap_or_default();
             let nested = !exact && name.starts_with(&format!("{slug}-"));
             if name == slug || nested {
                 // A later folder of the scan takes a transcript folder an earlier one took, keeping its place.
@@ -632,7 +776,14 @@ fn transcript_folders(env: &Env, folders: &[String], exact: bool) -> Vec<(PathBu
 /// The prototype's `scansiona`, read only: the stopped sessions and those with a stopped subagent in the transcripts of
 /// `folders` changed within `days`, by the hour they may go on. `chats` names the ones an app shows as chats.
 #[must_use]
-pub fn scan(env: &Env, folders: &[String], days: f64, reading: &Reading, chats: &BTreeMap<String, Option<String>>, exact: bool) -> Vec<Found> {
+pub fn scan(
+    env: &Env,
+    folders: &[String],
+    days: f64,
+    reading: &Reading,
+    chats: &BTreeMap<String, Option<String>>,
+    exact: bool,
+) -> Vec<Found> {
     let limit = reading.now - days * 86_400.0;
     let mut found = Vec::new();
     for (dir, folder) in transcript_folders(env, folders, exact) {
@@ -645,12 +796,34 @@ pub fn scan(env: &Env, folders: &[String], days: f64, reading: &Reading, chats: 
             if !analysis.stopped() && subagents.is_empty() {
                 continue;
             }
-            let session = file.file_stem().map(|stem| stem.to_string_lossy().into_owned()).unwrap_or_default();
-            let due = analysis.resets.is_some_and(|resets| resets != 0.0 && resets <= reading.now);
-            found.push(Found { chat: chats.get(&session).cloned().flatten(), session, transcript: file, folder: folder.clone(), analysis, subagents, due });
+            let session = file
+                .file_stem()
+                .map(|stem| stem.to_string_lossy().into_owned())
+                .unwrap_or_default();
+            let due = analysis
+                .resets
+                .is_some_and(|resets| resets != 0.0 && resets <= reading.now);
+            found.push(Found {
+                chat: chats.get(&session).cloned().flatten(),
+                session,
+                transcript: file,
+                folder: folder.clone(),
+                analysis,
+                subagents,
+                due,
+            });
         }
     }
-    let order = |found: &Found| (found.analysis.resets.and_then(iso).unwrap_or_else(|| "~".to_owned()), found.session.clone());
+    let order = |found: &Found| {
+        (
+            found
+                .analysis
+                .resets
+                .and_then(iso)
+                .unwrap_or_else(|| "~".to_owned()),
+            found.session.clone(),
+        )
+    };
     found.sort_by_key(order);
     found
 }
@@ -669,26 +842,56 @@ pub struct OptedIn {
 /// The prototype's `scopri_optin`: the sessions `sessions` names, and those of the folders `folders` changed within
 /// `days` of `now`. Nothing with both empty.
 #[must_use]
-pub fn opted_in(env: &Env, sessions: &[String], folders: &[String], days: f64, now: f64) -> Vec<OptedIn> {
+pub fn opted_in(
+    env: &Env,
+    sessions: &[String],
+    folders: &[String],
+    days: f64,
+    now: f64,
+) -> Vec<OptedIn> {
     if sessions.is_empty() && folders.is_empty() {
         return Vec::new();
     }
-    let Some(projects) = claude_projects(env) else { return Vec::new() };
-    let slugs: Vec<String> = folders.iter().map(|folder| claude_slug(Path::new(folder))).collect();
+    let Some(projects) = claude_projects(env) else {
+        return Vec::new();
+    };
+    let slugs: Vec<String> = folders
+        .iter()
+        .map(|folder| claude_slug(Path::new(folder)))
+        .collect();
     let limit = now - days * 86_400.0;
     let mut found = Vec::new();
     for dir in children(&projects).into_iter().filter(|dir| dir.is_dir()) {
-        let name = dir.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default();
+        let name = dir
+            .file_name()
+            .map(|name| name.to_string_lossy().into_owned())
+            .unwrap_or_default();
         let by_folder = slugs.iter().position(|slug| *slug == name);
         for file in jsonl_files(&dir) {
-            let session = file.file_stem().map(|stem| stem.to_string_lossy().into_owned()).unwrap_or_default();
+            let session = file
+                .file_stem()
+                .map(|stem| stem.to_string_lossy().into_owned())
+                .unwrap_or_default();
             let changed = modified(&file);
-            if !(sessions.contains(&session) || (by_folder.is_some() && changed.is_some_and(|at| at >= limit))) {
+            if !(sessions.contains(&session)
+                || (by_folder.is_some() && changed.is_some_and(|at| at >= limit)))
+            {
                 continue;
             }
             let analysis = analyze(&file, ServiceId::Claude, &Reading::at(now));
-            let Some(cwd) = analysis.cwd.filter(|cwd| !cwd.is_empty()).or_else(|| by_folder.map(|at| folders[at].clone())) else { continue };
-            found.push(OptedIn { session, transcript: file, cwd, modified: changed.unwrap_or(0.0) });
+            let Some(cwd) = analysis
+                .cwd
+                .filter(|cwd| !cwd.is_empty())
+                .or_else(|| by_folder.map(|at| folders[at].clone()))
+            else {
+                continue;
+            };
+            found.push(OptedIn {
+                session,
+                transcript: file,
+                cwd,
+                modified: changed.unwrap_or(0.0),
+            });
         }
     }
     found
@@ -700,12 +903,24 @@ mod tests {
 
     #[test]
     fn an_hour_in_milliseconds_reads_as_seconds_and_a_boolean_is_no_hour() {
-        assert_eq!(epoch_seconds(Some(&serde_json::json!(1_792_616_400_000_u64))), Some(1_792_616_400.0));
-        assert_eq!(epoch_seconds(Some(&serde_json::json!(1_792_616_400))), Some(1_792_616_400.0));
+        assert_eq!(
+            epoch_seconds(Some(&serde_json::json!(1_792_616_400_000_u64))),
+            Some(1_792_616_400.0)
+        );
+        assert_eq!(
+            epoch_seconds(Some(&serde_json::json!(1_792_616_400))),
+            Some(1_792_616_400.0)
+        );
         assert_eq!(epoch_seconds(Some(&serde_json::json!(true))), None);
         assert_eq!(epoch_seconds(Some(&serde_json::json!("1792616400"))), None);
-        assert_eq!(epoch(Some(&serde_json::json!("2026-10-21T21:00:00.000Z"))), Some(1_792_616_400.0));
-        assert_eq!(iso(1_792_616_400.9).as_deref(), Some("2026-10-21T21:00:00Z"));
+        assert_eq!(
+            epoch(Some(&serde_json::json!("2026-10-21T21:00:00.000Z"))),
+            Some(1_792_616_400.0)
+        );
+        assert_eq!(
+            iso(1_792_616_400.9).as_deref(),
+            Some("2026-10-21T21:00:00Z")
+        );
     }
 
     #[test]
@@ -713,9 +928,18 @@ mod tests {
         let plus_one: LocalOffset = |_| Some(3600);
         // 04:00Z is 05:00 at +01:00: 5:30 AM is half an hour later; 4:30 AM is the next day's.
         let limit = 1_792_555_200.0;
-        assert_eq!(codex_local_hour("try again at 5:30 AM.", limit, plus_one), Some(limit + 1800.0));
-        assert_eq!(codex_local_hour("Try again at 4:30 am", limit, plus_one), Some(limit + 86_400.0 - 1800.0));
-        assert_eq!(codex_local_hour("try again at 5:75 AM", limit, plus_one), None);
+        assert_eq!(
+            codex_local_hour("try again at 5:30 AM.", limit, plus_one),
+            Some(limit + 1800.0)
+        );
+        assert_eq!(
+            codex_local_hour("Try again at 4:30 am", limit, plus_one),
+            Some(limit + 86_400.0 - 1800.0)
+        );
+        assert_eq!(
+            codex_local_hour("try again at 5:75 AM", limit, plus_one),
+            None
+        );
         assert_eq!(codex_local_hour("try again later", limit, plus_one), None);
     }
 
@@ -727,21 +951,72 @@ mod tests {
         let entry = |kind: &str, secs: f64, text: &str| serde_json::json!({"type": kind, "timestamp": at(secs), "message": {"role": kind, "content": [{"type": "text", "text": text}]}});
         let limit = serde_json::json!({"type": "assistant", "timestamp": at(200.0), "message": {"role": "assistant", "model": "<synthetic>", "content": [{"type": "text", "text": "You've hit your session limit"}]},
                                        "quotaLimits": {"status": "rejected", "resetsAt": 400}});
-        let base = [entry("assistant", 100.0, "done"), limit, entry("user", 210.0, "<task-notification>x</task-notification>")];
-        let folder = std::env::temp_dir().join(format!("regia-resume-cause-{}", std::process::id()));
+        let base = [
+            entry("assistant", 100.0, "done"),
+            limit,
+            entry("user", 210.0, "<task-notification>x</task-notification>"),
+        ];
+        let folder =
+            std::env::temp_dir().join(format!("regia-resume-cause-{}", std::process::id()));
         std::fs::create_dir_all(&folder).unwrap();
         let cause = |extra: &[serde_json::Value], after: f64| {
             let path = folder.join("cause.jsonl");
-            let text: String = base.iter().chain(extra).map(|value| format!("{value}\n")).collect();
+            let text: String = base
+                .iter()
+                .chain(extra)
+                .map(|value| format!("{value}\n"))
+                .collect();
             std::fs::write(&path, text).unwrap();
             resume_cause(&path, Some(after)).0
         };
-        assert_eq!(cause(&[entry("assistant", 220.0, "on it")], 0.0), ResumeCause::Nothing);
-        assert_eq!(cause(&[entry("user", 230.0, "Continue where you left off."), entry("assistant", 240.0, "on it")], 0.0), ResumeCause::Continue);
-        assert_eq!(cause(&[entry("user", 230.0, "Continue where you left off."), entry("assistant", 240.0, "on it")], 300.0), ResumeCause::Before);
-        assert_eq!(cause(&[entry("user", 230.0, "You have 2 orchestration messages."), entry("assistant", 240.0, "on it")], 0.0), ResumeCause::Message);
-        assert_eq!(cause(&[entry("user", 230.0, "Go on, the limit is reset"), entry("assistant", 240.0, "on it")], 0.0), ResumeCause::Other);
-        assert_eq!(resume_cause(&folder.join("none.jsonl"), None), (ResumeCause::Nothing, String::new()));
+        assert_eq!(
+            cause(&[entry("assistant", 220.0, "on it")], 0.0),
+            ResumeCause::Nothing
+        );
+        assert_eq!(
+            cause(
+                &[
+                    entry("user", 230.0, "Continue where you left off."),
+                    entry("assistant", 240.0, "on it")
+                ],
+                0.0
+            ),
+            ResumeCause::Continue
+        );
+        assert_eq!(
+            cause(
+                &[
+                    entry("user", 230.0, "Continue where you left off."),
+                    entry("assistant", 240.0, "on it")
+                ],
+                300.0
+            ),
+            ResumeCause::Before
+        );
+        assert_eq!(
+            cause(
+                &[
+                    entry("user", 230.0, "You have 2 orchestration messages."),
+                    entry("assistant", 240.0, "on it")
+                ],
+                0.0
+            ),
+            ResumeCause::Message
+        );
+        assert_eq!(
+            cause(
+                &[
+                    entry("user", 230.0, "Go on, the limit is reset"),
+                    entry("assistant", 240.0, "on it")
+                ],
+                0.0
+            ),
+            ResumeCause::Other
+        );
+        assert_eq!(
+            resume_cause(&folder.join("none.jsonl"), None),
+            (ResumeCause::Nothing, String::new())
+        );
         let _ = std::fs::remove_dir_all(&folder);
     }
 }

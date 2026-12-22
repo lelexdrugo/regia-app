@@ -151,20 +151,67 @@ pub(crate) enum RecordCommand {
 /// `moviola`: the command's JSON on stdout and exit 0, or the catalog's sentence on stderr and exit 1.
 pub(crate) fn run(command: MoviolaCommand, catalog: &Catalog) -> Result<ExitCode, String> {
     let outcome = match command {
-        MoviolaCommand::Consolidate { project, registry } => consolidate(&project, registry.as_deref(), catalog)
-            .and_then(|outcome| serde_json::to_string_pretty(&contract(&outcome)).map_err(|error| error.to_string())),
-        MoviolaCommand::Due { project, registry, manual, tracker } => writers::due(&project, registry.as_deref(), manual, tracker.as_deref(), catalog),
-        MoviolaCommand::Collect { project, registry, since, tracker } => {
-            writers::collect(&project, registry.as_deref(), since.as_deref(), tracker.as_deref(), catalog)
+        MoviolaCommand::Consolidate { project, registry } => {
+            consolidate(&project, registry.as_deref(), catalog).and_then(|outcome| {
+                serde_json::to_string_pretty(&contract(&outcome)).map_err(|error| error.to_string())
+            })
         }
-        MoviolaCommand::Record { what: RecordCommand::Milestone { project, registry, file, ts } } => {
+        MoviolaCommand::Due {
+            project,
+            registry,
+            manual,
+            tracker,
+        } => writers::due(
+            &project,
+            registry.as_deref(),
+            manual,
+            tracker.as_deref(),
+            catalog,
+        ),
+        MoviolaCommand::Collect {
+            project,
+            registry,
+            since,
+            tracker,
+        } => writers::collect(
+            &project,
+            registry.as_deref(),
+            since.as_deref(),
+            tracker.as_deref(),
+            catalog,
+        ),
+        MoviolaCommand::Record {
+            what:
+                RecordCommand::Milestone {
+                    project,
+                    registry,
+                    file,
+                    ts,
+                },
+        } => {
             writers::record_milestone(&project, registry.as_deref(), &file, ts.as_deref(), catalog)
         }
-        MoviolaCommand::Record { what: RecordCommand::Direction { project, registry, file } } => {
-            writers::record_direction(&project, registry.as_deref(), &file, catalog)
-        }
-        MoviolaCommand::Record { what: RecordCommand::Undo { project, registry, id } } => writers::undo(&project, registry.as_deref(), &id, catalog),
-        MoviolaCommand::Commit { project, registry, message } => writers::commit(&project, registry.as_deref(), message.as_deref(), catalog),
+        MoviolaCommand::Record {
+            what:
+                RecordCommand::Direction {
+                    project,
+                    registry,
+                    file,
+                },
+        } => writers::record_direction(&project, registry.as_deref(), &file, catalog),
+        MoviolaCommand::Record {
+            what:
+                RecordCommand::Undo {
+                    project,
+                    registry,
+                    id,
+                },
+        } => writers::undo(&project, registry.as_deref(), &id, catalog),
+        MoviolaCommand::Commit {
+            project,
+            registry,
+            message,
+        } => writers::commit(&project, registry.as_deref(), message.as_deref(), catalog),
     };
     match outcome {
         Ok(text) => {
@@ -172,19 +219,31 @@ pub(crate) fn run(command: MoviolaCommand, catalog: &Catalog) -> Result<ExitCode
             Ok(ExitCode::SUCCESS)
         }
         Err(reason) => {
-            eprintln!("{}", catalog.message_with("moviola-error", "reason", &reason));
+            eprintln!(
+                "{}",
+                catalog.message_with("moviola-error", "reason", &reason)
+            );
             Ok(ExitCode::from(ERROR))
         }
     }
 }
 
 /// `moviola consolidate`: the project's folder, then the store's, then the aggregates, as the prototype goes.
-fn consolidate(project: &str, registry: Option<&Path>, catalog: &Catalog) -> Result<Consolidated, String> {
+fn consolidate(
+    project: &str,
+    registry: Option<&Path>,
+    catalog: &Catalog,
+) -> Result<Consolidated, String> {
     let file = registry_file(registry, std::env::var_os(moviola::registry_variable()));
     let folder = project_folder_of(project, file.as_deref(), catalog)?;
-    let store = store_folder(std::env::var_os(moviola::folder_variable()), state_dir(), catalog)?;
+    let store = store_folder(
+        std::env::var_os(moviola::folder_variable()),
+        state_dir(),
+        catalog,
+    )?;
     let now = Clock::read()?.now.with_timezone(&Utc);
-    moviola::consolidate(project, &folder, &ActivityStore::new(store), now).map_err(|error| error.to_string())
+    moviola::consolidate(project, &folder, &ActivityStore::new(store), now)
+        .map_err(|error| error.to_string())
 }
 
 /// The registry's file: `--registry`, else the prototype's variable. An empty one is none, as in the prototype, where
@@ -193,21 +252,38 @@ fn registry_file(given: Option<&Path>, variable: Option<OsString>) -> Option<Pat
     given
         .filter(|file| !file.as_os_str().is_empty())
         .map(Path::to_path_buf)
-        .or_else(|| variable.filter(|value| !value.is_empty()).map(PathBuf::from))
+        .or_else(|| {
+            variable
+                .filter(|value| !value.is_empty())
+                .map(PathBuf::from)
+        })
 }
 
 /// The folder of `project`'s dossier: from the registry's `file` when there is one, else from the tracker's registry.
-fn project_folder_of(project: &str, file: Option<&Path>, catalog: &Catalog) -> Result<PathBuf, String> {
+fn project_folder_of(
+    project: &str,
+    file: Option<&Path>,
+    catalog: &Catalog,
+) -> Result<PathBuf, String> {
     let unknown = || catalog.message_with("moviola-unknown-project", "project", project);
     let Some(file) = file else {
         return match project_folder(project) {
             Ok(folder) if !folder.is_empty() => Ok(PathBuf::from(folder)),
             Ok(_) | Err(FolderError::Unknown(_) | FolderError::NoFolder(_)) => Err(unknown()),
-            Err(error) => Err(catalog.message_with("moviola-registry-tracker", "reason", &error.to_string())),
+            Err(error) => {
+                Err(catalog.message_with("moviola-registry-tracker", "reason", &error.to_string()))
+            }
         };
     };
     let unreadable = |reason: &dyn std::fmt::Display| {
-        format!("{}: {reason}", catalog.message_with("moviola-registry-unreadable", "file", &file.display().to_string()))
+        format!(
+            "{}: {reason}",
+            catalog.message_with(
+                "moviola-registry-unreadable",
+                "file",
+                &file.display().to_string()
+            )
+        )
     };
     let text = std::fs::read_to_string(file).map_err(|error| unreadable(&error))?;
     match moviola::registry_folder(&text, project) {
@@ -215,20 +291,34 @@ fn project_folder_of(project: &str, file: Option<&Path>, catalog: &Catalog) -> R
         Ok(None) => Err(unknown()),
         Err(RegistryError::NotAList) => Err(catalog.message("moviola-registry-not-a-list")),
         Err(RegistryError::NotJson(reason)) => Err(unreadable(&reason)),
-        Err(error @ (RegistryError::NotAnEntry(_) | RegistryError::NotText)) => Err(unreadable(&error)),
+        Err(error @ (RegistryError::NotAnEntry(_) | RegistryError::NotText)) => {
+            Err(unreadable(&error))
+        }
     }
 }
 
 /// The store's folder by the prototype's rule, from its `variable` and the `state` folder: refused inside the
 /// temporary folder, and an error where the rule names none (Windows without `LOCALAPPDATA`: P4 of
 /// `crates/regia-identity/PROTOTYPE_CASES.md`, where the prototype falls back to the profile's folder).
-fn store_folder(variable: Option<OsString>, state: Option<PathBuf>, catalog: &Catalog) -> Result<PathBuf, String> {
+fn store_folder(
+    variable: Option<OsString>,
+    state: Option<PathBuf>,
+    catalog: &Catalog,
+) -> Result<PathBuf, String> {
     let Some(folder) = moviola::folder_rule(variable.as_deref(), state.as_deref()) else {
-        return Err(catalog.message_with("moviola-store-no-folder", "variable", moviola::folder_variable()));
+        return Err(catalog.message_with(
+            "moviola-store-no-folder",
+            "variable",
+            moviola::folder_variable(),
+        ));
     };
     let temporary = temporary_folder();
     if is_within(&folder, &temporary) {
-        return Err(catalog.message_with("moviola-store-temporary", "folder", &temporary.display().to_string()));
+        return Err(catalog.message_with(
+            "moviola-store-temporary",
+            "folder",
+            &temporary.display().to_string(),
+        ));
     }
     Ok(folder)
 }
@@ -270,7 +360,9 @@ mod tests {
     use crate::{Cli, Commands};
 
     fn parse(argv: &[&str]) -> Result<MoviolaCommand, clap::Error> {
-        let argv = std::iter::once(regia_identity::BIN_NAME).chain(["moviola"]).chain(argv.iter().copied());
+        let argv = std::iter::once(regia_identity::BIN_NAME)
+            .chain(["moviola"])
+            .chain(argv.iter().copied());
         Cli::try_parse_from(argv).map(|cli| match cli.command {
             Commands::Moviola { command } => command,
             _ => panic!("not the moviola"),
@@ -281,16 +373,30 @@ mod tests {
     /// parser's error, which exits 2 as argparse's; an option given twice keeps its last value, as argparse keeps it.
     #[test]
     fn the_command_takes_the_decided_names() {
-        let Ok(MoviolaCommand::Consolidate { project, registry }) = parse(&["consolidate", "--project", "alpha", "--registry", "r.json"]) else {
+        let Ok(MoviolaCommand::Consolidate { project, registry }) =
+            parse(&["consolidate", "--project", "alpha", "--registry", "r.json"])
+        else {
             panic!("not consolidate");
         };
-        assert_eq!((project.as_str(), registry), ("alpha", Some(PathBuf::from("r.json"))));
-        let Ok(MoviolaCommand::Consolidate { project, registry }) = parse(&["consolidate", "--project", "a", "--project", "b"]) else {
+        assert_eq!(
+            (project.as_str(), registry),
+            ("alpha", Some(PathBuf::from("r.json")))
+        );
+        let Ok(MoviolaCommand::Consolidate { project, registry }) =
+            parse(&["consolidate", "--project", "a", "--project", "b"])
+        else {
             panic!("not consolidate");
         };
         assert_eq!((project.as_str(), registry), ("b", None));
-        for wrong in [&["consolidate"][..], &["consolidate", "--project"], &["consolidate", "--project", "a", "--json"], &["consolida"]] {
-            let error = parse(wrong).err().unwrap_or_else(|| panic!("{wrong:?} parsed"));
+        for wrong in [
+            &["consolidate"][..],
+            &["consolidate", "--project"],
+            &["consolidate", "--project", "a", "--json"],
+            &["consolida"],
+        ] {
+            let error = parse(wrong)
+                .err()
+                .unwrap_or_else(|| panic!("{wrong:?} parsed"));
             assert_eq!(error.exit_code(), 2, "{wrong:?}");
         }
     }
@@ -299,23 +405,57 @@ mod tests {
     /// twice keeping its last value; a missing `--project` or `--file`, or an undo without its id, is the parser's exit 2.
     #[test]
     fn the_writers_take_their_provisional_names() {
-        let Ok(MoviolaCommand::Due { project, manual, tracker, .. }) =
-            parse(&["due", "--project", "a", "--manual", "--tracker", "i.json", "--tracker", "j.json"])
+        let Ok(MoviolaCommand::Due {
+            project,
+            manual,
+            tracker,
+            ..
+        }) = parse(&[
+            "due",
+            "--project",
+            "a",
+            "--manual",
+            "--tracker",
+            "i.json",
+            "--tracker",
+            "j.json",
+        ])
         else {
             panic!("not due");
         };
-        assert_eq!((project.as_str(), manual, tracker), ("a", true, Some(PathBuf::from("j.json"))));
-        let Ok(MoviolaCommand::Collect { since, .. }) = parse(&["collect", "--project", "a", "--since", "2026-10-01"]) else {
+        assert_eq!(
+            (project.as_str(), manual, tracker),
+            ("a", true, Some(PathBuf::from("j.json")))
+        );
+        let Ok(MoviolaCommand::Collect { since, .. }) =
+            parse(&["collect", "--project", "a", "--since", "2026-10-01"])
+        else {
             panic!("not collect");
         };
         assert_eq!(since.as_deref(), Some("2026-10-01"));
-        let Ok(MoviolaCommand::Record { what: RecordCommand::Milestone { file, ts, .. } }) =
-            parse(&["record", "milestone", "--project", "a", "--file", "-", "--ts", "2026-10-19T18:00:00Z"])
+        let Ok(MoviolaCommand::Record {
+            what: RecordCommand::Milestone { file, ts, .. },
+        }) = parse(&[
+            "record",
+            "milestone",
+            "--project",
+            "a",
+            "--file",
+            "-",
+            "--ts",
+            "2026-10-19T18:00:00Z",
+        ])
         else {
             panic!("not record milestone");
         };
-        assert_eq!((file, ts.as_deref()), (PathBuf::from("-"), Some("2026-10-19T18:00:00Z")));
-        let Ok(MoviolaCommand::Record { what: RecordCommand::Undo { id, .. } }) = parse(&["record", "undo", "--project", "a", "01J"]) else {
+        assert_eq!(
+            (file, ts.as_deref()),
+            (PathBuf::from("-"), Some("2026-10-19T18:00:00Z"))
+        );
+        let Ok(MoviolaCommand::Record {
+            what: RecordCommand::Undo { id, .. },
+        }) = parse(&["record", "undo", "--project", "a", "01J"])
+        else {
             panic!("not record undo");
         };
         assert_eq!(id, "01J");
@@ -327,7 +467,9 @@ mod tests {
             &["record", "undo", "--project", "a"],
             &["record"],
         ] {
-            let error = parse(wrong).err().unwrap_or_else(|| panic!("{wrong:?} parsed"));
+            let error = parse(wrong)
+                .err()
+                .unwrap_or_else(|| panic!("{wrong:?} parsed"));
             assert_eq!(error.exit_code(), 2, "{wrong:?}");
         }
     }
@@ -336,9 +478,18 @@ mod tests {
     #[test]
     fn the_registry_s_file_is_the_option_then_the_variable() {
         let variable = || Some(OsString::from("v.json"));
-        assert_eq!(registry_file(Some(Path::new("o.json")), variable()), Some(PathBuf::from("o.json")));
-        assert_eq!(registry_file(Some(Path::new("")), variable()), Some(PathBuf::from("v.json")));
-        assert_eq!(registry_file(None, variable()), Some(PathBuf::from("v.json")));
+        assert_eq!(
+            registry_file(Some(Path::new("o.json")), variable()),
+            Some(PathBuf::from("o.json"))
+        );
+        assert_eq!(
+            registry_file(Some(Path::new("")), variable()),
+            Some(PathBuf::from("v.json"))
+        );
+        assert_eq!(
+            registry_file(None, variable()),
+            Some(PathBuf::from("v.json"))
+        );
         assert_eq!(registry_file(None, Some(OsString::new())), None);
         assert_eq!(registry_file(Some(Path::new("")), None), None);
     }
@@ -348,15 +499,31 @@ mod tests {
     #[test]
     fn the_store_s_folder_is_refused_in_the_temporary_folder() {
         let catalog = Catalog::new(Language::En);
-        let base = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("target-of-no-test").join("store");
-        assert_eq!(store_folder(Some(base.clone().into_os_string()), None, &catalog), Ok(base.clone()));
+        let base = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("target-of-no-test")
+            .join("store");
+        assert_eq!(
+            store_folder(Some(base.clone().into_os_string()), None, &catalog),
+            Ok(base.clone())
+        );
         let under = store_folder(None, Some(base.clone()), &catalog).unwrap();
-        assert!(under.starts_with(&base) && under != base, "{}", under.display());
+        assert!(
+            under.starts_with(&base) && under != base,
+            "{}",
+            under.display()
+        );
         let none = store_folder(Some(OsString::new()), None, &catalog).unwrap_err();
         assert!(none.contains(moviola::folder_variable()), "{none}");
         let temporary = temporary_folder().join("regia-cli-moviola-store");
-        for (variable, state) in [(Some(temporary.clone().into_os_string()), None), (None, Some(temporary.clone()))] {
-            assert!(store_folder(variable, state, &catalog).unwrap_err().contains("Storage Sense"));
+        for (variable, state) in [
+            (Some(temporary.clone().into_os_string()), None),
+            (None, Some(temporary.clone())),
+        ] {
+            assert!(
+                store_folder(variable, state, &catalog)
+                    .unwrap_err()
+                    .contains("Storage Sense")
+            );
         }
         assert!(!temporary.exists() && !base.exists());
     }
@@ -367,20 +534,37 @@ mod tests {
     fn the_project_s_folder_comes_from_the_registry_s_file() {
         let catalog = Catalog::new(Language::En);
         // Files to read, thrown away at the end: the temporary folder holds no store here.
-        let dir = std::env::temp_dir().join(format!("regia-cli-moviola-registry-{}", std::process::id()));
+        let dir =
+            std::env::temp_dir().join(format!("regia-cli-moviola-registry-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let write = |name: &str, text: &str| {
             let file = dir.join(name);
             std::fs::write(&file, text).unwrap();
             file
         };
-        let entries = format!("[{}]", serde_json::to_string(&json!({"id": "alpha", "x": 1})).unwrap());
+        let entries = format!(
+            "[{}]",
+            serde_json::to_string(&json!({"id": "alpha", "x": 1})).unwrap()
+        );
         let unknown = write("unknown.json", &entries);
-        assert_eq!(project_folder_of("alpha", Some(&unknown), &catalog), Err("unknown project or with no folder: alpha".to_owned()));
-        assert_eq!(project_folder_of("beta", Some(&write("empty.json", "[]")), &catalog), Err("unknown project or with no folder: beta".to_owned()));
-        assert_eq!(project_folder_of("a", Some(&write("map.json", "{}")), &catalog), Err("the projects' registry must be a list".to_owned()));
+        assert_eq!(
+            project_folder_of("alpha", Some(&unknown), &catalog),
+            Err("unknown project or with no folder: alpha".to_owned())
+        );
+        assert_eq!(
+            project_folder_of("beta", Some(&write("empty.json", "[]")), &catalog),
+            Err("unknown project or with no folder: beta".to_owned())
+        );
+        assert_eq!(
+            project_folder_of("a", Some(&write("map.json", "{}")), &catalog),
+            Err("the projects' registry must be a list".to_owned())
+        );
         let broken = write("broken.json", "[");
-        assert!(project_folder_of("a", Some(&broken), &catalog).unwrap_err().starts_with("the projects' registry does not read ("));
+        assert!(
+            project_folder_of("a", Some(&broken), &catalog)
+                .unwrap_err()
+                .starts_with("the projects' registry does not read (")
+        );
         let missing = dir.join("missing.json");
         let error = project_folder_of("a", Some(&missing), &catalog).unwrap_err();
         std::fs::remove_dir_all(&dir).unwrap();
@@ -398,15 +582,45 @@ mod tests {
             report_only: vec![5, 6],
             without_process_fields: vec![],
             file: PathBuf::from("dossier").join("aggregates.jsonl"),
-            pruning: Pruned { removed: 1, kept_unconsolidated: 2 },
+            pruning: Pruned {
+                removed: 1,
+                kept_unconsolidated: 2,
+            },
         };
         let value = contract(&outcome);
-        let keys: Vec<&str> = value.as_object().unwrap().keys().map(String::as_str).collect();
-        let mut expected = ["project", "aggregates", "recomputed", "deferred_in_progress", "report_only", "without_process_fields", "file", "pruning"];
+        let keys: Vec<&str> = value
+            .as_object()
+            .unwrap()
+            .keys()
+            .map(String::as_str)
+            .collect();
+        let mut expected = [
+            "project",
+            "aggregates",
+            "recomputed",
+            "deferred_in_progress",
+            "report_only",
+            "without_process_fields",
+            "file",
+            "pruning",
+        ];
         expected.sort_unstable();
         assert_eq!(keys, expected);
-        assert_eq!(value["pruning"], json!({"removed": 1, "kept_unconsolidated": 2}));
-        assert_eq!((&value["report_only"], &value["without_process_fields"], &value["aggregates"]), (&json!([5, 6]), &json!([]), &json!(2)));
-        assert_eq!(task(i128::from(u64::MAX) + 1), json!(18_446_744_073_709_551_616_f64));
+        assert_eq!(
+            value["pruning"],
+            json!({"removed": 1, "kept_unconsolidated": 2})
+        );
+        assert_eq!(
+            (
+                &value["report_only"],
+                &value["without_process_fields"],
+                &value["aggregates"]
+            ),
+            (&json!([5, 6]), &json!([]), &json!(2))
+        );
+        assert_eq!(
+            task(i128::from(u64::MAX) + 1),
+            json!(18_446_744_073_709_551_616_f64)
+        );
     }
 }

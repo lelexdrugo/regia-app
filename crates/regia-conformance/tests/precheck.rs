@@ -52,8 +52,8 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
 use regia_conformance::{
-    FIXTURE_NOW, GitDouble, StateRow, fixture_for_python, fixture_for_rust, fixtures_root, git_double_env, log_var, read_json, state_rows,
-    workspace_root, write_state, writes_of_run,
+    FIXTURE_NOW, GitDouble, StateRow, fixture_for_python, fixture_for_rust, fixtures_root,
+    git_double_env, log_var, read_json, state_rows, workspace_root, write_state, writes_of_run,
 };
 use regia_core::SignatureRole;
 use regia_exec::harness::Running;
@@ -458,7 +458,15 @@ fn cases() -> Vec<Case> {
         .unwrap_or_else(|error| panic!("{}: {error}", root.display()))
         .map(|entry| entry.expect("a case").path())
         .filter(|path| path.is_dir())
-        .map(|dir| Case { name: dir.file_name().expect("a name").to_string_lossy().into_owned(), file: read_json(&dir.join("case.json")), dir })
+        .map(|dir| Case {
+            name: dir
+                .file_name()
+                .expect("a name")
+                .to_string_lossy()
+                .into_owned(),
+            file: read_json(&dir.join("case.json")),
+            dir,
+        })
         .collect();
     out.sort_by(|a, b| a.name.cmp(&b.name));
     out
@@ -468,9 +476,17 @@ fn cases() -> Vec<Case> {
 
 /// The words of the state's format, from `regia-store`.
 fn store_word(section: &str, key: &str) -> String {
-    let path = workspace_root().join("crates").join("regia-store").join("formats").join("store_v1.toml");
-    let format: toml::Table = toml::from_str(&fs::read_to_string(path).expect("the v1 state format")).expect("TOML");
-    format[section][key].as_str().unwrap_or_else(|| panic!("{section}.{key}")).to_owned()
+    let path = workspace_root()
+        .join("crates")
+        .join("regia-store")
+        .join("formats")
+        .join("store_v1.toml");
+    let format: toml::Table =
+        toml::from_str(&fs::read_to_string(path).expect("the v1 state format")).expect("TOML");
+    format[section][key]
+        .as_str()
+        .unwrap_or_else(|| panic!("{section}.{key}"))
+        .to_owned()
 }
 
 fn tracker_config() -> Value {
@@ -486,7 +502,13 @@ fn labels_of(spec: &IssueSpec) -> Vec<String> {
     if spec.objective {
         labels.push("tipo:obiettivo".to_owned());
     }
-    let maturity = spec.maturity.clone().unwrap_or_else(|| if spec.objective { String::new() } else { "pronto".to_owned() });
+    let maturity = spec.maturity.clone().unwrap_or_else(|| {
+        if spec.objective {
+            String::new()
+        } else {
+            "pronto".to_owned()
+        }
+    });
     if !maturity.is_empty() {
         labels.push(format!("maturità:{maturity}"));
     }
@@ -499,20 +521,34 @@ fn node(spec: &IssueSpec, dossier: &str, config: &Value, now: &str) -> Value {
     let labels = labels_of(spec);
     let (field_by_name, field_values) = match &spec.status {
         Some(name) => {
-            let option = config["status_options"][name].as_str().map_or_else(|| format!("opt-unknown-{}", spec.n), str::to_owned);
+            let option = config["status_options"][name]
+                .as_str()
+                .map_or_else(|| format!("opt-unknown-{}", spec.n), str::to_owned);
             let field = json!({"id": config["status_field_id"], "name": "Status"});
-            (json!({"Status": {"name": name, "optionId": option}}), json!([{"optionId": option, "name": name, "field": field}]))
+            (
+                json!({"Status": {"name": name, "optionId": option}}),
+                json!([{"optionId": option, "name": name, "field": field}]),
+            )
         }
         None => (json!({}), json!([])),
     };
     let body = if spec.objective {
         let project = spec.project.clone().unwrap_or_default();
-        let registry = spec.registry.clone().unwrap_or_else(|| format!("id: {project}\ncartella: {DOSSIER}/{project}\nwip: 2\npriorita: 3"));
-        format!("Synthetic objective.\n\n<!-- regia:progetto\n{}\n-->\n", registry.replace(DOSSIER, dossier))
+        let registry = spec.registry.clone().unwrap_or_else(|| {
+            format!("id: {project}\ncartella: {DOSSIER}/{project}\nwip: 2\npriorita: 3")
+        });
+        format!(
+            "Synthetic objective.\n\n<!-- regia:progetto\n{}\n-->\n",
+            registry.replace(DOSSIER, dossier)
+        )
     } else {
         String::new()
     };
-    let pairs = |list: &[(u64, String)]| list.iter().map(|(number, state)| json!({"number": number, "state": state})).collect::<Vec<_>>();
+    let pairs = |list: &[(u64, String)]| {
+        list.iter()
+            .map(|(number, state)| json!({"number": number, "state": state}))
+            .collect::<Vec<_>>()
+    };
     json!({
         "number": spec.n, "title": format!("t{}", spec.n), "state": "OPEN", "stateReason": null, "body": body,
         "url": format!("https://tracker.invalid/issues/{}", spec.n), "updatedAt": spec.updated.as_deref().unwrap_or(now),
@@ -538,7 +574,10 @@ fn comment_body(spec: &CommentSpec) -> String {
 
 /// Milliseconds since the epoch of an instant of a case, as Orca writes the times of a transcript.
 fn millis(instant: &str) -> i64 {
-    regia_store::WallTime::parse_iso(instant).unwrap_or_else(|| panic!("an instant: {instant}")).unix_micros() / 1000
+    regia_store::WallTime::parse_iso(instant)
+        .unwrap_or_else(|| panic!("an instant: {instant}"))
+        .unix_micros()
+        / 1000
 }
 
 /// What the fake `orca` answers for `workers`: one page of dispatches, the tasks of their run with their titles, each
@@ -548,12 +587,23 @@ fn orca_answers(workers: &[WorkerSpec], run: &RunSpec) -> Value {
     if let Some(code) = &run.orca_fails {
         return json!({"fail": code});
     }
-    let (mut list, mut tasks, mut transcripts, mut shows) = (Vec::new(), Vec::new(), serde_json::Map::new(), serde_json::Map::new());
+    let (mut list, mut tasks, mut transcripts, mut shows) = (
+        Vec::new(),
+        Vec::new(),
+        serde_json::Map::new(),
+        serde_json::Map::new(),
+    );
     for (at, worker) in workers.iter().enumerate() {
         let (dispatch, task) = (format!("ctx_fake{at}"), format!("task_fake{at}"));
-        let outcome = worker.outcome.clone().unwrap_or_else(|| "in_progress".to_owned());
+        let outcome = worker
+            .outcome
+            .clone()
+            .unwrap_or_else(|| "in_progress".to_owned());
         list.push(json!({"dispatchId": dispatch, "taskId": task, "runId": "run_fake", "projection": {"outcome": outcome}}));
-        let title = worker.title.clone().unwrap_or_else(|| format!("{} #{} work", regia_identity::PRODUCT_NAME, worker.task));
+        let title = worker
+            .title
+            .clone()
+            .unwrap_or_else(|| format!("{} #{} work", regia_identity::PRODUCT_NAME, worker.task));
         tasks.push(json!({"id": task, "title": title}));
         let mut lines = Vec::new();
         if let Some(last) = &worker.last {
@@ -574,10 +624,18 @@ fn orca_answers(workers: &[WorkerSpec], run: &RunSpec) -> Value {
             json!([{"transcript": {"messages": lines, "nextCursor": "page-1"}}, {"transcript": {"messages": []}}])
         };
         transcripts.insert(dispatch.clone(), pages);
-        let wait = if worker.waiting { json!({"kind": "permission"}) } else { Value::Null };
+        let wait = if worker.waiting {
+            json!({"kind": "permission"})
+        } else {
+            Value::Null
+        };
         shows.insert(dispatch, json!({"dispatch": {"lastHeartbeatAt": worker.heartbeat, "dispatchedAt": worker.dispatched}, "observation": {"agentWait": wait}}));
     }
-    let scope = if run.orca_scoped { json!({"source": "run"}) } else { json!({"source": "all"}) };
+    let scope = if run.orca_scoped {
+        json!({"source": "run"})
+    } else {
+        json!({"source": "all"})
+    };
     json!({
         "worker_list": [{"scope": scope, "workers": list, "page": {"hasMore": false, "nextCursor": null}}],
         "task_lists": {"run_fake": {"tasks": tasks}}, "transcripts": transcripts, "shows": shows,
@@ -585,19 +643,36 @@ fn orca_answers(workers: &[WorkerSpec], run: &RunSpec) -> Value {
 }
 
 /// The answers of the fake `gh` for a run at `now`, and of the fake `orca` for its `workers`.
-fn responses(issues: &[IssueSpec], comments: &BTreeMap<String, Vec<CommentSpec>>, run: &RunSpec, workers: &[WorkerSpec], dossier: &str, now: &str) -> Value {
+fn responses(
+    issues: &[IssueSpec],
+    comments: &BTreeMap<String, Vec<CommentSpec>>,
+    run: &RunSpec,
+    workers: &[WorkerSpec],
+    dossier: &str,
+    now: &str,
+) -> Value {
     if let Some(error) = &run.tracker_fails {
         return json!({"fail": {"error": error, "exit": 1}, "orca": orca_answers(workers, run)});
     }
     let config = tracker_config();
-    let nodes: Vec<Value> = issues.iter().filter(|spec| !spec.closed).map(|spec| node(spec, dossier, &config, now)).collect();
+    let nodes: Vec<Value> = issues
+        .iter()
+        .filter(|spec| !spec.closed)
+        .map(|spec| node(spec, dossier, &config, now))
+        .collect();
     let mut by_number = serde_json::Map::new();
     // The read of the recent comments (#393): every issue with comments, open or closed, its last twenty, whatever the
     // window, which the fake does not apply; both sides keep the comments newer than their cursor. The product reads
     // them as the checks do, every label at once, the prototype by the project's label.
     let mut recent: Vec<(Vec<String>, Value)> = Vec::new();
-    for spec in issues.iter().filter(|spec| !run.comments_missing.contains(&spec.n)) {
-        let list = comments.get(&spec.n.to_string()).cloned().unwrap_or_default();
+    for spec in issues
+        .iter()
+        .filter(|spec| !run.comments_missing.contains(&spec.n))
+    {
+        let list = comments
+            .get(&spec.n.to_string())
+            .cloned()
+            .unwrap_or_default();
         let nodes: Vec<Value> = list
             .iter()
             .map(|comment| {
@@ -608,7 +683,11 @@ fn responses(issues: &[IssueSpec], comments: &BTreeMap<String, Vec<CommentSpec>>
         if !nodes.is_empty() {
             let last = nodes[nodes.len().saturating_sub(20)..].to_vec();
             let labels = labels_of(spec);
-            let (state, closed_at) = if spec.closed { ("CLOSED", json!(now)) } else { ("OPEN", Value::Null) };
+            let (state, closed_at) = if spec.closed {
+                ("CLOSED", json!(now))
+            } else {
+                ("OPEN", Value::Null)
+            };
             let names: Vec<Value> = labels.iter().map(|name| json!({"name": name})).collect();
             recent.push((labels, json!({"number": spec.n, "state": state, "closedAt": closed_at, "labels": {"nodes": names}, "comments": {"nodes": last}})));
         }
@@ -618,9 +697,17 @@ fn responses(issues: &[IssueSpec], comments: &BTreeMap<String, Vec<CommentSpec>>
     }
     recent.sort_by_key(|(_, node)| node["number"].as_u64());
     let mut by_label = serde_json::Map::new();
-    let projects: std::collections::BTreeSet<String> = issues.iter().flat_map(labels_of).filter(|label| label.starts_with("progetto:")).collect();
+    let projects: std::collections::BTreeSet<String> = issues
+        .iter()
+        .flat_map(labels_of)
+        .filter(|label| label.starts_with("progetto:"))
+        .collect();
     for label in projects {
-        let nodes: Vec<Value> = recent.iter().filter(|(labels, _)| labels.contains(&label)).map(|(_, node)| node.clone()).collect();
+        let nodes: Vec<Value> = recent
+            .iter()
+            .filter(|(labels, _)| labels.contains(&label))
+            .map(|(_, node)| node.clone())
+            .collect();
         by_label.insert(label, json!({"repository": {"issues": {"nodes": nodes}}}));
     }
     let all: Vec<Value> = recent.into_iter().map(|(_, node)| node).collect();
@@ -642,7 +729,10 @@ fn fake_orca(state: &Path, responses: &Path) -> PathBuf {
     let target = dir.join(format!("orca{}", std::env::consts::EXE_SUFFIX));
     if !target.is_file() {
         // A hard link on Linux, as the fake `gh`'s: a copy in each of the runs' folders filled a runner's disk (#610).
-        regia_conformance::place_fake(&bin_dir().join(format!("fake-orca{}", std::env::consts::EXE_SUFFIX)), &target);
+        regia_conformance::place_fake(
+            &bin_dir().join(format!("fake-orca{}", std::env::consts::EXE_SUFFIX)),
+            &target,
+        );
     }
     let sidecar = json!({"responses": responses, "log": dir.join("calls.log")});
     fs::write(dir.join("fixture.json"), sidecar.to_string()).expect("the fake orca's fixture");
@@ -661,14 +751,19 @@ fn worker_policy(state: &Path, run: &RunSpec) -> PathBuf {
 /// An instant `ago_s` seconds before `now`, as the state writes one.
 fn state_instant(now: &str, ago_s: f64) -> String {
     let now = regia_store::WallTime::parse_iso(now).unwrap_or_else(|| panic!("an instant: {now}"));
-    now.checked_add_secs(-ago_s).expect("an instant in range").to_iso()
+    now.checked_add_secs(-ago_s)
+        .expect("an instant in range")
+        .to_iso()
 }
 
 /// The row of the cache of the usage probes at `now`: asked `attempt_ago_s` ago, with Claude's reading as `usage`
 /// says.
 fn cache_row(usage: &UsageSpec, now: &str, attempt_ago_s: f64) -> StateRow {
     let word = |section: &str, key: &str| store_word(section, key);
-    let (ok, unknown) = (word("usage_statuses", "ok"), word("usage_statuses", "unknown"));
+    let (ok, unknown) = (
+        word("usage_statuses", "ok"),
+        word("usage_statuses", "unknown"),
+    );
     let reading = |status: &str, windows: Value, reason: Option<&str>| {
         let mut doc = json!({word("usage", "provider"): "claude", word("usage", "status"): status, word("usage", "plan"): null, word("usage", "windows"): windows});
         if let Some(reason) = reason {
@@ -703,12 +798,19 @@ fn cache_row(usage: &UsageSpec, now: &str, attempt_ago_s: f64) -> StateRow {
         );
     }
     let doc = json!({word("budget", "providers"): providers, word("budget", "attempted_at"): state_instant(now, attempt_ago_s)});
-    StateRow { kind: word("kinds", "cache"), key: word("budget", "key"), doc }
+    StateRow {
+        kind: word("kinds", "cache"),
+        key: word("budget", "key"),
+        doc,
+    }
 }
 
 /// The rows of the state database of a run at `now`.
 fn rows(run: &RunSpec, now: &str) -> Vec<StateRow> {
-    let (value, updated) = (store_word("cursor", "value"), store_word("cursor", "updated"));
+    let (value, updated) = (
+        store_word("cursor", "value"),
+        store_word("cursor", "updated"),
+    );
     let mut out: Vec<StateRow> = run
         .cursor
         .iter()
@@ -718,7 +820,13 @@ fn rows(run: &RunSpec, now: &str) -> Vec<StateRow> {
             doc: json!({value.as_str(): cursor, updated.as_str(): "2026-01-10T08:00:00.000+00:00"}),
         })
         .collect();
-    let expires = |expired: bool| if expired { "2000-01-01T00:00:00.000+00:00" } else { "2999-01-01T00:00:00.000+00:00" };
+    let expires = |expired: bool| {
+        if expired {
+            "2000-01-01T00:00:00.000+00:00"
+        } else {
+            "2999-01-01T00:00:00.000+00:00"
+        }
+    };
     for (project, lock) in &run.locks {
         let doc = match lock.as_str() {
             "unreadable" => json!("not a document"),
@@ -734,7 +842,11 @@ fn rows(run: &RunSpec, now: &str) -> Vec<StateRow> {
                 doc
             }
         };
-        out.push(StateRow { kind: store_word("kinds", "lock"), key: project.clone(), doc });
+        out.push(StateRow {
+            kind: store_word("kinds", "lock"),
+            key: project.clone(),
+            doc,
+        });
     }
     for lease in &run.leases {
         let word = |key: &str| store_word("lease", key);
@@ -745,18 +857,35 @@ fn rows(run: &RunSpec, now: &str) -> Vec<StateRow> {
                 word("heartbeat_at"): "2026-01-10T08:00:00.000+00:00", word("ttl_s"): 600, word("expires_at"): expires(lease.expired),
                 word("replaced"): null, word("stolen_at"): null})
         };
-        out.push(StateRow { kind: store_word("kinds", "lease"), key: lease.task.to_string(), doc });
+        out.push(StateRow {
+            kind: store_word("kinds", "lease"),
+            key: lease.task.to_string(),
+            doc,
+        });
     }
-    let usage = run.usage.clone().unwrap_or(UsageSpec { pct: Some(DEFAULT_PCT), ..UsageSpec::default() });
-    let attempt_ago_s = if run.faults.contains(&FaultSpec::BudgetCache) { STALE_ATTEMPT_AGO_S } else { CACHE_ATTEMPT_AGO_S };
+    let usage = run.usage.clone().unwrap_or(UsageSpec {
+        pct: Some(DEFAULT_PCT),
+        ..UsageSpec::default()
+    });
+    let attempt_ago_s = if run.faults.contains(&FaultSpec::BudgetCache) {
+        STALE_ATTEMPT_AGO_S
+    } else {
+        CACHE_ATTEMPT_AGO_S
+    };
     out.push(cache_row(&usage, now, attempt_ago_s));
     out
 }
 
 /// An instant of a case as a time of the file system, to the 100 nanoseconds Windows keeps.
 fn system_time(instant: &str) -> SystemTime {
-    let (whole, fraction) = instant.trim_end_matches('Z').split_once('.').map_or((instant.trim_end_matches('Z'), ""), |(whole, fraction)| (whole, fraction));
-    let at = regia_store::WallTime::parse_iso(&format!("{whole}Z")).unwrap_or_else(|| panic!("an instant: {instant}"));
+    let (whole, fraction) = instant
+        .trim_end_matches('Z')
+        .split_once('.')
+        .map_or((instant.trim_end_matches('Z'), ""), |(whole, fraction)| {
+            (whole, fraction)
+        });
+    let at = regia_store::WallTime::parse_iso(&format!("{whole}Z"))
+        .unwrap_or_else(|| panic!("an instant: {instant}"));
     let nanos: u32 = format!("{fraction:0<9}")[..9].parse().expect("nanoseconds");
     let micros = u64::try_from(at.unix_micros()).expect("after the epoch");
     SystemTime::UNIX_EPOCH + Duration::from_micros(micros) + Duration::from_nanos(u64::from(nanos))
@@ -772,9 +901,17 @@ fn prepare_dossier(label: &str, run: &RunSpec) -> PathBuf {
         let dir = dossier.join(&report.project).join(".regia").join("report");
         fs::create_dir_all(&dir).expect("the reports folder");
         let path = dir.join(&report.name);
-        fs::write(&path, report.body.as_deref().unwrap_or("---\ntipo: done\n---\n")).expect("a report");
-        let file = fs::OpenOptions::new().write(true).open(&path).expect("the report, to date it");
-        file.set_modified(system_time(&report.modified)).expect("the report's date");
+        fs::write(
+            &path,
+            report.body.as_deref().unwrap_or("---\ntipo: done\n---\n"),
+        )
+        .expect("a report");
+        let file = fs::OpenOptions::new()
+            .write(true)
+            .open(&path)
+            .expect("the report, to date it");
+        file.set_modified(system_time(&report.modified))
+            .expect("the report's date");
     }
     dossier
 }
@@ -791,7 +928,12 @@ fn repo_git(dir: &Path, args: &[&str]) {
         .env("GIT_COMMITTER_DATE", REPO_COMMIT_DATE)
         .run()
         .expect("git runs");
-    assert!(output.status.success(), "git {args:?} in {}: {}", dir.display(), String::from_utf8_lossy(&output.stderr));
+    assert!(
+        output.status.success(),
+        "git {args:?} in {}: {}",
+        dir.display(),
+        String::from_utf8_lossy(&output.stderr)
+    );
 }
 
 /// A file `name` with its own name as text, committed in `dir`.
@@ -809,7 +951,13 @@ fn build_repo(dossier: &Path, dir: &Path, spec: &RepoSpec) {
         return;
     }
     repo_git(dir, &["init", "-q", "-b", "main"]);
-    for (key, value) in [("user.name", "Fixture"), ("user.email", "fixture@example.invalid"), ("commit.gpgsign", "false"), ("core.autocrlf", "false"), ("core.hooksPath", ".git/no-hooks")] {
+    for (key, value) in [
+        ("user.name", "Fixture"),
+        ("user.email", "fixture@example.invalid"),
+        ("commit.gpgsign", "false"),
+        ("core.autocrlf", "false"),
+        ("core.hooksPath", ".git/no-hooks"),
+    ] {
         repo_git(dir, &["config", key, value]);
     }
     repo_commit(dir, "first.txt");
@@ -817,7 +965,10 @@ fn build_repo(dossier: &Path, dir: &Path, spec: &RepoSpec) {
         let bare = dossier.join("remotes").join(format!("{remote}.git"));
         fs::create_dir_all(&bare).expect("the bare's folder");
         repo_git(&bare, &["init", "-q", "--bare", "-b", "main"]);
-        repo_git(dir, &["remote", "add", "origin", &bare.display().to_string()]);
+        repo_git(
+            dir,
+            &["remote", "add", "origin", &bare.display().to_string()],
+        );
         repo_git(dir, &["push", "-q", "-u", "origin", "main"]);
     }
     for branch in &spec.branches {
@@ -860,7 +1011,14 @@ fn policy_home(state: &Path, run: &RunSpec) -> PathBuf {
     }
     let text = match &run.policy_file {
         Some(text) => text.clone(),
-        None => fs::read_to_string(workspace_root().join("crates").join("regia-core").join("formats").join("budget.yaml")).expect("the policy file"),
+        None => fs::read_to_string(
+            workspace_root()
+                .join("crates")
+                .join("regia-core")
+                .join("formats")
+                .join("budget.yaml"),
+        )
+        .expect("the policy file"),
     };
     fs::write(&file, text).expect("the policy file");
     home
@@ -879,15 +1037,27 @@ fn settings_dir(state: &Path, consent: &str) -> PathBuf {
 fn prepare_side(label: &str, run: &RunSpec, responses: &Value, now: &str) -> (PathBuf, PathBuf) {
     let state = prepare_state_dir(label);
     if run.database_garbage {
-        fs::write(state.join(regia_store::database_name()), "not a database, and long enough to be read as one").expect("garbage");
+        fs::write(
+            state.join(regia_store::database_name()),
+            "not a database, and long enough to be read as one",
+        )
+        .expect("garbage");
     } else {
         write_state(&state, &rows(run, now));
     }
     if let Some(local) = &run.local_override {
-        fs::write(state.join(regia_core::policy::local_file_name()), serde_json::to_string_pretty(local).expect("JSON")).expect("the override");
+        fs::write(
+            state.join(regia_core::policy::local_file_name()),
+            serde_json::to_string_pretty(local).expect("JSON"),
+        )
+        .expect("the override");
     }
     let path = state.join("responses.json");
-    fs::write(&path, serde_json::to_string_pretty(responses).expect("JSON")).expect("the responses");
+    fs::write(
+        &path,
+        serde_json::to_string_pretty(responses).expect("JSON"),
+    )
+    .expect("the responses");
     (state, path)
 }
 
@@ -899,7 +1069,12 @@ fn rows_besides_the_detector(state: &Path) -> Value {
         .as_array()
         .expect("rows")
         .iter()
-        .filter(|row| !(row["kind"] == store_word("kinds", "cursor") && row["key"].as_str().is_some_and(|key| key.ends_with(&detector))))
+        .filter(|row| {
+            !(row["kind"] == store_word("kinds", "cursor")
+                && row["key"]
+                    .as_str()
+                    .is_some_and(|key| key.ends_with(&detector)))
+        })
         .cloned()
         .collect();
     Value::Array(kept)
@@ -907,9 +1082,17 @@ fn rows_besides_the_detector(state: &Path) -> Value {
 
 /// A word of the precheck's own format: its detector's section.
 fn detector_word(key: &str) -> String {
-    let path = workspace_root().join("crates").join("regia-controller").join("formats").join("precheck_v1.toml");
-    let format: toml::Table = toml::from_str(&fs::read_to_string(path).expect("the precheck's format")).expect("TOML");
-    format["detector"][key].as_str().unwrap_or_else(|| panic!("detector.{key}")).to_owned()
+    let path = workspace_root()
+        .join("crates")
+        .join("regia-controller")
+        .join("formats")
+        .join("precheck_v1.toml");
+    let format: toml::Table =
+        toml::from_str(&fs::read_to_string(path).expect("the precheck's format")).expect("TOML");
+    format["detector"][key]
+        .as_str()
+        .unwrap_or_else(|| panic!("detector.{key}"))
+        .to_owned()
 }
 
 fn slashed(path: &Path) -> String {
@@ -925,7 +1108,9 @@ fn outcome_of(stdout: &str) -> (String, Vec<String>) {
 
 /// The precheck's line with its `t` as the placeholder.
 fn with_placeholder_t(line: &str) -> String {
-    let at = line.rfind(",\"t\":\"").unwrap_or_else(|| panic!("no t at the end of {line}"));
+    let at = line
+        .rfind(",\"t\":\"")
+        .unwrap_or_else(|| panic!("no t at the end of {line}"));
     format!("{},\"t\":\"{T_PLACEHOLDER}\"}}", &line[..at])
 }
 
@@ -935,7 +1120,11 @@ fn for_the_recording(line: &str) -> String {
     let line = string_as_placeholder(&with_placeholder_t(line), POLICY_REASON);
     let start = "\"payload\":{\"dettaglio\":\"";
     match (line.find(start), line.rfind("\"},\"t\":\"")) {
-        (Some(from), Some(to)) => format!("{}{start}{DETAIL_PLACEHOLDER}{}", &line[..from], &line[to..]),
+        (Some(from), Some(to)) => format!(
+            "{}{start}{DETAIL_PLACEHOLDER}{}",
+            &line[..from],
+            &line[to..]
+        ),
         _ => line,
     }
 }
@@ -948,14 +1137,19 @@ const POLICY_REASON: &str = "politica_motivo";
 /// and backslash inside a string, so the value ends at the first quote that no backslash escapes.
 fn string_as_placeholder(line: &str, key: &str) -> String {
     let start = format!("\"{key}\":\"");
-    let Some(from) = line.find(&start).map(|at| at + start.len()) else { return line.to_owned() };
+    let Some(from) = line.find(&start).map(|at| at + start.len()) else {
+        return line.to_owned();
+    };
     let mut escaped = false;
     let end = line[from..].char_indices().find(|&(_, c)| {
         let closes = c == '"' && !escaped;
         escaped = c == '\\' && !escaped;
         closes
     });
-    let to = from + end.map(|(at, _)| at).unwrap_or_else(|| panic!("the string of {key} does not end: {line}"));
+    let to = from
+        + end
+            .map(|(at, _)| at)
+            .unwrap_or_else(|| panic!("the string of {key} does not end: {line}"));
     format!("{}{DETAIL_PLACEHOLDER}{}", &line[..from], &line[to..])
 }
 
@@ -969,7 +1163,16 @@ struct Ran {
 
 /// The binaries this file runs, of two other packages: the product's `precheck`, and `regia`, whose presence
 /// is how the harness finds the folder of the workspace's binaries.
-const BINARIES: [Bin; 2] = [Bin { package: "regia-controller", name: "precheck" }, Bin { package: "regia-cli", name: regia_identity::BIN_NAME }];
+const BINARIES: [Bin; 2] = [
+    Bin {
+        package: "regia-controller",
+        name: "precheck",
+    },
+    Bin {
+        package: "regia-cli",
+        name: regia_identity::BIN_NAME,
+    },
+];
 
 /// The folder with the workspace's binaries, built (or found fresh) first: a `cargo test` of this file alone builds none of them.
 fn bin_dir() -> PathBuf {
@@ -988,7 +1191,14 @@ fn precheck_binary() -> PathBuf {
 }
 
 /// The product's precheck on a run's folder at `now`, with the consent to the probes as given.
-fn product(state: &Path, responses: &Path, args: &[String], run: &RunSpec, now: &str, consent: &str) -> Ran {
+fn product(
+    state: &Path,
+    responses: &Path,
+    args: &[String],
+    run: &RunSpec,
+    now: &str,
+    consent: &str,
+) -> Ran {
     let launch = regia_exec::harness::launch(&precheck_binary(), args, state);
     let (launch, _) = fixture_for_rust(launch, responses, state);
     let launch = launch
@@ -1000,42 +1210,93 @@ fn product(state: &Path, responses: &Path, args: &[String], run: &RunSpec, now: 
     worker_policy(state, run);
     let output = launch.run().expect("run the precheck");
     let text = |bytes: &[u8]| String::from_utf8_lossy(bytes).replace("\r\n", "\n");
-    Ran { exit: output.status.code(), stdout: text(&output.stdout), stderr: text(&output.stderr) }
+    Ran {
+        exit: output.status.code(),
+        stdout: text(&output.stdout),
+        stderr: text(&output.stderr),
+    }
 }
 
 /// A run of either side with the run's stand-in where git should be, if it has one: set last, so its `PATH` wins.
 fn with_git_double(launch: Launch, state: &Path, run: &RunSpec) -> Launch {
     let Some(double) = run.git else { return launch };
-    git_double_env(state, double).into_iter().fold(launch, |launch, (name, value)| launch.env(&name, value))
+    git_double_env(state, double)
+        .into_iter()
+        .fold(launch, |launch, (name, value)| launch.env(&name, value))
 }
 
 /// The copy of the prototype in `REGIA_HOME`.
 fn prototype() -> PathBuf {
-    let home = std::env::var_os(prototype_env_var("HOME")).filter(|value| !value.is_empty()).map(PathBuf::from);
-    let home = home.unwrap_or_else(|| panic!("set {} to a copy of the prototype's tools/ and policies/", prototype_env_var("HOME")));
-    assert!(home.join("tools").join("precheck.py").is_file(), "no tools/precheck.py in {}", home.display());
+    let home = std::env::var_os(prototype_env_var("HOME"))
+        .filter(|value| !value.is_empty())
+        .map(PathBuf::from);
+    let home = home.unwrap_or_else(|| {
+        panic!(
+            "set {} to a copy of the prototype's tools/ and policies/",
+            prototype_env_var("HOME")
+        )
+    });
+    assert!(
+        home.join("tools").join("precheck.py").is_file(),
+        "no tools/precheck.py in {}",
+        home.display()
+    );
     home
 }
 
 /// The prototype's precheck on a run's folder at `now`.
-fn prototype_side(home: &Path, state: &Path, responses: &Path, args: &[String], run: &RunSpec, now: &str) -> Ran {
+fn prototype_side(
+    home: &Path,
+    state: &Path,
+    responses: &Path,
+    args: &[String],
+    run: &RunSpec,
+    now: &str,
+) -> Ran {
     let script = state.join("prototype_side.py");
     fs::write(&script, PROTOTYPE_SIDE).expect("the prototype's side");
     let input = state.join("run.json");
     let policy = policy_home(state, run).join(regia_core::policy::file_path());
     let (orca, workers) = (fake_orca(state, responses), worker_policy(state, run));
-    fs::write(&input, json!({"now": now, "args": args, "policy": policy, "orca": orca, "worker_policy": workers}).to_string()).expect("the run");
+    fs::write(
+        &input,
+        json!({"now": now, "args": args, "policy": policy, "orca": orca, "worker_policy": workers})
+            .to_string(),
+    )
+    .expect("the run");
     let interpreter = Pin::resolve(Program::Python).expect("a Python interpreter");
     let mut argv: Vec<String> = python::FLAGS.map(str::to_owned).to_vec();
-    argv.extend([script.display().to_string(), home.display().to_string(), input.display().to_string()]);
+    argv.extend([
+        script.display().to_string(),
+        home.display().to_string(),
+        input.display().to_string(),
+    ]);
     let launch = regia_exec::harness::program(&interpreter, &argv, home).limits(PROTOTYPE_LIMITS);
-    let launch = fixture_for_python(launch, responses, state).env(&log_var(), state.join("python-calls.log")).env(&env_var("NOW"), now);
-    let output = with_git_double(launch, state, run).run().expect("run the prototype");
+    let launch = fixture_for_python(launch, responses, state)
+        .env(&log_var(), state.join("python-calls.log"))
+        .env(&env_var("NOW"), now);
+    let output = with_git_double(launch, state, run)
+        .run()
+        .expect("run the prototype");
     let stdout = String::from_utf8_lossy(&output.stdout).into_owned();
     let stderr = String::from_utf8_lossy(&output.stderr).into_owned();
-    assert_eq!(output.status.code(), Some(0), "the prototype's side failed\nstdout: {stdout}\nstderr: {stderr}");
-    let result: Value = serde_json::from_str(stdout.trim()).unwrap_or_else(|error| panic!("{error}: {stdout}"));
-    Ran { exit: result["exit"].as_i64().and_then(|exit| i32::try_from(exit).ok()), stdout: result["stdout"].as_str().unwrap_or_default().replace("\r\n", "\n"), stderr }
+    assert_eq!(
+        output.status.code(),
+        Some(0),
+        "the prototype's side failed\nstdout: {stdout}\nstderr: {stderr}"
+    );
+    let result: Value =
+        serde_json::from_str(stdout.trim()).unwrap_or_else(|error| panic!("{error}: {stdout}"));
+    Ran {
+        exit: result["exit"]
+            .as_i64()
+            .and_then(|exit| i32::try_from(exit).ok()),
+        stdout: result["stdout"]
+            .as_str()
+            .unwrap_or_default()
+            .replace("\r\n", "\n"),
+        stderr,
+    }
 }
 
 // ---------- the comparison ----------
@@ -1107,14 +1368,20 @@ impl<'de> Visitor<'de> for OrderedVisitor {
 impl Ordered {
     fn get(&self, key: &str) -> Option<&Ordered> {
         match self {
-            Ordered::Object(fields) => fields.iter().find(|(name, _)| name == key).map(|(_, value)| value),
+            Ordered::Object(fields) => fields
+                .iter()
+                .find(|(name, _)| name == key)
+                .map(|(_, value)| value),
             _ => None,
         }
     }
 
     fn get_mut(&mut self, key: &str) -> Option<&mut Ordered> {
         match self {
-            Ordered::Object(fields) => fields.iter_mut().find(|(name, _)| name == key).map(|(_, value)| value),
+            Ordered::Object(fields) => fields
+                .iter_mut()
+                .find(|(name, _)| name == key)
+                .map(|(_, value)| value),
             _ => None,
         }
     }
@@ -1157,10 +1424,25 @@ impl Ordered {
                 }
                 out
             }
-            Ordered::List(items) => format!("[{}]", items.iter().map(Ordered::compact).collect::<Vec<_>>().join(",")),
+            Ordered::List(items) => format!(
+                "[{}]",
+                items
+                    .iter()
+                    .map(Ordered::compact)
+                    .collect::<Vec<_>>()
+                    .join(",")
+            ),
             Ordered::Object(fields) => {
-                let fields: Vec<String> =
-                    fields.iter().map(|(key, value)| format!("{}:{}", Ordered::Scalar(Value::from(key.as_str())).compact(), value.compact())).collect();
+                let fields: Vec<String> = fields
+                    .iter()
+                    .map(|(key, value)| {
+                        format!(
+                            "{}:{}",
+                            Ordered::Scalar(Value::from(key.as_str())).compact(),
+                            value.compact()
+                        )
+                    })
+                    .collect();
                 format!("{{{}}}", fields.join(","))
             }
         }
@@ -1173,7 +1455,10 @@ fn parse_line(line: &str) -> Ordered {
 
 /// The projects of a line's payload.
 fn projects_of(line: &mut Ordered) -> Vec<&mut Ordered> {
-    match line.get_mut("payload").and_then(|payload| payload.get_mut("progetti")) {
+    match line
+        .get_mut("payload")
+        .and_then(|payload| payload.get_mut("progetti"))
+    {
         Some(Ordered::List(projects)) => projects.iter_mut().collect(),
         _ => Vec::new(),
     }
@@ -1184,7 +1469,10 @@ fn projects_of(line: &mut Ordered) -> Vec<&mut Ordered> {
 fn comparable(line: &str) -> Ordered {
     let mut line = parse_line(line);
     for key in ["dettaglio", POLICY_REASON] {
-        if let Some(value) = line.get_mut("payload").and_then(|payload| payload.get_mut(key)) {
+        if let Some(value) = line
+            .get_mut("payload")
+            .and_then(|payload| payload.get_mut(key))
+        {
             *value = Ordered::Scalar(Value::from(DETAIL_PLACEHOLDER));
         }
     }
@@ -1195,14 +1483,28 @@ fn comparable(line: &str) -> Ordered {
 /// test this slice.
 fn without_later(line: &str) -> Ordered {
     let mut line = comparable(line);
-    let reason = line.get("motivo").and_then(Ordered::text).unwrap_or_default().to_owned();
-    assert!(!LATER_REASONS.contains(&reason.as_str()), "a recorded run ends with {reason}, a reason of #466");
+    let reason = line
+        .get("motivo")
+        .and_then(Ordered::text)
+        .unwrap_or_default()
+        .to_owned();
+    assert!(
+        !LATER_REASONS.contains(&reason.as_str()),
+        "a recorded run ends with {reason}, a reason of #466"
+    );
     if let Some(payload) = line.get_mut("payload") {
         payload.remove(&LATER_PAYLOAD_KEYS);
     }
     for project in projects_of(&mut line) {
-        let reason = project.get("motivo").and_then(Ordered::text).unwrap_or_default().to_owned();
-        assert!(!LATER_REASONS.contains(&reason.as_str()), "a recorded project ends with {reason}, a reason of #466");
+        let reason = project
+            .get("motivo")
+            .and_then(Ordered::text)
+            .unwrap_or_default()
+            .to_owned();
+        assert!(
+            !LATER_REASONS.contains(&reason.as_str()),
+            "a recorded project ends with {reason}, a reason of #466"
+        );
         project.remove(&LATER_PROJECT_KEYS);
     }
     line
@@ -1212,13 +1514,19 @@ fn without_later(line: &str) -> Ordered {
 fn differences(run: &Ran, recorded: &Value) -> Vec<String> {
     let mut out = Vec::new();
     let (last, before) = outcome_of(&run.stdout);
-    let canonical = serde_json::from_str::<Ordered>(&last).ok().map(|line| line.compact());
+    let canonical = serde_json::from_str::<Ordered>(&last)
+        .ok()
+        .map(|line| line.compact());
     if !last.starts_with('{') || !last.is_ascii() || canonical.as_deref() != Some(last.as_str()) {
-        out.push(format!("the last line is not compact ASCII JSON as Python writes it: {last}"));
+        out.push(format!(
+            "the last line is not compact ASCII JSON as Python writes it: {last}"
+        ));
         return out;
     }
     if before.len() != 1 || !before[0].starts_with("precheck:") {
-        out.push(format!("one line of diagnostics before the outcome, not {before:?}"));
+        out.push(format!(
+            "one line of diagnostics before the outcome, not {before:?}"
+        ));
     }
     if !run.stderr.is_empty() {
         out.push(format!("stderr: {}", run.stderr));
@@ -1227,24 +1535,46 @@ fn differences(run: &Ran, recorded: &Value) -> Vec<String> {
     if let Some(Ordered::Scalar(exit)) = rust.get("exit")
         && exit.as_i64().and_then(|exit| i32::try_from(exit).ok()) != run.exit
     {
-        out.push(format!("exit: the line says {exit}, the process ended with {:?}", run.exit));
+        out.push(format!(
+            "exit: the line says {exit}, the process ended with {:?}",
+            run.exit
+        ));
     }
     let mut product = rust.clone();
     for project in projects_of(&mut product) {
-        let later: Vec<&str> = project.keys().into_iter().filter(|key| LATER_PROJECT_KEYS.contains(key)).collect();
+        let later: Vec<&str> = project
+            .keys()
+            .into_iter()
+            .filter(|key| LATER_PROJECT_KEYS.contains(key))
+            .collect();
         if !later.is_empty() {
             out.push(format!("a key of #466 in the product's project: {later:?}"));
         }
     }
-    if product.get("payload").is_some_and(|payload| payload.keys().iter().any(|key| LATER_PAYLOAD_KEYS.contains(key))) {
+    if product.get("payload").is_some_and(|payload| {
+        payload
+            .keys()
+            .iter()
+            .any(|key| LATER_PAYLOAD_KEYS.contains(key))
+    }) {
         out.push("a key of #466 in the product's payload".to_owned());
     }
     let python = without_later(recorded["line"].as_str().expect("a recorded line"));
-    if recorded["exit"].as_i64().and_then(|exit| i32::try_from(exit).ok()) != run.exit {
-        out.push(format!("exit: rust {:?}, python {}", run.exit, recorded["exit"]));
+    if recorded["exit"]
+        .as_i64()
+        .and_then(|exit| i32::try_from(exit).ok())
+        != run.exit
+    {
+        out.push(format!(
+            "exit: rust {:?}, python {}",
+            run.exit, recorded["exit"]
+        ));
     }
     if rust != python {
-        out.push(format!("line:\n  rust   {last}\n  python {}", recorded["line"]));
+        out.push(format!(
+            "line:\n  rust   {last}\n  python {}",
+            recorded["line"]
+        ));
     }
     out
 }
@@ -1262,10 +1592,27 @@ struct Prepared {
 fn prepare(case: &Case, index: usize, run: &RunSpec, side: &str) -> Prepared {
     let label = format!("precheck-{}-{index}-{side}", case.name);
     let dossier = prepare_dossier(&label, run);
-    let issues = run.issues.clone().unwrap_or_else(|| case.file.issues.clone());
-    let comments = run.comments.clone().unwrap_or_else(|| case.file.comments.clone());
-    let responses = responses(&issues, &comments, run, &run.workers, &slashed(&dossier), FIXTURE_NOW);
-    Prepared { label, responses, run: run.clone() }
+    let issues = run
+        .issues
+        .clone()
+        .unwrap_or_else(|| case.file.issues.clone());
+    let comments = run
+        .comments
+        .clone()
+        .unwrap_or_else(|| case.file.comments.clone());
+    let responses = responses(
+        &issues,
+        &comments,
+        run,
+        &run.workers,
+        &slashed(&dossier),
+        FIXTURE_NOW,
+    );
+    Prepared {
+        label,
+        responses,
+        run: run.clone(),
+    }
 }
 
 /// The consent the product has in a recorded run: the prototype always probes.
@@ -1273,17 +1620,37 @@ const GRANTED: &str = "granted";
 
 /// The fixtures' instant `minutes` later, as the clock and the cursors write it.
 fn later(minutes: f64) -> String {
-    regia_store::WallTime::parse_iso(FIXTURE_NOW).and_then(|now| now.checked_add_secs(minutes * 60.0)).expect("an instant").to_iso_seconds()
+    regia_store::WallTime::parse_iso(FIXTURE_NOW)
+        .and_then(|now| now.checked_add_secs(minutes * 60.0))
+        .expect("an instant")
+        .to_iso_seconds()
 }
 
 /// Writes rows over those of a state, removing those whose document is `null`.
 fn put_rows(state: &Path, rows: &[StateRow]) {
-    let format: toml::Table = toml::from_str(&fs::read_to_string(workspace_root().join("crates").join("regia-store").join("formats").join("store_v1.toml")).expect("the format")).expect("TOML");
+    let format: toml::Table = toml::from_str(
+        &fs::read_to_string(
+            workspace_root()
+                .join("crates")
+                .join("regia-store")
+                .join("formats")
+                .join("store_v1.toml"),
+        )
+        .expect("the format"),
+    )
+    .expect("TOML");
     let column = |name: &str| format["table"][name].as_str().expect("a column").to_owned();
-    let [table, kind, key, generation, document] = ["name", "kind", "key", "generation", "document"].map(column);
-    let connection = rusqlite::Connection::open(state.join(regia_store::database_name())).expect("the state database");
+    let [table, kind, key, generation, document] =
+        ["name", "kind", "key", "generation", "document"].map(column);
+    let connection = rusqlite::Connection::open(state.join(regia_store::database_name()))
+        .expect("the state database");
     for row in rows {
-        connection.execute(&format!("DELETE FROM {table} WHERE {kind} = ?1 AND {key} = ?2"), (&row.kind, &row.key)).expect("a removal");
+        connection
+            .execute(
+                &format!("DELETE FROM {table} WHERE {kind} = ?1 AND {key} = ?2"),
+                (&row.kind, &row.key),
+            )
+            .expect("a removal");
         if !row.doc.is_null() {
             connection
                 .execute(&format!("INSERT INTO {table} ({kind}, {key}, {generation}, {document}) VALUES (?1, ?2, 1, ?3)"), (&row.kind, &row.key, row.doc.to_string()))
@@ -1294,34 +1661,90 @@ fn put_rows(state: &Path, rows: &[StateRow]) {
 
 /// The rows a tick changes before it runs at `now`: cursors, locks, signals, and the cache asked again.
 fn tick_rows(tick: &TickSpec, usage: &UsageSpec, now: &str) -> Vec<StateRow> {
-    let locks = tick.locks.iter().filter(|(_, lock)| *lock != "none").map(|(p, l)| (p.clone(), l.clone())).collect();
-    let partial = RunSpec { cursor: tick.cursor.clone(), locks, usage: Some(usage.clone()), faults: tick.faults.clone(), ..RunSpec::default() };
+    let locks = tick
+        .locks
+        .iter()
+        .filter(|(_, lock)| *lock != "none")
+        .map(|(p, l)| (p.clone(), l.clone()))
+        .collect();
+    let partial = RunSpec {
+        cursor: tick.cursor.clone(),
+        locks,
+        usage: Some(usage.clone()),
+        faults: tick.faults.clone(),
+        ..RunSpec::default()
+    };
     let mut out: Vec<StateRow> = rows(&partial, now);
-    for project in tick.locks.iter().filter(|(_, lock)| *lock == "none").map(|(project, _)| project) {
-        out.push(StateRow { kind: store_word("kinds", "lock"), key: project.clone(), doc: Value::Null });
+    for project in tick
+        .locks
+        .iter()
+        .filter(|(_, lock)| *lock == "none")
+        .map(|(project, _)| project)
+    {
+        out.push(StateRow {
+            kind: store_word("kinds", "lock"),
+            key: project.clone(),
+            doc: Value::Null,
+        });
     }
-    let (value, updated) = (store_word("cursor", "value"), store_word("cursor", "updated"));
+    let (value, updated) = (
+        store_word("cursor", "value"),
+        store_word("cursor", "updated"),
+    );
     for (key, signal) in &tick.signals {
-        out.push(StateRow { kind: store_word("kinds", "cursor"), key: key.clone(), doc: json!({value.as_str(): signal, updated.as_str(): "2026-01-10T08:00:00.000+00:00"}) });
+        out.push(StateRow {
+            kind: store_word("kinds", "cursor"),
+            key: key.clone(),
+            doc: json!({value.as_str(): signal, updated.as_str(): "2026-01-10T08:00:00.000+00:00"}),
+        });
     }
     out
 }
 
 /// The detector's rows of the projects after a run, by key, the global one aside: the prototype has none.
 fn detector_rows(state: &Path) -> Value {
-    let (cursor, global) = (detector_word("cursor"), format!("{}:{}", detector_word("global_project"), detector_word("cursor")));
+    let (cursor, global) = (
+        detector_word("cursor"),
+        format!(
+            "{}:{}",
+            detector_word("global_project"),
+            detector_word("cursor")
+        ),
+    );
     let value = store_word("cursor", "value");
     let rows = state_rows(state);
     let found = rows.as_array().expect("rows").iter().filter(|row| {
-        row["kind"] == store_word("kinds", "cursor") && row["key"].as_str().is_some_and(|key| key.ends_with(&format!(":{cursor}")) && key != global)
+        row["kind"] == store_word("kinds", "cursor")
+            && row["key"]
+                .as_str()
+                .is_some_and(|key| key.ends_with(&format!(":{cursor}")) && key != global)
     });
-    Value::Object(found.map(|row| (row["key"].as_str().unwrap_or_default().to_owned(), row["doc"][&value].clone())).collect())
+    Value::Object(
+        found
+            .map(|row| {
+                (
+                    row["key"].as_str().unwrap_or_default().to_owned(),
+                    row["doc"][&value].clone(),
+                )
+            })
+            .collect(),
+    )
 }
 
 /// The ticks of a run, one when it gives none, which has the run's faults.
 fn ticks_of(run: &RunSpec) -> Vec<TickSpec> {
-    assert!(run.ticks.is_empty() || run.faults.is_empty(), "a run with ticks has its faults in them");
-    if run.ticks.is_empty() { vec![TickSpec { faults: run.faults.clone(), ..TickSpec::default() }] } else { run.ticks.clone() }
+    assert!(
+        run.ticks.is_empty() || run.faults.is_empty(),
+        "a run with ticks has its faults in them"
+    );
+    if run.ticks.is_empty() {
+        vec![TickSpec {
+            faults: run.faults.clone(),
+            ..TickSpec::default()
+        }]
+    } else {
+        run.ticks.clone()
+    }
 }
 
 /// What a tick's faults set up on a state (#600), taken away when it is dropped: the triggers that abort the writes,
@@ -1336,8 +1759,15 @@ impl Faults {
     /// The faults of a tick on `state`, after the harness's own writes for it: the triggers first, each checked to
     /// abort the write it is for, then the holder, once it says it holds the transaction.
     fn set(state: &Path, faults: &[FaultSpec]) -> Faults {
-        let mut set = Faults { state: state.to_path_buf(), triggers: Vec::new(), holder: None };
-        let kinds: Vec<String> = faults.iter().filter_map(|fault| fault.aborted_kind()).collect();
+        let mut set = Faults {
+            state: state.to_path_buf(),
+            triggers: Vec::new(),
+            holder: None,
+        };
+        let kinds: Vec<String> = faults
+            .iter()
+            .filter_map(|fault| fault.aborted_kind())
+            .collect();
         if !kinds.is_empty() {
             let (connection, [table, kind, key, generation, document]) = state_table(state);
             for (at, aborted) in kinds.iter().enumerate() {
@@ -1352,7 +1782,9 @@ impl Faults {
                 }
                 // The write the fault is for, as both sides make it, must abort: for the cache, no side may get past the
                 // claim to a provider.
-                connection.execute_batch("BEGIN IMMEDIATE").expect("a transaction to check the trigger");
+                connection
+                    .execute_batch("BEGIN IMMEDIATE")
+                    .expect("a transaction to check the trigger");
                 let tried = connection.execute(
                     &format!(
                         "INSERT INTO {table} ({kind}, {key}, {generation}, {document}) VALUES (?1, 'harness-check', 1, '{{}}') \
@@ -1360,15 +1792,32 @@ impl Faults {
                     ),
                     [aborted],
                 );
-                connection.execute_batch("ROLLBACK").expect("the check's rollback");
-                assert!(tried.is_err_and(|error| error.to_string().contains(FAULT_MESSAGE)), "the fault on {aborted} does not abort its write");
+                connection
+                    .execute_batch("ROLLBACK")
+                    .expect("the check's rollback");
+                assert!(
+                    tried.is_err_and(|error| error.to_string().contains(FAULT_MESSAGE)),
+                    "the fault on {aborted} does not abort its write"
+                );
             }
         }
         if faults.contains(&FaultSpec::DatabaseHeld) {
-            let args = ["--dir".to_owned(), state.display().to_string(), "hold-tx".to_owned()];
-            let launch = regia_exec::harness::launch(Path::new(env!("CARGO_BIN_EXE_store-probe")), &args, state);
+            let args = [
+                "--dir".to_owned(),
+                state.display().to_string(),
+                "hold-tx".to_owned(),
+            ];
+            let launch = regia_exec::harness::launch(
+                Path::new(env!("CARGO_BIN_EXE_store-probe")),
+                &args,
+                state,
+            );
             let mut holder = regia_exec::harness::start(launch).expect("the holder starts");
-            assert_eq!(holder.read_line().expect("the holder's line"), "\"ready\"", "the transaction is held");
+            assert_eq!(
+                holder.read_line().expect("the holder's line"),
+                "\"ready\"",
+                "the transaction is held"
+            );
             set.holder = Some(holder);
         }
         set
@@ -1392,25 +1841,65 @@ impl Drop for Faults {
 
 /// A connection to a run's state database, and the names of its table and columns in format v1.
 fn state_table(state: &Path) -> (rusqlite::Connection, [String; 5]) {
-    let format: toml::Table = toml::from_str(&fs::read_to_string(workspace_root().join("crates").join("regia-store").join("formats").join("store_v1.toml")).expect("the format")).expect("TOML");
+    let format: toml::Table = toml::from_str(
+        &fs::read_to_string(
+            workspace_root()
+                .join("crates")
+                .join("regia-store")
+                .join("formats")
+                .join("store_v1.toml"),
+        )
+        .expect("the format"),
+    )
+    .expect("TOML");
     let column = |name: &str| format["table"][name].as_str().expect("a column").to_owned();
     let names = ["name", "kind", "key", "generation", "document"].map(column);
-    (rusqlite::Connection::open(state.join(regia_store::database_name())).expect("the state database"), names)
+    (
+        rusqlite::Connection::open(state.join(regia_store::database_name()))
+            .expect("the state database"),
+        names,
+    )
 }
 
 /// What a side runs: each tick of a run at its instant on one state folder, after the tick's changes. The
 /// run's folders go after it: each holds a copy of the fake `gh`, and a few hundred of them fill a
 /// runner's disk; a difference is in the failure's message.
-fn run_ticks(case: &Case, index: usize, run: &RunSpec, side: &str, mut each: impl FnMut(&Path, &Path, &str, &TickSpec)) {
+fn run_ticks(
+    case: &Case,
+    index: usize,
+    run: &RunSpec,
+    side: &str,
+    mut each: impl FnMut(&Path, &Path, &str, &TickSpec),
+) {
     let prepared = prepare(case, index, run, side);
-    let (state, responses_path) = prepare_side(&prepared.label, &prepared.run, &prepared.responses, FIXTURE_NOW);
-    let (mut minutes, mut issues, mut usage) = (0.0, run.issues.clone().unwrap_or_else(|| case.file.issues.clone()), run.usage.clone());
+    let (state, responses_path) = prepare_side(
+        &prepared.label,
+        &prepared.run,
+        &prepared.responses,
+        FIXTURE_NOW,
+    );
+    let (mut minutes, mut issues, mut usage) = (
+        0.0,
+        run.issues
+            .clone()
+            .unwrap_or_else(|| case.file.issues.clone()),
+        run.usage.clone(),
+    );
     let mut workers = run.workers.clone();
-    let comments = run.comments.clone().unwrap_or_else(|| case.file.comments.clone());
-    let dossier = bin_dir().join("conformance-state").join(format!("{}-dossier", prepared.label));
+    let comments = run
+        .comments
+        .clone()
+        .unwrap_or_else(|| case.file.comments.clone());
+    let dossier = bin_dir()
+        .join("conformance-state")
+        .join(format!("{}-dossier", prepared.label));
     for tick in &ticks_of(run) {
         minutes += tick.minutes;
-        let now = if run.ticks.is_empty() { FIXTURE_NOW.to_owned() } else { later(minutes) };
+        let now = if run.ticks.is_empty() {
+            FIXTURE_NOW.to_owned()
+        } else {
+            later(minutes)
+        };
         if let Some(changed) = &tick.issues {
             issues = changed.clone();
         }
@@ -1422,8 +1911,15 @@ fn run_ticks(case: &Case, index: usize, run: &RunSpec, side: &str, mut each: imp
         }
         if !run.ticks.is_empty() {
             let answers = responses(&issues, &comments, run, &workers, &slashed(&dossier), &now);
-            fs::write(&responses_path, serde_json::to_string_pretty(&answers).expect("JSON")).expect("the responses");
-            let usage = usage.clone().unwrap_or(UsageSpec { pct: Some(DEFAULT_PCT), ..UsageSpec::default() });
+            fs::write(
+                &responses_path,
+                serde_json::to_string_pretty(&answers).expect("JSON"),
+            )
+            .expect("the responses");
+            let usage = usage.clone().unwrap_or(UsageSpec {
+                pct: Some(DEFAULT_PCT),
+                ..UsageSpec::default()
+            });
             put_rows(&state, &tick_rows(tick, &usage, &now));
         }
         let faults = Faults::set(&state, &tick.faults);
@@ -1437,7 +1933,11 @@ fn run_ticks(case: &Case, index: usize, run: &RunSpec, side: &str, mut each: imp
 
 fn recording(case: &Case) -> Vec<Value> {
     let path = case.dir.join("python.it.json");
-    if path.is_file() { read_json(&path) } else { Vec::new() }
+    if path.is_file() {
+        read_json(&path)
+    } else {
+        Vec::new()
+    }
 }
 
 /// Acceptance 1, 2 and 3: on every tick of every run of every case the product prints the line the
@@ -1446,12 +1946,20 @@ fn recording(case: &Case) -> Vec<Value> {
 #[test]
 fn every_precheck_case_natively_gives_the_prototype_s_line() {
     let cases = cases();
-    assert!(cases.len() >= 20, "the cases of test_precheck.py and of #406 are missing");
+    assert!(
+        cases.len() >= 20,
+        "the cases of test_precheck.py and of #406 are missing"
+    );
     let mut failures = Vec::new();
     for case in &cases {
         let recorded = recording(case);
         let ticks: usize = case.file.runs.iter().map(|run| ticks_of(run).len()).sum();
-        assert_eq!(recorded.len(), ticks, "{}: one recorded line per tick", case.name);
+        assert_eq!(
+            recorded.len(),
+            ticks,
+            "{}: one recorded line per tick",
+            case.name
+        );
         let mut next = 0;
         for (index, run) in case.file.runs.iter().enumerate() {
             run_ticks(case, index, run, "rust", |state, responses, now, tick| {
@@ -1461,29 +1969,56 @@ fn every_precheck_case_natively_gives_the_prototype_s_line() {
                 if let Some(before) = before
                     && rows_besides_the_detector(state) != before
                 {
-                    diff.push("the product wrote the state besides its detector's rows, or a probe ran".to_owned());
+                    diff.push(
+                        "the product wrote the state besides its detector's rows, or a probe ran"
+                            .to_owned(),
+                    );
                 }
-                if !run.database_garbage && recorded[next].get("detector").is_some_and(|rows| *rows != detector_rows(state)) {
-                    diff.push(format!("the detector's rows:
+                if !run.database_garbage
+                    && recorded[next]
+                        .get("detector")
+                        .is_some_and(|rows| *rows != detector_rows(state))
+                {
+                    diff.push(format!(
+                        "the detector's rows:
   rust   {}
-  python {}", detector_rows(state), recorded[next]["detector"]));
+  python {}",
+                        detector_rows(state),
+                        recorded[next]["detector"]
+                    ));
                 }
                 if !writes_of_run(state).is_empty() {
                     diff.push("the product wrote the tracker".to_owned());
                 }
                 if !diff.is_empty() {
-                    let note = tick.note.clone().or_else(|| run.note.clone()).unwrap_or_default();
-                    failures.push(format!("{} run {index} tick {next} ({note}):
-{}", case.name, diff.join("
-")));
+                    let note = tick
+                        .note
+                        .clone()
+                        .or_else(|| run.note.clone())
+                        .unwrap_or_default();
+                    failures.push(format!(
+                        "{} run {index} tick {next} ({note}):
+{}",
+                        case.name,
+                        diff.join(
+                            "
+"
+                        )
+                    ));
                 }
                 next += 1;
             });
         }
     }
-    assert!(failures.is_empty(), "{}", failures.join("
+    assert!(
+        failures.is_empty(),
+        "{}",
+        failures.join(
+            "
 
-"));
+"
+        )
+    );
 }
 
 /// The prototype prints the recorded line on every tick, and writes the recorded detector's rows; with the
@@ -1507,24 +2042,36 @@ fn the_prototype_prints_the_recorded_lines() {
                 }
                 let at = lines.len();
                 let same = |recorded: &Value| {
-                    comparable(recorded["line"].as_str().unwrap_or_default()) == comparable(line["line"].as_str().unwrap_or_default())
+                    comparable(recorded["line"].as_str().unwrap_or_default())
+                        == comparable(line["line"].as_str().unwrap_or_default())
                         && recorded["exit"] == line["exit"]
                         && recorded.get("detector") == line.get("detector")
                 };
                 if !record && recorded.get(at).is_none_or(|recorded| !same(recorded)) {
-                    failures.push(format!("{} run {index} tick {at}: the prototype printed {line}, recorded {:?}", case.name, recorded.get(at)));
+                    failures.push(format!(
+                        "{} run {index} tick {at}: the prototype printed {line}, recorded {:?}",
+                        case.name,
+                        recorded.get(at)
+                    ));
                 }
                 lines.push(line);
             });
         }
         if record {
-            let text = serde_json::to_string_pretty(&lines).expect("JSON") + "
+            let text = serde_json::to_string_pretty(&lines).expect("JSON")
+                + "
 ";
             fs::write(case.dir.join("python.it.json"), text).expect("the recording");
         }
     }
-    assert!(failures.is_empty(), "{}", failures.join("
-"));
+    assert!(
+        failures.is_empty(),
+        "{}",
+        failures.join(
+            "
+"
+        )
+    );
 }
 
 /// The vocabulary of the format is the prototype's: each outcome's reasons and exit code, and the line's
@@ -1547,28 +2094,72 @@ fn the_format_s_vocabulary_is_the_prototype_s() {
     fs::write(&empty, "{}").expect("empty responses");
     let interpreter = Pin::resolve(Program::Python).expect("a Python interpreter");
     let mut argv: Vec<String> = python::FLAGS.map(str::to_owned).to_vec();
-    argv.extend([script.display().to_string(), home.join("tools").display().to_string()]);
-    let launch = fixture_for_python(regia_exec::harness::program(&interpreter, &argv, &home).limits(PROTOTYPE_LIMITS), &empty, &state);
+    argv.extend([
+        script.display().to_string(),
+        home.join("tools").display().to_string(),
+    ]);
+    let launch = fixture_for_python(
+        regia_exec::harness::program(&interpreter, &argv, &home).limits(PROTOTYPE_LIMITS),
+        &empty,
+        &state,
+    );
     let output = launch.run().expect("run the prototype");
-    let python: Value = serde_json::from_slice(&output.stdout).unwrap_or_else(|error| panic!("{error}: {}", String::from_utf8_lossy(&output.stderr)));
-    let path = workspace_root().join("crates").join("regia-controller").join("formats").join("precheck_v1.toml");
-    let format: toml::Table = toml::from_str(&fs::read_to_string(path).expect("the precheck's format")).expect("TOML");
+    let python: Value = serde_json::from_slice(&output.stdout)
+        .unwrap_or_else(|error| panic!("{error}: {}", String::from_utf8_lossy(&output.stderr)));
+    let path = workspace_root()
+        .join("crates")
+        .join("regia-controller")
+        .join("formats")
+        .join("precheck_v1.toml");
+    let format: toml::Table =
+        toml::from_str(&fs::read_to_string(path).expect("the precheck's format")).expect("TOML");
     for (_, outcome) in format["outcomes"].as_table().expect("outcomes") {
         let word = outcome["word"].as_str().expect("a word");
-        let mut reasons: Vec<&str> = outcome["reasons"].as_table().expect("reasons").values().map(|reason| reason.as_str().expect("a reason")).collect();
+        let mut reasons: Vec<&str> = outcome["reasons"]
+            .as_table()
+            .expect("reasons")
+            .values()
+            .map(|reason| reason.as_str().expect("a reason"))
+            .collect();
         reasons.sort_unstable();
         assert_eq!(json!(reasons), python["reasons"][word], "{word}");
-        assert_eq!(json!(outcome["exit"].as_integer()), python["exits"][word], "{word}");
+        assert_eq!(
+            json!(outcome["exit"].as_integer()),
+            python["exits"][word],
+            "{word}"
+        );
     }
-    assert_eq!(json!(format["line"]["max_length"].as_integer()), python["limit"]);
+    assert_eq!(
+        json!(format["line"]["max_length"].as_integer()),
+        python["limit"]
+    );
     // The blocked workers (#641) come before the silent ones, with the same reason: the engine counts both at its
     // place, once.
     assert_eq!(
         python["events"],
-        json!(["risposta-a-gate", "report-nuovi", "lease-scadute", "worker-silente", "worker-silente", "pronti", "inbox"]),
+        json!([
+            "risposta-a-gate",
+            "report-nuovi",
+            "lease-scadute",
+            "worker-silente",
+            "worker-silente",
+            "pronti",
+            "inbox"
+        ]),
         "the order the engine keeps"
     );
-    assert_eq!(python["idle"], json!(["budget", "occupato", "limite-wip", "proposte-esaurite", "lavoro-in-corso", "attesa-del-titolare", "nessun-evento"]));
+    assert_eq!(
+        python["idle"],
+        json!([
+            "budget",
+            "occupato",
+            "limite-wip",
+            "proposte-esaurite",
+            "lavoro-in-corso",
+            "attesa-del-titolare",
+            "nessun-evento"
+        ])
+    );
 }
 
 /// The comparison notices a difference: an outcome, a count, a key out of order, the budget or the policy, the
@@ -1576,17 +2167,34 @@ fn the_format_s_vocabulary_is_the_prototype_s() {
 #[test]
 fn the_comparison_notices_a_difference() {
     let bare = r#"{"v":1,"outcome":"new-activity","exit":0,"motivo":"pronti","cursore":[{"progetto":"p","valore":null}],"payload":{"progetti":[{"id":"p","esito":"new-activity","motivo":"pronti","eventi":1,"pronti":1,"report":0,"gate":0,"inbox":0,"lease":0,"task":[2]}],"budget":{"claude_5h_pct":10.0},"politica":"file"},"t":"2026-01-10T09:00:00Z"}"#;
-    let line = &bare.replace(r#""task":[2]"#, r#""task":[2],"dossier":[{"problema":"senza-remoto","branch":"main"}]"#);
+    let line = &bare.replace(
+        r#""task":[2]"#,
+        r#""task":[2],"dossier":[{"problema":"senza-remoto","branch":"main"}]"#,
+    );
     let recorded = json!({"exit": 0, "line": with_placeholder_t(line)});
-    let ran = |line: &str| Ran { exit: Some(0), stdout: format!("precheck: rust\n{line}\n"), stderr: String::new() };
-    assert_eq!(differences(&ran(line), &recorded), Vec::<String>::new(), "the same line, dossier and all");
+    let ran = |line: &str| Ran {
+        exit: Some(0),
+        stdout: format!("precheck: rust\n{line}\n"),
+        stderr: String::new(),
+    };
+    assert_eq!(
+        differences(&ran(line), &recorded),
+        Vec::<String>::new(),
+        "the same line, dossier and all"
+    );
     for altered in [
         bare.to_owned(),
         line.replace("senza-remoto", "senza-upstream"),
         line.replace(r#","branch":"main""#, ""),
-        line.replace(r#"{"problema":"senza-remoto","branch":"main"}"#, r#"{"branch":"main","problema":"senza-remoto"}"#),
+        line.replace(
+            r#"{"problema":"senza-remoto","branch":"main"}"#,
+            r#"{"branch":"main","problema":"senza-remoto"}"#,
+        ),
     ] {
-        assert!(!differences(&ran(&altered), &recorded).is_empty(), "unnoticed: {altered}");
+        assert!(
+            !differences(&ran(&altered), &recorded).is_empty(),
+            "unnoticed: {altered}"
+        );
     }
     for altered in [
         line.replace("\"pronti\":1", "\"pronti\":2"),
@@ -1594,26 +2202,53 @@ fn the_comparison_notices_a_difference() {
         line.replace(r#""task":[2]"#, r#""task":[2],"silenti_task":[3]"#),
         line.replace(r#""task":[2]"#, r#""task":[2],"serie":1"#),
         line.replace(r#""lease":0,"task""#, r#""lease":0,"arretrato":1,"task""#),
-        line.replace("\"motivo\":\"pronti\",\"cursore\"", "\"motivo\":\"inbox\",\"cursore\""),
+        line.replace(
+            "\"motivo\":\"pronti\",\"cursore\"",
+            "\"motivo\":\"inbox\",\"cursore\"",
+        ),
         line.replace("10.0", "10"),
         line.replace(",\"politica\":\"file\"", ""),
         line.replace("\"file\"", "\"default\""),
     ] {
-        assert!(!differences(&ran(&altered), &recorded).is_empty(), "unnoticed: {altered}");
+        assert!(
+            !differences(&ran(&altered), &recorded).is_empty(),
+            "unnoticed: {altered}"
+        );
     }
     // Every reason is ported (#599): a recorded `worker-silente` compares as any other.
-    let silent = line.replace("\"motivo\":\"pronti\",\"cursore\"", "\"motivo\":\"worker-silente\",\"cursore\"");
+    let silent = line.replace(
+        "\"motivo\":\"pronti\",\"cursore\"",
+        "\"motivo\":\"worker-silente\",\"cursore\"",
+    );
     let recorded = json!({"exit": 0, "line": with_placeholder_t(&silent)});
     assert_eq!(differences(&ran(&silent), &recorded), Vec::<String>::new());
     assert!(!differences(&ran(line), &recorded).is_empty());
     // The reason of the policy's fallback is each side's own, a quote of it escaped, and its key is compared (#600).
     let fallback = bare.replace("\"politica\":\"file\"", "\"politica\":\"default\",\"politica_motivo\":\"the prototype's \\\"x.yaml\\\" in C:\\\\here\"");
     let recorded = json!({"exit": 0, "line": for_the_recording(&fallback)});
-    assert!(recorded["line"].as_str().is_some_and(|line| line.contains("\"politica_motivo\":\"{detail}\"},")), "{recorded}");
-    let own = bare.replace("\"politica\":\"file\"", "\"politica\":\"default\",\"politica_motivo\":\"the product's words\"");
-    assert_eq!(differences(&ran(&own), &recorded), Vec::<String>::new(), "each side words its own reason");
-    for altered in [bare.replace("\"politica\":\"file\"", "\"politica\":\"default\""), bare.to_owned()] {
-        assert!(!differences(&ran(&altered), &recorded).is_empty(), "unnoticed: {altered}");
+    assert!(
+        recorded["line"]
+            .as_str()
+            .is_some_and(|line| line.contains("\"politica_motivo\":\"{detail}\"},")),
+        "{recorded}"
+    );
+    let own = bare.replace(
+        "\"politica\":\"file\"",
+        "\"politica\":\"default\",\"politica_motivo\":\"the product's words\"",
+    );
+    assert_eq!(
+        differences(&ran(&own), &recorded),
+        Vec::<String>::new(),
+        "each side words its own reason"
+    );
+    for altered in [
+        bare.replace("\"politica\":\"file\"", "\"politica\":\"default\""),
+        bare.to_owned(),
+    ] {
+        assert!(
+            !differences(&ran(&altered), &recorded).is_empty(),
+            "unnoticed: {altered}"
+        );
     }
 }
 
@@ -1633,7 +2268,11 @@ fn a_state_folder_inside_the_temporary_one_is_refused() {
     // The tracker's configuration, which the refused folder would have held, in the dossier's place.
     let home = policy_home(&state, &run);
     fs::create_dir_all(home.join("config")).expect("the dossier's configuration folder");
-    fs::copy(state.join("tracker.json"), home.join("config").join("tracker.json")).expect("the tracker's configuration");
+    fs::copy(
+        state.join("tracker.json"),
+        home.join("config").join("tracker.json"),
+    )
+    .expect("the tracker's configuration");
     let launch = regia_exec::harness::launch(&precheck_binary(), &[], &state);
     let (launch, _) = fixture_for_rust(launch, &responses, &state);
     let launch = ["TMPDIR", "TEMP", "TMP"]
@@ -1647,13 +2286,28 @@ fn a_state_folder_inside_the_temporary_one_is_refused() {
     let output = launch.run().expect("run the precheck");
     let stdout = String::from_utf8_lossy(&output.stdout).replace("\r\n", "\n");
     let (last, _) = outcome_of(&stdout);
-    let line: Value = serde_json::from_str(&last).unwrap_or_else(|error| panic!("{error}: {stdout}"));
-    let outcome = (line["outcome"].as_str(), line["motivo"].as_str(), line["exit"].as_i64(), output.status.code());
+    let line: Value =
+        serde_json::from_str(&last).unwrap_or_else(|error| panic!("{error}: {stdout}"));
+    let outcome = (
+        line["outcome"].as_str(),
+        line["motivo"].as_str(),
+        line["exit"].as_i64(),
+        output.status.code(),
+    );
     let created = refused.exists();
-    for dir in [state.clone(), bin_dir().join("conformance-state").join(format!("{label}-dossier"))] {
+    for dir in [
+        state.clone(),
+        bin_dir()
+            .join("conformance-state")
+            .join(format!("{label}-dossier")),
+    ] {
         let _ = fs::remove_dir_all(dir);
     }
-    assert_eq!(outcome, (Some("error"), Some("runtime"), Some(1), Some(1)), "{line}");
+    assert_eq!(
+        outcome,
+        (Some("error"), Some("runtime"), Some(1), Some(1)),
+        "{line}"
+    );
     assert!(!created, "the refused state folder was created");
 }
 
@@ -1687,7 +2341,10 @@ fn cursor_writes(sources: Vec<PathBuf>, forbidden: &[&str]) -> Vec<(PathBuf, Str
             assert!(!text.contains(word), "{} uses {word}", path.display());
         }
         writes.extend(text.match_indices(".write_cursor(").map(|(at, _)| {
-            let function = text[..at].rfind("fn ").map(|start| text[start..at].to_owned()).unwrap_or_default();
+            let function = text[..at]
+                .rfind("fn ")
+                .map(|start| text[start..at].to_owned())
+                .unwrap_or_default();
             (path.clone(), function)
         }));
     }
@@ -1698,26 +2355,59 @@ fn cursor_writes(sources: Vec<PathBuf>, forbidden: &[&str]) -> Vec<(PathBuf, Str
 /// detector's. The tick of #467 lives in the same crate, and writes for its own sake: the test after this.
 #[test]
 fn the_precheck_reads_no_stdin_and_writes_only_its_detector() {
-    let src = workspace_root().join("crates").join("regia-controller").join("src");
+    let src = workspace_root()
+        .join("crates")
+        .join("regia-controller")
+        .join("src");
     let mut sources = sources_under(src.join("precheck"));
     sources.push(src.join("bin").join("precheck.rs"));
     assert!(sources.len() >= 8, "the scan reads the sources");
-    let forbidden =
-        ["stdin", "add_comment", "acquire_lock", "release_lock", "acquire_lease", "heartbeat", "open_step", "close_step", "record_own_comment", "write_state_file"];
+    let forbidden = [
+        "stdin",
+        "add_comment",
+        "acquire_lock",
+        "release_lock",
+        "acquire_lease",
+        "heartbeat",
+        "open_step",
+        "close_step",
+        "record_own_comment",
+        "write_state_file",
+    ];
     let writes = cursor_writes(sources, &forbidden);
     assert_eq!(writes.len(), 1, "one call writes a cursor: {writes:?}");
     let (path, function) = &writes[0];
     assert!(path.ends_with("sources.rs"), "{}", path.display());
-    assert!(function.starts_with("fn write_detector(") && function.contains("detector_cursor(project)"), "the write is the detector's: {function}");
+    assert!(
+        function.starts_with("fn write_detector(") && function.contains("detector_cursor(project)"),
+        "the write is the detector's: {function}"
+    );
 }
 
 /// The tick's sources (#467): no stdin, no tracker write, no lock taken or released (the host's, #468), no step or
 /// lease; its writes of a cursor are the postponement's and the steps registry's, and nothing else.
 #[test]
 fn the_tick_writes_only_its_postponements_and_its_registry() {
-    let sources = sources_under(workspace_root().join("crates").join("regia-controller").join("src").join("engine"));
+    let sources = sources_under(
+        workspace_root()
+            .join("crates")
+            .join("regia-controller")
+            .join("src")
+            .join("engine"),
+    );
     assert!(sources.len() >= 4, "the scan reads the sources");
-    let forbidden = ["stdin", "add_comment", "acquire_lock", "release_lock", "acquire_lease", "heartbeat", "open_step", "close_step", "record_own_comment", "write_state_file"];
+    let forbidden = [
+        "stdin",
+        "add_comment",
+        "acquire_lock",
+        "release_lock",
+        "acquire_lease",
+        "heartbeat",
+        "open_step",
+        "close_step",
+        "record_own_comment",
+        "write_state_file",
+    ];
     let mut functions: Vec<String> = cursor_writes(sources, &forbidden)
         .into_iter()
         .map(|(path, function)| {
@@ -1726,15 +2416,26 @@ fn the_tick_writes_only_its_postponements_and_its_registry() {
         })
         .collect();
     functions.sort();
-    assert_eq!(functions, ["fn postpone", "fn save"], "the writes are the postponement's and the registry's");
+    assert_eq!(
+        functions,
+        ["fn postpone", "fn save"],
+        "the writes are the postponement's and the registry's"
+    );
 }
 
 /// The product's line of a run, parsed, after it ran on `state` with the consent given.
 fn product_line(state: &Path, responses: &Path, run: &RunSpec, consent: &str) -> Value {
     let ran = product(state, responses, &[], run, FIXTURE_NOW, consent);
     let (last, _) = outcome_of(&ran.stdout);
-    let line: Value = serde_json::from_str(&last).unwrap_or_else(|error| panic!("{error}: {}", ran.stdout));
-    assert_eq!(line["exit"].as_i64().and_then(|exit| i32::try_from(exit).ok()), ran.exit, "{last}");
+    let line: Value =
+        serde_json::from_str(&last).unwrap_or_else(|error| panic!("{error}: {}", ran.stdout));
+    assert_eq!(
+        line["exit"]
+            .as_i64()
+            .and_then(|exit| i32::try_from(exit).ok()),
+        ran.exit,
+        "{last}"
+    );
     line
 }
 
@@ -1743,7 +2444,14 @@ fn product_run(label: &str, issues: Value, run: Value) -> (PathBuf, PathBuf, Run
     let run: RunSpec = serde_json::from_value(run).expect("a run");
     let issues: Vec<IssueSpec> = serde_json::from_value(issues).expect("issues");
     let dossier = prepare_dossier(label, &run);
-    let responses = responses(&issues, &BTreeMap::new(), &run, &run.workers, &slashed(&dossier), FIXTURE_NOW);
+    let responses = responses(
+        &issues,
+        &BTreeMap::new(),
+        &run,
+        &run.workers,
+        &slashed(&dossier),
+        FIXTURE_NOW,
+    );
     let (state, responses) = prepare_side(label, &run, &responses, FIXTURE_NOW);
     (state, responses, run)
 }
@@ -1755,15 +2463,39 @@ fn product_run(label: &str, issues: Value, run: Value) -> (PathBuf, PathBuf, Run
 fn with_the_probes_refused_the_command_starts_the_ready_and_holds_backfill() {
     let objective = json!({"n": 1, "status": "Approvato", "objective": true});
     let failed = json!({"usage": {"failed": "network unreachable"}});
-    let (state, responses, run) = product_run("precheck-probes-off-ready", json!([objective, {"n": 2, "status": "Approvato"}]), failed.clone());
+    let (state, responses, run) = product_run(
+        "precheck-probes-off-ready",
+        json!([objective, {"n": 2, "status": "Approvato"}]),
+        failed.clone(),
+    );
     let before = rows_besides_the_detector(&state);
     let line = product_line(&state, &responses, &run, "refused");
-    assert_eq!((line["motivo"].as_str(), line["exit"].as_i64()), (Some("pronti"), Some(0)), "{line}");
-    assert_eq!(line["payload"]["budget"], json!({"sonda": "spenta"}), "{line}");
-    assert_eq!(rows_besides_the_detector(&state), before, "nothing read or written for the budget");
-    let (state, responses, run) = product_run("precheck-probes-off-inbox", json!([objective, {"n": 2, "status": "Inbox", "maturity": ""}]), failed);
+    assert_eq!(
+        (line["motivo"].as_str(), line["exit"].as_i64()),
+        (Some("pronti"), Some(0)),
+        "{line}"
+    );
+    assert_eq!(
+        line["payload"]["budget"],
+        json!({"sonda": "spenta"}),
+        "{line}"
+    );
+    assert_eq!(
+        rows_besides_the_detector(&state),
+        before,
+        "nothing read or written for the budget"
+    );
+    let (state, responses, run) = product_run(
+        "precheck-probes-off-inbox",
+        json!([objective, {"n": 2, "status": "Inbox", "maturity": ""}]),
+        failed,
+    );
     let line = product_line(&state, &responses, &run, "refused");
-    assert_eq!((line["motivo"].as_str(), line["exit"].as_i64()), (Some("budget"), Some(3)), "{line}");
+    assert_eq!(
+        (line["motivo"].as_str(), line["exit"].as_i64()),
+        (Some("budget"), Some(3)),
+        "{line}"
+    );
     assert_eq!(line["payload"]["progetti"][0]["motivo"], "budget", "{line}");
 }
 
@@ -1775,42 +2507,91 @@ fn with_the_probes_refused_the_command_starts_the_ready_and_holds_backfill() {
 #[test]
 fn a_reading_failing_four_ticks_in_a_row_raises_the_alarm_until_the_probes_are_off() {
     let issues = json!([{"n": 1, "status": "Approvato", "objective": true}, {"n": 2, "status": "Approvato"}]);
-    let (state, responses, run) = product_run("precheck-alarm", issues, json!({"usage": {"failed": "network unreachable"}}));
+    let (state, responses, run) = product_run(
+        "precheck-alarm",
+        issues,
+        json!({"usage": {"failed": "network unreachable"}}),
+    );
     let detector = || {
         let rows = state_rows(&state);
-        let key = format!("{}:{}", detector_word("global_project"), detector_word("cursor"));
+        let key = format!(
+            "{}:{}",
+            detector_word("global_project"),
+            detector_word("cursor")
+        );
         let value = store_word("cursor", "value");
-        rows.as_array().unwrap().iter().find(|row| row["key"] == key.as_str()).map(|row| row["doc"][&value][&detector_word("budget")].clone())
+        rows.as_array()
+            .unwrap()
+            .iter()
+            .find(|row| row["key"] == key.as_str())
+            .map(|row| row["doc"][&value][&detector_word("budget")].clone())
     };
     for tick in 1..=5 {
         let line = product_line(&state, &responses, &run, GRANTED);
         let budget = &line["payload"]["budget"];
         if cfg!(target_os = "macos") {
-            assert_eq!((line["motivo"].as_str(), budget.clone()), (Some("pronti"), json!({"sonda": "non-letta"})), "tick {tick}: {line}");
+            assert_eq!(
+                (line["motivo"].as_str(), budget.clone()),
+                (Some("pronti"), json!({"sonda": "non-letta"})),
+                "tick {tick}: {line}"
+            );
             continue;
         }
-        assert_eq!((line["motivo"].as_str(), line["exit"].as_i64()), (Some("budget"), Some(3)), "tick {tick}: {line}");
-        assert_eq!((budget["claude_5h_pct"].clone(), budget["motivo"].clone()), (Value::Null, json!("sonda: network unreachable")), "tick {tick}");
-        assert_eq!(detector().map(|count| count["giri"].clone()), Some(json!(tick)), "tick {tick}");
+        assert_eq!(
+            (line["motivo"].as_str(), line["exit"].as_i64()),
+            (Some("budget"), Some(3)),
+            "tick {tick}: {line}"
+        );
+        assert_eq!(
+            (budget["claude_5h_pct"].clone(), budget["motivo"].clone()),
+            (Value::Null, json!("sonda: network unreachable")),
+            "tick {tick}"
+        );
+        assert_eq!(
+            detector().map(|count| count["giri"].clone()),
+            Some(json!(tick)),
+            "tick {tick}"
+        );
         match budget.get("allarme").and_then(Value::as_str) {
             Some(text) => {
                 assert!(tick >= 4, "tick {tick}: {text}");
-                assert!(text.contains("probes = \"refused\"") && text.contains("agents.toml") && text.contains(&tick.to_string()), "{text}");
-                assert_eq!((budget["giri"].clone(), budget["da"].clone()), (json!(tick), json!(FIXTURE_NOW)), "tick {tick}");
+                assert!(
+                    text.contains("probes = \"refused\"")
+                        && text.contains("agents.toml")
+                        && text.contains(&tick.to_string()),
+                    "{text}"
+                );
+                assert_eq!(
+                    (budget["giri"].clone(), budget["da"].clone()),
+                    (json!(tick), json!(FIXTURE_NOW)),
+                    "tick {tick}"
+                );
             }
             None => assert!(tick < 4, "tick {tick}: no alarm in {line}"),
         }
     }
     let line = product_line(&state, &responses, &run, "refused");
-    assert_eq!((line["motivo"].as_str(), line["payload"]["budget"].clone()), (Some("pronti"), json!({"sonda": "spenta"})), "{line}");
-    assert!(detector().is_none_or(|count| count.is_null()), "the count went: {:?}", detector());
+    assert_eq!(
+        (line["motivo"].as_str(), line["payload"]["budget"].clone()),
+        (Some("pronti"), json!({"sonda": "spenta"})),
+        "{line}"
+    );
+    assert!(
+        detector().is_none_or(|count| count.is_null()),
+        "the count went: {:?}",
+        detector()
+    );
 }
 
 /// Each case says what it transcribes.
 #[test]
 fn every_case_names_what_it_transcribes() {
     for case in cases() {
-        assert!(!case.file.transcribes.is_empty() && case.file.note.starts_with("Synthetic."), "{}", case.name);
+        assert!(
+            !case.file.transcribes.is_empty() && case.file.note.starts_with("Synthetic."),
+            "{}",
+            case.name
+        );
         assert!(!case.file.runs.is_empty(), "{}", case.name);
     }
 }
