@@ -5,7 +5,8 @@ name: ci
 # as one job that builds what app-smoke starts and nothing else. A run by hand can also pick a single
 # engine (`only`), to check WebKitGTK or WKWebView at the price of one job. Spike branches trigger
 # nothing. The supply-chain, MSRV and release jobs run on Linux only: they read the lockfiles or build
-# for the same targets.
+# for the same targets. The format job reads no dependency and builds nothing: it runs first by being quick,
+# and `only: format` runs it alone, which is how a change to the check is tried without paying for a build.
 on:
   push:
     branches: [main]
@@ -14,6 +15,7 @@ on:
       - "Cargo.toml"
       - "Cargo.lock"
       - "clippy.toml"
+      - "rustfmt.toml"
       - "deny.toml"
       - "app/**"
       - "crates/**"
@@ -21,9 +23,9 @@ on:
   workflow_dispatch:
     inputs:
       only:
-        description: "all: every job, with macOS. linux or macos: that engine's smoke leg alone."
+        description: "all: every job, with macOS. linux or macos: that engine's smoke leg alone. format: the rustfmt check alone."
         type: choice
-        options: [all, linux, macos]
+        options: [all, linux, macos, format]
         default: all
 
 # Queued, never cancelled: each pushed commit gets its verdict.
@@ -38,9 +40,25 @@ env:
   CARGO_TERM_COLOR: always
 
 jobs:
+  # rustfmt's default style, fixed once (#649): a file that `cargo fmt` would change fails the run. The job
+  # needs no build, so it fails in under a minute, before the build and the tests have started.
+  format:
+    name: cargo fmt --check
+    if: github.event_name == 'push' || inputs.only != 'macos'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
+        with:
+          toolchain: stable
+          components: rustfmt
+      - name: Every Rust file is formatted as rustfmt's default style writes it (#649)
+        run: cargo fmt --all -- --check
+
   build:
     name: ${{ matrix.os }}
-    if: github.event_name == 'push' || inputs.only != 'macos'
+    if: github.event_name == 'push' || inputs.only == 'all' || inputs.only == 'linux'
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     strategy:
@@ -147,7 +165,7 @@ jobs:
 
   macos:
     name: macos-15 (app-smoke)
-    if: github.event_name == 'workflow_dispatch' && inputs.only != 'linux'
+    if: github.event_name == 'workflow_dispatch' && (inputs.only == 'all' || inputs.only == 'macos')
     runs-on: macos-15
     timeout-minutes: 30
     env:
