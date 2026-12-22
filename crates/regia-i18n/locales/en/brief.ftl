@@ -48,10 +48,17 @@ brief-done-choice = { $outcome ->
         [approve] approved
         [discard] discarded
         [defer] deferred
+        [words] answered in your words
        *[option] chose { $choice }
     }
 brief-done-writing = writing
 brief-done-written = written
+brief-done-waiting = waiting
+brief-done-partial = comment written, state not: see the tracker
+brief-done-failed = not written
+brief-done-declined = not confirmed: nothing written
+brief-done-changed = changed meanwhile: nothing written, read it again
+brief-done-deferred = to the next dailies
 brief-stopped-link = See the console
 queue-chain-title = Unblocks { $unlocks } tasks right away; the chain of work waiting is { $chain } long
 brief-empty-title = The queue is empty

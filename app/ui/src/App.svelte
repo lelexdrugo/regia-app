@@ -4,13 +4,13 @@
   import { onMount, tick, untrack } from "svelte";
 
   import type { BriefView, LanguageTag, Settings as Saved, SettingsChange } from "./lib/bindings";
-  import type { Done } from "./lib/brief";
   import type { ConsoleSource } from "./lib/console";
+  import { Decisions, type DecisionSource } from "./lib/decisions.svelte";
   import type { Catalog } from "./lib/i18n";
   import { draw, type Look, type Saving } from "./lib/look";
   import type { ListMode } from "./lib/moviola/listbox";
   import type { MoviolaSource } from "./lib/moviola/types";
-  import { href, parse, type Route, same, type Section } from "./lib/route";
+  import { href, parse, type Route, same, type Section, taskHref } from "./lib/route";
   import Brief from "./screens/Brief.svelte";
   import Console from "./screens/Console.svelte";
   import Moviola from "./screens/Moviola.svelte";
@@ -19,6 +19,7 @@
   import Help from "./shell/Help.svelte";
   import type { Quota } from "./shell/Quota.svelte";
   import Sidebar from "./shell/Sidebar.svelte";
+  import Toasts from "./shell/Toasts.svelte";
   import UpdateNotice from "./shell/UpdateNotice.svelte";
 
   interface Props {
@@ -28,8 +29,10 @@
     catalogFor: (language: LanguageTag) => Catalog;
     product: string;
     load: () => Promise<BriefView>;
-    /** What was decided in the app today, for the brief's group: none in this version (#477, F34). */
-    done?: Done[];
+    /** The memo's commands (#477): the app's, or the harness's fixtures. */
+    decisionSource: DecisionSource;
+    /** On only for the harness's negative control: a memo with its fields before its options (prove/limits.js). */
+    memoFieldsFirst?: boolean;
     /** The settings as `get_settings` answered them, before the shell was drawn. */
     settings: Saved;
     /** Saves the fields given, and answers what is saved (`set_settings`). */
@@ -50,8 +53,24 @@
     onsettled?: () => void;
   }
 
-  let { strings, catalogFor, product, load, done = [], settings, save, quota = null, updates = null, moviola, consoleSource, observeTheme = true, listMode = "window", onsettled }: Props =
+  let { strings, catalogFor, product, load, decisionSource, memoFieldsFirst = false, settings, save, quota = null, updates = null, moviola, consoleSource, observeTheme = true, listMode = "window", onsettled }: Props =
     $props();
+
+  // The decisions of this session: they outlive the screens, so a decision keeps its seconds while the owner moves on.
+  const decisions = new Decisions(untrack(() => decisionSource));
+
+  /** `z`: undoes the newest decision or deferral in its seconds, back to its memo; or says there is nothing. */
+  function undo(): void {
+    const undone = decisions.undo();
+    if (undone === null) {
+      decisions.notify(words.message("toast-undo-none"));
+      return;
+    }
+    decisions.notify(words.message("toast-undone", { n: undone.number }));
+    if (undone.decision !== "defer") {
+      location.hash = taskHref(undone.number);
+    }
+  }
 
   let route: Route = $state(parse(location.hash));
   let main: HTMLElement | undefined = $state();
@@ -179,6 +198,9 @@
     }
     if (event.key === "g") {
       going = setTimeout(() => (going = null), 1200);
+    } else if (event.key === "z") {
+      event.preventDefault();
+      undo();
     } else if (event.key === "?") {
       event.preventDefault();
       openHelp();
@@ -215,7 +237,7 @@
   />
   <main id="main" tabindex="-1" bind:this={main}>
     {#if route.section === "brief"}
-      <Brief strings={words} {load} {done} {...onsettled ? { onsettled } : {}} />
+      <Brief strings={words} {load} {decisions} task={route.task} fieldsFirst={memoFieldsFirst} {...onsettled ? { onsettled } : {}} />
     {:else if route.section === "moviola"}
       <Moviola
         strings={words}
@@ -239,6 +261,7 @@
   {#if updates}
     <UpdateNotice strings={words} {updates} />
   {/if}
+  <Toasts strings={words} {decisions} />
   {#if help}
     <Help strings={words} onclose={closeHelp} />
   {/if}

@@ -46,10 +46,17 @@ brief-done-choice = { $outcome ->
         [approve] approvata
         [discard] scartata
         [defer] rimandata
+        [words] risposta a parole
        *[option] scelta { $choice }
     }
 brief-done-writing = sto scrivendo
 brief-done-written = scritto
+brief-done-waiting = in attesa
+brief-done-partial = commento scritto, stato no: guarda il tracker
+brief-done-failed = non scritto
+brief-done-declined = non confermata: niente scritto
+brief-done-changed = cambiata nel frattempo: niente scritto, rileggila
+brief-done-deferred = ai prossimi giornalieri
 brief-stopped-link = Vedi la console
 queue-chain-title = Sblocca subito { $unlocks } task; la catena di lavoro che aspetta è lunga { $chain }
 brief-empty-title = La coda è vuota

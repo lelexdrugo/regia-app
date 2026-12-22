@@ -10,7 +10,6 @@ import { mount, tick, unmount } from "svelte";
 
 import tauri from "../../src-tauri/tauri.conf.json";
 import type { BriefView, ConsoleFeedView, ControllerAction, ControllerStateView, Document, JournalView, Settings, SettingsChange } from "../src/lib/bindings";
-import type { Done } from "../src/lib/brief";
 import type { ConsoleSource } from "../src/lib/console";
 import DocumentView from "../src/lib/content/Document.svelte";
 import { type Catalog, catalog } from "../src/lib/i18n";
@@ -18,6 +17,7 @@ import { DENSITIES, DIRECTIONS, draw } from "../src/lib/look";
 import type { ListMode } from "../src/lib/moviola/listbox";
 import type { MoviolaSource, ProjectSummary, Snapshot, Timeline } from "../src/lib/moviola/types";
 import { benchList, type ListBench } from "./bench";
+import { decisionsOf } from "./decisions";
 import { SECTIONS } from "../src/lib/route";
 import { Updates } from "../src/lib/updates.svelte";
 import { appRenderer, type Check, type CorpusCase, loadFonts, type Renderer, v07 } from "../src/lib/v07";
@@ -79,7 +79,6 @@ const documents = documentsFile as unknown as (Source & { document: Document })[
 // Written by hand in the shape of ipc.rs's BriefView: JSON widens its enums to strings, so they are typed here, once.
 const fixtures = briefs as unknown as Record<"demo" | "worst" | "empty" | "one", BriefView> & {
   error: string;
-  done: Record<string, Done[]>;
 };
 const BRIEFS: Record<string, BriefView> = { demo: fixtures.demo, worst: fixtures.worst, empty: fixtures.empty, one: fixtures.one };
 
@@ -285,7 +284,7 @@ let mounts = 0;
 function parts(route: string) {
   const [path = "", query = ""] = route.replace(/^#\/?/, "").split("?");
   const params = new URLSearchParams(query);
-  const fixture = ["data", "lang", "dir", "density", "save", "help", "quota", "sort", "theme", "notes", "list", "text", "confirm", "cause", "login", "update"].map((name) => params.get(name)).join("&");
+  const fixture = ["data", "lang", "dir", "density", "save", "help", "quota", "sort", "theme", "notes", "list", "text", "confirm", "cause", "login", "update", "memo", "decide"].map((name) => params.get(name)).join("&");
   return { view: path.split("/")[0] ?? "", query, params, fixture };
 }
 
@@ -347,8 +346,10 @@ async function show(): Promise<void> {
     // quota=<used> shows the sidebar's quota on a fixture (#439/D29): the app has no source for it yet.
     const used = params.get("quota");
     const quota = used === null ? null : { service: "claude", used: Number(used) };
-    // What the app decided today: none in the app yet (#477), some in the demo's and the worst case's fixtures.
-    const done = fixtures.done[data] ?? [];
+    // The memo's commands on the brief's fixture (#477); memo=late is the negative control of the memo's first screen:
+    // its fields before its options.
+    const decisionSource = decisionsOf(data === "huge" || BRIEFS[data] ? fixtureOf(data) : null, params);
+    const memoFieldsFirst = params.get("memo") === "late";
     // theme=fixed: the negative control of the moviola's redraw on a new direction (prove/moviola-canvas.js).
     const observeTheme = params.get("theme") !== "fixed";
     // list=capped|none: the negative controls of the list of moments (#490, prove/access.js): the renderer spike's
@@ -360,7 +361,8 @@ async function show(): Promise<void> {
       catalogFor,
       product: tauri.productName,
       load: brief(data, params),
-      done,
+      decisionSource,
+      memoFieldsFirst,
       ...settingsOf(params),
       quota,
       updates: updatesOf(params),

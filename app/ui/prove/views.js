@@ -2,6 +2,9 @@
 // proofs render. A new view adds its routes here.
 export const VIEWS = [
   ...["demo", "worst", "empty", "one", "huge", "loading", "error"].map((data) => `#/brief?data=${data}`),
+  // The memo of a task (#477): a Decision with what it unblocks, a long irreversible one, a session's, a Proposal, and
+  // a number the tracker does not have.
+  ...["101", "104", "105", "102", "999"].map((task) => `#/brief/${task}?data=demo`),
   ...["moviola", "console", "settings"].map((section) => `#/${section}?data=demo`),
   // The moviola: the portfolio in each state, then each project's lanes, one with no milestone, one unknown.
   ...["empty", "error", "loading"].map((data) => `#/moviola?data=${data}`),

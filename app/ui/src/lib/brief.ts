@@ -14,16 +14,6 @@ export interface Ranked {
   rank: number;
 }
 
-/** A decision taken in the app today: #477 (F34) records them, and this version takes none. */
-export interface Done {
-  number: number;
-  title: string;
-  outcome: "approve" | "discard" | "defer" | "option";
-  /** The option chosen, for `option`. */
-  choice: string | null;
-  written: boolean;
-}
-
 function ranked(tasks: TaskView[], section: SectionKey): Ranked[] {
   return tasks.map((task, rank) => ({ task, section, rank }));
 }

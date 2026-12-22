@@ -12,8 +12,8 @@ memo-already = Hai già deciso { $choice }. Se cambi, scrivo un nuovo commento c
 memo-deferred = L'hai rimandata: resta per i prossimi giornalieri. Puoi decidere anche adesso.
 memo-proof-open = Apri il file
 memo-will-write = Che cosa scriverà
-memo-will-comment = un commento firmato: { $body }
-memo-will-comment-again = un nuovo commento firmato: { $body }
+memo-will-comment = Un commento firmato per te, come sarà scritto:
+memo-will-comment-again = Un nuovo commento firmato per te, come sarà scritto:
 memo-will-restart = il task riparte con questa scelta (stato { $state })
 memo-will-close = il task si chiude (stato { $state })
 memo-will-nothing = Niente, finché non scegli.
@@ -47,3 +47,16 @@ decide-confirm-comment = Scrive il commento firmato: { $body }
 decide-confirm-status = Poi lo stato: { $status }
 decide-confirm-no-status = Lo stato resta com'è.
 decide-confirm-question = La spec dice che non si può annullare. Procedo?
+
+## The memo's pane in the app (#477): its link back, its states, and what a choice writes when the core writes nothing.
+memo-back = Torna al brief
+memo-loading = Leggo il task…
+memo-error = Il task non è stato letto:
+memo-none = Nessun memo: rispondi con parole tue.
+memo-question-many = Questo memo fa più domande: rispondi con parole tue.
+memo-confirm-words = Decidi con le tue parole
+memo-will-chat = Niente qui: la sessione si apre in una chat.
+memo-will-status-same = Lo stato resta com'è.
+memo-blocks = Che cosa sblocca
+memo-copy = Copia per la chat
+memo-copy-failed = Non copiato: gli appunti del sistema non hanno risposto.

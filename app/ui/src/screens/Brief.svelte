@@ -7,29 +7,44 @@
   // One answer of the core fills every block, and each block says its own state: waiting, not read, empty, or its
   // rows. A block this version does not read (`not_ported`) is not drawn: the app shows what it has (#824). `data-brief` on the screen is the marker of the first brief
   // on screen (lib/brief.ts).
-  import { onMount, tick } from "svelte";
+  import { onMount, tick, untrack } from "svelte";
 
   import type { BriefView, DossierView, OutsideTrackerView } from "../lib/bindings";
-  import { clock, type Done, finding, groups, type Marker, problem, type Ranked } from "../lib/brief";
+  import { clock, day, finding, groups, type Marker, problem, type Ranked } from "../lib/brief";
+  import { type Decisions, type Done, fromJournal } from "../lib/decisions.svelte";
   import type { Catalog } from "../lib/i18n";
   import Controller from "./brief/Controller.svelte";
+  import Memo from "./brief/Memo.svelte";
   import Row from "./brief/Row.svelte";
 
   interface Props {
     strings: Catalog;
     load: () => Promise<BriefView>;
-    /** What was decided in the app today: #477 (F34) fills it, and this version decides nothing. */
-    done?: Done[];
-    /** Called once the brief, or its error, is in the DOM. */
+    /** The decisions of this session (#477): they hold their tasks out of the queue, and fill «Done today». */
+    decisions: Decisions;
+    /** The task whose memo is open (`#/brief/<n>`), or none for the queue. */
+    task?: number | null;
+    /** The harness's negative control of the memo's layout (prove/limits.js). */
+    fieldsFirst?: boolean;
+    /** Called once the brief, or its error, is in the DOM, and the memo when one is open. */
     onsettled?: () => void;
   }
 
-  let { strings, load, done = [], onsettled }: Props = $props();
+  let { strings, load, decisions, task = null, fieldsFirst = false, onsettled }: Props = $props();
 
   type State = { kind: "loading" } | { kind: "ready"; brief: BriefView; read: Date } | { kind: "failed"; reason: string };
   let view: State = $state({ kind: "loading" });
   let marker: Marker = $derived.by(() => view.kind);
   let sorted = $derived.by(() => (view.kind === "ready" ? groups(view.brief) : null));
+
+  let memoReady = false;
+
+  /** The brief has drawn, and the memo too when one is open: what the harness and the smoke wait for. */
+  function settle(): void {
+    if (view.kind !== "loading" && (task === null || memoReady)) {
+      onsettled?.();
+    }
+  }
 
   async function read(): Promise<void> {
     view = { kind: "loading" };
@@ -39,7 +54,56 @@
       view = { kind: "failed", reason: String(error) };
     }
     await tick();
-    onsettled?.();
+    settle();
+  }
+
+  // Another memo, or back to the queue: the memo says when it has drawn; the queue is drawn already.
+  $effect(() => {
+    void task;
+    untrack(() => {
+      memoReady = false;
+      if (task === null) {
+        void tick().then(settle);
+      }
+    });
+  });
+
+  function memoDrawn(): void {
+    memoReady = true;
+    settle();
+  }
+
+  /** The waiting tasks still in the queue: a decision or a deferral of this session holds a task out of it. */
+  function open(rows: Ranked[] | undefined): Ranked[] | null {
+    return rows ? rows.filter((row) => decisions.held(row.task.number) === null) : null;
+  }
+
+  /** The queue's waiting tasks, in the order it shows them, decided ones included: what j and k walk. */
+  let order = $derived(sorted ? [...sorted.waiting, ...sorted.session].map((row) => row.task) : []);
+
+  function step(from: number, by: 1 | -1): number | null {
+    const index = order.findIndex((entry) => entry.number === from);
+    return index < 0 ? null : (order[index + by]?.number ?? null);
+  }
+
+  function remaining(besides: number): number | null {
+    return order.find((entry) => entry.number !== besides && decisions.held(entry.number) === null)?.number ?? null;
+  }
+
+  /** «Done today»: the journal's decisions of earlier sessions, then this session's, oldest first. */
+  let done: Done[] = $derived.by(() => [...(view.kind === "ready" ? fromJournal(view.brief.done_today, decisions.since) : []), ...decisions.rows]);
+
+  function doneChoice(row: Done): string {
+    const outcome = row.decision === "answer" ? (row.option ? "option" : "words") : row.decision;
+    return strings.message("brief-done-choice", { outcome, choice: row.option ?? "" });
+  }
+
+  function doneState(row: Done): string {
+    const left = decisions.left(row);
+    if (left !== null && (row.state === "waiting" || row.state === "deferred")) {
+      return strings.message("toast-seconds", { s: left });
+    }
+    return row.state === "deferred" ? strings.message("brief-done-deferred") : strings.message(`brief-done-${row.state}`);
   }
 
   function numbers(list: number[]): string {
@@ -84,6 +148,20 @@
 {/snippet}
 
 <div class="screen" data-brief={marker} aria-busy={view.kind === "loading"}>
+  {#if task !== null}
+    {#key task}
+      <Memo
+        {strings}
+        {decisions}
+        number={task}
+        due={order.find((entry) => entry.number === task)?.due ?? null}
+        {step}
+        {remaining}
+        {fieldsFirst}
+        onready={memoDrawn}
+      />
+    {/key}
+  {:else}
   <header class="titlerow">
     <div class="titlerow-main">
       <h1 tabindex="-1">{strings.message("brief-title")}</h1>
@@ -136,9 +214,9 @@
       {/if}
     {/if}
 
-    {@render group("brief-waiting", sorted?.waiting ?? null, sorted && sorted.session.length > 0 ? "brief-empty-sessions" : "brief-empty", true)}
+    {@render group("brief-waiting", open(sorted?.waiting), sorted && sorted.session.length > 0 ? "brief-empty-sessions" : "brief-empty", true)}
     {#if sorted && sorted.session.length > 0}
-      {@render group("brief-session", sorted.session, "brief-empty", true)}
+      {@render group("brief-session", open(sorted.session), "brief-empty", true)}
     {/if}
 
     {#if done.length > 0}
@@ -148,18 +226,16 @@
           <span class="count">{count(done.length)}</span>
         </header>
         <ul class="qlist">
-          {#each done as decided (decided.number)}
-            <li class="qrow qrow-done">
+          {#each done as decided (decided.key)}
+            <li class="qrow qrow-done" data-done={decided.number} data-state={decided.state}>
               <span class="qrow-top">
                 <span class="issue">#{decided.number}</span>
-                <span class="pill neutral">
-                  {strings.message("brief-done-choice", { outcome: decided.outcome, choice: decided.choice ?? "" })}
-                </span>
-                <span class="qrow-when">
-                  {strings.message(decided.written ? "brief-done-written" : "brief-done-writing")}
-                </span>
+                <span class="pill neutral">{doneChoice(decided)}</span>
+                {#if decided.due}<span class="pill accent">{day(decided.due, strings)}</span>{/if}
+                <span class="qrow-when">{doneState(decided)}</span>
               </span>
               <span class="qrow-title" data-raw title={decided.title}>{decided.title}</span>
+              {#if decided.reason}<span class="qrow-foot" data-raw>{decided.reason}</span>{/if}
             </li>
           {/each}
         </ul>
@@ -227,4 +303,5 @@
       {/if}
     {/if}
   </div>
+  {/if}
 </div>

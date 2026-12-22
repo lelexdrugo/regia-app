@@ -318,6 +318,127 @@ export const keyboard = {
     await sleep(100);
     const nowhere = (await focused(page))?.role !== "searchbox";
 
+    // The decisions (#477), the UX prototype's scenarios 1 to 3 and the cases of #439/D8–D10 and D21, on roles: j and k
+    // walk the memos; a digit chooses an option, a radio, and the arrows move between them; Enter confirms and goes to
+    // the first memo left; nothing is sent for eight seconds, z undoes and goes back to the memo, z with nothing left
+    // says so; another notice leaves the seconds alone; a second decision is undone alone; Enter alone decides nothing;
+    // r defers, keeps the due date and is undone by z; a decided task offers no deferral.
+    const en = catalogs.en;
+    const decided = `JSON.stringify(window.harnessDecided ?? [])`;
+    const settledAt = (route) => page.waitFor(`document.documentElement.dataset.settled === ${JSON.stringify(route)}`, 5_000).catch(() => {});
+    const checkedRadio = async () => (await all(page, "radio")).find((node) => node.checked === "true")?.name ?? null;
+    const toasts = `[...document.querySelectorAll(".corner-top .toast")].map((t) => t.dataset.number + ":" + t.innerText.replace(/\\s+/g, " ")).join(" | ")`;
+    const doneRow = (number) => `document.querySelector('.qrow-done[data-done="${number}"]')?.innerText.replace(/\\s+/g, " ") ?? null`;
+    await fresh(page, harness, "#/brief/101?data=demo&lang=en");
+    await page.press("j");
+    await settledAt("#/brief/102");
+    check("j goes to the next memo", (await hash(page)) === "#/brief/102", await hash(page));
+    await page.press("k");
+    await settledAt("#/brief/101");
+    check("k goes back to the memo before", (await hash(page)) === "#/brief/101", await hash(page));
+    await page.evaluate("document.activeElement?.blur(), true");
+    const options = (await all(page, "radio")).map((node) => node.name);
+    check("the options are radios in the memo's order, none chosen", options.length === 4 && options[0].startsWith("A)") && options[1].startsWith("B)") && (await checkedRadio()) === null, options.join(" · "));
+    check("the recommended option is marked", options[1].includes(en["memo-recommended"]) && !options[0].includes(en["memo-recommended"]), options[1]);
+    await page.press("1");
+    check("1 chooses the first option, A", (await checkedRadio())?.startsWith("A)") === true, await checkedRadio());
+    await page.press("2");
+    const onB = await focused(page);
+    check("2 chooses the second, B, the focus on its radio", (await checkedRadio())?.startsWith("B)") === true && onB?.role === "radio", named(onB));
+    await page.press("ArrowDown");
+    const down = await checkedRadio();
+    await page.press("ArrowUp");
+    check("the arrows move between the options", down?.startsWith("C)") === true && (await checkedRadio())?.startsWith("B)") === true, `${down} → ${await checkedRadio()}`);
+    const willWrite = await page.evaluate(`document.querySelector(".memo-comment")?.textContent ?? null`);
+    check("«What it will write» is the core's comment for B (#439/D27)", willWrite === "Decisione: B) use the second synthetic layout", willWrite);
+    await page.press("Enter");
+    await settledAt("#/brief/102");
+    const waitingToast = await page.evaluate(toasts);
+    check("Enter confirms and goes to the first memo left; the seconds show", (await hash(page)) === "#/brief/102" && waitingToast.includes("101:") && /\b[78] s\b/.test(waitingToast), waitingToast);
+    check("nothing is sent during the seconds", (await page.evaluate(decided)) === "[]", await page.evaluate(decided));
+    await go(page, "b");
+    await settledAt("#/brief");
+    const waitingRow = (await page.evaluate(doneRow(101))) ?? "";
+    check("the decided task is in «Done today» with its choice and its seconds", /\bB\b/.test(waitingRow) && (await page.evaluate(`document.querySelector('.qrow-done[data-done="101"]')?.dataset.state`)) === "waiting", waitingRow);
+    await page.press("z");
+    await settledAt("#/brief/101");
+    check("z undoes and goes back to the memo, nothing sent", (await hash(page)) === "#/brief/101" && (await page.evaluate(decided)) === "[]", `${await hash(page)} ${await page.evaluate(decided)}`);
+    await page.press("z");
+    await sleep(150);
+    const nothingLeft = await page.evaluate(`document.querySelector(".corner-top")?.innerText ?? ""`);
+    check("z with nothing left to undo says so", nothingLeft.includes(en["toast-undo-none"]), nothingLeft.replace(/\s+/g, " ").slice(0, 120));
+    await go(page, "b");
+    await settledAt("#/brief");
+    check("the undone task is back in the queue", (await all(page, "link")).some((node) => node.name.startsWith("Choose the default colour direction")), "");
+
+    // Acceptance 3 and #439/D8: decided again, then another notice (Copy for chat on the next memo); the seconds go on,
+    // and only after them the decision is sent, once, and «Done today» says it is written.
+    await page.evaluate(`location.hash = "#/brief/101"`);
+    await settledAt("#/brief/101");
+    await page.evaluate("document.activeElement?.blur(), true");
+    await page.press("2");
+    await page.press("Enter");
+    const sentAt = Date.now();
+    await settledAt("#/brief/102");
+    await focus(page, await find(page, "button", en["memo-copy"]));
+    await page.press("Enter");
+    await sleep(1_000);
+    const copied = await page.evaluate(`JSON.stringify(window.harnessCopied ?? [])`);
+    check("«Copy for chat» asks the core for the open task's pack, and says it", copied === "[102]" && (await page.evaluate(`document.querySelector(".corner-top")?.innerText ?? ""`)).includes(en["toast-copied"]), copied);
+    check("another notice leaves the seconds alone: still nothing sent (#439/D8)", (await page.evaluate(decided)) === "[]" && (await page.evaluate(toasts)).includes("101:"), await page.evaluate(toasts));
+    await page.waitFor(`(window.harnessDecided ?? []).length > 0`, 12_000).catch(() => {});
+    const after = (Date.now() - sentAt) / 1000;
+    const sent = JSON.parse(await page.evaluate(decided));
+    const one = sent.length === 1 && sent[0].task_ref === 101 && sent[0].decision === "answer" && sent[0].option === "B" && /^[0-9a-f]{64}$/.test(sent[0].spec_hash);
+    check("after eight seconds the decision is sent once, with the version shown", one && after >= 7.5, `${after.toFixed(1)} s · ${JSON.stringify(sent)}`);
+    await go(page, "b");
+    await settledAt("#/brief");
+    await page.waitFor(`document.querySelector('.qrow-done[data-done="101"]')?.dataset.state === "written"`, 5_000).catch(() => {});
+    check("«Done today» says it is written", ((await page.evaluate(doneRow(101))) ?? "").includes(en["brief-done-written"]), await page.evaluate(doneRow(101)));
+
+    // #439/D10: a decided task offers no deferral, and r does nothing there.
+    await page.evaluate(`location.hash = "#/brief/101"`);
+    await settledAt("#/brief/101");
+    await page.press("r");
+    await sleep(150);
+    check("a decided task offers no deferral, and r leaves it (#439/D10)", (await hash(page)) === "#/brief/101" && !(await find(page, "button", en["memo-defer"])), await hash(page));
+
+    // #439/D9: two decisions in their seconds; z undoes the second alone, and the first is sent after its own.
+    await page.evaluate(`location.hash = "#/brief/102"`);
+    await settledAt("#/brief/102");
+    await focus(page, await find(page, "button", en["proposal-approve"]));
+    await page.press("Enter");
+    await settledAt("#/brief/103");
+    await focus(page, await find(page, "button", en["proposal-approve"]));
+    await page.press("Enter");
+    await sleep(200);
+    await page.press("z");
+    await settledAt("#/brief/103");
+    await page.waitFor(`(window.harnessDecided ?? []).length > 1`, 12_000).catch(() => {});
+    await sleep(500);
+    const second = JSON.parse(await page.evaluate(decided)).slice(1).map((request) => `${request.task_ref} ${request.decision}`);
+    check("z undoes the second decision alone; the first is sent after its seconds (#439/D9)", JSON.stringify(second) === '["102 approve"]' && (await hash(page)) === "#/brief/103", JSON.stringify(second));
+
+    // Scenario 2: on an irreversible memo, Enter alone decides nothing. Scenario 3 and #439/D21: r defers and goes on,
+    // the deferral keeps its due date in «Done today», and z undoes it.
+    await page.evaluate(`location.hash = "#/brief/104"`);
+    await settledAt("#/brief/104");
+    await page.evaluate("document.activeElement?.blur(), true");
+    await page.press("Enter");
+    await sleep(150);
+    check("on an irreversible memo Enter alone decides nothing", (await hash(page)) === "#/brief/104" && !(await page.evaluate(toasts)).includes("104:"), await page.evaluate(toasts));
+    await page.press("r");
+    await sleep(300);
+    check("r defers and goes on", (await hash(page)) !== "#/brief/104", await hash(page));
+    await go(page, "b");
+    await settledAt("#/brief");
+    const deferredRow = (await page.evaluate(doneRow(104))) ?? "";
+    const deferredState = await page.evaluate(`document.querySelector('.qrow-done[data-done="104"]')?.dataset.state ?? null`);
+    check("the deferral keeps its due date in «Done today» (#439/D21)", deferredState === "deferred" && /20 Dec|Dec 20/.test(deferredRow), deferredRow);
+    await page.press("z");
+    await sleep(300);
+    check("z undoes the deferral: back in the queue", (await page.evaluate(doneRow(104))) === null && (await all(page, "link")).some((node) => node.name.startsWith("Review the fixture for the empty state")), "");
+
     // The control: a page with none of it.
     await fresh(page, harness, "#/control?data=planted&lang=en");
     const control = [];

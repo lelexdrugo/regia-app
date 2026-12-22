@@ -2,7 +2,8 @@
 // it, en and the pseudo-locale, at three window sizes. A problem is what a person would see: content outside the
 // window, a control cut by its box, text squeezed into a column, a raw value (undefined, NaN, [object), a
 // parameter left in braces, markup that became elements. The negative control: the harness's control page,
-// with a too wide element, a raw value and a parameter left in braces.
+// with a too wide element, a raw value and a parameter left in braces. Then a long memo's options, all in the first
+// screen at 1024x700 (#477), against the same memo with its fields first.
 import { open, show, VIEWS } from "./views.js";
 
 const SIZES = [
@@ -49,6 +50,14 @@ const SCAN = `(() => {
   return [...new Set(found)];
 })()`;
 
+/** The memo's radios, and how many end below the window with nothing scrolled. */
+const OPTIONS = `(() => {
+  for (const element of document.querySelectorAll("main, .screen")) element.scrollTop = 0;
+  scrollTo(0, 0);
+  const radios = [...document.querySelectorAll(".memo-options input[type=radio]")];
+  return { count: radios.length, below: radios.filter((radio) => radio.closest("label").getBoundingClientRect().bottom > innerHeight).length };
+})()`;
+
 export const limits = {
   browser: true,
   async run({ page, harness }) {
@@ -75,7 +84,18 @@ export const limits = {
     const drawn = Date.now() - started;
     const rows = await page.evaluate(`document.querySelectorAll("li[data-number]").length`);
 
+    // The memo's options in the first screen at the smallest window (#477): every option of a long memo, unscrolled,
+    // in both languages. The control: the same memo with its fields first (memo=late) must push options below.
     await page.resize(1024, 700);
+    const firstScreen = {};
+    for (const route of ["#/brief/104?data=demo&lang=it", "#/brief/104?data=demo&lang=en", "#/brief/104?data=demo&lang=en&memo=late"]) {
+      await show(page, route);
+      firstScreen[route] = await page.evaluate(OPTIONS);
+    }
+    const [inItalian, inEnglish, late] = Object.values(firstScreen);
+    const optionsFirst = [inItalian, inEnglish].every((seen) => seen.count === 4 && seen.below === 0);
+    const lateCaught = late.count === 4 && late.below > 0;
+
     await show(page, "#/control?data=planted&lang=en");
     const control = await page.evaluate(SCAN);
     const planted = ["outside the window", "a raw value on screen: undefined", "a parameter left in braces"];
@@ -84,11 +104,13 @@ export const limits = {
     console.log(`combinations checked: ${checked} (${SIZES.length} windows, ${LANGUAGES.length} languages, ${VIEWS.length} views and states)`);
     console.log(`the brief of 1,284 tasks: ${rows} rows drawn in ${drawn} ms`);
     console.log(`problems: ${failures.length}`);
+    console.log(`a long memo at 1024x700, its options in the first screen: ${optionsFirst ? "yes" : "NO"} ${JSON.stringify(firstScreen)}`);
+    console.log(`negative control, the same memo with its fields first: ${lateCaught ? "caught" : "NOT CAUGHT"}`);
     for (const failure of failures.slice(0, 40)) console.log(`  ${failure}`);
     console.log(`negative control, ${planted.length} planted mistakes: ${missed.length === 0 ? "all caught" : `missed ${JSON.stringify(missed)}`} ${JSON.stringify(control)}`);
     const newErrors = page.consoleErrors.slice(errors);
     console.log(`errors in the console: ${newErrors.length}`);
     for (const error of [...new Set(newErrors)].slice(0, 10)) console.log(`  ${error}`);
-    return failures.length === 0 && missed.length === 0 && newErrors.length === 0 && rows === 1284;
+    return failures.length === 0 && missed.length === 0 && newErrors.length === 0 && rows === 1284 && optionsFirst && lateCaught;
   },
 };

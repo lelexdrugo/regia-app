@@ -8,10 +8,13 @@ import type {
   ConsoleFeedView,
   ControllerAction,
   ControllerStatusView,
+  DoneView,
   Settings,
   SettingsChange,
+  TaskDetailView,
   UpdateCheck,
 } from "./bindings";
+import type { GateRequest } from "./decisions.svelte";
 import type { ProjectSummary, Snapshot, Timeline } from "./moviola/types";
 
 export function getAppInfo(): Promise<AppInfo> {
@@ -73,4 +76,20 @@ export function setControllerState(action: ControllerAction): Promise<Controller
  * actions, the steps, the locks, the quota, the projects. Rejects with the core's error, as text. */
 export function getConsoleFeed(cursor: number | null = null): Promise<ConsoleFeedView> {
   return invoke<ConsoleFeedView>("get_console_feed", { cursor });
+}
+
+/** A task and its memo, read now, with what each choice writes (#477). Rejects with the core's error, as text. */
+export function getTask(number: number): Promise<TaskDetailView> {
+  return invoke<TaskDetailView>("get_task", { task_ref: number });
+}
+
+/** The owner's decision, after its eight seconds: the core reads the task again, asks the system's confirmation when
+ * it is irreversible, writes, and answers what it did. Rejects only on arguments of another shape. */
+export function decideGate(request: GateRequest): Promise<DoneView> {
+  return invoke<DoneView>("decide_gate", { ...request });
+}
+
+/** «Copy for chat»: the core composes the pack and writes it to the clipboard; the webview never reads it. */
+export function copyContextPack(number: number): Promise<void> {
+  return invoke<void>("copy_context_pack", { task_ref: number });
 }

@@ -1956,3 +1956,192 @@ a.reel-name:hover {
 .console-log .mini-head time {
   margin-right: 6px;
 }
+
+/* The memo of a task (#477): the question, the options first, then the fields. The options are radios: a digit, the
+   arrows and Enter choose and confirm; the recommended one is marked, never chosen. */
+.memo {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  max-width: 880px;
+}
+
+.memo-back {
+  margin: 0 0 4px;
+  font-size: var(--fs-small);
+}
+
+.memo-back a,
+a.qrow-title {
+  color: inherit;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.memo-question {
+  margin: 0;
+  font: 600 var(--fs-section) / var(--lh-body) var(--font);
+  overflow-wrap: anywhere;
+}
+
+.memo-irreversible {
+  margin: 0;
+  padding: 6px 10px;
+  border-left: 3px solid var(--negative);
+  background: var(--pill-negative-bg);
+  color: var(--pill-negative-ink);
+}
+
+.memo-options {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.memo-options legend {
+  margin-bottom: 4px;
+  color: var(--muted);
+  font-size: var(--fs-small);
+}
+
+.memo-option {
+  display: grid;
+  grid-template-columns: auto auto 1fr;
+  align-items: start;
+  gap: 8px;
+  padding: 6px 8px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-control);
+  cursor: pointer;
+}
+
+.memo-option:has(input:checked) {
+  border-color: var(--accent);
+  background: var(--raised);
+}
+
+.memo-option.recommended {
+  border-style: dashed;
+}
+
+.memo-key {
+  min-width: 1.2em;
+  color: var(--faint);
+  font: var(--fs-small) / var(--lh-body) var(--font-mono);
+}
+
+.memo-option-text {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 6px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.memo-option-detail {
+  flex-basis: 100%;
+  color: var(--muted);
+  font-size: var(--fs-small);
+}
+
+.memo-words,
+.memo-why textarea {
+  width: 100%;
+  min-height: 4.5em;
+  box-sizing: border-box;
+  font: inherit;
+  color: inherit;
+  background: var(--surface);
+  border: 1px solid var(--line-control);
+  border-radius: var(--radius-control);
+  padding: 6px 8px;
+}
+
+.memo-why summary {
+  cursor: pointer;
+  color: var(--muted);
+}
+
+.memo-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.memo .btn.primary {
+  background: var(--primary);
+  color: var(--primary-ink);
+  border-color: var(--primary);
+}
+
+.memo .btn:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+.memo-writes,
+.memo-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.memo-writes h3,
+.memo-field h3 {
+  margin: 0;
+  color: var(--muted);
+  font: 600 var(--fs-small) / var(--lh-body) var(--font);
+}
+
+.memo-writes p,
+.memo-text,
+.memo-silence,
+.memo-held {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.memo-text,
+.memo-comment {
+  white-space: pre-wrap;
+}
+
+.memo-comment {
+  margin: 0;
+  padding: 6px 8px;
+  background: var(--raised);
+  border-radius: var(--radius-control);
+  font: var(--fs-small) / var(--lh-body) var(--font-mono);
+  overflow-wrap: anywhere;
+}
+
+.memo-blocks {
+  margin: 0;
+  padding-left: 1.2em;
+}
+
+.memo-held {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+/* The decisions' notices: top right, each decision with its seconds and its own «Undo». */
+.corner.corner-top {
+  top: var(--gap);
+  bottom: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.toast-seconds {
+  margin-right: auto;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
