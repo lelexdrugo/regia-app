@@ -375,7 +375,7 @@ impl LaunchSurface for Orca {
 
         // From here on the session may exist: whatever happens is after an effect.
         let outcome = result.get("outcome");
-        let orca_session = ["sessionId", "handle"]
+        let host_session = ["sessionId", "handle"]
             .iter()
             .find_map(|key| {
                 outcome
@@ -384,7 +384,7 @@ impl LaunchSurface for Orca {
                     .filter(|id| !id.is_empty())
             })
             .map(str::to_owned);
-        let Some(orca_session) = orca_session else {
+        let Some(host_session) = host_session else {
             let shown: String = result.to_string().chars().take(300).collect();
             return Err(LaunchError::AfterEffect(format!(
                 "orca agent launch returned no session: {shown}"
@@ -418,13 +418,13 @@ impl LaunchSurface for Orca {
         }
         receipt.effort = effort.map(|level| level.as_str());
         receipt.resume = session.as_deref().map(|session| service.resume(session));
-        receipt.session = Some(session.unwrap_or_else(|| orca_session.clone()));
+        receipt.session = Some(session.unwrap_or_else(|| host_session.clone()));
         receipt.transcript_exists = transcript.is_some();
         receipt.transcript = transcript;
         receipt.log = Some(files.log.display().to_string());
         receipt.prompt_file = Some(files.prompt.display().to_string());
         receipt.warnings = warnings;
-        receipt.orca_session = Some(orca_session);
+        receipt.host_session = Some(host_session);
         receipt.workspace = result
             .get("worktreeId")
             .and_then(Value::as_str)

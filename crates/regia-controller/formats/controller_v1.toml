@@ -87,7 +87,7 @@ own_sessions = "orca"
 # The keys of the agents' receipt (`regia-agents`) that only that surface fills, read as data, so that the tick
 # names no surface: Orca stays in its adapter.
 [receipt]
-surface_session = "orca_session"
+surface_session = "host_session"
 marker = "marker"
 
 # A step no longer alive, and why.

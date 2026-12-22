@@ -166,6 +166,45 @@ fn launch_on_the_dry_surface_prints_its_receipt() {
     );
 }
 
+/// D3 A of #223 (#625): `launch --json` exits 0 with the same receipt as `launch` without it. Only `started`, the
+/// instant to the second, may differ between the two runs.
+#[test]
+fn launch_with_json_prints_the_same_receipt_as_without() {
+    let folder = prepare_state_dir("agents-launch-json");
+    let folder = folder.to_string_lossy().into_owned();
+    let base = [
+        "launch",
+        "--project",
+        "trial",
+        "--folder",
+        &folder,
+        "--prompt",
+        "do the step",
+        "--surface",
+        "dry",
+    ];
+    let receipt = |label: &str, args: &[&str]| {
+        let (code, stdout, stderr) = run(label, args);
+        assert_eq!(code, Some(0), "{args:?}: {stderr}");
+        let mut receipt: Value =
+            serde_json::from_str(&stdout).unwrap_or_else(|error| panic!("{error}: {stdout}"));
+        assert!(receipt["started"].is_string(), "{receipt}");
+        receipt.as_object_mut().unwrap().remove("started");
+        receipt
+    };
+    let without = receipt("agents-launch-json-without", &base);
+    let after = receipt(
+        "agents-launch-json-after",
+        &[&base[..], &["--json"]].concat(),
+    );
+    let before = receipt(
+        "agents-launch-json-before",
+        &[&["launch", "--json"][..], &base[1..]].concat(),
+    );
+    assert_eq!(after, without);
+    assert_eq!(before, without);
+}
+
 /// `agents show` for a role and the service of the work's writer: exit 0, the contract's keys in JSON, and
 /// the role asked for. With the settings as they come, the reviewer of work by codex is another service
 /// than codex; with a settings file of the user's own on Windows the keys are what is proved.

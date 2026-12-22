@@ -899,7 +899,10 @@ mod tests {
         assert_eq!(output["outside_tracker"]["x"]["items"][0]["why"], "p");
         assert_eq!(output["controller"]["stale"], false);
         assert_eq!(output["controller"]["to_open"][0]["attempts"], 2);
-        assert_eq!(output["controller"]["to_resume"][0]["orca_session"], "so");
+        assert_eq!(output["controller"]["to_resume"][0]["host_session"], "so");
+        assert_eq!(output["controller"]["to_resume"][0]["host_command"], "o");
+        assert_eq!(output["controller"]["to_resume"][0]["surface"], "a");
+        assert_eq!(output["controller"]["to_resume"][0]["service"], "g");
         assert_eq!(output["controller"]["budget"]["alarm"], true);
     }
 

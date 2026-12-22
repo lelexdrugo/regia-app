@@ -496,7 +496,7 @@ fn wake_value(attempt: &WakeAttempt) -> Value {
     let mut value = Map::new();
     value.insert(
         w.t.clone(),
-        json!(attempt.at.format("%Y-%m-%dT%H:%M:%SZ").to_string()),
+        json!(attempt.t.format("%Y-%m-%dT%H:%M:%SZ").to_string()),
     );
     value.insert(w.ok.clone(), json!(outcome.ok));
     if outcome.fake {

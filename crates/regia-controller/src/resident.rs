@@ -417,7 +417,7 @@ impl Earlier {
                 token_expiry_after: text(&w.expiry_after),
                 token_renewed: flag(&w.renewed),
             };
-            earlier.wake = Some(WakeAttempt { at, outcome });
+            earlier.wake = Some(WakeAttempt { t: at, outcome });
         }
         earlier
     }
@@ -836,7 +836,7 @@ mod tests {
         let wake = earlier.wake.unwrap();
         assert_eq!(
             (
-                wake.at.to_rfc3339(),
+                wake.t.to_rfc3339(),
                 wake.outcome.fake,
                 wake.outcome.error.as_deref()
             ),

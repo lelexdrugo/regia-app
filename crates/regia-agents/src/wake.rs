@@ -66,7 +66,7 @@ impl WakeOutcome {
 /// holds across restarts.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct WakeAttempt {
-    pub at: DateTime<Utc>,
+    pub t: DateTime<Utc>,
     #[serde(flatten)]
     pub outcome: WakeOutcome,
 }
@@ -118,7 +118,7 @@ impl WakeUp {
             return false;
         }
         self.last.as_ref().is_none_or(|last| {
-            let since = now - last.at;
+            let since = now - last.t;
             since < TimeDelta::zero() || since >= WakeUp::INTERVAL
         })
     }
@@ -135,11 +135,11 @@ impl WakeUp {
             return None;
         }
         self.last = Some(WakeAttempt {
-            at: now,
+            t: now,
             outcome: WakeOutcome::failed("the wake-up did not return"),
         });
         let outcome = wake();
-        self.last = Some(WakeAttempt { at: now, outcome });
+        self.last = Some(WakeAttempt { t: now, outcome });
         self.last.as_ref()
     }
 }
@@ -218,7 +218,7 @@ mod tests {
             .cloned()
             .expect("a wake-up");
         assert!(attempt.outcome.ok && attempt.outcome.token_renewed);
-        assert_eq!(attempt.at, at(0));
+        assert_eq!(attempt.t, at(0));
         for minutes in [15, 30, 45] {
             assert!(
                 wake_up.round(true, at(minutes), wake).is_none(),
@@ -239,7 +239,7 @@ mod tests {
         let mut first = WakeUp::new(ProbeConsent::Granted);
         first.round(true, at(0), renewed);
         let state = serde_json::to_value(first.last()).unwrap();
-        assert_eq!(state["at"], "2026-10-23T00:30:00Z");
+        assert_eq!(state["t"], "2026-10-23T00:30:00Z");
         let kept: WakeAttempt = serde_json::from_value(state).unwrap();
         let wakes = Cell::new(0);
         let mut second = WakeUp::new(ProbeConsent::Granted).after(Some(kept));
@@ -290,7 +290,7 @@ mod tests {
     #[test]
     fn a_clock_set_back_does_not_hold_the_wake_up() {
         let wake_up = WakeUp::new(ProbeConsent::Granted).after(Some(WakeAttempt {
-            at: at(60),
+            t: at(60),
             outcome: renewed(),
         }));
         assert!(wake_up.due(true, at(0)));

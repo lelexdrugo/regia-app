@@ -105,13 +105,13 @@ progetto = { to = "project" }
 sessione = { to = "session" }
 riprende = { to = "resumes" }
 come = { to = "how" }
-comando_orca = { to = "orca_command" }
+comando_orca = { to = "host_command" }
 motivo = { to = "reason" }
 cartella = { to = "folder" }
 origine = { to = "origin" }
-adapter = { to = "adapter" }
-agente = { to = "agent" }
-sessione_orca = { to = "orca_session" }
+adapter = { to = "surface" }
+agente = { to = "service" }
+sessione_orca = { to = "host_session" }
 transcript = { to = "transcript" }
 
 [shapes.dossier_warning.fields]
