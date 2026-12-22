@@ -4,6 +4,7 @@
 // `window.harnessCopied`, for the proofs. `decide=<outcome>` makes every decision end that way (written by default).
 import type { BriefView, DecidedOutcome, OptionView, PlanView, StatusView, TaskDetailView, TaskView } from "../src/lib/bindings";
 import type { DecisionSource, GateRequest } from "../src/lib/decisions.svelte";
+import format from "./decisions.json";
 
 declare global {
   interface Window {
@@ -12,8 +13,9 @@ declare global {
   }
 }
 
-/** Format v1's prefix of an answer: a protocol word, never translated, as the core sends it. */
-const PREFIX = "Decisione:";
+/** Format v1's prefix of an answer, as the core sends it: a protocol word, never translated, so it is data, in
+ * decisions.json, like the tracker's words in the core's format file (#147). */
+const PREFIX = format.answer_prefix;
 
 const LONG = Array.from(
   { length: 9 },
@@ -54,7 +56,7 @@ function detailOf(task: TaskView): TaskDetailView {
     url: `https://github.com/example/tracker/issues/${task.number}`,
     memo: decision
       ? {
-          question: `Decisione richiesta: ${task.title.toLowerCase()}?`,
+          question: `Which way for ${task.title.toLowerCase()}?`,
           questions: [{ title: task.title, options, advice: null }],
           skipped: [],
           at: "2026-12-21T08:00:00Z",

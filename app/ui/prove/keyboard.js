@@ -8,6 +8,8 @@
 // search and moments (#487). The negative control: the same checks on the harness's control page, which has none
 // of it, must fail, and so must the prototype's glossary against #439/D31's words and its "claude 6 %" against
 // #439/D29, and / on the moviola's portfolio, which has no search.
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { format, messages } from "./messages.js";
 import { all, find, focus, focused, named } from "./roles.js";
 
@@ -350,7 +352,8 @@ export const keyboard = {
     await page.press("ArrowUp");
     check("the arrows move between the options", down?.startsWith("C)") === true && (await checkedRadio())?.startsWith("B)") === true, `${down} → ${await checkedRadio()}`);
     const willWrite = await page.evaluate(`document.querySelector(".memo-comment")?.textContent ?? null`);
-    check("«What it will write» is the core's comment for B (#439/D27)", willWrite === "Decisione: B) use the second synthetic layout", willWrite);
+    const prefix = JSON.parse(readFileSync(join(ui, "harness/decisions.json"), "utf8")).answer_prefix;
+    check("«What it will write» is the core's comment for B (#439/D27)", willWrite === `${prefix} B) use the second synthetic layout`, willWrite);
     await page.press("Enter");
     await settledAt("#/brief/102");
     const waitingToast = await page.evaluate(toasts);
