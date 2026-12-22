@@ -206,7 +206,7 @@ fn orca(dir: &Path) -> ExitCode {
                 .strip_prefix("path:")
                 .unwrap_or_default()
                 .to_owned();
-            if !mode("no-session") && !orca_session(dir, &agent, &folder, &prompt, &mode) {
+            if !mode("no-session") && !agent_session_files(dir, &agent, &folder, &prompt, &mode) {
                 eprintln!(
                     "the fake orca needs claude-home and codex-home next to it: it does not write in a real home"
                 );
@@ -223,7 +223,7 @@ fn orca(dir: &Path) -> ExitCode {
 
 /// The agent's session file as the agent that Orca's app starts writes it, and Orca's naming session
 /// before it, older, that quotes the prompt.
-fn orca_session(
+fn agent_session_files(
     dir: &Path,
     agent: &str,
     folder: &str,

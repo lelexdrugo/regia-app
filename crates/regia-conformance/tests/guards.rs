@@ -78,8 +78,10 @@ fn only_the_identity_crate_spells_the_name_in_a_string() {
 /// Words of the facade table that are English too, or the name of a tool: the table spells them as the
 /// prototype's output does, and they may be in the sources. Every other word of the table that is four letters
 /// or more is Italian, and guarded (#559, #435/V9). Each is a word of the table today: a word no longer
-/// there is a stale exception, and a test says so.
-const ALSO_ENGLISH: [&str; 8] = [
+/// there is a stale exception, and a test says so. `adapter` is the prototype's key that `to_resume` renames
+/// `surface` (#625, D13), and the English word of the sources' adapters.
+const ALSO_ENGLISH: [&str; 9] = [
+    "adapter",
     "closedat",
     "come",
     "createdat",

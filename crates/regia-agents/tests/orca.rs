@@ -92,7 +92,7 @@ fn orca_launches_the_agent_and_the_receipt_finds_its_session() {
             Some("low")
         )
     );
-    assert_eq!(receipt.orca_session.as_deref(), Some("claude_orca_1"));
+    assert_eq!(receipt.host_session.as_deref(), Some("claude_orca_1"));
     assert_eq!(
         receipt.session.as_deref(),
         Some(SESSION),

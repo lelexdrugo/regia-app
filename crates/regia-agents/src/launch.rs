@@ -240,7 +240,7 @@ pub struct Receipt {
     /// was not found; the workspace; how the session shows in the app; and the marker, the start of
     /// what the agent got, by which its session is found again.
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub orca_session: Option<String>,
+    pub host_session: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub workspace: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -269,7 +269,7 @@ impl Receipt {
             resume: None,
             warnings: Vec::new(),
             request: None,
-            orca_session: None,
+            host_session: None,
             workspace: None,
             visible: None,
             marker: None,

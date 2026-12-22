@@ -679,6 +679,29 @@ fn a_dry_launch_starts_nothing_and_keeps_the_request() {
     assert_eq!(dry.requests()[0]["prompt"], "the prompt");
 }
 
+/// The tick reads what only one surface fills by the receipt's keys (#625, D2 B): the surface's own id of the session
+/// under the neutral `host_session`, and the marker.
+#[test]
+fn the_step_reads_the_host_session_and_the_marker_by_the_receipt_s_keys() {
+    let request = LaunchRequest::new(
+        regia_agents::ServiceId::Claude,
+        "a",
+        &std::env::current_dir().unwrap(),
+        "the prompt",
+    )
+    .unwrap();
+    let mut receipt = Dry::new().launch(&request).unwrap();
+    receipt.host_session = Some("host_1".to_owned());
+    receipt.marker = Some("the prompt".to_owned());
+    let json = serde_json::to_value(&receipt).unwrap();
+    assert_eq!(json["host_session"], "host_1");
+    let step = regia_controller::engine::StepReceipt::of(&receipt);
+    assert_eq!(
+        (step.surface_session.as_deref(), step.marker.as_deref()),
+        (Some("host_1"), Some("the prompt"))
+    );
+}
+
 // ---------- D1 (#417, ADR 0001 §7) ----------
 
 /// A controller on the state's own lock, with a thief: another controller that takes the lock once it expired.

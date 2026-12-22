@@ -132,6 +132,9 @@ struct LaunchArgs {
     /// Without it: the service's own default.
     #[arg(long)]
     effort: Option<String>,
+    /// Accepted and ignored: the receipt is always JSON (#223, D3 A).
+    #[arg(long)]
+    json: bool,
 }
 
 #[derive(clap::Args)]
@@ -248,6 +251,8 @@ fn run(cli: Cli, catalog: &Catalog) -> Result<ExitCode, String> {
             Ok(ExitCode::SUCCESS)
         }
         Commands::Launch(args) => {
+            // `--json` changes nothing: the receipt is JSON with it and without it.
+            let _ = args.json;
             let (kind, request) = launch_request(&args, settings()?)?;
             let launched = regia_agents::surface(kind, Env::of_this_process()).launch(&request);
             let receipt: Receipt = launched.map_err(|error| error.to_string())?;
@@ -923,6 +928,29 @@ mod tests {
         for (x, text) in cases {
             assert_eq!(python_g(x), text, "{x}");
         }
+    }
+
+    /// D3 A of #223: `--json` is accepted, before or after the other arguments, and builds the same request as
+    /// without it.
+    #[test]
+    fn launch_accepts_json_and_ignores_it() {
+        let base = [
+            "--project",
+            "trial",
+            "--folder",
+            FOLDER,
+            "--prompt",
+            "p",
+            "--surface",
+            "dry",
+        ];
+        let after = launch_args(&[&base[..], &["--json"]].concat());
+        let before = launch_args(&[&["--json"][..], &base].concat());
+        let without = launch_args(&base);
+        assert!(after.json && before.json && !without.json);
+        let request = |args: &LaunchArgs| launch_request(args, Settings::default()).unwrap();
+        assert_eq!(request(&after), request(&without));
+        assert_eq!(request(&before), request(&without));
     }
 
     /// The prototype's checks: each of these fails before a surface is even chosen.

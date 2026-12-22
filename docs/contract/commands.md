@@ -6,11 +6,15 @@ table in `crates/regia-facade/table/` states them, one file per group of command
 `fixtures/` prove them against the Python prototype. This page explains the table and gives, for every name
 whose English is not obvious, the alternative left out and why.
 
-**Nothing here is decided**, but for one command. Every name is a proposal for the gate of the names (#223, ✋C),
-which takes the map as a whole. The proposals start from the conformance study of the dossier
-(`docs/app/architettura/conformita.md` §8); the names it marks ⚠ are listed again below with the choice made. The
-exception is [`moviola consolidate`](#moviola-consolidate): its names the owner decided on #491 (Decision A, 16/12),
-and they are not a proposal.
+**Ratified on 14/11.** The owner ratified the map of the names at the gate of the names (#223, ✋C) on 14/11, as
+proposed and with the three answers D3 A, D7 A and D2 B; #625 wrote the names that changed. The names came from the
+conformance study of the dossier (`docs/app/architettura/conformita.md` §8), and those it marked ⚠ are listed again
+below with the choice made: the mark is gone, since they are decided. What changed at the ratification: `launch`
+accepts `--json` and ignores it (D3 A); the brief's `to_resume` says `host_command`, `host_session`, `surface` and
+`service`, where it said `orca_command`, `orca_session`, `adapter` and `agent`, and the receipt of `launch` says
+`host_session` (D2 B, D12, D13); the wake-up's attempt keeps its time in `t` (D8). The names of
+[`moviola consolidate`](#moviola-consolidate) the owner decided on #491 (Decision A, 16/12). The names written after
+14/11, which this page calls **new proposals** or provisional where it gives them, are still proposals for #223.
 
 ## Who fills which section
 
@@ -112,7 +116,8 @@ longest chain downstream, itself included), `cycle` (`ciclo`). `brief` adds the 
 `outside_tracker` (`fuori_dal_tracker`). **`controller`**: `last_round` (`ultimo_giro`), `stale` (`vecchio`),
 `budget` (`rounds`, `since`, `reason`, `alarm`), `to_open` (`da_aprire`: `name`, `day`, `outcome`, `folder`,
 `prompt`, `reason`, `attempts`), `to_resume` (`da_riprendere`: `project`, `session`, `resumes`, `how`,
-`orca_command`, `reason`, `folder`, `origin`, `adapter`, `agent`, `orca_session`, `transcript`). **`dossier`**:
+`host_command` (`comando_orca`), `reason`, `folder`, `origin`, `surface` (`adapter`), `service` (`agente`),
+`host_session` (`sessione_orca`), `transcript`). **`dossier`**:
 `project`, `folder`, `problem`, `branch`, `ahead`, `detail`; **problems** `folder_missing`, `not_a_repo`,
 `no_remote`, `no_upstream`, `detached_head`, `git_failed`, `not_pushed`. **`outside_tracker`**: keyed by
 project, `total`, `items`, `more`; an item as a finding of [`check`](#check).
@@ -235,10 +240,10 @@ item**: `item` (`voce`), `scope` (`ambito`: `environment`, `tracker`, `local`, `
 `destination`, `outcome`, also `after_the_writes`), `ready`, `items`, `gh_calls`, `exit_code` (`esito`, an
 integer), and `error` after a failed write.
 
-### The ⚠ names of the tracker commands
+### The ratified names of the tracker commands
 
 The names of `conformita.md` §8.1–§8.3 marked ⚠ for these commands, and the five names of `brief` where §8.3
-and ADR 0001 §11 differ. The proposal is what the table holds.
+and ADR 0001 §11 differ. The proposal is what the table holds, and the owner ratified it on 14/11 (#223).
 
 | Prototype | Proposed | Left out | Why |
 |---|---|---|---|
@@ -436,8 +441,8 @@ cache**: `from_cache`, `min_interval_s`, `attempt_age_s` (`eta_tentativo_s`), `n
 (`REGIA_ENGINE=rust`, or no prototype), with the same keys. The probes run only if the user said yes at setup:
 `probes = "granted"` in `agents.toml`. Without an answer, or with `probes = "refused"`, every provider has the
 **new state `probe_off`**, with a `reason`, no `windows` and no `plan`; nothing is read, the cache neither, so
-`--cache` adds no `cache` key. Exit 0, as for `unknown`. `probe_off` and the `probes` key are proposals for #223,
-like the rest. Where the native output differs from the prototype's: the `reason` sentences are in English; the
+`--cache` adds no `cache` key. Exit 0, as for `unknown`. `probe_off` and the `probes` key were proposals for #223,
+ratified on 14/11 with the rest. Where the native output differs from the prototype's: the `reason` sentences are in English; the
 credentials follow `CLAUDE_CONFIG_DIR` and `CODEX_HOME` when `REGIA_CLAUDE_CREDENTIALS` and `REGIA_CODEX_AUTH`
 are not set; on macOS Claude reads `unknown` without reading its credentials; and the text form, without
 `--json`, prints the contract's keys as `key: value` lines.
@@ -568,9 +573,9 @@ cases, and what differs from the prototype, are in `fixtures/moviola-write/CASES
 
 ### `agents show` and `launch`
 
-The names #460 (F19) chose to write its code, provisional, in its report: `.regia/report/2026-11-10-460-servizi-agenti.md`
-of the dossier, section «Nomi nuovi». The table has no line for them: `crates/regia-facade/table/agents.toml`,
-if it comes, is #460's.
+The names #460 (F19) chose to write its code, in its report: `.regia/report/2026-11-10-460-servizi-agenti.md`
+of the dossier, section «Nomi nuovi». Provisional then, ratified on 14/11 (#223) with D3 A and D2 B. The table has
+no line for them: `crates/regia-facade/table/agents.toml`, if it comes, is #460's.
 
 - `agents show --role <role> [--json]`: who serves a role. **Roles**: `replanning`, `scouting_and_reading`,
   `synthesis_and_maps`, `writing`, `code`, `experiments_and_probes`, `chronicler`, `reconnaissance`,
@@ -579,9 +584,14 @@ if it comes, is #460's.
   `met`, `degraded`), `fallback` (`service`, `tier`, `model`, `effort`, `clean_context`).
 - `launch`: starts a session. **Receipt**: `surface` (`cli`, `dry`; the prototype's `adapter`), `service`,
   `model`, `effort`, `session`, `transcript`, `transcript_exists`, `pid`, `log`, `started`, `prompt_file`,
-  `resume`, `warnings`, and `request` on a dry run.
+  `resume`, `warnings`, and `request` on a dry run. A surface with an id of its own for the session adds
+  `host_session` (D2 B: a neutral key, the surface's id stays only in `--surface` and `agents.toml`), `workspace`,
+  `visible` and `marker`. The receipt is always JSON: `--json` is accepted and ignored (D3 A).
 
-## The ⚠ names
+## The ratified names
+
+The names of `conformita.md` §8 marked ⚠ for the commands of the other sections. The proposal is what the table
+holds, and the owner ratified it on 14/11 (#223).
 
 | Prototype | Proposed | Left out | Why |
 |---|---|---|---|

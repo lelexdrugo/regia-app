@@ -283,9 +283,15 @@ fn the_prototype_s_brief_shows_the_session_to_resume_the_rust_wrote() {
         (
             &to_resume["project"],
             &to_resume["session"],
-            &to_resume["orca_session"]
+            &to_resume["host_session"],
+            &to_resume["surface"]
         ),
-        (&json!("a"), &json!("s-app"), &json!("claude_cross_1")),
+        (
+            &json!("a"),
+            &json!("s-app"),
+            &json!("claude_cross_1"),
+            &json!("orca")
+        ),
         "{translated}"
     );
 }
