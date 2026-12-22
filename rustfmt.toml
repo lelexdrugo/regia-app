@@ -1,0 +1,9 @@
+# rustfmt's default style, on purpose: no option is set here (regia-tasks #649).
+#
+# The workspace had no rustfmt configuration and had never been formatted in one go, so `cargo fmt --check`
+# differed in almost every file and nobody could run it. The style is now fixed once, as rustfmt ships it, and
+# CI runs `cargo fmt --all -- --check` (the `format` job of .github/workflows/ci.yml). Rust's idiomatic style is
+# one style; a personal rule here would only make this repo different from every other one. The edition comes
+# from each crate's own Cargo.toml (`edition.workspace = true`), so it is not repeated here.
+#
+# To change a rule, change it in this file in the same commit that reformats what it touches.
