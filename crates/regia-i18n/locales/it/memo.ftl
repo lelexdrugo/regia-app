@@ -12,8 +12,8 @@ memo-already = Hai già deciso { $choice }. Se cambi, scrivo un nuovo commento c
 memo-deferred = L'hai rimandata: resta per i prossimi giornalieri. Puoi decidere anche adesso.
 memo-proof-open = Apri il file
 memo-will-write = Che cosa scriverà
-memo-will-comment = un commento firmato «Decisione: { $choice }»
-memo-will-comment-again = un nuovo commento firmato «Decisione: { $choice }»
+memo-will-comment = un commento firmato: { $body }
+memo-will-comment-again = un nuovo commento firmato: { $body }
 memo-will-restart = il task riparte con questa scelta (stato { $state })
 memo-will-close = il task si chiude (stato { $state })
 memo-will-nothing = Niente, finché non scegli.
@@ -39,3 +39,11 @@ session-road-B = Rispondi qui alle prime tre lacune
 
 ## «Copy for chat» (#477): the pack's first line, with the task as the core writes it: project · #N (state, day).
 memo-pack-head = { -product } · { $task }
+
+## The native confirmation of an irreversible decision (#477, threat model §3.8): the core writes it from the task it read
+## again, never from what the webview sent. { $body } is the comment as it will be written; { $status } a state's name.
+decide-confirm-title = Una decisione irreversibile
+decide-confirm-comment = Scrive il commento firmato: { $body }
+decide-confirm-status = Poi lo stato: { $status }
+decide-confirm-no-status = Lo stato resta com'è.
+decide-confirm-question = La spec dice che non si può annullare. Procedo?

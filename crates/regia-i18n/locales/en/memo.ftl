@@ -12,8 +12,8 @@ memo-already = You already decided { $choice }. If you change it, I write a new 
 memo-deferred = You deferred it: it stays for the next dailies. You can decide now too.
 memo-proof-open = Open the file
 memo-will-write = What it will write
-memo-will-comment = a signed comment "Decision: { $choice }"
-memo-will-comment-again = a new signed comment "Decision: { $choice }"
+memo-will-comment = a signed comment: { $body }
+memo-will-comment-again = a new signed comment: { $body }
 memo-will-restart = the task restarts with this choice (state { $state })
 memo-will-close = the task closes (state { $state })
 memo-will-nothing = Nothing, until you choose.
@@ -39,3 +39,11 @@ session-road-B = Answer the first three gaps here
 
 ## «Copy for chat» (#477): the pack's first line, with the task as the core writes it: project · #N (state, day).
 memo-pack-head = { -product } · { $task }
+
+## The native confirmation of an irreversible decision (#477, threat model §3.8): the core writes it from the task it read
+## again, never from what the webview sent. { $body } is the comment as it will be written; { $status } a state's name.
+decide-confirm-title = An irreversible decision
+decide-confirm-comment = It writes the signed comment: { $body }
+decide-confirm-status = Then the state: { $status }
+decide-confirm-no-status = The state stays as it is.
+decide-confirm-question = The spec says this cannot be undone. Go ahead?

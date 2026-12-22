@@ -29,7 +29,11 @@ outside_tracker: { [key in string]: OutsideTrackerView },
 /**
  * The sections of the contract this build does not produce: the view says so, instead of an all-clear.
  */
-not_ported: Array<string>, };
+not_ported: Array<string>, 
+/**
+ * The decisions taken in the app today, from the decisions' journal (#477): what was chosen, and what was written.
+ */
+done_today: Array<DoneView>, };
 
 export type TaskView = { number: number, title: string, status: StatusView | null, 
 /**
@@ -50,6 +54,77 @@ export type StatusView = "inbox" | "proposal" | "approved" | "in_progress" | "de
 export type GraphView = { cycles: Array<Array<number>>, truncated: Array<number>, };
 
 export type IgnoredDueView = { number: number, value: string, };
+
+export type DoneView = { 
+/**
+ * When, in UTC.
+ */
+at: string, number: number, title: string, decision: GateDecision, option: string | null, outcome: DecidedOutcome, 
+/**
+ * The status written; `null` when none was.
+ */
+status: StatusView | null, 
+/**
+ * The address of the comment written.
+ */
+comment_url: string | null, 
+/**
+ * Why it was not written, or not all of it, in the core's words.
+ */
+reason: string | null, };
+
+export type GateDecision = "approve" | "discard" | "answer";
+
+export type DecidedOutcome = "written" | "partial" | "declined" | "changed" | "failed";
+
+export type TaskDetailView = { number: number, title: string, status: StatusView | null, project: string | null, 
+/**
+ * The issue's address, from the configuration: `null` without an owner and a repo.
+ */
+url: string | null, memo: MemoView | null, 
+/**
+ * The open tasks whose dependencies name this one (#397/D20): what a decision unblocks.
+ */
+blocks: Array<TaskRefView>, 
+/**
+ * The spec says the decision cannot be undone: the core asks the native confirmation first (§3.8).
+ */
+irreversible: boolean, 
+/**
+ * The memo asks for a working session with the owner.
+ */
+session: boolean, spec_hash: string, 
+/**
+ * What approving and discarding write, as the core plans them; `null` where the core refuses: a Decision is
+ * answered, not approved.
+ */
+approve: PlanView | null, discard: PlanView | null, 
+/**
+ * The words that open an answer in the owner's own words: format v1's, never translated.
+ */
+answer_prefix: string, };
+
+export type TaskRefView = { number: number, title: string, status: StatusView | null, };
+
+export type MemoView = { question: string, questions: Array<QuestionView>, skipped: Array<string>, 
+/**
+ * When the memo's comment was written, as the tracker says.
+ */
+at: string | null, context: string | null, fact: string | null, gaps: string | null, proofs: string | null, criterion: string | null, advice: string | null, silence: string | null, };
+
+export type QuestionView = { title: string, options: Array<OptionView>, 
+/**
+ * The recommendation's text when it names none of the options.
+ */
+advice: string | null, };
+
+export type OptionView = { letter: string, title: string, detail: string, recommended: boolean, 
+/**
+ * What choosing it writes; `null` when the core refuses it: a session's first road opens a chat instead.
+ */
+writes: PlanView | null, };
+
+export type PlanView = { comment: string | null, status: StatusView | null, };
 
 export type ControllerView = { last_round: string | null, stale: boolean, budget: ControllerBudgetView | null, to_open: Array<ControllerToOpenView>, to_resume: Array<ControllerToResumeView>, };
 

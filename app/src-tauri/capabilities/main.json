@@ -15,6 +15,9 @@
     "allow-set-settings",
     "allow-get-controller-status",
     "allow-set-controller-state",
-    "allow-get-console-feed"
+    "allow-get-console-feed",
+    "allow-get-task",
+    "allow-decide-gate",
+    "allow-copy-context-pack"
   ]
 }

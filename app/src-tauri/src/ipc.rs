@@ -5,7 +5,7 @@
 use std::collections::BTreeMap;
 
 use regia_core::{Brief, BriefTask, Status, normalize_title};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 /// What the webview needs before it draws anything: the threat model's `get_app_info` (§3.4).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -42,7 +42,7 @@ pub enum UpdateCheck {
 }
 
 /// The contract's status ids, as the core names them.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "snake_case")]
 pub enum StatusView {
@@ -121,6 +121,8 @@ pub struct BriefView {
     pub outside_tracker: BTreeMap<String, OutsideTrackerView>,
     /// The sections of the contract this build does not produce: the view says so, instead of an all-clear.
     pub not_ported: Vec<String>,
+    /// The decisions taken in the app today, from the decisions' journal (#477): what was chosen, and what was written.
+    pub done_today: Vec<DoneView>,
 }
 
 pub use sections::*;
@@ -534,7 +536,7 @@ mod console_views {
 pub use console_views::*;
 
 /// One line, capped, nothing hidden: titles and labels are written by people and by agents (threat model T19).
-fn line(text: &str) -> String {
+pub(crate) fn line(text: &str) -> String {
     normalize_title(text).text
 }
 
@@ -591,6 +593,262 @@ impl From<&Brief> for BriefView {
                 .iter()
                 .map(|&section| section.to_owned())
                 .collect(),
+            done_today: Vec::new(),
+        }
+    }
+}
+
+pub use decisions::*;
+
+/// The memo's pane and the decisions (#477, F033, F059): a task read now, with its memo as the core reads it, and what
+/// each choice writes, as the core plans it. The webview composes no write: it shows these and sends a letter.
+mod decisions {
+    use regia_core::decision::{self, Answer, Plan, Verdict};
+    use regia_core::memo::answer_prefix;
+    use regia_core::{Memo, MemoOption, Task, normalize};
+    use regia_runtime::TaskDetail;
+    use serde::{Deserialize, Serialize};
+
+    use super::{StatusView, line};
+
+    /// A task with its memo (`get_task`). `spec_hash` is the version the owner sees: `decide_gate` writes only while
+    /// the task still has it (threat model T17).
+    #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+    #[cfg_attr(test, derive(ts_rs::TS))]
+    pub struct TaskDetailView {
+        pub number: u64,
+        pub title: String,
+        pub status: Option<StatusView>,
+        pub project: Option<String>,
+        /// The issue's address, from the configuration: `null` without an owner and a repo.
+        pub url: Option<String>,
+        pub memo: Option<MemoView>,
+        /// The open tasks whose dependencies name this one (#397/D20): what a decision unblocks.
+        pub blocks: Vec<TaskRefView>,
+        /// The spec says the decision cannot be undone: the core asks the native confirmation first (§3.8).
+        pub irreversible: bool,
+        /// The memo asks for a working session with the owner.
+        pub session: bool,
+        pub spec_hash: String,
+        /// What approving and discarding write, as the core plans them; `null` where the core refuses: a Decision is
+        /// answered, not approved.
+        pub approve: Option<PlanView>,
+        pub discard: Option<PlanView>,
+        /// The words that open an answer in the owner's own words: format v1's, never translated.
+        pub answer_prefix: String,
+    }
+
+    /// A task named by another, as a list shows it.
+    #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+    #[cfg_attr(test, derive(ts_rs::TS))]
+    pub struct TaskRefView {
+        pub number: u64,
+        pub title: String,
+        pub status: Option<StatusView>,
+    }
+
+    /// A memo as the core reads it: the request's line, the questions with their options, the numbered questions
+    /// left without options, and the template's fields, as written.
+    #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+    #[cfg_attr(test, derive(ts_rs::TS))]
+    pub struct MemoView {
+        pub question: String,
+        pub questions: Vec<QuestionView>,
+        pub skipped: Vec<String>,
+        /// When the memo's comment was written, as the tracker says.
+        pub at: Option<String>,
+        pub context: Option<String>,
+        pub fact: Option<String>,
+        pub gaps: Option<String>,
+        pub proofs: Option<String>,
+        pub criterion: Option<String>,
+        pub advice: Option<String>,
+        pub silence: Option<String>,
+    }
+
+    /// A question and its options, in the memo's order. The recommended one is marked, never chosen in advance.
+    #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+    #[cfg_attr(test, derive(ts_rs::TS))]
+    pub struct QuestionView {
+        pub title: String,
+        pub options: Vec<OptionView>,
+        /// The recommendation's text when it names none of the options.
+        pub advice: Option<String>,
+    }
+
+    #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+    #[cfg_attr(test, derive(ts_rs::TS))]
+    pub struct OptionView {
+        pub letter: String,
+        pub title: String,
+        pub detail: String,
+        pub recommended: bool,
+        /// What choosing it writes; `null` when the core refuses it: a session's first road opens a chat instead.
+        pub writes: Option<PlanView>,
+    }
+
+    /// The writes of a decision, in their order (D27): the comment, signed for the owner, then the status.
+    #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+    #[cfg_attr(test, derive(ts_rs::TS))]
+    pub struct PlanView {
+        pub comment: Option<String>,
+        pub status: Option<StatusView>,
+    }
+
+    /// The decision the webview asks for (`decide_gate`'s `decision`, threat model §3.4).
+    #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+    #[cfg_attr(test, derive(ts_rs::TS))]
+    #[serde(rename_all = "snake_case")]
+    pub enum GateDecision {
+        Approve,
+        Discard,
+        Answer,
+    }
+
+    impl From<GateDecision> for Verdict {
+        fn from(decision: GateDecision) -> Self {
+            match decision {
+                GateDecision::Approve => Verdict::Approve,
+                GateDecision::Discard => Verdict::Discard,
+                GateDecision::Answer => Verdict::Answer,
+            }
+        }
+    }
+
+    /// What `decide_gate` did. Only `written` and `partial` reached the tracker.
+    #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+    #[cfg_attr(test, derive(ts_rs::TS))]
+    #[serde(rename_all = "snake_case")]
+    pub enum DecidedOutcome {
+        /// The comment and the status, as planned.
+        Written,
+        /// The comment is written and the status is not: writing it again would make two comments.
+        Partial,
+        /// The owner said no to the native confirmation.
+        Declined,
+        /// The task changed after the owner read it: read it again.
+        Changed,
+        /// The core refused it, or the tracker did not take it: nothing written.
+        Failed,
+    }
+
+    /// A decision, as `decide_gate` answers it and as «Done today» lists it (the decisions' journal).
+    #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+    #[cfg_attr(test, derive(ts_rs::TS))]
+    pub struct DoneView {
+        /// When, in UTC.
+        pub at: String,
+        pub number: u64,
+        pub title: String,
+        pub decision: GateDecision,
+        pub option: Option<String>,
+        pub outcome: DecidedOutcome,
+        /// The status written; `null` when none was.
+        pub status: Option<StatusView>,
+        /// The address of the comment written.
+        pub comment_url: Option<String>,
+        /// Why it was not written, or not all of it, in the core's words.
+        pub reason: Option<String>,
+    }
+
+    fn task_ref(task: &Task) -> TaskRefView {
+        TaskRefView {
+            number: task.number,
+            title: line(&task.title),
+            status: task.status.map(StatusView::from),
+        }
+    }
+
+    fn text(field: Option<&String>) -> Option<String> {
+        field.map(|text| normalize(text))
+    }
+
+    fn plan_view(plan: Result<Plan, decision::Refusal>) -> Option<PlanView> {
+        plan.ok().map(|plan| PlanView {
+            comment: plan.comment.map(|comment| normalize(&comment)),
+            status: plan.status.map(StatusView::from),
+        })
+    }
+
+    fn plan_of(
+        detail: &TaskDetail,
+        verdict: Verdict,
+        option: Option<&MemoOption>,
+    ) -> Option<PlanView> {
+        let answer = Answer {
+            option,
+            ..Answer::default()
+        };
+        plan_view(decision::plan(
+            detail.task.status,
+            detail.session,
+            verdict,
+            &answer,
+        ))
+    }
+
+    fn memo_view(detail: &TaskDetail, memo: &Memo) -> MemoView {
+        let questions = memo
+            .questions
+            .iter()
+            .map(|question| QuestionView {
+                title: line(&question.title),
+                advice: text(question.advice.as_ref()),
+                options: question
+                    .options
+                    .iter()
+                    .map(|option| OptionView {
+                        letter: option.letter.clone(),
+                        title: line(&option.title),
+                        detail: normalize(&option.detail),
+                        recommended: question.recommended.as_deref()
+                            == Some(option.letter.as_str()),
+                        // Only a memo with one question is answered with a letter: the others in words.
+                        writes: (memo.questions.len() == 1)
+                            .then(|| plan_of(detail, Verdict::Answer, Some(option)))
+                            .flatten(),
+                    })
+                    .collect(),
+            })
+            .collect();
+        let fields = &memo.fields;
+        MemoView {
+            question: normalize(&memo.question),
+            questions,
+            skipped: memo.skipped.iter().map(|skipped| line(skipped)).collect(),
+            at: detail.memo_at.clone(),
+            context: text(fields.context.as_ref()),
+            fact: text(fields.fact.as_ref()),
+            gaps: text(fields.gaps.as_ref()),
+            proofs: text(fields.proofs.as_ref()),
+            criterion: text(fields.criterion.as_ref()),
+            advice: text(fields.advice.as_ref()),
+            silence: text(fields.silence.as_ref()),
+        }
+    }
+
+    impl From<&TaskDetail> for TaskDetailView {
+        fn from(detail: &TaskDetail) -> Self {
+            let task = &detail.task;
+            TaskDetailView {
+                number: task.number,
+                title: line(&task.title),
+                status: task.status.map(StatusView::from),
+                project: task
+                    .project
+                    .as_deref()
+                    .filter(|project| !project.is_empty())
+                    .map(line),
+                url: detail.url.clone(),
+                memo: detail.memo.as_ref().map(|memo| memo_view(detail, memo)),
+                blocks: detail.waiting_on.iter().map(task_ref).collect(),
+                irreversible: detail.irreversible,
+                session: detail.session,
+                spec_hash: detail.spec_hash.clone(),
+                approve: plan_of(detail, Verdict::Approve, None),
+                discard: plan_of(detail, Verdict::Discard, None),
+                answer_prefix: answer_prefix().to_owned(),
+            }
         }
     }
 }
@@ -626,6 +884,15 @@ mod tests {
             StatusView::decl(&config),
             GraphView::decl(&config),
             IgnoredDueView::decl(&config),
+            DoneView::decl(&config),
+            GateDecision::decl(&config),
+            DecidedOutcome::decl(&config),
+            TaskDetailView::decl(&config),
+            TaskRefView::decl(&config),
+            MemoView::decl(&config),
+            QuestionView::decl(&config),
+            OptionView::decl(&config),
+            PlanView::decl(&config),
             ControllerView::decl(&config),
             ControllerBudgetView::decl(&config),
             ControllerToOpenView::decl(&config),

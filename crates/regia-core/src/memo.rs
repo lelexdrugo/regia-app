@@ -490,7 +490,6 @@ pub fn read_memo(text: &str) -> Result<Memo, MemoError> {
         .unwrap_or_default();
     let (advice_letter, advice_text) = global_advice(&lines);
     let mut questions = Vec::new();
-    let used: Vec<(usize, usize)>;
     if with_options.len() >= 2 {
         let in_order = letters_in_order(advice_text.as_deref());
         let valid = with_options.len() <= in_order.len() && in_order.len() <= blocks.len();
@@ -517,7 +516,6 @@ pub fn read_memo(text: &str) -> Result<Memo, MemoError> {
                 advice: None,
             });
         }
-        used = with_options.iter().map(|(a, b, _)| (*a, *b)).collect();
     } else {
         let chosen = if global_options.len() >= 2 {
             Some((global_options, advice_letter))
@@ -541,8 +539,8 @@ pub fn read_memo(text: &str) -> Result<Memo, MemoError> {
                 },
             });
         }
-        used = with_options.iter().map(|(a, b, _)| (*a, *b)).collect();
     }
+    let used: Vec<(usize, usize)> = with_options.iter().map(|(a, b, _)| (*a, *b)).collect();
     let skipped = blocks
         .iter()
         .filter(|block| !used.contains(block))
@@ -612,7 +610,7 @@ pub fn is_irreversible(body: &str) -> bool {
     };
     let value = written.as_str().split('#').next().unwrap_or_default();
     let value = pystr::strip(value).trim_matches(['"', '\'']).to_lowercase();
-    p.words.irreversible_true.iter().any(|word| *word == value)
+    p.words.irreversible_true.contains(&value)
 }
 
 #[cfg(test)]

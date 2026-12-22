@@ -7,6 +7,7 @@ compile_error!(
 
 mod console;
 mod controller;
+mod decide;
 mod ipc;
 mod moviola;
 mod navigation;
@@ -37,6 +38,7 @@ use tauri::{
 
 use crate::console::ConsoleReads;
 use crate::controller::{Confirm as _, ControllerHost, Machine, Native};
+use crate::decide::Decisions;
 use crate::ipc::{AppInfo, BriefView, UpdateCheck};
 use crate::moviola::Moviola;
 use crate::navigation::AppOrigin;
@@ -69,10 +71,15 @@ async fn install_update<R: Runtime>(app: AppHandle<R>) -> Result<(), String> {
     update::install(app).await
 }
 
-/// Runs off the main thread: reading the tracker takes seconds.
+/// Runs off the main thread: reading the tracker takes seconds. «Done today» comes from the decisions' journal.
 #[tauri::command(async)]
-fn get_brief(store: State<'_, Store>) -> Result<BriefView, String> {
-    brief_view(load_brief(&BriefOptions::default()), &store)
+fn get_brief(
+    store: State<'_, Store>,
+    decisions: State<'_, Decisions>,
+) -> Result<BriefView, String> {
+    let mut view = brief_view(load_brief(&BriefOptions::default()), &store)?;
+    view.done_today = decisions.today();
+    Ok(view)
 }
 
 /// The brief for the webview, or what it hears of a read that failed: an error of the tracker's configuration, such
@@ -203,6 +210,27 @@ impl Console {
     }
 }
 
+/// The decisions of this machine (#477): its tracker, its clipboard, and the journal in the settings' folder. A smoke
+/// run's read no tracker, never touch the clipboard, and their confirmation says no.
+#[cfg(not(feature = "smoke"))]
+fn decisions_of_this_machine() -> Decisions {
+    Decisions::new(
+        Arc::new(decide::MachineDesk),
+        Arc::new(decide::SystemClipboard::default()),
+        settings_dir(),
+    )
+}
+
+#[cfg(feature = "smoke")]
+fn decisions_of_this_machine() -> Decisions {
+    Decisions::new(
+        Arc::new(decide::UnwiredDesk),
+        Arc::new(decide::NoClipboard),
+        settings_dir(),
+    )
+    .with_confirm(Arc::new(controller::Refuse))
+}
+
 #[cfg(test)]
 impl Console {
     /// A test's: the host on a stand of its own under `target/`, never the machine's state, whose confirmation says
@@ -243,6 +271,7 @@ fn builder<R: Runtime>(
     store: Store,
     moviola: Moviola,
     console: Console,
+    decisions: Decisions,
 ) -> tauri::Builder<R> {
     let builder = builder
         .manage(store)
@@ -250,6 +279,7 @@ fn builder<R: Runtime>(
         .manage(console.host)
         .manage(console.reads)
         .manage(console.login)
+        .manage(decisions)
         .manage(update::Pending::default())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_autostart::init(
@@ -270,6 +300,9 @@ fn builder<R: Runtime>(
         console::get_controller_status,
         console::set_controller_state,
         console::get_console_feed,
+        decide::get_task,
+        decide::decide_gate,
+        decide::copy_context_pack,
         smoke::smoke_report,
         smoke::smoke_corpus
     ]);
@@ -286,7 +319,10 @@ fn builder<R: Runtime>(
         set_settings,
         console::get_controller_status,
         console::set_controller_state,
-        console::get_console_feed
+        console::get_console_feed,
+        decide::get_task,
+        decide::decide_gate,
+        decide::copy_context_pack
     ]);
     builder
 }
@@ -338,6 +374,7 @@ fn main() {
         store,
         Moviola::default(),
         Console::of_this_machine(),
+        decisions_of_this_machine(),
     )
     .setup(|app| {
         #[cfg(feature = "smoke")]
@@ -495,7 +532,16 @@ mod acl {
         moviola: Moviola,
         console: Console,
     ) -> WebviewWindow<MockRuntime> {
-        let app = builder(mock_builder(), store, moviola, console)
+        window_of_all(store, moviola, console, crate::decide::tests::quiet())
+    }
+
+    fn window_of_all(
+        store: Store,
+        moviola: Moviola,
+        console: Console,
+        decisions: Decisions,
+    ) -> WebviewWindow<MockRuntime> {
+        let app = builder(mock_builder(), store, moviola, console, decisions)
             .build(tauri::generate_context!())
             .expect("the mock app");
         WebviewWindowBuilder::new(&app, "main", WebviewUrl::default())
@@ -836,6 +882,133 @@ mod acl {
                 &format!("get_app_info from {from}"),
             );
         }
+    }
+
+    /// The decisions through the IPC (#477, V10): the memo's pane, a decision written after the core's checks, and «Copy
+    /// for chat» on a clipboard of paper with the core's pack and the configuration's address. Arguments of another
+    /// shape are refused before the core and write nothing; extra fields are ignored, never a panic; a remote page
+    /// reaches none of the three.
+    #[test]
+    fn the_decisions_answer_through_the_ipc() {
+        use crate::decide::tests::{MEMO, Paper, Recorded, detail, folder};
+        use regia_core::Status;
+        let gate = detail(5, Status::Decision, Some(MEMO));
+        let paper = Paper::with([gate.clone(), detail(4, Status::Proposal, None)]);
+        let clipboard = Arc::new(Recorded::default());
+        let dir = folder("ipc");
+        let decisions = Decisions::new(
+            Arc::clone(&paper) as Arc<dyn decide::Desk>,
+            Arc::clone(&clipboard) as Arc<dyn decide::Clipboard>,
+            Some(dir.clone()),
+        )
+        .with_confirm(Answer::new(false));
+        let window = window_of_all(
+            Store::new(None),
+            Moviola::default(),
+            Console::quiet(),
+            decisions,
+        );
+        let view = invoke(&window, "get_task", json!({ "task_ref": 5 }), origin())
+            .expect("get_task is allowed");
+        let options = &view["memo"]["questions"][0]["options"];
+        assert_eq!(
+            (
+                options[0]["recommended"].clone(),
+                options[1]["recommended"].clone()
+            ),
+            (json!(false), json!(true))
+        );
+        let hash = view["spec_hash"].as_str().unwrap().to_owned();
+        let long = "x".repeat(8 * 1024 + 1);
+        for wrong in [
+            json!({ "task_ref": 5, "decision": "answer", "option": "AA", "spec_hash": hash }),
+            json!({ "task_ref": 5, "decision": "answer", "option": "a", "spec_hash": hash }),
+            json!({ "task_ref": 5, "decision": "answer_all", "option": "A", "spec_hash": hash }),
+            json!({ "task_ref": 0, "decision": "answer", "option": "A", "spec_hash": hash }),
+            json!({ "task_ref": -5, "decision": "answer", "option": "A", "spec_hash": hash }),
+            json!({ "task_ref": "5", "decision": "answer", "option": "A", "spec_hash": hash }),
+            json!({ "taskRef": 5, "decision": "answer", "option": "A", "spec_hash": hash }),
+            json!({ "task_ref": 5, "decision": "answer", "option": "A", "spec_hash": "abc" }),
+            json!({ "task_ref": 5, "decision": "answer", "answer_text": long, "spec_hash": hash }),
+            json!({ "task_ref": 5, "decision": "answer", "option": "A" }),
+            json!({}),
+        ] {
+            let outcome = invoke(&window, "decide_gate", wrong.clone(), origin());
+            assert!(outcome.is_err(), "{wrong} was accepted: {outcome:?}");
+        }
+        for wrong in [
+            json!({}),
+            json!({ "task_ref": "5" }),
+            json!({ "task_ref": 0 }),
+        ] {
+            for command in ["get_task", "copy_context_pack"] {
+                let outcome = invoke(&window, command, wrong.clone(), origin());
+                assert!(outcome.is_err(), "{command} {wrong} was accepted");
+            }
+        }
+        assert!(
+            paper.written().is_empty(),
+            "nothing written by a call of another shape"
+        );
+        assert!(clipboard.copied.lock().unwrap().is_empty());
+
+        let answer = json!({
+            "task_ref": 5, "decision": "answer", "option": "B", "answer_text": "a week is enough",
+            "spec_hash": hash, "extra": [1, 2, 3]
+        });
+        let done = invoke(&window, "decide_gate", answer.clone(), origin())
+            .expect("decide_gate is allowed");
+        assert_eq!(
+            (
+                done["outcome"].clone(),
+                done["status"].clone(),
+                done["option"].clone()
+            ),
+            (json!("written"), json!("approved"), json!("B"))
+        );
+        assert_eq!(paper.written().len(), 1);
+        let journal = std::fs::read_to_string(dir.join(decide::JOURNAL)).unwrap();
+        assert_eq!(journal.lines().count(), 1, "the write left its line");
+
+        invoke(
+            &window,
+            "copy_context_pack",
+            json!({ "task_ref": 5 }),
+            origin(),
+        )
+        .expect("copy_context_pack is allowed");
+        let copied = clipboard.copied.lock().unwrap().clone();
+        let catalog = Catalog::new(Store::new(None).load().speaks());
+        assert_eq!(copied, [regia_runtime::pack_of(&gate, &catalog)]);
+        assert!(
+            copied[0].contains(
+                "https://github.com/example/tracker/issues/5, https://github.com/example/tracker/issues/7"
+            ),
+            "the configuration's address, then the memo's evidence: {}",
+            copied[0]
+        );
+
+        for (command, args) in [
+            ("get_task", json!({ "task_ref": 5 })),
+            ("decide_gate", answer),
+            ("copy_context_pack", json!({ "task_ref": 5 })),
+        ] {
+            for from in [
+                "https://example.invalid",
+                "http://tauri.localhost.attacker.com",
+            ] {
+                assert_refused(
+                    invoke(&window, command, args.clone(), from),
+                    &format!("{command} from {from}"),
+                );
+            }
+        }
+        assert_eq!(paper.written().len(), 1, "nothing more written");
+        assert_eq!(
+            clipboard.copied.lock().unwrap().len(),
+            1,
+            "nothing more copied"
+        );
     }
 
     /// The moviola's fixtures, known as the registry would give them, so the commands never read the tracker.

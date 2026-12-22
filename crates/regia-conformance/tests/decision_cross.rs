@@ -131,7 +131,7 @@ fn app(label: &str, number: u64, verdict: Verdict, option: Option<&str>) -> (Pat
 }
 
 /// The app's calls with its declared reads taken off the front: the open issues, then the issue's comments.
-fn without_the_check<'a>(calls: &'a [String], number: u64) -> &'a [String] {
+fn without_the_check(calls: &[String], number: u64) -> &[String] {
     let issue = format!("issue {number}");
     let lists = calls
         .iter()
