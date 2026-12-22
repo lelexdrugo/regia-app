@@ -1,0 +1,806 @@
+//! The memo of a Decision, read as the prototype reads it: `memo_da_issue` and `leggi_memo` of the dossier's
+//! `tools/matrice.py` (#477). The memo is the last comment that opens with the request's line; from it come the
+//! question, the options with their letter in the memo's order, the recommendation, and the numbered questions when
+//! there are more than one. The weighted matrix of `matrice.py` (its tables and totals) is not here: it is F079 of
+//! the dossier's inventory, after v0.1.
+//!
+//! The app shows more of the memo than `matrice.py` reads: the fields of the template (context, what was done, the
+//! gaps, the evidence, the criterion, what happens without an answer). Those are this module's own reading, one line
+//! of the template each, with the lines indented under it.
+//!
+//! A memo whose question has fewer than two lettered options is an error for `matrice.py`; here it is a memo with no
+//! options, which the app answers in words. The words are data of format v1 (`formats/tracker_v1.toml`, `[memo]`).
+
+use std::sync::OnceLock;
+
+use regex::Regex;
+use serde::{Deserialize, Serialize};
+
+use crate::pystr;
+
+#[derive(Deserialize)]
+struct File {
+    memo: MemoWords,
+}
+
+/// The memo's words, as format v1 writes them.
+#[derive(Debug, Clone, Deserialize)]
+struct MemoWords {
+    opening: String,
+    question: String,
+    options: String,
+    recommendation: String,
+    proposal: String,
+    silence: String,
+    numbered_question: String,
+    first_level: Vec<String>,
+    context: String,
+    fact: String,
+    gaps: String,
+    proofs: String,
+    criterion: String,
+    answer_prefix: String,
+    irreversible_key: String,
+    irreversible_true: Vec<String>,
+}
+
+/// The patterns of `matrice.py`, with Python's `\s` and `\w` (`pystr`), and the fields' own.
+struct Patterns {
+    words: MemoWords,
+    /// `domanda_del_memo`.
+    question: Regex,
+    /// `LETTERA`: a capital letter and `)`, not inside a word, a parenthesis or a path.
+    letter: fancy_regex::Regex,
+    /// `DOMANDA`: a numbered question, «1. …» or «Domanda 1».
+    numbered: Regex,
+    /// `CONSIGLIO_LETTERA`.
+    advice_letter: fancy_regex::Regex,
+    /// `TAGLIO`: where an option's text ends, at the recommendation or at the line on silence.
+    cut: Regex,
+    trailing_bullet: Regex,
+    /// The split of an option into its title and its detail.
+    title_split: fancy_regex::Regex,
+    first_level_bold: Regex,
+    first_level_named: Regex,
+    options_line: Regex,
+    option_continuation: Regex,
+    advice_line: Regex,
+    advice_head_letter: fancy_regex::Regex,
+    question_prefix: Regex,
+    letters_in_order: fancy_regex::Regex,
+    spaces: Regex,
+    /// A line of the template: `- **<field>:** …`, with an optional `*(…)*` before the name.
+    fields: Vec<(Field, Regex)>,
+    yaml_block: Regex,
+    irreversible_line: Regex,
+}
+
+/// The class of `\s` inside a class, and of `\w`, as in `pystr`.
+const SPACE_IN: &str = r"\s\x1C-\x1F";
+
+fn pattern(text: &str) -> String {
+    text.replace("{S}", pystr::SPACE)
+        .replace("{SP}", SPACE_IN)
+        .replace("{W}", pystr::WORD)
+}
+
+fn regex(text: &str) -> Regex {
+    Regex::new(&pattern(text)).expect("a valid pattern")
+}
+
+fn fancy(text: &str) -> fancy_regex::Regex {
+    fancy_regex::Regex::new(&pattern(text)).expect("a valid pattern")
+}
+
+fn alternatives(words: &[&str]) -> String {
+    words
+        .iter()
+        .map(|word| regex::escape(word))
+        .collect::<Vec<_>>()
+        .join("|")
+}
+
+fn patterns() -> &'static Patterns {
+    static PATTERNS: OnceLock<Patterns> = OnceLock::new();
+    PATTERNS.get_or_init(|| {
+        let file: File =
+            toml::from_str(crate::v1::VOCABULARY).expect("the embedded v1 vocabulary is valid");
+        let words = file.memo;
+        let advice = alternatives(&[&words.recommendation, &words.proposal]);
+        let first_level: Vec<&str> = words.first_level.iter().map(String::as_str).collect();
+        let field = |name: &str| {
+            regex(&format!(
+                r"^[-*]{{S}}+(?:\*\([^)]*\)\*{{S}}+)?\*\*{}{{S}}*:?\*\*{{S}}*:?{{S}}*(.*)$",
+                regex::escape(name)
+            ))
+        };
+        Patterns {
+            question: regex(&format!(
+                r"(?m)^{{S}}*\*\*{}[^:\n]*:{{S}}*(.+?)\*\*",
+                regex::escape(&words.question)
+            )),
+            letter: fancy(r"(?<![{W}(/])\*{0,2}([A-Z])\)(?=\*{0,2}[{SP}])"),
+            numbered: regex(&format!(
+                r"^({{S}}*)(?:[-*]{{S}}+)?(?:\*{{0,2}}{{S}}*{}{{S}}+\d+|\d+\.{{S}})",
+                regex::escape(&words.numbered_question)
+            )),
+            advice_letter: fancy(&format!(r"(?:{advice})\b[{{SP}}:*]*([A-Z])(?![A-Za-z0-9])")),
+            cut: regex(&format!(
+                r"(?:\n{{S}}*[-*]{{S}}*|{{S}})\*{{0,2}}{{S}}*(?:{advice})\b[{{SP}}:*]|{{S}}\*?{}\b",
+                regex::escape(&words.silence)
+            )),
+            trailing_bullet: regex(r"\n{S}*[-*]{S}*$"),
+            title_split: fancy(r"(?<=[a-zà-ù\)])\. |: | — "),
+            first_level_bold: regex(r"^(?:[-*]{S}+)?\*\*[^*]+\*\*{S}*$"),
+            first_level_named: regex(&format!(
+                r"^[-*]{{S}}+\*\*(?:{})\b",
+                alternatives(&first_level)
+            )),
+            options_line: regex(&format!(
+                r"^({{S}}*)(?:[-*]{{S}}+)?\*{{0,2}}{}\b[^:\n]{{0,3}}[:.]?\*{{0,2}}{{S}}*(.*)$",
+                regex::escape(&words.options)
+            )),
+            option_continuation: regex(r"^{S}*[-*]?{S}*\*{0,2}[A-Z]\)"),
+            advice_line: regex(&format!(
+                r"^{{S}}*(?:[-*]{{S}}+)?\*{{0,2}}{}\b[:.]?\*{{0,2}}[:.]?\*{{0,2}}{{S}}*(.+)$",
+                regex::escape(&words.recommendation)
+            )),
+            advice_head_letter: fancy(r"^[^{W}]*([A-Z])(?![A-Za-z0-9])"),
+            question_prefix: regex(r"^{S}*(?:[-*]{S}+)?(?:\d+\.{S}+)?"),
+            letters_in_order: fancy(r"(?<![A-Za-z])\d?([A-Z])(?![A-Za-z])"),
+            spaces: regex(r"{S}+"),
+            fields: vec![
+                (Field::Context, field(&words.context)),
+                (Field::Fact, field(&words.fact)),
+                (Field::Gaps, field(&words.gaps)),
+                (Field::Proofs, field(&words.proofs)),
+                (Field::Criterion, field(&words.criterion)),
+                (Field::Silence, field(&words.silence)),
+            ],
+            yaml_block: Regex::new(r"(?s)```ya?ml[ \t]*\r?\n(.*?)```").expect("a valid pattern"),
+            irreversible_line: Regex::new(&format!(
+                r"(?m)^{}[ \t]*:[ \t]*(.*?)[ \t]*$",
+                regex::escape(&words.irreversible_key)
+            ))
+            .expect("a valid pattern"),
+            words,
+        }
+    })
+}
+
+/// The words that open the comment of the owner's answer, in format v1.
+pub fn answer_prefix() -> &'static str {
+    &patterns().words.answer_prefix
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Field {
+    Context,
+    Fact,
+    Gaps,
+    Proofs,
+    Criterion,
+    Silence,
+}
+
+/// An option of a question, with its letter: its text, and the text split into a title of at most 90 characters and
+/// the rest (`estrai_opzioni`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct MemoOption {
+    pub letter: String,
+    pub text: String,
+    pub title: String,
+    pub detail: String,
+}
+
+/// A question and its options, in the memo's order. `recommended` is the letter of the recommendation when it names
+/// one of the options; `advice` is the recommendation's text when it names none.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Question {
+    pub title: String,
+    pub options: Vec<MemoOption>,
+    pub recommended: Option<String>,
+    pub advice: Option<String>,
+}
+
+/// The fields of the template, as written, without the bold.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+pub struct MemoFields {
+    pub context: Option<String>,
+    pub fact: Option<String>,
+    pub gaps: Option<String>,
+    pub proofs: Option<String>,
+    pub criterion: Option<String>,
+    /// The recommendation's line, whole.
+    pub advice: Option<String>,
+    pub silence: Option<String>,
+}
+
+/// A memo read: the question of its first line, the questions with options (one, or one per numbered question that
+/// has its own), the numbered questions left without options, and the fields.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Memo {
+    pub question: String,
+    pub questions: Vec<Question>,
+    pub skipped: Vec<String>,
+    pub fields: MemoFields,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum MemoError {
+    /// The text has no line of the request, the template's first.
+    #[error("the memo has no line of the request")]
+    NoQuestion,
+}
+
+/// The memo among `bodies`, in their order: the last one that opens with the request's line, left whitespace aside
+/// (`memo_da_issue`).
+pub fn last_memo<'a>(bodies: impl IntoIterator<Item = &'a str>) -> Option<&'a str> {
+    let opening = patterns().words.opening.as_str();
+    bodies
+        .into_iter()
+        .filter(|body| {
+            body.trim_start_matches(pystr::is_space)
+                .starts_with(opening)
+        })
+        .last()
+}
+
+/// `domanda_del_memo`: the question of the request's line.
+pub fn memo_question(text: &str) -> Option<String> {
+    patterns()
+        .question
+        .captures(text)
+        .map(|captures| pystr::strip(&captures[1]).to_owned())
+}
+
+/// `_pulisci`: the bold and the italics out, the spaces as one, and the separators at the ends out.
+fn clean(text: &str) -> String {
+    let replaced = text.replace("**", " ").replace('*', " ");
+    let collapsed = patterns().spaces.replace_all(&replaced, " ");
+    let stripped = pystr::strip(&collapsed).trim_matches([' ', '·', ';', '|']);
+    pystr::strip(stripped).to_owned()
+}
+
+fn first_char(text: &str) -> char {
+    text.chars().next().unwrap_or_default()
+}
+
+/// The first `n` characters of `text`.
+fn prefix(text: &str, n: usize) -> &str {
+    text.char_indices()
+        .nth(n)
+        .map_or(text, |(at, _)| &text[..at])
+}
+
+/// `estrai_opzioni`: the options with a letter, in the order A, B, C… A letter out of that order (an «V1 A)» inside a
+/// text) is not one.
+fn options(text: &str) -> Vec<MemoOption> {
+    let p = patterns();
+    let mut expected = 'A';
+    let mut found: Vec<(usize, usize, char)> = Vec::new();
+    for captures in p.letter.captures_iter(text) {
+        let Ok(captures) = captures else { break };
+        let (Some(whole), Some(letter)) = (captures.get(0), captures.get(1)) else {
+            continue;
+        };
+        let letter = first_char(letter.as_str());
+        if letter == expected {
+            found.push((whole.start(), whole.end(), letter));
+            expected = char::from_u32(u32::from(expected) + 1).unwrap_or(expected);
+        }
+    }
+    let mut out = Vec::new();
+    for (i, &(_, end, letter)) in found.iter().enumerate() {
+        let stop = found.get(i + 1).map_or(text.len(), |next| next.0);
+        let mut body = &text[end..stop];
+        if let Some(cut) = p.cut.find(body) {
+            body = &body[..cut.start()];
+        }
+        let body = clean(&p.trailing_bullet.replace(body, ""));
+        out.push(option(letter, body));
+    }
+    out
+}
+
+/// An option's title, at the first «. », «: » or « — », and its detail.
+fn option(letter: char, text: String) -> MemoOption {
+    let head = match patterns().title_split.find(&text) {
+        Ok(Some(found)) => &text[..found.start()],
+        _ => text.as_str(),
+    };
+    let mut title = if head.is_empty() {
+        text.clone()
+    } else {
+        head.to_owned()
+    };
+    if title.chars().count() > 90 {
+        title = format!("{}…", pystr::rstrip(prefix(&title, 87)));
+    }
+    let detail = text
+        .strip_prefix(title.as_str())
+        .map(|rest| pystr::strip(rest.trim_start_matches([' ', ':', '—', '.'])).to_owned())
+        .unwrap_or_default();
+    MemoOption {
+        letter: letter.to_string(),
+        text,
+        title,
+        detail,
+    }
+}
+
+/// `matrice.py`'s test of a first-level line: a line that is a field of the memo, not the text of a question.
+fn is_first_level(line: &str) -> bool {
+    let p = patterns();
+    p.first_level_bold.is_match(line)
+        || p.first_level_named.is_match(line)
+        || line.starts_with('—')
+        || line.starts_with("<!--")
+}
+
+fn starts_indented(line: &str) -> bool {
+    line.starts_with([' ', '\t'])
+}
+
+/// `blocchi_domanda`: where each numbered question starts and ends, the end excluded.
+fn question_blocks(lines: &[&str]) -> Vec<(usize, usize)> {
+    let p = patterns();
+    let starts: Vec<usize> = lines
+        .iter()
+        .enumerate()
+        .filter(|(_, line)| p.numbered.is_match(line))
+        .map(|(i, _)| i)
+        .collect();
+    let mut blocks = Vec::new();
+    for (k, &start) in starts.iter().enumerate() {
+        let limit = starts.get(k + 1).copied().unwrap_or(lines.len());
+        let end = (start + 1..limit)
+            .find(|&j| {
+                let line = lines[j];
+                !pystr::strip(line).is_empty()
+                    && !starts_indented(line)
+                    && is_first_level(line)
+                    && !p.numbered.is_match(line)
+            })
+            .unwrap_or(limit);
+        blocks.push((start, end));
+    }
+    blocks
+}
+
+/// `_blocco_opzioni`: the field of the options, its line and the list under it, as text.
+fn options_block(lines: &[&str]) -> Option<String> {
+    let p = patterns();
+    for (i, line) in lines.iter().enumerate() {
+        let Some(captures) = p.options_line.captures(line) else {
+            continue;
+        };
+        let base = captures[1].chars().count();
+        let mut parts = vec![captures.get(2).map_or("", |m| m.as_str()).to_owned()];
+        for next in &lines[i + 1..] {
+            if pystr::strip(next).is_empty() {
+                if p.letter.is_match(&parts.join("\n")).unwrap_or(false) {
+                    break;
+                }
+                continue;
+            }
+            let indent =
+                next.chars().count() - next.trim_start_matches(pystr::is_space).chars().count();
+            if indent <= base && !p.option_continuation.is_match(next) {
+                break;
+            }
+            parts.push((*next).to_owned());
+        }
+        return Some(parts.join("\n"));
+    }
+    None
+}
+
+/// `_consiglio_globale`: the recommendation's letter, if it opens with one, and its text.
+fn global_advice(lines: &[&str]) -> (Option<char>, Option<String>) {
+    let p = patterns();
+    for line in lines {
+        let Some(captures) = p.advice_line.captures(line) else {
+            continue;
+        };
+        if starts_indented(line) {
+            continue;
+        }
+        let text = pystr::strip(&captures[1]);
+        let letter = p
+            .advice_head_letter
+            .captures(text)
+            .ok()
+            .flatten()
+            .and_then(|captures| captures.get(1).map(|m| first_char(m.as_str())));
+        return (letter, Some(clean(text)));
+    }
+    (None, None)
+}
+
+/// `_consiglio_blocco`: the first letter a recommendation or a proposal in `block` gives, among `allowed`.
+fn block_advice(block: &str, allowed: &[char]) -> Option<char> {
+    for captures in patterns().advice_letter.captures_iter(block) {
+        let Ok(captures) = captures else { break };
+        let letter = captures.get(1).map(|m| first_char(m.as_str()))?;
+        if allowed.contains(&letter) {
+            return Some(letter);
+        }
+    }
+    None
+}
+
+/// `_titolo_domanda`: the first line of a question, before its options and without its number.
+fn question_title(block: &str) -> String {
+    let p = patterns();
+    let first = pystr::split_lines(block).first().copied().unwrap_or("");
+    let before = match p.letter.find(first) {
+        Ok(Some(found)) => &first[..found.start()],
+        _ => first,
+    };
+    let unnumbered = p.question_prefix.replace(before, "");
+    let title = clean(&unnumbered).trim_end_matches(':').to_owned();
+    if title.is_empty() {
+        clean(first)
+    } else {
+        title
+    }
+}
+
+/// `_lettere_in_ordine`: the letters of a short recommendation in sequence, one per question («A, B, A», «1A 2B»).
+fn letters_in_order(text: Option<&str>) -> Vec<char> {
+    let text = text.unwrap_or("").split(". ").next().unwrap_or("");
+    if text.chars().count() > 120 {
+        return Vec::new();
+    }
+    patterns()
+        .letters_in_order
+        .captures_iter(text)
+        .filter_map(Result::ok)
+        .filter_map(|captures| captures.get(1).map(|m| first_char(m.as_str())))
+        .collect()
+}
+
+fn letters(options: &[MemoOption]) -> Vec<char> {
+    options
+        .iter()
+        .map(|option| first_char(&option.letter))
+        .collect()
+}
+
+fn skipped_line(line: &str) -> String {
+    prefix(&clean(line), 120).to_owned()
+}
+
+/// `leggi_memo`, without the tables: the question, the questions with their options and recommendation, and the
+/// numbered questions that have none. Plus the fields of the template.
+pub fn read_memo(text: &str) -> Result<Memo, MemoError> {
+    let lines = pystr::split_lines(text);
+    let question = memo_question(text).ok_or(MemoError::NoQuestion)?;
+    let blocks = question_blocks(&lines);
+    let with_options: Vec<(usize, usize, Vec<MemoOption>)> = blocks
+        .iter()
+        .filter_map(|&(start, end)| {
+            let found = options(&lines[start..end].join("\n"));
+            (found.len() >= 2).then_some((start, end, found))
+        })
+        .collect();
+    let global_options = options_block(&lines)
+        .map(|block| options(&block))
+        .unwrap_or_default();
+    let (advice_letter, advice_text) = global_advice(&lines);
+    let mut questions = Vec::new();
+    let used: Vec<(usize, usize)>;
+    if with_options.len() >= 2 {
+        let in_order = letters_in_order(advice_text.as_deref());
+        let valid = with_options.len() <= in_order.len() && in_order.len() <= blocks.len();
+        for (k, (start, end, found)) in with_options.iter().enumerate() {
+            let block = lines[*start..*end].join("\n");
+            let allowed = letters(found);
+            let mut letter = block_advice(&block, &allowed);
+            if letter.is_none()
+                && k == with_options.len() - 1
+                && advice_letter.is_some_and(|l| allowed.contains(&l))
+            {
+                letter = advice_letter;
+            }
+            if letter.is_none() && valid {
+                let at = blocks.iter().position(|b| *b == (*start, *end));
+                letter = at
+                    .and_then(|at| in_order.get(at).copied())
+                    .filter(|l| allowed.contains(l));
+            }
+            questions.push(Question {
+                title: question_title(&block),
+                options: found.clone(),
+                recommended: letter.map(String::from),
+                advice: None,
+            });
+        }
+        used = with_options.iter().map(|(a, b, _)| (*a, *b)).collect();
+    } else {
+        let chosen = if global_options.len() >= 2 {
+            Some((global_options, advice_letter))
+        } else if let [(start, end, found)] = with_options.as_slice() {
+            let block = lines[*start..*end].join("\n");
+            let letter = block_advice(&block, &letters(found)).or(advice_letter);
+            Some((found.clone(), letter))
+        } else {
+            None
+        };
+        if let Some((found, letter)) = chosen {
+            let letter = letter.filter(|l| letters(&found).contains(l));
+            questions.push(Question {
+                title: question.clone(),
+                options: found,
+                recommended: letter.map(String::from),
+                advice: if letter.is_none() {
+                    advice_text.clone()
+                } else {
+                    None
+                },
+            });
+        }
+        used = with_options.iter().map(|(a, b, _)| (*a, *b)).collect();
+    }
+    let skipped = blocks
+        .iter()
+        .filter(|block| !used.contains(block))
+        .map(|&(start, _)| skipped_line(lines[start]))
+        .collect();
+    Ok(Memo {
+        question,
+        questions,
+        skipped,
+        fields: MemoFields {
+            advice: advice_text,
+            ..fields(&lines)
+        },
+    })
+}
+
+/// The fields of the template: the first line of each, and the lines indented under it, without the bold.
+fn fields(lines: &[&str]) -> MemoFields {
+    let mut out = MemoFields::default();
+    for (field, pattern) in &patterns().fields {
+        let Some((at, captures)) = lines
+            .iter()
+            .enumerate()
+            .find_map(|(at, line)| pattern.captures(line).map(|captures| (at, captures)))
+        else {
+            continue;
+        };
+        let mut parts = vec![captures.get(1).map_or("", |m| m.as_str()).to_owned()];
+        parts.extend(
+            lines[at + 1..]
+                .iter()
+                .take_while(|line| starts_indented(line) && !pystr::strip(line).is_empty())
+                .map(|line| pystr::strip(line).to_owned()),
+        );
+        let text = parts
+            .iter()
+            .map(|part| pystr::strip(&part.replace("**", "")).to_owned())
+            .filter(|part| !part.is_empty())
+            .collect::<Vec<_>>()
+            .join("\n");
+        let value = (!text.is_empty()).then_some(text);
+        match field {
+            Field::Context => out.context = value,
+            Field::Fact => out.fact = value,
+            Field::Gaps => out.gaps = value,
+            Field::Proofs => out.proofs = value,
+            Field::Criterion => out.criterion = value,
+            Field::Silence => out.silence = value,
+        }
+    }
+    out
+}
+
+/// Whether the spec in `body` declares its task irreversible: a line of its first YAML block, in the first column,
+/// with one of the values that say so. Without the line, or with any other value, it does not.
+pub fn is_irreversible(body: &str) -> bool {
+    let p = patterns();
+    let Some(block) = p.yaml_block.captures(body).and_then(|c| c.get(1)) else {
+        return false;
+    };
+    let Some(written) = p
+        .irreversible_line
+        .captures(block.as_str())
+        .and_then(|c| c.get(1))
+    else {
+        return false;
+    };
+    let value = written.as_str().split('#').next().unwrap_or_default();
+    let value = pystr::strip(value).trim_matches(['"', '\'']).to_lowercase();
+    p.words.irreversible_true.iter().any(|word| *word == value)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The synthetic memos, in the template's words: data, like the vocabulary, so they stay out of the sources.
+    fn memo(name: &str) -> &'static str {
+        match name {
+            "single" => include_str!("../corpus/memo/single.md"),
+            "block" => include_str!("../corpus/memo/block.md"),
+            "two-questions" => include_str!("../corpus/memo/two-questions.md"),
+            "prose-advice" => include_str!("../corpus/memo/prose-advice.md"),
+            "out-of-sequence" => include_str!("../corpus/memo/out-of-sequence.md"),
+            "no-options" => include_str!("../corpus/memo/no-options.md"),
+            "session" => include_str!("../corpus/memo/session.md"),
+            "specs" => include_str!("../corpus/memo/specs.md"),
+            _ => panic!("no memo {name}"),
+        }
+    }
+
+    fn letters_of(question: &Question) -> Vec<&str> {
+        question
+            .options
+            .iter()
+            .map(|option| option.letter.as_str())
+            .collect()
+    }
+
+    #[test]
+    fn a_memo_with_one_question_has_its_options_in_order_and_the_recommended_one() {
+        let read = read_memo(memo("single")).unwrap();
+        assert_eq!(read.question, "keep the cache of the synthetic reports?");
+        assert_eq!(read.questions.len(), 1);
+        let question = &read.questions[0];
+        assert_eq!(letters_of(question), ["A", "B", "C"]);
+        assert_eq!(question.recommended.as_deref(), Some("B"));
+        assert_eq!(question.advice, None);
+        assert_eq!(question.options[1].title, "keep it for a week");
+        assert_eq!(
+            question.options[1].detail,
+            "the reports load at once and a week is enough to compare"
+        );
+        assert_eq!(question.options[2].text, "drop it");
+        assert!(read.skipped.is_empty());
+        let fields = &read.fields;
+        assert_eq!(
+            fields.context.as_deref(),
+            Some("The task wanted faster reports; the cache works.")
+        );
+        assert_eq!(
+            fields.fact.as_deref(),
+            Some("The cache is 40 MB.\nIt is rebuilt every night.")
+        );
+        assert_eq!(
+            fields.proofs.as_deref(),
+            Some("https://github.com/example/tracker/issues/7")
+        );
+        assert_eq!(fields.criterion.as_deref(), Some("disk against speed"));
+        assert!(fields.advice.as_deref().unwrap().starts_with("B,"));
+        assert!(fields.silence.is_some());
+        assert_eq!(fields.gaps, None);
+    }
+
+    #[test]
+    fn the_options_can_be_a_list_under_their_field() {
+        let read = read_memo(memo("block")).unwrap();
+        let question = &read.questions[0];
+        assert_eq!(letters_of(question), ["A", "B"]);
+        assert_eq!(question.options[0].text, "the short name");
+        assert_eq!(question.options[1].text, "the long name");
+        assert_eq!(question.recommended.as_deref(), Some("A"));
+    }
+
+    #[test]
+    fn numbered_questions_with_their_own_options_are_one_question_each() {
+        let read = read_memo(memo("two-questions")).unwrap();
+        assert_eq!(read.questions.len(), 2);
+        assert_eq!(read.questions[0].title, "Where does the file go?");
+        assert_eq!(read.questions[0].recommended.as_deref(), Some("A"));
+        assert_eq!(read.questions[1].title, "Who reads it?");
+        assert_eq!(letters_of(&read.questions[1]), ["A", "B", "C"]);
+        assert_eq!(read.questions[1].recommended.as_deref(), Some("C"));
+        assert_eq!(read.skipped, ["3. A question with no options."]);
+    }
+
+    #[test]
+    fn a_recommendation_in_prose_stays_text() {
+        let read = read_memo(memo("prose-advice")).unwrap();
+        let question = &read.questions[0];
+        assert_eq!(question.recommended, None);
+        assert!(question.advice.as_deref().unwrap().starts_with("whichever"));
+    }
+
+    #[test]
+    fn a_letter_out_of_sequence_is_not_an_option() {
+        let read = read_memo(memo("out-of-sequence")).unwrap();
+        let question = &read.questions[0];
+        assert_eq!(letters_of(question), ["A", "B"]);
+        assert_eq!(question.options[0].text, "rename it");
+    }
+
+    #[test]
+    fn a_memo_without_options_is_a_question_to_answer_in_words() {
+        let read = read_memo(memo("no-options")).unwrap();
+        assert!(read.questions.is_empty());
+        assert_eq!(read.question, "which name do you prefer?");
+        assert_eq!(read_memo("no request here"), Err(MemoError::NoQuestion));
+    }
+
+    #[test]
+    fn the_session_memo_has_its_gaps() {
+        let read = read_memo(memo("session")).unwrap();
+        assert_eq!(
+            read.fields.gaps.as_deref(),
+            Some("- the budget\n- the deadline\n- who reviews")
+        );
+        assert_eq!(letters_of(&read.questions[0]), ["A", "B", "C"]);
+        assert_eq!(read.questions[0].recommended.as_deref(), Some("A"));
+    }
+
+    #[test]
+    fn the_memo_is_the_last_comment_that_opens_with_the_request() {
+        let first = memo("single");
+        let second = memo("block");
+        let bodies = [first, "A comment in between.", second, "A reply after."];
+        assert_eq!(last_memo(bodies), Some(second));
+        assert_eq!(last_memo(["no memo"]), None);
+        let indented = format!("\n  {first}");
+        assert_eq!(last_memo([indented.as_str()]), Some(indented.as_str()));
+    }
+
+    #[test]
+    fn irreversible_is_a_line_of_the_first_yaml_block() {
+        let specs: Vec<&str> = memo("specs").split("\n===\n").collect();
+        let expected = [true, false, false, true, false];
+        assert_eq!(specs.len(), expected.len());
+        for (spec, irreversible) in specs.iter().zip(expected) {
+            assert_eq!(is_irreversible(spec), irreversible, "{spec}");
+        }
+    }
+
+    /// The oracle: `corpus/memo/oracle.json` is what the prototype's own `leggi_memo` read on these memos (recorded on
+    /// 2026-12-22 from the dossier's `tools/matrice.py`), question by question and option by option. A memo it refuses
+    /// for want of options is, here, a memo with no options.
+    #[test]
+    fn each_memo_reads_as_the_prototype_reads_it() {
+        let oracle: serde_json::Value =
+            serde_json::from_str(include_str!("../corpus/memo/oracle.json")).unwrap();
+        let oracle = oracle.as_object().unwrap();
+        assert_eq!(oracle.len(), 7);
+        for (name, expected) in oracle {
+            let read = read_memo(memo(name)).unwrap();
+            assert_eq!(read.question, expected["question"], "{name}");
+            if expected["error"] == true {
+                assert!(read.questions.is_empty(), "{name}");
+                continue;
+            }
+            let questions: Vec<serde_json::Value> = read
+                .questions
+                .iter()
+                .map(|question| {
+                    serde_json::json!({
+                        "title": question.title,
+                        "options": question.options.iter().map(|o| {
+                            serde_json::json!([o.letter, o.text, o.title, o.detail])
+                        }).collect::<Vec<_>>(),
+                        "recommended": question.recommended,
+                        "advice": question.advice,
+                    })
+                })
+                .collect();
+            assert_eq!(
+                serde_json::json!(questions),
+                expected["questions"],
+                "{name}"
+            );
+            assert_eq!(
+                serde_json::json!(read.skipped),
+                expected["skipped"],
+                "{name}"
+            );
+        }
+    }
+
+    #[test]
+    fn the_answer_opens_with_the_word_of_format_v1() {
+        assert!(answer_prefix().ends_with(':'));
+        assert!(memo("single").contains(answer_prefix().trim_end_matches(':')));
+    }
+}

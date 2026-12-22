@@ -1,0 +1,195 @@
+{
+ "single": {
+  "question": "keep the cache of the synthetic reports?",
+  "questions": [
+   {
+    "title": "keep the cache of the synthetic reports?",
+    "options": [
+     [
+      "A",
+      "drop the cache now",
+      "drop the cache now",
+      ""
+     ],
+     [
+      "B",
+      "keep it for a week: the reports load at once and a week is enough to compare",
+      "keep it for a week",
+      "the reports load at once and a week is enough to compare"
+     ],
+     [
+      "C",
+      "drop it",
+      "drop it",
+      ""
+     ]
+    ],
+    "recommended": "B",
+    "advice": null
+   }
+  ],
+  "skipped": []
+ },
+ "block": {
+  "question": "which name for the synthetic module?",
+  "questions": [
+   {
+    "title": "which name for the synthetic module?",
+    "options": [
+     [
+      "A",
+      "the short name",
+      "the short name",
+      ""
+     ],
+     [
+      "B",
+      "the long name",
+      "the long name",
+      ""
+     ]
+    ],
+    "recommended": "A",
+    "advice": null
+   }
+  ],
+  "skipped": []
+ },
+ "two-questions": {
+  "question": "two choices on the synthetic export",
+  "questions": [
+   {
+    "title": "Where does the file go?",
+    "options": [
+     [
+      "A",
+      "in the dossier",
+      "in the dossier",
+      ""
+     ],
+     [
+      "B",
+      "in the product.",
+      "in the product.",
+      ""
+     ]
+    ],
+    "recommended": "A",
+    "advice": null
+   },
+   {
+    "title": "Who reads it?",
+    "options": [
+     [
+      "A",
+      "the owner",
+      "the owner",
+      ""
+     ],
+     [
+      "B",
+      "the agents",
+      "the agents",
+      ""
+     ],
+     [
+      "C",
+      "both.",
+      "both.",
+      ""
+     ]
+    ],
+    "recommended": "C",
+    "advice": null
+   }
+  ],
+  "skipped": [
+   "3. A question with no options."
+  ]
+ },
+ "prose-advice": {
+  "question": "which synthetic layout?",
+  "questions": [
+   {
+    "title": "which synthetic layout?",
+    "options": [
+     [
+      "A",
+      "the grid",
+      "the grid",
+      ""
+     ],
+     [
+      "B",
+      "the list",
+      "the list",
+      ""
+     ]
+    ],
+    "recommended": null,
+    "advice": "whichever reads better on a phone; no strong preference."
+   }
+  ],
+  "skipped": []
+ },
+ "out-of-sequence": {
+  "question": "the synthetic file stays?",
+  "questions": [
+   {
+    "title": "the synthetic file stays?",
+    "options": [
+     [
+      "A",
+      "rename it",
+      "rename it",
+      ""
+     ],
+     [
+      "B",
+      "keep it",
+      "keep it",
+      ""
+     ]
+    ],
+    "recommended": "A",
+    "advice": null
+   }
+  ],
+  "skipped": []
+ },
+ "no-options": {
+  "error": true,
+  "question": "which name do you prefer?"
+ },
+ "session": {
+  "question": "approfondire the synthetic export con te",
+  "questions": [
+   {
+    "title": "approfondire the synthetic export con te",
+    "options": [
+     [
+      "A",
+      "open the session in a chat",
+      "open the session in a chat",
+      ""
+     ],
+     [
+      "B",
+      "answer the first three gaps here",
+      "answer the first three gaps here",
+      ""
+     ],
+     [
+      "C",
+      "go on with the defaults: CSV, weekly",
+      "go on with the defaults",
+      "CSV, weekly"
+     ]
+    ],
+    "recommended": "A",
+    "advice": null
+   }
+  ],
+  "skipped": []
+ }
+}

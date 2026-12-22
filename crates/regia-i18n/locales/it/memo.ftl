@@ -36,3 +36,6 @@ proposal-approve = Approva
 proposal-discard = Scarta
 session-road-A = Apri la sessione con me, in una chat
 session-road-B = Rispondi qui alle prime tre lacune
+
+## «Copy for chat» (#477): the pack's first line, with the task as the core writes it: project · #N (state, day).
+memo-pack-head = { -product } · { $task }

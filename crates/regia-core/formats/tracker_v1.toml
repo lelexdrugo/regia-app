@@ -118,3 +118,27 @@ id = "session"
 name = "sessione"
 color = "d93f0b"
 description = "Il memo propone una sessione di approfondimento con il titolare"
+
+# The memo of a Decision («Memo di decisione» in the dossier's `skills/regia/references/contratti.md`): the last comment
+# whose body, stripped on the left, starts with `opening` (`memo_da_issue` of the dossier's `tools/matrice.py`). Its
+# words, as `matrice.py` reads them (#477): the question's line, the options, the recommendation and the numbered
+# questions, and the fields the app shows. `answer_prefix` opens the comment of the owner's answer, as the skill writes
+# it with `--per-conto-del-titolare`. `irreversible_key` is a line of the spec's first YAML block, true with one of
+# `irreversible_true` (any case).
+[memo]
+opening = "**Decisione richiesta"
+question = "Decisione richiesta"
+options = "Opzioni"
+recommendation = "Consiglio"
+proposal = "Proposta"
+silence = "Se non rispondi"
+numbered_question = "Domanda"
+first_level = ["Consiglio", "Se non rispondi", "Fuori", "Da sapere", "Prove", "Fatto", "Lacune", "Opzioni", "Domande"]
+context = "Contesto"
+fact = "Fatto"
+gaps = "Lacune"
+proofs = "Prove"
+criterion = "Criterio"
+answer_prefix = "Decisione:"
+irreversible_key = "irreversibile"
+irreversible_true = ["true", "sì", "si", "yes"]

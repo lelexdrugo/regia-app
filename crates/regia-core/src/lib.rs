@@ -6,13 +6,16 @@ pub mod brief;
 pub mod checks;
 pub mod comment;
 pub mod deadline;
+pub mod decision;
 pub mod due;
 pub mod graph;
 pub mod init;
 pub mod link;
 pub mod markdown;
+pub mod memo;
 pub mod model;
 pub mod moviola;
+pub mod pack;
 pub mod plan;
 pub mod policy;
 pub mod project;
@@ -31,10 +34,16 @@ pub use comment::{
     signature_role, summary_line, without_signature,
 };
 pub use deadline::{Deadline, FallbackReason, JobState, Verdict};
+pub use decision::{
+    Answer, ApplyError, Plan, Refusal, Written, answer_body, apply, spec_hash, waiting_on,
+};
 pub use due::{DueMark, IgnoredDue, parse_date};
 pub use graph::{GraphOrder, Metrics, graph_order};
 pub use link::{LinkRefusal, LinkTarget, check_link};
 pub use markdown::{Block, Document, Inline, parse_document};
+pub use memo::{
+    Memo, MemoError, MemoFields, MemoOption, Question, is_irreversible, last_memo, read_memo,
+};
 pub use model::{CloseReason, DueDate, IssueState, Maturity, Status, Task};
 pub use plan::{
     Issues, Note, PlanGraph, PlanNode, PlanOutput, Quoted, Scope, TreeLine, TreeTask, plan_graph,

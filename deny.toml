@@ -31,7 +31,14 @@ confidence-threshold = 0.93
 # One crate, not the licence: the icon in the notification area (the owner's Decision of 16/12 on #481,
 # question 1 B) loads libappindicator on Linux through libloading, under ISC, permissive as MIT. The
 # orchestrator's choice, open to review; the attribution in the Linux packages is #499's.
-exceptions = [{ allow = ["ISC"], crate = "libloading" }]
+# Two crates, not the licence: «Copy for chat» (#477, R08) writes the clipboard from Rust through arboard, which on
+# Windows brings clipboard-win and its error-code under BSL-1.0, permissive, OSI-approved and compatible with the repo's
+# MIT OR Apache-2.0. The orchestrator's choice, open to the owner's review.
+exceptions = [
+    { allow = ["ISC"], crate = "libloading" },
+    { allow = ["BSL-1.0"], crate = "clipboard-win" },
+    { allow = ["BSL-1.0"], crate = "error-code" },
+]
 # The workspace's own crates are checked too: MIT OR Apache-2.0, from `[workspace.package]`.
 
 [bans]
