@@ -768,7 +768,8 @@ fn prototype_run(home: &Path, case: &Case, dir: &Path) -> (Option<i32>, String) 
 }
 
 /// The calls: the prototype, run on each case, calls `gh` as the product does, reads included, in the same order, the
-/// mirror of the project label included; and writes the same.
+/// mirror of the project label included, the product's own walk of the cursors and read of the labels aside; and writes
+/// the same.
 #[test]
 #[ignore = "needs a copy of the prototype in REGIA_HOME"]
 fn the_prototype_calls_gh_as_the_product_does_on_each_case() {
@@ -784,7 +785,11 @@ fn the_prototype_calls_gh_as_the_product_does_on_each_case() {
             case.name
         );
         let rust = native(&format!("native-calls-{}", case.name), &case);
-        let (_, rust_calls) = walk_and_reads(&gh_calls(&rust.state, "fake-gh/calls.log"));
+        let calls: Vec<String> = gh_calls(&rust.state, "fake-gh/calls.log")
+            .into_iter()
+            .filter(|call| !is_label_read(call))
+            .collect();
+        let (_, rust_calls) = walk_and_reads(&calls);
         let python_calls = gh_calls(&dir, "python-calls.log");
         assert_eq!(
             rust_calls, python_calls,
