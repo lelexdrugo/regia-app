@@ -43,12 +43,6 @@ pub fn chronicler_of(
     fixed: Option<WallTime>,
     projects: Vec<String>,
 ) -> Chronicler {
-    let assignment = policy.assign(Role::Chronicler, None);
-    let agent = ChatAgent {
-        service: assignment.service,
-        model: assignment.model_id(),
-        effort: Some(assignment.effort_level()),
-    };
     Chronicler::new(
         Arc::new(TrackerMoviola::new(Language::detect())),
         Arc::new(TrackerProjects {
@@ -60,14 +54,27 @@ pub fn chronicler_of(
         }),
         surface,
     )
-    .with_agent(agent)
+    .with_agent(chronicler_agent(policy))
     .only(projects)
+}
+
+/// The agent of the chronicler's sessions when its operation names no model or effort: the `chronicler` role's,
+/// not the orchestrator's.
+#[must_use]
+pub fn chronicler_agent(policy: &Policy) -> ChatAgent {
+    let assignment = policy.assign(Role::Chronicler, None);
+    ChatAgent {
+        service: assignment.service,
+        model: assignment.model_id(),
+        effort: Some(assignment.effort_level()),
+    }
 }
 
 /// The moviola of `controller run` and of the app's resident: the tracker's issues, or a file of them.
 pub struct TrackerMoviola {
     language: Language,
     issues: Option<PathBuf>,
+    links: Option<LinkSettings>,
 }
 
 /// One call's reads, with the catalog of its sentences, which no other thread shares.
@@ -84,6 +91,7 @@ impl TrackerMoviola {
         TrackerMoviola {
             language,
             issues: None,
+            links: None,
         }
     }
 
@@ -94,10 +102,25 @@ impl TrackerMoviola {
         self
     }
 
+    /// These links, in place of the tracker's configuration's.
+    #[must_use]
+    pub fn with_links(mut self, links: LinkSettings) -> TrackerMoviola {
+        self.links = Some(links);
+        self
+    }
+
     fn reads(&self) -> Reads {
         Reads {
             catalog: Catalog::new(self.language),
             issues: self.issues.clone(),
+        }
+    }
+
+    /// The links this moviola names, else the tracker's configuration's.
+    fn links(&self) -> Result<LinkSettings, String> {
+        match &self.links {
+            Some(links) => Ok(links.clone()),
+            None => tracker_links().map_err(|error| error.to_string()),
         }
     }
 }
@@ -226,17 +249,13 @@ impl ProjectGit for DossierGit {
     }
 }
 
-fn links() -> Result<LinkSettings, String> {
-    tracker_links().map_err(|error| error.to_string())
-}
-
 impl Moviola for TrackerMoviola {
     fn due(&self, project: &str, folder: Option<&Path>, now: DateTime<Utc>) -> Result<Due, String> {
         let reads = self.reads();
         let folder = reads.folder(project, folder)?;
         let issues = reads.issues(project)?;
         let settings = reads.due_settings()?;
-        let links = links()?;
+        let links = self.links()?;
         let git = DossierGit(Git::resolve().ok());
         let due = moviola::due(project, folder, &issues, false, now, settings, &links, &git)
             .map_err(|error| reads.collect_error(&error))?;
@@ -255,7 +274,7 @@ impl Moviola for TrackerMoviola {
         let reads = self.reads();
         let folder = reads.folder(project, Some(folder))?;
         let issues = reads.issues(project)?;
-        let links = links()?;
+        let links = self.links()?;
         let git = DossierGit(Git::resolve().ok());
         let facts = moviola::collect(project, folder, None, &issues, now, &links, &git)
             .map_err(|error| reads.collect_error(&error))?;
