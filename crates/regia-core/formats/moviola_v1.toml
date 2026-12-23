@@ -244,3 +244,5 @@ folder = ".regia"
 file = "decisioni.md"
 archive_prefix = "decisioni-"
 archive_suffix = ".md"
+# The journal's folder under `folder`, whose `*.md` files `moviola export` points to after the archives.
+journal = "journal"

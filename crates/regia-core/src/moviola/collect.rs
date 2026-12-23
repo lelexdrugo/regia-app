@@ -193,7 +193,7 @@ fn decision_line() -> &'static Regex {
 
 /// Whether `name` is an archive of the decisions as the prototype's `glob("decisioni-*.md")` finds it: without regard to
 /// case on Windows.
-fn is_archive(name: &str) -> bool {
+pub(super) fn is_archive(name: &str) -> bool {
     let keys = &format().decisions;
     let (name, prefix, suffix) = if cfg!(windows) {
         (

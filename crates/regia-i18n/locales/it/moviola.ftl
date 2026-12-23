@@ -266,18 +266,8 @@ moviola-list-level-groups = Da lontano: i momenti sono disegnati in gruppi per c
 moviola-list-level-detail = Da vicino: ogni momento è disegnato, e l'elenco va da un momento all'altro nel tempo.
 moviola-keys-pages = Sul palco: dieci momenti indietro o avanti; da lontano, il gruppo prima o dopo
 moviola-text-title = La storia come testo
-moviola-text-lead = { $n ->
-        [one] Un momento
-       *[other] { $n } momenti
-    } su { $lanes ->
-        [one] una corsia
-       *[other] { $lanes } corsie
-    }: prima in ordine di tempo, poi direzione per direzione.
-moviola-text-index = In ordine di tempo
-moviola-text-direction = Direzione:
-moviola-text-state = Stato
-moviola-text-reason = Perché
-moviola-text-label = M{ $n }
+moviola-text-loading = Sto leggendo la storia…
+moviola-text-failed = Impossibile leggere la storia:
 
 ## `moviola consolidate` (#491): ciò che dice su stderr, con exit 1. Il suo JSON su stdout è il contratto. Un messaggio
 ## prende al più una variabile: il codice aggiunge il motivo del lettore dopo ": ". Le frasi sono quelle del prototipo.
@@ -355,3 +345,71 @@ moviola-undo-not-found = milestone { $id } non trovata in
 moviola-undo-parent = è genitore di { $children }: annulla prima quelle
 moviola-undo-direction-opened = la direzione «{ $direction }» aperta da
 moviola-undo-direction-used = è usata da { $users }
+
+## `moviola export`: la storia di un progetto come documento Markdown, le parole del prototipo (`esporta.py`).
+## Ogni messaggio è una riga del documento o un suo pezzo; la struttura (`####`, gli elenchi annidati) la scrive il nucleo.
+moviola-export-title = # Storia del progetto { $project }
+moviola-export-lead = Esportazione dallo store della moviola (`.regia/moviola/`): { $shown } milestone su { $total }, { $directions } direzioni registrate. Generata in modo deterministico, senza modello.
+moviola-export-filters = Filtri: { $filters }.
+moviola-export-filter-from = dal { $date }
+moviola-export-filter-to = al { $date }
+moviola-export-filter-direction = direzione `{ $direction }`
+moviola-export-how = Come leggerla: le milestone sono i momenti scelti dal cronista, non ogni fatto. I percorsi sono relativi alla cartella del dossier; ciò che su questa macchina manca è segnato «{ $absent }». Le etichette M01, M02… numerano l'intera storia e restano uguali con i filtri. I genitori dicono da quale milestone si discende: più genitori sono una confluenza, un genitore di un'altra direzione è un ramo.
+moviola-export-index = ## Indice cronologico
+moviola-export-index-empty = Nessuna milestone nel periodo o nella direzione richiesti.
+moviola-export-direction = ## Direzione: { $title } (`{ $id }`)
+moviola-export-main = Linea principale
+moviola-export-implicit = La linea da cui partono le altre: non ha un record in `direzioni.jsonl`.
+moviola-export-status = - **Stato:** { $status }
+moviola-export-opened-by = - **Aperta da:** { $label } «{ $title }», { $ts }
+moviola-export-opened-by-missing = - **Aperta da:** `{ $id }` (non nello store)
+moviola-export-reason = - **Motivo:** { $reason }
+moviola-export-no-milestone = Nessuna milestone.
+moviola-export-when = - **Quando:** { $ts } (UTC)
+moviola-export-in-brief = - **In breve:** { $text }
+moviola-export-kind = - **Tipo:** { $kind } · **salute:** { $health } · **direzione:** `{ $direction }` · **id:** `{ $id }`
+moviola-export-parent = { $label } «{ $title }»
+moviola-export-parent-elsewhere = { $label } «{ $title }» (direzione `{ $direction }`)
+moviola-export-parent-missing = `{ $id }` (non nello store)
+moviola-export-parents = - **Genitori:** { $list }
+moviola-export-parents-rejoin = - **Genitori:** { $list } — confluenza
+moviola-export-parents-branch = - **Genitori:** { $list } — ramo
+moviola-export-no-parents = - **Genitori:** nessuno (inizio della storia)
+moviola-export-process = - **Processo:** { $parts }
+moviola-export-round = round { $round }
+moviola-export-checks = controlli: { $list }
+moviola-export-defects = difetti trovati { $found }
+moviola-export-defects-closed = difetti trovati { $found }, chiusi { $closed }
+moviola-export-issues = - **Issue:** { $list }
+moviola-export-commits = - **Commit:** { $list }
+moviola-export-reports = - **Report:**
+moviola-export-snapshot = - **Snapshot:** { $path }
+moviola-export-decisions = - **Decisioni di quel periodo** (puntatori, non copiate):
+moviola-export-decision-one = `{ $file }`, riga { $lines } (1 voce, { $when })
+moviola-export-decision-many = `{ $file }`, righe { $lines } ({ $n } voci, { $when })
+moviola-export-dates = { $first } … { $last }
+moviola-export-decisions-after = ## Decisioni dopo l'ultima milestone
+## Le parole delle liste chiuse nel documento: in italiano sono quelle dei record (`formats/moviola_v1.toml`).
+moviola-export-kind-milestone = milestone
+moviola-export-kind-decision = decisione
+moviola-export-kind-gate = gate
+moviola-export-kind-exception = eccezione
+moviola-export-kind-exploration = esplorazione
+moviola-export-kind-rejoin = rientro
+moviola-export-kind-abandonment = abbandono
+moviola-export-health-healthy = in salute
+moviola-export-health-at-risk = a rischio
+moviola-export-health-waiting-on-owner = in attesa del titolare
+moviola-export-status-active = attiva
+moviola-export-status-abandoned = abbandonata
+moviola-export-status-rejoined = rientrata
+## Un riferimento che non è un percorso: le cinque forme del risolutore, come le scrive `rendi` del prototipo.
+moviola-export-not-a-path-link = non è un percorso (link)
+moviola-export-not-a-path-command = non è un percorso (comando)
+moviola-export-not-a-path-location = non è un percorso (sede della macchina)
+moviola-export-not-a-path-name-placeholder = non è un percorso (segnaposto <nome>)
+moviola-export-not-a-path-placeholder = non è un percorso (segnaposto sconosciuto)
+moviola-export-empty = nessuna milestone né direzione in { $folder }
+moviola-export-unknown-direction = direzione sconosciuta: { $direction } (note: { $known })
+moviola-export-not-a-date = «{ $value }» non è una data (AAAA-MM-GG) né un orario ISO 8601
+moviola-export-no-folder = cartella del progetto { $project } non trovata: { $folder }
