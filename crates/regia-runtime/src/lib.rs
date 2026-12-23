@@ -13,10 +13,12 @@ use regia_identity::{config_dir, env_var, prototype_env_var, state_dir};
 
 mod chronicler;
 pub mod console;
+pub mod daily;
 pub mod decision;
 mod moviola;
 
 pub use chronicler::{TrackerMoviola, chronicler_agent, chronicler_of};
+pub use daily::{CloseError, DailyRead, read_dailies, write_note};
 pub use decision::{
     DecideError, DecisionRequest, Prepared, TaskDetail, context_pack, load_task, pack_of, prepare,
 };

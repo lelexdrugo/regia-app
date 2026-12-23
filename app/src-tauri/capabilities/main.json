@@ -18,6 +18,8 @@
     "allow-get-console-feed",
     "allow-get-task",
     "allow-decide-gate",
-    "allow-copy-context-pack"
+    "allow-copy-context-pack",
+    "allow-get-daily",
+    "allow-close-daily"
   ]
 }

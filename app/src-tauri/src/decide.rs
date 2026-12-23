@@ -25,6 +25,16 @@ use crate::settings::Store;
 /// The decisions' journal, one JSON line per outcome, in the folder of the console's.
 pub const JOURNAL: &str = "decision-journal.jsonl";
 
+/// A line of the journal: the decision as `decide_gate` answered it, and the owner's words when the answer had no
+/// option, which the dailies' note quotes (#479). A line written before the words were kept reads without them.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct Entry {
+    #[serde(flatten)]
+    pub done: DoneView,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub words: Option<String>,
+}
+
 /// The tracker as the decisions see it: the machine's, through `regia_runtime`, or a test's.
 pub trait Desk: Send + Sync {
     /// Task `number` and its memo, read now.
@@ -232,7 +242,7 @@ impl Decisions {
                     _ => DecidedOutcome::Failed,
                 };
                 done.reason = Some(said(&error));
-                return self.record(done);
+                return self.record(done, request.words);
             }
         };
         done.title = crate::ipc::line(&ready.detail().task.title);
@@ -243,7 +253,7 @@ impl Decisions {
             )
         {
             done.outcome = DecidedOutcome::Declined;
-            return self.record(done);
+            return self.record(done, request.words);
         }
         match ready.write() {
             Ok(written) => {
@@ -258,27 +268,52 @@ impl Decisions {
             }
             Err(error) => done.reason = Some(said(&error)),
         }
-        self.record(done)
+        self.record(done, request.words)
     }
 
     /// Appends `done` to the journal, and gives it back. A journal not written does not undo a write: it is said on
     /// the standard error, as the console's.
-    fn record(&self, done: DoneView) -> DoneView {
-        if let Some(dir) = &self.dir {
-            let line = serde_json::to_string(&done).unwrap_or_default();
-            let appended = fs::create_dir_all(dir)
-                .and_then(|()| {
-                    fs::OpenOptions::new()
-                        .create(true)
-                        .append(true)
-                        .open(dir.join(JOURNAL))
-                })
-                .and_then(|mut file| writeln!(file, "{line}"));
-            if let Err(error) = appended {
-                eprintln!("decisions: the journal was not written: {error}");
-            }
+    fn record(&self, done: DoneView, words: Option<&str>) -> DoneView {
+        let Some(dir) = &self.dir else {
+            return done;
+        };
+        let entry = Entry {
+            done,
+            words: words.map(str::to_owned),
+        };
+        let line = serde_json::to_string(&entry).unwrap_or_default();
+        let appended = fs::create_dir_all(dir)
+            .and_then(|()| {
+                fs::OpenOptions::new()
+                    .create(true)
+                    .append(true)
+                    .open(dir.join(JOURNAL))
+            })
+            .and_then(|mut file| writeln!(file, "{line}"));
+        if let Err(error) = appended {
+            eprintln!("decisions: the journal was not written: {error}");
         }
-        done
+        entry.done
+    }
+
+    /// The journal's lines from `from` on, to the second, oldest first: the dailies' answers (#479). A decision being
+    /// written finishes first, so its line is there. A line that does not read is skipped.
+    pub fn since(&self, from: chrono::DateTime<chrono::Utc>) -> Vec<Entry> {
+        let _one = self.writing.lock().unwrap_or_else(PoisonError::into_inner);
+        let Some(text) = self
+            .dir
+            .as_ref()
+            .and_then(|dir| fs::read_to_string(dir.join(JOURNAL)).ok())
+        else {
+            return Vec::new();
+        };
+        text.lines()
+            .filter_map(|line| serde_json::from_str::<Entry>(line).ok())
+            .filter(|entry| {
+                chrono::DateTime::parse_from_rfc3339(&entry.done.at)
+                    .is_ok_and(|at| at.timestamp() >= from.timestamp())
+            })
+            .collect()
     }
 
     /// «Done today»: the journal's decisions of the local day, oldest first. A line that does not read is skipped.

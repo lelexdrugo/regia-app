@@ -254,6 +254,11 @@ fn whole(value: &Json) -> Option<i128> {
     }
 }
 
+/// The path in the dossier of the report named `file`, as the facts cite it: `.regia/report/<file>`.
+pub fn report_path(file: &str) -> String {
+    format!("{}/{file}", format().report.folder.join("/"))
+}
+
 /// The reports of the dossier in `folder`, by the order of their files' names, and so by date (`leggi_report`).
 /// A folder that is not there has none; a file that does not read, or names no task, is skipped.
 pub fn read_reports(folder: &Path) -> Result<Vec<Report>, MoviolaError> {

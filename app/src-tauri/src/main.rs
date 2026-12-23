@@ -7,6 +7,7 @@ compile_error!(
 
 mod console;
 mod controller;
+mod daily;
 mod decide;
 mod ipc;
 mod moviola;
@@ -38,6 +39,7 @@ use tauri::{
 
 use crate::console::ConsoleReads;
 use crate::controller::{Confirm as _, ControllerHost, Machine, Native};
+use crate::daily::Dailies;
 use crate::decide::Decisions;
 use crate::ipc::{AppInfo, BriefView, UpdateCheck};
 use crate::moviola::Moviola;
@@ -231,6 +233,18 @@ fn decisions_of_this_machine() -> Decisions {
     .with_confirm(Arc::new(controller::Refuse))
 }
 
+/// The dailies of this machine (#479): its tracker, its dossiers and the regia's home. A smoke run's read nothing and
+/// write no note.
+#[cfg(not(feature = "smoke"))]
+fn dailies_of_this_machine() -> Dailies {
+    Dailies::new(Arc::new(daily::MachineSource))
+}
+
+#[cfg(feature = "smoke")]
+fn dailies_of_this_machine() -> Dailies {
+    Dailies::new(Arc::new(daily::UnwiredSource))
+}
+
 #[cfg(test)]
 impl Console {
     /// A test's: the host on a stand of its own under `target/`, never the machine's state, whose confirmation says
@@ -272,6 +286,7 @@ fn builder<R: Runtime>(
     moviola: Moviola,
     console: Console,
     decisions: Decisions,
+    dailies: Dailies,
 ) -> tauri::Builder<R> {
     let builder = builder
         .manage(store)
@@ -280,6 +295,7 @@ fn builder<R: Runtime>(
         .manage(console.reads)
         .manage(console.login)
         .manage(decisions)
+        .manage(dailies)
         .manage(update::Pending::default())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_autostart::init(
@@ -303,6 +319,8 @@ fn builder<R: Runtime>(
         decide::get_task,
         decide::decide_gate,
         decide::copy_context_pack,
+        daily::get_daily,
+        daily::close_daily,
         smoke::smoke_report,
         smoke::smoke_corpus
     ]);
@@ -322,7 +340,9 @@ fn builder<R: Runtime>(
         console::get_console_feed,
         decide::get_task,
         decide::decide_gate,
-        decide::copy_context_pack
+        decide::copy_context_pack,
+        daily::get_daily,
+        daily::close_daily
     ]);
     builder
 }
@@ -375,6 +395,7 @@ fn main() {
         Moviola::default(),
         Console::of_this_machine(),
         decisions_of_this_machine(),
+        dailies_of_this_machine(),
     )
     .setup(|app| {
         #[cfg(feature = "smoke")]
@@ -541,7 +562,22 @@ mod acl {
         console: Console,
         decisions: Decisions,
     ) -> WebviewWindow<MockRuntime> {
-        let app = builder(mock_builder(), store, moviola, console, decisions)
+        window_of_dailies(store, moviola, console, decisions, quiet_dailies())
+    }
+
+    /// Dailies that read nothing: a test about something else.
+    fn quiet_dailies() -> Dailies {
+        Dailies::new(Arc::new(crate::daily::tests::Notes::default()))
+    }
+
+    fn window_of_dailies(
+        store: Store,
+        moviola: Moviola,
+        console: Console,
+        decisions: Decisions,
+        dailies: Dailies,
+    ) -> WebviewWindow<MockRuntime> {
+        let app = builder(mock_builder(), store, moviola, console, decisions, dailies)
             .build(tauri::generate_context!())
             .expect("the mock app");
         WebviewWindowBuilder::new(&app, "main", WebviewUrl::default())
@@ -1008,6 +1044,121 @@ mod acl {
             clipboard.copied.lock().unwrap().len(),
             1,
             "nothing more copied"
+        );
+    }
+
+    /// The dailies through the IPC (#479, V10): `get_daily` opens them, and `close_daily` writes their note once, from
+    /// the decisions' journal and the queue. Lists of another shape, or naming a task out of the queue, are refused
+    /// before the core and write nothing; extra fields are ignored; a remote page reaches neither command.
+    #[test]
+    fn the_dailies_answer_through_the_ipc() {
+        use crate::daily::tests::{Notes, dailies, decisions, line, opened};
+        use crate::ipc::{DecidedOutcome, GateDecision, StatusView};
+        let notes = Arc::new(Notes::default());
+        let clock = Arc::new(Mutex::new(opened()));
+        let journal = decisions(
+            "ipc-daily",
+            &[line(
+                3,
+                60,
+                GateDecision::Answer,
+                Some("B"),
+                DecidedOutcome::Written,
+                Some(StatusView::Approved),
+                None,
+            )],
+        );
+        let window = window_of_dailies(
+            Store::new(None),
+            Moviola::default(),
+            Console::quiet(),
+            journal,
+            dailies(&notes, &clock),
+        );
+        let view = invoke(&window, "get_daily", json!({}), origin()).expect("get_daily is allowed");
+        assert_eq!(view["note"], "2026-03-04-0930.md");
+        let queue: Vec<u64> = view["brief"]["waiting_on_owner"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|task| task["number"].as_u64().unwrap())
+            .collect();
+        assert_eq!(queue, [60, 50, 21, 53, 18], "the brief's order");
+        assert_eq!(
+            (
+                view["about"][0]["number"].clone(),
+                view["about"][0]["goal"].clone()
+            ),
+            (json!(60), json!("Ship the probe."))
+        );
+        for wrong in [
+            json!({}),
+            json!({ "deferred": [18] }),
+            json!({ "deferred": ["18"], "discussed": [] }),
+            json!({ "deferred": [-18], "discussed": [] }),
+            json!({ "deferred": 18, "discussed": [] }),
+            json!({ "deferred": [999], "discussed": [] }),
+            json!({ "deferred": [], "discussed": [70] }),
+            json!({ "deferredTasks": [18], "discussed": [] }),
+        ] {
+            let outcome = invoke(&window, "close_daily", wrong.clone(), origin());
+            assert!(outcome.is_err(), "{wrong} was accepted: {outcome:?}");
+        }
+        assert!(
+            notes.written.lock().unwrap().is_empty(),
+            "nothing written by a call of another shape"
+        );
+        for from in [
+            "https://example.invalid",
+            "http://tauri.localhost.attacker.com",
+        ] {
+            assert_refused(
+                invoke(&window, "get_daily", json!({}), from),
+                &format!("get_daily from {from}"),
+            );
+            assert_refused(
+                invoke(
+                    &window,
+                    "close_daily",
+                    json!({ "deferred": [], "discussed": [] }),
+                    from,
+                ),
+                &format!("close_daily from {from}"),
+            );
+        }
+        let closed = invoke(
+            &window,
+            "close_daily",
+            json!({ "deferred": [18], "discussed": [21], "extra": true }),
+            origin(),
+        )
+        .expect("close_daily is allowed");
+        assert_eq!(
+            (
+                closed["note"].clone(),
+                closed["sync"].clone(),
+                closed["applied"].clone(),
+                closed["left"].clone()
+            ),
+            (
+                json!("2026-03-04-0930.md"),
+                json!("pushed"),
+                json!(1),
+                json!(4)
+            )
+        );
+        assert_eq!(notes.written.lock().unwrap().len(), 1, "one note");
+        let again = invoke(
+            &window,
+            "close_daily",
+            json!({ "deferred": [], "discussed": [] }),
+            origin(),
+        );
+        assert!(again.is_err(), "closed once: {again:?}");
+        assert_eq!(
+            notes.written.lock().unwrap().len(),
+            1,
+            "nothing more written"
         );
     }
 

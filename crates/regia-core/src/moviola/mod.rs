@@ -54,7 +54,7 @@ pub use records::{
     Milestone, MilestoneKind, ModelUse, Process, ProcessDefects, Refs, Snapshot, Tokens,
 };
 pub use registry::{RegistryError, registry_folder, registry_variable};
-pub use report::{Report, front_matter, read_reports};
+pub use report::{Report, front_matter, read_reports, report_path};
 pub use store::{
     ActivityStore, Pruned, Upserted, fingerprint, folder_rule, folder_variable, key, line,
     needs_consolidation, task_key,

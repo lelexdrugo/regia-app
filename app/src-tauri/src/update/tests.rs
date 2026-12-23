@@ -58,6 +58,7 @@ fn app() -> App<MockRuntime> {
         Moviola::default(),
         crate::Console::quiet(),
         crate::decide::tests::quiet(),
+        crate::daily::Dailies::new(std::sync::Arc::new(crate::daily::tests::Notes::default())),
     )
     .build(tauri::generate_context!())
     .expect("the mock app")

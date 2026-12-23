@@ -5,6 +5,7 @@
 pub mod brief;
 pub mod checks;
 pub mod comment;
+pub mod daily;
 pub mod deadline;
 pub mod decision;
 pub mod due;
