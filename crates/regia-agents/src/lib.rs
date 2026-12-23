@@ -22,6 +22,7 @@ use serde::{Deserialize, Serialize};
 mod chats;
 mod cli;
 mod gates;
+mod host;
 mod https;
 mod launch;
 mod orca;
@@ -40,6 +41,7 @@ pub use chats::{
 };
 pub use cli::{Cli, Held, HeldProcess, ResumeRequest, Resumed, WAKE_PROMPT, Waits};
 pub use gates::{Gate, GateError, Gates};
+pub use host::{host_end_of_work, host_installed, open_host};
 pub use https::{Https, TIMEOUT};
 pub use launch::{
     Dry, Label, LaunchError, LaunchRequest, LaunchSurface, Receipt, SurfaceKind,

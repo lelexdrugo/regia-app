@@ -4,7 +4,7 @@
 
 use std::path::Path;
 
-use regia_agents::{Cli, Env, LaunchSurface, Orca, Policy, Settings};
+use regia_agents::{Cli, Env, Policy, Settings};
 use regia_core::{Registry, Status, Task, TrackerBinding, TrackerConfigV1, TrackerError, V1Error};
 use regia_github::GhTracker;
 use regia_i18n::Catalog;
@@ -116,7 +116,7 @@ pub fn principal() -> ServiceId {
 
 /// Whether the host app is on this machine, without starting it.
 pub fn host_installed() -> bool {
-    Orca::new(Env::of_this_process()).installed()
+    regia_agents::host_installed(Env::of_this_process())
 }
 
 /// The session in the host app: its surface, as `controller run` launches a step there, with the arguments of the
@@ -126,7 +126,7 @@ pub fn host_installed() -> bool {
 ///
 /// As the surface's: before any effect when the host is missing, not reachable or the folder is not its workspace.
 pub fn open_host(request: &LaunchRequest) -> Result<Receipt, LaunchError> {
-    Orca::new(Env::of_this_process()).launch(request)
+    regia_agents::open_host(request, Env::of_this_process())
 }
 
 /// The session with no interface, its process held: the Cli surface, with the prototype's arguments and its log.
@@ -151,5 +151,5 @@ pub fn open_terminal(service: ServiceId, folder: &Path) -> Result<TerminalOpened
 /// When the host does not answer its lists, or refuses a call.
 pub fn end_of_work(setting: EndOfWork, memory: &mut EndMemory) -> Result<Vec<EndCall>, String> {
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
-    regia_agents::OrcaWorkers::new().end_of_work(setting, memory, deadline)
+    regia_agents::host_end_of_work(setting, memory, deadline)
 }
