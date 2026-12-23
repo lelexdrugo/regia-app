@@ -5,14 +5,16 @@
 
   import type { BriefView, LanguageTag, Settings as Saved, SettingsChange } from "./lib/bindings";
   import type { ConsoleSource } from "./lib/console";
+  import { type DailySource, Discussed } from "./lib/daily.svelte";
   import { Decisions, type DecisionSource } from "./lib/decisions.svelte";
   import type { Catalog } from "./lib/i18n";
   import { draw, type Look, type Saving } from "./lib/look";
   import type { ListMode } from "./lib/moviola/listbox";
   import type { MoviolaSource } from "./lib/moviola/types";
-  import { href, parse, type Route, same, type Section, taskHref } from "./lib/route";
+  import { dailyHref, href, parse, type Route, same, type Section, taskHref } from "./lib/route";
   import Brief from "./screens/Brief.svelte";
   import Console from "./screens/Console.svelte";
+  import Daily from "./screens/Daily.svelte";
   import Moviola from "./screens/Moviola.svelte";
   import type { Updates } from "./lib/updates.svelte";
   import Settings from "./screens/Settings.svelte";
@@ -31,6 +33,8 @@
     load: () => Promise<BriefView>;
     /** The memo's commands (#477): the app's, or the harness's fixtures. */
     decisionSource: DecisionSource;
+    /** The dailies' commands (#479): the app's, or the harness's fixtures. */
+    dailySource: DailySource;
     /** On only for the harness's negative control: a memo with its fields before its options (prove/limits.js). */
     memoFieldsFirst?: boolean;
     /** The settings as `get_settings` answered them, before the shell was drawn. */
@@ -53,11 +57,13 @@
     onsettled?: () => void;
   }
 
-  let { strings, catalogFor, product, load, decisionSource, memoFieldsFirst = false, settings, save, quota = null, updates = null, moviola, consoleSource, observeTheme = true, listMode = "window", onsettled }: Props =
+  let { strings, catalogFor, product, load, decisionSource, dailySource, memoFieldsFirst = false, settings, save, quota = null, updates = null, moviola, consoleSource, observeTheme = true, listMode = "window", onsettled }: Props =
     $props();
 
   // The decisions of this session: they outlive the screens, so a decision keeps its seconds while the owner moves on.
   const decisions = new Decisions(untrack(() => decisionSource));
+  // The tasks the dailies took to a chat: they outlive the screen too, until the dailies close.
+  const discussed = new Discussed();
 
   /** `z`: undoes the newest decision or deferral in its seconds, back to its memo; or says there is nothing. */
   function undo(): void {
@@ -68,7 +74,7 @@
     }
     decisions.notify(words.message("toast-undone", { n: undone.number }));
     if (undone.decision !== "defer") {
-      location.hash = taskHref(undone.number);
+      location.hash = route.section === "daily" ? dailyHref(undone.number) : taskHref(undone.number);
     }
   }
 
@@ -132,7 +138,7 @@
   }
 
   /** The screens that say themselves when they have drawn: their data comes later than the frame. */
-  const SELF_SETTLING: readonly Section[] = ["brief", "moviola", "console"];
+  const SELF_SETTLING: readonly Section[] = ["brief", "daily", "moviola", "console"];
 
   function heading(): HTMLElement | null {
     return main?.querySelector<HTMLElement>("h1") ?? null;
@@ -156,7 +162,7 @@
 
   // The keyboard: g and a letter goes to a section within 1.2 s, ? opens the help (its Esc is the dialog's own).
   // A letter acts only when no field holds the focus and no modifier is held; Esc leaves a field.
-  const GO: Record<string, Section> = { b: "brief", m: "moviola", c: "console", s: "settings" };
+  const GO: Record<string, Section> = { b: "brief", d: "daily", m: "moviola", c: "console", s: "settings" };
   let going: ReturnType<typeof setTimeout> | null = null;
   let help = $state(false);
   let opener: HTMLElement | null = null;
@@ -238,6 +244,8 @@
   <main id="main" tabindex="-1" bind:this={main}>
     {#if route.section === "brief"}
       <Brief strings={words} {load} {decisions} task={route.task} fieldsFirst={memoFieldsFirst} {...onsettled ? { onsettled } : {}} />
+    {:else if route.section === "daily"}
+      <Daily strings={words} source={dailySource} {decisions} {discussed} task={route.task} {...onsettled ? { onsettled } : {}} />
     {:else if route.section === "moviola"}
       <Moviola
         strings={words}

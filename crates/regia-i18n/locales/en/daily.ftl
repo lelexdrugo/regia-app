@@ -54,4 +54,48 @@ daily-end-none = No answer applied.
 daily-end-left = In the queue for next time
 daily-end-nothing = Nothing: you've emptied the queue.
 daily-end-file = The record
-daily-end-file-note = Written and pushed, like today's dailies file from the chat. The next story starts from here.
+daily-loading = Reading the story since last time…
+daily-error-lead = The dailies could not be read:
+daily-since-week = { $n ->
+        [one] No dailies note yet: the story starts on { $date }, seven days ago. News on { $n } project.
+       *[other] No dailies note yet: the story starts on { $date }, seven days ago. News on { $n } projects.
+    }
+daily-story-since = since { $when }
+daily-changed = { $n ->
+        [one] { $n } issue changed
+       *[other] { $n } issues changed
+    }
+daily-decisions = { $n ->
+        [one] { $n } decision recorded
+       *[other] { $n } decisions recorded
+    }
+daily-in-brief = In brief:
+daily-unread = Not read:
+daily-unread-folder = its folder is not on this computer.
+daily-about = What it's about:
+daily-about-none = Neither the spec nor a report says more.
+daily-discussed = to discuss
+daily-last = That was the last question. The story and the closing are on the dailies' page.
+daily-col-project = Project
+daily-col-waiting = Waiting for you
+daily-col-ready = Ready
+daily-col-running = In progress
+daily-close-title = Closing
+daily-close = Close and write the note
+daily-close-note = Closing writes the note { $name } in the dossier and commits it alone: nothing else is written. Its name is the minute the dailies opened, in UTC ({ $local } on this computer). The next story starts from it.
+daily-close-home = No dossier is known on this computer, so the note has nowhere to go.
+daily-close-wait = { $n ->
+        [one] One decision is still in its seconds or being written. Closing waits for it, so the note says what was written.
+       *[other] { $n } decisions are still in their seconds or being written. Closing waits for them, so the note says what was written.
+    }
+daily-closing = Writing the note…
+daily-close-failed = The note was not written:
+daily-read-again = Read the dailies again
+daily-end-commit = Commit
+daily-end-pushed = Written, committed alone and pushed. The next story starts from here.
+daily-end-local = Written and committed alone. The push did not go: { $reason }
+daily-end-noremote = Written and committed alone. The dossier has nowhere to push it.
+daily-end-nothing-new = Written. Git found nothing new to commit.
+daily-end-unavailable = Written, but not committed: { $reason }
+daily-end-text = The note as written
+daily-new = Open the next dailies
