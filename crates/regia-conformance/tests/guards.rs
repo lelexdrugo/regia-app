@@ -79,15 +79,18 @@ fn only_the_identity_crate_spells_the_name_in_a_string() {
 /// prototype's output does, and they may be in the sources. Every other word of the table that is four letters
 /// or more is Italian, and guarded (#559, #435/V9). Each is a word of the table today: a word no longer
 /// there is a stale exception, and a test says so. `adapter` is the prototype's key that `to_resume` renames
-/// `surface` (#625, D13), and the English word of the sources' adapters.
-const ALSO_ENGLISH: [&str; 9] = [
+/// `surface` (#625, D13), and the English word of the sources' adapters. `codex` and `token` are the words of the
+/// prototype's `token_codex`, which the brief renames `codex_token`: the name of a service, and an English word.
+const ALSO_ENGLISH: [&str; 11] = [
     "adapter",
     "closedat",
+    "codex",
     "come",
     "createdat",
     "data",
     "orca",
     "statereason",
+    "token",
     "tracker",
     "updatedat",
 ];
@@ -95,9 +98,7 @@ const ALSO_ENGLISH: [&str; 9] = [
 /// Where a word of the brief's table is also the prototype's field of another command, read as data: the
 /// budget's, the policy's, the moviola's and the agents' files. They are outside the brief, and outside the
 /// owner of this guard (#559): each is listed, with the file, so a new use anywhere else is a failure.
-/// `regia-git`'s warnings name the prototype's reader of the products' locations in a comment, from before the word
-/// was guarded: listed here, outside the owner of the guard, until that comment says it in English.
-const DATA_OF_OTHER_COMMANDS: [(&str, &[&str]); 9] = [
+const DATA_OF_OTHER_COMMANDS: [(&str, &[&str]); 8] = [
     ("crates/regia-agents/src/cli.rs", &["ultimo"]),
     ("crates/regia-agents/tests/cli.rs", &["ultimo"]),
     ("crates/regia-cli/src/budget_text.rs", &["testo"]),
@@ -109,8 +110,59 @@ const DATA_OF_OTHER_COMMANDS: [(&str, &[&str]); 9] = [
     ("crates/regia-store/tests/budget.rs", &["entro", "valore"]),
     ("app/ui/prove/moviola.js", &["perche"]),
     ("app/ui/src/lib/moviola/search.ts", &["perche"]),
-    ("crates/regia-git/src/warnings.rs", &["sedi"]),
 ];
+
+/// Where a word that the brief's keys `precedente_aperta` and `aperta_dal` brought into the table stands in a citation
+/// of the prototype: the name of one of its tests in a comment, and the text of its budget, which the native text
+/// copies in the prototype's language. The owner approved this exception with the ratification of those keys' English
+/// names. Each entry names its file and its words, so the same word anywhere else is still a failure, and an entry
+/// whose file no longer holds its word is stale, which a test says.
+const CITATIONS_OF_THE_PROTOTYPE: [(&str, &[&str]); 6] = [
+    ("crates/regia-agents/src/suspension.rs", &["precedente"]),
+    ("crates/regia-agents/tests/usage.rs", &["aperta"]),
+    ("crates/regia-cli/src/budget_text.rs", &["aperta"]),
+    ("crates/regia-store/src/prototype_cases.rs", &["precedente"]),
+    ("crates/regia-store/tests/budget.rs", &["aperta"]),
+    ("crates/regia-store/tests/state.rs", &["precedente"]),
+];
+
+/// The words of `text` as the guard reads them: split at every character that is not a letter or a digit, and at
+/// every capital, so `statoTask` is two words; lowercase.
+fn words_of(text: &str) -> Vec<String> {
+    let mut words = Vec::new();
+    for token in text.split(|c: char| !c.is_alphanumeric()) {
+        let mut part = String::new();
+        for c in token.chars() {
+            if c.is_uppercase() && !part.is_empty() {
+                words.push(std::mem::take(&mut part));
+            }
+            part.extend(c.to_lowercase());
+        }
+        words.push(part);
+    }
+    words
+}
+
+/// Each citation is still there, and its words are guarded: an exception that no longer excuses anything, or that
+/// excuses a word nobody guards, is stale.
+#[test]
+fn every_citation_of_the_prototype_is_still_needed() {
+    let guarded = guarded_words(&[]);
+    for (file, words) in CITATIONS_OF_THE_PROTOTYPE {
+        let text = fs::read_to_string(workspace_root().join(file)).unwrap();
+        let found = words_of(&text);
+        for word in words {
+            assert!(
+                guarded.contains(*word),
+                "{file}: `{word}` is not guarded: drop it from CITATIONS_OF_THE_PROTOTYPE"
+            );
+            assert!(
+                found.iter().any(|candidate| candidate == word),
+                "{file} no longer holds `{word}`: drop it from CITATIONS_OF_THE_PROTOTYPE"
+            );
+        }
+    }
+}
 
 /// The words the brief's output is written in, as the facade table knows them: the keys it renames, split
 /// into words. The values of its enums are not here: they are the prototype's messages of other commands. They come from the table, which the build
@@ -259,32 +311,25 @@ fn no_italian_identifiers_in_the_sources() {
         } else {
             text.as_str()
         };
-        for token in code.split(|c: char| !c.is_alphanumeric()) {
-            // Splits camelCase, so `statoTask` is caught too.
-            let mut part = String::new();
-            let mut parts = Vec::new();
-            for c in token.chars() {
-                if c.is_uppercase() && !part.is_empty() {
-                    parts.push(std::mem::take(&mut part));
-                }
-                part.extend(c.to_lowercase());
-            }
-            parts.push(part);
-            for word in &parts {
-                let relative = path
-                    .strip_prefix(&root)
-                    .unwrap_or(&path)
-                    .to_string_lossy()
-                    .replace(std::path::MAIN_SEPARATOR, "/");
-                let data = DATA_OF_OTHER_COMMANDS.iter().any(|(file, words)| {
-                    relative.ends_with(file) && words.contains(&word.as_str())
-                });
-                if guarded.contains(word.as_str()) && !data {
-                    found.insert(format!(
-                        "{} `{word}`",
-                        path.strip_prefix(&root).unwrap_or(&path).display()
-                    ));
-                }
+        let relative = path
+            .strip_prefix(&root)
+            .unwrap_or(&path)
+            .to_string_lossy()
+            .replace(std::path::MAIN_SEPARATOR, "/");
+        // Splits camelCase, so `statoTask` is caught too.
+        for word in words_of(code) {
+            let excused = |list: &[(&str, &[&str])]| {
+                list.iter()
+                    .any(|(file, words)| relative.ends_with(file) && words.contains(&word.as_str()))
+            };
+            if guarded.contains(word.as_str())
+                && !excused(&DATA_OF_OTHER_COMMANDS)
+                && !excused(&CITATIONS_OF_THE_PROTOTYPE)
+            {
+                found.insert(format!(
+                    "{} `{word}`",
+                    path.strip_prefix(&root).unwrap_or(&path).display()
+                ));
             }
         }
     }

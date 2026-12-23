@@ -29,7 +29,7 @@ use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
 use regia_exec::{Launch, Program};
-use regia_facade::{FacadeError, SCRIPT, Table};
+use regia_facade::{FacadeError, SCRIPT, Table, reads_the_callers_folder};
 use regia_identity::{config_dir_var, env_var, prototype_env_var};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -1223,15 +1223,27 @@ pub struct Replay {
     pub cwd: Option<String>,
 }
 
+/// The script of a replay whose command the facade starts in the caller's folder (`reads_the_callers_folder`): the
+/// facade names the script in full there, and [`replay_prototype`] puts the stand-in's own in its place.
+pub const SCRIPT_IN_FULL: &str = "{script}";
+
 impl Replay {
     /// What the prototype did for `case`, started as the facade starts it: the interpreter's flags,
-    /// the script, and the argv the case expects.
+    /// the script, and the argv the case expects. A command the facade starts in the caller's folder
+    /// has the script in full, as [`SCRIPT_IN_FULL`].
     pub fn of(case: &Case) -> Replay {
         let python = case
             .spec
             .python
             .clone()
             .unwrap_or_else(|| panic!("case {} does not go through the facade", case.name));
+        let command = case.command_name();
+        let words = command.split(' ').count();
+        let script = if reads_the_callers_folder(&command, &case.spec.args[words..]) {
+            SCRIPT_IN_FULL
+        } else {
+            SCRIPT
+        };
         let (stdout, json) = match case.recorded() {
             Recorded::Json(value) => (
                 format!("{}\n", serde_json::to_string_pretty(&value).expect("JSON")),
@@ -1242,7 +1254,7 @@ impl Replay {
         let argv = regia_exec::python::FLAGS
             .iter()
             .map(|flag| (*flag).to_owned())
-            .chain([SCRIPT.to_owned()])
+            .chain([script.to_owned()])
             .chain(python)
             .collect();
         Replay {
@@ -1278,11 +1290,30 @@ impl Replay {
 
 /// A dossier with only the prototype's entry point in it, and a copy of the stand-in interpreter that
 /// replays `replay`, with the folder of the run's own case dossier in place of the placeholder.
-/// Returns the variables that point the binary at them.
+/// A replay with [`SCRIPT_IN_FULL`] gets the stand-in's script in full, as the facade names it, and
+/// unless it says otherwise the stand-in checks that it starts in `state`: the folder [`run_case`]
+/// starts the binary in, the caller's. Returns the variables that point the binary at them.
 pub fn replay_prototype(state: &Path, replay: &Replay) -> Vec<(String, PathBuf)> {
-    let replay = &replay.placed(&dossier_dir(state));
+    let mut replay = replay.placed(&dossier_dir(state));
     let dossier = state.join("dossier");
     let script = dossier.join(SCRIPT);
+    if replay.argv.iter().any(|arg| arg == SCRIPT_IN_FULL) {
+        // As `regia_exec::AbsolutePath` writes it: forward slashes, on Windows too.
+        let in_full = std::path::absolute(&script)
+            .expect("the stand-in's script in full")
+            .display()
+            .to_string()
+            .replace('\\', "/");
+        for arg in &mut replay.argv {
+            if arg == SCRIPT_IN_FULL {
+                arg.clone_from(&in_full);
+            }
+        }
+        if replay.cwd.is_none() {
+            replay.cwd = Some(state.display().to_string());
+        }
+    }
+    let replay = &replay;
     fs::create_dir_all(script.parent().expect("the script's folder")).expect("the dossier");
     fs::write(
         &script,
@@ -1953,6 +1984,8 @@ const CONNECTIONS: &[(&str, &[&str])] = &[
         "repository.issue.subIssues",
         &["first:100,after:$after", "first:1"],
     ),
+    // The labels of each sub-issue, which the prototype's `task archive-children` reads to know an archive issue.
+    ("repository.issue.subIssues.nodes.labels", &["first:20"]),
     (
         "repository.issue.comments",
         &["first:100,after:$after", "first:100,after:$c", "last:100"],

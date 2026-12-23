@@ -93,6 +93,24 @@ output = "task_list"
 "--include-closed" = { to = "--anche-chiusi", flag = true }
 "--order" = { to = "--ordine", enum = "task_order" }
 
+# GitHub allows 100 sub-issues per issue and counts the closed ones: this moves the closed sub-issues of `--parent`
+# under closed archive issues, children of the same parent, which the Project does not count. With `--dry-run` it
+# prints the plan and writes nothing; without it, `--moves-file` is required: the file that gets the plan and each
+# move, one JSON line each, before the first write. Started in the caller's folder (`reads_the_callers_folder`), so a
+# relative moves file is the caller's. Names ratified in the dossier's map of names.
+[commands."task archive-children"]
+python = ["task", "archivia-figli"]
+group = "writes"
+output = "task_archive_children"
+[commands."task archive-children".args]
+"--parent" = "--padre"
+"--dry-run" = { to = "--prova", flag = true }
+"--moves-file" = "--elenco"
+# Moves at most N sub-issues: the trial on a few, before the move in bulk.
+"--limit" = "--limite"
+# Seconds between two writes.
+"--pause" = "--pausa"
+
 [enums.task_order]
 grafo = "graph"
 
@@ -115,6 +133,26 @@ padre = { to = "parent" }
 
 [shapes.task_list]
 items_of = "task"
+
+# The plan, and after a run that wrote, what it created. The counts are of the sub-issues read and of the closed
+# ones to move; the containers are archive issues, by number.
+[shapes.task_archive_children.fields]
+padre = { to = "parent" }
+figli = { to = "children" }
+chiuse_da_spostare = { to = "closed_to_move" }
+contenitori_esistenti = { to = "existing_containers" }
+contenitori_nuovi = { to = "new_containers" }
+prova = { to = "dry_run" }
+spostamenti = { to = "moves", items = "task_archive_move" }
+# Only after a run that wrote: the archive issues it created, and the moves file.
+contenitori_creati = { to = "created_containers" }
+elenco = { to = "moves_file" }
+
+# A move. The new parent is the number of an archive issue that exists, or `nuovo-<i>` for the i-th to create: data.
+[shapes.task_archive_move.fields]
+figlio = { to = "child" }
+padre_vecchio = { to = "old_parent" }
+padre_nuovo = { to = "new_parent" }
 
 # `task show`: the issue as `task list` gives it, with its body and no graph measures, and with
 # `--comments` its comments.

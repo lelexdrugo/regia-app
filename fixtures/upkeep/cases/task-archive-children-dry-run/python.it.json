@@ -1,0 +1,22 @@
+{
+  "chiuse_da_spostare": 2,
+  "contenitori_esistenti": [
+    9
+  ],
+  "contenitori_nuovi": 1,
+  "figli": 4,
+  "padre": 7,
+  "prova": true,
+  "spostamenti": [
+    {
+      "figlio": 8,
+      "padre_nuovo": 9,
+      "padre_vecchio": 7
+    },
+    {
+      "figlio": 10,
+      "padre_nuovo": "nuovo-1",
+      "padre_vecchio": 7
+    }
+  ]
+}

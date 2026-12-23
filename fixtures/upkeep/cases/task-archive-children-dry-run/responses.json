@@ -1,0 +1,84 @@
+{
+  "expect": {
+    "o": "example",
+    "r": "tracker"
+  },
+  "issues": {
+    "9": {
+      "subIssues": {
+        "totalCount": 99
+      }
+    }
+  },
+  "sub_issue_pages": {
+    "7": [
+      {
+        "repository": {
+          "issue": {
+            "id": "ISSUE_7",
+            "subIssues": {
+              "nodes": [
+                {
+                  "id": "ISSUE_8",
+                  "labels": {
+                    "nodes": [
+                      {
+                        "name": "progetto:alpha"
+                      }
+                    ]
+                  },
+                  "number": 8,
+                  "state": "CLOSED",
+                  "title": "A closed task"
+                },
+                {
+                  "id": "ISSUE_9",
+                  "labels": {
+                    "nodes": [
+                      {
+                        "name": "archivio"
+                      }
+                    ]
+                  },
+                  "number": 9,
+                  "state": "CLOSED",
+                  "title": "[#7] Archive of the closed sub-issues"
+                },
+                {
+                  "id": "ISSUE_10",
+                  "labels": {
+                    "nodes": [
+                      {
+                        "name": "progetto:alpha"
+                      }
+                    ]
+                  },
+                  "number": 10,
+                  "state": "CLOSED",
+                  "title": "Another closed task"
+                },
+                {
+                  "id": "ISSUE_11",
+                  "labels": {
+                    "nodes": [
+                      {
+                        "name": "progetto:alpha"
+                      }
+                    ]
+                  },
+                  "number": 11,
+                  "state": "OPEN",
+                  "title": "An open task"
+                }
+              ],
+              "pageInfo": {
+                "endCursor": null,
+                "hasNextPage": false
+              }
+            }
+          }
+        }
+      }
+    ]
+  }
+}

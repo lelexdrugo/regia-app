@@ -1,0 +1,21 @@
+# `compact-decisions` (the prototype's `compatta-decisioni`): when the dossier's decisions file is over 30,000
+# characters, it moves the oldest entries to the archive of the month until the file is at 15,000 or less, and
+# writes at its head the summary of those still in force. The step runs it, under its lock. It prints text only,
+# which passes as it is: the prototype gives it no JSON. It exits with 1 when the file does not get down to the
+# cap, and with 2 when there is no dossier: with neither `--project` nor `--folder`, the dossier is the folder the
+# command is started in, the caller's (`reads_the_callers_folder`). Names ratified in the dossier's map of names.
+schema = 1
+
+[commands."compact-decisions"]
+python = ["compatta-decisioni"]
+group = "state"
+[commands."compact-decisions".args]
+"--project" = "--progetto"
+# The dossier itself, without the registry: a copy, for a check.
+"--folder" = "--cartella"
+# Prints what it would move, and writes nothing.
+"--dry-run" = { to = "--prova", flag = true }
+# Prints every entry moved too, with its line in the archive.
+"--list" = { to = "--elenco", flag = true }
+# The day of the step, YYYY-MM-DD; without it, today in UTC. Its month names the archive.
+"--date" = "--data"

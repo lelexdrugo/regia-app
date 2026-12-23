@@ -27,12 +27,12 @@ pub const OUTSIDE_TRACKER: &str = "outside_tracker";
 
 /// The key of the warning on Codex's token, which this implementation reads only with the consent to the
 /// probes (ADR 0001 §6): without it the brief names the key in [`Brief::not_ported`].
-pub const CODEX_TOKEN: &str = "token_codex";
+pub const CODEX_TOKEN: &str = "codex_token";
 
 /// The prototype's checks this implementation does not run yet (#450), in the prototype's order. The
 /// section of the commitments outside the tracker lacks their findings, so the brief names each in
-/// [`Brief::not_ported`] as `outside_tracker:<id>`. Provisional ids until #223, from section 10.4 of the
-/// dossier's map of names.
+/// [`Brief::not_ported`] as `outside_tracker:<id>`. The ids are ratified, in section 10.4 of the dossier's map of
+/// names.
 pub const CHECKS_NOT_PORTED: [&str; 7] = [
     "report-fields",
     "credential-in-evidence",
@@ -68,8 +68,6 @@ pub struct ControllerWarnings {
     /// The unknown budget, once its alarm is raised.
     pub budget: Option<Map<String, Value>>,
     pub to_open: Vec<Map<String, Value>>,
-    /// Its name stays the prototype's until #223 names it.
-    #[serde(rename = "precedente_aperta")]
     pub held_by_previous: Vec<HeldChat>,
     pub to_resume: Vec<Map<String, Value>>,
 }
@@ -79,8 +77,7 @@ pub struct ControllerWarnings {
 pub struct HeldChat {
     pub name: String,
     pub day: Value,
-    /// Since when the chat before is open. Its name stays the prototype's until #223 names it.
-    #[serde(rename = "aperta_dal")]
+    /// Since when the chat before is open.
     pub open_since: Value,
 }
 
@@ -125,9 +122,11 @@ pub struct DossierWarning {
     /// A worker's branch that a gate keeps here on purpose: only when true.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub expected: bool,
-    /// The registry declares where the product's clone is: only when true. Its name stays the prototype's
-    /// until #223 names it.
-    #[serde(rename = "sede", skip_serializing_if = "std::ops::Not::not")]
+    /// The registry declares where the product's clone is: only when true.
+    #[serde(
+        rename = "location_declared",
+        skip_serializing_if = "std::ops::Not::not"
+    )]
     pub site_declared: bool,
 }
 
@@ -196,7 +195,7 @@ impl Serialize for OutsideTracker {
     }
 }
 
-/// How the last standup ended, by the contract's provisional names (#223).
+/// How the last standup ended, by the contract's names.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum StandupOutcome {
@@ -268,8 +267,8 @@ pub struct Brief {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub controller: Option<ControllerWarnings>,
     /// The warning that Codex's token expires: a sentence in the prototype's language, data, as the prototype
-    /// writes it. Its name stays the prototype's until #223 names it.
-    #[serde(rename = "token_codex", skip_serializing_if = "Option::is_none")]
+    /// writes it.
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub codex_token: Option<String>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub dossier: Vec<DossierWarning>,
@@ -489,7 +488,7 @@ mod tests {
         assert_eq!(value["task"], Value::Null);
         assert_eq!(value["never_pushed"], true);
         assert_eq!(value["expected"], true);
-        assert!(value.get("detail").is_none() && value.get("sede").is_none());
+        assert!(value.get("detail").is_none() && value.get("location_declared").is_none());
         let product = DossierWarning {
             problem: DossierProblem::ProductWithoutClone,
             repo: Some("o/r".to_owned()),
@@ -499,7 +498,11 @@ mod tests {
         };
         let value = serde_json::to_value(&product).unwrap();
         assert_eq!(
-            (&value["problem"], &value["repo"], &value["sede"]),
+            (
+                &value["problem"],
+                &value["repo"],
+                &value["location_declared"]
+            ),
             (
                 &serde_json::json!("product_without_clone"),
                 &serde_json::json!("o/r"),

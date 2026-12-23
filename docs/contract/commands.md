@@ -22,7 +22,7 @@ accepts `--json` and ignores it (D3 A); the brief's `to_resume` says `host_comma
 |---|---|---|
 | [Conventions](#conventions), [Exit codes](#exit-codes), [Variables](#variables) | all | #442 (F7), with what #440 (F5) set |
 | [Tracker commands](#tracker-commands) | `brief`, `projects`, `project *`, `task *`, `plan`, `comment`, `setup`, `init` | #441 (F6) |
-| [State, dossier and budget](#state-dossier-and-budget) | `lock *`, `lease *`, `step *`, `checkpoint`, `declare`, `check`, `budget` | #442 (F7) |
+| [State, dossier and budget](#state-dossier-and-budget) | `lock *`, `lease *`, `step *`, `checkpoint`, `declare`, `check`, `budget`, `compact-decisions`, `lighten`, `dailies start` | #442 (F7) |
 | [Names with no Python equivalent](#names-with-no-python-equivalent) | `controller run`, `moviola export`, `agents show`, `launch` | #442 (F7), with the names of #460 (F19) |
 | [`moviola consolidate`](#moviola-consolidate) | `moviola consolidate` | #491, names decided (Decision A, 16/12) |
 | [`moviola due`, `collect`, `record`, `commit`](#moviola-due-moviola-collect-moviola-record-and-moviola-commit) | `moviola due`, `moviola collect`, `moviola record *`, `moviola commit` | #492, names proposed |
@@ -113,31 +113,35 @@ longest chain downstream, itself included), `cycle` (`ciclo`). `brief` adds the 
 (`in_corso`), `by_project` (`per_progetto`, keyed by project id and then by status: both are data), and only when
 they are not empty `session` (`sessione`, the items labelled `sessione`), `graph` (`grafo`: `cycles`, `truncated`,
 `children_waiting` (`figli_che_aspettano`, pairs `[child, parent]`)), `due_ignored` (`entro_ignorati`: `number`,
-`value`), `controller`, `token_codex`, `dossier`, `outside_tracker` (`fuori_dal_tracker`), `standup`.
+`value`), `controller`, `codex_token` (`token_codex`), `dossier`, `outside_tracker` (`fuori_dal_tracker`),
+`standup`.
 
 - **`controller`**: `last_round` (`ultimo_giro`), `stale` (`vecchio`), `budget` (`rounds`, `since`, `reason`,
   `alarm`), `to_open` (`da_aprire`: `name`, `day`, `outcome`, `folder`, `prompt`, `reason`, `attempts`),
-  `precedente_aperta` (always there, empty or not: `name`, `day`, `aperta_dal`), `to_resume` (`da_riprendere`:
+  `held_by_previous` (`precedente_aperta`, always there, empty or not: `name`, `day`, `open_since` (`aperta_dal`)),
+  `to_resume` (`da_riprendere`:
   `project`, `session`, `resumes`, `how`, `host_command` (`comando_orca`), `reason`, `folder`, `origin`, `surface`
   (`adapter`), `service` (`agente`), `host_session` (`sessione_orca`), `transcript`).
-- **`token_codex`**: the warning that Codex's token expires, a sentence in the prototype's language (data).
+- **`codex_token`** (`token_codex`): the warning that Codex's token expires, a sentence in the prototype's language
+  (data).
 - **`dossier`**: `project`, `folder`, `problem`, `branch`, `ahead`, and only where they apply `detail`; `repo`,
-  `task`, `never_pushed` (`mai_pushato`), `expected` (`atteso`) on a worker's branch; `repo` and `sede` on a product
-  without a clone. **Problems**: `folder_missing`, `not_a_repo`, `no_remote`, `no_upstream`, `detached_head`,
-  `git_failed`, `not_pushed`, `branch_not_pushed`, `product_without_clone`.
+  `task`, `never_pushed` (`mai_pushato`), `expected` (`atteso`) on a worker's branch; `repo` and `location_declared`
+  (`sede`, only when true: the registry declares where the clone is) on a product without a clone. **Problems**:
+  `folder_missing`, `not_a_repo`, `no_remote`, `no_upstream`, `detached_head`, `git_failed`, `not_pushed`,
+  `branch_not_pushed`, `product_without_clone`.
 - **`outside_tracker`**: keyed by project, `total`, `items`, `more`; an item as a finding of [`check`](#check), its
   `check` a check id.
 - **`standup`**: `date`, `outcome` (`esito`: `done`, `checks_failed`, `summary_failed`, `script_failed`,
   `collection_failed`, `skipped_for_budget`), `folder`, `audio` (null unless the standup is done).
 
-The names `token_codex`, `precedente_aperta`, `aperta_dal` and `sede` stay the prototype's, and those of `standup`
-and of the seven checks below are provisional: **new proposals** for #223.
+The names of these four keys, those of `standup` and those of the seven checks below are ratified, with the
+dossier's map of names on 23/12.
 
 **The native brief** (#450) reads the controller's files, the dossiers' git, the checks of [`check`](#check) and the
 last standup itself, and adds `not_ported`: what it does not produce. That is `outside_tracker:<id>` for each check
 of the prototype it does not run yet, by the ids of the table's `check_id` (`report-fields`,
 `credential-in-evidence`, `harness-missing`, `harness-claude-md`, `harness-path`, `harness-stale`,
-`dispatch-out-of-scope`), and `token_codex` when the probes have no consent, as its token is read only with it
+`dispatch-out-of-scope`), and `codex_token` when the probes have no consent, as its token is read only with it
 (ADR 0001 §6). Its text prints every key in the catalog's words, in the prototype's order; the checks' notes go to
 stderr, with `--json` too.
 
@@ -209,6 +213,7 @@ waits out the tracker's limits, up to four attempts. A dry run writes nothing, n
 | `task move <n>` | `task sposta` | `--project`, `--parent` (default: the project's Objective) | 0; 1 |
 | `task show <n>` | `task show` | `--short` (`--breve`), `--comments` (`--commenti`), `--since` (`--dal`, an instant; alone it implies `--comments`) | 0; 1 |
 | `task list` | `task list` | `--project`, `--status` (a list: `approved,in_progress`), `--ready` (`--pronti`), `--waiting-on-owner` (`--aspetta-me`), `--objectives` (`--obiettivi`), `--include-closed` (`--anche-chiusi`), `--order graph` (`--ordine grafo`) | 0; 1 |
+| `task archive-children` | `task archivia-figli` | `--parent` (`--padre`), `--dry-run` (`--prova`), `--moves-file` (`--elenco`, required without `--dry-run`), `--limit` (`--limite`), `--pause` (`--pausa`, seconds between two writes) | 0; 1 |
 
 `done` and `discarded` close the issue, any other status reopens it, and after a close the status is written
 twice, three seconds apart, because the Project's workflows can rewrite it (`conformita.md` T10, T11).
@@ -226,6 +231,16 @@ id of the signed comment with the reason, or null). **`task move`**: `task`, `fr
 `comments`, oldest first: `id`, `created_at` (`creato`), `role` (`firma`), `url`, `body`, `shortened`
 (`accorciato`: a worker's body is its first line). `role` is the role the comment's signature carries, and
 `titolare` for a comment with none: data, as the markers already published are (`conformita.md` M2, §8.4).
+
+**`task archive-children`** moves the closed sub-issues of `--parent` under closed archive issues, children of the
+same parent with the label `archivio` and no project label, because GitHub counts the closed sub-issues in its cap
+of 100. With `--dry-run` it writes nothing; without it, it saves the plan and each move in `--moves-file`, one JSON
+line each, before the first write. The facade starts it in the caller's folder, so a relative moves file is the
+caller's. **Output**: `parent` (`padre`), `children` (`figli`, how many sub-issues), `closed_to_move`
+(`chiuse_da_spostare`), `existing_containers` (`contenitori_esistenti`), `new_containers` (`contenitori_nuovi`),
+`dry_run` (`prova`), `moves` (`spostamenti`: `child`, `old_parent`, `new_parent`, a number or `nuovo-<i>` for the
+i-th archive issue to create, data), and after a run that wrote `created_containers` (`contenitori_creati`) and
+`moves_file` (`elenco`).
 
 ### `plan`
 
@@ -478,7 +493,7 @@ What is left of Claude's and Codex's windows, read only.
 
 | Command | Prototype | Arguments | Exit |
 |---|---|---|---|
-| `budget` | `budget` | `--cache`, `--min-interval` (`--min-intervallo`, seconds, default 300) | 0 always |
+| `budget` | `budget` | `--cache`, `--min-interval` (`--min-intervallo`, seconds, default 300), `--account` | 0 always |
 
 **Output**: `generated` (`generato`), `provider` (keyed by provider), `cache` (with `--cache`). **A provider**:
 `provider`, `status`, `plan` (`piano`), `windows` (`finestre`, keyed by window), `reason`, `token`, and from the
@@ -489,6 +504,10 @@ cache**: `from_cache`, `min_interval_s`, `attempt_age_s` (`eta_tentativo_s`), `n
 `unknown` (`sconosciuto`); of the token `valid`, `expiring` (`in_scadenza`), `expired`, `unknown`, `refused`
 (`rifiutato`).
 
+**`--account`** prints only the account of this session, with no network and no token: `plan` (`piano`) and
+`organization` (`organizzazione`, shortened), each null when it cannot be read, and then `reason` (`motivo`). It is
+in the facade's table; the binary's own `budget` parses its arguments first, and does not take it yet.
+
 **Native, and only with consent (#463).** The binary answers `budget` itself where the routing says so
 (`REGIA_ENGINE=rust`, or no prototype), with the same keys. The probes run only if the user said yes at setup:
 `probes = "granted"` in `agents.toml`. Without an answer, or with `probes = "refused"`, every provider has the
@@ -498,6 +517,47 @@ ratified on 14/11 with the rest. Where the native output differs from the protot
 credentials follow `CLAUDE_CONFIG_DIR` and `CODEX_HOME` when `REGIA_CLAUDE_CREDENTIALS` and `REGIA_CODEX_AUTH`
 are not set; on macOS Claude reads `unknown` without reading its credentials; and the text form, without
 `--json`, prints the contract's keys as `key: value` lines.
+
+### `compact-decisions`
+
+| Command | Prototype | Arguments | Exit |
+|---|---|---|---|
+| `compact-decisions` | `compatta-decisioni` | `--project` (`--progetto`), `--folder` (`--cartella`), `--dry-run` (`--prova`), `--list` (`--elenco`), `--date` (`--data`, YYYY-MM-DD) | 0; 1 the file does not get down to the cap; 2 no dossier |
+
+When the dossier's `decisioni.md` is over 30,000 characters it moves the oldest entries, whole, to the archive of
+the month of `--date` (default today, UTC), `.regia/decisioni-YYYY-MM.md`, until the file is at 15,000 or less, and
+updates the line at its head that points to the archives. `--list` prints every entry moved, with its line in the
+archive. It prints text only, which passes as it is: the prototype gives it no JSON. With neither `--project` nor
+`--folder`, the dossier is the folder it is started in: the facade starts it in the caller's.
+
+### `lighten`
+
+| Command | Prototype | Arguments | Exit |
+|---|---|---|---|
+| `lighten <worktree>` | `alleggerisci` | `--external-target` (`--target-esterno`, repeatable), `--dry-run` (`--prova`) | 0; 1 a deletion failed; 2 not the root of a git worktree |
+
+Deletes the regenerable builds of a worktree that was integrated and is kept: the folders with a valid
+`CACHEDIR.TAG`, and each `--external-target` that has one; never a folder with tracked files, `.git` or a link.
+The facade starts it in the caller's folder, so a relative worktree or target is the caller's. **Output**:
+`worktree`, `dry_run` (`prova`), `folders` (`cartelle`), `total_bytes` (`totale_bytes`), `total_gb`
+(`totale_gb`), `errors` (`errori`, the prototype's lines). **A folder**: `path` (`percorso`), `name` (`rel`: its
+path relative to the worktree, or the external target's whole path), `external` (`esterno`), `outcome` (`esito`:
+`to_delete` in a dry run, `deleted`, `kept`, `failed`; `da-cancellare`, `cancellata`, `lasciata`, `errore`),
+`reason` (`motivo`), `bytes`, `gb`.
+
+### `dailies start`
+
+| Command | Prototype | Arguments | Exit |
+|---|---|---|---|
+| `dailies start` | `giornalieri avvia` | `--force` (`--forza`) | 0 launched; 3 the previous chat has no closing file and `--force` is missing; 1 Orca is not there, or the launch fell after its effect |
+
+Opens now the chat of the dailies in Orca, with the prompt, folder, model and adapter of the controller's
+`giornalieri` operation. A write, in the routing group `writes`. **Output** with `--json`, one object: `ok`,
+`outcome` (`esito`: `launched`, `held_by_previous`, `unavailable`, `launch_failed`; `lanciata`,
+`precedente-aperta`, `non-disponibile`, `errore-lancio`), and by outcome `surface` (`adapter`), `session`
+(`sessione`), `day` (`giorno`); `launched_at` (`lanciata_t`, when the previous chat was launched), `closing_file`
+(`chiusura`, the file it does not have yet); `reason` (`motivo`). `launched`, `launch_failed`, `launched_at` and
+`closing_file` are provisional.
 
 ## Names with no Python equivalent
 

@@ -1,0 +1,46 @@
+# `lighten <worktree>` (the prototype's `alleggerisci`): deletes the regenerable builds of a worktree that was
+# integrated and is kept, the folders with a valid `CACHEDIR.TAG` and the `--external-target` folders that have
+# one, and never a folder with tracked files, `.git` or a link. It exits with 1 when a deletion failed, the others
+# staying done, and with 2 when `<worktree>` is not the root of a git worktree. The prototype is started in the
+# caller's folder (`reads_the_callers_folder`), so a relative worktree or target is the caller's. Names ratified in
+# the dossier's map of names; `--dry-run` is the name of the same flag in the other commands.
+schema = 1
+
+[commands.lighten]
+python = ["alleggerisci"]
+group = "state"
+output = "lighten"
+positionals = [{}]
+[commands.lighten.args]
+# A `CARGO_TARGET_DIR` outside the worktree, deleted only if it has a valid tag: one per option, repeatable.
+"--external-target" = "--target-esterno"
+# Prints what it would delete, and deletes nothing.
+"--dry-run" = { to = "--prova", flag = true }
+
+# What happened to a folder: to delete, in a dry run; deleted; kept, with its reason; failed, with its first error.
+[enums.lighten_outcome]
+da-cancellare = "to_delete"
+cancellata = "deleted"
+lasciata = "kept"
+errore = "failed"
+
+[shapes.lighten.fields]
+worktree = { to = "worktree" }
+prova = { to = "dry_run" }
+cartelle = { to = "folders", items = "lighten_folder" }
+# The bytes to delete, deleted or failed, and the same in GB.
+totale_bytes = { to = "total_bytes" }
+totale_gb = { to = "total_gb" }
+# One line per failed deletion, in the prototype's words.
+errori = { to = "errors" }
+
+# A folder: its absolute path, its name as the text shows it (its path relative to the worktree, or the external
+# target's whole path), whether it is an external target, its outcome and why, and its size.
+[shapes.lighten_folder.fields]
+percorso = { to = "path" }
+rel = { to = "name" }
+esterno = { to = "external" }
+esito = { to = "outcome", enum = "lighten_outcome" }
+motivo = { to = "reason" }
+bytes = { to = "bytes" }
+gb = { to = "gb" }
