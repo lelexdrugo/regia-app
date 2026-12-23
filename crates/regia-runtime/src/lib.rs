@@ -15,6 +15,7 @@ mod chronicler;
 pub mod console;
 pub mod daily;
 pub mod decision;
+pub mod idea;
 mod moviola;
 
 pub use chronicler::{TrackerMoviola, chronicler_agent, chronicler_of};
@@ -22,6 +23,7 @@ pub use daily::{CloseError, DailyRead, read_dailies, write_note};
 pub use decision::{
     DecideError, DecisionRequest, Prepared, TaskDetail, context_pack, load_task, pack_of, prepare,
 };
+pub use idea::{IdeaError, Left, leave_idea};
 pub use moviola::{
     MoviolaError, moviola_projects, project_links, project_remote, registry_projects, tracker_links,
 };
