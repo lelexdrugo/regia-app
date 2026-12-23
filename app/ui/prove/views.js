@@ -43,6 +43,7 @@ export const VIEWS = [
   "#/session/12?data=demo&host=1",
   "#/session/7?data=demo&busy=7",
   "#/session/12?data=demo&principal=codex&from=console",
+  "#/session/9?data=demo&inbox=9",
   "#/console?data=demo&principal=codex",
   "#/settings?data=demo&host=1&tabs=close",
   // The notice of an update in the corner, over a screen, and Settings offering it (#834); an install that failed.

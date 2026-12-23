@@ -31,6 +31,15 @@
   let { strings, source, sessions = null, onsettled }: Props = $props();
 
   let own: SessionRecordView[] = $state([]);
+  /** The task a session is asked for, by its number, from the console (#478): any task, not only the ones opened. */
+  let asked = $state("");
+
+  function openTask(): void {
+    const number = Number(asked.trim().replace(/^#/, ""));
+    if (Number.isInteger(number) && number > 0 && number < 1_000_000_000) {
+      location.hash = sessionHref(number, "console");
+    }
+  }
 
   let feed: ConsoleFeedView | null = $state.raw(null);
   let failure: string | null = $state(null);
@@ -317,6 +326,17 @@
             <h2 id="console-sessions">{strings.message("console-sessions")}</h2>
             {#if own.length > 0}<span class="count">{own.length}</span>{/if}
           </header>
+          <div class="session-ask">
+            <label for="console-session-task">{strings.message("console-session-open-label")}</label>
+            <input
+              id="console-session-task"
+              inputmode="numeric"
+              autocomplete="off"
+              bind:value={asked}
+              onkeydown={(event) => event.key === "Enter" && openTask()}
+            />
+            <button class="btn" type="button" onclick={openTask}>{strings.message("console-session-open")}</button>
+          </div>
           {#if own.length > 0}
             <ul class="mini">
               {#each own as session (session.reference)}

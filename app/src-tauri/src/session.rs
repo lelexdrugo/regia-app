@@ -128,6 +128,8 @@ pub struct SessionView {
     pub folder: bool,
     /// A worker is at work on the task, by the tracker: no second session (#439/D24).
     pub busy: bool,
+    /// The task is an idea in the Inbox: its session is the deep-dive, a conversation, never with no interface.
+    pub deepen: bool,
     /// The newest session the app opened on the task.
     pub record: Option<SessionRecordView>,
 }
@@ -490,11 +492,12 @@ impl Sessions {
             project: target.task.project.as_deref().map(line),
             status: target.task.status.map(StatusView::from),
             url: target.url.as_deref().map(line),
-            prompt: session_prompt(Purpose::Work, number, catalog),
+            prompt: session_prompt(purpose_of(target.task.status), number, catalog),
             host: self.host,
             principal: self.machine.principal().id().to_owned(),
             folder: target.folder.is_some(),
             busy: target.task.status == Some(Status::InProgress) && !held,
+            deepen: purpose_of(target.task.status) == Purpose::Deepen,
             record: record.map(Record::view),
         })
     }
@@ -515,16 +518,19 @@ impl Sessions {
         purpose: Purpose,
         confirm: &dyn Confirm,
         catalog: &Catalog,
-    ) -> Result<SessionRecordView, String> {
+    ) -> Result<SessionRecordView, Refused> {
         let Some(folder) = folder else {
-            return Err(catalog.message("session-no-folder"));
+            return Err(catalog.message("session-no-folder").into());
         };
+        if purpose == Purpose::Deepen && mode == SessionMode::Headless {
+            return Err(catalog.message("session-deepen-headless").into());
+        }
         let records = self.refresh();
         if records
             .iter()
             .any(|record| record.number == number && record.state == SessionState::Running)
         {
-            return Err(catalog.message("session-busy"));
+            return Err(catalog.message("session-busy").into());
         }
         let service = self.machine.principal();
         let prompt = session_prompt(purpose, number, catalog);
@@ -548,17 +554,14 @@ impl Sessions {
         match mode {
             SessionMode::Host => {
                 let request = LaunchRequest::new(service, label, Path::new(folder), &prompt)
-                    .map_err(|error| error.to_string())?;
-                let receipt = self
-                    .machine
-                    .host(&request)
-                    .map_err(|error| error.to_string())?;
+                    .map_err(Refused::from)?;
+                let receipt = self.machine.host(&request).map_err(Refused::from)?;
                 record.transcript = receipt.transcript.map(PathBuf::from);
                 Ok(self.add(record, None))
             }
             SessionMode::Headless => {
                 let request = LaunchRequest::new(service, label, Path::new(folder), &prompt)
-                    .map_err(|error| error.to_string())?;
+                    .map_err(Refused::from)?;
                 if !confirm.confirm(
                     &catalog.message("session-headless-confirm-title"),
                     &format!(
@@ -567,7 +570,7 @@ impl Sessions {
                         catalog.message_with("session-headless-confirm", "n", &number.to_string())
                     ),
                 ) {
-                    return Err(catalog.message("session-declined"));
+                    return Err(catalog.message("session-declined").into());
                 }
                 let (outcome, process) = self.machine.headless(&request);
                 match outcome {
@@ -577,7 +580,7 @@ impl Sessions {
                         record.transcript = receipt.transcript.map(PathBuf::from);
                     }
                     // Nothing runs: no record, and the owner may start it again.
-                    Err(error) if process.is_none() => return Err(error.to_string()),
+                    Err(error) if process.is_none() => return Err(error.into()),
                     // Something runs: held, so it can be stopped, with what went wrong.
                     Err(error) => {
                         record.state = SessionState::Running;
@@ -618,10 +621,11 @@ impl Sessions {
             target.task.project.as_deref(),
             target.folder.as_deref(),
             mode,
-            Purpose::Work,
+            purpose_of(target.task.status),
             confirm,
             catalog,
         )
+        .map_err(|refused| refused.text)
     }
 
     fn page(
@@ -719,14 +723,18 @@ impl Sessions {
                 let warning = left.field_warning.clone();
                 (left, warning)
             }
-            Err(IdeaError::After { number, reason }) => (
+            Err(IdeaError::After {
+                number,
+                reason,
+                folder,
+            }) => (
                 Left {
                     number,
                     title: regia_runtime::idea::title_of(text).unwrap_or_default(),
                     parent: 0,
                     url: None,
                     field_warning: None,
-                    folder: None,
+                    folder,
                 },
                 Some(reason),
             ),
@@ -781,20 +789,46 @@ impl Sessions {
         if self.host {
             match open(SessionMode::Host) {
                 Ok(record) => return Ok(record),
-                Err(error) if !before_effect(&error) => return Err(error),
+                // Something may have started in the host: never a second session in the terminal.
+                Err(refused) if !refused.before => return Err(refused.text),
                 Err(_) => {}
             }
         }
-        open(SessionMode::Terminal)
+        open(SessionMode::Terminal).map_err(|refused| refused.text)
     }
 }
 
-/// Whether an opening's error came before anything started, by the words of the host's surface: then the terminal
-/// may take the session.
-fn before_effect(error: &str) -> bool {
-    ["is not reachable", "is not available", "is not a workspace"]
-        .iter()
-        .any(|words| error.contains(words))
+/// What a session is for, by the task's status: an idea in the Inbox gets the deep-dive, a conversation (the session
+/// «Let's discuss it» opens, and a retry of it); any other task gets the work.
+fn purpose_of(status: Option<Status>) -> Purpose {
+    if status == Some(Status::Inbox) {
+        Purpose::Deepen
+    } else {
+        Purpose::Work
+    }
+}
+
+/// Why an opening did not happen, and whether nothing had started yet: then the terminal may take a deep-dive the host
+/// could not. It is the launch's own [`LaunchError::before_effect`], never the words of a message.
+#[derive(Debug)]
+struct Refused {
+    text: String,
+    before: bool,
+}
+
+impl From<String> for Refused {
+    fn from(text: String) -> Refused {
+        Refused { text, before: true }
+    }
+}
+
+impl From<LaunchError> for Refused {
+    fn from(error: LaunchError) -> Refused {
+        Refused {
+            before: error.before_effect(),
+            text: error.to_string(),
+        }
+    }
 }
 
 /// An entry as the webview shows it: normalized, capped.

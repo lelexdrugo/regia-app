@@ -112,21 +112,31 @@ pub(crate) fn end_of_work_with(
         memory.seen.clear();
     }
     let listed = all_listed(call, deadline)?;
+    // What a reading has handled already needs no title: kept, seen in progress, released. A concluded dispatch counts
+    // only when it was seen in progress, so its run needs no title either: only the runs of the dispatches in progress
+    // not handled yet are asked for theirs, once a run.
+    let handled = |id: &str| match setting {
+        EndOfWork::KeepOpen => memory.kept.contains(id),
+        EndOfWork::Close => memory.seen.contains(id),
+    };
     let runs: BTreeSet<&str> = listed
         .iter()
+        .filter(|listed| listed.running && !handled(&listed.dispatch))
         .filter_map(|listed| listed.run.as_deref())
         .collect();
     let numbers = task_numbers(call, deadline, &runs)?;
     let mut calls = Vec::new();
     for listed in &listed {
-        let regia = listed
-            .task
-            .as_ref()
-            .is_some_and(|task| numbers.contains_key(task));
+        let id = listed.dispatch.as_str();
+        let regia = memory.seen.contains(id)
+            || memory.kept.contains(id)
+            || listed
+                .task
+                .as_ref()
+                .is_some_and(|task| numbers.contains_key(task));
         if !regia {
             continue;
         }
-        let id = listed.dispatch.as_str();
         match (setting, listed.running) {
             (EndOfWork::KeepOpen, true) if !memory.kept.contains(id) => {
                 call(&["worker-keep-open", "--dispatch", id], deadline)?;
@@ -302,6 +312,41 @@ mod tests {
             crate::orca::orchestration(&["worktree-remove"]).is_err(),
             "no other verb"
         );
+    }
+
+    /// The titles are asked only for the runs of the dispatches in progress not handled yet: a history of finished runs
+    /// costs nothing, and a second reading with nothing new asks for none.
+    #[test]
+    fn only_new_running_dispatches_ask_for_their_task_s_title() {
+        let mut workers = vec![worker("d-now", "task-regia", "in_progress")];
+        for n in 0..5 {
+            workers.push(json!({"dispatchId": format!("d-old-{n}"), "taskId": "task-regia", "runId": format!("run-old-{n}"), "projection": {"outcome": "succeeded"}}));
+        }
+        let titles = |orca: &FakeOrca| {
+            orca.calls
+                .iter()
+                .filter(|call| call.starts_with("task-list"))
+                .count()
+        };
+        for setting in [EndOfWork::KeepOpen, EndOfWork::Close] {
+            let mut memory = EndMemory::default();
+            let mut orca = FakeOrca::new(workers.clone());
+            reading(&mut orca, setting, &mut memory);
+            assert_eq!(
+                titles(&orca),
+                1,
+                "{setting:?}: one run in progress: {:?}",
+                orca.calls
+            );
+            let mut again = FakeOrca::new(workers.clone());
+            reading(&mut again, setting, &mut memory);
+            assert_eq!(
+                titles(&again),
+                0,
+                "{setting:?}: nothing new: {:?}",
+                again.calls
+            );
+        }
     }
 
     /// The setting changes the call at the end of work: the same worker, kept open under one, released under the other.

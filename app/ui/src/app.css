@@ -2305,3 +2305,20 @@ a.qrow-title {
 .session-author {
   font-size: var(--fs-small);
 }
+
+.session-ask {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 0 8px;
+}
+
+.session-ask input {
+  width: 10ch;
+  min-height: var(--control);
+  padding: 2px 8px;
+  background: var(--surface);
+  border: 1px solid var(--line-control);
+  border-radius: var(--radius-control);
+}

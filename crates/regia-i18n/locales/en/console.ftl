@@ -189,3 +189,5 @@ console-journal-consent = You also gave your consent to the permission mode.
 
 console-sessions = Sessions opened from here
 console-sessions-empty = No session opened from here.
+console-session-open-label = Open a session on task #
+console-session-open = Open
