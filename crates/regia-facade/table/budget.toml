@@ -14,7 +14,8 @@ output = "budget"
 "--min-interval" = "--min-intervallo"
 # Only the account of this session: its plan and its organization, shortened, with no network and no token. Its
 # output is the three keys `plan`, `organization` and, when they cannot be read, `reason`. The binary's own `budget`
-# parses its arguments before the table, and does not take this one yet.
+# parses its arguments before the table and passes this one on (#908); it does not port it, so without the prototype
+# it says that it is not ported.
 "--account" = { to = "--account", flag = true }
 
 [enums.budget_status]

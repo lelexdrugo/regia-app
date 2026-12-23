@@ -220,6 +220,22 @@ struct Field {
     values: Option<String>,
 }
 
+/// What the table says of an option, for a check that reads the table instead of running it: whether it takes a
+/// value, how many, and the enum its value translates through.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct OptionShape<'a> {
+    /// It takes no value.
+    pub flag: bool,
+    /// It takes every value that follows, zero or more, up to the next option.
+    pub many: bool,
+    /// Its value translates through this enum, item by item when it is a `list`.
+    pub enum_name: Option<&'a str>,
+    /// Its value is a list separated by commas.
+    pub list: bool,
+    /// Its value translates through this enum when it is one of its words, and passes as it is otherwise.
+    pub keywords: Option<&'a str>,
+}
+
 /// What the prototype printed on stdout, in English where the table says how.
 pub enum Printed {
     Json(Value),
@@ -465,6 +481,53 @@ impl Table {
         self.commands
             .get(command)
             .is_some_and(|entry| entry.output.is_some())
+    }
+
+    /// The names of the commands, in order: for a check that reads the table instead of running it.
+    pub fn command_names(&self) -> impl Iterator<Item = &str> {
+        self.commands.keys().map(String::as_str)
+    }
+
+    /// The options of `command`, by their English name, without the global `--json`; `None` for a command the
+    /// table does not know.
+    pub fn options(&self, command: &str) -> Option<BTreeMap<&str, OptionShape<'_>>> {
+        let entry = self.commands.get(command)?;
+        Some(
+            entry
+                .args
+                .iter()
+                .map(|(name, arg)| {
+                    let shape = OptionShape {
+                        flag: arg.flag(),
+                        many: arg.many(),
+                        enum_name: arg.enum_name(),
+                        list: arg.list(),
+                        keywords: arg.keywords(),
+                    };
+                    (name.as_str(), shape)
+                })
+                .collect(),
+        )
+    }
+
+    /// The enum of each positional argument of `command`, in order, `None` for a value that passes as it is; `None`
+    /// for a command the table does not know.
+    pub fn positionals(&self, command: &str) -> Option<Vec<Option<&str>>> {
+        let entry = self.commands.get(command)?;
+        Some(
+            entry
+                .positionals
+                .iter()
+                .map(|positional| positional.enum_name.as_deref())
+                .collect(),
+        )
+    }
+
+    /// The English values of the enum `name`, in order; `None` for an enum the table does not have.
+    pub fn enum_values(&self, name: &str) -> Option<Vec<&str>> {
+        self.reverse
+            .get(name)
+            .map(|values| values.keys().map(String::as_str).collect())
     }
 
     /// The command named by the first one or two words of `argv`, the longer name first, and the rest.
@@ -749,6 +812,12 @@ impl Table {
         command: &str,
         args: &[String],
     ) -> Result<Run, FacadeError> {
+        let args = &if keeps_folders_as_written(command) {
+            let here = std::env::current_dir().map_err(FacadeError::CallersPath)?;
+            absolute_folders(command, args, &here)
+        } else {
+            args.to_vec()
+        };
         let argv = self.python_argv(command, args)?;
         let json = argv.first().is_some_and(|arg| arg == "--json")
             && self.command(command)?.output.is_some();
@@ -777,20 +846,88 @@ impl Table {
     }
 }
 
-/// Whether the prototype's answer to `command` depends on the folder it starts in, which must then be the caller's:
-/// `path` with no `--project` resolves a reference in the working folder, as the native `path` does (#448/V3, #701);
-/// `compact-decisions` with no `--project` takes the working folder for the dossier, and a relative `--folder` from
-/// it; `lighten` resolves a relative worktree and `--external-target` from it, and `task archive-children` a relative
-/// `--moves-file`. Every other command is started in the dossier's root. The conformance harness reads the same rule.
+/// Whether the prototype's answer to `command` depends on the folder it starts in, which must then be the caller's, so
+/// that a relative path means what it means to the caller (#908, which went through every argument of the table):
+/// - `path` with no `--project` resolves a reference in the working folder, as the native `path` does (#448/V3, #701);
+/// - `compact-decisions` with no `--project` takes the working folder for the dossier, and a relative `--folder` from
+///   it, which wins over `--project`: always started there, since with `--project` alone it reads no folder at all;
+/// - `lighten` resolves a relative worktree and `--external-target` from it, and `task archive-children` a relative
+///   `--moves-file`;
+/// - `comment` and `task new` read a relative `--body-file` there;
+/// - `checkpoint` and `step finish` take a relative `--folder` from it for the dossier (their `--file` is relative to
+///   the dossier, and the names of `--reports-processed` to its reports, whatever the folder);
+/// - `init derive` and `init apply` write a relative `--destination` there.
+///
+/// Every other command is started in the dossier's root: none of them reads a path of the caller. Neither do these when
+/// started in the caller's folder, apart from that path: they ask `gh` for an explicit repository, `git` for an
+/// explicit folder, and find their state, configuration and modules from the environment and the script's own path,
+/// which the facade names in full. `project new --folder` is the exception: see [`absolute_folders`]. The conformance
+/// harness and the recorder read the same rule.
 pub fn reads_the_callers_folder(command: &str, args: &[String]) -> bool {
-    let project = args
-        .iter()
-        .any(|arg| arg == "--project" || arg.starts_with("--project="));
+    let has = |name: &str| {
+        args.iter().any(|arg| {
+            arg == name
+                || arg
+                    .strip_prefix(name)
+                    .is_some_and(|rest| rest.starts_with('='))
+        })
+    };
     match command {
-        "path" | "compact-decisions" => !project,
-        "lighten" | "task archive-children" => true,
+        "path" => !has("--project"),
+        "compact-decisions" | "lighten" | "task archive-children" => true,
+        "comment" | "task new" => has("--body-file"),
+        "checkpoint" | "step finish" => has("--folder"),
+        "init derive" | "init apply" => has("--destination"),
         _ => false,
     }
+}
+
+/// The commands with an option whose value the prototype keeps as it is written, so that a relative one would mean
+/// another folder to whoever reads it later: `project new --folder`, which the registry records (#908).
+const FOLDERS_KEPT_AS_WRITTEN: [(&str, &str); 1] = [("project new", "--folder")];
+
+/// Whether `command` has an option that [`absolute_folders`] makes absolute.
+pub fn keeps_folders_as_written(command: &str) -> bool {
+    FOLDERS_KEPT_AS_WRITTEN
+        .iter()
+        .any(|(name, _)| *name == command)
+}
+
+/// `args` with the value of each option of [`FOLDERS_KEPT_AS_WRITTEN`] made absolute against `here`, the caller's
+/// folder, in both forms, `--folder dir` and `--folder=dir`; every other argument as it is. The prototype is not
+/// started in the caller's folder for such a command: it would scaffold the right folder and record the relative
+/// path, which the commands started in the dossier's root would then read from there. An empty value, an absolute
+/// one and a value that starts with a dash stay as they are: the prototype and the table judge them.
+pub fn absolute_folders(command: &str, args: &[String], here: &Path) -> Vec<String> {
+    let Some((_, option)) = FOLDERS_KEPT_AS_WRITTEN
+        .iter()
+        .find(|(name, _)| *name == command)
+    else {
+        return args.to_vec();
+    };
+    let absolute = |value: &str| {
+        if value.is_empty() || value.starts_with('-') || Path::new(value).is_absolute() {
+            return value.to_owned();
+        }
+        std::path::absolute(here.join(value))
+            .map_or_else(|_| value.to_owned(), |path| path.display().to_string())
+    };
+    let mut out = Vec::with_capacity(args.len());
+    let mut args = args.iter();
+    while let Some(arg) = args.next() {
+        if arg == option {
+            out.push(arg.clone());
+            out.extend(args.next().map(|value| absolute(value)));
+        } else if let Some(value) = arg
+            .strip_prefix(option)
+            .and_then(|rest| rest.strip_prefix('='))
+        {
+            out.push(format!("{option}={}", absolute(value)));
+        } else {
+            out.push(arg.clone());
+        }
+    }
+    out
 }
 
 /// Where the prototype lives: `tools/regia.py` of the dossier.
@@ -1978,9 +2115,10 @@ mod tests {
         ));
     }
 
-    /// The commands whose prototype resolves paths in its working folder are started in the caller's: `path` and
-    /// `compact-decisions` without `--project`, `lighten` and `task archive-children` always. Every other command
-    /// is started in the dossier's root.
+    /// The commands whose prototype resolves paths in its working folder are started in the caller's: `path` without
+    /// `--project`; `compact-decisions`, `lighten` and `task archive-children` always; `comment` and `task new` with
+    /// `--body-file`, `checkpoint` and `step finish` with `--folder`, `init derive` and `init apply` with
+    /// `--destination`, in either form. Every other command is started in the dossier's root.
     #[test]
     fn the_commands_that_read_the_working_folder_start_in_the_caller_s() {
         let caller =
@@ -1989,11 +2127,202 @@ mod tests {
         assert!(!caller("path", &[".regia/stato.md", "--project", "alpha"]));
         assert!(caller("compact-decisions", &["--dry-run"]));
         assert!(caller("compact-decisions", &["--folder", "copy"]));
-        assert!(!caller("compact-decisions", &["--project", "alpha"]));
-        assert!(!caller("compact-decisions", &["--project=alpha"]));
+        assert!(caller("compact-decisions", &["--project", "alpha"]));
+        assert!(caller(
+            "compact-decisions",
+            &["--project=alpha", "--folder=copy"]
+        ));
         assert!(caller("lighten", &["wt"]));
         assert!(caller("task archive-children", &["--parent", "7"]));
+        for (command, option) in [
+            ("comment", "--body-file"),
+            ("task new", "--body-file"),
+            ("checkpoint", "--folder"),
+            ("step finish", "--folder"),
+            ("init derive", "--destination"),
+            ("init apply", "--destination"),
+        ] {
+            assert!(caller(command, &[option, "x"]), "{command} {option}");
+            assert!(
+                caller(command, &[&format!("{option}=x")]),
+                "{command} {option}="
+            );
+            // Another option that starts with the same letters is another option.
+            assert!(
+                !caller(command, &[&format!("{option}-x=1")]),
+                "{command} {option}-x"
+            );
+        }
+        assert!(!caller("comment", &["5", "--body", "text"]));
+        assert!(!caller("task new", &["--project", "alpha", "--title", "t"]));
+        assert!(!caller("checkpoint", &["--project", "alpha", "--file", "x"]));
+        assert!(!caller("step finish", &["--project", "alpha", "--file", "x"]));
+        assert!(!caller("init derive", &["--owner", "o"]));
         assert!(!caller("brief", &[]));
-        assert!(!caller("checkpoint", &["--folder", "copy"]));
+        assert!(!caller("project new", &["--folder", "copy"]));
+    }
+
+    /// Where the prototype resolves an argument of the table that names a file or a folder (#908): in the folder it
+    /// starts in, which the facade makes the caller's (`Caller`); in the dossier's folder, whatever folder it starts
+    /// in (`Dossier`); as it is written, which the facade makes absolute (`Absolute`); or, for `path`'s reference,
+    /// the caller's folder without `--project` and the project's dossier with it (`CallerOrProject`).
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    enum Base {
+        Caller,
+        Dossier,
+        Absolute,
+        CallerOrProject,
+    }
+
+    /// Every argument of the table that names a file or a folder, a positional by its place (`#1`), with where it is
+    /// resolved: the review of #908, which the next test holds the table to.
+    const PATH_ARGUMENTS: [(&str, &str, Base); 15] = [
+        ("comment", "--body-file", Base::Caller),
+        ("task new", "--body-file", Base::Caller),
+        ("compact-decisions", "--folder", Base::Caller),
+        ("checkpoint", "--folder", Base::Caller),
+        ("checkpoint", "--file", Base::Dossier),
+        ("step finish", "--folder", Base::Caller),
+        ("step finish", "--file", Base::Dossier),
+        ("step finish", "--reports-processed", Base::Dossier),
+        ("project new", "--folder", Base::Absolute),
+        ("init derive", "--destination", Base::Caller),
+        ("init apply", "--destination", Base::Caller),
+        ("lighten", "#1", Base::Caller),
+        ("lighten", "--external-target", Base::Caller),
+        ("task archive-children", "--moves-file", Base::Caller),
+        ("path", "#1", Base::CallerOrProject),
+    ];
+
+    /// Each entry of [`PATH_ARGUMENTS`] is an argument of the table, every option whose name says it is a path is an
+    /// entry, and each is resolved where the entry says: a `Caller` one starts the prototype in the caller's folder
+    /// with either form, a `Dossier` one alone does not, and an `Absolute` one is made absolute and does not either.
+    #[test]
+    fn every_path_argument_of_the_table_is_resolved_where_the_review_says() {
+        let table = Table::embedded();
+        for (command, argument, _) in PATH_ARGUMENTS {
+            let known = match argument.strip_prefix('#') {
+                Some(place) => table
+                    .positionals(command)
+                    .is_some_and(|positionals| positionals.len() >= place.parse().unwrap()),
+                None => table
+                    .options(command)
+                    .is_some_and(|options| options.contains_key(argument)),
+            };
+            assert!(known, "{command} {argument} is not in the table");
+        }
+        let pathlike = ["file", "folder", "destination", "target", "dir", "path"];
+        for command in table.command_names() {
+            for option in table.options(command).unwrap().keys() {
+                if pathlike.iter().any(|word| option.contains(word)) {
+                    assert!(
+                        PATH_ARGUMENTS
+                            .iter()
+                            .any(|(name, argument, _)| *name == command && argument == option),
+                        "{command} {option} names a path the review does not have"
+                    );
+                }
+            }
+        }
+        let here = Path::new(if cfg!(windows) { r"C:\caller" } else { "/caller" });
+        for (command, argument, base) in PATH_ARGUMENTS {
+            let args = |value: &str| match argument.strip_prefix('#') {
+                Some(_) => strings(&[value]),
+                None => strings(&[argument, value]),
+            };
+            let caller = reads_the_callers_folder(command, &args("x"));
+            match base {
+                Base::Caller => {
+                    assert!(caller, "{command} {argument}");
+                    if !argument.starts_with('#') {
+                        assert!(
+                            reads_the_callers_folder(command, &strings(&[&format!("{argument}=x")])),
+                            "{command} {argument}="
+                        );
+                    }
+                }
+                Base::Dossier => assert!(!caller, "{command} {argument}"),
+                Base::Absolute => {
+                    assert!(!caller, "{command} {argument}");
+                    assert!(keeps_folders_as_written(command), "{command}");
+                    assert_eq!(
+                        absolute_folders(command, &args("x"), here),
+                        args(&here.join("x").display().to_string()),
+                        "{command} {argument}"
+                    );
+                }
+                Base::CallerOrProject => {
+                    assert!(caller, "{command} {argument}");
+                    let mut with_project = args("x");
+                    with_project.extend(strings(&["--project", "alpha"]));
+                    assert!(!reads_the_callers_folder(command, &with_project));
+                }
+            }
+        }
+    }
+
+    /// `project new --folder` made absolute against the caller's folder, in both forms, and nothing else: an absolute
+    /// folder, an empty one, a value that starts with a dash, the other options and every other command stay as
+    /// they are.
+    #[test]
+    fn project_new_gets_its_folder_absolute() {
+        let here = Path::new(if cfg!(windows) { r"C:\caller" } else { "/caller" });
+        let inside = here.join("dossiers").join("beta").display().to_string();
+        let absolute = |args: &[&str]| absolute_folders("project new", &strings(args), here);
+        assert_eq!(
+            absolute(&["--id", "beta", "--folder", "dossiers/beta", "--title", "dossiers/x"]),
+            strings(&["--id", "beta", "--folder", &inside, "--title", "dossiers/x"])
+        );
+        assert_eq!(
+            absolute(&["--folder=dossiers/beta"]),
+            strings(&[&format!("--folder={inside}")])
+        );
+        let elsewhere = here.parent().unwrap().join("other").display().to_string();
+        assert_eq!(
+            absolute(&["--folder", &elsewhere]),
+            strings(&["--folder", &elsewhere])
+        );
+        assert_eq!(absolute(&["--folder", ""]), strings(&["--folder", ""]));
+        assert_eq!(absolute(&["--folder", "-x"]), strings(&["--folder", "-x"]));
+        assert_eq!(absolute(&["--folder"]), strings(&["--folder"]));
+        assert_eq!(
+            absolute_folders("checkpoint", &strings(&["--folder", "copy"]), here),
+            strings(&["--folder", "copy"])
+        );
+        assert!(!keeps_folders_as_written("checkpoint"));
+    }
+
+    /// What the table says of a command's arguments, for the checks that read it: the options with their shape, the
+    /// enum of each positional, and the English values of an enum.
+    #[test]
+    fn the_table_describes_its_arguments() {
+        let table = Table::embedded();
+        assert!(table.command_names().any(|name| name == "task archive-children"));
+        let options = table.options("task list").unwrap();
+        assert_eq!(
+            options["--status"],
+            OptionShape {
+                flag: false,
+                many: false,
+                enum_name: Some("status"),
+                list: true,
+                keywords: None
+            }
+        );
+        assert!(options["--ready"].flag);
+        assert!(!options.contains_key("--json"));
+        assert!(table.options("step finish").unwrap()["--reports-processed"].many);
+        assert_eq!(
+            table.options("project set").unwrap()["--products"].keywords,
+            Some("no_products")
+        );
+        assert_eq!(
+            table.positionals("task status").unwrap(),
+            vec![None, Some("status")]
+        );
+        assert!(table.enum_values("status").unwrap().contains(&"approved"));
+        assert!(table.options("no such command").is_none());
+        assert!(table.positionals("no such command").is_none());
+        assert!(table.enum_values("no_such_enum").is_none());
     }
 }
