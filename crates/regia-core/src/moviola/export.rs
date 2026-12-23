@@ -12,7 +12,8 @@
 //! network.
 //!
 //! It reads the records as the rest of the product does (`mod.rs`), with these differences from the prototype, which
-//! reads them raw: titles and texts are normalized (threat model T19); a value outside a closed list, or of another
+//! reads them raw: titles and texts are normalized (threat model T19), and so is the whole document, ids and references
+//! included; a value outside a closed list, or of another
 //! type than its field's, makes the file unreadable; a link on the way to a file is refused, and a decisions' file that
 //! is a link is skipped; a milestone whose instant does not read is an error under a filter of dates, where the
 //! prototype fails on Python's `TypeError`.
@@ -907,7 +908,10 @@ pub fn export(
         out.extend(writer.decisions(Some(after)));
         out.push(String::new());
     }
-    let text = out.join("\n");
+    // The whole document through the normalization of texts (threat model T19): ids, directions and references are
+    // written as the files have them, and a control or an invisible character among them would reach the reader. On a
+    // document without them it changes nothing.
+    let text = normalize(&out.join("\n"));
     Ok(format!("{}\n", text.trim_end_matches('\n')))
 }
 

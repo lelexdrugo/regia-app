@@ -45,7 +45,14 @@ const SCAN = `(() => {
   }
   const text = document.getElementById("root").innerText;
   for (const raw of ["undefined", "NaN", "[object"]) if (text.includes(raw)) found.push("a raw value on screen: " + raw);
-  if (/\\{\\s*\\$?[\\w-]+\\s*\\}/.test(text)) found.push("a parameter left in braces");
+  // A parameter left in braces is the catalog's: text from others (data-raw), such as a reference to \`{dati}\` in the
+  // story as text, is left out, as the catalog's proof leaves it out.
+  const others = [...document.querySelectorAll("#root [data-raw]")];
+  const displays = others.map((element) => element.style.display);
+  for (const element of others) element.style.display = "none";
+  const ours = document.getElementById("root").innerText;
+  others.forEach((element, i) => (element.style.display = displays[i]));
+  if (/\\{\\s*\\$?[\\w-]+\\s*\\}/.test(ours)) found.push("a parameter left in braces");
   if (document.querySelector("#root script, #root img, #root iframe, #root svg, #root style, #root form")) found.push("markup that became elements");
   return [...new Set(found)];
 })()`;
