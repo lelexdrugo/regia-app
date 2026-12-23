@@ -136,3 +136,10 @@ export function problem(kind: DossierProblem, ahead: number | null, strings: Cat
  * `data-brief` on the brief's screen, `loading` until the core's answer is in the DOM, then `ready` or `failed`.
  */
 export type Marker = "loading" | "ready" | "failed";
+
+/**
+ * The marker of the brief's second phase (#450): `data-machine` on the brief's screen, `idle` until the queue is in
+ * the DOM (and after a queue that did not read), `checking` while the sections of this machine are read, then `ready`
+ * or `failed`.
+ */
+export type MachineMarker = "idle" | "checking" | "ready" | "failed";

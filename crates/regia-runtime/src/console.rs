@@ -752,6 +752,290 @@ pub fn controller_warnings(
     any.then_some(warnings)
 }
 
+// ---------------------------------------------------------------------------------------------------------------
+// The brief's section of the controller (#450).
+
+/// The keys of an operation to open, by the contract's name and the format's path of the controller's word.
+const TO_OPEN_KEYS: [(&str, &str); 7] = [
+    ("name", "to_open.name"),
+    ("day", "to_open.day"),
+    ("outcome", "to_open.outcome"),
+    ("folder", "to_open.folder"),
+    ("prompt", "to_open.prompt"),
+    ("reason", "to_open.reason"),
+    ("attempts", "to_open.attempts"),
+];
+
+/// The keys of a session to resume: the contract renames five of the controller's (`docs/contract`, #625).
+const TO_RESUME_KEYS: [(&str, &str); 12] = [
+    ("project", "to_resume.project"),
+    ("session", "to_resume.session"),
+    ("resumes", "to_resume.resets"),
+    ("how", "to_resume.how"),
+    ("host_command", "to_resume.command"),
+    ("reason", "to_resume.reason"),
+    ("folder", "to_resume.folder"),
+    ("origin", "to_resume.origin"),
+    ("surface", "to_resume.adapter"),
+    ("service", "to_resume.agent"),
+    ("host_session", "to_resume.surface_session"),
+    ("transcript", "to_resume.transcript"),
+];
+
+/// The keys of the unknown budget.
+const BUDGET_KEYS: [(&str, &str); 4] = [
+    ("rounds", "budget.rounds"),
+    ("since", "budget.since"),
+    ("reason", "budget.reason"),
+    ("alarm", "budget.alarm"),
+];
+
+/// Python's truth of a JSON value.
+fn truthy(value: &Value) -> bool {
+    match value {
+        Value::Null => false,
+        Value::Bool(flag) => *flag,
+        Value::Number(number) => number.as_f64().is_some_and(|x| x != 0.0),
+        Value::String(text) => !text.is_empty(),
+        Value::Array(items) => !items.is_empty(),
+        Value::Object(object) => !object.is_empty(),
+    }
+}
+
+/// The prototype's `float(value or 900)`: the interval in seconds, `None` where Python's `float` fails.
+fn interval_s(value: Option<&Value>) -> Option<f64> {
+    match value.filter(|value| truthy(value)) {
+        None => Some(900.0),
+        Some(Value::Bool(_)) => Some(1.0),
+        Some(Value::Number(number)) => number.as_f64(),
+        Some(Value::String(text)) => text.trim().parse().ok(),
+        Some(_) => None,
+    }
+}
+
+/// Python's `datetime.fromisoformat` of an instant with `Z` read as `+00:00`: `None` for a value that does not read,
+/// and for one without an offset, which Python cannot compare with the aware instant of now.
+fn aware_instant(value: &Value) -> Option<chrono::DateTime<chrono::FixedOffset>> {
+    let text = value.as_str()?.replace('Z', "+00:00");
+    chrono::DateTime::parse_from_rfc3339(&text)
+        .ok()
+        .or_else(|| {
+            [
+                "%Y-%m-%dT%H:%M:%S%.f%:z",
+                "%Y-%m-%d %H:%M:%S%.f%:z",
+                "%Y-%m-%dT%H:%M%:z",
+                "%Y-%m-%d %H:%M%:z",
+            ]
+            .iter()
+            .find_map(|form| chrono::DateTime::parse_from_str(&text, form).ok())
+        })
+}
+
+/// `entry` with the contract's names of the keys `keys` knows, from the words of `table`; a key it does not know is
+/// left out, as the facade table refuses it.
+fn renamed(entry: &Map<String, Value>, table: &Table, keys: &[(&str, &str)]) -> Map<String, Value> {
+    keys.iter()
+        .filter_map(|(name, path)| {
+            entry
+                .get(word(table, path))
+                .map(|value| ((*name).to_owned(), value.clone()))
+        })
+        .collect()
+}
+
+/// The entries of the object at `key` of the JSON object `text`, in the file's order, which a map does not keep; the
+/// last of a key written twice wins, as in Python. Empty when the value is not an object.
+fn entries_in_order(text: &str, key: &str) -> Vec<(String, Value)> {
+    use serde::de::{DeserializeSeed, Deserializer, IgnoredAny, MapAccess, Visitor};
+
+    struct Entries;
+    impl<'de> Visitor<'de> for Entries {
+        type Value = Vec<(String, Value)>;
+        fn expecting(&self, formatter: &mut std::fmt::Formatter) -> std::fmt::Result {
+            formatter.write_str("any value")
+        }
+        fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<Self::Value, A::Error> {
+            let mut out: Vec<(String, Value)> = Vec::new();
+            while let Some((name, value)) = map.next_entry::<String, Value>()? {
+                out.retain(|(known, _)| *known != name);
+                out.push((name, value));
+            }
+            Ok(out)
+        }
+        fn visit_seq<A: serde::de::SeqAccess<'de>>(
+            self,
+            mut seq: A,
+        ) -> Result<Self::Value, A::Error> {
+            while seq.next_element::<IgnoredAny>()?.is_some() {}
+            Ok(Vec::new())
+        }
+        fn visit_str<E>(self, _: &str) -> Result<Self::Value, E> {
+            Ok(Vec::new())
+        }
+        fn visit_bool<E>(self, _: bool) -> Result<Self::Value, E> {
+            Ok(Vec::new())
+        }
+        fn visit_i64<E>(self, _: i64) -> Result<Self::Value, E> {
+            Ok(Vec::new())
+        }
+        fn visit_u64<E>(self, _: u64) -> Result<Self::Value, E> {
+            Ok(Vec::new())
+        }
+        fn visit_f64<E>(self, _: f64) -> Result<Self::Value, E> {
+            Ok(Vec::new())
+        }
+        fn visit_unit<E>(self) -> Result<Self::Value, E> {
+            Ok(Vec::new())
+        }
+    }
+    impl<'de> DeserializeSeed<'de> for Entries {
+        type Value = Vec<(String, Value)>;
+        fn deserialize<D: Deserializer<'de>>(
+            self,
+            deserializer: D,
+        ) -> Result<Self::Value, D::Error> {
+            deserializer.deserialize_any(self)
+        }
+    }
+
+    struct Top<'k>(&'k str);
+    impl<'de> Visitor<'de> for Top<'_> {
+        type Value = Vec<(String, Value)>;
+        fn expecting(&self, formatter: &mut std::fmt::Formatter) -> std::fmt::Result {
+            formatter.write_str("an object")
+        }
+        fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<Self::Value, A::Error> {
+            let mut found = Vec::new();
+            while let Some(name) = map.next_key::<String>()? {
+                if name == self.0 {
+                    found = map.next_value_seed(Entries)?;
+                } else {
+                    map.next_value::<IgnoredAny>()?;
+                }
+            }
+            Ok(found)
+        }
+    }
+
+    let mut deserializer = serde_json::Deserializer::from_str(text);
+    serde::Deserializer::deserialize_map(&mut deserializer, Top(key)).unwrap_or_default()
+}
+
+/// The brief's section of the controller at `now`, the prototype's `avvisi_controller`, from the state file and the
+/// sessions to resume in `folder`, the prototype's runtime: the unknown budget once its alarm is raised (raised as
+/// Python reads it, any true value), the operations to open of `today`, the scheduled chats of `today` held by the
+/// one before, and every session to resume. Each entry keeps the controller's keys the contract knows, by the
+/// contract's names. `None` when there is nothing to say, or nothing to read: the brief never fails for it.
+#[must_use]
+pub fn brief_controller(
+    folder: &Path,
+    now: chrono::DateTime<chrono::FixedOffset>,
+    today: chrono::NaiveDate,
+) -> Option<regia_core::ControllerWarnings> {
+    let f = format();
+    let text = fs::read_to_string(folder.join(controller("resident.status"))).ok();
+    let status = text
+        .as_deref()
+        .and_then(|text| serde_json::from_str::<Value>(text).ok())
+        .and_then(|value| value.as_object().cloned())
+        .unwrap_or_default();
+    let today = Value::String(today.to_string());
+    let last_round = status
+        .get(controller("status.last_round"))
+        .cloned()
+        .unwrap_or(Value::Null);
+    let stale = match (
+        aware_instant(&last_round),
+        interval_s(status.get(controller("status.interval"))),
+    ) {
+        (Some(last), Some(interval)) => {
+            let seconds = (now - last)
+                .num_microseconds()
+                .map_or(f64::INFINITY, |micros| micros as f64 / 1e6);
+            seconds > 3.0 * interval
+        }
+        _ => false,
+    };
+    let budget = status
+        .get(controller("status.unknown_budget"))
+        .and_then(Value::as_object)
+        .filter(|budget| budget.get(controller("budget.alarm")).is_some_and(truthy))
+        .map(|budget| renamed(budget, &f.controller, &BUDGET_KEYS));
+    let day = word(&f.operations, "to_open.day");
+    let to_open: Vec<Map<String, Value>> = status
+        .get(controller("status.to_open"))
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_object)
+        .filter(|entry| entry.get(day) == Some(&today))
+        .map(|entry| renamed(entry, &f.operations, &TO_OPEN_KEYS))
+        .collect();
+    let (entry_day, entry_outcome, open_since) = (
+        word(&f.operations, "entry.day"),
+        word(&f.operations, "entry.outcome"),
+        word(&f.operations, "entry.open_since"),
+    );
+    let held = Value::String(word(&f.operations, "outcomes.previous_open").to_owned());
+    let held_by_previous: Vec<regia_core::HeldChat> =
+        text.as_deref()
+            .map(|text| entries_in_order(text, controller("status.operations")))
+            .unwrap_or_default()
+            .into_iter()
+            .filter_map(|(name, entry)| {
+                let entry = entry.as_object()?;
+                (entry.get(entry_day) == Some(&today) && entry.get(entry_outcome) == Some(&held))
+                    .then(|| regia_core::HeldChat {
+                        name,
+                        day: entry.get(entry_day).cloned().unwrap_or(Value::Null),
+                        open_since: entry.get(open_since).cloned().unwrap_or(Value::Null),
+                    })
+            })
+            .collect();
+    let sessions = read_json(&folder.join(word(&f.resume, "files.to_resume")))
+        .and_then(|file| file.get(word(&f.resume, "to_resume.sessions")).cloned());
+    let to_resume: Vec<Map<String, Value>> = sessions
+        .as_ref()
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_object)
+        .map(|entry| renamed(entry, &f.resume, &TO_RESUME_KEYS))
+        .collect();
+    let any = budget.is_some()
+        || !to_open.is_empty()
+        || !held_by_previous.is_empty()
+        || !to_resume.is_empty();
+    any.then_some(regia_core::ControllerWarnings {
+        last_round,
+        stale,
+        budget,
+        to_open,
+        held_by_previous,
+        to_resume,
+    })
+}
+
+/// The project of an Objective's registry as the dossier's warnings read it, with the keys the precheck reads of each
+/// (`[dossier]` of its format).
+pub(crate) fn dossier_project(id: Option<String>, registry: &Registry) -> DossierProject {
+    let key = |path: &str| word(&format().precheck, path).to_owned();
+    let raw = |name: &str| {
+        registry
+            .entries()
+            .iter()
+            .find(|(entry, _)| entry == name)
+            .map(|(_, value)| value.clone())
+    };
+    DossierProject {
+        id,
+        folder: registry.folder().map(str::to_owned),
+        repo: raw(&key("dossier.repo_key")),
+        products: raw(&key("dossier.products_key")),
+        sites: raw(&key("dossier.sites_key")),
+    }
+}
+
 /// The resident that wrote the state file last: its holder and process, and when its last round ran.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct LastResident {
@@ -970,7 +1254,6 @@ fn registry_dossiers(
     binding: &TrackerBinding,
 ) -> (Vec<DossierProject>, BTreeSet<u64>) {
     let (mut projects, mut in_progress) = (Vec::new(), BTreeSet::new());
-    let key = |path: &str| word(&format().precheck, path).to_owned();
     for mut issue in issues {
         let body = std::mem::take(&mut issue.body);
         let mut plain = issue.clone();
@@ -987,14 +1270,6 @@ fn registry_dossiers(
         if !task.objective {
             continue;
         }
-        let registry = Registry::parse(&body);
-        let raw = |name: &str| {
-            registry
-                .entries()
-                .iter()
-                .find(|(entry, _)| entry == name)
-                .map(|(_, value)| value.clone())
-        };
         let id = task.project.clone().filter(|id| !id.is_empty());
         if id.as_ref().is_some_and(|id| {
             projects
@@ -1003,13 +1278,7 @@ fn registry_dossiers(
         }) {
             continue;
         }
-        projects.push(DossierProject {
-            id,
-            folder: registry.folder().map(str::to_owned),
-            repo: raw(&key("dossier.repo_key")),
-            products: raw(&key("dossier.products_key")),
-            sites: raw(&key("dossier.sites_key")),
-        });
+        projects.push(dossier_project(id, &Registry::parse(&body)));
     }
     (projects, in_progress)
 }

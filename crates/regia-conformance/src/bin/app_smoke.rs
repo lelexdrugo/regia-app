@@ -1,12 +1,14 @@
 //! Starts the real app on a fixture, once per language, and checks that the webview rendered the same
 //! brief the CLI prints: the same tasks in the same order, the catalog's headings, and hostile titles
-//! as plain text. The app must be built with its `smoke` feature, which reports the DOM and exits.
+//! as plain text. On `full`, whose state folder and dossier fill the sections of this machine, it checks the
+//! headings of the three too: the controller's, the dossiers' and the one outside the tracker (#476/V4). The app
+//! must be built with its `smoke` feature, which reports the DOM and exits.
 //!
-//! On Linux and macOS the first language's run also shows the moviola's views, and this photographs each with
-//! the system's screenshot tool into `shots/` of the run's state folder (#597 of the dossier): ImageMagick's
-//! `import` on the X display, Xvfb's on CI, and `screencapture` on macOS. Windows has no such tool here, and the
-//! run says the views were not photographed. The tracker's Objectives point at the moviola's fixtures, so the
-//! views have a story to show.
+//! On Linux and macOS the core case's first language's run also shows the moviola's views, and this photographs
+//! each with the system's screenshot tool into `shots/` of the run's state folder (#597 of the dossier):
+//! ImageMagick's `import` on the X display, Xvfb's on CI, and `screencapture` on macOS. Windows has no such tool
+//! here, and the run says the views were not photographed. The core case's Objectives point at the moviola's
+//! fixtures, so the views have a story to show.
 //!
 //!     cargo run -p regia-conformance --bin app-smoke
 
@@ -17,7 +19,8 @@ use std::process::ExitCode;
 use std::time::{Duration, Instant};
 
 use regia_conformance::{
-    Case, bin_dir, fixture_for_rust, fixtures_root, prepare_state_dir, read_json, run_rust,
+    Case, bin_dir, fixture_for_rust, fixtures_root, placed_responses, prepare_case_state,
+    prepare_dossier, prepare_state_dir, read_json, run_case_on_dossier, run_rust,
 };
 use regia_core::{base_labels, registry_key, registry_marker};
 use regia_exec::{ExecError, Launch, Limits, Output};
@@ -66,6 +69,9 @@ const PROJECTS: [(&str, &str); 2] = [
 #[derive(Debug, Deserialize)]
 struct Report {
     language: String,
+    /// The brief's second phase when the webview took the report: `ready` once the sections of this machine are in
+    /// (#450). The webview waits for it, and only then looks for their headings.
+    machine: String,
     sections: std::collections::BTreeMap<String, Vec<u64>>,
     headings: Vec<String>,
     images: u64,
@@ -84,7 +90,8 @@ fn numbers(section: &Value) -> Vec<u64> {
 
 /// The core case's tracker with a registry in the body of its Objectives, each pointing at a project of the
 /// moviola's fixtures by its folder at run time: the app's `list_projects` keeps the projects whose folder is on
-/// this machine. The brief does not read an Objective's body, and the CLI reads this same tracker.
+/// this machine. The brief's second phase reads the registry too, for the dossiers' git and the checks outside the
+/// tracker (#450): the CLI reads this same tracker, so the two briefs still compare.
 fn tracker_with_registry(responses: &Path) -> PathBuf {
     let objective = base_labels()
         .into_iter()
@@ -242,13 +249,52 @@ fn run_photographing(launch: Launch, camera: &Camera, dir: &Path) -> Result<Outp
     })
 }
 
+/// The case's state folder, with its files and its dossier, and the responses that name that dossier.
+fn prepared(label: &str, case: &Case) -> (PathBuf, PathBuf) {
+    let state = prepare_case_state(label, case);
+    let responses = match &case.spec.dossier {
+        Some(spec) => {
+            let dossier = prepare_dossier(&state, spec);
+            placed_responses(&case.responses_path(), &state, &dossier)
+        }
+        None => case.responses_path(),
+    };
+    (state, responses)
+}
+
+/// The headings the CLI's brief says the page must have: the queue's always, and each section of this machine the
+/// brief has.
+fn headings(expected: &Value) -> Vec<&'static str> {
+    let mut ids = vec!["brief-waiting", "brief-ready", "brief-in-progress"];
+    if !expected["controller"].is_null() {
+        ids.push("brief-controller");
+    }
+    if expected["dossier"]
+        .as_array()
+        .is_some_and(|list| !list.is_empty())
+    {
+        ids.push("brief-dossiers");
+    }
+    if expected["outside_tracker"]
+        .as_object()
+        .is_some_and(|section| !section.is_empty())
+    {
+        ids.push("brief-offtracker");
+    }
+    ids
+}
+
+/// One run of the app on `case` in `language`: on `tracker` in place of the case's responses when there is one, and
+/// photographing the views with `camera` when there is one.
 fn check(
     language: Language,
-    responses: &Path,
+    case: &Case,
+    tracker: Option<&Path>,
     expected: &Value,
     camera: Option<&Camera>,
 ) -> Result<(), String> {
-    let state = prepare_state_dir(&format!("smoke-{language}"));
+    let (state, responses) = prepared(&format!("smoke-{}-{language}", case.name), case);
+    let responses = tracker.map_or(responses, Path::to_path_buf);
     let out = state.join("smoke.json");
     let app = bin_dir().join(format!(
         "{}-app{}",
@@ -257,7 +303,7 @@ fn check(
     ));
     let (launch, _) = fixture_for_rust(
         regia_exec::harness::launch(&app, &[], &state),
-        responses,
+        &responses,
         &state,
     );
     let launch = launch
@@ -292,7 +338,8 @@ fn check(
     }
     let report: Report = read_json(&out);
     println!(
-        "{language}: reported after {:.1}s: {:?}",
+        "{}, {language}: reported after {:.1}s: {:?}",
+        case.name,
         start.elapsed().as_secs_f32(),
         report.sections
     );
@@ -300,6 +347,12 @@ fn check(
     let mut problems = Vec::new();
     if report.language != language.tag() {
         problems.push(format!("language is {}", report.language));
+    }
+    if report.machine != "ready" {
+        problems.push(format!(
+            "the brief's second phase is {:?}, not ready",
+            report.machine
+        ));
     }
     for key in ["waiting_on_owner", "ready", "in_progress"] {
         let wanted = numbers(&expected[key]);
@@ -311,7 +364,7 @@ fn check(
         }
     }
     let catalog = Catalog::new(language);
-    for id in ["brief-waiting", "brief-ready", "brief-in-progress"] {
+    for id in headings(expected) {
         let heading = catalog.message(id);
         if !report.headings.contains(&heading) {
             problems.push(format!("heading missing: {heading}"));
@@ -323,7 +376,7 @@ fn check(
             report.images, report.scripts_inline
         ));
     }
-    if !report.text.contains("<img src=x onerror=") {
+    if case.name == "core" && !report.text.contains("<img src=x onerror=") {
         problems.push("the hostile title is not shown as plain text".to_owned());
     }
     if camera.is_some() {
@@ -337,14 +390,22 @@ fn check(
     if problems.is_empty() {
         Ok(())
     } else {
-        Err(format!("{language}: {}", problems.join("; ")))
+        Err(format!(
+            "{}, {language}: {}",
+            case.name,
+            problems.join("; ")
+        ))
     }
 }
 
+/// The CLI's brief on `case`, with its state folder and its dossier.
+fn cli_brief(case: &Case) -> Value {
+    let run = run_case_on_dossier(&format!("smoke-cli-{}", case.name), case, |_| Vec::new());
+    assert_eq!(run.exit, Some(0), "the CLI brief: {}", run.stderr);
+    serde_json::from_slice(&run.stdout).expect("the CLI brief is JSON")
+}
+
 fn main() -> ExitCode {
-    let case = Case::named("core");
-    let responses = tracker_with_registry(&case.responses_path());
-    let expected = run_rust("smoke-cli", &case.spec.args, &responses).expect("the CLI brief");
     let camera = Camera::of_this_system();
     match &camera {
         Some(camera) => println!(
@@ -358,18 +419,40 @@ fn main() -> ExitCode {
         ),
     }
     let mut failed = false;
-    for (index, language) in Language::ALL.into_iter().enumerate() {
-        let camera = camera.as_ref().filter(|_| index == 0);
-        if let Err(message) = check(language, &responses, &expected, camera) {
-            eprintln!("FAILED {message}");
-            failed = true;
+    for name in ["core", "full"] {
+        let case = Case::named(name);
+        // The core case's Objectives point at the moviola's fixtures, for its views: the CLI and the app read that
+        // same tracker.
+        let tracker = (name == "core").then(|| tracker_with_registry(&case.responses_path()));
+        let expected = match &tracker {
+            Some(tracker) => {
+                run_rust("smoke-cli-core", &case.spec.args, tracker).expect("the CLI brief")
+            }
+            None => cli_brief(&case),
+        };
+        if name == "full" {
+            assert_eq!(
+                headings(&expected).len(),
+                6,
+                "the full case fills the three sections of this machine"
+            );
+        }
+        for (index, language) in Language::ALL.into_iter().enumerate() {
+            // The views once, in the first language of the case whose Objectives point at the moviola.
+            let camera = camera
+                .as_ref()
+                .filter(|_| tracker.is_some() && index == 0);
+            if let Err(message) = check(language, &case, tracker.as_deref(), &expected, camera) {
+                eprintln!("FAILED {message}");
+                failed = true;
+            }
         }
     }
     if failed {
         ExitCode::FAILURE
     } else {
         println!(
-            "the app shows the CLI's brief in {} languages",
+            "the app shows the CLI's brief in {} languages, with the sections of this machine",
             Language::ALL.len()
         );
         ExitCode::SUCCESS

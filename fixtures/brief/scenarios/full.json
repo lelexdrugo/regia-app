@@ -1,0 +1,52 @@
+{
+  "_note": "Synthetic. The objective of alpha, whose registry names the case's dossier, and a task for each section of the queue: an idea and an approved task left alone long enough for the checks, a task in progress with no lease, a proposal and a decision for the owner.",
+  "project_id": "PROJECT_FIXTURE",
+  "page_size": 100,
+  "issues": [
+    {
+      "number": 1,
+      "title": "objective of alpha",
+      "status": "In corso",
+      "labels": ["progetto:alpha", "tipo:obiettivo"],
+      "body": "<!-- regia:progetto\nid: alpha\ncartella: {dossier}\nrepo: example/alpha-dossier\nplaybook: generico\n-->\n\n## Obiettivo\nA synthetic objective.\n"
+    },
+    {
+      "number": 2,
+      "title": "an idea waiting in the inbox",
+      "status": "Inbox",
+      "labels": ["progetto:alpha"],
+      "parent": 1,
+      "created_at": "2025-12-20T09:00:00Z"
+    },
+    {
+      "number": 3,
+      "title": "an approved task never started",
+      "status": "Approvato",
+      "labels": ["progetto:alpha", "maturità:pronto"],
+      "parent": 1,
+      "created_at": "2025-12-01T09:00:00Z"
+    },
+    {
+      "number": 4,
+      "title": "a task in progress with no live lease",
+      "status": "In corso",
+      "labels": ["progetto:alpha"],
+      "parent": 1,
+      "updated_at": "2026-01-01T00:00:00Z"
+    },
+    {
+      "number": 5,
+      "title": "a proposal for the owner",
+      "status": "Proposta",
+      "labels": ["progetto:alpha"],
+      "parent": 1
+    },
+    {
+      "number": 6,
+      "title": "a decision for the owner",
+      "status": "Decisione",
+      "labels": ["progetto:alpha"],
+      "parent": 1
+    }
+  ]
+}

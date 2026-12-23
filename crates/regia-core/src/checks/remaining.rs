@@ -358,6 +358,22 @@ struct Listed<'a> {
     line: usize,
 }
 
+/// Whether [`remaining_unreconciled`] needs the closed issues to read `reports` (`(name, text)` of `.regia/report/`,
+/// dated from `from` as it reads them): a report it reads is of a task that is not open. Only a task closed as done
+/// has findings, and an open task is skipped whatever the closed issues say: with every such task open, the closed
+/// issues are not read (#230/V12). The prototype reads them for any report: the findings are the same.
+pub fn closed_issues_needed(
+    reports: &[(String, String)],
+    is_open: impl Fn(u64) -> bool,
+    from: Option<&str>,
+) -> bool {
+    let from = from.unwrap_or_else(|| remaining_from());
+    reports.iter().any(|(name, text)| {
+        name.chars().take(10).collect::<String>().as_str() >= from
+            && read_report(name, text).is_some_and(|report| !is_open(report.task))
+    })
+}
+
 /// `resta_non_riconciliato`: the items of `resta` with no destination that holds. `reports`: `(name, text)` of
 /// `.regia/report/`; `decisions`: `(path, text)`, the archives then `decisioni.md`; `issues`: every issue, open and
 /// closed. Only the `done` reports dated from `from` (the format's date by default) whose task closed as done
@@ -532,4 +548,39 @@ pub fn remaining_unreconciled(
         }
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A report of task 284, of a day `remaining-unreconciled` reads, in the prototype's form.
+    fn report(day: &str) -> (String, String) {
+        (
+            format!("{day}-266-x.md"),
+            "---\ntipo: done\ntask: 284\nresta:\n  - \"V1: a guide to update → ?\"\n---\n"
+                .to_owned(),
+        )
+    }
+
+    /// #230/V12: the closed issues are read only for a report of a task that is not open; a report of an open task, one
+    /// dated before the check reads reports, or one that does not read as a report asks for none.
+    #[test]
+    fn the_closed_issues_are_needed_only_for_a_report_of_a_task_not_open() {
+        let read = [report("2026-12-01")];
+        assert!(closed_issues_needed(&read, |_| false, Some("2026-11-01")));
+        assert!(!closed_issues_needed(
+            &read,
+            |n| n == 284,
+            Some("2026-11-01")
+        ));
+        assert!(!closed_issues_needed(&read, |_| false, Some("2026-12-02")));
+        let not_a_report = [("notes.md".to_owned(), read[0].1.clone())];
+        assert!(!closed_issues_needed(
+            &not_a_report,
+            |_| false,
+            Some("2026-11-01")
+        ));
+        assert!(!closed_issues_needed(&[], |_| false, None));
+    }
 }

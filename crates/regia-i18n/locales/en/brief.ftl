@@ -10,9 +10,30 @@ brief-by-project = By project
 brief-nothing = (nothing)
 brief-loading = Loading the brief…
 brief-error = Couldn't read the brief: { $reason }
-brief-partial = Controller, dossier and off-tracker warnings aren't shown here.
 brief-cycle = Tasks that depend on each other in a cycle: { $reason }
 brief-truncated = Dependencies only partly read: { $reason }
+
+## The CLI's own (#450): the words of each entry of the JSON. The code joins the parts of a line, and what others
+## wrote (titles, folders, reasons, prompts) is shown beside these words, never inside them.
+
+brief-blocked-by = blocked by { $tasks }
+brief-parent = parent #{ $n }
+brief-codex = Codex: { $warning }
+brief-controller-held = Not opened today:
+brief-controller-held-why = the chat opened on { $day } has no closing file yet. Close it, or open the new one now with `{ -product } dailies start --force`.
+brief-child-waits = #{ $child } waits for its parent #{ $parent }, but the edge from child to parent would close a cycle, or widen one already written, so it does not count.
+brief-dossier-repo = in { $repo }
+brief-dossier-never-pushed = never pushed
+brief-dossier-expected = expected: it waits for the gate
+brief-dossier-clone-site = expected where the registry says
+brief-dossier-clone-beside = expected beside the project's folder
+brief-standup = Standup of { $date }:
+brief-standup-done = done
+brief-standup-checks_failed = checks failed
+brief-standup-summary_failed = summary failed
+brief-standup-script_failed = script failed
+brief-standup-collection_failed = collection failed
+brief-standup-skipped_for_budget = skipped for the budget
 
 ## The app's own.
 
@@ -79,6 +100,8 @@ dossier-missing = folder missing
 
 brief-error-lead = Couldn't read the brief:
 brief-not-read = Not available.
+brief-checking = Checking the project folders and what's off the tracker…
+brief-checking-failed = Couldn't check the project folders and what's off the tracker:
 queue-due = due { $day }
 queue-overdue = overdue since { $day }
 queue-unlocks-total = unblocks { $n } ({ $total } with Inbox and Proposals)

@@ -5,10 +5,10 @@
 use std::fmt::Display;
 
 use chrono::{DateTime, NaiveDateTime, TimeZone, Utc};
-use regia_agents::TOKEN_WARNING_S;
-use regia_core::policy;
 use regia_i18n::Catalog;
-use regia_store::{ProviderUsage, Reading, TokenState, UsageStatus, Window};
+// The warning on Codex's token and the prototype's spans of time, which the brief says too (#450).
+use regia_runtime::brief::{span, token_warning};
+use regia_store::{ProviderUsage, Reading, UsageStatus, Window};
 
 use crate::python_g;
 
@@ -142,65 +142,13 @@ fn reset_time(reset: &str, reset_in_s: i64) -> String {
     .to_string()
 }
 
-/// The prototype's `_tra`: days and hours from two days on, hours and minutes from an hour, else minutes.
-fn span(seconds: i64, catalog: &Catalog) -> String {
-    let minutes = seconds.div_euclid(60);
-    let count = |id: &str, n: String| catalog.message_with(id, "n", &n);
-    if minutes >= 48 * 60 {
-        format!(
-            "{} {}",
-            count("budget-days", (minutes / 1440).to_string()),
-            count("budget-hours", (minutes % 1440 / 60).to_string())
-        )
-    } else if minutes >= 60 {
-        format!(
-            "{} {}",
-            count("budget-hours", (minutes / 60).to_string()),
-            count("budget-minutes", format!("{:02}", minutes % 60))
-        )
-    } else {
-        count("budget-minutes", minutes.to_string())
-    }
-}
-
-/// The warning on Codex's token, from its expiry against `now`: none a day or more before it, as the
-/// prototype's `_avviso_token`.
-fn token_warning<Tz: TimeZone>(
-    token: &TokenState,
-    now: DateTime<Utc>,
-    zone: &Tz,
-    catalog: &Catalog,
-) -> Option<String>
-where
-    Tz::Offset: Display,
-{
-    let expires = policy::instant(token.expires_at.as_deref()?, zone)?;
-    let left = (expires - now).num_seconds();
-    if left >= TOKEN_WARNING_S {
-        return None;
-    }
-    let when = expires
-        .with_timezone(zone)
-        .format("%d/%m %H:%M")
-        .to_string();
-    Some(if left <= 0 {
-        catalog.message_with("budget-token-expired", "when", &when)
-    } else {
-        format!(
-            "{} {}",
-            catalog.message_with("budget-token-expiring", "span", &span(left, catalog)),
-            catalog.message_with("budget-token-renew", "when", &when)
-        )
-    })
-}
-
 #[cfg(test)]
 mod tests {
     use std::path::PathBuf;
 
     use chrono::FixedOffset;
     use regia_i18n::Language;
-    use regia_store::{Served, TokenStatus};
+    use regia_store::{Served, TokenState, TokenStatus};
     use serde_json::Value;
 
     use super::*;
