@@ -252,17 +252,9 @@ pub fn state_folder() -> Result<PathBuf, String> {
     regia_store::default_folder().map_err(|error| error.to_string())
 }
 
-/// The agents' settings as the CLI reads them: the configuration folder's, or the defaults without one.
-///
-/// # Errors
-///
-/// A settings file that does not read.
-pub fn agent_settings() -> Result<AgentSettings, String> {
-    match config_dir() {
-        Some(dir) => AgentSettings::load(&dir).map_err(|error| error.to_string()),
-        None => Ok(AgentSettings::default()),
-    }
-}
+// The agents' settings as every command reads them: the reading of the composition root (`crate::agents`), under the
+// name the app's controller and console call.
+pub use crate::agents::agent_settings;
 
 /// The agent of a step, as the policy assigns the `replanning` role: its service, model and effort.
 ///

@@ -264,7 +264,8 @@ fn run(cli: Cli, catalog: &Catalog) -> Result<ExitCode, String> {
         Commands::Agents {
             command: AgentsCommand::Show { role, writer, json },
         } => {
-            let assignment = agents_show(&role, writer.as_deref(), settings()?)?;
+            let assignment =
+                agents_show(&role, writer.as_deref(), regia_runtime::agent_settings()?)?;
             if json {
                 print_json(&serde_json::to_value(&assignment).map_err(|error| error.to_string())?)?;
             } else {
@@ -275,7 +276,7 @@ fn run(cli: Cli, catalog: &Catalog) -> Result<ExitCode, String> {
         Commands::Launch(args) => {
             // `--json` changes nothing: the receipt is JSON with it and without it.
             let _ = args.json;
-            let (kind, request) = launch_request(&args, settings()?)?;
+            let (kind, request) = launch_request(&args, regia_runtime::agent_settings()?)?;
             let launched = regia_agents::surface(kind, Env::of_this_process()).launch(&request);
             let receipt: Receipt = launched.map_err(|error| error.to_string())?;
             print_json(&serde_json::to_value(&receipt).map_err(|error| error.to_string())?)?;
@@ -296,7 +297,7 @@ fn run(cli: Cli, catalog: &Catalog) -> Result<ExitCode, String> {
                 }
                 return passthrough(&table, &prototype, "budget", &argv, catalog);
             }
-            let reading = budget(&args, &settings()?)?;
+            let reading = budget(&args, &regia_runtime::agent_settings()?)?;
             if args.json {
                 print_json(&serde_json::to_value(&reading).map_err(|error| error.to_string())?)?;
             } else {
@@ -434,14 +435,6 @@ fn passthrough(
             .map_err(|error| error.to_string())?,
     }
     Ok(ExitCode::from(run.exit))
-}
-
-/// The user's agent settings in the configuration folder, or the defaults where there are none.
-fn settings() -> Result<Settings, String> {
-    match config_dir() {
-        Some(dir) => Settings::load(&dir).map_err(|error| error.to_string()),
-        None => Ok(Settings::default()),
-    }
 }
 
 /// The tracker's configuration as every command reads it: the state folder's `tracker.json`, else the dossier's,

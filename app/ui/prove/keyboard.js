@@ -168,6 +168,43 @@ export const keyboard = {
     check("each choice is saved", JSON.stringify(look.saved.slice(-2)) === JSON.stringify([{ direction: "nero" }, { density: "comfortable" }]), JSON.stringify(look.saved));
     check("the radios say what is chosen", ["Black", "Comfortable"].every((name) => chosen.includes(name)), chosen.join(", "));
 
+    // The levers: the areas are links; the principal is chosen with the arrow keys and proposed, never saved by
+    // the choice alone, then saved by its button, which the core confirms; a project's wip saves only with its button.
+    await fresh(page, harness, "#/settings/services?data=demo&levers=on&lang=en");
+    const areas = (await all(page, "link")).map((node) => node.name);
+    check("the settings' areas are links", ["General", "Agent services", "Projects", "Budget"].every((name) => areas.includes(name)), areas.join(", "));
+    await focus(page, await find(page, "radio", "claude"));
+    await page.press("ArrowRight");
+    await sleep(150);
+    const proposed = await find(page, "button", "Make codex the principal");
+    const unsaved = await page.evaluate(`JSON.stringify(window.harnessSaved)`);
+    check("an arrow proposes codex, and saves nothing", proposed !== undefined && unsaved === "[]", unsaved);
+    if (proposed) {
+      await focus(page, proposed);
+      await page.press("Enter");
+      await sleep(150);
+    }
+    const principal = await page.evaluate(`JSON.stringify(window.harnessSaved)`);
+    check("its button asks for the principal", principal === JSON.stringify([{ principal: "codex" }]), principal);
+    await fresh(page, harness, "#/settings/projects?data=demo&lang=en");
+    const wip = (await all(page, "spinbutton"))[0];
+    if (wip) {
+      await focus(page, wip);
+      await page.press("ArrowUp");
+      await sleep(100);
+    }
+    const save = await find(page, "button", "Save the levers of alpha");
+    const ready = await page.evaluate(`document.querySelector("tbody tr button")?.disabled === false`);
+    const silent = await page.evaluate(`document.querySelector(".settings [role=status]")?.innerText.trim() ?? ""`);
+    check("a project's lever waits for its button", save !== undefined && ready && silent === "", `${named(save)} ${ready} ${silent}`);
+    if (save) {
+      await focus(page, save);
+      await page.press("Enter");
+      await sleep(150);
+    }
+    const leverSaid = await page.evaluate(`document.querySelector(".settings [role=status]")?.innerText ?? ""`);
+    check("its button saves it and says what changed", leverSaid.includes("wip 2 → 3"), leverSaid);
+
     // No motion when the system asks for none.
     const moving = await page.evaluate(`getComputedStyle(document.querySelector("aside nav a")).transitionDuration`);
     await page.send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] });

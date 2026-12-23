@@ -2,12 +2,20 @@
   // The settings this version has, in their general area: how the app looks and how dense it is, each a group of
   // radio buttons, so the arrow keys move within it; whether the system opens the app at login (#481), a checkbox.
   // Each saves itself. Then the updates (#834): the version, and «Check for updates», or «Restart to update» when a
-  // newer release is ready, the same offer as the notice in the corner.
-  import type { Density, Direction, HostTabs, LanguageTag, UpdateCheck } from "../lib/bindings";
+  // newer release is ready, the same offer as the notice in the corner. The other areas, one link each above:
+  // the agents' services and principal, the projects' levers, the budget's.
+  import { tick } from "svelte";
+
+  import type { Density, Direction, HostTabs, LanguageTag, Settings as Saved, SettingsChange, UpdateCheck } from "../lib/bindings";
   import type { Catalog } from "../lib/i18n";
+  import type { LeversSource } from "../lib/levers";
   import { DENSITIES, DIRECTIONS, type Look, type Saving } from "../lib/look";
+  import { SETTINGS_AREAS, type SettingsArea } from "../lib/route";
   import type { Updates } from "../lib/updates.svelte";
   import LanguageSwitch from "../shell/LanguageSwitch.svelte";
+  import Budget from "./settings/Budget.svelte";
+  import Projects from "./settings/Projects.svelte";
+  import Services from "./settings/Services.svelte";
 
   interface Props {
     strings: Catalog;
@@ -27,10 +35,44 @@
     /** What happens to the host's tabs at the end of work, as saved. */
     tabs?: HostTabs;
     ontabs?: (tabs: HostTabs) => void;
+    /** The area the address names. */
+    area?: SettingsArea;
+    /** The levers' commands, or the harness's fixtures. */
+    levers?: LeversSource | null;
+    /** `set_settings`, for the principal: the core asks the system's confirmation first. */
+    save?: ((change: SettingsChange) => Promise<Saved>) | null;
+    /** The principal or the policy changed: the sidebar's quota reads again. */
+    onlevers?: (() => void) | undefined;
+    /** Called once the area is drawn: the general one at once, the others when their read is in. */
+    onsettled?: (() => void) | undefined;
   }
 
-  let { strings, catalogFor, look, saving, onlook, onlanguage, login, onlogin, updates = null, host = false, tabs = "keep_open", ontabs }: Props =
-    $props();
+  let {
+    strings,
+    catalogFor,
+    look,
+    saving,
+    onlook,
+    onlanguage,
+    login,
+    onlogin,
+    updates = null,
+    host = false,
+    tabs = "keep_open",
+    ontabs,
+    area = "general",
+    levers = null,
+    save = null,
+    onlevers,
+    onsettled,
+  }: Props = $props();
+
+  // The general area has nothing to read: it has drawn as soon as it is in the DOM. The others say it themselves.
+  $effect(() => {
+    if (area === "general" || !levers || (area === "services" && !save)) {
+      void tick().then(() => onsettled?.());
+    }
+  });
 
   const TABS: HostTabs[] = ["keep_open", "close"];
 
@@ -60,12 +102,29 @@
 
 <div class="screen">
   <header class="titlerow">
-    <h1 tabindex="-1">{strings.message("settings-title", { area: strings.message("settings-area-general") })}</h1>
+    <h1 tabindex="-1">{strings.message("settings-title", { area: strings.message(`settings-area-${area}`) })}</h1>
   </header>
+  <nav class="settings-nav" aria-label={strings.message("settings-areas")}>
+    {#each SETTINGS_AREAS as each (each)}
+      <a href={`#/settings/${each}`} aria-current={each === area ? "page" : undefined}>{strings.message(`settings-area-${each}`)}</a>
+    {/each}
+  </nav>
+  {#if area !== "general" && levers}
+    <div class="settings" data-area={area}>
+      {#if area === "services" && save}
+        <Services {strings} source={levers} {save} onchanged={onlevers} ondrawn={onsettled} />
+      {:else if area === "projects"}
+        <Projects {strings} source={levers} ondrawn={onsettled} />
+      {:else if area === "budget"}
+        <Budget {strings} source={levers} onchanged={onlevers} ondrawn={onsettled} />
+      {/if}
+    </div>
+  {:else}
   <div class="settings">
     <section class="setting" aria-labelledby="setting-language">
       <div class="setting-label">
         <h2 id="setting-language">{strings.message("settings-language")}</h2>
+        <p class="note">{strings.message("settings-language-help")}</p>
       </div>
       <LanguageSwitch {strings} {catalogFor} name="language-settings" labelledby="setting-language" {onlanguage} />
     </section>
@@ -180,4 +239,5 @@
       <span class="warning">{strings.message("settings-save-failed", { reason: saving.reason })}</span>
     {/if}
   </p>
+  {/if}
 </div>

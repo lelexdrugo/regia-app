@@ -5,6 +5,7 @@ import { invoke } from "@tauri-apps/api/core";
 import type {
   AppInfo,
   BriefView,
+  BudgetChange,
   ClosedView,
   ConsoleFeedView,
   ControllerAction,
@@ -12,7 +13,11 @@ import type {
   DailyView,
   DoneView,
   IdeaView,
+  LeversView,
   MachineSectionsView,
+  PolicyView,
+  ProjectLeversSetView,
+  ProjectLeversView,
   SessionMode,
   SessionPage,
   SessionRecordView,
@@ -156,4 +161,24 @@ export function stopSession(sessionRef: string): Promise<SessionRecordView> {
 /** The sessions the app opened, newest first. */
 export function listSessions(): Promise<SessionRecordView[]> {
   return invoke<SessionRecordView[]>("list_sessions");
+}
+
+/** The agents' services, the budget policy and the quota: what the settings' levers and the sidebar read. */
+export function getLevers(): Promise<LeversView> {
+  return invoke<LeversView>("get_levers");
+}
+
+/** Each project's wip and priority, from its Objective's registry. */
+export function getProjectLevers(): Promise<ProjectLeversView[]> {
+  return invoke<ProjectLeversView[]>("get_project_levers");
+}
+
+/** A project's wip and priority, as `project set` writes them: the registry, and the Objective's comment. */
+export function setProjectLevers(projectId: string, wip: number | null, priority: number | null): Promise<ProjectLeversSetView> {
+  return invoke<ProjectLeversSetView>("set_project_levers", { project_id: projectId, wip, priority });
+}
+
+/** The budget's levers: the local override of `policy set`, or its removal. */
+export function setBudgetLevers(change: BudgetChange): Promise<PolicyView> {
+  return invoke<PolicyView>("set_budget_levers", { change });
 }

@@ -19,7 +19,7 @@ const CSP: &str = "default-src 'none'; script-src 'self'; style-src 'self'; img-
 /// command (row F132 of the dossier's inventory), and the row is to add. `close_daily` writes the dailies' note
 /// (#479), with its row there. `get_machine_sections` is the brief's second phase (#450), with its row there.
 /// `get_story` is the story as text, the document of `moviola export`, with its row there.
-const COMMANDS_OF_THE_MODEL: [&str; 31] = [
+const COMMANDS_OF_THE_MODEL: [&str; 35] = [
     "get_app_info",
     "get_setup_status",
     "get_brief",
@@ -51,6 +51,10 @@ const COMMANDS_OF_THE_MODEL: [&str; 31] = [
     "check_for_update",
     "install_update",
     "export_diagnostics",
+    "get_levers",
+    "get_project_levers",
+    "set_project_levers",
+    "set_budget_levers",
 ];
 
 /// The only core permissions the model admits (§3.3), and only once a view listens to the core's events.

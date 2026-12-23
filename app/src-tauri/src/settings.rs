@@ -4,9 +4,13 @@
 //! read before the first paint: `index.html` is served with them on its root element, so the page is drawn in
 //! them from its first frame, after a restart as after a reload. Every value is a closed enum, so nothing from
 //! the file reaches the page but these names; a value the app does not know reads as the default.
+//!
+//! `set_settings` also takes the agents' principal service, the one sensitive field of this version: it is
+//! written in `agents.toml`, after the system's confirmation (`levers.rs`), never in this file.
 
 use std::borrow::Cow;
 use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, MutexGuard};
 
 use regia_i18n::Language;
 use serde::{Deserialize, Serialize};
@@ -159,6 +163,11 @@ pub struct SettingsChange {
     #[serde(default)]
     #[cfg_attr(test, ts(optional))]
     pub host_tabs: Option<HostTabs>,
+    /// The agents' principal service: sensitive, so it asks the system's confirmation first, and goes to the
+    /// agents' settings, not to this file.
+    #[serde(default)]
+    #[cfg_attr(test, ts(optional))]
+    pub principal: Option<crate::levers::Service>,
 }
 
 /// Where the file is. The app manages one: the configuration folder in a release build, the smoke run's own
@@ -166,6 +175,8 @@ pub struct SettingsChange {
 #[derive(Debug, Clone)]
 pub struct Store {
     dir: Option<PathBuf>,
+    /// Held by `set_settings` from its read to its write: two changes never interleave, a confirmation included.
+    writing: Arc<Mutex<()>>,
 }
 
 /// One key of the file, read as `T`, or `None` when it is missing or holds a value the app does not know.
@@ -178,7 +189,22 @@ fn key<T: for<'de> Deserialize<'de>>(table: &toml::Table, name: &str) -> Option<
 
 impl Store {
     pub fn new(dir: Option<PathBuf>) -> Store {
-        Store { dir }
+        Store {
+            dir,
+            writing: Arc::default(),
+        }
+    }
+
+    /// The folder of the settings, and of the agents' settings beside them.
+    pub fn dir(&self) -> Option<&Path> {
+        self.dir.as_deref()
+    }
+
+    /// The right to change the settings, until the guard is dropped.
+    pub fn writing(&self) -> MutexGuard<'_, ()> {
+        self.writing
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
     }
 
     fn path(&self) -> Option<PathBuf> {

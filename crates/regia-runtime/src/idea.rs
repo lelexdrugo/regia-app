@@ -140,8 +140,8 @@ impl ConfigFile for ConfigOnDisk {
 }
 
 /// `text` at `path` through a new file beside it, flushed and moved into place: a reader finds the old file or the
-/// new one. A file that could not be moved is removed.
-fn replace(path: &Path, text: &str) -> std::io::Result<()> {
+/// new one. A file that could not be moved is removed. The principal's change writes `agents.toml` with it too.
+pub(crate) fn replace(path: &Path, text: &str) -> std::io::Result<()> {
     let folder = path.parent().unwrap_or_else(|| Path::new("."));
     let name = path
         .file_name()

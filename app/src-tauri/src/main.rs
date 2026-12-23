@@ -10,6 +10,7 @@ mod controller;
 mod daily;
 mod decide;
 mod ipc;
+mod levers;
 mod moviola;
 mod navigation;
 mod session;
@@ -43,6 +44,7 @@ use crate::controller::{Confirm as _, ControllerHost, Machine, Native};
 use crate::daily::Dailies;
 use crate::decide::Decisions;
 use crate::ipc::{AppInfo, BriefView, MachineSectionsView, UpdateCheck};
+use crate::levers::Levers;
 use crate::moviola::Moviola;
 use crate::navigation::AppOrigin;
 use crate::session::Sessions;
@@ -144,18 +146,35 @@ fn get_settings(store: State<'_, Store>) -> Settings {
     store.load()
 }
 
-/// Saves the fields of `settings`, none of them sensitive, so no native confirmation (threat model §3.4), and
-/// answers what is saved. The window's own colour and title bar follow the direction. «Open at login» changes the
-/// system's list of programs too, after the file is saved: when the system refuses, the file goes back to what it
-/// said, and the webview hears why. Opening the app never turns the controller on (`ControllerHost::boot`).
-#[tauri::command]
+/// Saves the fields of `settings` and answers what is saved. The window's own colour and title bar follow the
+/// direction. «Open at login» changes the system's list of programs too, after the file is saved: when the system
+/// refuses, the file goes back to what it said, and the webview hears why. Opening the app never turns the controller
+/// on (`ControllerHost::boot`). The principal is the one sensitive field (threat model §3.4, §3.8): the core
+/// asks the system's confirmation with its own summary first, and without a «yes» nothing at all is written. Off the
+/// main thread, since the confirmation waits for the owner; two changes never interleave.
+#[tauri::command(async)]
 fn set_settings<R: Runtime>(
     app: AppHandle<R>,
     window: WebviewWindow<R>,
     store: State<'_, Store>,
     login: State<'_, Login>,
+    host: State<'_, ControllerHost>,
+    levers: State<'_, Levers>,
     settings: SettingsChange,
 ) -> Result<Settings, String> {
+    let _writing = store.writing();
+    if let Some(service) = settings.principal {
+        let confirm: Arc<dyn controller::Confirm> = host
+            .confirm_override()
+            .unwrap_or_else(|| Arc::new(Native { app: app.clone() }));
+        levers::change_principal(
+            store.dir(),
+            service,
+            confirm.as_ref(),
+            &Catalog::new(store.load().speaks()),
+            &levers,
+        )?;
+    }
     let (asked, before) = (settings.open_at_login, store.load().open_at_login);
     let saved = store.change(settings)?;
     if let Some(on) = asked
@@ -306,6 +325,25 @@ fn sessions_of_this_machine() -> Sessions {
     .with_confirm(Arc::new(controller::Refuse))
 }
 
+/// The levers of this machine: its dossier's policy, its state folder, its usage probes and its tracker. A smoke
+/// run's keep the policy in the run's own folder and read no probe and no tracker; a test's have no folder.
+#[cfg(not(any(test, feature = "smoke")))]
+fn levers_of_this_machine() -> Levers {
+    Levers::new(Arc::new(levers::MachineLevers))
+}
+
+#[cfg(feature = "smoke")]
+fn levers_of_this_machine() -> Levers {
+    Levers::new(Arc::new(levers::UnwiredLevers {
+        folder: settings_dir(),
+    }))
+}
+
+#[cfg(all(test, not(feature = "smoke")))]
+fn levers_of_this_machine() -> Levers {
+    Levers::new(Arc::new(levers::UnwiredLevers { folder: None }))
+}
+
 #[cfg(test)]
 impl Console {
     /// A test's: the host on a stand of its own under `target/`, never the machine's state, whose confirmation says
@@ -360,6 +398,7 @@ fn builder<R: Runtime>(
         .manage(dailies)
         .manage(MachineRead::default())
         .manage(sessions)
+        .manage(levers_of_this_machine())
         .manage(update::Pending::default())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_autostart::init(
@@ -393,6 +432,10 @@ fn builder<R: Runtime>(
         session::get_session_transcript,
         session::stop_session,
         session::list_sessions,
+        levers::get_levers,
+        levers::get_project_levers,
+        levers::set_project_levers,
+        levers::set_budget_levers,
         smoke::smoke_report,
         smoke::smoke_corpus,
         smoke::smoke_capture
@@ -423,7 +466,11 @@ fn builder<R: Runtime>(
         session::open_session,
         session::get_session_transcript,
         session::stop_session,
-        session::list_sessions
+        session::list_sessions,
+        levers::get_levers,
+        levers::get_project_levers,
+        levers::set_project_levers,
+        levers::set_budget_levers
     ]);
     builder
 }
@@ -1590,5 +1637,100 @@ mod acl {
             ),
             "get_story from another origin",
         );
+    }
+
+    /// V26 (threat model §3.8): the principal is the sensitive field of `set_settings`. Without the system's
+    /// «yes» nothing is written, `agents.toml` stays byte for byte and the other fields of the same change are not
+    /// saved either; with it the principal is written, and the question was the core's own summary. The levers of
+    /// projects and budget ask nothing.
+    #[test]
+    fn the_principal_changes_only_after_the_native_yes() {
+        let dir =
+            PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../target/test-settings/principal");
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let mine = "# mine\nprobes = \"refused\"\n";
+        std::fs::write(dir.join("agents.toml"), mine).unwrap();
+        let answer = Answer::new(false);
+        let console = Console::of(&stand(), Arc::clone(&answer), Login::answered(|_| Ok(())));
+        let window = window_of_console(Store::new(Some(dir.clone())), Moviola::default(), console);
+        let change = json!({ "settings": { "principal": "codex", "density": "comfortable" } });
+        let refused = invoke(&window, "set_settings", change.clone(), origin());
+        assert!(refused.is_err(), "{refused:?}");
+        assert_eq!(
+            std::fs::read_to_string(dir.join("agents.toml")).unwrap(),
+            mine
+        );
+        let settings = invoke(&window, "get_settings", json!({}), origin()).unwrap();
+        assert_eq!(
+            settings["density"], "compact",
+            "nothing of the change is saved"
+        );
+        let asked = answer.asked.lock().unwrap().clone();
+        assert_eq!(asked.len(), 1, "one question");
+        // The new principal and the old one, the review's deadline, the product's threshold (a test has no policy).
+        for said in ["codex", "claude", "20", "75"] {
+            assert!(asked[0].contains(said), "{said}: {}", asked[0]);
+        }
+        answer.yes.store(true, Ordering::SeqCst);
+        let saved = invoke(&window, "set_settings", change, origin()).expect("confirmed");
+        assert_eq!(saved["density"], "comfortable");
+        assert_eq!(
+            std::fs::read_to_string(dir.join("agents.toml")).unwrap(),
+            format!("principal = \"codex\"\n{mine}")
+        );
+        let view =
+            invoke(&window, "get_levers", json!({}), origin()).expect("get_levers is allowed");
+        assert_eq!(view["services"]["principal"], "codex");
+        assert_eq!(view["services"]["jobs"]["review"], "claude");
+        assert_eq!(view["consent"], false);
+        // The principal it is already asks nothing; an unknown service is refused before the core reads anything.
+        invoke(
+            &window,
+            "set_settings",
+            json!({ "settings": { "principal": "codex" } }),
+            origin(),
+        )
+        .expect("the same principal");
+        assert_eq!(answer.asked.lock().unwrap().len(), 2);
+        assert!(
+            invoke(
+                &window,
+                "set_settings",
+                json!({ "settings": { "principal": "gemini" } }),
+                origin()
+            )
+            .is_err()
+        );
+        assert_eq!(answer.asked.lock().unwrap().len(), 2);
+        // The levers are reversible: a test's have no folder and no tracker, and they ask nothing.
+        let budget = invoke(
+            &window,
+            "set_budget_levers",
+            json!({ "change": { "automatic_max_pct": 50 } }),
+            origin(),
+        );
+        assert!(budget.is_err(), "no folder in a test: {budget:?}");
+        let projects = invoke(
+            &window,
+            "set_project_levers",
+            json!({ "project_id": "alpha", "wip": 3 }),
+            origin(),
+        );
+        assert!(projects.is_err(), "no tracker in a test: {projects:?}");
+        assert!(
+            invoke(
+                &window,
+                "set_project_levers",
+                json!({ "project_id": "../x", "wip": 3 }),
+                origin()
+            )
+            .is_err()
+        );
+        assert_eq!(
+            invoke(&window, "get_project_levers", json!({}), origin()).unwrap(),
+            json!([])
+        );
+        assert_eq!(answer.asked.lock().unwrap().len(), 2, "no lever asked");
     }
 }
