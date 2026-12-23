@@ -14,6 +14,7 @@ pub mod checks;
 mod chronicler;
 pub mod clock;
 pub mod console;
+pub mod dailies;
 pub mod daily;
 pub mod decision;
 pub mod idea;

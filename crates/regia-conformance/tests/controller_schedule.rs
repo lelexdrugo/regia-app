@@ -3,8 +3,10 @@
 //! `target/`, an injected clock, the local time injected as UTC (so no case depends on the machine's zone: the
 //! prototype's `epoca` builds local instants for the same reason), and the chat's surface faked as `ChatFinta`.
 //!
-//! - The start by hand of the dailies (`giornalieri avvia`, F274) is #480's: a case starts them by writing the cursor
-//!   `avvia-giornalieri` as the prototype's `avvia_giornalieri` writes it, with its rule of one chat waiting.
+//! - The start by hand of the dailies (`giornalieri avvia`) is the product's own `start_dailies`, the function of
+//!   `dailies start` and of the app's button: the cases mixed with the ticks, and the prototype's own cases of
+//!   `avvia_giornalieri`, run on it. So do the schedule changed between two ticks, and the dailies left to open in
+//!   the brief without the chat's surface.
 //! - Also: D1 for the chat (#467/V8, `test_controller_lock_lanci.py`), the cursors written only by the lock's holder
 //!   (#582), and the record of a step launched on Orca (#467/V11).
 //!
@@ -30,8 +32,9 @@ use regia_controller::engine::{
     PrecheckRun, StateError, StepReceipt, Steps, TickError,
 };
 use regia_controller::schedule::{
-    Action, ChatAgent, ChatSurface, Operations, ScheduleState, Source, StoreSchedule, chat_open,
-    chat_surface_kind, last_launch, normalize, parse_days,
+    Action, ChatAgent, ChatSurface, DailiesSchedule, Operations, ScheduleState, Source, Start,
+    StartError, Started, StoreSchedule, chat_open, chat_surface_kind, last_launch, normalize,
+    parse_days, start_dailies,
 };
 use regia_exec::{Effort, ModelId};
 use regia_store::{
@@ -462,9 +465,9 @@ impl Case {
         .unwrap();
     }
 
-    /// The prototype's `avvia_giornalieri` at the clock's instant, as far as the tick reads it: the rule of one chat
-    /// waiting (`force` passes over it), the chat on the case's chat, and the cursor `avvia-giornalieri` written before
-    /// and after it. Its outcome's word.
+    /// The product's start by hand at the clock's instant, in place of the prototype's `avvia_giornalieri`: the rule of
+    /// one chat waiting (`force` passes over it), the chat on the case's chat, and the cursor `avvia-giornalieri`
+    /// written before and after it. Its outcome's word.
     fn start_by_hand(&self, force: bool) -> &'static str {
         start_by_hand(&self.store, &self.clock, &self.chat, &self.closings, force)
     }
@@ -484,60 +487,60 @@ fn empty_ports(store: &Store, clock: &ManualClock, holder: &Holder) -> Ports {
     }
 }
 
+/// The agent of the cases' chats, the prototype's `politica` of the cases: Claude, opus, high.
+fn agent() -> ChatAgent {
+    ChatAgent {
+        service: ServiceId::Claude,
+        model: Some(ModelId::parse("opus").unwrap()),
+        effort: Some(Effort::High),
+    }
+}
+
+/// The product's start by hand of the dailies at the clock's instant, the function of `dailies start` and of the app's
+/// button: `config`'s entry, the chat on `chat`, the closing files in `closings`, the case's folder as the regia's home.
+fn start_on(
+    config: &Value,
+    store: &Store,
+    clock: &ManualClock,
+    chat: &Arc<FakeChat>,
+    closings: &Path,
+    force: bool,
+) -> Result<Started, StartError> {
+    let source = Source::Document(config.clone());
+    let surface = ChatSurface::Open(chat.clone());
+    start_dailies(
+        &Start {
+            source: &source,
+            store,
+            chat: &surface,
+            agent: &agent(),
+            home: closings.parent(),
+            closings: Some(closings),
+            local: &utc_local,
+            now: clock.now().unix_secs_f64(),
+        },
+        force,
+    )
+}
+
+/// The prototype's word of a start's outcome.
+fn outcome_word(started: &Started) -> &'static str {
+    match started {
+        Started::Launched { .. } => "lanciata",
+        Started::HeldByPrevious { .. } => "precedente-aperta",
+        Started::Unavailable { .. } => "non-disponibile",
+        Started::LaunchFailed { .. } => "errore-lancio",
+    }
+}
+
 fn start_by_hand(
     store: &Store,
     clock: &ManualClock,
-    chat: &FakeChat,
+    chat: &Arc<FakeChat>,
     closings: &Path,
     force: bool,
 ) -> &'static str {
-    let started = cursor_name("avvia-giornalieri");
-    let before = store.cursor(&reserved(), &started).unwrap();
-    let before_map = before.as_object().cloned().unwrap_or_default();
-    let operations = store
-        .cursor(&reserved(), &cursor_name("operazioni"))
-        .unwrap();
-    let entry = operations["ops"]["giornalieri"]
-        .as_object()
-        .cloned()
-        .unwrap_or_default();
-    if !force && last_launch(&entry, &before_map).is_some_and(|last| chat_open(closings, &last)) {
-        return "precedente-aperta";
-    }
-    let now = clock.now();
-    let t = now.to_iso_seconds();
-    let today = &t[..10];
-    store
-        .write_cursor(
-            &reserved(),
-            &started,
-            json!({"v": 1, "giorno": today, "t": t, "esito": "in-corso", "origine": "avvia"}),
-        )
-        .unwrap();
-    let request = LaunchRequest::new(
-        ServiceId::Claude,
-        "giornalieri",
-        closings.parent().unwrap(),
-        "regia: giornalieri",
-    )
-    .unwrap();
-    match chat.launch(&request) {
-        Err(LaunchError::BeforeEffect(_)) => {
-            let back = if before.is_null() {
-                json!({"v": 1})
-            } else {
-                before
-            };
-            store.write_cursor(&reserved(), &started, back).unwrap();
-            "non-disponibile"
-        }
-        Err(LaunchError::AfterEffect(_)) => "errore-lancio",
-        Ok(receipt) => {
-            let done = json!({"v": 1, "giorno": today, "t": t, "esito": "lanciata", "origine": "avvia", "sessione": receipt.session});
-            store.write_cursor(&reserved(), &started, done).unwrap();
-            "lanciata"
-        }
-    }
+    outcome_word(&start_on(&dailies(), store, clock, chat, closings, force).expect("a start"))
 }
 
 /// The operations of a tick's line, as the prototype's `voci`: name and action.
@@ -1743,5 +1746,307 @@ fn a_step_launched_on_orca_keeps_its_marker_and_resumes_only_a_found_session() {
             json!("controller"),
             json!("2026-10-22T09:00:00Z")
         )
+    );
+}
+
+// ---------- the start by hand: the prototype's own cases of `avvia_giornalieri` ----------
+
+/// The dailies entry, off.
+fn dailies_off() -> Value {
+    json!({"operazioni": [{"nome": "giornalieri", "ora": "08:30", "giorni": "lun-ven", "azione": "chat", "prompt": "regia: giornalieri", "attiva": false}]})
+}
+
+impl Case {
+    /// The product's start by hand with `config`'s entry.
+    fn start_with(&self, config: &Value, force: bool) -> Result<Started, StartError> {
+        start_on(
+            config,
+            &self.store,
+            &self.clock,
+            &self.chat,
+            &self.closings,
+            force,
+        )
+    }
+
+    fn started_cursor(&self) -> Value {
+        self.store
+            .cursor(&reserved(), &cursor_name("avvia-giornalieri"))
+            .unwrap()
+    }
+}
+
+/// `test_avvia_sopra_una_chat_aperta_si_ferma_e_con_forza_lancia`.
+#[test]
+fn a_start_over_an_open_chat_stops_and_with_force_it_launches() {
+    let mut case = Case::new("start-over-open", Setup::of(dailies()));
+    case.at(22, 8, 40);
+    case.move_to(22, 11, 0);
+    match case.start_with(&dailies(), false).unwrap() {
+        Started::HeldByPrevious {
+            launched_at,
+            closing_file,
+        } => {
+            assert_eq!(
+                launched_at,
+                instant(22, 8, 40),
+                "the chat of 8:40 is not closed"
+            );
+            assert_eq!(closing_file, case.closings.join(closing_name(22, 8, 40)));
+        }
+        other => panic!("{other:?}"),
+    }
+    assert_eq!(case.chat.calls(), 1);
+    assert_eq!(
+        case.start_by_hand(true),
+        "lanciata",
+        "forced: two chats, because the owner asked for it"
+    );
+    assert_eq!(case.chat.calls(), 2);
+}
+
+/// `test_avvia_con_la_precedente_chiusa_lancia_e_aggiorna_il_riferimento`, and the cursor as the prototype writes it.
+#[test]
+fn a_start_with_the_previous_one_closed_launches_and_moves_the_reference() {
+    let case = Case::new("start-closed", Setup::of(dailies()));
+    case.move_to(22, 9, 0);
+    assert_eq!(case.start_by_hand(false), "lanciata");
+    assert_eq!(
+        case.started_cursor(),
+        json!({"v": 1, "giorno": "2026-10-22", "t": "2026-10-22T09:00:00Z", "esito": "lanciata", "origine": "avvia", "sessione": "chat-1"})
+    );
+    assert_eq!(
+        case.start_by_hand(false),
+        "precedente-aperta",
+        "two starts in a row: the second opens nothing"
+    );
+    case.close(22, 9, 2);
+    assert_eq!(case.start_by_hand(false), "lanciata");
+    assert_eq!(case.chat.calls(), 2);
+    let call = case.chat.calls.lock().unwrap()[0].clone();
+    assert_eq!(
+        (call.label.as_str(), call.prompt.as_str(), call.service),
+        ("giornalieri", "regia: giornalieri", ServiceId::Claude)
+    );
+    assert_eq!(
+        (call.model.as_ref().map(ModelId::as_str), call.effort),
+        (Some("opus"), Some(Effort::High))
+    );
+}
+
+/// `test_avvia_funziona_con_l_operazione_spenta`.
+#[test]
+fn a_start_works_with_the_operation_off() {
+    let mut case = Case::new("start-off", Setup::of(dailies_off()));
+    case.move_to(22, 9, 0);
+    assert_eq!(
+        outcome_word(&case.start_with(&dailies_off(), false).unwrap()),
+        "lanciata"
+    );
+    assert_eq!(
+        voices(&case.at(22, 9, 30)),
+        pairs(&[]),
+        "off: the controller does nothing"
+    );
+    assert_eq!(case.chat.calls(), 1);
+}
+
+/// `test_avvia_senza_orca_non_apre_nulla_e_lascia_il_cursore_com_era`.
+#[test]
+fn a_start_without_the_chat_s_surface_opens_nothing_and_leaves_the_cursor_as_it_was() {
+    let case = Case::new(
+        "start-unavailable",
+        Setup {
+            chat: Some(vec![
+                Chat::NotAvailable("the chats' host is not reachable"),
+                Chat::Opens,
+            ]),
+            ..Setup::of(dailies())
+        },
+    );
+    case.move_to(22, 9, 0);
+    let before = case.started_cursor();
+    match case.start_with(&dailies(), false).unwrap() {
+        Started::Unavailable { reason } => assert!(reason.contains("not reachable"), "{reason}"),
+        other => panic!("{other:?}"),
+    }
+    let or_v1 = |value: Value| {
+        if value.is_null() {
+            json!({"v": 1})
+        } else {
+            value
+        }
+    };
+    assert_eq!(or_v1(case.started_cursor()), or_v1(before));
+    assert_eq!(
+        case.registry.launched.load(Ordering::SeqCst),
+        0,
+        "no step, and no session with nobody in front of it"
+    );
+    assert_eq!(
+        case.start_by_hand(false),
+        "lanciata",
+        "back again: no sign of the attempt that failed"
+    );
+}
+
+/// `test_avvia_con_un_errore_dopo_l_effetto_non_si_ripete`.
+#[test]
+fn a_start_with_an_error_after_the_effect_is_not_repeated() {
+    let case = Case::new(
+        "start-after-effect",
+        Setup {
+            chat: Some(vec![Chat::FailsAfter(
+                "orca agent launch returned no session",
+            )]),
+            ..Setup::of(dailies())
+        },
+    );
+    case.move_to(22, 9, 0);
+    assert_eq!(case.start_by_hand(false), "errore-lancio");
+    assert_eq!(
+        case.start_by_hand(false),
+        "precedente-aperta",
+        "the chat may exist: look first"
+    );
+    assert_eq!(case.started_cursor()["esito"], "in-corso");
+}
+
+/// `test_avvia_senza_la_voce_giornalieri_e_un_errore_d_uso`.
+#[test]
+fn a_start_without_the_dailies_entry_is_a_wrong_use() {
+    let case = Case::new("start-no-entry", Setup::of(dailies()));
+    let outcome = case.start_with(&json!({"operazioni": []}), false);
+    assert!(
+        matches!(outcome, Err(StartError::NoEntry { .. })),
+        "{outcome:?}"
+    );
+    assert_eq!(case.chat.calls(), 0);
+    assert_eq!(case.started_cursor(), Value::Null, "nothing written");
+}
+
+/// A second start while the first one's chat opens waits, then finds that chat open: one chat, as two clicks on the
+/// app's button must give.
+#[test]
+fn two_starts_at_once_open_one_chat() {
+    let case = Case::new("two-starts", Setup::of(dailies()));
+    case.move_to(22, 9, 0);
+    *case.chat.during.lock().unwrap() = Some(Box::new(|| {
+        std::thread::sleep(std::time::Duration::from_millis(300));
+    }));
+    let mut outcomes: Vec<&str> = std::thread::scope(|scope| {
+        let both: Vec<_> = (0..2)
+            .map(|_| {
+                let (store, clock, chat, closings) = (
+                    case.store.clone(),
+                    case.clock.clone(),
+                    case.chat.clone(),
+                    case.closings.clone(),
+                );
+                scope.spawn(move || start_by_hand(&store, &clock, &chat, &closings, false))
+            })
+            .collect();
+        both.into_iter().map(|one| one.join().unwrap()).collect()
+    });
+    outcomes.sort_unstable();
+    assert_eq!(outcomes, ["lanciata", "precedente-aperta"]);
+    assert_eq!(case.chat.calls(), 1);
+}
+
+// ---------- the schedule changed from the app's settings ----------
+
+/// A configuration of the shape of the dossier's, synthetic: Windows line ends, a note with accents that names the
+/// dailies' words as text, an operation before and one after the dailies.
+const CONFIG: &str = "{\r\n  \"_nota\": \"Operazioni a orario: «giornalieri» alle 9; \\\"nome\\\": \\\"giornalieri\\\", \\\"ora\\\": \\\"09:00\\\" è solo testo.\",\r\n  \"operazioni\": [\r\n    {\"nome\": \"sera\", \"ora\": \"18:00\", \"giorni\": \"tutti\", \"azione\": \"chat\", \"prompt\": \"regia: brief\", \"attiva\": false},\r\n    {\r\n      \"nome\": \"giornalieri\",\r\n      \"ora\": \"09:00\",\r\n      \"giorni\": \"lun-ven\",\r\n      \"azione\": \"chat\",\r\n      \"prompt\": \"regia: giornalieri\",\r\n      \"attiva\": true\r\n    },\r\n    {\"nome\": \"cronista\", \"ora\": \"19:00\", \"giorni\": \"tutti\", \"azione\": \"cronista\"}\r\n  ]\r\n}\r\n";
+
+/// Acceptance 1: the hour changed from the app's settings, through the function its command calls, holds at the
+/// controller's next tick, on the same controller: no restart. The file changes in the dailies' hour only.
+#[test]
+fn the_hour_changed_from_the_settings_holds_at_the_next_tick_without_a_restart() {
+    let home = regia_conformance::prepare_state_dir("schedule-home-hour");
+    let file = home.join("config").join("controller.json");
+    fs::create_dir_all(file.parent().unwrap()).unwrap();
+    fs::write(&file, CONFIG).unwrap();
+    let mut case = Case::new(
+        "hour-changed",
+        Setup {
+            config: Source::File(file.clone()),
+            ..Setup::of(dailies())
+        },
+    );
+    assert_eq!(voices(&case.at(22, 8, 45)), pairs(&[]), "09:00: not yet");
+    let schedule = DailiesSchedule {
+        hour: (8, 30),
+        days: WEEKDAYS.into_iter().collect(),
+        active: true,
+    };
+    assert_eq!(
+        regia_runtime::dailies::set_schedule_in(&home, &schedule),
+        Ok(true)
+    );
+    assert_eq!(
+        fs::read_to_string(&file).unwrap(),
+        CONFIG.replacen("\"ora\": \"09:00\",\r\n", "\"ora\": \"08:30\",\r\n", 1),
+        "the dailies' hour changed, and no other byte"
+    );
+    assert_eq!(
+        voices(&case.at(22, 8, 46)),
+        pairs(&[("giornalieri", "lanciata")]),
+        "the new hour holds at the next tick of the same controller"
+    );
+    assert_eq!(case.chat.calls(), 1);
+    assert_eq!(
+        regia_runtime::dailies::set_schedule_in(&home, &schedule),
+        Ok(false),
+        "the same schedule again writes nothing"
+    );
+}
+
+/// Acceptance 2: without the chat's surface the dailies of today stay to open in the brief, and the button opens
+/// nothing in their place: the brief still says it after a start by hand that found no surface.
+#[test]
+fn without_the_chat_s_surface_the_dailies_stay_to_open_in_the_brief() {
+    let mut case = Case::new(
+        "brief-to-open",
+        Setup {
+            chat: Some(vec![Chat::NotAvailable("the chats' host is not reachable")]),
+            ..Setup::of(dailies())
+        },
+    );
+    let to_open = |case: &Case, record: &Value| -> Vec<Value> {
+        let folder = case.folder.join("brief");
+        fs::create_dir_all(&folder).unwrap();
+        fs::write(
+            folder.join("controller-stato.json"),
+            case.status(record).to_string(),
+        )
+        .unwrap();
+        let now = DateTime::parse_from_rfc3339(&instant(22, 9, 20)).unwrap();
+        regia_runtime::console::brief_controller(&folder, now, date(22))
+            .map(|warnings| {
+                warnings
+                    .to_open
+                    .iter()
+                    .map(|entry| entry["name"].clone())
+                    .collect()
+            })
+            .unwrap_or_default()
+    };
+    let record = case.at(22, 9, 0);
+    assert_eq!(voices(&record), pairs(&[("giornalieri", "da-aprire")]));
+    assert_eq!(to_open(&case, &record), [json!("giornalieri")]);
+    case.move_to(22, 9, 5);
+    assert_eq!(case.start_by_hand(false), "non-disponibile");
+    let record = case.at(22, 9, 15);
+    assert_eq!(voices(&record), pairs(&[("giornalieri", "da-aprire")]));
+    assert_eq!(
+        to_open(&case, &record),
+        [json!("giornalieri")],
+        "still to open in the brief"
+    );
+    assert_eq!(
+        case.registry.launched.load(Ordering::SeqCst),
+        0,
+        "no session with nobody in front of it"
     );
 }
