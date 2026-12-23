@@ -444,7 +444,10 @@
    "campo_progetto": false,
    "resta": null,
    "assoluto": null,
-   "decisioni": null
+   "decisioni": null,
+   "dispatch_orca": null,
+   "prove": null,
+   "harness": null
   }
  },
  {
@@ -493,7 +496,10 @@
    "campo_progetto": false,
    "resta": null,
    "assoluto": null,
-   "decisioni": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+   "decisioni": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+   "dispatch_orca": null,
+   "prove": null,
+   "harness": null
   }
  },
  {
@@ -542,7 +548,10 @@
    "campo_progetto": false,
    "resta": null,
    "assoluto": null,
-   "decisioni": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+   "decisioni": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+   "dispatch_orca": null,
+   "prove": null,
+   "harness": null
   }
  },
  {
@@ -611,7 +620,10 @@
       "piccola"
      ]
     }
-   ]
+   ],
+   "dispatch_orca": null,
+   "prove": null,
+   "harness": null
   }
  },
  {
@@ -687,7 +699,10 @@
       }
      ]
     }
-   ]
+   ],
+   "dispatch_orca": null,
+   "prove": null,
+   "harness": null
   }
  },
  {
@@ -750,7 +765,10 @@
    "campo_progetto": false,
    "resta": null,
    "assoluto": null,
-   "decisioni": null
+   "decisioni": null,
+   "dispatch_orca": null,
+   "prove": null,
+   "harness": null
   }
  },
  {
@@ -799,7 +817,10 @@
    "campo_progetto": false,
    "resta": null,
    "assoluto": null,
-   "decisioni": null
+   "decisioni": null,
+   "dispatch_orca": null,
+   "prove": null,
+   "harness": null
   }
  },
  {
@@ -848,7 +869,10 @@
    "campo_progetto": false,
    "resta": null,
    "assoluto": null,
-   "decisioni": null
+   "decisioni": null,
+   "dispatch_orca": null,
+   "prove": null,
+   "harness": null
   }
  },
  {
@@ -897,7 +921,10 @@
    "campo_progetto": false,
    "resta": null,
    "assoluto": null,
-   "decisioni": null
+   "decisioni": null,
+   "dispatch_orca": null,
+   "prove": null,
+   "harness": null
   }
  },
  {
@@ -946,7 +973,10 @@
    "campo_progetto": false,
    "resta": null,
    "assoluto": null,
-   "decisioni": null
+   "decisioni": null,
+   "dispatch_orca": null,
+   "prove": null,
+   "harness": null
   }
  },
  {
@@ -995,7 +1025,10 @@
    "campo_progetto": false,
    "resta": null,
    "assoluto": null,
-   "decisioni": null
+   "decisioni": null,
+   "dispatch_orca": null,
+   "prove": null,
+   "harness": null
   }
  },
  {
@@ -1044,7 +1077,10 @@
    "campo_progetto": false,
    "resta": null,
    "assoluto": null,
-   "decisioni": null
+   "decisioni": null,
+   "dispatch_orca": null,
+   "prove": null,
+   "harness": null
   }
  },
  {
@@ -1093,7 +1129,10 @@
    "campo_progetto": false,
    "resta": null,
    "assoluto": null,
-   "decisioni": null
+   "decisioni": null,
+   "dispatch_orca": null,
+   "prove": null,
+   "harness": null
   }
  },
  {
@@ -1149,7 +1188,10 @@
       30001
      ]
     ]
-   }
+   },
+   "dispatch_orca": null,
+   "prove": null,
+   "harness": null
   }
  },
  {
@@ -1205,7 +1247,10 @@
       30001
      ]
     ]
-   }
+   },
+   "dispatch_orca": null,
+   "prove": null,
+   "harness": null
   }
  },
  {
@@ -1271,7 +1316,10 @@
      }
     ]
    },
-   "decisioni": null
+   "decisioni": null,
+   "dispatch_orca": null,
+   "prove": null,
+   "harness": null
   }
  },
  {
@@ -1323,7 +1371,83 @@
     "report": [],
     "decisioni": null
    },
-   "decisioni": null
+   "decisioni": null,
+   "dispatch_orca": null,
+   "prove": null,
+   "harness": null
+  }
+ },
+ {
+  "fn": "controlla_progetto",
+  "args": {
+   "progetto": "regia",
+   "adesso": {
+    "$datetime": "2026-11-25T19:00:00+00:00"
+   },
+   "soglie": {
+    "inbox_giorni": 7,
+    "approvato_giorni": 21,
+    "in_corso_fermo_giorni": 3,
+    "finestra_commenti_giorni": 14,
+    "max_voci_brief": 10,
+    "decisioni_tetto_caratteri": 30000
+   },
+   "aperte": {},
+   "issues": null,
+   "commenti": null,
+   "stato": null,
+   "stato_precedente": null,
+   "domande": null,
+   "con_report": null,
+   "lease_vive": null,
+   "solo_aperte_tolte": false,
+   "campo_progetto": false,
+   "resta": null,
+   "assoluto": null,
+   "decisioni": null,
+   "dispatch_orca": [],
+   "prove": null,
+   "harness": null
+  }
+ },
+ {
+  "fn": "controlla_progetto",
+  "args": {
+   "progetto": "regia",
+   "adesso": {
+    "$datetime": "2026-11-25T19:00:00+00:00"
+   },
+   "soglie": {
+    "inbox_giorni": 7,
+    "approvato_giorni": 21,
+    "in_corso_fermo_giorni": 3,
+    "finestra_commenti_giorni": 14,
+    "max_voci_brief": 10,
+    "decisioni_tetto_caratteri": 30000
+   },
+   "aperte": {},
+   "issues": null,
+   "commenti": null,
+   "stato": null,
+   "stato_precedente": null,
+   "domande": null,
+   "con_report": null,
+   "lease_vive": null,
+   "solo_aperte_tolte": false,
+   "campo_progetto": false,
+   "resta": null,
+   "assoluto": null,
+   "decisioni": null,
+   "dispatch_orca": [
+    {
+     "titolo": "dispatch1 word word",
+     "inizio": {
+      "$datetime": "2026-09-16T19:00:00+00:00"
+     }
+    }
+   ],
+   "prove": null,
+   "harness": null
   }
  },
  {
@@ -1331,7 +1455,113 @@
   "args": {
    "progetto": "p",
    "adesso": {
-    "$datetime": "2026-11-25T20:23:58.851701+00:00"
+    "$datetime": "2026-11-25T19:00:00+00:00"
+   },
+   "soglie": {
+    "inbox_giorni": 7,
+    "approvato_giorni": 21,
+    "in_corso_fermo_giorni": 3,
+    "finestra_commenti_giorni": 14,
+    "max_voci_brief": 10,
+    "decisioni_tetto_caratteri": 30000
+   },
+   "aperte": {},
+   "issues": null,
+   "commenti": null,
+   "stato": "- ✋ x\n",
+   "stato_precedente": null,
+   "domande": null,
+   "con_report": null,
+   "lease_vive": null,
+   "solo_aperte_tolte": false,
+   "campo_progetto": false,
+   "resta": null,
+   "assoluto": null,
+   "decisioni": null,
+   "dispatch_orca": [
+    {
+     "titolo": "dispatch6",
+     "inizio": {
+      "$datetime": "2026-10-26T19:00:00+00:00"
+     }
+    }
+   ],
+   "prove": null,
+   "harness": null
+  }
+ },
+ {
+  "fn": "controlla_progetto",
+  "args": {
+   "progetto": "p",
+   "adesso": {
+    "$datetime": "2026-11-25T19:00:00+00:00"
+   },
+   "soglie": {
+    "inbox_giorni": 7,
+    "approvato_giorni": 21,
+    "in_corso_fermo_giorni": 3,
+    "finestra_commenti_giorni": 14,
+    "max_voci_brief": 10,
+    "decisioni_tetto_caratteri": 30000
+   },
+   "aperte": {},
+   "issues": null,
+   "commenti": null,
+   "stato": "- ✋ x\n",
+   "stato_precedente": null,
+   "domande": null,
+   "con_report": null,
+   "lease_vive": null,
+   "solo_aperte_tolte": false,
+   "campo_progetto": false,
+   "resta": null,
+   "assoluto": null,
+   "decisioni": null,
+   "dispatch_orca": null,
+   "prove": null,
+   "harness": null
+  }
+ },
+ {
+  "fn": "controlla_progetto",
+  "args": {
+   "progetto": "regia",
+   "adesso": {
+    "$datetime": "2026-11-25T19:00:00+00:00"
+   },
+   "soglie": {
+    "inbox_giorni": 7,
+    "approvato_giorni": 21,
+    "in_corso_fermo_giorni": 3,
+    "finestra_commenti_giorni": 14,
+    "max_voci_brief": 10,
+    "decisioni_tetto_caratteri": 30000
+   },
+   "aperte": {},
+   "issues": null,
+   "commenti": null,
+   "stato": null,
+   "stato_precedente": null,
+   "domande": null,
+   "con_report": null,
+   "lease_vive": null,
+   "solo_aperte_tolte": false,
+   "campo_progetto": false,
+   "resta": null,
+   "assoluto": null,
+   "decisioni": null,
+   "dispatch_orca": null,
+   "prove": null,
+   "harness": null
+  }
+ },
+ {
+  "fn": "controlla_progetto",
+  "args": {
+   "progetto": "p",
+   "adesso": {
+    "$datetime": "2026-12-23T21:26:58.556543+00:00"
    },
    "soglie": {
     "inbox_giorni": 7,
@@ -1359,8 +1589,8 @@
      "state": "OPEN",
      "stato": "Inbox",
      "url": "u2",
-     "createdAt": "2026-11-25T20:23:58.851701+00:00",
-     "updatedAt": "2026-11-25T20:23:58.851701+00:00"
+     "createdAt": "2026-12-23T21:26:58.556543+00:00",
+     "updatedAt": "2026-12-23T21:26:58.556543+00:00"
     }
    ],
    "commenti": null,
@@ -1373,7 +1603,10 @@
    "campo_progetto": false,
    "resta": null,
    "assoluto": null,
-   "decisioni": null
+   "decisioni": null,
+   "dispatch_orca": null,
+   "prove": null,
+   "harness": null
   }
  },
  {
@@ -1381,7 +1614,7 @@
   "args": {
    "progetto": "p",
    "adesso": {
-    "$datetime": "2026-11-25T20:23:58.851701+00:00"
+    "$datetime": "2026-12-23T21:26:58.556543+00:00"
    },
    "soglie": {
     "inbox_giorni": 7,
@@ -1409,8 +1642,8 @@
      "state": "OPEN",
      "stato": "Inbox",
      "url": "u2",
-     "createdAt": "2026-11-25T20:23:58.851701+00:00",
-     "updatedAt": "2026-11-25T20:23:58.851701+00:00"
+     "createdAt": "2026-12-23T21:26:58.556543+00:00",
+     "updatedAt": "2026-12-23T21:26:58.556543+00:00"
     }
    ],
    "commenti": null,
@@ -1423,7 +1656,10 @@
    "campo_progetto": true,
    "resta": null,
    "assoluto": null,
-   "decisioni": null
+   "decisioni": null,
+   "dispatch_orca": null,
+   "prove": null,
+   "harness": null
   }
  },
  {
@@ -1669,6 +1905,154 @@
    "progetto": "regia",
    "tetto": 30000,
    "percorso": ".regia/decisioni.md"
+  }
+ },
+ {
+  "fn": "dispatch_fuori_perimetro",
+  "args": {
+   "dispatch": [
+    {
+     "titolo": "dispatch1 word word",
+     "inizio": {
+      "$datetime": "2026-09-16T11:48:00+00:00"
+     }
+    }
+   ],
+   "progetto": "regia",
+   "adesso": {
+    "$datetime": "2026-11-25T19:00:00+00:00"
+   },
+   "giorni": 7
+  }
+ },
+ {
+  "fn": "dispatch_fuori_perimetro",
+  "args": {
+   "dispatch": [
+    {
+     "titolo": "dispatch8 word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word",
+     "inizio": {
+      "$datetime": "2026-11-15T19:00:00+00:00"
+     }
+    }
+   ],
+   "progetto": "regia",
+   "adesso": {
+    "$datetime": "2026-11-25T19:00:00+00:00"
+   },
+   "giorni": 7
+  }
+ },
+ {
+  "fn": "dispatch_fuori_perimetro",
+  "args": {
+   "dispatch": [
+    {
+     "titolo": "dispatch2",
+     "inizio": {
+      "$datetime": "2026-11-16T19:00:00+00:00"
+     }
+    },
+    {
+     "titolo": "dispatch3",
+     "inizio": {
+      "$datetime": "2026-10-26T19:00:00+00:00"
+     }
+    },
+    {
+     "titolo": "dispatch4 word",
+     "inizio": null
+    },
+    {
+     "titolo": "dispatch5",
+     "inizio": {
+      "$datetime": "2026-11-24T19:00:00+00:00"
+     }
+    }
+   ],
+   "progetto": "regia",
+   "adesso": {
+    "$datetime": "2026-11-25T19:00:00+00:00"
+   },
+   "giorni": 7
+  }
+ },
+ {
+  "fn": "dispatch_fuori_perimetro",
+  "args": {
+   "dispatch": [
+    {
+     "titolo": "dispatch6",
+     "inizio": {
+      "$datetime": "2026-11-18T19:00:00+00:00"
+     }
+    }
+   ],
+   "progetto": "regia",
+   "adesso": {
+    "$datetime": "2026-11-25T19:00:00+00:00"
+   },
+   "giorni": 7
+  }
+ },
+ {
+  "fn": "dispatch_fuori_perimetro",
+  "args": {
+   "dispatch": [
+    {
+     "titolo": "dispatch7 word",
+     "inizio": {
+      "$datetime": "2026-11-18T21:24:00+00:00"
+     }
+    },
+    {
+     "titolo": "dispatch1 word word",
+     "inizio": {
+      "$datetime": "2026-11-18T16:36:00+00:00"
+     }
+    }
+   ],
+   "progetto": "regia",
+   "adesso": {
+    "$datetime": "2026-11-25T19:00:00+00:00"
+   },
+   "giorni": 7
+  }
+ },
+ {
+  "fn": "dispatch_fuori_perimetro",
+  "args": {
+   "dispatch": [
+    {
+     "titolo": "dispatch7 word",
+     "inizio": {
+      "$datetime": "2026-11-18T21:24:00+00:00"
+     }
+    }
+   ],
+   "progetto": "regia",
+   "adesso": {
+    "$datetime": "2026-11-25T19:00:00+00:00"
+   },
+   "giorni": 7
+  }
+ },
+ {
+  "fn": "dispatch_fuori_perimetro",
+  "args": {
+   "dispatch": [
+    {
+     "titolo": "dispatch6",
+     "inizio": {
+      "$datetime": "2026-11-23T19:00:00+00:00"
+     }
+    }
+   ],
+   "progetto": "regia",
+   "adesso": {
+    "$datetime": "2026-11-25T19:00:00+00:00"
+   },
+   "giorni": 1
   }
  },
  {

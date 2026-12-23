@@ -5,6 +5,8 @@
 //! The rules are `regia-core`'s and their wiring `regia-runtime`'s (`checks.rs`), which the brief shares (#450): the
 //! tracker, the leases and each project's folder, read only. The JSON is the contract; the findings' texts and
 //! reasons and the warnings are the prototype's sentences, data that pass as they are. The text is the catalog's.
+//! `check` reads the dispatches of the app of agents that no task claims; `step finish` does not, as it must not
+//! depend on that app.
 
 use std::path::PathBuf;
 
@@ -13,7 +15,9 @@ use clap::Parser;
 use regia_core::checks::{self, CheckId, Finding};
 use regia_core::{ReferenceKind, resolve};
 use regia_i18n::Catalog;
-use regia_runtime::checks::{Mode, Outcome, Project, Tracked, compute, read_comments, thresholds};
+use regia_runtime::checks::{
+    DispatchReader, Mode, Outcome, Project, Tracked, compute, read_comments, thresholds,
+};
 use regia_runtime::project_folder;
 use serde_json::{Value, json};
 
@@ -70,17 +74,24 @@ fn read_tracker() -> Result<Tracked, String> {
     regia_runtime::checks::read_tracker(crate::tracker_config()?)
 }
 
-/// The checks of `projects` at the CLI's clock, with the comments read for them.
+/// The checks of `projects` at the CLI's clock, with the comments read for them and the dispatches of `dispatches`.
 fn run_checks(
     tracked: &Tracked,
     projects: &[Project],
     mode: Mode,
     thresholds: &regia_core::Thresholds,
+    dispatches: Option<DispatchReader<'_>>,
 ) -> Result<Outcome, String> {
     let now = now()?;
-    compute(tracked, projects, mode, now, thresholds, || {
-        read_comments(&tracked.tracker, now, thresholds)
-    })
+    compute(
+        tracked,
+        projects,
+        mode,
+        now,
+        thresholds,
+        || read_comments(&tracked.tracker, now, thresholds),
+        dispatches,
+    )
 }
 
 fn now() -> Result<DateTime<Utc>, String> {
@@ -118,7 +129,13 @@ fn check(args: &CheckArgs, catalog: &Catalog) -> Result<u8, String> {
     } else {
         Mode::Commit
     };
-    let outcome = run_checks(&tracked, &projects, mode, &thresholds)?;
+    let outcome = run_checks(
+        &tracked,
+        &projects,
+        mode,
+        &thresholds,
+        Some(&regia_agents::unclaimed_dispatches),
+    )?;
     if args.json {
         print_json(
             &json!({"findings": outcome.findings, "per_check": checks::per_check(&outcome.findings), "warnings": outcome.warnings}),
@@ -205,7 +222,8 @@ pub(crate) fn step_checks(
         if projects.is_empty() {
             return Err(unknown(project));
         }
-        run_checks(&tracked, &projects, Mode::Step, &thresholds)
+        // No reader of the dispatches: the step must not depend on the app of agents.
+        run_checks(&tracked, &projects, Mode::Step, &thresholds, None)
     };
     match run() {
         Ok(outcome) => {
