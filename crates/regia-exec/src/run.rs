@@ -105,6 +105,9 @@ const GIT_READS: &[(&str, &str)] = &[
     ("GIT_CONFIG_VALUE_0", "false"),
 ];
 
+/// Inherited by the system's terminal and by no other program: what a window needs to show on a Linux desktop.
+const TERMINAL: &[&str] = &["DISPLAY", "WAYLAND_DISPLAY", "XAUTHORITY"];
+
 /// Inherited by `git` and by no other program: the agent's socket, which a push over SSH asks, and the
 /// folder of gpg, which a signed commit reads. A socket and a folder are not secrets (rule 4).
 const GIT_USER: &[&str] = &["SSH_AUTH_SOCK", "GNUPGHOME"];
@@ -150,6 +153,12 @@ fn inherits(program: Program, name: &OsStr) -> bool {
             Program::Codex => name == "CODEX_HOME",
             Program::Git => GIT_USER.contains(&name.as_str()),
             Program::Orca => false,
+            // A window of the system: its display, and the agents' folders the session started in it reads.
+            Program::Terminal => {
+                TERMINAL.contains(&name.as_str())
+                    || name == "CLAUDE_CONFIG_DIR"
+                    || name == "CODEX_HOME"
+            }
         }
 }
 
@@ -158,7 +167,7 @@ fn forced(program: Program, writes: bool) -> Vec<(&'static str, &'static str)> {
         Program::Gh | Program::Python => &[GH],
         Program::Git if writes => &[GIT],
         Program::Git => &[GIT, GIT_READS],
-        Program::Claude | Program::Codex | Program::Orca => &[],
+        Program::Claude | Program::Codex | Program::Orca | Program::Terminal => &[],
     };
     list.concat()
 }

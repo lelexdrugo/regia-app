@@ -29,13 +29,14 @@ mod policy;
 pub mod suspension;
 mod usage;
 mod wake;
+pub mod watch;
 
 pub use chats::{
     CHAT_ENTRYPOINT, ChatHost, DryMessenger, Known, Messenger, NoChatHost, OrcaChats, WakeChannel,
     chat_host, chat_wake_command, coordinated_workers, messenger, session_by_marker, worker_ids,
     worker_wake_command,
 };
-pub use cli::{Cli, ResumeRequest, Resumed, WAKE_PROMPT, Waits};
+pub use cli::{Cli, Held, ResumeRequest, Resumed, WAKE_PROMPT, Waits};
 pub use gates::{Gate, GateError, Gates};
 pub use https::{Https, TIMEOUT};
 pub use launch::{
