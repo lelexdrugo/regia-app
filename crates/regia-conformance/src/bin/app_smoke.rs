@@ -2,19 +2,66 @@
 //! brief the CLI prints: the same tasks in the same order, the catalog's headings, and hostile titles
 //! as plain text. The app must be built with its `smoke` feature, which reports the DOM and exits.
 //!
+//! On Linux and macOS the first language's run also shows the moviola's views, and this photographs each with
+//! the system's screenshot tool into `shots/` of the run's state folder (#597 of the dossier): ImageMagick's
+//! `import` on the X display, Xvfb's on CI, and `screencapture` on macOS. Windows has no such tool here, and the
+//! run says the views were not photographed. The tracker's Objectives point at the moviola's fixtures, so the
+//! views have a story to show.
+//!
 //!     cargo run -p regia-conformance --bin app-smoke
 
+use std::collections::BTreeSet;
+use std::fs;
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::time::{Duration, Instant};
 
-use regia_conformance::{Case, bin_dir, fixture_for_rust, prepare_state_dir, read_json, run_rust};
-use regia_exec::Limits;
+use regia_conformance::{
+    Case, bin_dir, fixture_for_rust, fixtures_root, prepare_state_dir, read_json, run_rust,
+};
+use regia_core::{base_labels, registry_key, registry_marker};
+use regia_exec::{ExecError, Launch, Limits, Output};
 use regia_i18n::{Catalog, Language};
 use regia_identity::env_var;
 use serde::Deserialize;
-use serde_json::Value;
+use serde_json::{Value, json};
 
-const TIMEOUT: Duration = Duration::from_secs(120);
+/// A language's run, the views included; the app's own watchdog ends a run that never reports before this.
+const TIMEOUT: Duration = Duration::from_secs(180);
+
+/// The view the checks leave the app on, photographed first.
+const FIRST: &str = "brief";
+
+/// The moviola's views photographed after the brief, in order: the name of each, the address that shows it, and a
+/// selector that matches once it shows its data. All are of `alpha`, one of the moviola's fixtures: the portfolio;
+/// the lanes with the overview (the filters, the strip of the time window, the panel at the playhead, the
+/// directions); the filters at work with a lane chosen; a search with its results; and a moment's frame, last
+/// because a moment opened stays chosen when the address moves on.
+const VIEWS: [(&str, &str, &str); 5] = [
+    ("projects", "#/moviola", "li[data-project=\"alpha\"]"),
+    (
+        "lanes",
+        "#/moviola/alpha",
+        "#moviola-status[data-selected=\"\"]",
+    ),
+    (
+        "filters",
+        "#/moviola/alpha?filters=advanced&hide=gate&lane=probe-b",
+        "#moviola-found:not([data-count=\"0\"])",
+    ),
+    ("search", "#/moviola/alpha?q=probe", ".results-list li"),
+    (
+        "moment",
+        "#/moviola/alpha/01JCM300000000000000000000",
+        "#moviola-status[data-selected=\"01JCM300000000000000000000\"]",
+    ),
+];
+
+/// The projects of the moviola's fixtures that the core case's Objectives point at, in their order, with a title.
+const PROJECTS: [(&str, &str); 2] = [
+    ("alpha", "Alpha, a synthetic project"),
+    ("gamma", "Gamma, with no story yet"),
+];
 
 #[derive(Debug, Deserialize)]
 struct Report {
@@ -35,7 +82,172 @@ fn numbers(section: &Value) -> Vec<u64> {
         .collect()
 }
 
-fn check(language: Language, case: &Case, expected: &Value) -> Result<(), String> {
+/// The core case's tracker with a registry in the body of its Objectives, each pointing at a project of the
+/// moviola's fixtures by its folder at run time: the app's `list_projects` keeps the projects whose folder is on
+/// this machine. The brief does not read an Objective's body, and the CLI reads this same tracker.
+fn tracker_with_registry(responses: &Path) -> PathBuf {
+    let objective = base_labels()
+        .into_iter()
+        .find(|label| label.id == "type:objective")
+        .expect("the Objectives' label")
+        .name;
+    let folders = fixtures_root().join("moviola").join("projects");
+    let mut tracker: Value = read_json(responses);
+    let mut projects = PROJECTS.iter();
+    let pages = tracker["issue_pages"]
+        .as_array_mut()
+        .expect("the pages of issues");
+    for issue in pages.iter_mut().flat_map(|page| {
+        page["repository"]["issues"]["nodes"]
+            .as_array_mut()
+            .expect("a page's issues")
+    }) {
+        let labels = issue["labels"]["nodes"].as_array();
+        if !labels.is_some_and(|labels| labels.iter().any(|label| label["name"] == *objective)) {
+            continue;
+        }
+        let Some((id, title)) = projects.next() else {
+            break;
+        };
+        issue["body"] = json!(format!(
+            "<!-- {}\n{}: {id}\n{}: {}\n{}: {title}\n-->\n",
+            registry_marker(),
+            registry_key("id"),
+            registry_key("folder"),
+            folders.join(id).display(),
+            registry_key("title"),
+        ));
+    }
+    assert!(
+        projects.next().is_none(),
+        "the core case has an Objective for each project of the moviola's fixtures"
+    );
+    let path = prepare_state_dir("smoke-tracker").join("responses.json");
+    fs::write(&path, tracker.to_string()).expect("the tracker with a registry");
+    path
+}
+
+/// The system's screenshot of the whole screen, with the app's window on it.
+struct Camera {
+    program: PathBuf,
+    /// The arguments before the file.
+    args: &'static [&'static str],
+}
+
+impl Camera {
+    /// This system's, chosen at run time so that every system compiles each branch; none on Windows.
+    fn of_this_system() -> Option<Camera> {
+        match std::env::consts::OS {
+            "linux" => Some(Camera {
+                program: PathBuf::from("import"),
+                args: &["-silent", "-window", "root"],
+            }),
+            "macos" => Some(Camera {
+                program: PathBuf::from("/usr/sbin/screencapture"),
+                args: &["-x"],
+            }),
+            _ => None,
+        }
+    }
+
+    /// The screenshot, into `file`; what it is, or why there is none.
+    fn take(&self, file: &Path) -> Result<String, String> {
+        let mut args: Vec<String> = self.args.iter().map(|&arg| arg.to_owned()).collect();
+        args.push(file.display().to_string());
+        let folder = file.parent().expect("the screenshots' folder");
+        let output = regia_exec::harness::launch(&self.program, &args, folder)
+            .limits(Limits {
+                timeout: Duration::from_secs(20),
+                stdout: 1 << 20,
+                stderr: 1 << 20,
+            })
+            .run()
+            .map_err(|error| format!("{}: {error}", self.program.display()))?;
+        if !output.status.success() {
+            return Err(format!(
+                "{} exited with {}: {}",
+                self.program.display(),
+                output.status,
+                String::from_utf8_lossy(&output.stderr).trim()
+            ));
+        }
+        png_size(file)
+    }
+}
+
+/// A PNG's width, height and length, from its header; a file that is not a PNG is an error.
+fn png_size(file: &Path) -> Result<String, String> {
+    let bytes = fs::read(file).map_err(|error| format!("{}: {error}", file.display()))?;
+    if bytes.len() < 24 || !bytes.starts_with(b"\x89PNG\r\n\x1a\n") || &bytes[12..16] != b"IHDR" {
+        return Err(format!("{} is not a PNG", file.display()));
+    }
+    let number = |at: usize| u32::from_be_bytes(bytes[at..at + 4].try_into().expect("four bytes"));
+    Ok(format!(
+        "{} x {} px, {} KB",
+        number(16),
+        number(20),
+        bytes.len() / 1024
+    ))
+}
+
+/// What `<view>.done` says to the app's `smoke_capture`: the screenshot and the view to show next, or the error.
+fn answer(camera: &Camera, dir: &Path, view: &str) -> Value {
+    let next = if view == FIRST {
+        Some(0)
+    } else {
+        VIEWS
+            .iter()
+            .position(|(name, _, _)| *name == view)
+            .map(|at| at + 1)
+    };
+    let Some(next) = next else {
+        return json!({ "error": format!("{view} is not a view app-smoke photographs") });
+    };
+    let file = format!("{view}.png");
+    match camera.take(&dir.join(&file)) {
+        Ok(detail) => json!({
+            "file": file,
+            "detail": detail,
+            "next": VIEWS.get(next).map(|(view, address, ready)| json!({ "view": view, "address": address, "ready": ready })),
+        }),
+        Err(error) => json!({ "error": error }),
+    }
+}
+
+/// Runs the app and, while it runs, photographs the views its webview asks for in `dir`: `<view>.want` asks,
+/// `<view>.png` is the screenshot, and `<view>.done`, written whole, answers.
+fn run_photographing(launch: Launch, camera: &Camera, dir: &Path) -> Result<Output, ExecError> {
+    std::thread::scope(|scope| {
+        let app = scope.spawn(move || launch.run());
+        let mut answered = BTreeSet::new();
+        while !app.is_finished() {
+            let asked: Vec<String> = fs::read_dir(dir)
+                .expect("the screenshots' folder")
+                .filter_map(|entry| {
+                    let name = entry.ok()?.file_name().into_string().ok()?;
+                    name.strip_suffix(".want").map(str::to_owned)
+                })
+                .collect();
+            for view in asked {
+                if answered.insert(view.clone()) {
+                    let reply = answer(camera, dir, &view);
+                    let part = dir.join(format!("{view}.part"));
+                    fs::write(&part, reply.to_string()).expect("an answer");
+                    fs::rename(&part, dir.join(format!("{view}.done"))).expect("an answer, whole");
+                }
+            }
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        app.join().expect("the app's run")
+    })
+}
+
+fn check(
+    language: Language,
+    responses: &Path,
+    expected: &Value,
+    camera: Option<&Camera>,
+) -> Result<(), String> {
     let state = prepare_state_dir(&format!("smoke-{language}"));
     let out = state.join("smoke.json");
     let app = bin_dir().join(format!(
@@ -45,22 +257,31 @@ fn check(language: Language, case: &Case, expected: &Value) -> Result<(), String
     ));
     let (launch, _) = fixture_for_rust(
         regia_exec::harness::launch(&app, &[], &state),
-        &case.responses_path(),
+        responses,
         &state,
     );
     let launch = launch
         .env(&env_var("LANG"), language.tag())
         .env(&env_var("SMOKE_OUT"), &out)
+        // WebView2's folder, the run's own: by default one per app in the machine's local data, which the run
+        // before can still hold for a moment after its app exits, and then the next one fails to start.
+        .env("WEBVIEW2_USER_DATA_FOLDER", state.join("webview2"))
         .limits(Limits {
             timeout: TIMEOUT,
             stdout: 8 << 20,
             stderr: 8 << 20,
         });
+    let shots = state.join("shots");
 
     let start = Instant::now();
-    let output = launch
-        .run()
-        .map_err(|error| format!("{language}: {error}"))?;
+    let output = match camera {
+        Some(camera) => {
+            fs::create_dir_all(&shots).expect("the screenshots' folder");
+            run_photographing(launch.env(&env_var("SMOKE_SHOTS"), &shots), camera, &shots)
+        }
+        None => launch.run(),
+    }
+    .map_err(|error| format!("{language}: {error}"))?;
     if !output.status.success() {
         let stderr = String::from_utf8_lossy(&output.stderr);
         return Err(format!(
@@ -105,6 +326,14 @@ fn check(language: Language, case: &Case, expected: &Value) -> Result<(), String
     if !report.text.contains("<img src=x onerror=") {
         problems.push("the hostile title is not shown as plain text".to_owned());
     }
+    if camera.is_some() {
+        for view in std::iter::once(FIRST).chain(VIEWS.iter().map(|(view, _, _)| *view)) {
+            match png_size(&shots.join(format!("{view}.png"))) {
+                Ok(size) => println!("{language}: {view} photographed, {size}"),
+                Err(error) => problems.push(format!("{view} not photographed: {error}")),
+            }
+        }
+    }
     if problems.is_empty() {
         Ok(())
     } else {
@@ -114,11 +343,24 @@ fn check(language: Language, case: &Case, expected: &Value) -> Result<(), String
 
 fn main() -> ExitCode {
     let case = Case::named("core");
-    let expected =
-        run_rust("smoke-cli", &case.spec.args, &case.responses_path()).expect("the CLI brief");
+    let responses = tracker_with_registry(&case.responses_path());
+    let expected = run_rust("smoke-cli", &case.spec.args, &responses).expect("the CLI brief");
+    let camera = Camera::of_this_system();
+    match &camera {
+        Some(camera) => println!(
+            "the moviola's views are photographed in the {} run, with {}",
+            Language::ALL[0].tag(),
+            camera.program.display()
+        ),
+        None => println!(
+            "the moviola's views are not photographed on {}: no screenshot tool here",
+            std::env::consts::OS
+        ),
+    }
     let mut failed = false;
-    for language in Language::ALL {
-        if let Err(message) = check(language, &case, &expected) {
+    for (index, language) in Language::ALL.into_iter().enumerate() {
+        let camera = camera.as_ref().filter(|_| index == 0);
+        if let Err(message) = check(language, &responses, &expected, camera) {
             eprintln!("FAILED {message}");
             failed = true;
         }

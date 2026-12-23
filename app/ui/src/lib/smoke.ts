@@ -1,6 +1,7 @@
 // Test only. In a build with the `smoke` feature the app reports what the webview rendered, then what it
-// could and could not do on this engine, and exits (app/src-tauri/src/smoke.rs judges the checks). In a
-// release build `smoke_report` and `smoke_corpus` do not exist, and nothing here runs.
+// could and could not do on this engine, and exits (app/src-tauri/src/smoke.rs judges the checks). Before the
+// report it can show the moviola's views for app-smoke to photograph. In a release build `smoke_report`,
+// `smoke_corpus` and `smoke_capture` do not exist, and nothing here runs.
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 
@@ -365,7 +366,114 @@ async function controller(): Promise<Check[]> {
   }
 }
 
-export async function runSmoke(strings: Catalog): Promise<void> {
+/** What app-smoke answers for a view it photographed (`smoke_capture` in app/src-tauri/src/smoke.rs, #597). */
+interface Shot {
+  /** The screenshot's file, or none: the run asks for no screenshot. */
+  file: string | null;
+  detail: string;
+  /** The view to show next, or none: the views end here. */
+  next: View | null;
+}
+
+/** A view to show: its name, the app's address that shows it, and a selector that matches once it shows its data. */
+interface View {
+  view: string;
+  address: string;
+  ready: string;
+}
+
+/** How many times a screen has said it has drawn (App.svelte's `onsettled`), the brief's first time included. */
+let drawn = 0;
+let started = false;
+
+/**
+ * App.svelte's `onsettled`, as main.ts hands it on: the brief's first time, the screen app-smoke compares with the
+ * CLI, starts the run; the times after it are the views the run shows.
+ */
+export function settled(strings: Catalog): void {
+  drawn += 1;
+  if (!started) {
+    started = true;
+    void runSmoke(strings);
+  }
+}
+
+/** The longest a view may take to draw, and the silence after its screen's last word that counts as drawn. */
+const DRAW_LIMIT_MS = 15000;
+const QUIET_MS = 600;
+
+/** Two frames painted, or half a second where the engine paints none, as in a window it hides. */
+function painted(): Promise<void> {
+  const frames = new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
+  return Promise.race([frames, sleep(500)]);
+}
+
+/**
+ * Shows a view and waits until it has drawn: its screen says so and its selector matches, then no new word for a
+ * while, because a project's moviola says it twice when it first draws and its panel at the playhead reads after.
+ * The reason it never drew, or nothing.
+ */
+async function show(next: View): Promise<string> {
+  if (!next.address.startsWith("#/")) {
+    return `not an address of the app: ${next.address}`;
+  }
+  const before = drawn;
+  location.hash = next.address;
+  const start = Date.now();
+  const late = (): boolean => Date.now() - start > DRAW_LIMIT_MS;
+  while (drawn === before || document.querySelector(next.ready) === null) {
+    if (late()) {
+      return drawn === before ? `its screen never drew in ${DRAW_LIMIT_MS / 1000} s` : `nothing matches ${next.ready}`;
+    }
+    await sleep(50);
+  }
+  for (let seen = drawn; ; seen = drawn) {
+    await sleep(QUIET_MS);
+    if (drawn === seen || late()) {
+      break;
+    }
+  }
+  await painted();
+  return "";
+}
+
+/**
+ * The moviola's views in WKWebView and WebKitGTK (#597): from the brief, where the checks leave the page, the run
+ * shows each view app-smoke names and waits while it takes the screenshot. A view that does not draw is a failure,
+ * and is photographed all the same: the screenshot shows what the window shows. A run that asks for no screenshot,
+ * on Windows or in the second language, shows nothing and says so.
+ */
+async function views(): Promise<Check[]> {
+  const checks: Check[] = [];
+  let view = "brief";
+  for (let step = 0; step < 16; step += 1) {
+    let shot: Shot;
+    try {
+      shot = await invoke<Shot>("smoke_capture", { view });
+    } catch (error) {
+      checks.push({ name: `views: ${view}`, ok: false, detail: String(error) });
+      return checks;
+    }
+    if (shot.file === null) {
+      checks.push({ name: "views: not photographed in this run", ok: true, detail: shot.detail });
+      return checks;
+    }
+    checks.push({ name: `views: ${view}`, ok: true, detail: `${shot.file}, ${shot.detail}` });
+    const next = shot.next;
+    if (next === null) {
+      return checks;
+    }
+    const failed = await show(next).catch((error: unknown) => String(error));
+    if (failed) {
+      checks.push({ name: `views: ${next.view} drawn`, ok: false, detail: failed });
+    }
+    view = next.view;
+  }
+  checks.push({ name: "views: they end", ok: false, detail: "more views than a run shows" });
+  return checks;
+}
+
+async function runSmoke(strings: Catalog): Promise<void> {
   const report = snapshot(strings.language);
   const ordered = order();
   const saved = await invoke<Settings>("get_settings");
@@ -381,6 +489,8 @@ export async function runSmoke(strings: Catalog): Promise<void> {
   checks.push(...(await acl()));
   checks.push(...(await events()));
   checks.push(...(await controller()));
+  // Before the last two checks, so an error or a refusal of the CSP in the moviola's views fails the run too.
+  checks.push(...(await views()));
 
   for (const probe of expected) {
     const seen = violations.some((violation) => matches(violation, probe));

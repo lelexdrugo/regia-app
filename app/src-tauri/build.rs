@@ -15,7 +15,7 @@ const COMMANDS: &[&str] = &[
 ];
 
 /// Test only: compiled in with the `smoke` feature, never in a release build (see `main.rs`).
-const SMOKE_COMMANDS: &[&str] = &["smoke_report", "smoke_corpus"];
+const SMOKE_COMMANDS: &[&str] = &["smoke_report", "smoke_corpus", "smoke_capture"];
 
 /// The frontend is built by Vite into `app/ui/dist`, and `tauri::generate_context!` embeds it.
 const FRONTEND: &str = "../ui/dist";

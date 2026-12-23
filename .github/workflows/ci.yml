@@ -81,12 +81,13 @@ jobs:
             > "$RUNNER_TEMP/room.log" 2>&1 &
           nohup bash -c 'while :; do echo "$(date -u +%T) $(df -B1M --output=avail / | tail -1)"; sleep 5; done' \
             > "$RUNNER_TEMP/free.log" 2>&1 &
+      # ImageMagick's `import` takes app-smoke's screenshots of the moviola's views on the X display (#597).
       - name: System packages for Tauri
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
           sudo apt-get install -y libwebkit2gtk-4.1-dev build-essential curl wget file libxdo-dev libssl-dev \
-            libayatana-appindicator3-dev librsvg2-dev xvfb
+            libayatana-appindicator3-dev librsvg2-dev xvfb imagemagick
           dpkg-query -W libwebkit2gtk-4.1-0
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
@@ -126,9 +127,10 @@ jobs:
           du -sh target/debug/conformance-state || true
       - name: Build the app for the smoke test
         run: cargo build -p regia-app --features smoke --locked
+      # A screen as large as a desktop's: the app photographs the moviola's views in a window of 1440 x 900 (#597).
       - name: The app shows the CLI's brief, in each language, and passes its engine checks, V07 included (Linux)
         if: runner.os == 'Linux'
-        run: xvfb-run -a ./target/debug/app-smoke
+        run: xvfb-run -a -s "-screen 0 1920x1080x24" ./target/debug/app-smoke
       - name: The app shows the CLI's brief, in each language, and passes its engine checks
         if: runner.os != 'Linux'
         run: ./target/debug/app-smoke
@@ -142,6 +144,15 @@ jobs:
               console.log(r.language, r.user_agent);
               for (const c of r.checks ?? []) console.log(c.ok ? "  ok  " : "  FAIL", c.name, "|", c.detail);' "$report"
           done
+      # The moviola's views as WebKitGTK drew them (#597). The repo is public, and so is this: synthetic fixtures only.
+      - name: The moviola's screenshots (Linux)
+        if: runner.os == 'Linux' && !cancelled()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: moviola-webkitgtk
+          path: target/debug/conformance-state/smoke-*/shots/*.png
+          retention-days: 30
+          if-no-files-found: error
       # Last, and even after a failure above: they need only the frontend's dependencies. The runner's Chrome
       # is Chrome stable, which Ubuntu's AppArmor profile lets keep its sandbox.
       - name: The frontend's proofs in the runner's Chrome, under the app's CSP (contrast, catalog, limits, V07)
@@ -207,6 +218,15 @@ jobs:
               console.log(r.language, r.user_agent);
               for (const c of r.checks ?? []) console.log(c.ok ? "  ok  " : "  FAIL", c.name, "|", c.detail);' "$report"
           done
+      # The moviola's views as WKWebView drew them (#597). The repo is public, and so is this: synthetic fixtures only.
+      - name: The moviola's screenshots (WKWebView)
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: moviola-wkwebview
+          path: target/debug/conformance-state/smoke-*/shots/*.png
+          retention-days: 30
+          if-no-files-found: error
       # The usage probes on macOS, where Claude's credentials are not looked for. Last, and even after a
       # failure above: the test builds on its own, and the budget needs only `regia`.
       - name: The usage probes' rules, on recorded answers

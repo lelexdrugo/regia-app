@@ -1,7 +1,7 @@
 {
   "$schema": "../../gen/schemas/desktop-schema.json",
   "identifier": "smoke",
-  "description": "Only compiled in with the smoke feature: see build.rs. smoke_corpus hands the webview the core's hostile corpus (V07). The two event permissions are the threat model's minimal set (§3.3), which app-smoke proves enough for listen and unlisten.",
+  "description": "Only compiled in with the smoke feature: see build.rs. smoke_corpus hands the webview the core's hostile corpus (V07). smoke_capture waits while app-smoke photographs the view the window shows. The two event permissions are the threat model's minimal set (§3.3), which app-smoke proves enough for listen and unlisten.",
   "windows": ["main"],
-  "permissions": ["allow-smoke-report", "allow-smoke-corpus", "core:event:allow-listen", "core:event:allow-unlisten"]
+  "permissions": ["allow-smoke-report", "allow-smoke-corpus", "allow-smoke-capture", "core:event:allow-listen", "core:event:allow-unlisten"]
 }

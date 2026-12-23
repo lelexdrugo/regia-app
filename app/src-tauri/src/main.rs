@@ -322,7 +322,8 @@ fn builder<R: Runtime>(
         daily::get_daily,
         daily::close_daily,
         smoke::smoke_report,
-        smoke::smoke_corpus
+        smoke::smoke_corpus,
+        smoke::smoke_capture
     ]);
     #[cfg(not(feature = "smoke"))]
     let builder = builder.invoke_handler(tauri::generate_handler![
@@ -899,6 +900,7 @@ mod acl {
         ];
         if !cfg!(feature = "smoke") {
             refused.push(("smoke_report", json!({ "report": {} })));
+            refused.push(("smoke_capture", json!({ "view": "brief" })));
         }
         for (command, args) in refused {
             assert_refused(invoke(&window, command, args, origin()), command);

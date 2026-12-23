@@ -2,7 +2,7 @@ import "./tokens.css";
 import "./app.css";
 // First, so that its listeners see every error and CSP violation of a smoke run, and it reads the page as it
 // arrived.
-import { restartInNero, runSmoke } from "./lib/smoke";
+import { restartInNero, settled } from "./lib/smoke";
 
 import { mount } from "svelte";
 
@@ -43,7 +43,6 @@ async function start(): Promise<void> {
   if (!target) {
     throw new Error("index.html has no #root");
   }
-  let smoked = false;
   mount(App, {
     target,
     props: {
@@ -59,10 +58,10 @@ async function start(): Promise<void> {
       moviola: { projects: listProjects, timeline: (project: string) => getTimeline(project), snapshot: getSnapshot },
       consoleSource: { feed: getConsoleFeed, act: setControllerState },
       onsettled: () => {
-        // The first screen drawn is the brief: what app-smoke compares with the CLI.
-        if (info.smoke && !smoked) {
-          smoked = true;
-          void runSmoke(strings);
+        // The first screen drawn is the brief: what app-smoke compares with the CLI. The screens after it are the
+        // views the smoke run shows (lib/smoke.ts).
+        if (info.smoke) {
+          settled(strings);
         }
       },
     },

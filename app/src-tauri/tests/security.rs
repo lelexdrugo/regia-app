@@ -185,7 +185,7 @@ fn v01_one_capability_covers_the_window_and_it_stays_minimal() {
     );
 
     let smoke = read_json(&directory.join("smoke/smoke.json"));
-    let smoke_commands = ["smoke_report", "smoke_corpus"];
+    let smoke_commands = ["smoke_report", "smoke_corpus", "smoke_capture"];
     assert_eq!(
         capability_problems(&smoke, &smoke_commands),
         Vec::<String>::new(),
@@ -196,6 +196,7 @@ fn v01_one_capability_covers_the_window_and_it_stays_minimal() {
         [
             "allow-smoke-report",
             "allow-smoke-corpus",
+            "allow-smoke-capture",
             "core:event:allow-listen",
             "core:event:allow-unlisten"
         ]
