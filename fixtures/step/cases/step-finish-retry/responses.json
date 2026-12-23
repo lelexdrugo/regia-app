@@ -501,6 +501,7 @@
         }
       },
       "id": "ISSUE_1",
+      "lastEditedAt": null,
       "state": "OPEN",
       "subIssues": {
         "totalCount": 0
@@ -515,6 +516,7 @@
         }
       },
       "id": "ISSUE_5",
+      "lastEditedAt": null,
       "state": "OPEN",
       "subIssues": {
         "totalCount": 0
@@ -536,6 +538,7 @@
         }
       },
       "id": "ISSUE_6",
+      "lastEditedAt": null,
       "state": "OPEN",
       "subIssues": {
         "totalCount": 0
