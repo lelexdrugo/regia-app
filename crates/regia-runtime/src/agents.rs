@@ -1,8 +1,8 @@
 //! The agents' settings of the configuration folder, `agents.toml` (ADR 0001 §6): read as every command reads them,
-//! and the principal changed from the app's settings (#482).
+//! and the principal changed from the app's settings.
 //!
-//! - **The reading** is the CLI's `Settings::load`, moved here so the CLI and the app read the file through one function
-//!   (#460/V6): the configuration folder's file, or the defaults where there is no folder.
+//! - **The reading** is the CLI's `Settings::load`, moved here so the CLI and the app read the file through one function:
+//!   the configuration folder's file, or the defaults where there is no folder.
 //! - **The change** writes the key `principal` and keeps every other byte of the file: the user writes this file, so its
 //!   comments, its order and its other keys stay as they are. A file that does not read is refused, never written over;
 //!   a change the policy refuses (a principal that is not among the enabled services) writes nothing. The new text is

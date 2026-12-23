@@ -9,7 +9,7 @@ export const FROMS = ["brief", "daily", "console", "idea"] as const;
 export type From = (typeof FROMS)[number];
 
 /** The areas of the settings this version has: the general one first, where `#/settings` opens; then the agents'
- * services, the projects' levers and the budget's (#482). */
+ * services, the projects' levers and the budget's. */
 export const SETTINGS_AREAS = ["general", "services", "projects", "budget"] as const;
 export type SettingsArea = (typeof SETTINGS_AREAS)[number];
 

@@ -157,7 +157,7 @@ export function listSessions(): Promise<SessionRecordView[]> {
   return invoke<SessionRecordView[]>("list_sessions");
 }
 
-/** The agents' services, the budget policy and the quota (#482): what the settings' levers and the sidebar read. */
+/** The agents' services, the budget policy and the quota: what the settings' levers and the sidebar read. */
 export function getLevers(): Promise<LeversView> {
   return invoke<LeversView>("get_levers");
 }

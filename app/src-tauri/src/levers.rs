@@ -1,5 +1,5 @@
-//! The levers of the settings (#482; R01 of the dossier's inventory, F031, F025 and F026 in the app) and the agents'
-//! principal service (#385, #397/D14). The webview sends a project's id, numbers, switches and a closed choice of
+//! The levers of the settings (R01 of the dossier's inventory; F031, F025 and F026 in the app) and the agents'
+//! principal service. The webview sends a project's id, numbers, switches and a closed choice of
 //! expiry; never a path, a key of a file or a command.
 //!
 //! - `get_levers`: the agents' services and who does what under the principal, and under each other one; the budget
@@ -654,7 +654,9 @@ fn principal_summary(
         catalog,
         "settings-principal-confirm-jobs",
         &[
-            ("writer", &name(after.orchestrator)),
+            ("orchestrator", &name(after.orchestrator)),
+            ("writing", &name(after.writing)),
+            ("code", &name(after.code)),
             ("review", &name(after.review)),
         ],
     ));

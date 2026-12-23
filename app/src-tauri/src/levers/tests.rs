@@ -160,7 +160,7 @@ fn the_summary_of_a_new_principal_says_what_changes() {
     let summary = principal_summary(&before, &after, &Ok(budget_refused()), 90.0, &catalog);
     for said in [
         "codex becomes the principal service, in place of claude.",
-        "go to codex; review with another model goes to claude.",
+        "The orchestrator's steps go to codex, the writing to codex, the code to codex; review with another model goes to claude.",
         "Past its deadline of 20 minutes, the review now moves to codex, no longer to claude.",
         "The usage probes are off: the quota of codex is not measured.",
         "Above 90 % of Claude's 5-hour window no automatic work starts, whatever the principal.",
@@ -183,6 +183,29 @@ fn the_summary_of_a_new_principal_says_what_changes() {
     assert!(
         !italian.contains("settings-principal"),
         "every id has its words: {italian}"
+    );
+}
+
+/// A role with a service of its own does not move with the principal, and the summary says so.
+#[test]
+fn the_summary_names_the_service_of_each_job() {
+    let settings = AgentSettings::parse("[roles.code]\nservice = \"claude\"\n").unwrap();
+    let before = jobs(&settings).unwrap();
+    let after = jobs_with(&settings, ServiceId::Codex).unwrap();
+    assert_eq!(
+        (after.writing, after.code),
+        (ServiceId::Codex, ServiceId::Claude)
+    );
+    let summary = principal_summary(
+        &before,
+        &after,
+        &Ok(budget_refused()),
+        75.0,
+        &Catalog::new(Language::En),
+    );
+    assert!(
+        summary.contains("the writing to codex, the code to claude;"),
+        "{summary}"
     );
 }
 

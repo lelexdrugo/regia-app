@@ -317,7 +317,7 @@ host_tabs: HostTabs, };
 
 export type SettingsChange = { direction?: Direction, density?: Density, language?: LanguageTag, open_at_login?: boolean, host_tabs?: HostTabs, 
 /**
- * The agents' principal service (#482): sensitive, so it asks the system's confirmation first, and goes to the
+ * The agents' principal service: sensitive, so it asks the system's confirmation first, and goes to the
  * agents' settings, not to this file.
  */
 principal?: Service, };

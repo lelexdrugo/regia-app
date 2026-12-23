@@ -90,7 +90,7 @@ settings-host-tabs-help = For the workers of the tasks that finish from now on: 
 settings-host-tabs-keep_open = Keep the tabs open, with their transcript
 settings-host-tabs-close = Close the tabs
 
-## The agents' services, and the levers of projects and budget (#482): the principal changes after the system's
+## The agents' services, and the levers of projects and budget: the principal changes after the system's
 ## confirmation, whose summary the core writes; the levers write what the CLI writes.
 
 settings-area-budget = Budget
@@ -158,10 +158,11 @@ settings-budget-override-unreadable = The change does not read: { $reason }
 settings-budget-override-none = No change: the base values apply.
 settings-budget-override-note = Note: { $note }
 settings-budget-drain = The backlog drain is on in the policy file.
+settings-budget-quota-unread = The probes have your consent, but Claude's usage was not read.
 settings-budget-quota = { $service }: { $used } % used, { $left } % left in the 5-hour window.
 settings-principal-confirm-title = Change the principal service?
 settings-principal-confirm-lead = { $service } becomes the principal service, in place of { $before }.
-settings-principal-confirm-jobs = The orchestrator's steps, the writing and the code go to { $writer }; review with another model goes to { $review }.
+settings-principal-confirm-jobs = The orchestrator's steps go to { $orchestrator }, the writing to { $writing }, the code to { $code }; review with another model goes to { $review }.
 settings-principal-confirm-degraded = With one service enabled, the review runs on { $service }, in a clean context.
 settings-principal-confirm-fallback = Past its deadline of { $minutes } minutes, the review moves to { $fallback }, as now.
 settings-principal-confirm-fallback-changed = Past its deadline of { $minutes } minutes, the review now moves to { $fallback }, no longer to { $before }.

@@ -1,6 +1,6 @@
-// The levers of the settings (#482): the agents' services and principal, each project's wip and priority, and the
+// The levers of the settings: the agents' services and principal, each project's wip and priority, and the
 // budget's override. The app's commands, or the harness's fixtures, behind one source; and the sidebar's quota, which
-// the same read gives (#475/V2).
+// the same read gives.
 import type { BudgetChange, LeversView, PolicyView, ProjectLeversSetView, ProjectLeversView, Service } from "./bindings";
 
 export interface LeversSource {

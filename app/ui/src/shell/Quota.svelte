@@ -3,7 +3,7 @@
     service: string;
     /** Percent of the window used, 0 to 100. */
     used: number;
-    /** The policy's threshold of automatic work (#482), read on Claude's window: none when another service is the
+    /** The policy's threshold of automatic work, read on Claude's window: none when another service is the
      * principal, and then the meter does not turn. */
     threshold: number | null;
   }

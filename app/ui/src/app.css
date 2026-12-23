@@ -2323,7 +2323,7 @@ a.qrow-title {
   border-radius: var(--radius-control);
 }
 
-/* The settings' areas (#482): one link each, the current one marked; the levers' fields, tables and actions. A number
+/* The settings' areas: one link each, the current one marked; the levers' fields, tables and actions. A number
    field saves only with its button: the tables of projects and jobs are read as tables, a heading per row. */
 .settings-nav {
   display: flex;

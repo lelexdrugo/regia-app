@@ -90,7 +90,7 @@ settings-host-tabs-help = Per i worker dei task che finiscono da ora in poi: una
 settings-host-tabs-keep_open = Tieni aperte le schede, con il loro transcript
 settings-host-tabs-close = Chiudi le schede
 
-## The agents' services, and the levers of projects and budget (#482): the principal changes after the system's
+## The agents' services, and the levers of projects and budget: the principal changes after the system's
 ## confirmation, whose summary the core writes; the levers write what the CLI writes.
 
 settings-area-budget = Budget
@@ -158,10 +158,11 @@ settings-budget-override-unreadable = Il cambio non si legge: { $reason }
 settings-budget-override-none = Nessun cambio: valgono i valori di base.
 settings-budget-override-note = Nota: { $note }
 settings-budget-drain = Lo scodamento è acceso nel file della politica.
+settings-budget-quota-unread = Le sonde hanno il tuo consenso, ma l'uso di Claude non è stato letto.
 settings-budget-quota = { $service }: { $used } % usato, { $left } % rimasto nella finestra di 5 ore.
 settings-principal-confirm-title = Cambiare il servizio principale?
 settings-principal-confirm-lead = { $service } diventa il servizio principale, al posto di { $before }.
-settings-principal-confirm-jobs = I passi dell'orchestratore, la scrittura e il codice vanno a { $writer }; la revisione con un altro modello va a { $review }.
+settings-principal-confirm-jobs = I passi dell'orchestratore vanno a { $orchestrator }, la scrittura a { $writing }, il codice a { $code }; la revisione con un altro modello va a { $review }.
 settings-principal-confirm-degraded = Con un solo servizio attivo, la revisione gira su { $service }, in un contesto pulito.
 settings-principal-confirm-fallback = Oltre la sua scadenza di { $minutes } minuti, la revisione passa a { $fallback }, come adesso.
 settings-principal-confirm-fallback-changed = Oltre la sua scadenza di { $minutes } minuti, la revisione ora passa a { $fallback }, non più a { $before }.

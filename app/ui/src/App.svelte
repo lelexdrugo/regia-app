@@ -49,7 +49,7 @@
     save: (change: SettingsChange) => Promise<Saved>;
     /** A fixture's quota for the sidebar, over the levers' (the harness's `quota=`), or none. */
     quota?: Quota | null;
-    /** The levers' commands (#482), or the harness's fixtures: the settings' areas, and the sidebar's quota. */
+    /** The levers' commands, or the harness's fixtures: the settings' areas, and the sidebar's quota. */
     levers?: LeversSource | null;
     /** This build's updates (lib/updates.svelte.ts), checked once at start, or none where nothing updates. */
     updates?: Updates | null;
@@ -73,7 +73,7 @@
   let { strings, catalogFor, product, load, loadMachine, decisionSource, dailySource, memoFieldsFirst = false, settings, save, quota = null, levers = null, updates = null, moviola, consoleSource, sessionSource, host = false, observeTheme = true, listMode = "window", onsettled }: Props =
     $props();
 
-  // The principal's quota, from the levers' read (#475/V2): only with the owner's consent to the probes, read at start,
+  // The principal's quota, from the levers' read: only with the owner's consent to the probes, read at start,
   // every five minutes (the probes' own cache), and after a change of principal or policy.
   let leversQuota: Quota | null = $state(null);
   async function readQuota(): Promise<void> {

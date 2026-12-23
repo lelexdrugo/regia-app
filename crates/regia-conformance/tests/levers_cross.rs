@@ -1,4 +1,4 @@
-//! #482: the levers changed from the app's settings leave what the CLI leaves.
+//! The levers changed from the app's settings leave what the CLI leaves.
 //!
 //! - **A project's levers.** The same synthetic tracker (the `project-set-levers` case of `fixtures/project/`, where
 //!   alpha's Objective has wip 3 and priority 2) answers two fake `gh`s. On one the CLI runs `project set --project
@@ -48,7 +48,7 @@ fn lines(path: &Path) -> Vec<String> {
         .collect()
 }
 
-/// The calls with the leading reads of the open issues in one order: the product reads their pages at once (#572), so
+/// The calls with the leading reads of the open issues in one order: the product reads their pages at once, so
 /// the log has them in the order the threads ended. Only that leading run is sorted.
 fn ordered(mut calls: Vec<String>) -> Vec<String> {
     let lists = calls

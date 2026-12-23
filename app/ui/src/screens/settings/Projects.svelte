@@ -1,5 +1,5 @@
 <script lang="ts">
-  // Each project's levers (#482, R01): wip and priority, from the registry of its Objective, in a table. A row saves
+  // Each project's levers (R01): wip and priority, from the registry of its Objective, in a table. A row saves
   // only when asked, with its own button: each save rewrites the registry and comments on the Objective, as
   // `project set` does, so a number field never saves by itself.
   import { onMount, tick } from "svelte";

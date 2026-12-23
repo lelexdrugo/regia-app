@@ -423,7 +423,7 @@ async function show(): Promise<void> {
       drawn();
     };
     // quota=<used> shows the sidebar's quota on a fixture (#439/D29), with the product's threshold; the levers'
-    // fixture gives it otherwise (#482, levers=on).
+    // fixture gives it otherwise (levers=on).
     const used = params.get("quota");
     const quota = used === null ? null : { service: "claude", used: Number(used), threshold: 75 };
     // The memo's commands on the brief's fixture (#477); memo=late is the negative control of the memo's first screen:

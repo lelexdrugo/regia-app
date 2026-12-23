@@ -168,7 +168,7 @@ export const keyboard = {
     check("each choice is saved", JSON.stringify(look.saved.slice(-2)) === JSON.stringify([{ direction: "nero" }, { density: "comfortable" }]), JSON.stringify(look.saved));
     check("the radios say what is chosen", ["Black", "Comfortable"].every((name) => chosen.includes(name)), chosen.join(", "));
 
-    // The levers (#482): the areas are links; the principal is chosen with the arrow keys and proposed, never saved by
+    // The levers: the areas are links; the principal is chosen with the arrow keys and proposed, never saved by
     // the choice alone, then saved by its button, which the core confirms; a project's wip saves only with its button.
     await fresh(page, harness, "#/settings/services?data=demo&levers=on&lang=en");
     const areas = (await all(page, "link")).map((node) => node.name);

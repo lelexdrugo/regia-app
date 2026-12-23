@@ -1,4 +1,4 @@
-//! The levers of #482 (R01 of the dossier's inventory; F031, F025 and F026 in the app): a project's wip and
+//! The levers of the app's settings (R01 of the dossier's inventory; F031, F025 and F026 in the app): a project's wip and
 //! priority, and the budget policy's local override, changed from the app's settings as the CLI changes them.
 //!
 //! - **A project's levers** are `project set --project <p> --wip <n> --priority <m>`, call for call: the open issues,
@@ -577,7 +577,7 @@ mod tests {
         );
     }
 
-    /// Acceptance 2 of #482: a lever with an expiry ends by itself on the test's clock, and one without keeps the
+    /// A lever with an expiry ends by itself on the test's clock, and one without keeps the
     /// expiry in use; dropping it keeps the values.
     #[test]
     fn a_timed_lever_ends_by_itself_on_the_test_s_clock() {

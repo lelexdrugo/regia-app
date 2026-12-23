@@ -149,7 +149,7 @@ fn get_settings(store: State<'_, Store>) -> Settings {
 /// Saves the fields of `settings` and answers what is saved. The window's own colour and title bar follow the
 /// direction. «Open at login» changes the system's list of programs too, after the file is saved: when the system
 /// refuses, the file goes back to what it said, and the webview hears why. Opening the app never turns the controller
-/// on (`ControllerHost::boot`). The principal (#482) is the one sensitive field (threat model §3.4, §3.8): the core
+/// on (`ControllerHost::boot`). The principal is the one sensitive field (threat model §3.4, §3.8): the core
 /// asks the system's confirmation with its own summary first, and without a «yes» nothing at all is written. Off the
 /// main thread, since the confirmation waits for the owner; two changes never interleave.
 #[tauri::command(async)]
@@ -325,7 +325,7 @@ fn sessions_of_this_machine() -> Sessions {
     .with_confirm(Arc::new(controller::Refuse))
 }
 
-/// The levers of this machine (#482): its dossier's policy, its state folder, its usage probes and its tracker. A smoke
+/// The levers of this machine: its dossier's policy, its state folder, its usage probes and its tracker. A smoke
 /// run's keep the policy in the run's own folder and read no probe and no tracker; a test's have no folder.
 #[cfg(not(any(test, feature = "smoke")))]
 fn levers_of_this_machine() -> Levers {
@@ -1571,7 +1571,7 @@ mod acl {
         }
     }
 
-    /// #482, V26 (threat model §3.8): the principal is the sensitive field of `set_settings`. Without the system's
+    /// V26 (threat model §3.8): the principal is the sensitive field of `set_settings`. Without the system's
     /// «yes» nothing is written, `agents.toml` stays byte for byte and the other fields of the same change are not
     /// saved either; with it the principal is written, and the question was the core's own summary. The levers of
     /// projects and budget ask nothing.

@@ -1,6 +1,6 @@
 <script lang="ts">
-  // The agents' services (#482, #385): the principal, chosen among the enabled services, a group of radio buttons;
-  // beside it what changes before it changes (#397/D14): who does what now and with the service chosen, the review's
+  // The agents' services: the principal, chosen among the enabled services, a group of radio buttons;
+  // beside it what changes before it changes: who does what now and with the service chosen, the review's
   // fallback, its quota and the threshold of automatic work. The change itself asks the system's confirmation, with
   // the core's own summary: this screen only proposes it.
   import { onMount, tick } from "svelte";
@@ -110,10 +110,10 @@
               <span data-raw>{row.service}</span>
             </label>
             <span class="service-facts" id="service-{row.service}-facts">
-              {#if row.service === principal}
+              {#if row.service === principal && view.services.error === null}
                 <span class="pill accent">{strings.message("settings-services-principal")}</span>
               {/if}
-              {#if !row.enabled}
+              {#if !row.enabled && view.services.error === null}
                 <span class="pill neutral">{strings.message("settings-services-disabled")}</span>
               {/if}
               <span class="note">{usage(row.service)}</span>
@@ -121,7 +121,9 @@
           </div>
         {/each}
       </div>
-      <p class="note">{strings.message("settings-services-enabled-help")}</p>
+      {#if view.services.error === null}
+        <p class="note">{strings.message("settings-services-enabled-help")}</p>
+      {/if}
       {#if !view.consent}
         <p class="note">{strings.message("settings-services-probes-off")}</p>
       {/if}

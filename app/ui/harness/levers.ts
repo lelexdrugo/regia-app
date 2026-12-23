@@ -1,7 +1,8 @@
-// The levers' fixtures (#482), synthetic, in the shapes of app/src-tauri/src/levers.rs. `levers=` picks a state:
+// The levers' fixtures, synthetic, in the shapes of app/src-tauri/src/levers.rs. `levers=` picks a state:
 // `off` (the default: the probes refused, so no quota anywhere), `on` (the probes read), `error` (the read fails),
 // `broken` (the agents' settings do not read), `override` (a change of the policy with an expiry and a note), `one`
-// (one service enabled), `worst` (long names, everything on, a policy file that does not read).
+// (one service enabled), `unread` (the consent given, the usage not read), `worst` (long names, everything on, a
+// policy file that does not read).
 import type {
   BudgetChange,
   BudgetView,
@@ -27,7 +28,7 @@ function jobs(principal: Service, one: boolean): JobsView {
   };
 }
 
-function budget(read: boolean): BudgetView {
+function budget(read: boolean, unread = false): BudgetView {
   const window = (name: string, used: number) => ({
     name,
     state: "open" as const,
@@ -38,7 +39,9 @@ function budget(read: boolean): BudgetView {
     reason: null,
   });
   const provider = (name: string, five: number) =>
-    read
+    unread
+      ? { provider: name, status: "unknown" as const, plan: null, reason: "the endpoint did not answer", windows: [] }
+      : read
       ? { provider: name, status: "ok" as const, plan: "max", reason: null, windows: [window("5h", five), window("7d", 45)] }
       : { provider: name, status: "probe_off" as const, plan: null, reason: null, windows: [] };
   return { read: true, generated: "2026-12-23T18:00:00Z", providers: [provider("claude", 6), provider("codex", 40)], error: null };
@@ -106,8 +109,8 @@ export function leversOf(params: URLSearchParams): LeversSource {
       services: {
         principal,
         services: [
-          { service: "claude", enabled: true },
-          { service: "codex", enabled: !one },
+          { service: "claude", enabled: state !== "broken" },
+          { service: "codex", enabled: !one && state !== "broken" },
         ],
         jobs: state === "broken" ? null : jobs(principal, one),
         candidates: state === "broken" ? [] : others.map((service) => ({ service, jobs: jobs(service, false) })),
@@ -115,8 +118,8 @@ export function leversOf(params: URLSearchParams): LeversSource {
       },
       policy: current,
       policy_error: null,
-      budget: budget(state === "on" || state === "worst"),
-      consent: state === "on" || state === "worst",
+      budget: budget(state === "on" || state === "worst", state === "unread"),
+      consent: state === "on" || state === "worst" || state === "unread",
     };
   };
   return {

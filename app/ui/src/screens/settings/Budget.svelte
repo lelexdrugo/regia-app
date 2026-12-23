@@ -1,5 +1,5 @@
 <script lang="ts">
-  // The budget's levers (#482, R01): the thresholds and the switches of the budget policy on this machine, saved only
+  // The budget's levers (R01): the thresholds and the switches of the budget policy on this machine, saved only
   // when asked, for a while or with no expiry, into the local override that the CLI's `policy set` writes; and back to
   // the base values with one button. Above, what is in use now, where it comes from, and the quota it is read on.
   import { onMount, tick } from "svelte";
@@ -75,7 +75,7 @@
     const out: BudgetChange = {};
     if (form.automatic !== current.automatic_max_pct) out.automatic_max_pct = form.automatic;
     if (form.backfillOn !== current.backfill) out.backfill = form.backfillOn;
-    if (form.backfillOn && form.backfill !== current.backfill_max_pct) out.backfill_max_pct = form.backfill;
+    if (form.backfillOn && (form.backfill !== current.backfill_max_pct || !current.backfill)) out.backfill_max_pct = form.backfill;
     if (form.caps !== current.proposal_caps) out.proposal_caps = form.caps;
     if (form.caps && form.open !== current.open_per_project) out.open_per_project = form.open;
     if (form.caps && form.week !== current.new_per_week) out.new_per_week = form.week;
@@ -157,11 +157,13 @@
       {#if policy.drain}
         <p class="note">{strings.message("settings-budget-drain")}</p>
       {/if}
-      {#if view.consent && usedOf(view, "claude") !== null}
+      {#if !view.consent}
+        <p class="note">{strings.message("settings-services-probes-off")}</p>
+      {:else if usedOf(view, "claude") === null}
+        <p class="note">{strings.message("settings-budget-quota-unread")}</p>
+      {:else}
         {@const used = Math.round(usedOf(view, "claude") ?? 0)}
         <p>{strings.message("settings-budget-quota", { service: "claude", used, left: 100 - used })}</p>
-      {:else}
-        <p class="note">{strings.message("settings-services-probes-off")}</p>
       {/if}
     {/if}
   </div>

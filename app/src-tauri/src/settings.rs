@@ -5,7 +5,7 @@
 //! them from its first frame, after a restart as after a reload. Every value is a closed enum, so nothing from
 //! the file reaches the page but these names; a value the app does not know reads as the default.
 //!
-//! `set_settings` also takes the agents' principal service (#482), the one sensitive field of this version: it is
+//! `set_settings` also takes the agents' principal service, the one sensitive field of this version: it is
 //! written in `agents.toml`, after the system's confirmation (`levers.rs`), never in this file.
 
 use std::borrow::Cow;
@@ -163,7 +163,7 @@ pub struct SettingsChange {
     #[serde(default)]
     #[cfg_attr(test, ts(optional))]
     pub host_tabs: Option<HostTabs>,
-    /// The agents' principal service (#482): sensitive, so it asks the system's confirmation first, and goes to the
+    /// The agents' principal service: sensitive, so it asks the system's confirmation first, and goes to the
     /// agents' settings, not to this file.
     #[serde(default)]
     #[cfg_attr(test, ts(optional))]

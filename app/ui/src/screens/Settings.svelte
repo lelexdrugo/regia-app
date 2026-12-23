@@ -2,7 +2,7 @@
   // The settings this version has, in their general area: how the app looks and how dense it is, each a group of
   // radio buttons, so the arrow keys move within it; whether the system opens the app at login (#481), a checkbox.
   // Each saves itself. Then the updates (#834): the version, and «Check for updates», or «Restart to update» when a
-  // newer release is ready, the same offer as the notice in the corner. The other areas (#482), one link each above:
+  // newer release is ready, the same offer as the notice in the corner. The other areas, one link each above:
   // the agents' services and principal, the projects' levers, the budget's.
   import { tick } from "svelte";
 
@@ -35,7 +35,7 @@
     /** What happens to the host's tabs at the end of work, as saved. */
     tabs?: HostTabs;
     ontabs?: (tabs: HostTabs) => void;
-    /** The area the address names (#482). */
+    /** The area the address names. */
     area?: SettingsArea;
     /** The levers' commands, or the harness's fixtures. */
     levers?: LeversSource | null;
