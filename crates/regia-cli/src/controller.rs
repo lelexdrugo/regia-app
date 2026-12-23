@@ -175,7 +175,7 @@ fn chat_kind(kind: SurfaceKind) -> Option<SurfaceKind> {
 
 /// `controller run`.
 fn controller_run(args: &RunArgs, catalog: &Catalog) -> Result<u8, String> {
-    let settings = crate::settings()?;
+    let settings = regia_runtime::agent_settings()?;
     let consent = settings.probe_consent();
     let policy = Policy::new(settings).map_err(|error| error.to_string())?;
     let live = default_folder().map_err(|error| error.to_string())?;

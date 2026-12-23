@@ -8,6 +8,7 @@ use regia_github::GhTracker;
 use regia_i18n::{Catalog, Language};
 use regia_identity::{config_dir, prototype_env_var, state_dir};
 
+pub mod agents;
 pub mod brief;
 pub mod checks;
 mod chronicler;
@@ -16,9 +17,11 @@ pub mod console;
 pub mod daily;
 pub mod decision;
 pub mod idea;
+pub mod levers;
 mod moviola;
 pub mod session;
 
+pub use agents::agent_settings;
 pub use brief::{
     BriefNote, MachineReader, MachineSections, load_brief, load_brief_noting, load_queue,
 };

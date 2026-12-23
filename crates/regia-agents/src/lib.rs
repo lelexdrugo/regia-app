@@ -52,7 +52,9 @@ pub use orca::{
     SessionCause, StatusMessage, TaskDispatches, WAITING_ACTIVITIES, WorkerBeat, WorkerThresholds,
     read_dispatches, read_workers, running_dispatches, running_workers, session_cause, surface,
 };
-pub use policy::{Assignment, Diversity, Fallback, Policy, Role, Settings, SettingsError, Tier};
+pub use policy::{
+    Assignment, Diversity, Fallback, Policy, Role, SETTINGS_FILE, Settings, SettingsError, Tier,
+};
 pub use tabs::{EndCall, EndMemory, EndOfWork};
 pub use terminal::{TerminalOpened, open_terminal, open_with};
 pub use usage::{
