@@ -2,26 +2,7 @@
   "generato": "2026-01-10T09:00:00+00:00",
   "provider": {
     "claude": {
-      "account": [
-        {
-          "motivo": "credenziali Claude non trovate",
-          "organizzazione": null,
-          "origine": "default",
-          "piano": null,
-          "stato": "sconosciuto",
-          "uso_extra_locale": null
-        }
-      ],
-      "finestre": {
-        "5h": {
-          "motivo": "credenziali Claude non trovate",
-          "stato": "sconosciuto"
-        },
-        "7d": {
-          "motivo": "credenziali Claude non trovate",
-          "stato": "sconosciuto"
-        }
-      },
+      "finestre": {},
       "motivo": "credenziali Claude non trovate",
       "piano": null,
       "provider": "claude",

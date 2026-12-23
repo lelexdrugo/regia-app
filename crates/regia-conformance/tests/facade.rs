@@ -514,7 +514,7 @@ fn project_new_reaches_the_prototype_with_its_folder_absolute() {
 }
 
 /// `budget --account` (#861/V1, #908): the binary's own parser takes it and passes it on, and the table translates
-/// the prototype's answer (`fixtures/budget/cases/budget-account`, replayed by the stand-in, which refuses the argv
+/// the prototype's answer (`fixtures/budget-account`, replayed by the stand-in, which refuses the argv
 /// without the option). Without the prototype, or with the native engine forced, the binary says from the catalog
 /// that it is not ported, and prints no reading of the providers in its place.
 #[test]
