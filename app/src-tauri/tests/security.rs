@@ -16,8 +16,9 @@ const CSP: &str = "default-src 'none'; script-src 'self'; style-src 'self'; img-
 
 /// The commands of the threat model's §3.4: no other command may reach the webview without a new row there.
 /// `get_snapshot` has none yet: it is the route of a sidecar that the gate of #400 of the dossier turned into a
-/// command (row F132 of the dossier's inventory), and the row is to add.
-const COMMANDS_OF_THE_MODEL: [&str; 25] = [
+/// command (row F132 of the dossier's inventory), and the row is to add. `close_daily` writes the dailies' note
+/// (#479), with its row there.
+const COMMANDS_OF_THE_MODEL: [&str; 26] = [
     "get_app_info",
     "get_setup_status",
     "get_brief",
@@ -39,6 +40,7 @@ const COMMANDS_OF_THE_MODEL: [&str; 25] = [
     "open_session",
     "open_external_link",
     "copy_context_pack",
+    "close_daily",
     "set_controller_state",
     "check_for_update",
     "install_update",

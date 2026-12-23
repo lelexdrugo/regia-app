@@ -853,8 +853,261 @@ mod decisions {
     }
 }
 
+pub use daily_views::*;
+
+/// The dailies (#479, F36): the story since the last note, the queue with «what it is about», and what the closing
+/// wrote. Text of the tracker and of the reports reaches the webview as one line, as the brief's (`line`).
+mod daily_views {
+    use regia_core::daily::{ProjectSince, ProjectStory, ReportLine, SinceFrom};
+    use regia_runtime::daily::{About, Closing, DailyRead, DossierSync, Outcome, Unread};
+    use serde::Serialize;
+
+    use super::{BriefView, line};
+
+    /// The dailies as they opened (`get_daily`).
+    #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+    #[cfg_attr(test, derive(ts_rs::TS))]
+    pub struct DailyView {
+        /// The brief read when the dailies opened: their queue is its waiting tasks, in its order.
+        pub brief: BriefView,
+        /// When the dailies opened, in UTC (`YYYY-MM-DDTHH:MM:SSZ`).
+        pub opened: String,
+        /// The note the closing writes, named by the UTC minute the dailies opened: `YYYY-MM-DD-HHMM.md`.
+        pub note: String,
+        /// The newest note there is, by name: the story starts there for the projects it covers.
+        pub last_note: Option<String>,
+        /// Whether the regia's home is known: without it no note can be written.
+        pub home: bool,
+        /// Each project's start, in the registry's order.
+        pub since: Vec<SinceView>,
+        /// The projects with news, in the registry's order.
+        pub stories: Vec<StoryView>,
+        /// The projects without news.
+        pub idle: Vec<String>,
+        /// The projects whose story was not read.
+        pub unread: Vec<UnreadView>,
+        /// «What it is about» of each task of the queue.
+        pub about: Vec<AboutView>,
+    }
+
+    /// Where a project's story starts.
+    #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+    #[cfg_attr(test, derive(ts_rs::TS))]
+    pub struct SinceView {
+        pub project: String,
+        /// An instant of a note (`YYYY-MM-DDTHH:MM:00Z`), or the day seven days ago (`YYYY-MM-DD`).
+        pub at: String,
+        /// The note it comes from; `null` when no note covers the project, and the story starts a week ago.
+        pub note: Option<String>,
+    }
+
+    /// An issue the story cites: its number, and its address when the tracker gave one.
+    #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+    #[cfg_attr(test, derive(ts_rs::TS))]
+    pub struct IssueLinkView {
+        pub number: u64,
+        pub url: Option<String>,
+    }
+
+    /// A report, with the `tipo` and the `riassunto` of its front matter.
+    #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+    #[cfg_attr(test, derive(ts_rs::TS))]
+    pub struct ReportView {
+        /// Its path in the dossier, `.regia/report/<file>`.
+        pub path: String,
+        pub date: String,
+        /// Its task, when the tracker has it.
+        pub task: Option<u64>,
+        pub kind: Option<String>,
+        /// Its summary; empty when it has none.
+        pub summary: String,
+    }
+
+    /// A project's story since its start.
+    #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+    #[cfg_attr(test, derive(ts_rs::TS))]
+    pub struct StoryView {
+        pub project: String,
+        /// Its start, as `SinceView::at`.
+        pub since: String,
+        pub closed: Vec<IssueLinkView>,
+        /// The issues that changed and are still open.
+        pub changed: u64,
+        pub reports: Vec<ReportView>,
+        pub commits: u64,
+        pub decisions: u64,
+        /// The «in brief» of the project's last milestone, when its moviola has one.
+        pub in_brief: Option<String>,
+    }
+
+    /// A project whose story was not read.
+    #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+    #[cfg_attr(test, derive(ts_rs::TS))]
+    pub struct UnreadView {
+        pub project: String,
+        /// Why, in the core's words; `null` when its folder is not on this machine.
+        pub reason: Option<String>,
+    }
+
+    /// «What it is about» of a task of the queue: what its spec wants, and the summary of its newest report.
+    #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+    #[cfg_attr(test, derive(ts_rs::TS))]
+    pub struct AboutView {
+        pub number: u64,
+        pub goal: Option<String>,
+        pub report: Option<ReportView>,
+    }
+
+    /// What the commit of the note did, as `checkpoint` says it.
+    #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+    #[cfg_attr(test, derive(ts_rs::TS))]
+    #[serde(rename_all = "snake_case")]
+    pub enum NoteSync {
+        /// Committed alone, and pushed.
+        Pushed,
+        /// Committed alone; the push did not go.
+        LocalCommit,
+        /// Nothing to commit.
+        Nothing,
+        /// Committed alone, with nowhere to push.
+        NoRemote,
+        /// No commit: the note is written and stays out of git.
+        Unavailable,
+    }
+
+    /// What closing the dailies did (`close_daily`): the note is written; its commit is said as it went.
+    #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+    #[cfg_attr(test, derive(ts_rs::TS))]
+    pub struct ClosedView {
+        /// The note's name.
+        pub note: String,
+        /// The note as it was written.
+        pub text: String,
+        pub sync: NoteSync,
+        /// The commit, pushed or left here.
+        pub sha: Option<String>,
+        /// Why the commit or the push did not go, in git's words.
+        pub reason: Option<String>,
+        /// The decisions of the dailies that reached the tracker.
+        pub applied: u64,
+        /// The tasks still in the queue.
+        pub left: u64,
+    }
+
+    fn count(n: usize) -> u64 {
+        u64::try_from(n).unwrap_or(u64::MAX)
+    }
+
+    fn since(entry: &ProjectSince) -> SinceView {
+        SinceView {
+            project: line(&entry.project),
+            at: entry.text(),
+            note: match &entry.from {
+                SinceFrom::Note(name) => Some(line(name)),
+                SinceFrom::Week => None,
+            },
+        }
+    }
+
+    fn report(report: &ReportLine) -> ReportView {
+        ReportView {
+            path: line(&report.path),
+            date: line(&report.date),
+            task: report.task,
+            kind: report.kind.as_deref().map(line),
+            summary: line(&report.summary),
+        }
+    }
+
+    fn story(story: &ProjectStory) -> StoryView {
+        StoryView {
+            project: line(&story.project),
+            since: story.since.text(),
+            closed: story
+                .closed
+                .iter()
+                .map(|issue| IssueLinkView {
+                    number: issue.number,
+                    url: issue.url.as_deref().map(line),
+                })
+                .collect(),
+            changed: count(story.changed),
+            reports: story.reports.iter().map(report).collect(),
+            commits: count(story.commits),
+            decisions: count(story.decisions),
+            in_brief: story.in_brief.as_ref().map(|brief| line(&brief.text)),
+        }
+    }
+
+    fn about(number: u64, about: &About) -> AboutView {
+        AboutView {
+            number,
+            goal: about.goal.as_deref().map(line),
+            report: about.report.as_ref().map(report),
+        }
+    }
+
+    impl From<&DailyRead> for DailyView {
+        fn from(read: &DailyRead) -> Self {
+            DailyView {
+                brief: BriefView::from(&read.brief),
+                opened: read.opened.format("%Y-%m-%dT%H:%M:%SZ").to_string(),
+                note: regia_core::daily::note_name(read.opened),
+                last_note: read.last_note.as_deref().map(line),
+                home: read.home.is_some(),
+                since: read.since.iter().map(since).collect(),
+                stories: read.stories.iter().map(story).collect(),
+                idle: read.idle.iter().map(|project| line(project)).collect(),
+                unread: read
+                    .unread
+                    .iter()
+                    .map(|(project, why)| UnreadView {
+                        project: line(project),
+                        reason: match why {
+                            Unread::NoFolder => None,
+                            Unread::Failed(reason) => Some(line(reason)),
+                        },
+                    })
+                    .collect(),
+                about: read
+                    .about
+                    .iter()
+                    .map(|(number, entry)| about(*number, entry))
+                    .collect(),
+            }
+        }
+    }
+
+    impl From<Outcome> for NoteSync {
+        fn from(outcome: Outcome) -> Self {
+            match outcome {
+                Outcome::Pushed => NoteSync::Pushed,
+                Outcome::LocalCommit => NoteSync::LocalCommit,
+                Outcome::Nothing => NoteSync::Nothing,
+                Outcome::NoRemote => NoteSync::NoRemote,
+                Outcome::Unavailable => NoteSync::Unavailable,
+            }
+        }
+    }
+
+    impl ClosedView {
+        /// The note of `closing`, written, and its commit as `sync` says it.
+        pub fn of(closing: &Closing, sync: &DossierSync) -> ClosedView {
+            ClosedView {
+                note: closing.name.clone(),
+                text: closing.text.clone(),
+                sync: sync.outcome.into(),
+                sha: sync.sha.clone(),
+                reason: sync.reason.as_deref().map(line),
+                applied: count(closing.applied),
+                left: count(closing.left),
+            }
+        }
+    }
+}
+
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use std::path::PathBuf;
 
     use regia_core::markdown::{Block, Document, Inline, corpus};
@@ -936,6 +1189,15 @@ mod tests {
             Direction::decl(&config),
             Density::decl(&config),
             LanguageTag::decl(&config),
+            DailyView::decl(&config),
+            SinceView::decl(&config),
+            IssueLinkView::decl(&config),
+            ReportView::decl(&config),
+            StoryView::decl(&config),
+            UnreadView::decl(&config),
+            AboutView::decl(&config),
+            NoteSync::decl(&config),
+            ClosedView::decl(&config),
         ];
         let mut out = HEADER.to_owned();
         for declaration in declarations {
@@ -1091,7 +1353,7 @@ mod tests {
     }
 
     /// The core's brief, with entries in an order no field of theirs gives: by number, by title, by due date.
-    fn brief() -> Brief {
+    pub(crate) fn brief() -> Brief {
         let session = measured(
             entry(50, "needs a session", Status::Decision, Some("beta")),
             Some(0),

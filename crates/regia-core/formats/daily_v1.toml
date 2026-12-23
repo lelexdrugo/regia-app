@@ -1,0 +1,67 @@
+# The dailies (#479 of the dossier, F36; the skill's reference `giornalieri.md`, §1, §3 and §7): format v1, the words
+# the prototype's chat writes in its closing note and reads back, as they are. They are data, not identifiers, so they
+# stay out of the Rust sources (ADR 0017, "Data"). The note is named by the UTC minute the dailies opened,
+# `<home>/<folder>/YYYY-MM-DD-HHMM<extension>`, the name the controller reads to know a chat of the dailies is closed
+# (`[closing]` of regia-controller's `operations_v1.toml`, the same folder and extension).
+
+[note]
+folder = ".regia/giornalieri"
+extension = ".md"
+# The first line: `<heading> YYYY-MM-DD HH:MM <utc>`.
+heading = "# Giornalieri"
+utc = "UTC"
+since = "Dal:"
+# The perimeter's line: only the notes of «giornalieri X» write it, and the first one counts. It is cut at the first of
+# `perimeter_cut`, so a prompt quoted after the ids is not read as ids (§1.1).
+perimeter = "Perimetro:"
+perimeter_cut = ["(", "«"]
+# `Dal:` with one value per project, and one for the rest: `Dal: alpha <t>; beta <t>; altri <t>`.
+others = "altri"
+story = "## Racconto"
+questions = "## Domande"
+queue = "## In coda"
+# A section with nothing in it.
+empty = "Nessuna."
+# The message of the commit of the note alone, after the product's name: `<product>: <commit> YYYY-MM-DD-HHMM`.
+commit = "giornalieri"
+
+# The story's lines in the note, for each project with news (§2), then the idle ones and those not read.
+[story]
+closed = "Chiuse"
+changed = "Cambiate"
+reports = "Report"
+commits = "Commit"
+decisions = "Decisioni"
+in_brief = "In breve"
+idle = "Fermi:"
+unread = "Non letti:"
+# Why a project was not read, when the registry names a folder this machine does not have.
+no_folder = "cartella non trovata su questa macchina"
+nothing = "Nessuna novità dall'ultima volta."
+# The projects no note covers: their start is seven days ago (§1.1), and the story says so.
+week = "Nessun giornaliero prima, quindi da {date}, sette giorni fa:"
+
+# The answers in `## Domande` and the reasons in `## In coda` (§7).
+[answer]
+applied = "applicato:"
+nothing = "niente"
+other = "Altro"
+approve = "Approva"
+discard = "Scarta"
+defer = "Rimanda"
+discuss = "Discutiamone, con il contesto copiato per la chat"
+comment = "commento"
+status = "stato"
+status_not_written = "stato non scritto"
+declined = "non confermata"
+changed = "cambiata nel frattempo"
+deferred = "rimandata"
+discussed = "da discutere"
+not_reached = "non raggiunta"
+# A task whose blocker the dailies discarded (§5, «Non farlo»): the next step links it again or proposes to discard it.
+orphaned = "era bloccata da #{n}, scartata in questo giornaliero: da ricollegare o proporre da scartare"
+
+# What a task wants, for «Di che si tratta» (§3): the paragraph a spec opens with one of these bold labels, the first
+# found; without one, the first paragraph after the spec's YAML block.
+[spec]
+goal = ["Goal", "Change"]

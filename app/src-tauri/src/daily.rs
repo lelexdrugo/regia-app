@@ -1,0 +1,236 @@
+//! The dailies in the app (#479; F36, and F220–F227, F271 and F272 of the inventory): `get_daily` opens them and
+//! `close_daily` writes their note (threat model §3.4).
+//!
+//! The core reads the dailies once, when they open (`regia_runtime::read_dailies`): the brief, each project's story
+//! since the last note that covers it, «what it is about» of each task of the queue. It keeps that read until they
+//! close, so the note says what was shown and takes its name from the minute they opened (the reference's §7). The
+//! questions are the memo's pane of #477 with its decisions, the same in the brief and here: the note takes the answers
+//! from the decisions' journal, never from the webview, which sends only the numbers of the tasks it deferred or took to
+//! a chat, each checked against the queue. The note is written once, never over another one, and committed alone.
+//! Nothing here takes a lock, opens a step or starts a worker (§6).
+
+use std::sync::{Arc, Mutex, PoisonError};
+
+use chrono::{DateTime, Local, Utc};
+use regia_core::Status;
+use regia_core::daily::{Applied, Choice};
+use regia_i18n::Catalog;
+use regia_runtime::daily::{Answer, CloseError, DailyRead, DossierSync, closing};
+use regia_runtime::{BriefError, config_message};
+use tauri::State;
+
+use crate::decide::{Decisions, Entry};
+use crate::ipc::{ClosedView, DailyView, DecidedOutcome, GateDecision, StatusView};
+use crate::settings::Store;
+
+/// The most numbers a list of `close_daily` may carry: more than any queue has.
+const MAX_LISTED: usize = 1_000;
+
+/// The dailies' reads and writes: the machine's, or a test's.
+pub trait Source: Send + Sync {
+    /// The dailies, read at `now`.
+    fn read(&self, now: DateTime<Utc>) -> Result<DailyRead, BriefError>;
+    /// Writes the note `text`, named `name`, only if no note has that name, and commits it alone.
+    fn write(&self, name: &str, text: &str) -> Result<DossierSync, CloseError>;
+}
+
+/// The machine's: the configuration, `gh`, the dossiers' git and the regia's home, as the CLI reads them.
+#[cfg(not(feature = "smoke"))]
+pub struct MachineSource;
+
+#[cfg(not(feature = "smoke"))]
+impl Source for MachineSource {
+    fn read(&self, now: DateTime<Utc>) -> Result<DailyRead, BriefError> {
+        regia_runtime::read_dailies(now)
+    }
+
+    fn write(&self, name: &str, text: &str) -> Result<DossierSync, CloseError> {
+        regia_runtime::write_note(name, text)
+    }
+}
+
+/// A smoke run's: it reads no tracker and writes no note.
+#[cfg(feature = "smoke")]
+pub struct UnwiredSource;
+
+#[cfg(feature = "smoke")]
+impl Source for UnwiredSource {
+    fn read(&self, _now: DateTime<Utc>) -> Result<DailyRead, BriefError> {
+        Err(BriefError::Tracker(regia_core::TrackerError::Unavailable(
+            "a smoke run reads no tracker".to_owned(),
+        )))
+    }
+
+    fn write(&self, name: &str, _text: &str) -> Result<DossierSync, CloseError> {
+        Err(CloseError::Write {
+            name: name.to_owned(),
+            source: std::io::Error::other("a smoke run writes no note"),
+        })
+    }
+}
+
+/// The dailies, managed by Tauri: their source, the clock, and the dailies open until their note is written.
+pub struct Dailies {
+    source: Arc<dyn Source>,
+    now: Arc<dyn Fn() -> DateTime<Utc> + Send + Sync>,
+    open: Mutex<Option<DailyRead>>,
+}
+
+impl Dailies {
+    pub fn new(source: Arc<dyn Source>) -> Dailies {
+        Dailies {
+            source,
+            now: Arc::new(Utc::now),
+            open: Mutex::new(None),
+        }
+    }
+
+    /// On a clock of the test's own.
+    #[cfg(test)]
+    pub fn with_clock(mut self, now: Arc<dyn Fn() -> DateTime<Utc> + Send + Sync>) -> Dailies {
+        self.now = now;
+        self
+    }
+
+    /// The dailies open, or read now when none are: those opened on an earlier day of this machine are read again, as
+    /// today's. Two calls at once read once.
+    fn open(&self) -> Result<DailyView, BriefError> {
+        let now = (self.now)();
+        let mut open = self.open.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some(read) = open.as_ref().filter(|read| same_day(read.opened, now)) {
+            return Ok(DailyView::from(read));
+        }
+        let read = self.source.read(now)?;
+        let view = DailyView::from(&read);
+        *open = Some(read);
+        Ok(view)
+    }
+
+    /// Writes the note of the dailies open: the journal's decisions since they opened, `deferred` and `discussed`
+    /// checked against their queue. Once the note is written, or found there already, the dailies are closed: the next
+    /// `get_daily` reads new ones, which start from that note. A note not written leaves them open, to try again.
+    fn close(
+        &self,
+        decisions: &Decisions,
+        deferred: &[u32],
+        discussed: &[u32],
+    ) -> Result<ClosedView, String> {
+        let mut open = self.open.lock().unwrap_or_else(PoisonError::into_inner);
+        let read = open
+            .as_ref()
+            .ok_or_else(|| "the dailies are not open".to_owned())?;
+        let deferred = numbers(deferred, read)?;
+        let discussed = numbers(discussed, read)?;
+        let answers: Vec<Answer> = decisions.since(read.opened).iter().map(answer).collect();
+        let note = closing(read, &answers, &deferred, &discussed);
+        match self.source.write(&note.name, &note.text) {
+            Ok(sync) => {
+                *open = None;
+                Ok(ClosedView::of(&note, &sync))
+            }
+            Err(error @ CloseError::Exists(_)) => {
+                *open = None;
+                Err(error.to_string())
+            }
+            Err(error) => Err(error.to_string()),
+        }
+    }
+}
+
+/// Whether two instants fall on the same day of this machine.
+fn same_day(a: DateTime<Utc>, b: DateTime<Utc>) -> bool {
+    a.with_timezone(&Local).date_naive() == b.with_timezone(&Local).date_naive()
+}
+
+/// The tasks of `list`, each one of the queue of `read`; any other is refused, and the whole list with it.
+fn numbers(list: &[u32], read: &DailyRead) -> Result<Vec<u64>, String> {
+    if list.len() > MAX_LISTED {
+        return Err(format!("more than {MAX_LISTED} tasks"));
+    }
+    list.iter()
+        .map(|&number| {
+            let number = u64::from(number);
+            if read.items.contains_key(&number) {
+                Ok(number)
+            } else {
+                Err(format!("#{number} is not a task of these dailies"))
+            }
+        })
+        .collect()
+}
+
+fn status(view: StatusView) -> Status {
+    match view {
+        StatusView::Inbox => Status::Inbox,
+        StatusView::Proposal => Status::Proposal,
+        StatusView::Approved => Status::Approved,
+        StatusView::InProgress => Status::InProgress,
+        StatusView::Decision => Status::Decision,
+        StatusView::Done => Status::Done,
+        StatusView::Discarded => Status::Discarded,
+    }
+}
+
+/// A line of the journal as the note says it: the choice, and what was written.
+fn answer(entry: &Entry) -> Answer {
+    let done = &entry.done;
+    let choice = match (done.decision, &done.option) {
+        (GateDecision::Approve, _) => Choice::Approve,
+        (GateDecision::Discard, _) => Choice::Discard,
+        (GateDecision::Answer, Some(letter)) => Choice::Option(letter.clone()),
+        (GateDecision::Answer, None) => Choice::Words(entry.words.clone().unwrap_or_default()),
+    };
+    let reason = || done.reason.clone().unwrap_or_default();
+    let applied = match done.outcome {
+        DecidedOutcome::Written => Applied::Written {
+            comment_url: done.comment_url.clone(),
+            status: done.status.map(status),
+        },
+        DecidedOutcome::Partial => Applied::Partial {
+            comment_url: done.comment_url.clone(),
+            reason: reason(),
+        },
+        DecidedOutcome::Declined => Applied::Declined,
+        DecidedOutcome::Changed => Applied::Changed,
+        DecidedOutcome::Failed => Applied::Failed { reason: reason() },
+    };
+    Answer {
+        number: done.number,
+        choice,
+        applied,
+    }
+}
+
+/// An error of the tracker's configuration in the catalog's words and the app's language, as the brief says it; any
+/// other as it is.
+fn said(error: BriefError, store: &Store) -> String {
+    match error {
+        BriefError::Format(error) => config_message(&error, &Catalog::new(store.load().speaks())),
+        other => other.to_string(),
+    }
+}
+
+/// The dailies: the open ones, or read now. Off the main thread: reading the tracker and the dossiers takes seconds.
+#[tauri::command(async)]
+pub fn get_daily(
+    dailies: State<'_, Dailies>,
+    store: State<'_, Store>,
+) -> Result<DailyView, String> {
+    dailies.open().map_err(|error| said(error, &store))
+}
+
+/// Closes the dailies open with their note (threat model §3.4): `deferred` and `discussed` are the numbers of the tasks
+/// the owner deferred or took to a chat, each one of their queue. The answer says the note written and its commit as
+/// it went; arguments of another shape are refused before the core.
+#[tauri::command(async, rename_all = "snake_case")]
+pub fn close_daily(
+    dailies: State<'_, Dailies>,
+    decisions: State<'_, Decisions>,
+    deferred: Vec<u32>,
+    discussed: Vec<u32>,
+) -> Result<ClosedView, String> {
+    dailies.close(&decisions, &deferred, &discussed)
+}
+
+#[cfg(test)]
+pub(crate) mod tests;
