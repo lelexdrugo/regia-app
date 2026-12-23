@@ -1,0 +1,33 @@
+{
+  "_note": "Synthetic. A worker's comment whose body is a file named relative to the caller's folder, as the skill writes the comments of a reconnaissance (`--body-file uscita/commenti/<N>.md`): the facade starts the prototype in the caller's folder, so the body written is that file's, signed worker as from the dossier's root (#908).",
+  "scenario": "comment",
+  "args": [
+    "comment",
+    "5",
+    "--body-file",
+    "uscita/commenti/5.md",
+    "--role",
+    "worker",
+    "--json"
+  ],
+  "python": [
+    "--json",
+    "commento",
+    "5",
+    "--corpo-file",
+    "uscita/commenti/5.md",
+    "--ruolo",
+    "worker"
+  ],
+  "env": {
+    "CLAUDE_CODE_SESSION_ID": "fixture-worker"
+  },
+  "gh": {
+    "cli": {
+      "issue comment": "https://tracker.invalid/issues/5#issuecomment-9301\n"
+    }
+  },
+  "files": {
+    "uscita/commenti/5.md": "A finding of the round, from a file of the caller's folder.\n"
+  }
+}

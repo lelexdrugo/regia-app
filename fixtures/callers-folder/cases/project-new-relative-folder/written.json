@@ -1,0 +1,3 @@
+{
+  ".regia/stato.md": "# Stato: a scaffolded project\r\n\r\n<!-- Livello CALDO. Una schermata (≤ 60 righe). Si RISCRIVE a ogni passo, non si accoda.\r\n     Il piano (task, ordine, chi esegue cosa) vive nel tracker: qui si riassume e si rimanda. -->\r\n\r\n- **Progetto:** `delta` · Obiettivo: #10 in example/tracker\r\n- **Aggiornato:** 2026-01-10\r\n- **Fase:** avvio\r\n\r\n## Situazione\r\nProgetto appena creato. Nessun passo eseguito.\r\n\r\n## Prossimo passo previsto\r\nPrima ripianificazione: proporre il mandato e i primi task.\r\n\r\n## Domande aperte\r\n- (nessuna)\r\n\r\n## Rischi\r\n- (nessuno noto)\r\n\r\n## File rilevanti\r\n- `.regia/decisioni.md`: decisioni prese e perché\r\n- `.regia/mappa.md`: mappa del progetto\r\n"
+}

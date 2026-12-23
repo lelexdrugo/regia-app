@@ -21,13 +21,14 @@ use std::sync::OnceLock;
 
 use regia_conformance::{own_folders, prepare_state_dir, regia_binary, workspace_root};
 use regia_facade::{FacadeError, OptionShape, Table};
+use regia_identity::BIN_NAME;
 
 /// Where the skill is, from the workspace's root.
 const SKILL: &str = "skills/regia";
 
 /// An option written apart after a call, which belongs to another command of the same sentence, or a call that names
 /// a group of commands with a placeholder: by file, command and option, read by hand (#861).
-const REVIEWED: [(&str, &str, Option<&str>, &str); 7] = [
+const REVIEWED: [(&str, &str, Option<&str>, &str); 6] = [
     (
         "references/chronicler.md",
         "moviola",
@@ -57,12 +58,6 @@ const REVIEWED: [(&str, &str, Option<&str>, &str); 7] = [
         "checkpoint",
         Some("--on-behalf-of-owner"),
         "the option of `comment`, in the same line",
-    ),
-    (
-        "SKILL.md",
-        "declare",
-        Some("--uscita"),
-        "the option of the dossier's Python `tools.moviola esporta`, not of the binary",
     ),
     (
         "SKILL.md",
@@ -103,17 +98,13 @@ const EXIT_DECLARATIONS: [(&str, &str, u8, Subject); 14] = [
         "SKILL.md",
         "a project with no milestone exits with 1",
         1,
-        Subject::Other(
-            "`python -m tools.moviola esporta`, the dossier's Python: `moviola export` of the binary is #485's",
-        ),
+        Subject::Command("moviola export"),
     ),
     (
         "SKILL.md",
         "with no milestone it exits with 1",
         1,
-        Subject::Other(
-            "`python -m tools.moviola esporta`, the dossier's Python: `moviola export` of the binary is #485's",
-        ),
+        Subject::Command("moviola export"),
     ),
     (
         "SKILL.md",
@@ -137,9 +128,7 @@ const EXIT_DECLARATIONS: [(&str, &str, u8, Subject); 14] = [
         "references/deep-dive.md",
         "without milestones it exits with 1",
         1,
-        Subject::Other(
-            "`python -m tools.moviola esporta`, the dossier's Python: `moviola export` of the binary is #485's",
-        ),
+        Subject::Command("moviola export"),
     ),
     (
         "references/deep-dive.md",
@@ -242,7 +231,10 @@ fn table_on_disk(alter: impl Fn(&str, String) -> String) -> Table {
     let mut files: Vec<(String, String)> = fs::read_dir(&dir)
         .expect("the table's folder")
         .map(|entry| entry.expect("a file of the table").path())
-        .filter(|path| path.extension().is_some_and(|extension| extension == "toml"))
+        .filter(|path| {
+            path.extension()
+                .is_some_and(|extension| extension == "toml")
+        })
         .map(|path| {
             let name = path.file_name().unwrap().to_string_lossy().into_owned();
             let text = fs::read_to_string(&path).expect("a file of the table");
@@ -251,8 +243,12 @@ fn table_on_disk(alter: impl Fn(&str, String) -> String) -> Table {
         })
         .collect();
     files.sort();
-    Table::from_files(files.iter().map(|(name, text)| (name.as_str(), text.as_str())))
-        .expect("the table loads")
+    Table::from_files(
+        files
+            .iter()
+            .map(|(name, text)| (name.as_str(), text.as_str())),
+    )
+    .expect("the table loads")
 }
 
 /// The code spans of a line, as the regular expression `` `([^`]+)` `` finds them.
@@ -401,12 +397,28 @@ fn native() -> &'static Native {
     })
 }
 
-/// The exit codes of each command in the contract's tables (`| Command | Prototype | Arguments | Exit |`): every
-/// number of the last cell, for each command its first cell names.
+/// The exit codes of each command in the contract: in its tables (`| Command | Prototype | Arguments | Exit |`), every
+/// number of the last cell, for each command its first cell names; and for the commands that have a section of their
+/// own instead (`### \`moviola export\``), every number of the line `Exit: …` of that section, for each command its
+/// title names.
 fn contract_exits(text: &str) -> BTreeMap<String, BTreeSet<u8>> {
     let mut out: BTreeMap<String, BTreeSet<u8>> = BTreeMap::new();
     let mut in_table = false;
+    let mut section: Vec<String> = Vec::new();
     for line in text.lines() {
+        if let Some(title) = line.strip_prefix("### ") {
+            section = code_spans(title).into_iter().map(str::to_owned).collect();
+        } else if let Some(exits) = line.strip_prefix("Exit:") {
+            let codes: Vec<u8> = exits
+                .split(|c: char| !c.is_ascii_digit())
+                .filter_map(|digits| digits.parse().ok())
+                .collect();
+            for command in &section {
+                out.entry(command.clone())
+                    .or_default()
+                    .extend(codes.iter().copied());
+            }
+        }
         if line.starts_with("| Command | Prototype | Arguments | Exit |") {
             in_table = true;
             continue;
@@ -526,7 +538,7 @@ fn calls_of(files: &[(String, String)]) -> Vec<Call> {
 
 /// `regia`, blanks, and a lowercase letter.
 fn is_call(span: &str) -> bool {
-    span.strip_prefix("regia").is_some_and(|rest| {
+    span.strip_prefix(BIN_NAME).is_some_and(|rest| {
         let words = rest.trim_start();
         words.len() < rest.len() && words.starts_with(|c: char| c.is_ascii_lowercase())
     })
@@ -701,7 +713,9 @@ fn table_argv(table: &Table, command: &str, rest: &[String]) -> Vec<String> {
             argv.push(value_for(table, &shape, token));
         } else {
             let value = match positionals.get(place).copied().flatten() {
-                Some(name) if !literal(token) => table.enum_values(name).expect("the enum")[0].to_owned(),
+                Some(name) if !literal(token) => {
+                    table.enum_values(name).expect("the enum")[0].to_owned()
+                }
                 _ => token.clone(),
             };
             argv.push(value);
@@ -721,7 +735,8 @@ fn refusal(error: &FacadeError) -> (String, Option<String>) {
             format!("option `{argument}` of `{command}`"),
             Some(argument.clone()),
         ),
-        FacadeError::MissingValue { argument, .. } | FacadeError::FlagWithValue { argument, .. } => {
+        FacadeError::MissingValue { argument, .. }
+        | FacadeError::FlagWithValue { argument, .. } => {
             (error.to_string(), Some(argument.clone()))
         }
         other => (other.to_string(), None),
@@ -763,10 +778,7 @@ fn check(files: &[(String, String)], cli: &Cli) -> Report {
         let kind = if head.first().is_some_and(|word| heads.contains(word)) {
             let sub: Vec<String> = head
                 .iter()
-                .take_while(|word| {
-                    word.chars()
-                        .all(|c| c.is_ascii_lowercase() || c == '-')
-                })
+                .take_while(|word| word.chars().all(|c| c.is_ascii_lowercase() || c == '-'))
                 .take(3)
                 .map(|word| (*word).to_owned())
                 .collect();
@@ -829,11 +841,9 @@ fn check(files: &[(String, String)], cli: &Cli) -> Report {
     findings.extend(second_pass(files, cli, &mut report));
     for finding in findings {
         let key = (finding.command.as_str(), finding.option.as_deref());
-        match REVIEWED
-            .iter()
-            .position(|(file, command, option, _)| {
-                finding.file == *file && (*command, *option) == key
-            }) {
+        match REVIEWED.iter().position(|(file, command, option, _)| {
+            finding.file == *file && (*command, *option) == key
+        }) {
             Some(index) => {
                 report.reviewed.insert(index);
             }
@@ -848,13 +858,7 @@ fn check(files: &[(String, String)], cli: &Cli) -> Report {
 /// in a span of its own on a line with no call, which must be an option of the table or of the binary, or one of
 /// [`FOREIGN_OPTIONS`].
 fn second_pass(files: &[(String, String)], cli: &Cli, report: &mut Report) -> Vec<Finding> {
-    let mut known: BTreeSet<String> = cli
-        .native
-        .options
-        .values()
-        .flatten()
-        .cloned()
-        .collect();
+    let mut known: BTreeSet<String> = cli.native.options.values().flatten().cloned().collect();
     known.insert("--json".to_owned());
     for command in cli.table.command_names() {
         known.extend(
@@ -882,11 +886,18 @@ fn second_pass(files: &[(String, String)], cli: &Cli, report: &mut Report) -> Ve
                 call: call.to_owned(),
             };
             if fenced {
-                if let Some(inner) = line.find("regia ").filter(|inner| *inner > 0)
+                if let Some(inner) = line
+                    .find(&format!("{BIN_NAME} "))
+                    .filter(|inner| *inner > 0)
                     && is_call(&line[inner..])
                 {
                     report.second_pass += 1;
-                    findings.extend(prefixless(cli, &line[inner..], "a line of a block", &finding));
+                    findings.extend(prefixless(
+                        cli,
+                        &line[inner..],
+                        "a line of a block",
+                        &finding,
+                    ));
                 }
                 continue;
             }
@@ -897,15 +908,15 @@ fn second_pass(files: &[(String, String)], cli: &Cli, report: &mut Report) -> Ve
                 let words: Vec<&str> = text.split_whitespace().collect();
                 let named = words.first().is_some_and(|first| {
                     cli.table.knows_command(first)
-                        || words
-                            .get(1)
-                            .is_some_and(|second| cli.table.knows_command(&format!("{first} {second}")))
+                        || words.get(1).is_some_and(|second| {
+                            cli.table.knows_command(&format!("{first} {second}"))
+                        })
                 });
-                if !text.starts_with("regia") && text.contains("--") && named {
+                if !text.starts_with(BIN_NAME) && text.contains("--") && named {
                     report.second_pass += 1;
                     findings.extend(prefixless(
                         cli,
-                        &format!("regia {text}"),
+                        &format!("{BIN_NAME} {text}"),
                         "a call without `regia`",
                         &finding,
                     ));
@@ -1062,7 +1073,9 @@ fn check_phrases(skill: &str) -> (Vec<String>, BTreeSet<usize>) {
             .iter()
             .position(|(fragment, _, _, _)| cell.contains(fragment));
         match uneven {
-            Some(index) if (UNEVEN_PHRASES[index].1, UNEVEN_PHRASES[index].2) == (english, italian) => {
+            Some(index)
+                if (UNEVEN_PHRASES[index].1, UNEVEN_PHRASES[index].2) == (english, italian) =>
+            {
                 used.insert(index);
             }
             _ if english == italian && english > 0 => {}
@@ -1146,9 +1159,7 @@ fn every_exception_is_still_needed() {
     let mut stale = Vec::new();
     for (index, (file, command, option, reason)) in REVIEWED.iter().enumerate() {
         if !report.reviewed.contains(&index) {
-            stale.push(format!(
-                "REVIEWED {file} `{command}` {option:?} ({reason})"
-            ));
+            stale.push(format!("REVIEWED {file} `{command}` {option:?} ({reason})"));
         }
     }
     for (index, (option, reason)) in FOREIGN_OPTIONS.iter().enumerate() {
@@ -1158,9 +1169,7 @@ fn every_exception_is_still_needed() {
     }
     for (index, (file, fragment, code, _)) in EXIT_DECLARATIONS.iter().enumerate() {
         if !exits.contains(&index) {
-            stale.push(format!(
-                "EXIT_DECLARATIONS {file} `{fragment}` exit {code}"
-            ));
+            stale.push(format!("EXIT_DECLARATIONS {file} `{fragment}` exit {code}"));
         }
     }
     for (index, (fragment, _, _, reason)) in UNEVEN_PHRASES.iter().enumerate() {
@@ -1184,26 +1193,38 @@ fn a_missing_row_an_unknown_option_or_a_missing_form_turns_it_red() {
     let row = "\"--status\" = { to = \"--stato\", enum = \"status\" }";
     let without_row = table_on_disk(|name, text| {
         if name == "task.toml" {
-            assert_eq!(text.matches(row).count(), 1, "the row of `task new --status`");
+            assert_eq!(
+                text.matches(row).count(),
+                1,
+                "the row of `task new --status`"
+            );
             text.replacen(row, "", 1)
         } else {
             text
         }
     });
-    assert!(check(&files, &Cli::of(table_on_disk(|_, text| text))).findings.is_empty());
+    assert!(
+        check(&files, &Cli::of(table_on_disk(|_, text| text)))
+            .findings
+            .is_empty()
+    );
     let report = check(&files, &Cli::of(without_row));
     assert!(
         report
             .findings
             .iter()
-            .any(|finding| finding.command == "task new" && finding.option.as_deref() == Some("--status")),
+            .any(|finding| finding.command == "task new"
+                && finding.option.as_deref() == Some("--status")),
         "{:?}",
         report.findings
     );
 
     let cli = Cli::of(Table::embedded());
     for (call, altered) in [
-        ("`regia task list --project X`", "`regia task list --project X --no-such-option`"),
+        (
+            "`regia task list --project X`",
+            "`regia task list --project X --no-such-option`",
+        ),
         ("`regia brief`", "`regia brief --no-such-option`"),
     ] {
         let skill: Vec<(String, String)> = files
@@ -1235,7 +1256,9 @@ fn a_missing_row_an_unknown_option_or_a_missing_form_turns_it_red() {
     assert!(skill.contains(form));
     let (problems, _) = check_phrases(&skill.replacen(form, "", 1));
     assert!(
-        problems.iter().any(|problem| problem.contains("approve #N")),
+        problems
+            .iter()
+            .any(|problem| problem.contains("approve #N")),
         "{problems:?}"
     );
 }
@@ -1252,19 +1275,37 @@ fn the_scanners_read_what_the_skill_writes() {
             .map(str::to_owned)
             .collect()
     );
-    let codes: Vec<u8> = exit_codes("If it exits with **3**; exit 0; Exits 1 when; exit code 2; exiting 5; unexits 7; exits")
-        .into_iter()
-        .map(|(_, code)| code)
-        .collect();
+    let codes: Vec<u8> = exit_codes(
+        "If it exits with **3**; exit 0; Exits 1 when; exit code 2; exiting 5; unexits 7; exits",
+    )
+    .into_iter()
+    .map(|(_, code)| code)
+    .collect();
     assert_eq!(codes, [3, 0, 1, 2, 5]);
-    assert!(is_call("regia task list") && !is_call("regia") && !is_call("regia Task") && !is_call("regiax a"));
+    assert!(
+        is_call("regia task list")
+            && !is_call(BIN_NAME)
+            && !is_call("regia Task")
+            && !is_call("regiax a")
+    );
     assert_eq!(
         tokens("regia step finish --project <id> --holder <your id> [--file <path>]…"),
-        ["step", "finish", "--project", VALUE, "--holder", VALUE, "--file", VALUE]
+        [
+            "step",
+            "finish",
+            "--project",
+            VALUE,
+            "--holder",
+            VALUE,
+            "--file",
+            VALUE
+        ]
     );
     assert_eq!(
         tokens("regia task new … --body \"<raw text>\" --status inbox"),
-        ["task", "new", ELLIPSIS, "--body", VALUE, "--status", "inbox"]
+        [
+            "task", "new", ELLIPSIS, "--body", VALUE, "--status", "inbox"
+        ]
     );
     assert_eq!(
         tokens("regia moviola record milestone --file - <<'JSON'"),
@@ -1282,15 +1323,27 @@ fn the_scanners_read_what_the_skill_writes() {
         ["--title", VALUE, "--status", first]
     );
     assert_eq!(
-        table_argv(&table, "task status", &tokens("regia task status N done")[2..]),
+        table_argv(
+            &table,
+            "task status",
+            &tokens("regia task status N done")[2..]
+        ),
         ["N", "done"]
     );
     assert_eq!(
-        table_argv(&table, "task status", &tokens("regia task status N <status>")[2..]),
+        table_argv(
+            &table,
+            "task status",
+            &tokens("regia task status N <status>")[2..]
+        ),
         ["N", first]
     );
     assert_eq!(
-        table_argv(&table, "task status", &tokens("regia task status --comment")[2..]),
+        table_argv(
+            &table,
+            "task status",
+            &tokens("regia task status --comment")[2..]
+        ),
         ["--comment", VALUE]
     );
     // An option followed by another one has no value: the table refuses it.
@@ -1304,7 +1357,11 @@ fn the_scanners_read_what_the_skill_writes() {
         Err(FacadeError::MissingValue { .. })
     ));
     // A literal that is no value of the enum stays, and the table refuses it.
-    let argv = table_argv(&table, "task status", &tokens("regia task status N approve")[2..]);
+    let argv = table_argv(
+        &table,
+        "task status",
+        &tokens("regia task status N approve")[2..],
+    );
     assert!(matches!(
         table.python_argv("task status", &argv),
         Err(FacadeError::UnknownEnumValue { .. })
@@ -1320,10 +1377,20 @@ fn the_contract_gives_the_exit_codes_of_the_commands() {
     assert_eq!(codes("step start"), [0, 3].into());
     assert_eq!(codes("step finish"), [0, 1, 3].into());
     assert!(codes("lock acquire").contains(&3));
+    assert!(
+        codes("moviola export").contains(&1),
+        "the line `Exit:` of its section"
+    );
     assert_eq!(codes("dailies start"), [0, 1, 3].into());
     assert_eq!(codes("task status"), [0, 1].into());
     assert!(exits.contains_key("init plan") && exits.contains_key("init"));
-    assert!(!exits.contains_key("REGIA_ENGINE"), "only the tables of the commands");
+    assert!(
+        !exits.contains_key("REGIA_ENGINE"),
+        "only the tables of the commands"
+    );
     let workers = native().exits.get(&vec!["workers".to_owned()]);
-    assert!(workers.is_some_and(|codes| codes.contains(&1)), "{workers:?}");
+    assert!(
+        workers.is_some_and(|codes| codes.contains(&1)),
+        "{workers:?}"
+    );
 }

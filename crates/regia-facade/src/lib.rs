@@ -2115,6 +2115,41 @@ mod tests {
         ));
     }
 
+    /// Claude's reading by account, as the prototype prints it since it reads every account (#908): each account with its
+    /// status, `not_in_use` included, its windows when they are read, and the worst account of each window. Synthetic.
+    #[test]
+    fn budget_translates_claude_s_accounts() {
+        let python = json!({"generato": "t", "provider": {"claude": {
+            "provider": "claude", "stato": "ok", "piano": "max",
+            "finestre": {"5h": {"stato": "ok", "usato_pct": 54.0, "residuo_pct": 46.0, "reset": "r", "reset_tra_s": 60}},
+            "account": [
+                {"organizzazione": "0bc9fdb0", "piano": "max", "origine": "default", "stato": "ok", "uso_extra_locale": true,
+                 "uso_extra": false, "finestre": {"5h": {"stato": "ok", "usato_pct": 54.0, "residuo_pct": 46.0}}},
+                {"organizzazione": "506b475a", "piano": "team", "origine": "profilo", "stato": "non_in_uso",
+                 "uso_extra_locale": null, "motivo": "token scaduto"},
+            ],
+            "peggiore": {"organizzazione": "0bc9fdb0", "piano": "max", "origine": "default"},
+            "nota": "account 506b475a (team) non in uso, escluso dal massimo",
+        }}});
+        let table = Table::embedded();
+        let english = table.translate_output("budget", &python).unwrap();
+        let claude = &english["provider"]["claude"];
+        assert_eq!(
+            claude["accounts"][0],
+            json!({"organization": "0bc9fdb0", "plan": "max", "origin": "default", "status": "ok", "extra_usage_local": true,
+                   "extra_usage": false, "windows": {"5h": {"status": "ok", "used_pct": 54.0, "remaining_pct": 46.0}}})
+        );
+        assert_eq!(claude["accounts"][1]["status"], "not_in_use");
+        assert_eq!(claude["accounts"][1]["reason"], "token scaduto");
+        assert_eq!(claude["worst"]["origin"], "default");
+        assert!(claude["note"].as_str().unwrap().contains("506b475a"));
+        let unknown = json!({"provider": {"claude": {"account": [{"stato": "boh"}]}}});
+        assert!(matches!(
+            table.translate_output("budget", &unknown),
+            Err(FacadeError::UnknownEnumValue { .. })
+        ));
+    }
+
     /// The commands whose prototype resolves paths in its working folder are started in the caller's: `path` without
     /// `--project`; `compact-decisions`, `lighten` and `task archive-children` always; `comment` and `task new` with
     /// `--body-file`, `checkpoint` and `step finish` with `--folder`, `init derive` and `init apply` with
@@ -2155,8 +2190,14 @@ mod tests {
         }
         assert!(!caller("comment", &["5", "--body", "text"]));
         assert!(!caller("task new", &["--project", "alpha", "--title", "t"]));
-        assert!(!caller("checkpoint", &["--project", "alpha", "--file", "x"]));
-        assert!(!caller("step finish", &["--project", "alpha", "--file", "x"]));
+        assert!(!caller(
+            "checkpoint",
+            &["--project", "alpha", "--file", "x"]
+        ));
+        assert!(!caller(
+            "step finish",
+            &["--project", "alpha", "--file", "x"]
+        ));
         assert!(!caller("init derive", &["--owner", "o"]));
         assert!(!caller("brief", &[]));
         assert!(!caller("project new", &["--folder", "copy"]));
@@ -2224,7 +2265,11 @@ mod tests {
                 }
             }
         }
-        let here = Path::new(if cfg!(windows) { r"C:\caller" } else { "/caller" });
+        let here = Path::new(if cfg!(windows) {
+            r"C:\caller"
+        } else {
+            "/caller"
+        });
         for (command, argument, base) in PATH_ARGUMENTS {
             let args = |value: &str| match argument.strip_prefix('#') {
                 Some(_) => strings(&[value]),
@@ -2236,7 +2281,10 @@ mod tests {
                     assert!(caller, "{command} {argument}");
                     if !argument.starts_with('#') {
                         assert!(
-                            reads_the_callers_folder(command, &strings(&[&format!("{argument}=x")])),
+                            reads_the_callers_folder(
+                                command,
+                                &strings(&[&format!("{argument}=x")])
+                            ),
                             "{command} {argument}="
                         );
                     }
@@ -2266,11 +2314,22 @@ mod tests {
     /// they are.
     #[test]
     fn project_new_gets_its_folder_absolute() {
-        let here = Path::new(if cfg!(windows) { r"C:\caller" } else { "/caller" });
+        let here = Path::new(if cfg!(windows) {
+            r"C:\caller"
+        } else {
+            "/caller"
+        });
         let inside = here.join("dossiers").join("beta").display().to_string();
         let absolute = |args: &[&str]| absolute_folders("project new", &strings(args), here);
         assert_eq!(
-            absolute(&["--id", "beta", "--folder", "dossiers/beta", "--title", "dossiers/x"]),
+            absolute(&[
+                "--id",
+                "beta",
+                "--folder",
+                "dossiers/beta",
+                "--title",
+                "dossiers/x"
+            ]),
             strings(&["--id", "beta", "--folder", &inside, "--title", "dossiers/x"])
         );
         assert_eq!(
@@ -2297,7 +2356,11 @@ mod tests {
     #[test]
     fn the_table_describes_its_arguments() {
         let table = Table::embedded();
-        assert!(table.command_names().any(|name| name == "task archive-children"));
+        assert!(
+            table
+                .command_names()
+                .any(|name| name == "task archive-children")
+        );
         let options = table.options("task list").unwrap();
         assert_eq!(
             options["--status"],

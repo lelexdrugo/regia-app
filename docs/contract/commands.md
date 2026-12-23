@@ -506,7 +506,12 @@ What is left of Claude's and Codex's windows, read only.
 cache `age_s` (`eta_s`), `from_cache` (`da_cache`), `update_failed` (`aggiornamento_fallito`). **A window**:
 `status`, `used_pct`, `remaining_pct`, `reset`, `reset_in_s` (`reset_tra_s`), `open` (`aperta`), `reason`.
 **Codex's token**: `status`, `expires_at`, `expires_in_s`, `reason`, `http_status` (`codice_http`). **The
-cache**: `from_cache`, `min_interval_s`, `attempt_age_s` (`eta_tentativo_s`), `note` (`nota`). **States**: `ok`,
+cache**: `from_cache`, `min_interval_s`, `attempt_age_s` (`eta_tentativo_s`), `note` (`nota`). **Claude's accounts**
+(#908, provisional names): `accounts` (`account`), one per account read, with `organization`, `plan`, `origin`
+(`origine`, data), `status` (`ok`, `unknown`, `not_in_use`: `non_in_uso`), `extra_usage_local` (`uso_extra_locale`),
+`extra_usage` (`uso_extra`), `windows` and `reason`; `worst` and `worst_7d` (`peggiore`, `peggiore_7d`: the account
+each window comes from, with `organization`, `plan`, `origin`); and `note` (`nota`), on the accounts left out of the
+worst. **States**: `ok`,
 `unknown` (`sconosciuto`); of the token `valid`, `expiring` (`in_scadenza`), `expired`, `unknown`, `refused`
 (`rifiutato`).
 

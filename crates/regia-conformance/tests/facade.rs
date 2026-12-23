@@ -11,9 +11,9 @@ use std::path::{Path, PathBuf};
 
 use regia_conformance::{
     Case, CliRun, FAKE_PYTHON_WRONG_ARGV, FAKE_PYTHON_WRONG_CWD, Recorded, Replay, SCRIPT_IN_FULL,
-    Writes, bin_dir, differences, fixtures_root, json_diff, path_with_fake_gh,
-    prototype_at_fixture_now, read_json, replay_prototype, responses_var, run_case,
-    run_case_on_dossier, translate_python, writes_log, writes_var,
+    Writes, bin_dir, differences, dossier_dir, fixtures_root, json_diff, path_with_fake_gh,
+    placed_responses, prototype_at_fixture_now, read_json, replay_prototype, responses_var,
+    run_case, run_case_on_dossier, translate_python, writes_log, writes_var,
 };
 use regia_facade::Table;
 use regia_i18n::{Catalog, Language};
@@ -309,7 +309,15 @@ fn the_commands_that_read_the_working_folder_start_the_prototype_in_the_caller_s
     for name in [
         "lighten-dry-run",
         "task-archive-children-dry-run",
+        "task-archive-children-write",
         "compact-decisions-dry-run",
+        // #908: every other argument of the table that the prototype resolves in its working folder.
+        "comment-body-file-relative",
+        "task-new-body-file-relative",
+        "compact-decisions-project-relative-folder",
+        "checkpoint-relative-folder",
+        "step-finish-relative-folder",
+        "init-derive-relative-destination",
     ] {
         let case = Case::named(name);
         let replay = Replay::of(&case);
@@ -354,6 +362,211 @@ fn the_commands_that_read_the_working_folder_start_the_prototype_in_the_caller_s
             Some(i32::from(FAKE_PYTHON_WRONG_CWD)),
             "{name}: {}",
             run.stderr
+        );
+    }
+}
+
+/// The cases of `fixtures/callers-folder` and the write of `task archive-children` (#908) record what their notes say:
+/// the prototype, started in the caller's folder as the binary starts it, read the caller's file and wrote in the
+/// caller's folder. The binary starts it there with the script in full: the test above, with its controls, and the
+/// replay of every case.
+#[test]
+fn the_callers_folder_cases_show_what_they_claim() {
+    let bodies = |name: &str| -> Vec<String> {
+        Case::named(name)
+            .writes()
+            .iter()
+            .filter_map(|write| write["stdin"].as_str().map(str::to_owned))
+            .collect()
+    };
+    assert!(bodies("comment-body-file-relative")[0].starts_with(
+        "A finding of the round, from a file of the caller's folder.\n\n— regia · worker"
+    ));
+    assert!(bodies("task-new-body-file-relative").iter().any(|body| {
+        body.starts_with("The aggregate of a round, from a file of the caller's folder.")
+    }));
+    for name in ["checkpoint-relative-folder", "step-finish-relative-folder"] {
+        let Recorded::Json(python) = Case::named(name).recorded() else {
+            panic!("{name} printed JSON")
+        };
+        assert_eq!(
+            (&python["dossier"]["esito"], &python["dossier"]["cartella"]),
+            (&json!("pushato"), &json!("project-dossier")),
+            "{name}"
+        );
+    }
+    let Recorded::Json(checkpoint) = Case::named("checkpoint-relative-folder").recorded() else {
+        panic!("checkpoint printed JSON")
+    };
+    assert!(
+        checkpoint["dossier"]["file"]
+            .as_array()
+            .unwrap()
+            .contains(&json!("docs/plan.md")),
+        "--file stays relative to the dossier"
+    );
+    let Recorded::Text(compact) =
+        Case::named("compact-decisions-project-relative-folder").recorded()
+    else {
+        panic!("compact-decisions prints text")
+    };
+    assert!(
+        compact.starts_with("decisioni.md: 32348 caratteri, 49 voci"),
+        "{compact}"
+    );
+    let init = Case::named("init-derive-relative-destination");
+    assert!(
+        init.written()
+            .is_some_and(|files| files.get("tracker.json").is_some())
+    );
+
+    let write = Case::named("task-archive-children-write");
+    let Recorded::Json(python) = write.recorded() else {
+        panic!("task archive-children printed JSON")
+    };
+    let english = translate_python("task archive-children", &python).unwrap();
+    assert_eq!(
+        (&english["dry_run"], &english["created_containers"]),
+        (&json!(false), &json!([12]))
+    );
+    assert!(
+        english["moves_file"]
+            .as_str()
+            .is_some_and(|file| file.starts_with("project-dossier")),
+        "{english}"
+    );
+    let kinds: Vec<String> = write
+        .writes()
+        .iter()
+        .map(|write| match write["mutation"].as_str() {
+            Some(mutation) => mutation.to_owned(),
+            None => format!("{} {}", write["argv"][0], write["argv"][1]).replace('"', ""),
+        })
+        .collect();
+    assert_eq!(
+        kinds,
+        [
+            "addSubIssue",
+            "issue create",
+            "issue close",
+            "deleteProjectV2Item",
+            "addSubIssue",
+            "addSubIssue"
+        ]
+    );
+    let moves = write.written().unwrap()["moves.jsonl"]
+        .as_str()
+        .unwrap()
+        .lines()
+        .count();
+    assert_eq!(
+        moves, 6,
+        "the plan, the new container, two moves, the hook, the end"
+    );
+}
+
+/// `project new` with a relative `--folder` (#908): the binary makes the folder absolute against the caller's and
+/// starts the prototype in the dossier's root, so the registry records the folder whole. The stand-in takes the argv
+/// with the absolute folder and refuses the one with the folder as written; the recording shows the objective's
+/// registry naming the dossier's folder, not `project-dossier`.
+#[test]
+fn project_new_reaches_the_prototype_with_its_folder_absolute() {
+    let case = Case::named("project-new-relative-folder");
+    assert!(case.spec.args.contains(&"project-dossier".to_owned()));
+    let replay = Replay::of(&case);
+    assert!(
+        replay.argv.contains(&"{dossier}".to_owned()),
+        "{:?}",
+        replay.argv
+    );
+    assert!(!replay.argv.contains(&SCRIPT_IN_FULL.to_owned()));
+    let run = replayed("replay-project-new-relative-folder", &case, &replay);
+    assert_eq!(run.exit, Some(i32::from(case.spec.exit)), "{}", run.stderr);
+    let as_written = Replay {
+        argv: replay
+            .argv
+            .iter()
+            .map(|arg| {
+                if arg == "{dossier}" {
+                    "project-dossier".to_owned()
+                } else {
+                    arg.clone()
+                }
+            })
+            .collect(),
+        ..replay.clone()
+    };
+    let run = replayed("replay-project-new-folder-as-written", &case, &as_written);
+    assert_eq!(
+        run.exit,
+        Some(i32::from(FAKE_PYTHON_WRONG_ARGV)),
+        "{}",
+        run.stderr
+    );
+    let registry = case
+        .writes()
+        .into_iter()
+        .filter_map(|write| write["stdin"].as_str().map(str::to_owned))
+        .find(|body| body.contains("id: delta"))
+        .expect("the objective's registry");
+    assert!(registry.contains("{dossier}"), "{registry}");
+    assert!(!registry.contains("project-dossier"), "{registry}");
+}
+
+/// `budget --account` (#861/V1, #908): the binary's own parser takes it and passes it on, and the table translates
+/// the prototype's answer (`fixtures/budget/cases/budget-account`, replayed by the stand-in, which refuses the argv
+/// without the option). Without the prototype, or with the native engine forced, the binary says from the catalog
+/// that it is not ported, and prints no reading of the providers in its place.
+#[test]
+fn budget_account_reaches_the_prototype_and_without_it_is_not_ported() {
+    let case = Case::named("budget-account");
+    assert_eq!(
+        case.spec.python.as_deref(),
+        Some(&["--json", "budget", "--account"].map(str::to_owned)[..])
+    );
+    let replay = Replay::of(&case);
+    let run = replayed("replay-budget-account", &case, &replay);
+    assert_eq!(run.exit, Some(0), "{}", run.stderr);
+    let english: Value = serde_json::from_slice(&run.stdout).expect("JSON");
+    let keys: std::collections::BTreeSet<&str> = english
+        .as_object()
+        .expect("an object")
+        .keys()
+        .map(String::as_str)
+        .collect();
+    assert_eq!(keys, ["organization", "plan", "reason"].into());
+    let dropped = Replay {
+        argv: replay
+            .argv
+            .iter()
+            .filter(|arg| *arg != "--account")
+            .cloned()
+            .collect(),
+        ..replay.clone()
+    };
+    let run = replayed("replay-budget-account-dropped", &case, &dropped);
+    assert_eq!(
+        run.exit,
+        Some(i32::from(FAKE_PYTHON_WRONG_ARGV)),
+        "{}",
+        run.stderr
+    );
+
+    let tag = || (env_var("LANG"), OsString::from(Language::En.tag()));
+    let missing = run_case("budget-account-no-prototype", &case, |_| vec![tag()]);
+    let forced = run_case("budget-account-forced-native", &case, |state| {
+        let mut env = os(replay_prototype(state, &replay));
+        env.extend([(env_var("ENGINE"), OsString::from("rust")), tag()]);
+        env
+    });
+    let sentence =
+        Catalog::new(Language::En).message_with("facade-not-ported", "command", "budget");
+    for (label, run) in [("no prototype", &missing), ("native forced", &forced)] {
+        assert_eq!(run.exit, Some(1), "{label}: {}", run.stderr);
+        assert!(run.stderr.contains(&sentence), "{label}: {}", run.stderr);
+        assert!(
+            run.stdout.is_empty(),
+            "{label}: no reading of the providers"
         );
     }
 }
@@ -1077,10 +1290,16 @@ fn the_fake_gh_logs_writes_in_one_form_for_both_sides() {
 /// against the fake `gh`; `home` gives the folder the binary takes for the dossier.
 fn live(label: &str, case: &Case, home: impl FnOnce(&Path) -> PathBuf) -> CliRun {
     run_case_on_dossier(label, case, |state| {
+        // The responses with the run's dossier in place of the placeholder, as the binary's own fake gets them: a
+        // registry that names the case's dossier must name the folder the run built (#908; it named `{dossier}`).
+        let responses = match &case.spec.dossier {
+            Some(_) => placed_responses(&case.responses_path(), state, &dossier_dir(state)),
+            None => case.responses_path(),
+        };
         vec![
             (prototype_env_var("HOME"), home(state).into_os_string()),
             ("PATH".to_owned(), path_with_fake_gh()),
-            (responses_var(), case.responses_path().into_os_string()),
+            (responses_var(), responses.into_os_string()),
             (writes_var(), writes_log(state).into_os_string()),
         ]
     })
@@ -1100,12 +1319,19 @@ fn the_prototype_through_the_binary_makes_the_recorded_writes() {
         std::env::var_os(prototype_env_var("HOME")).expect("REGIA_HOME names the dossier"),
     );
     let (mut writes, mut repos) = (0, 0);
-    for case in facade_cases() {
-        let run = live(&format!("live-{}", case.name), &case, |state| {
+    // Every case runs, and the test lists all of those that differ: a recording older than the prototype stops none
+    // of the others (#908).
+    let mut differ = Vec::new();
+    let cases = facade_cases();
+    for case in &cases {
+        let run = live(&format!("live-{}", case.name), case, |state| {
             prototype_at_fixture_now(state, &dossier)
         });
-        let diff = differences(&case, &run, Writes::Compare);
-        assert!(diff.is_empty(), "case {}:\n{}", case.name, diff.join("\n"));
+        let diff = differences(case, &run, Writes::Compare);
+        if !diff.is_empty() {
+            differ.push(format!("case {}:\n{}", case.name, diff.join("\n")));
+            continue;
+        }
         println!(
             "{}: exit {:?}, {} writes, as recorded",
             case.name,
@@ -1140,6 +1366,14 @@ fn the_prototype_through_the_binary_makes_the_recorded_writes() {
             repos += 1;
         }
     }
+    assert!(
+        differ.is_empty(),
+        "{} of {} cases differ from the prototype of today:\n{}",
+        differ.len(),
+        cases.len(),
+        differ.join("\n\n")
+    );
+    println!("{} cases, as recorded", cases.len());
     assert!(
         writes > 0 && repos > 0,
         "no case made a write, or none worked on a repo"

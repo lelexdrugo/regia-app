@@ -1,0 +1,61 @@
+[
+  {
+    "arguments": "input:{issueId:$p,subIssueId:$c,replaceParent:true}",
+    "mutation": "addSubIssue",
+    "variables": {
+      "c": "ISSUE_8",
+      "p": "ISSUE_9"
+    }
+  },
+  {
+    "argv": [
+      "issue",
+      "create",
+      "--repo",
+      "example/tracker",
+      "--title",
+      "[#7] Archivio delle sotto-issue chiuse (2)",
+      "--body-file",
+      "-",
+      "--label",
+      "archivio"
+    ],
+    "stdin": "Contenitore creato da `regia task archivia-figli`: raccoglie le sotto-issue **chiuse** di #7, perché GitHub ammette al massimo 100 sotto-issue per issue e le conta tutte, anche le chiuse. Non è un task e non si lavora: le issue qui sotto sono concluse e restano leggibili. Per riportarne una sotto il padre di prima: `regia task padre <N> 7`.\n"
+  },
+  {
+    "argv": [
+      "issue",
+      "close",
+      "12",
+      "--repo",
+      "example/tracker",
+      "--reason",
+      "not planned"
+    ],
+    "stdin": null
+  },
+  {
+    "arguments": "input:{projectId:$p,itemId:$i}",
+    "mutation": "deleteProjectV2Item",
+    "variables": {
+      "i": "ITEM_12",
+      "p": "PROJECT_FIXTURE"
+    }
+  },
+  {
+    "arguments": "input:{issueId:$p,subIssueId:$c,replaceParent:true}",
+    "mutation": "addSubIssue",
+    "variables": {
+      "c": "ISSUE_10",
+      "p": "ISSUE_12"
+    }
+  },
+  {
+    "arguments": "input:{issueId:$p,subIssueId:$c}",
+    "mutation": "addSubIssue",
+    "variables": {
+      "c": "ISSUE_12",
+      "p": "ISSUE_7"
+    }
+  }
+]
