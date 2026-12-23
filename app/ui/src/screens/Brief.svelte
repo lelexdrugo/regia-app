@@ -11,6 +11,7 @@
 
   import type { BriefView, DossierView, OutsideTrackerView } from "../lib/bindings";
   import { clock, day, finding, groups, type Marker, problem, type Ranked } from "../lib/brief";
+  import { queue } from "../lib/daily.svelte";
   import { type Decisions, type Done, fromJournal } from "../lib/decisions.svelte";
   import type { Catalog } from "../lib/i18n";
   import Controller from "./brief/Controller.svelte";
@@ -79,7 +80,7 @@
   }
 
   /** The queue's waiting tasks, in the order it shows them, decided ones included: what j and k walk. */
-  let order = $derived(sorted ? [...sorted.waiting, ...sorted.session].map((row) => row.task) : []);
+  let order = $derived.by(() => (view.kind === "ready" ? queue(view.brief) : []));
 
   function step(from: number, by: 1 | -1): number | null {
     const index = order.findIndex((entry) => entry.number === from);

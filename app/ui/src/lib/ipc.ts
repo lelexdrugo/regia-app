@@ -5,9 +5,11 @@ import { invoke } from "@tauri-apps/api/core";
 import type {
   AppInfo,
   BriefView,
+  ClosedView,
   ConsoleFeedView,
   ControllerAction,
   ControllerStatusView,
+  DailyView,
   DoneView,
   Settings,
   SettingsChange,
@@ -92,4 +94,16 @@ export function decideGate(request: GateRequest): Promise<DoneView> {
 /** «Copy for chat»: the core composes the pack and writes it to the clipboard; the webview never reads it. */
 export function copyContextPack(number: number): Promise<void> {
   return invoke<void>("copy_context_pack", { task_ref: number });
+}
+
+/** The dailies (#479): the open ones, or read now, with the story since the last note and the queue. Rejects with the
+ * core's error, as text. */
+export function getDaily(): Promise<DailyView> {
+  return invoke<DailyView>("get_daily");
+}
+
+/** Closes the dailies with their note: the core takes the answers from its journal; the webview names only the tasks
+ * it deferred or took to a chat. Rejects with the core's error, as text: then no note was written. */
+export function closeDaily(deferred: number[], discussed: number[]): Promise<ClosedView> {
+  return invoke<ClosedView>("close_daily", { deferred, discussed });
 }

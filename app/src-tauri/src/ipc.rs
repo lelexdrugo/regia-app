@@ -954,6 +954,8 @@ mod daily_views {
     #[cfg_attr(test, derive(ts_rs::TS))]
     pub struct AboutView {
         pub number: u64,
+        /// The issue's address, when the tracker gave one.
+        pub url: Option<String>,
         pub goal: Option<String>,
         pub report: Option<ReportView>,
     }
@@ -1039,9 +1041,10 @@ mod daily_views {
         }
     }
 
-    fn about(number: u64, about: &About) -> AboutView {
+    fn about(number: u64, url: Option<&str>, about: &About) -> AboutView {
         AboutView {
             number,
+            url: url.map(line),
             goal: about.goal.as_deref().map(line),
             report: about.report.as_ref().map(report),
         }
@@ -1072,7 +1075,10 @@ mod daily_views {
                 about: read
                     .about
                     .iter()
-                    .map(|(number, entry)| about(*number, entry))
+                    .map(|(number, entry)| {
+                        let url = read.items.get(number).and_then(|item| item.url.as_deref());
+                        about(*number, url, entry)
+                    })
                     .collect(),
             }
         }

@@ -19,6 +19,7 @@ const GO = [
   ["m", "#/moviola", "Moviola"],
   ["c", "#/console", "Console"],
   ["s", "#/settings", "Settings: General"],
+  ["d", "#/daily", "Dailies"],
   ["b", "#/brief", "Brief"],
 ];
 
@@ -139,9 +140,9 @@ export const keyboard = {
     // Tab from the top: the skip link first, then the sidebar in order, a ring on every stop. The language is chosen
     // in the settings only (#824), so the sidebar ends with the help.
     await fresh(page, harness, "#/brief?data=demo&lang=en");
-    const stops = await tabs(page, 7);
+    const stops = await tabs(page, 8);
     const order = stops.map(({ node }) => named(node));
-    const expected = ['link "Skip to content"', 'link "regia: go to the brief"', 'link "Brief"', 'link "Moviola"', 'link "Console"', 'link "Settings"', 'button "Help"'];
+    const expected = ['link "Skip to content"', 'link "regia: go to the brief"', 'link "Brief"', 'link "Dailies"', 'link "Moviola"', 'link "Console"', 'link "Settings"', 'button "Help"'];
     check("Tab: the skip link, then the sidebar in order", expected.every((stop, index) => order[index] === stop), order.join(" · "));
     check("Tab: a visible ring on every stop", stops.every((stop) => stop.ring), stops.filter((stop) => !stop.ring).map(({ node }) => named(node)).join(", "));
 
@@ -416,6 +417,24 @@ export const keyboard = {
     await settledAt("#/brief");
     await page.waitFor(`document.querySelector('.qrow-done[data-done="101"]')?.dataset.state === "written"`, 5_000).catch(() => {});
     check("«Done today» says it is written", ((await page.evaluate(doneRow(101))) ?? "").includes(en["brief-done-written"]), await page.evaluate(doneRow(101)));
+
+    // The dailies say the same thing (#479, the UX prototype's check): the task decided in the brief has its choice in
+    // the dailies' queue, and its question there offers no option and no deferral, with «Next» first (#439/D10, D20);
+    // j past the last question says where the owner is (#439/D20).
+    await go(page, "d");
+    await settledAt("#/daily");
+    const dailyRow = (await page.evaluate(`document.querySelector('[data-daily-item="101"]')?.innerText.replace(/\\s+/g, " ") ?? null`)) ?? "";
+    check("g d: the dailies say the same thing, #101 decided B", /\bB\b/.test(dailyRow) && dailyRow.includes(en["brief-done-written"]), dailyRow);
+    await page.evaluate(`location.hash = "#/daily/101"`);
+    await settledAt("#/daily/101");
+    const onward = (await all(page, "button")).map((node) => node.name);
+    const radios = (await all(page, "radio")).length;
+    check("decided in the brief, not again in the dailies: no option, no deferral, «Next» first", radios === 0 && !onward.includes(en["memo-defer"]) && onward.includes(en["memo-next"]), `${radios} radios · ${onward.join(", ")}`);
+    await page.evaluate(`location.hash = "#/daily/106"`);
+    await settledAt("#/daily/106");
+    await page.press("j");
+    await sleep(200);
+    check("j past the last question says so, and stays", (await hash(page)) === "#/daily/106" && (await page.evaluate(toasts)).includes("That was the last question"), await page.evaluate(toasts));
 
     // #439/D10: a decided task offers no deferral, and r does nothing there.
     await page.evaluate(`location.hash = "#/brief/101"`);

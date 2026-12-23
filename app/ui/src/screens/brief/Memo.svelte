@@ -4,7 +4,9 @@
   // before the fields, so a long memo keeps them in the first screen (1024×700). A digit chooses, the arrows move
   // between the options (they are radios), Enter confirms; nothing is written for eight seconds, and `z` undoes
   // (lib/decisions.svelte.ts). «What it will write» is the core's plan, with the owner's reason after it (#439/D27).
-  // Text of the tracker is text, in elements marked data-raw (threat model §3.7).
+  // Text of the tracker is text, in elements marked data-raw (threat model §3.7). The same pane is the dailies'
+  // question (#479): there it lives at the dailies' address, offers «Next» on a task already answered and says the end
+  // of the queue (#439/D20), and «Let's discuss it» copies the context for a chat and goes on.
   import { onMount, tick } from "svelte";
 
   import type { OptionView, PlanView, TaskDetailView } from "../../lib/bindings";
@@ -24,9 +26,35 @@
     /** The harness's negative control puts the fields first; the app never does. */
     fieldsFirst?: boolean;
     onready?: () => void;
+    /** Where the pane lives: the back link (its address and catalog message), the address of a task, and where the pane
+     * goes once no task is left. The brief's by default. */
+    back?: { href: string; label: string };
+    address?: (number: number) => string;
+    finish?: string;
+    /** «Next» on a task already answered or deferred, before anything else (#439/D20). */
+    onward?: boolean;
+    /** `j` past the last task. */
+    onedge?: () => void;
+    /** «Let's discuss it»: once the context is copied for a chat, before the pane goes on. */
+    ondiscuss?: (number: number) => void;
   }
 
-  let { strings, decisions, number, due, step, remaining, fieldsFirst = false, onready }: Props = $props();
+  let {
+    strings,
+    decisions,
+    number,
+    due,
+    step,
+    remaining,
+    fieldsFirst = false,
+    onready,
+    back,
+    address = taskHref,
+    finish,
+    onward = false,
+    onedge,
+    ondiscuss,
+  }: Props = $props();
 
   type State = { kind: "loading" } | { kind: "ready"; task: TaskDetailView } | { kind: "failed"; reason: string };
   let view: State = $state({ kind: "loading" });
@@ -92,7 +120,7 @@
 
   function advance(): void {
     const next = remaining(number);
-    location.hash = next === null ? href("brief") : taskHref(next);
+    location.hash = next === null ? (finish ?? href("brief")) : address(next);
   }
 
   function confirm(): void {
@@ -128,6 +156,19 @@
     }
   }
 
+  /** «Let's discuss it»: the context copied for a chat, nothing written; the task stays in the queue. */
+  async function discuss(): Promise<void> {
+    try {
+      await decisions.source.copy(number);
+    } catch {
+      decisions.notify(strings.message("memo-copy-failed"));
+      return;
+    }
+    ondiscuss?.(number);
+    decisions.notify(strings.message("memo-discussed"));
+    advance();
+  }
+
   async function choose(letter: string): Promise<void> {
     choice = letter;
     await tick();
@@ -159,7 +200,9 @@
       const next = step(number, event.key === "j" ? 1 : -1);
       if (next !== null) {
         event.preventDefault();
-        location.hash = taskHref(next);
+        location.hash = address(next);
+      } else if (event.key === "j") {
+        onedge?.();
       }
     }
   }
@@ -289,17 +332,24 @@
     </div>
   {/if}
   <div class="memo-actions">
+    {#if onward && held !== null}
+      <button type="button" class="btn primary" onclick={advance}>{strings.message("memo-next")}</button>
+    {/if}
     {#if held === null}
       <button type="button" class="btn quiet" onclick={defer}>{strings.message("memo-defer")}</button>
     {/if}
-    <button type="button" class="btn quiet" onclick={copy}>{strings.message("memo-copy")}</button>
+    {#if ondiscuss && decided === null}
+      <button type="button" class="btn quiet" onclick={discuss}>{strings.message("memo-discuss-copy")}</button>
+    {:else}
+      <button type="button" class="btn quiet" onclick={copy}>{strings.message("memo-copy")}</button>
+    {/if}
   </div>
 {/snippet}
 
 <article class="memo" data-memo={view.kind} data-number={number}>
   <header class="titlerow">
     <div class="titlerow-main">
-      <p class="memo-back"><a href={href("brief")}>{strings.message("memo-back")}</a></p>
+      <p class="memo-back"><a href={back?.href ?? href("brief")}>{strings.message(back?.label ?? "memo-back")}</a></p>
       <h1 tabindex="-1"><span class="issue">#{number}</span> {#if task}<span data-raw>{task.title}</span>{/if}</h1>
       {#if task}
         <p class="titlerow-sub">

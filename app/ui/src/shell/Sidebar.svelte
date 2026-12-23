@@ -20,6 +20,7 @@
 
   const MAIN: { section: Section; label: string }[] = [
     { section: "brief", label: "nav-brief" },
+    { section: "daily", label: "nav-daily" },
     { section: "moviola", label: "nav-moviola" },
     { section: "console", label: "nav-console" },
   ];

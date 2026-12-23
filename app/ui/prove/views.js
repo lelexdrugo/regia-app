@@ -6,6 +6,13 @@ export const VIEWS = [
   // a number the tracker does not have.
   ...["101", "104", "105", "102", "999"].map((task) => `#/brief/${task}?data=demo`),
   ...["moviola", "console", "settings"].map((section) => `#/${section}?data=demo`),
+  // The dailies (#479) in each state of their fixtures, a question, a machine with no dossier, a closing refused, and
+  // their end once closed.
+  ...["demo", "worst", "empty", "one", "huge", "loading", "error"].map((data) => `#/daily?data=${data}`),
+  "#/daily/101?data=demo",
+  "#/daily?data=demo&home=none",
+  "#/daily?data=demo&close=1",
+  "#/daily?data=demo&close=fail",
   // The moviola: the portfolio in each state, then each project's lanes, one with no milestone, one unknown.
   ...["empty", "error", "loading"].map((data) => `#/moviola?data=${data}`),
   ...["alpha", "beta", "gamma", "viewer", "frame", "nowhere"].map((project) => `#/moviola/${project}?data=demo`),

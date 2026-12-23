@@ -393,7 +393,11 @@ export type UnreadView = { project: string,
  */
 reason: string | null, };
 
-export type AboutView = { number: number, goal: string | null, report: ReportView | null, };
+export type AboutView = { number: number, 
+/**
+ * The issue's address, when the tracker gave one.
+ */
+url: string | null, goal: string | null, report: ReportView | null, };
 
 export type NoteSync = "pushed" | "local_commit" | "nothing" | "no_remote" | "unavailable";
 

@@ -60,3 +60,6 @@ memo-will-status-same = The state stays as it is.
 memo-blocks = What it unblocks
 memo-copy = Copy for chat
 memo-copy-failed = Not copied: the system's clipboard did not answer.
+memo-next = Next
+memo-discuss-copy = Let's discuss it: copy for a chat
+memo-discussed = Copied for a chat. It stays in the queue.

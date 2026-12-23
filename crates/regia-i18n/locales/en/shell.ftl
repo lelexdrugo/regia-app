@@ -6,6 +6,7 @@ nav-home = { -product }: go to the brief
 nav-main = Sections
 nav-other = More
 nav-brief = Brief
+nav-daily = Dailies
 nav-moviola = Moviola
 nav-console = Console
 nav-settings = Settings

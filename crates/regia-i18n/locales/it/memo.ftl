@@ -60,3 +60,6 @@ memo-will-status-same = Lo stato resta com'è.
 memo-blocks = Che cosa sblocca
 memo-copy = Copia per la chat
 memo-copy-failed = Non copiato: gli appunti del sistema non hanno risposto.
+memo-next = Avanti
+memo-discuss-copy = Discutiamone: copia per la chat
+memo-discussed = Copiato per la chat. Resta in coda.
