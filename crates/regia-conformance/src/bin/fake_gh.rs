@@ -310,6 +310,7 @@ fn answer(args: &[String]) -> Result<Reply, String> {
     let mut after = None;
     let mut node = None;
     let mut label = None;
+    let mut since = None;
     for (key, value) in variables {
         match key.as_str() {
             "n" => number = Some(value),
@@ -319,7 +320,7 @@ fn answer(args: &[String]) -> Result<Reply, String> {
             "id" | "p" => node = Some(value),
             // The window of the comments the checks read, and the precheck's (`s`): the fixture holds the comments it
             // answers.
-            "since" | "s" => {}
+            "since" | "s" => since = Some(value),
             // The project's label of the precheck's read of the recent comments.
             "e" => label = Some(value),
             "o" | "r" => {
@@ -363,11 +364,14 @@ fn answer(args: &[String]) -> Result<Reply, String> {
         }
         (format!("sub-issues {number} {index}"), pages[index].clone())
     } else if query.contains("filterBy:{since:$since}") {
-        // The checks' read of recent comments, on open and closed issues alike.
-        (
-            format!("comments {index}"),
-            responses["comment_pages"][index].clone(),
-        )
+        // The checks' read of recent comments, on open and closed issues alike: from the pages of the fixture, or, when it
+        // holds the issues of a recorded tracker (`recent_issues`, the shadow run on real data, #472), those updated since the
+        // window's start, as GitHub filters them.
+        let page = match responses["recent_issues"].as_array() {
+            Some(issues) => recent_page(issues, since.as_deref(), index)?,
+            None => responses["comment_pages"][index].clone(),
+        };
+        (format!("comments {index}"), page)
     } else if query.contains("filterBy:{since:$s,labels:[$e],states:[OPEN,CLOSED]}") {
         // The prototype's precheck reads a project's recent comments by its label, one page (#393 of the dossier).
         let label = label.ok_or("recent comments without a label")?;
@@ -447,6 +451,34 @@ fn answer(args: &[String]) -> Result<Reply, String> {
     serde_json::to_string(&json!({ "data": projected }))
         .map(Reply::Out)
         .map_err(|error| error.to_string())
+}
+
+/// Page `index` of the issues updated at `since` or after, a hundred to a page, in the order the fixture holds them (the
+/// latest update first, as the query orders them), with the cursor of the next page (`page-<n>`, as the lists').
+fn recent_page(issues: &[Value], since: Option<&str>, index: usize) -> Result<Value, String> {
+    const PAGE: usize = 100;
+    let instant = |text: &str| {
+        regia_store::WallTime::parse_iso(text)
+            .map(|at| at.unix_micros())
+            .ok_or_else(|| format!("{text}: not an instant"))
+    };
+    let since = instant(since.ok_or("recent comments without since")?)?;
+    let mut updated = Vec::new();
+    for issue in issues {
+        let at = issue["updatedAt"]
+            .as_str()
+            .ok_or("a recorded issue without updatedAt")?;
+        if instant(at)? >= since {
+            updated.push(issue.clone());
+        }
+    }
+    let end = ((index + 1) * PAGE).min(updated.len());
+    let page: Vec<Value> = updated.get(index * PAGE..end).unwrap_or_default().to_vec();
+    let more = end < updated.len();
+    Ok(json!({"repository": {"issues": {
+        "pageInfo": {"hasNextPage": more, "endCursor": more.then(|| format!("page-{}", index + 1))},
+        "nodes": page,
+    }}}))
 }
 
 /// The comments of one issue as GitHub pages them: page `index` of a hundred, with the `pageInfo` of that page
