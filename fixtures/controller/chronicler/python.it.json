@@ -1,0 +1,757 @@
+{
+  "altered": false,
+  "argv": [
+    "--giri",
+    "4",
+    "--intervallo",
+    "900",
+    "--lancio",
+    "finto",
+    "--no-ripresa"
+  ],
+  "cleanup": {
+    "controller_lock_dropped": true,
+    "records_dropped": {}
+  },
+  "config": {
+    "operazioni": {
+      "operazioni": [
+        {
+          "azione": "cronista",
+          "giorni": "tutti",
+          "nome": "cronista",
+          "ora": "19:00"
+        }
+      ]
+    },
+    "politica": {
+      "agente": "claude",
+      "effort": "high",
+      "fonte": "policies/models.yaml",
+      "modello": "opus"
+    },
+    "politica_budget": {
+      "aperte_per_progetto": 3,
+      "automatico_max_pct": 75.0,
+      "fonte": "file",
+      "motivo": null,
+      "nuove_per_settimana": 5,
+      "riempimento": true,
+      "riempimento_max_pct": 50.0,
+      "scodare": true,
+      "tetti_proposte": true
+    },
+    "politica_cronista": {
+      "agente": "claude",
+      "effort": "medium",
+      "fonte": "policies/models.yaml",
+      "modello": "sonnet"
+    }
+  },
+  "controller_lock": {
+    "after_cleanup": false,
+    "after_exit": false,
+    "held_during_run": true
+  },
+  "exit": 0,
+  "launches_outside_ticks": [],
+  "moviola": [
+    [
+      "sync",
+      null
+    ],
+    [
+      "due",
+      "alpha"
+    ],
+    [
+      "raccogli",
+      "alpha"
+    ],
+    [
+      "due",
+      "beta"
+    ],
+    [
+      "due",
+      "delta"
+    ],
+    [
+      "raccogli",
+      "delta"
+    ],
+    [
+      "due",
+      "gamma"
+    ]
+  ],
+  "scenario": "cronista",
+  "start": "2026-01-10T18:50:00Z",
+  "ticks": [
+    {
+      "cursors": {
+        "controller:operazioni": {
+          "ops": {
+            "cronista": {
+              "contabilizzato": "2026-01-10"
+            }
+          },
+          "v": 1
+        }
+      },
+      "launches": [],
+      "log": {
+        "budget": null,
+        "decisione": "attesa-idle",
+        "giro": 1,
+        "lanciati": [],
+        "passi_vivi": [],
+        "precheck": {
+          "exit": 3,
+          "motivo": "nessun-evento",
+          "outcome": "idle",
+          "t": "{precheck-t}"
+        },
+        "progetti": [],
+        "risveglio": false,
+        "t": "2026-01-10T18:50:00Z",
+        "v": 1
+      },
+      "precheck": {
+        "cursore": [
+          {
+            "progetto": "alpha",
+            "valore": "2026-01-10T08:00:00Z"
+          },
+          {
+            "progetto": "beta",
+            "valore": "2026-01-10T08:00:00Z"
+          },
+          {
+            "progetto": "delta",
+            "valore": "2026-01-10T08:00:00Z"
+          },
+          {
+            "progetto": "gamma",
+            "valore": "2026-01-10T08:00:00Z"
+          }
+        ],
+        "exit": 3,
+        "motivo": "nessun-evento",
+        "outcome": "idle",
+        "payload": {
+          "politica": "file",
+          "progetti": [
+            {
+              "esito": "idle",
+              "eventi": 0,
+              "gate": 0,
+              "id": "alpha",
+              "inbox": 0,
+              "lease": 0,
+              "motivo": "nessun-evento",
+              "pronti": 0,
+              "report": 0
+            },
+            {
+              "esito": "idle",
+              "eventi": 0,
+              "gate": 0,
+              "id": "beta",
+              "inbox": 0,
+              "lease": 0,
+              "motivo": "nessun-evento",
+              "pronti": 0,
+              "report": 0
+            },
+            {
+              "esito": "idle",
+              "eventi": 0,
+              "gate": 0,
+              "id": "delta",
+              "inbox": 0,
+              "lease": 0,
+              "motivo": "nessun-evento",
+              "pronti": 0,
+              "report": 0
+            },
+            {
+              "esito": "idle",
+              "eventi": 0,
+              "gate": 0,
+              "id": "gamma",
+              "inbox": 0,
+              "lease": 0,
+              "motivo": "nessun-evento",
+              "pronti": 0,
+              "report": 0
+            }
+          ]
+        },
+        "t": "{precheck-t}",
+        "v": 1
+      },
+      "status": {
+        "avviato": "2026-01-10T18:50:00Z",
+        "budget": null,
+        "budget_sconosciuto": null,
+        "da_aprire": [],
+        "da_riprendere": 0,
+        "decisione": "attesa-idle",
+        "giro": 1,
+        "intervallo_s": 900.0,
+        "operazioni": {
+          "cronista": {
+            "aperta_dal": null,
+            "esito": null,
+            "giorno": null,
+            "progetti": {},
+            "saltate": null,
+            "ultima_lanciata": null
+          }
+        },
+        "passi_vivi": [],
+        "pid": "{pid}",
+        "precheck": {
+          "exit": 3,
+          "motivo": "nessun-evento",
+          "outcome": "idle",
+          "t": "{precheck-t}"
+        },
+        "proprietario": "{controller}",
+        "sospese": [],
+        "sveglia": null,
+        "ultimo_giro": "2026-01-10T18:50:00Z",
+        "v": 1
+      }
+    },
+    {
+      "cursors": {},
+      "launches": [],
+      "log": {
+        "budget": null,
+        "decisione": "attesa-idle",
+        "giro": 2,
+        "lanciati": [],
+        "operazioni": [
+          {
+            "azione": "rinviata-budget",
+            "budget": {
+              "claude_5h_pct": 90.0
+            },
+            "nome": "cronista"
+          }
+        ],
+        "passi_vivi": [],
+        "precheck": {
+          "exit": 3,
+          "motivo": "nessun-evento",
+          "outcome": "idle",
+          "t": "{precheck-t}"
+        },
+        "progetti": [],
+        "risveglio": false,
+        "t": "2026-01-10T19:05:00Z",
+        "v": 1
+      },
+      "precheck": {
+        "cursore": [
+          {
+            "progetto": "alpha",
+            "valore": "2026-01-10T08:00:00Z"
+          },
+          {
+            "progetto": "beta",
+            "valore": "2026-01-10T08:00:00Z"
+          },
+          {
+            "progetto": "delta",
+            "valore": "2026-01-10T08:00:00Z"
+          },
+          {
+            "progetto": "gamma",
+            "valore": "2026-01-10T08:00:00Z"
+          }
+        ],
+        "exit": 3,
+        "motivo": "nessun-evento",
+        "outcome": "idle",
+        "payload": {
+          "politica": "file",
+          "progetti": [
+            {
+              "esito": "idle",
+              "eventi": 0,
+              "gate": 0,
+              "id": "alpha",
+              "inbox": 0,
+              "lease": 0,
+              "motivo": "nessun-evento",
+              "pronti": 0,
+              "report": 0
+            },
+            {
+              "esito": "idle",
+              "eventi": 0,
+              "gate": 0,
+              "id": "beta",
+              "inbox": 0,
+              "lease": 0,
+              "motivo": "nessun-evento",
+              "pronti": 0,
+              "report": 0
+            },
+            {
+              "esito": "idle",
+              "eventi": 0,
+              "gate": 0,
+              "id": "delta",
+              "inbox": 0,
+              "lease": 0,
+              "motivo": "nessun-evento",
+              "pronti": 0,
+              "report": 0
+            },
+            {
+              "esito": "idle",
+              "eventi": 0,
+              "gate": 0,
+              "id": "gamma",
+              "inbox": 0,
+              "lease": 0,
+              "motivo": "nessun-evento",
+              "pronti": 0,
+              "report": 0
+            }
+          ]
+        },
+        "t": "{precheck-t}",
+        "v": 1
+      },
+      "status": {
+        "avviato": "2026-01-10T18:50:00Z",
+        "budget": null,
+        "budget_sconosciuto": null,
+        "da_aprire": [],
+        "da_riprendere": 0,
+        "decisione": "attesa-idle",
+        "giro": 2,
+        "intervallo_s": 900.0,
+        "operazioni": {
+          "cronista": {
+            "aperta_dal": null,
+            "esito": null,
+            "giorno": null,
+            "progetti": {},
+            "saltate": null,
+            "ultima_lanciata": null
+          }
+        },
+        "passi_vivi": [],
+        "pid": "{pid}",
+        "precheck": {
+          "exit": 3,
+          "motivo": "nessun-evento",
+          "outcome": "idle",
+          "t": "{precheck-t}"
+        },
+        "proprietario": "{controller}",
+        "sospese": [],
+        "sveglia": null,
+        "ultimo_giro": "2026-01-10T19:05:00Z",
+        "v": 1
+      }
+    },
+    {
+      "cursors": {
+        "controller:operazioni": {
+          "ops": {
+            "cronista": {
+              "contabilizzato": "2026-01-10",
+              "esito": "completata",
+              "giorno": "2026-01-10",
+              "progetti": {
+                "alpha": {
+                  "adapter": "finto",
+                  "esito": "lanciata",
+                  "giorno": "2026-01-10",
+                  "log": null,
+                  "sessione": null,
+                  "t": "2026-01-10T19:20:00Z"
+                },
+                "beta": {
+                  "esito": "non-dovuto",
+                  "giorno": "2026-01-10",
+                  "motivo": "tetto giornaliero: uno snapshot è già stato registrato oggi (01ABC)",
+                  "t": "2026-01-10T19:20:00Z"
+                },
+                "delta": {
+                  "esito": "errore-raccogli",
+                  "giorno": "2026-01-10",
+                  "motivo": "simulated failure of the facts",
+                  "t": "2026-01-10T19:20:00Z"
+                },
+                "gamma": {
+                  "esito": "errore-due",
+                  "giorno": "2026-01-10",
+                  "motivo": "gh: simulated failure while reading the issues",
+                  "t": "2026-01-10T19:20:00Z"
+                }
+              },
+              "t": "2026-01-10T19:20:00Z",
+              "tentativi": 1
+            }
+          },
+          "v": 1
+        }
+      },
+      "launches": [
+        {
+          "folder": "{dossier}/alpha",
+          "options": {
+            "agente": "claude",
+            "effort": "medium",
+            "modello": "sonnet"
+          },
+          "project": "cronista-alpha",
+          "prompt": "Sei il CRONISTA della regia sul progetto \"alpha\" (cartella {dossier}/alpha), avviato dal controller residente (2026-01-10T19:20:00Z): nessuno ti segue in chat e nessuno può rispondere durante la sessione. Usa la skill regia.\n\nParametri di questa sessione:\n- progetto: alpha\n- cartella del progetto: {dossier}/alpha\n- REGIA_HOME, da cui si lanciano i comandi della moviola: {run}/home\n- modello ed effort con cui sei stato lanciato: sonnet / medium (il modello va in `autore.modello`)\n\nLimiti, in breve (la spec sotto li ripete): scrivi solo nella moviola del progetto (`.regia/moviola/`) e solo con `registra`. Non toccare mai il tracker, i report, `stato.md`, `decisioni.md`. Niente stash, checkout, reset, e niente papercuts: le istruzioni globali di commit e push **non valgono** per questa sessione. Commit e push solo nella fase finale di versionamento della spec, sui soli file di `.regia/moviola/` che hai scritto.\n\n# La spec del cronista\n\n# The chronicler (synthetic)\n\nA synthetic specification of the chronicler for the shadow run: the prompt carries it whole.\n\n1. Run `due` again: when no snapshot is due, stop.\n2. Consolidate the moviola, then collect the facts again.\n3. Write one milestone with `in_breve`, and record it.\n4. Commit and push only the moviola's files you wrote.\n\n# Ciò che ha visto il controller (2026-01-10T19:20:00Z)\n\n`moviola due`, dice che lo snapshot è dovuto (rilancialo comunque, come prima fase):\n{\"dovuto\":true,\"motivo\":\"delta dall'ultima milestone: 2 issue, 1 report, 3 commit\",\"tipo\":\"periodico\"}\n\n`moviola raccogli` al momento del lancio (solo puntatori; rilancialo tu dopo `sync` e `consolida`):\n{\"aggregati\":[],\"commit\":{\"elenco\":[{\"hash\":\"0a1b2c3\",\"messaggio\":\"alpha: synthetic commit\"}]},\"issue\":{\"cambiate\":[{\"numero\":7,\"titolo\":\"caff\\u00e8 e qualit\\u00e0: a title past ASCII\"}],\"chiuse\":[]},\"progetto\":\"alpha\",\"report\":[],\"schema\":\"moviola.fatti/v0\",\"ultima_milestone\":\"01ABC\"}\n"
+        }
+      ],
+      "log": {
+        "budget": null,
+        "decisione": "attesa-idle",
+        "giro": 3,
+        "lanciati": [],
+        "operazioni": [
+          {
+            "azione": "valutata",
+            "nome": "cronista",
+            "progetti": [
+              {
+                "adapter": "finto",
+                "azione": "lanciata",
+                "dovuto": true,
+                "effort": "medium",
+                "log": null,
+                "modello": "sonnet",
+                "motivo": "delta dall'ultima milestone: 2 issue, 1 report, 3 commit",
+                "progetto": "alpha",
+                "sessione": null,
+                "tipo": "periodico"
+              },
+              {
+                "azione": "non-dovuto",
+                "dovuto": false,
+                "motivo": "tetto giornaliero: uno snapshot è già stato registrato oggi (01ABC)",
+                "progetto": "beta",
+                "tipo": null
+              },
+              {
+                "azione": "errore-raccogli",
+                "dovuto": true,
+                "motivo": "simulated failure of the facts",
+                "progetto": "delta",
+                "tipo": "periodico"
+              },
+              {
+                "azione": "errore-due",
+                "motivo": "gh: simulated failure while reading the issues",
+                "progetto": "gamma"
+              }
+            ],
+            "sintesi": "alpha lanciata, beta non-dovuto, delta errore-raccogli, gamma errore-due",
+            "sync": "ok"
+          }
+        ],
+        "passi_vivi": [],
+        "precheck": {
+          "exit": 3,
+          "motivo": "nessun-evento",
+          "outcome": "idle",
+          "t": "{precheck-t}"
+        },
+        "progetti": [],
+        "risveglio": false,
+        "t": "2026-01-10T19:20:00Z",
+        "v": 1
+      },
+      "precheck": {
+        "cursore": [
+          {
+            "progetto": "alpha",
+            "valore": "2026-01-10T08:00:00Z"
+          },
+          {
+            "progetto": "beta",
+            "valore": "2026-01-10T08:00:00Z"
+          },
+          {
+            "progetto": "delta",
+            "valore": "2026-01-10T08:00:00Z"
+          },
+          {
+            "progetto": "gamma",
+            "valore": "2026-01-10T08:00:00Z"
+          }
+        ],
+        "exit": 3,
+        "motivo": "nessun-evento",
+        "outcome": "idle",
+        "payload": {
+          "politica": "file",
+          "progetti": [
+            {
+              "esito": "idle",
+              "eventi": 0,
+              "gate": 0,
+              "id": "alpha",
+              "inbox": 0,
+              "lease": 0,
+              "motivo": "nessun-evento",
+              "pronti": 0,
+              "report": 0
+            },
+            {
+              "esito": "idle",
+              "eventi": 0,
+              "gate": 0,
+              "id": "beta",
+              "inbox": 0,
+              "lease": 0,
+              "motivo": "nessun-evento",
+              "pronti": 0,
+              "report": 0
+            },
+            {
+              "esito": "idle",
+              "eventi": 0,
+              "gate": 0,
+              "id": "delta",
+              "inbox": 0,
+              "lease": 0,
+              "motivo": "nessun-evento",
+              "pronti": 0,
+              "report": 0
+            },
+            {
+              "esito": "idle",
+              "eventi": 0,
+              "gate": 0,
+              "id": "gamma",
+              "inbox": 0,
+              "lease": 0,
+              "motivo": "nessun-evento",
+              "pronti": 0,
+              "report": 0
+            }
+          ]
+        },
+        "t": "{precheck-t}",
+        "v": 1
+      },
+      "status": {
+        "avviato": "2026-01-10T18:50:00Z",
+        "budget": null,
+        "budget_sconosciuto": null,
+        "da_aprire": [],
+        "da_riprendere": 0,
+        "decisione": "attesa-idle",
+        "giro": 3,
+        "intervallo_s": 900.0,
+        "operazioni": {
+          "cronista": {
+            "aperta_dal": null,
+            "esito": "completata",
+            "giorno": "2026-01-10",
+            "progetti": {
+              "alpha": [
+                "2026-01-10",
+                "lanciata"
+              ],
+              "beta": [
+                "2026-01-10",
+                "non-dovuto"
+              ],
+              "delta": [
+                "2026-01-10",
+                "errore-raccogli"
+              ],
+              "gamma": [
+                "2026-01-10",
+                "errore-due"
+              ]
+            },
+            "saltate": null,
+            "ultima_lanciata": null
+          }
+        },
+        "passi_vivi": [],
+        "pid": "{pid}",
+        "precheck": {
+          "exit": 3,
+          "motivo": "nessun-evento",
+          "outcome": "idle",
+          "t": "{precheck-t}"
+        },
+        "proprietario": "{controller}",
+        "sospese": [],
+        "sveglia": null,
+        "ultimo_giro": "2026-01-10T19:20:00Z",
+        "v": 1
+      }
+    },
+    {
+      "cursors": {},
+      "launches": [],
+      "log": {
+        "budget": null,
+        "decisione": "attesa-idle",
+        "giro": 4,
+        "lanciati": [],
+        "operazioni": [
+          {
+            "azione": "gia-eseguita-oggi",
+            "esito": "completata",
+            "nome": "cronista"
+          }
+        ],
+        "passi_vivi": [],
+        "precheck": {
+          "exit": 3,
+          "motivo": "nessun-evento",
+          "outcome": "idle",
+          "t": "{precheck-t}"
+        },
+        "progetti": [],
+        "risveglio": false,
+        "t": "2026-01-10T19:35:00Z",
+        "v": 1
+      },
+      "precheck": {
+        "cursore": [
+          {
+            "progetto": "alpha",
+            "valore": "2026-01-10T08:00:00Z"
+          },
+          {
+            "progetto": "beta",
+            "valore": "2026-01-10T08:00:00Z"
+          },
+          {
+            "progetto": "delta",
+            "valore": "2026-01-10T08:00:00Z"
+          },
+          {
+            "progetto": "gamma",
+            "valore": "2026-01-10T08:00:00Z"
+          }
+        ],
+        "exit": 3,
+        "motivo": "nessun-evento",
+        "outcome": "idle",
+        "payload": {
+          "politica": "file",
+          "progetti": [
+            {
+              "esito": "idle",
+              "eventi": 0,
+              "gate": 0,
+              "id": "alpha",
+              "inbox": 0,
+              "lease": 0,
+              "motivo": "nessun-evento",
+              "pronti": 0,
+              "report": 0
+            },
+            {
+              "esito": "idle",
+              "eventi": 0,
+              "gate": 0,
+              "id": "beta",
+              "inbox": 0,
+              "lease": 0,
+              "motivo": "nessun-evento",
+              "pronti": 0,
+              "report": 0
+            },
+            {
+              "esito": "idle",
+              "eventi": 0,
+              "gate": 0,
+              "id": "delta",
+              "inbox": 0,
+              "lease": 0,
+              "motivo": "nessun-evento",
+              "pronti": 0,
+              "report": 0
+            },
+            {
+              "esito": "idle",
+              "eventi": 0,
+              "gate": 0,
+              "id": "gamma",
+              "inbox": 0,
+              "lease": 0,
+              "motivo": "nessun-evento",
+              "pronti": 0,
+              "report": 0
+            }
+          ]
+        },
+        "t": "{precheck-t}",
+        "v": 1
+      },
+      "status": {
+        "avviato": "2026-01-10T18:50:00Z",
+        "budget": null,
+        "budget_sconosciuto": null,
+        "da_aprire": [],
+        "da_riprendere": 0,
+        "decisione": "attesa-idle",
+        "giro": 4,
+        "intervallo_s": 900.0,
+        "operazioni": {
+          "cronista": {
+            "aperta_dal": null,
+            "esito": "completata",
+            "giorno": "2026-01-10",
+            "progetti": {
+              "alpha": [
+                "2026-01-10",
+                "lanciata"
+              ],
+              "beta": [
+                "2026-01-10",
+                "non-dovuto"
+              ],
+              "delta": [
+                "2026-01-10",
+                "errore-raccogli"
+              ],
+              "gamma": [
+                "2026-01-10",
+                "errore-due"
+              ]
+            },
+            "saltate": null,
+            "ultima_lanciata": null
+          }
+        },
+        "passi_vivi": [],
+        "pid": "{pid}",
+        "precheck": {
+          "exit": 3,
+          "motivo": "nessun-evento",
+          "outcome": "idle",
+          "t": "{precheck-t}"
+        },
+        "proprietario": "{controller}",
+        "sospese": [],
+        "sveglia": null,
+        "ultimo_giro": "2026-01-10T19:35:00Z",
+        "v": 1
+      }
+    }
+  ],
+  "version": 1
+}

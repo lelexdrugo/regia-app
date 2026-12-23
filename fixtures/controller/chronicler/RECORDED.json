@@ -1,0 +1,21 @@
+{
+  "oracle_repository": "lelexdrugo/regia",
+  "oracle_commit": "bbfca10087c59e39e4dba8672810844452c59e0e",
+  "oracle_last_change": {
+    "tools/controller.py": "ab53de2cfc206effd7dc21f2d324c116591ce4f1",
+    "tools/precheck.py": "ab53de2cfc206effd7dc21f2d324c116591ce4f1",
+    "tools/runtime.py": "83161b6459cf3006b2769c36106df7b472f5f377",
+    "tools/sospese.py": "5fa56390fdd959d4a0b3b3725ec44f25bc5dfa7a",
+    "tools/regia.py": "ab53de2cfc206effd7dc21f2d324c116591ce4f1",
+    "tools/politica_budget.py": "8774a57f1d1d6593c6e3462e8c2b26a8da12771f",
+    "tools/lancio.py": "2273e16901496f39a50539298858f93d506bf232",
+    "policies/budget.yaml": "56ca936ae89b5a1bc4f2e76416a828b751105766",
+    "policies/models.yaml": "ff664928deaf2bb811f3984393e90e7f4e5a4693"
+  },
+  "driver": "docs/app/ombra/driver.py",
+  "recorded_at": "2026-12-23",
+  "start": "2026-01-10T18:50:00Z",
+  "python_it_sha256": {
+    "cronista": "bd07a084856c602eb6e49f08199609a5034320b5bc3dc21406dc37d4731d49d2"
+  }
+}

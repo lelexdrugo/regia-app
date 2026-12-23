@@ -1,0 +1,264 @@
+{
+  "_note": "Synthetic. The chronicler's operation at 19:00, every day, on five projects whose Objectives say what the controller does: alpha, beta, gamma and delta are active, epsilon's Objective is done, so it is not. Nothing is ready, so no step starts. Four ticks of 15 minutes from 18:50: before the hour the operation is only counted; at 19:05 Claude's 5-hour window is at 90 %, so it is held back and the day is not marked; at 19:20 `due` says a snapshot is due for alpha, which `raccogli` and a chronicler's session follow, not for beta, it fails for gamma, and for delta `raccogli` fails; at 19:35 the day is done. The local time is UTC on both sides.",
+  "scenario": "cronista",
+  "start": "2026-01-10T18:50:00Z",
+  "args": [
+    "--giri",
+    "4",
+    "--intervallo",
+    "900",
+    "--lancio",
+    "finto",
+    "--no-ripresa"
+  ],
+  "usage": [
+    {
+      "generato": "2026-01-10T18:49:00+00:00",
+      "provider": {
+        "claude": {
+          "provider": "claude",
+          "stato": "ok",
+          "piano": "max",
+          "finestre": {
+            "5h": {
+              "stato": "ok",
+              "usato_pct": 20.0,
+              "residuo_pct": 80.0,
+              "reset": "2026-01-10T22:00:00+00:00",
+              "reset_tra_s": 11400
+            },
+            "7d": {
+              "stato": "ok",
+              "usato_pct": 30.0,
+              "residuo_pct": 70.0,
+              "reset": "2026-01-14T00:00:00+00:00",
+              "reset_tra_s": 334800
+            }
+          },
+          "eta_s": 60,
+          "da_cache": true
+        }
+      },
+      "cache": {
+        "da_cache": true,
+        "min_intervallo_s": 300,
+        "eta_tentativo_s": 60
+      }
+    },
+    {
+      "generato": "2026-01-10T18:49:00+00:00",
+      "provider": {
+        "claude": {
+          "provider": "claude",
+          "stato": "ok",
+          "piano": "max",
+          "finestre": {
+            "5h": {
+              "stato": "ok",
+              "usato_pct": 90.0,
+              "residuo_pct": 10.0,
+              "reset": "2026-01-10T22:00:00+00:00",
+              "reset_tra_s": 11400
+            },
+            "7d": {
+              "stato": "ok",
+              "usato_pct": 30.0,
+              "residuo_pct": 70.0,
+              "reset": "2026-01-14T00:00:00+00:00",
+              "reset_tra_s": 334800
+            }
+          },
+          "eta_s": 60,
+          "da_cache": true
+        }
+      },
+      "cache": {
+        "da_cache": true,
+        "min_intervallo_s": 300,
+        "eta_tentativo_s": 60
+      }
+    },
+    {
+      "generato": "2026-01-10T18:49:00+00:00",
+      "provider": {
+        "claude": {
+          "provider": "claude",
+          "stato": "ok",
+          "piano": "max",
+          "finestre": {
+            "5h": {
+              "stato": "ok",
+              "usato_pct": 20.0,
+              "residuo_pct": 80.0,
+              "reset": "2026-01-10T22:00:00+00:00",
+              "reset_tra_s": 11400
+            },
+            "7d": {
+              "stato": "ok",
+              "usato_pct": 30.0,
+              "residuo_pct": 70.0,
+              "reset": "2026-01-14T00:00:00+00:00",
+              "reset_tra_s": 334800
+            }
+          },
+          "eta_s": 60,
+          "da_cache": true
+        }
+      },
+      "cache": {
+        "da_cache": true,
+        "min_intervallo_s": 300,
+        "eta_tentativo_s": 60
+      }
+    },
+    {
+      "generato": "2026-01-10T18:49:00+00:00",
+      "provider": {
+        "claude": {
+          "provider": "claude",
+          "stato": "ok",
+          "piano": "max",
+          "finestre": {
+            "5h": {
+              "stato": "ok",
+              "usato_pct": 20.0,
+              "residuo_pct": 80.0,
+              "reset": "2026-01-10T22:00:00+00:00",
+              "reset_tra_s": 11400
+            },
+            "7d": {
+              "stato": "ok",
+              "usato_pct": 30.0,
+              "residuo_pct": 70.0,
+              "reset": "2026-01-14T00:00:00+00:00",
+              "reset_tra_s": 334800
+            }
+          },
+          "eta_s": 60,
+          "da_cache": true
+        }
+      },
+      "cache": {
+        "da_cache": true,
+        "min_intervallo_s": 300,
+        "eta_tentativo_s": 60
+      }
+    }
+  ],
+  "reports": {},
+  "negative_control": "beta's `due` says a snapshot is due, so a second chronicler's session starts at 19:20",
+  "operations": {
+    "operazioni": [
+      {
+        "nome": "cronista",
+        "ora": "19:00",
+        "giorni": "tutti",
+        "azione": "cronista"
+      }
+    ]
+  },
+  "moviola": {
+    "alpha": {
+      "due": {
+        "exit": 0,
+        "json": {
+          "dovuto": true,
+          "motivo": "delta dall'ultima milestone: 2 issue, 1 report, 3 commit",
+          "tipo": "periodico"
+        },
+        "errore": null
+      },
+      "raccogli": {
+        "exit": 0,
+        "json": {
+          "aggregati": [],
+          "commit": {
+            "elenco": [
+              {
+                "hash": "0a1b2c3",
+                "messaggio": "alpha: synthetic commit"
+              }
+            ]
+          },
+          "issue": {
+            "cambiate": [
+              {
+                "numero": 7,
+                "titolo": "caffè e qualità: a title past ASCII"
+              }
+            ],
+            "chiuse": []
+          },
+          "progetto": "alpha",
+          "report": [],
+          "schema": "moviola.fatti/v0",
+          "ultima_milestone": "01ABC"
+        },
+        "errore": null
+      }
+    },
+    "beta": {
+      "due": {
+        "exit": 0,
+        "json": {
+          "dovuto": false,
+          "motivo": "tetto giornaliero: uno snapshot è già stato registrato oggi (01ABC)",
+          "tipo": null
+        },
+        "errore": null
+      },
+      "raccogli": {
+        "exit": 0,
+        "json": {
+          "aggregati": [],
+          "commit": {
+            "elenco": [
+              {
+                "hash": "0a1b2c3",
+                "messaggio": "beta: synthetic commit"
+              }
+            ]
+          },
+          "issue": {
+            "cambiate": [
+              {
+                "numero": 7,
+                "titolo": "a title of beta"
+              }
+            ],
+            "chiuse": []
+          },
+          "progetto": "beta",
+          "report": [],
+          "schema": "moviola.fatti/v0",
+          "ultima_milestone": "01ABC"
+        },
+        "errore": null
+      }
+    },
+    "gamma": {
+      "due": {
+        "exit": 1,
+        "json": null,
+        "errore": "gh: simulated failure while reading the issues"
+      }
+    },
+    "delta": {
+      "due": {
+        "exit": 0,
+        "json": {
+          "dovuto": true,
+          "motivo": "delta dall'inizio (nessuna milestone): 1 issue, 0 report, 2 commit",
+          "tipo": "periodico"
+        },
+        "errore": null
+      },
+      "raccogli": {
+        "exit": 1,
+        "json": null,
+        "errore": "simulated failure of the facts"
+      }
+    }
+  },
+  "spec": "# The chronicler (synthetic)\n\nA synthetic specification of the chronicler for the shadow run: the prompt carries it whole.\n\n1. Run `due` again: when no snapshot is due, stop.\n2. Consolidate the moviola, then collect the facts again.\n3. Write one milestone with `in_breve`, and record it.\n4. Commit and push only the moviola's files you wrote.\n"
+}
