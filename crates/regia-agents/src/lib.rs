@@ -22,21 +22,26 @@ use serde::{Deserialize, Serialize};
 mod chats;
 mod cli;
 mod gates;
+mod host;
 mod https;
 mod launch;
 mod orca;
 mod policy;
 pub mod suspension;
+mod tabs;
+mod terminal;
 mod usage;
 mod wake;
+pub mod watch;
 
 pub use chats::{
     CHAT_ENTRYPOINT, ChatHost, DryMessenger, Known, Messenger, NoChatHost, OrcaChats, WakeChannel,
     chat_host, chat_wake_command, coordinated_workers, messenger, session_by_marker, worker_ids,
     worker_wake_command,
 };
-pub use cli::{Cli, ResumeRequest, Resumed, WAKE_PROMPT, Waits};
+pub use cli::{Cli, Held, HeldProcess, ResumeRequest, Resumed, WAKE_PROMPT, Waits};
 pub use gates::{Gate, GateError, Gates};
+pub use host::{host_end_of_work, host_installed, open_host};
 pub use https::{Https, TIMEOUT};
 pub use launch::{
     Dry, Label, LaunchError, LaunchRequest, LaunchSurface, Receipt, SurfaceKind,
@@ -48,6 +53,8 @@ pub use orca::{
     read_dispatches, read_workers, running_dispatches, running_workers, session_cause, surface,
 };
 pub use policy::{Assignment, Diversity, Fallback, Policy, Role, Settings, SettingsError, Tier};
+pub use tabs::{EndCall, EndMemory, EndOfWork};
+pub use terminal::{TerminalOpened, open_terminal, open_with};
 pub use usage::{
     Bearer, CLAUDE_URL, CODEX_URL, MACOS_CLAUDE, PROBES_OFF, Platform, ProbeConsent,
     TOKEN_WARNING_S, Transport, TransportError, UsageProbes,

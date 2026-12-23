@@ -36,6 +36,18 @@ export const VIEWS = [
   // The comfortable density is larger in every measure, and the setup may choose it (#483).
   "#/brief?data=worst&density=comfortable",
   "#/settings?data=demo&density=comfortable&dir=nero",
+  // «Leave an idea» and a session on a task (#478): the form, a refused idea; a session without the host (no interface
+  // and the terminal), with the host, a task at work, a session at work with the principal changed; the console's list
+  // of the sessions opened, and the settings with the host's tabs.
+  "#/idea?data=demo",
+  "#/idea?data=demo&ideafail=1",
+  "#/session/12?data=demo",
+  "#/session/12?data=demo&host=1",
+  "#/session/7?data=demo&busy=7",
+  "#/session/12?data=demo&principal=codex&from=console",
+  "#/session/9?data=demo&inbox=9",
+  "#/console?data=demo&principal=codex",
+  "#/settings?data=demo&host=1&tabs=close",
   // The notice of an update in the corner, over a screen, and Settings offering it (#834); an install that failed.
   "#/brief?data=demo&update=ready",
   "#/settings?data=demo&update=ready",

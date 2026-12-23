@@ -1,4 +1,10 @@
 {
+  "agents_md": {
+    "azione": null,
+    "esito": "non-scritto",
+    "file": null,
+    "motivo": "la cartella del progetto nel registro manca o non esiste"
+  },
   "commento": 9502,
   "obiettivo": 2,
   "priorita": 1,
@@ -8,5 +14,6 @@
   "progetto": "beta",
   "repo": "example/beta-dossier",
   "scritto": true,
+  "sedi": {},
   "wip": 4
 }

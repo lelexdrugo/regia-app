@@ -1,0 +1,15 @@
+{
+  "commento": null,
+  "obiettivo": 1,
+  "priorita": null,
+  "prodotti": [
+    "example/mu-app"
+  ],
+  "progetto": "mu",
+  "repo": null,
+  "scritto": false,
+  "sedi": {
+    "example/mu-app": "radice/old/mu-app"
+  },
+  "wip": 2
+}

@@ -17,6 +17,7 @@ const FORMAT: &str = include_str!("../formats/project_v1.toml");
 #[derive(Deserialize)]
 struct File {
     registry: RegistryFile,
+    realign: RealignWords,
     defaults: Defaults,
     scaffold: ScaffoldFormat,
 }
@@ -24,6 +25,16 @@ struct File {
 #[derive(Deserialize)]
 struct RegistryFile {
     no_products: String,
+    no_locations: String,
+    location_aliases: Vec<String>,
+}
+
+/// Why the products' line of the dossier's `AGENTS.md` was not realigned (`[realign]` of the format).
+#[derive(Deserialize)]
+struct RealignWords {
+    no_folder: String,
+    no_agents: String,
+    no_field: String,
 }
 
 #[derive(Deserialize)]
@@ -230,6 +241,88 @@ pub fn repo_argument(value: &str, owner: &str) -> Result<String, String> {
 
 fn repo_error(value: &str) -> String {
     format!("repo '{value}': expected <name> or <owner>/<name>")
+}
+
+/// The word the registry gets for no locations.
+#[must_use]
+pub fn no_locations_word() -> &'static str {
+    &format().registry.no_locations
+}
+
+/// The locations of the products' clones in `value`, each `(<owner>/<name>, <alias>/<path>)` in the order first given,
+/// as the prototype's list of locations reads them: a word that means none gives none; otherwise the items between commas that are not
+/// blank, each `<repo>=<alias>/<path>`, its path relative, under the root, and its alias a known one, a repo given
+/// twice keeping its first place and its last location. The first item that is not one is the error. Nothing checks
+/// that the repo is among the products, as in the prototype.
+pub fn locations_list(value: &str, owner: &str) -> Result<Vec<(String, String)>, String> {
+    let stripped = pystr::strip(value);
+    if crate::registry::no_products()
+        .iter()
+        .any(|none| *none == stripped.to_lowercase())
+    {
+        return Ok(Vec::new());
+    }
+    let aliases = &format().registry.location_aliases;
+    let mut out: Vec<(String, String)> = Vec::new();
+    for item in stripped
+        .split(',')
+        .map(pystr::strip)
+        .filter(|item| !item.is_empty())
+    {
+        let (repo, place) = item.split_once('=').unwrap_or((item, ""));
+        let place = pystr::strip(place).replace('\\', "/");
+        let (alias, path) = place.split_once('/').unwrap_or((place.as_str(), ""));
+        if !item.contains('=') || path.trim_matches('/').is_empty() {
+            return Err(format!(
+                "location '{item}': expected <owner>/<name>=<alias>/<path>"
+            ));
+        }
+        if place.starts_with('/')
+            || place
+                .split('/')
+                .next()
+                .is_some_and(|first| first.contains(':'))
+        {
+            return Err(format!(
+                "location '{item}': an absolute path does not go in the registry"
+            ));
+        }
+        if !aliases.iter().any(|known| known == alias) {
+            return Err(format!(
+                "location '{item}': unknown alias '{alias}' (known: {})",
+                aliases.join(", ")
+            ));
+        }
+        if leaves_the_root(path) {
+            return Err(format!("location '{item}': the path leaves the root"));
+        }
+        let repo = repo_argument(repo, owner)?;
+        let place = format!("{alias}/{}", path.trim_matches('/'));
+        match out.iter_mut().find(|(known, _)| *known == repo) {
+            Some(entry) => entry.1 = place,
+            None => out.push((repo, place)),
+        }
+    }
+    Ok(out)
+}
+
+/// Whether `path`, with `/` between its parts, starts above where it is, as Python's `os.path.normpath` leaves it:
+/// `.` and empty parts dropped, `..` taking the part before it away, kept at the start of a relative path, and nothing
+/// above a leading `/`.
+fn leaves_the_root(path: &str) -> bool {
+    let rooted = path.starts_with('/');
+    let mut parts: Vec<&str> = Vec::new();
+    for part in path.split('/') {
+        match part {
+            "" | "." => {}
+            ".." if parts.last().is_some_and(|last| *last != "..") => {
+                parts.pop();
+            }
+            ".." if rooted => {}
+            other => parts.push(other),
+        }
+    }
+    !rooted && parts.first() == Some(&"..")
 }
 
 /// How many lines of the registry in `body` name `key`, as the prototype counts them before it rewrites a lever:
@@ -538,6 +631,124 @@ fn section_of(headings: &[Heading], count: usize, title: &str) -> Option<(usize,
     ))
 }
 
+/// What `project set --products` does to the products' line in the field «Where the truth lives» of the dossier's
+/// `AGENTS.md`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ProductsLine {
+    /// The line was there and now lists other products.
+    Replaced,
+    /// The products went from none to some: the line goes after the field's last line that is not blank.
+    Added,
+    /// The products went to none: the line goes.
+    Removed,
+}
+
+/// The products' line of the dossier's `AGENTS.md` realigned with `products` (`riallinea_prodotti`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Realigned {
+    /// The file with the line changed, the rest byte for byte.
+    Changed(ProductsLine, Vec<u8>),
+    /// The line says the products already, or there are none and no line.
+    Unchanged,
+    /// The file has no field «Where the truth lives»: nothing is written.
+    NoField,
+}
+
+/// `text`, the dossier's `AGENTS.md`, with the products' line of its field «Where the truth lives» realigned with
+/// `products`, as the prototype realigns it: the line is the model's, recognized by the text before its placeholder;
+/// the first such line of the field is replaced, keeping its line end, or taken out when there are no products; with
+/// none and products, the model's line goes after the field's last line that is not blank, in the file's line end.
+#[must_use]
+pub fn realign_products(text: &[u8], products: &[String]) -> Realigned {
+    let root = &format().scaffold.root;
+    let mut lines: Vec<Vec<u8>> = text
+        .split_inclusive(|byte| *byte == b'\n')
+        .map(<[u8]>::to_vec)
+        .collect();
+    let borrowed: Vec<&[u8]> = lines.iter().map(Vec::as_slice).collect();
+    let Some((start, stop)) = section_of(&headings(&borrowed), borrowed.len(), &root.field) else {
+        return Realigned::NoField;
+    };
+    let model = lf(&root.agents);
+    let model = model
+        .lines()
+        .find(|line| line.contains(root.products.as_str()))
+        .expect("the model has the products' line");
+    let opening = pystr::rstrip(
+        model
+            .split(root.products.as_str())
+            .next()
+            .unwrap_or_default(),
+    );
+    let listed: Vec<String> = products
+        .iter()
+        .map(|product| format!("`{product}`"))
+        .collect();
+    let line = model.replace(root.products.as_str(), &listed.join(", "));
+    let end = line_end(text);
+    let found = (start + 1..stop).find(|at| lines[*at].starts_with(opening.as_bytes()));
+    let change = match found {
+        Some(at) if !products.is_empty() => {
+            let old = &lines[at];
+            let kept = old
+                .iter()
+                .rposition(|byte| *byte != b'\r' && *byte != b'\n')
+                .map_or(0, |last| last + 1);
+            if old[..kept] == *line.as_bytes() {
+                return Realigned::Unchanged;
+            }
+            let ending = if kept == old.len() {
+                end.to_vec()
+            } else {
+                old[kept..].to_vec()
+            };
+            lines[at] = [line.as_bytes(), &ending].concat();
+            ProductsLine::Replaced
+        }
+        Some(at) => {
+            lines.remove(at);
+            ProductsLine::Removed
+        }
+        None if !products.is_empty() => {
+            let last = (start..stop)
+                .rev()
+                .find(|at| !pystr::strip(&String::from_utf8_lossy(&lines[*at])).is_empty())
+                .unwrap_or(start);
+            if !lines[last].ends_with(b"\n") {
+                lines[last].extend_from_slice(end);
+            }
+            lines.insert(last + 1, [line.as_bytes(), end].concat());
+            ProductsLine::Added
+        }
+        None => return Realigned::Unchanged,
+    };
+    Realigned::Changed(change, lines.concat())
+}
+
+/// Why the products' line was not realigned, in the prototype's words: the project's folder is missing from the
+/// registry or not there, the file is not there, or it has no field «Where the truth lives».
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum NotRealigned {
+    NoFolder,
+    NoAgents,
+    NoField,
+}
+
+impl NotRealigned {
+    /// The prototype's sentence, data that pass as they are.
+    #[must_use]
+    pub fn reason(self) -> String {
+        let words = &format().realign;
+        match self {
+            NotRealigned::NoFolder => words.no_folder.clone(),
+            NotRealigned::NoAgents => words.no_agents.clone(),
+            NotRealigned::NoField => words
+                .no_field
+                .replace("{field}", &format().scaffold.root.field),
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -606,6 +817,114 @@ mod tests {
         }
         assert_eq!(repo_argument("proj-x", "me").as_deref(), Ok("me/proj-x"));
         assert_eq!(repo_argument("o/n.x_y-z", "me").as_deref(), Ok("o/n.x_y-z"));
+    }
+
+    /// A location is `<repo>=<alias>/<path>`: the repo keeps its case, the path loses the slashes at its ends and
+    /// gets `/` for `\`, a repo given twice keeps its first place and its last location, and the words for none give
+    /// none. The checks run in the prototype's order: the form, an absolute path, the alias, the root, then the repo.
+    #[test]
+    fn locations_read_as_the_prototype_s_list() {
+        let aliases = &format().registry.location_aliases;
+        let (root, projects) = (aliases[0].as_str(), aliases[1].as_str());
+        assert_eq!(
+            locations_list(
+                &format!(" O/A={root}/x/ , b={projects}\\y\\z, O/A={projects}/w,"),
+                "me"
+            ),
+            Ok(vec![
+                ("O/A".to_owned(), format!("{projects}/w")),
+                ("me/b".to_owned(), format!("{projects}/y/z")),
+            ])
+        );
+        assert_eq!(
+            locations_list(&format!("o/a={root}/x/./../y"), "me"),
+            Ok(vec![("o/a".to_owned(), format!("{root}/x/./../y"))]),
+            "a path that stays under the root is kept as written"
+        );
+        for none in ["", "—", "-", "Nessuno", " nessuna "] {
+            assert_eq!(locations_list(none, "me"), Ok(Vec::new()), "{none}");
+        }
+        let refused = |value: &str, reason: &str| {
+            let error = locations_list(value, "me").unwrap_err();
+            assert!(error.contains(reason), "{value}: {error}");
+        };
+        refused("o/a", "expected <owner>/<name>=<alias>/<path>");
+        refused(&format!("o/a={root}"), "expected");
+        refused(&format!("o/a={root}//"), "expected");
+        refused("o/a=/srv/x", "absolute");
+        refused("o/a=C:/x", "absolute");
+        refused("o/a=home/x", "unknown alias 'home'");
+        refused(&format!("o/a={root}/x/../.."), "leaves the root");
+        refused(&format!("o/a={root}/../x"), "leaves the root");
+        refused(&format!("a b={root}/x"), "repo 'a b'");
+        refused(&format!("a b=home/x"), "unknown alias");
+        assert!(
+            !leaves_the_root("/../x"),
+            "nothing is above a leading slash"
+        );
+        assert!(!leaves_the_root("x/.."));
+        assert!(leaves_the_root("x/../../y"));
+        assert_eq!(no_locations_word(), "nessuna");
+    }
+
+    /// The products' line of the field «Where the truth lives» is the model's, recognized by its opening: replaced in
+    /// place with its line end, taken out for no products, added after the field's last line that is not blank, and
+    /// left as it is when it says the products already or the file has no field.
+    #[test]
+    fn the_products_line_is_realigned_in_the_field_alone() {
+        let root = &format().scaffold.root;
+        let model = lf(&root.agents);
+        let model = model
+            .lines()
+            .find(|line| line.contains(root.products.as_str()))
+            .unwrap();
+        let line = |products: &str| model.replace(root.products.as_str(), products);
+        let field = format!("## {}\n- first\n", root.field);
+        let products = vec!["o/a".to_owned(), "o/b".to_owned()];
+        let text = format!(
+            "# t\n{field}{}\r\n\n## {}\n{}\n",
+            line("`o/old`"),
+            root.fields[6],
+            line("`o/other`")
+        );
+        let Realigned::Changed(ProductsLine::Replaced, bytes) =
+            realign_products(text.as_bytes(), &products)
+        else {
+            panic!("replaced")
+        };
+        assert_eq!(
+            String::from_utf8(bytes).unwrap(),
+            format!(
+                "# t\n{field}{}\r\n\n## {}\n{}\n",
+                line("`o/a`, `o/b`"),
+                root.fields[6],
+                line("`o/other`")
+            ),
+            "the field's line alone, with its own line end"
+        );
+        let same = format!("{field}{}\n", line("`o/a`, `o/b`"));
+        assert_eq!(
+            realign_products(same.as_bytes(), &products),
+            Realigned::Unchanged
+        );
+        assert_eq!(
+            realign_products(same.as_bytes(), &[]),
+            Realigned::Changed(ProductsLine::Removed, field.clone().into_bytes())
+        );
+        let bare = format!("{field}\n\n## next\n");
+        assert_eq!(
+            realign_products(bare.as_bytes(), &products),
+            Realigned::Changed(
+                ProductsLine::Added,
+                format!("{field}{}\n\n\n## next\n", line("`o/a`, `o/b`")).into_bytes()
+            )
+        );
+        assert_eq!(
+            realign_products(b"## Something else\n", &products),
+            Realigned::NoField
+        );
+        assert_eq!(realign_products(bare.as_bytes(), &[]), Realigned::Unchanged);
+        assert!(NotRealigned::NoField.reason().contains(&root.field));
     }
 
     /// A key is counted on the registry's lines only, as `splitlines` splits them.

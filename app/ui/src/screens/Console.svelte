@@ -9,10 +9,12 @@
   // after one that worked keeps what was shown, and says so. `data-console` marks the first read on screen.
   import { onMount, tick } from "svelte";
 
-  import type { ConsoleFeedView, ControllerAction, ControllerStatusView, DossierView } from "../lib/bindings";
+  import type { ConsoleFeedView, ControllerAction, ControllerStatusView, DossierView, SessionRecordView } from "../lib/bindings";
   import { clock, moment, problem } from "../lib/brief";
   import { type ConsoleSource, duration, PAGE, REFRESH_MS, said } from "../lib/console";
   import type { Catalog } from "../lib/i18n";
+  import { sessionHref } from "../lib/route";
+  import type { SessionSource } from "../lib/session";
   import Controller from "./brief/Controller.svelte";
   import Budget from "./console/Budget.svelte";
   import Log from "./console/Log.svelte";
@@ -20,11 +22,24 @@
   interface Props {
     strings: Catalog;
     source: ConsoleSource;
+    /** The sessions the app opened (#478): «Watch» shows the one at work, and offers no second one (#439/D24). */
+    sessions?: SessionSource | null;
     /** Called once the first read, or its error, is in the DOM. */
     onsettled?: () => void;
   }
 
-  let { strings, source, onsettled }: Props = $props();
+  let { strings, source, sessions = null, onsettled }: Props = $props();
+
+  let own: SessionRecordView[] = $state([]);
+  /** The task a session is asked for, by its number, from the console (#478): any task, not only the ones opened. */
+  let asked = $state("");
+
+  function openTask(): void {
+    const number = Number(asked.trim().replace(/^#/, ""));
+    if (Number.isInteger(number) && number > 0 && number < 1_000_000_000) {
+      location.hash = sessionHref(number, "console");
+    }
+  }
 
   let feed: ConsoleFeedView | null = $state.raw(null);
   let failure: string | null = $state(null);
@@ -50,6 +65,10 @@
       read = new Date();
     } catch (error) {
       failure = String(error);
+    }
+    if (sessions) {
+      // A list that does not read keeps what was shown.
+      own = await sessions.list().catch(() => own);
     }
     await tick();
     if (!settled) {
@@ -300,6 +319,46 @@
           <p class="empty">{strings.message("console-workers-empty")}</p>
         {/if}
       </section>
+
+      {#if sessions}
+        <section class="qgroup" aria-labelledby="console-sessions">
+          <header class="qgroup-head">
+            <h2 id="console-sessions">{strings.message("console-sessions")}</h2>
+            {#if own.length > 0}<span class="count">{own.length}</span>{/if}
+          </header>
+          <div class="session-ask">
+            <label for="console-session-task">{strings.message("console-session-open-label")}</label>
+            <input
+              id="console-session-task"
+              inputmode="numeric"
+              autocomplete="off"
+              bind:value={asked}
+              onkeydown={(event) => event.key === "Enter" && openTask()}
+            />
+            <button class="btn" type="button" onclick={openTask}>{strings.message("console-session-open")}</button>
+          </div>
+          {#if own.length > 0}
+            <ul class="mini">
+              {#each own as session (session.reference)}
+                <li>
+                  <span class="mini-head">
+                    <span class="mono">#{session.number}</span>
+                    <span data-raw>{session.title}</span>
+                    <span class="mono" data-raw>{session.service}</span>
+                    <span class="mono">{strings.message(`session-state-${session.state}`)}</span>
+                  </span>
+                  <span class="mini-detail">
+                    <time data-raw datetime={session.started}>{moment(session.started, strings) ?? session.started}</time>
+                    <a href={sessionHref(session.number, "console")}>{strings.message("console-watch")}</a>
+                  </span>
+                </li>
+              {/each}
+            </ul>
+          {:else}
+            <p class="empty">{strings.message("console-sessions-empty")}</p>
+          {/if}
+        </section>
+      {/if}
 
       <section class="qgroup" aria-labelledby="console-locks">
         <header class="qgroup-head"><h2 id="console-locks">{strings.message("console-locks")}</h2></header>

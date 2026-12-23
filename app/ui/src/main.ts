@@ -21,9 +21,15 @@ import {
   getSettings,
   getSnapshot,
   getTask,
+  getSession,
+  getSessionTranscript,
   getTimeline,
   installUpdate,
+  leaveIdea,
   listProjects,
+  listSessions,
+  openSession,
+  stopSession,
   setControllerState,
   setSettings,
 } from "./lib/ipc";
@@ -59,6 +65,16 @@ async function start(): Promise<void> {
       updates: new Updates({ version: info.version, check: checkForUpdate, install: installUpdate }),
       moviola: { projects: listProjects, timeline: (project: string) => getTimeline(project), snapshot: getSnapshot },
       consoleSource: { feed: getConsoleFeed, act: setControllerState },
+      sessionSource: {
+        projects: listProjects,
+        leave: leaveIdea,
+        view: getSession,
+        open: openSession,
+        page: getSessionTranscript,
+        stop: stopSession,
+        list: listSessions,
+      },
+      host: info.host,
       onsettled: () => {
         // The first screen drawn is the brief: what app-smoke compares with the CLI. The screens after it are the
         // views the smoke run shows (lib/smoke.ts).

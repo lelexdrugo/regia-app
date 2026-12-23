@@ -1,0 +1,20 @@
+{
+  "_note": "Synthetic. A location with a path that leaves the root: refused before any call.",
+  "args": [
+    "project",
+    "set",
+    "--project",
+    "mu",
+    "--locations",
+    "example/a=radice/x/../.."
+  ],
+  "exit": 1,
+  "python": [
+    "progetto",
+    "set",
+    "--progetto",
+    "mu",
+    "--sedi",
+    "example/a=radice/x/../.."
+  ]
+}

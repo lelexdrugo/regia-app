@@ -1,0 +1,1 @@
+errore: sede 'example/a=home/x': alias 'home' sconosciuto (noti: radice, progetti)

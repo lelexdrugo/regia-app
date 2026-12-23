@@ -184,3 +184,10 @@ console-journal-outcome = { $outcome ->
    *[done] Done.
 }
 console-journal-consent = You also gave your consent to the permission mode.
+
+## The sessions the app opened (#478, #439/D24): «Watch» shows the one at work, and offers no second one.
+
+console-sessions = Sessions opened from here
+console-sessions-empty = No session opened from here.
+console-session-open-label = Open a session on task #
+console-session-open = Open

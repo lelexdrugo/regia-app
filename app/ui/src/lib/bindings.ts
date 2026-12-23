@@ -13,7 +13,11 @@ os: string,
 /**
  * True only in a test build that reports what it rendered (`smoke` feature).
  */
-smoke: boolean, };
+smoke: boolean, 
+/**
+ * The host app of the sessions is on this machine (#478): its sessions and its setting are offered.
+ */
+host: boolean, };
 
 export type UpdateCheck = { "kind": "up_to_date" } | { "kind": "ready", version: string, } | { "kind": "busy" } | { "kind": "unavailable" } | { "kind": "failed", reason: string, };
 
@@ -305,15 +309,21 @@ language: LanguageTag | null,
  * The system opens the app at login (#481): off unless the owner turns it on. Opening the app never turns
  * the controller on without the owner's consent (`controller.rs`).
  */
-open_at_login: boolean, };
+open_at_login: boolean, 
+/**
+ * The tabs of the steps and the workers at the end of their work, in the host app (#478, R06).
+ */
+host_tabs: HostTabs, };
 
-export type SettingsChange = { direction?: Direction, density?: Density, language?: LanguageTag, open_at_login?: boolean, };
+export type SettingsChange = { direction?: Direction, density?: Density, language?: LanguageTag, open_at_login?: boolean, host_tabs?: HostTabs, };
 
 export type Direction = "montaggio" | "foglio" | "nero";
 
 export type Density = "compact" | "comfortable";
 
 export type LanguageTag = "en" | "it";
+
+export type HostTabs = "keep_open" | "close";
 
 export type DailyView = { 
 /**
@@ -436,3 +446,103 @@ applied: number,
  * The tasks still in the queue.
  */
 left: number, };
+
+export type SessionMode = "host" | "headless" | "terminal";
+
+export type SessionState = "running" | "opened" | "stopped" | "ended" | "unheld";
+
+export type TranscriptSource = "log" | "transcript";
+
+export type SessionRecordView = { 
+/**
+ * The core's own reference, handed back to read or stop it.
+ */
+reference: string, number: number, title: string, mode: SessionMode, 
+/**
+ * The service it started with, which it keeps.
+ */
+service: string, 
+/**
+ * When it started, in UTC (`YYYY-MM-DDTHH:MM:SSZ`).
+ */
+started: string, state: SessionState, 
+/**
+ * What went wrong after it started, in the core's words.
+ */
+reason: string | null, 
+/**
+ * Its transcript is known: the agent wrote it, or will.
+ */
+transcript: boolean, 
+/**
+ * On a system whose terminal does not start the agent: the agent's program, to start by hand.
+ */
+command: string | null, };
+
+export type SessionView = { number: number, title: string, project: string | null, status: StatusView | null, 
+/**
+ * The issue's address, from the configuration.
+ */
+url: string | null, 
+/**
+ * The prompt a session would get, composed by the core.
+ */
+prompt: string, 
+/**
+ * The host app is on this machine: a session can open there.
+ */
+host: boolean, 
+/**
+ * The principal service now: a new session starts with it.
+ */
+principal: string, 
+/**
+ * The registry names the project's folder: a session can open.
+ */
+folder: boolean, 
+/**
+ * A worker is at work on the task, by the tracker: no second session (#439/D24).
+ */
+busy: boolean, 
+/**
+ * The task is an idea in the Inbox: its session is the deep-dive, a conversation, never with no interface.
+ */
+deepen: boolean, 
+/**
+ * The newest session the app opened on the task.
+ */
+record: SessionRecordView | null, };
+
+export type SessionEntryView = { 
+/**
+ * `prompt`, `agent`, `tool`, `result`, `note`.
+ */
+kind: string, text: string, truncated: boolean, };
+
+export type SessionPage = { entries: Array<SessionEntryView>, 
+/**
+ * The cursor of the next page.
+ */
+next: number, 
+/**
+ * More lines are there already.
+ */
+more: boolean, state: SessionState, };
+
+export type IdeaView = { number: number, title: string, url: string | null, 
+/**
+ * The same words were left in the same project a moment ago: this is that issue, and nothing was written.
+ */
+again: boolean, 
+/**
+ * The issue exists, and something after it failed: its status, its link, or the Project's field.
+ */
+warning: string | null, 
+/**
+ * The session opened on it, with «Let's discuss it».
+ */
+session: SessionRecordView | null, 
+/**
+ * Why the session did not open: the issue stays, and only the session is offered again.
+ */
+session_error: string | null, };

@@ -1,0 +1,31 @@
+{
+  "_note": "Synthetic. No products for nu: the products' line of the field goes.",
+  "scenario": "locations",
+  "args": [
+    "project",
+    "set",
+    "--project",
+    "nu",
+    "--products",
+    "none",
+    "--json"
+  ],
+  "python": [
+    "--json",
+    "progetto",
+    "set",
+    "--progetto",
+    "nu",
+    "--prodotti",
+    "nessuno"
+  ],
+  "dossier": {
+    "git": false,
+    "files": {
+      "AGENTS.md": "# A synthetic dossier\n\n## Commands\n- none\n\n## Where the truth lives\n- The plan is in the tracker.\n- I prodotti stanno in repo separati: `example/nu-app`. Prima di modificarne uno leggi il suo `AGENTS.md`.\n\n## Definition of done\n- tests pass\n"
+    }
+  },
+  "written": [
+    "AGENTS.md"
+  ]
+}

@@ -1,0 +1,19 @@
+{
+  "agents_md": {
+    "azione": null,
+    "esito": "non-scritto",
+    "file": "{dossier}\\AGENTS.md",
+    "motivo": "AGENTS.md manca nel dossier"
+  },
+  "commento": null,
+  "obiettivo": 2,
+  "priorita": null,
+  "prodotti": [
+    "example/nu-lib"
+  ],
+  "progetto": "nu",
+  "repo": null,
+  "scritto": true,
+  "sedi": {},
+  "wip": null
+}

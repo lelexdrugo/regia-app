@@ -17,6 +17,7 @@ use std::time::Duration;
 
 mod run;
 mod search;
+pub mod terminal;
 mod tree;
 mod values;
 
@@ -36,16 +37,20 @@ pub enum Program {
     Claude,
     Codex,
     Orca,
+    /// The system's terminal, for a session the owner leads (#478, R10): Windows Terminal, macOS's `open` of
+    /// Terminal, Linux's `x-terminal-emulator`. Its arguments come from [`terminal::open`] only.
+    Terminal,
 }
 
 impl Program {
-    pub const ALL: [Program; 6] = [
+    pub const ALL: [Program; 7] = [
         Program::Gh,
         Program::Git,
         Program::Python,
         Program::Claude,
         Program::Codex,
         Program::Orca,
+        Program::Terminal,
     ];
 
     pub fn name(self) -> &'static str {
@@ -56,6 +61,7 @@ impl Program {
             Program::Claude => "claude",
             Program::Codex => "codex",
             Program::Orca => "orca",
+            Program::Terminal => "terminal",
         }
     }
 
@@ -69,6 +75,9 @@ impl Program {
             Program::Claude => &["claude"],
             Program::Codex => &["codex"],
             Program::Orca => &["orca"],
+            Program::Terminal if cfg!(windows) => &["wt"],
+            Program::Terminal if cfg!(target_os = "macos") => &["open"],
+            Program::Terminal => &["x-terminal-emulator"],
         }
     }
 

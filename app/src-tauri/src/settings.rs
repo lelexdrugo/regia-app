@@ -91,6 +91,26 @@ impl LanguageTag {
     }
 }
 
+/// What happens to the tabs of the steps and the workers in the host app at the end of their work (#478, R06): kept
+/// open with their transcript, as the prototype's default, or closed. Shown only where the host app is.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub enum HostTabs {
+    #[default]
+    KeepOpen,
+    Close,
+}
+
+impl HostTabs {
+    pub fn name(self) -> &'static str {
+        match self {
+            HostTabs::KeepOpen => "keep_open",
+            HostTabs::Close => "close",
+        }
+    }
+}
+
 /// What `get_settings` answers, and `set_settings` after a change.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
 #[cfg_attr(test, derive(ts_rs::TS))]
@@ -102,6 +122,8 @@ pub struct Settings {
     /// The system opens the app at login (#481): off unless the owner turns it on. Opening the app never turns
     /// the controller on without the owner's consent (`controller.rs`).
     pub open_at_login: bool,
+    /// The tabs of the steps and the workers at the end of their work, in the host app (#478, R06).
+    pub host_tabs: HostTabs,
 }
 
 impl Settings {
@@ -134,6 +156,9 @@ pub struct SettingsChange {
     #[serde(default)]
     #[cfg_attr(test, ts(optional))]
     pub open_at_login: Option<bool>,
+    #[serde(default)]
+    #[cfg_attr(test, ts(optional))]
+    pub host_tabs: Option<HostTabs>,
 }
 
 /// Where the file is. The app manages one: the configuration folder in a release build, the smoke run's own
@@ -175,6 +200,7 @@ impl Store {
             density: key(&table, "density").unwrap_or_default(),
             language: key(&table, "language"),
             open_at_login: key(&table, "open_at_login").unwrap_or_default(),
+            host_tabs: key(&table, "host_tabs").unwrap_or_default(),
         }
     }
 
@@ -193,6 +219,7 @@ impl Store {
         set("direction", change.direction.map(Direction::name));
         set("density", change.density.map(Density::name));
         set("language", change.language.map(|tag| tag.language().tag()));
+        set("host_tabs", change.host_tabs.map(HostTabs::name));
         if let Some(on) = change.open_at_login {
             table.insert("open_at_login".to_owned(), toml::Value::Boolean(on));
         }
@@ -346,7 +373,8 @@ mod tests {
                 direction: Direction::Montaggio,
                 density: Density::Compact,
                 language: None,
-                open_at_login: false
+                open_at_login: false,
+                host_tabs: HostTabs::KeepOpen,
             }
         );
         assert_eq!(Store::new(None).load(), Settings::default());
@@ -354,6 +382,30 @@ mod tests {
             Store::new(None).change(SettingsChange::default()).is_err(),
             "no folder, nothing to write"
         );
+    }
+
+    /// #478, R06: what happens to the host's tabs at the end of work is saved, read back, and a value the app does not
+    /// know reads as the default, keep them open.
+    #[test]
+    fn the_tabs_at_the_end_of_work_are_saved_and_read_back() {
+        let dir = folder("host-tabs");
+        std::fs::create_dir_all(&dir).unwrap();
+        let store = Store::new(Some(dir.clone()));
+        assert_eq!(store.load().host_tabs, HostTabs::KeepOpen);
+        let saved = store
+            .change(SettingsChange {
+                host_tabs: Some(HostTabs::Close),
+                ..Default::default()
+            })
+            .unwrap();
+        assert_eq!(saved.host_tabs, HostTabs::Close);
+        assert!(
+            std::fs::read_to_string(dir.join(FILE))
+                .unwrap()
+                .contains("host_tabs = \"close\"")
+        );
+        std::fs::write(dir.join(FILE), "host_tabs = \"burn\"\n").unwrap();
+        assert_eq!(store.load().host_tabs, HostTabs::KeepOpen);
     }
 
     #[test]
@@ -378,7 +430,8 @@ mod tests {
                 direction: Direction::Nero,
                 density: Density::Comfortable,
                 language: None,
-                open_at_login: false
+                open_at_login: false,
+                host_tabs: HostTabs::KeepOpen,
             }
         );
         let saved = store
@@ -500,6 +553,7 @@ mod tests {
                 density,
                 language: Some(LanguageTag::It),
                 open_at_login: false,
+                host_tabs: HostTabs::KeepOpen,
             };
             let drawn = first_paint(&page, &settings).expect("index.html has a bare <html>");
             let start = drawn.find("<html").unwrap();

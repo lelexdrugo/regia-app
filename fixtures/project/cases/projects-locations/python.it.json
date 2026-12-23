@@ -1,0 +1,22 @@
+[
+  {
+    "id": "xi",
+    "obiettivo": 1,
+    "prodotti": [
+      "example/xi-app"
+    ],
+    "repo": null,
+    "sedi": "Example/Xi-App=progetti/xi-app",
+    "stato": "Approvato",
+    "titolo": "[xi] objective of xi"
+  },
+  {
+    "id": "omicron",
+    "obiettivo": 2,
+    "prodotti": [],
+    "repo": null,
+    "sedi": "nessuna",
+    "stato": "Approvato",
+    "titolo": "[omicron] objective of omicron"
+  }
+]

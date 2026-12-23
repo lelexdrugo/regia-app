@@ -1,0 +1,24 @@
+{
+  "_note": "Synthetic. A lever of mu as a dry run, with no `--locations`: the output reads the locations the registry has.",
+  "scenario": "locations",
+  "args": [
+    "project",
+    "set",
+    "--project",
+    "mu",
+    "--wip",
+    "2",
+    "--dry-run",
+    "--json"
+  ],
+  "python": [
+    "--json",
+    "progetto",
+    "set",
+    "--progetto",
+    "mu",
+    "--wip",
+    "2",
+    "--dry-run"
+  ]
+}

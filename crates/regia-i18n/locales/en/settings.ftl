@@ -82,3 +82,10 @@ settings-updates-busy = Already checking for updates…
 settings-updates-unavailable = This copy of { -product } can't check for updates.
 settings-updates-failed = Couldn't check for updates. Try again later.
 settings-updates-ready = { -product } { $version } is ready to install.
+
+## What happens to the tabs of the steps and the workers in Orca at the end of their work (#478, R06): shown only with Orca.
+
+settings-host-tabs = At the end of work, in Orca
+settings-host-tabs-help = For the workers of the tasks that finish from now on: a tab closed leaves its worktree and its branch as they are.
+settings-host-tabs-keep_open = Keep the tabs open, with their transcript
+settings-host-tabs-close = Close the tabs

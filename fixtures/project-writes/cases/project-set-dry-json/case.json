@@ -1,0 +1,24 @@
+{
+  "_note": "Synthetic. The repo for beta as a dry run, in JSON: the output has the locations even with no `--locations`, an empty map for a registry with none.",
+  "scenario": "tracker",
+  "args": [
+    "project",
+    "set",
+    "--project",
+    "beta",
+    "--repo",
+    "beta-dossier",
+    "--dry-run",
+    "--json"
+  ],
+  "python": [
+    "--json",
+    "progetto",
+    "set",
+    "--progetto",
+    "beta",
+    "--repo",
+    "beta-dossier",
+    "--dry-run"
+  ]
+}

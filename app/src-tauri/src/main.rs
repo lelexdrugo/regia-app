@@ -12,6 +12,7 @@ mod decide;
 mod ipc;
 mod moviola;
 mod navigation;
+mod session;
 mod settings;
 #[cfg(feature = "smoke")]
 mod smoke;
@@ -44,18 +45,20 @@ use crate::decide::Decisions;
 use crate::ipc::{AppInfo, BriefView, MachineSectionsView, UpdateCheck};
 use crate::moviola::Moviola;
 use crate::navigation::AppOrigin;
+use crate::session::Sessions;
 use crate::settings::{Login, Settings, SettingsChange, Store};
 
 /// Product, version, language and system. The webview renders the catalog itself, with Fluent: this
 /// tells it which language.
 #[tauri::command]
-fn get_app_info(store: State<'_, Store>) -> AppInfo {
+fn get_app_info(store: State<'_, Store>, sessions: State<'_, Sessions>) -> AppInfo {
     AppInfo {
         product_name: regia_identity::PRODUCT_NAME.to_owned(),
         version: env!("CARGO_PKG_VERSION").to_owned(),
         language: store.load().speaks().tag().to_owned(),
         os: std::env::consts::OS.to_owned(),
         smoke: cfg!(feature = "smoke"),
+        host: sessions.host_installed(),
     }
 }
 
@@ -282,6 +285,27 @@ fn dailies_of_this_machine() -> Dailies {
     Dailies::new(Arc::new(daily::UnwiredSource))
 }
 
+/// The sessions and the ideas of this machine (#478): its tracker, its agents, its terminal, its clipboard, and the
+/// records in the settings' folder. A smoke run's read nothing, start nothing, and their confirmation says no.
+#[cfg(not(feature = "smoke"))]
+fn sessions_of_this_machine() -> Sessions {
+    Sessions::new(
+        Arc::new(session::MachineSessions),
+        Arc::new(decide::SystemClipboard::default()),
+        settings_dir(),
+    )
+}
+
+#[cfg(feature = "smoke")]
+fn sessions_of_this_machine() -> Sessions {
+    Sessions::new(
+        Arc::new(session::UnwiredSessions),
+        Arc::new(decide::NoClipboard),
+        settings_dir(),
+    )
+    .with_confirm(Arc::new(controller::Refuse))
+}
+
 #[cfg(test)]
 impl Console {
     /// A test's: the host on a stand of its own under `target/`, never the machine's state, whose confirmation says
@@ -324,6 +348,7 @@ fn builder<R: Runtime>(
     console: Console,
     decisions: Decisions,
     dailies: Dailies,
+    sessions: Sessions,
 ) -> tauri::Builder<R> {
     let builder = builder
         .manage(store)
@@ -334,6 +359,7 @@ fn builder<R: Runtime>(
         .manage(decisions)
         .manage(dailies)
         .manage(MachineRead::default())
+        .manage(sessions)
         .manage(update::Pending::default())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_autostart::init(
@@ -360,6 +386,12 @@ fn builder<R: Runtime>(
         daily::get_daily,
         daily::close_daily,
         get_machine_sections,
+        session::leave_idea,
+        session::get_session,
+        session::open_session,
+        session::get_session_transcript,
+        session::stop_session,
+        session::list_sessions,
         smoke::smoke_report,
         smoke::smoke_corpus,
         smoke::smoke_capture
@@ -383,7 +415,13 @@ fn builder<R: Runtime>(
         decide::copy_context_pack,
         daily::get_daily,
         daily::close_daily,
-        get_machine_sections
+        get_machine_sections,
+        session::leave_idea,
+        session::get_session,
+        session::open_session,
+        session::get_session_transcript,
+        session::stop_session,
+        session::list_sessions
     ]);
     builder
 }
@@ -437,6 +475,7 @@ fn main() {
         Console::of_this_machine(),
         decisions_of_this_machine(),
         dailies_of_this_machine(),
+        sessions_of_this_machine(),
     )
     .setup(|app| {
         #[cfg(feature = "smoke")]
@@ -450,6 +489,9 @@ fn main() {
             eprintln!("console: {error}");
         }
         tray::refresh(app.handle());
+        // The end of work of the regia's workers in the host app (R06), a reading a minute; never in a smoke run.
+        #[cfg(not(feature = "smoke"))]
+        session::watch_end_of_work(app.handle().clone());
         Ok(())
     })
     .on_window_event(close_to_tray)
@@ -618,9 +660,35 @@ mod acl {
         decisions: Decisions,
         dailies: Dailies,
     ) -> WebviewWindow<MockRuntime> {
-        let app = builder(mock_builder(), store, moviola, console, decisions, dailies)
-            .build(tauri::generate_context!())
-            .expect("the mock app");
+        window_of_sessions(
+            store,
+            moviola,
+            console,
+            decisions,
+            dailies,
+            crate::session::tests::quiet(),
+        )
+    }
+
+    fn window_of_sessions(
+        store: Store,
+        moviola: Moviola,
+        console: Console,
+        decisions: Decisions,
+        dailies: Dailies,
+        sessions: Sessions,
+    ) -> WebviewWindow<MockRuntime> {
+        let app = builder(
+            mock_builder(),
+            store,
+            moviola,
+            console,
+            decisions,
+            dailies,
+            sessions,
+        )
+        .build(tauri::generate_context!())
+        .expect("the mock app");
         WebviewWindowBuilder::new(&app, "main", WebviewUrl::default())
             .build()
             .expect("the main window")
@@ -684,7 +752,7 @@ mod acl {
             invoke(&window, "get_settings", json!({}), origin()).expect("get_settings is allowed");
         assert_eq!(
             settings,
-            json!({ "direction": "montaggio", "density": "compact", "language": null, "open_at_login": false })
+            json!({ "direction": "montaggio", "density": "compact", "language": null, "open_at_login": false, "host_tabs": "keep_open" })
         );
         let status = invoke(&window, "get_controller_status", json!({}), origin())
             .expect("get_controller_status is allowed");
@@ -1086,6 +1154,142 @@ mod acl {
             clipboard.copied.lock().unwrap().len(),
             1,
             "nothing more copied"
+        );
+    }
+
+    /// #478 through the IPC: an idea, a session's screen, a session in the terminal, the list and a page of its log;
+    /// arguments of another shape (a mode the core does not know, a number below 1, a path for a reference or a
+    /// project, words past the cap) are refused before the machine, and a remote page reaches none of the commands.
+    #[test]
+    fn the_sessions_and_the_ideas_answer_through_the_ipc() {
+        use crate::controller::tests::Answer;
+        use crate::session::tests::{Copied, Fake};
+        let fake = Arc::new(Fake::default());
+        let copied = Arc::new(Copied::default());
+        let sessions = Sessions::new(
+            Arc::clone(&fake) as Arc<dyn crate::session::Machine>,
+            Arc::clone(&copied) as Arc<dyn crate::decide::Clipboard>,
+            None,
+        )
+        .with_confirm(Answer::new(true));
+        let window = window_of_sessions(
+            Store::new(None),
+            Moviola::default(),
+            Console::quiet(),
+            crate::decide::tests::quiet(),
+            quiet_dailies(),
+            sessions,
+        );
+        let left = invoke(
+            &window,
+            "leave_idea",
+            json!({ "project_id": "alpha", "text": "An idea\nwith words", "discuss": false }),
+            origin(),
+        )
+        .expect("leave_idea is allowed");
+        assert_eq!(
+            (left["number"].clone(), left["session"].clone()),
+            (json!(9), json!(null))
+        );
+        let view = invoke(&window, "get_session", json!({ "task_ref": 4 }), origin())
+            .expect("get_session is allowed");
+        assert!(view["prompt"].as_str().unwrap().contains("#4"), "{view}");
+        assert_eq!(
+            (view["busy"].clone(), view["host"].clone()),
+            (json!(false), json!(false))
+        );
+        let opened = invoke(
+            &window,
+            "open_session",
+            json!({ "task_ref": 4, "mode": "terminal" }),
+            origin(),
+        )
+        .expect("open_session is allowed");
+        assert_eq!(
+            (opened["mode"].clone(), opened["state"].clone()),
+            (json!("terminal"), json!("opened"))
+        );
+        let reference = opened["reference"].as_str().unwrap().to_owned();
+        assert!(
+            !reference.contains('/') && !reference.contains('\\'),
+            "no path: {reference}"
+        );
+        let listed = invoke(&window, "list_sessions", json!({}), origin())
+            .expect("list_sessions is allowed");
+        assert_eq!(listed.as_array().unwrap().len(), 1);
+        let page = invoke(
+            &window,
+            "get_session_transcript",
+            json!({ "session_ref": reference, "source": "log", "cursor": 0 }),
+            origin(),
+        )
+        .expect("get_session_transcript is allowed");
+        assert_eq!(page["entries"], json!([]));
+        let before = fake.calls().len();
+        for (command, wrong) in [
+            ("open_session", json!({ "task_ref": 4, "mode": "readonly" })),
+            ("open_session", json!({ "task_ref": 4, "mode": "Host" })),
+            ("open_session", json!({ "task_ref": 0, "mode": "host" })),
+            ("open_session", json!({ "task_ref": "4", "mode": "host" })),
+            ("open_session", json!({ "task_ref": 4 })),
+            (
+                "leave_idea",
+                json!({ "project_id": "../alpha", "text": "x", "discuss": false }),
+            ),
+            (
+                "leave_idea",
+                json!({ "project_id": "alpha", "text": "x".repeat(20_000), "discuss": false }),
+            ),
+            ("leave_idea", json!({ "project_id": "alpha", "text": "x" })),
+            (
+                "get_session_transcript",
+                json!({ "session_ref": "../x", "source": "log", "cursor": 0 }),
+            ),
+            (
+                "get_session_transcript",
+                json!({ "session_ref": reference, "source": "file", "cursor": 0 }),
+            ),
+            (
+                "get_session_transcript",
+                json!({ "session_ref": "9-1", "source": "log", "cursor": 0 }),
+            ),
+            ("stop_session", json!({ "session_ref": reference })),
+            ("get_session", json!({ "task_ref": -4 })),
+        ] {
+            let outcome = invoke(&window, command, wrong.clone(), origin());
+            assert!(
+                outcome.is_err(),
+                "{command} {wrong} was accepted: {outcome:?}"
+            );
+        }
+        assert_eq!(
+            fake.calls().len(),
+            before,
+            "nothing reached the machine: {:?}",
+            fake.calls()
+        );
+        for from in [
+            "https://example.invalid",
+            "http://tauri.localhost.attacker.com",
+        ] {
+            for (command, args) in [
+                (
+                    "leave_idea",
+                    json!({ "project_id": "alpha", "text": "y", "discuss": false }),
+                ),
+                ("open_session", json!({ "task_ref": 4, "mode": "terminal" })),
+                ("list_sessions", json!({})),
+            ] {
+                assert_refused(
+                    invoke(&window, command, args, from),
+                    &format!("{command} from {from}"),
+                );
+            }
+        }
+        assert_eq!(
+            copied.0.lock().unwrap().len(),
+            1,
+            "the terminal's prompt only"
         );
     }
 

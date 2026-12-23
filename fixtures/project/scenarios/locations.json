@@ -1,0 +1,27 @@
+{
+  "_note": "Synthetic. Two Objectives whose registries give the locations of the clones: xi one written as the CLI writes it, omicron the word for none.",
+  "project_id": "PROJECT_FIXTURE",
+  "page_size": 100,
+  "issues": [
+    {
+      "number": 1,
+      "title": "[xi] objective of xi",
+      "status": "Approvato",
+      "labels": [
+        "progetto:xi",
+        "tipo:obiettivo"
+      ],
+      "body": "<!-- regia:progetto\nid: xi\nprodotti: example/xi-app\nsedi: Example/Xi-App=progetti/xi-app\n-->\n"
+    },
+    {
+      "number": 2,
+      "title": "[omicron] objective of omicron",
+      "status": "Approvato",
+      "labels": [
+        "progetto:omicron",
+        "tipo:obiettivo"
+      ],
+      "body": "<!-- regia:progetto\nid: omicron\nsedi: nessuna\n-->\n"
+    }
+  ]
+}

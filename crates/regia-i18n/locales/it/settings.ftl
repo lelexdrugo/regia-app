@@ -82,3 +82,10 @@ settings-updates-busy = Ricerca di aggiornamenti già in corso…
 settings-updates-unavailable = Questa copia di { -product } non può cercare aggiornamenti.
 settings-updates-failed = Impossibile cercare aggiornamenti. Riprova più tardi.
 settings-updates-ready = { -product } { $version } è pronta da installare.
+
+## What happens to the tabs of the steps and the workers in Orca at the end of their work (#478, R06): shown only with Orca.
+
+settings-host-tabs = A fine lavoro, in Orca
+settings-host-tabs-help = Per i worker dei task che finiscono da ora in poi: una scheda chiusa lascia com'erano il suo worktree e il suo branch.
+settings-host-tabs-keep_open = Tieni aperte le schede, con il loro transcript
+settings-host-tabs-close = Chiudi le schede

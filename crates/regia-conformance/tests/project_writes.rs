@@ -10,11 +10,14 @@
 //! - **What differs, and why** (each declared here and nowhere else):
 //!   - the scaffold has two additions of #452, the moviola's folder and its rule: one more file written and listed,
 //!     and one more line in `git status`;
-//!   - the dossier's `AGENTS.md` and `CLAUDE.md` in its root (#539 of the dossier) are newer than the recordings of
-//!     the families of [`RECORDED_BEFORE_THE_ROOT`]: there the product's are taken out of its list, its lines and its
-//!     `git status`. The family `project-root`, recorded after, compares them byte for byte, with no `lf`: the
-//!     prototype writes their bytes as they are;
-//!   - the paths of the scaffold are compared with `/`: Python's `pathlib` writes `\` on Windows;
+//!   - the dossier's `AGENTS.md` and `CLAUDE.md` in its root are compared byte for byte, with no `lf`: the prototype
+//!     writes their bytes as they are, and `project set --products` realigns the products' line of `AGENTS.md` in
+//!     place;
+//!   - the paths of the scaffold, and the file of `agents_md` in `project set`, are compared with `/`: Python's
+//!     `pathlib` writes `\` on Windows;
+//!   - the hint of `project set --products` after a realigned `AGENTS.md` names the binary's command and options of the
+//!     checkpoint and of the end of a step, where the prototype names its own: they are compared in the prototype's
+//!     names, by the facade table ([`in_the_prototype_s_names`]);
 //!   - a body on stdin is compared as the product sent it: the recording's `lf` undoes the prototype's text mode on
 //!     Windows, and the product writes the body's bytes, CRLF included.
 //! - **The calls**: the reads too, in order, for the cases of [`CALLS`]; for every case, where the prototype is, by the
@@ -56,10 +59,6 @@ const RECORDED_BEFORE: [&str; 4] = [
 
 /// The rule of the moviola, the scaffold's last file, under the dossier.
 const MOVIOLA_RULE: &str = ".regia/moviola/.gitignore";
-
-/// The families recorded before the prototype's scaffold wrote the dossier's `AGENTS.md` and `CLAUDE.md` in its root
-/// (#539 of the dossier, 26/11): their recordings have neither file.
-const RECORDED_BEFORE_THE_ROOT: [&str; 2] = ["project-writes", "project"];
 
 /// The calls to `gh` of some cases, reads included, by kind as the fake logs them: what the prototype made, the
 /// mirror of the project label last. The cross test checks every case against the prototype's own.
@@ -152,14 +151,52 @@ fn slashes(text: &str) -> String {
     text.replace('\\', "/")
 }
 
-/// The product's JSON of `project new` with the scaffold's paths in `/`, and its last file, the moviola's rule, taken
-/// out when the prototype's list does not have it.
+/// The JSON of `project new` with the scaffold's paths in `/`, and of `project set` with the file of `agents_md` in
+/// `/`.
 fn comparable_scaffold(value: &mut Value) {
     if let Some(Value::Array(paths)) = value.get_mut("scaffold") {
         for path in paths.iter_mut() {
             *path = json!(slashes(path.as_str().unwrap_or_default()));
         }
     }
+    if let Some(file @ Value::String(_)) = value.pointer_mut("/agents_md/file") {
+        *file = json!(slashes(file.as_str().unwrap_or_default()));
+    }
+}
+
+/// A line of the native text of `project set` with the binary's names of the checkpoint, of the end of a step and of
+/// their options as the prototype's, each as the facade table translates it, as whole words.
+fn in_the_prototype_s_names(line: &str) -> String {
+    let table = regia_facade::Table::embedded();
+    let mut out = line.to_owned();
+    for (command, args) in [
+        ("checkpoint", &["--project", "p", "--file", "f"][..]),
+        ("step finish", &["--project", "p", "--file", "f"]),
+    ] {
+        let english: Vec<String> = args.iter().map(|arg| (*arg).to_owned()).collect();
+        let python = table
+            .python_argv(command, &english)
+            .expect("the table knows the command");
+        let words = command.split(' ').count();
+        out = out.replace(
+            &format!("`{command} "),
+            &format!("`{} ", python[..words].join(" ")),
+        );
+        out = out.replace(
+            &format!("{} {command} ", regia_identity::BIN_NAME),
+            &format!(
+                "{} {} ",
+                regia_identity::BIN_NAME,
+                python[..words].join(" ")
+            ),
+        );
+        for (ours, theirs) in english.iter().zip(&python[words..]) {
+            if ours.starts_with("--") {
+                out = out.replace(&format!(" {ours} "), &format!(" {theirs} "));
+            }
+        }
+    }
+    out
 }
 
 /// Every way the native run differs from what the prototype did on `case`, with the differences of the module's doc
@@ -176,7 +213,6 @@ fn differences(case: &Case, run: &CliRun) -> Vec<String> {
     }
     let added =
         run.exit == Some(0) && case.command_name() == "project new" && run.dossier.is_some();
-    let before_the_root = added && RECORDED_BEFORE_THE_ROOT.contains(&case.family.as_str());
     let raw = lf(&String::from_utf8_lossy(&run.stdout));
     let stdout = run
         .dossier
@@ -205,9 +241,6 @@ fn differences(case: &Case, run: &CliRun) -> Vec<String> {
                             out.push(format!("stdout: the scaffold's last file is not the moviola's rule: {last:?}"));
                         }
                     }
-                    if before_the_root && let Some(Value::Array(paths)) = rust.get_mut("scaffold") {
-                        paths.retain(|path| !path.as_str().is_some_and(is_root_file));
-                    }
                     out.extend(
                         json_diff(&rust, &python)
                             .into_iter()
@@ -228,6 +261,8 @@ fn differences(case: &Case, run: &CliRun) -> Vec<String> {
                     .map(|line| {
                         if line.starts_with("  creato ") {
                             slashes(line)
+                        } else if line.starts_with("  AGENTS.md ") {
+                            in_the_prototype_s_names(line)
                         } else {
                             line.to_owned()
                         }
@@ -243,9 +278,6 @@ fn differences(case: &Case, run: &CliRun) -> Vec<String> {
                     Some(at) => drop(rust.remove(at)),
                     None => out.push("stdout: no line for the moviola's rule".to_owned()),
                 }
-            }
-            if before_the_root {
-                rust.retain(|line| !(line.starts_with("  creato ") && is_root_file(line)));
             }
             if rust != created(&python) {
                 out.push(format!(
@@ -272,9 +304,6 @@ fn differences(case: &Case, run: &CliRun) -> Vec<String> {
     if let (Some(python), Some(mut rust)) = (case.dossier_after(), run.dossier_after.clone()) {
         if added && let Some(Value::Array(status)) = rust.get_mut("status") {
             status.retain(|line| line.as_str() != Some(&format!("?? {MOVIOLA_RULE}")));
-            if before_the_root {
-                status.retain(|line| !line.as_str().is_some_and(is_root_file));
-            }
         }
         out.extend(
             json_diff(&rust, &python)

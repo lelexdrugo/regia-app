@@ -1,0 +1,2 @@
+progetto nu (#2): repo=— prodotti=example/nu-lib wip=— priorita=— (dry-run, nulla scritto)
+  AGENTS.md del dossier: riga dei prodotti sostituita (dry-run, nulla scritto)

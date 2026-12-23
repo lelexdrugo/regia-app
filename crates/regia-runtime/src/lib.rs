@@ -15,7 +15,9 @@ pub mod clock;
 pub mod console;
 pub mod daily;
 pub mod decision;
+pub mod idea;
 mod moviola;
+pub mod session;
 
 pub use brief::{
     BriefNote, MachineReader, MachineSections, load_brief, load_brief_noting, load_queue,
@@ -25,9 +27,11 @@ pub use daily::{CloseError, DailyRead, read_dailies, write_note};
 pub use decision::{
     DecideError, DecisionRequest, Prepared, TaskDetail, context_pack, load_task, pack_of, prepare,
 };
+pub use idea::{IdeaError, Left, leave_idea};
 pub use moviola::{
     MoviolaError, moviola_projects, project_links, project_remote, registry_projects, tracker_links,
 };
+pub use session::{Purpose, Target, TargetError, session_prompt, session_target};
 // An error of the tracker's configuration as the user reads it, in a catalog's language: `regia-i18n`'s function, under
 // its name of #685, so the CLI and the app call it as before. The errors of this crate say it through here, so the CLI,
 // the app's moviola, `checkpoint` and `step finish` say it alike; the controller calls it in `regia-i18n` (#750).

@@ -51,6 +51,17 @@ project-set-levers-changed = leve cambiate: { $changes }
 project-levers-comment = Leve: { $changes }
 project-levers-comment-failed = avviso: leve scritte, commento di traccia non pubblicato
 
+## `project set --products`: the products' line of the dossier's `AGENTS.md`, realigned with the registry. On stdout,
+## after the line of the project, `  AGENTS.md del dossier: riga dei prodotti <action>`, then ` (dry-run, nulla scritto)`
+## on a dry run or `; <not-committed>` otherwise; on stderr, when it was not realigned, the warning with its reason.
+
+project-agents-line = AGENTS.md del dossier: riga dei prodotti { $action }
+project-agents-replaced = sostituita
+project-agents-added = aggiunta
+project-agents-removed = tolta
+project-agents-not-committed = non è committato: passalo a `{ -product } checkpoint --project { $project } --file AGENTS.md` (o a `step finish --file`)
+project-agents-not-realigned = avviso: riga dei prodotti di AGENTS.md non riallineata: { $reason }
+
 ## The Project's field that mirrors the project label (ADR 0021 of the dossier). On stderr, after `task new`,
 ## `task move` and `project new`: the command did its work, and the field was not written. The engine composes
 ## `<not-written> (<reason>); <label-source>`, and for `project new` `<not-updated> (<reason>); <label-stays>`. The
