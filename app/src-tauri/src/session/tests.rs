@@ -81,7 +81,7 @@ fn task(number: u64, status: Option<Status>) -> Task {
         project_field: None,
         maturity: None,
         objective: false,
-        labels: vec!["progetto:alpha".to_owned()],
+        labels: Vec::new(),
         parent: Some(1),
         sub_issues: Vec::new(),
         blocked_by: Vec::new(),
@@ -116,7 +116,7 @@ impl Machine for Fake {
         self.call(format!("host {}: {}", request.service, request.prompt));
         if self.host_down.load(Ordering::SeqCst) {
             return Err(LaunchError::before(
-                "Orca is not reachable (`orca status`: down)",
+                "the host is not reachable (status: down)",
             ));
         }
         Ok(unreachable_receipt())

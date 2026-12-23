@@ -1185,7 +1185,7 @@ mod acl {
         assert_eq!(page["entries"], json!([]));
         let before = fake.calls().len();
         for (command, wrong) in [
-            ("open_session", json!({ "task_ref": 4, "mode": "orca" })),
+            ("open_session", json!({ "task_ref": 4, "mode": "readonly" })),
             ("open_session", json!({ "task_ref": 4, "mode": "Host" })),
             ("open_session", json!({ "task_ref": 0, "mode": "host" })),
             ("open_session", json!({ "task_ref": "4", "mode": "host" })),
