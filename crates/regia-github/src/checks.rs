@@ -1,6 +1,9 @@
 //! The two reads of the checks (#448), with the prototype's queries (`commenti_recenti` and `issue_chiuse`): the
 //! issues updated in the window, open and closed, with their last twenty comments, and every closed issue, with no
-//! children, blockers or fields. Each is one query, paged a hundred issues at a time.
+//! children, blockers or fields. Each is one query, paged a hundred issues at a time. Beside them the precheck's read of
+//! a project's recent comments, by its label and in one page, as the prototype's precheck reads them (#912).
+
+use std::time::Instant;
 
 use chrono::{DateTime, Utc};
 use regia_core::{ClosedIssue, IssueState, RawComment, RecentComments, TrackerError};
@@ -21,6 +24,66 @@ pub(crate) const CLOSED_QUERY: &str = r#"query($o:String!,$r:String!,$after:Stri
   issues(first:100,after:$after,states:[CLOSED]){
     pageInfo{hasNextPage endCursor}
     nodes{number state stateReason closedAt url}}}}"#;
+
+/// The query of the prototype's precheck for a project's recent comments (`TrackerGh.commenti_recenti`), word for word:
+/// the issues of the project's label updated in the window, open and closed, the hundred updated last, each with its
+/// last twenty comments, in one page (#393 of the dossier, #912).
+pub(crate) const RECENT_OF_LABEL_QUERY: &str = "query($o:String!,$r:String!,$e:String!,$s:DateTime!){repository(owner:$o,name:$r){issues(first:100,filterBy:{since:$s,labels:[$e],states:[OPEN,CLOSED]},orderBy:{field:UPDATED_AT,direction:DESC}){nodes{number comments(last:20){nodes{databaseId createdAt body}}}}}}";
+
+/// An issue of the precheck's read of a project's recent comments (#912): its number and its last twenty comments,
+/// oldest first, each without its URL, which the query does not ask for.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LabelComments {
+    pub number: u64,
+    pub comments: Vec<RawComment>,
+}
+
+#[derive(Deserialize)]
+struct LabelData {
+    repository: LabelRepository,
+}
+
+#[derive(Deserialize)]
+struct LabelRepository {
+    issues: crate::Nodes<LabelNode>,
+}
+
+#[derive(Deserialize)]
+struct LabelNode {
+    number: u64,
+    comments: crate::Nodes<LabelComment>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct LabelComment {
+    database_id: Option<u64>,
+    created_at: String,
+    body: Option<String>,
+}
+
+/// The issues of a label's read, as the answer gives them.
+fn of_label(data: LabelData) -> Vec<LabelComments> {
+    data.repository
+        .issues
+        .nodes
+        .into_iter()
+        .map(|node| LabelComments {
+            number: node.number,
+            comments: node
+                .comments
+                .nodes
+                .into_iter()
+                .map(|comment| RawComment {
+                    id: comment.database_id,
+                    created_at: comment.created_at,
+                    url: String::new(),
+                    body: comment.body.unwrap_or_default(),
+                })
+                .collect(),
+        })
+        .collect()
+}
 
 #[derive(Deserialize)]
 pub(crate) struct Data<T> {
@@ -159,6 +222,30 @@ impl GhTracker {
     pub(crate) fn read_closed_issues(&self) -> Result<Vec<ClosedIssue>, TrackerError> {
         closed(|after| self.graphql_with(CLOSED_QUERY, &[], after))
     }
+
+    /// The precheck's read of a project's recent comments, with the prototype's query (#393 of the dossier, #912): the
+    /// issues of `label` updated at `since` or after, open or closed, the hundred updated last, each with its last twenty
+    /// comments, in one call that ends by `until` as well as by the tracker's deadline.
+    ///
+    /// # Errors
+    ///
+    /// When the tracker does not answer in time, or not as the query asks.
+    pub fn recent_comments_of_label(
+        &self,
+        label: &str,
+        since: DateTime<Utc>,
+        until: Instant,
+    ) -> Result<Vec<LabelComments>, TrackerError> {
+        // The window's start as the prototype writes it: seconds, in UTC.
+        let since = json!(since.format("%Y-%m-%dT%H:%M:%SZ").to_string());
+        let data: LabelData = self.graphql_within(
+            RECENT_OF_LABEL_QUERY,
+            &[("e", json!(label)), ("s", since)],
+            None,
+            Some(until),
+        )?;
+        Ok(of_label(data))
+    }
 }
 
 #[cfg(test)]
@@ -256,5 +343,48 @@ mod tests {
                 && !CLOSED_QUERY.contains("blockedBy")
                 && !CLOSED_QUERY.contains("projectItems")
         );
+    }
+
+    /// #912: the precheck's read of a label is the prototype's `TrackerGh.commenti_recenti`, word for word, one page with
+    /// its label's filter; its answer keeps each issue's comments as they come, a missing body empty, no URL.
+    #[test]
+    fn the_read_of_a_label_is_the_prototype_s_and_keeps_its_comments() {
+        assert_eq!(
+            RECENT_OF_LABEL_QUERY,
+            concat!(
+                "query($o:String!,$r:String!,$e:String!,$s:DateTime!){repository(owner:$o,name:$r){",
+                "issues(first:100,filterBy:{since:$s,labels:[$e],states:[OPEN,CLOSED]},orderBy:{field:UPDATED_AT,direction:DESC})",
+                "{nodes{number comments(last:20){nodes{databaseId createdAt body}}}}}}"
+            )
+        );
+        let data: LabelData = serde_json::from_value(json!({"repository": {"issues": {"nodes": [
+            {"number": 4, "comments": {"nodes": [
+                {"databaseId": 40, "createdAt": "2026-01-03T00:00:00Z", "body": "a"},
+                {"databaseId": null, "createdAt": "2026-01-04T00:00:00Z", "body": null}]}},
+            {"number": 2, "comments": {"nodes": []}}]}}}))
+        .unwrap();
+        let read = of_label(data);
+        assert_eq!(
+            read.iter().map(|issue| issue.number).collect::<Vec<_>>(),
+            [4, 2]
+        );
+        assert_eq!(
+            read[0].comments,
+            [
+                RawComment {
+                    id: Some(40),
+                    created_at: "2026-01-03T00:00:00Z".to_owned(),
+                    url: String::new(),
+                    body: "a".to_owned()
+                },
+                RawComment {
+                    id: None,
+                    created_at: "2026-01-04T00:00:00Z".to_owned(),
+                    url: String::new(),
+                    body: String::new()
+                }
+            ]
+        );
+        assert!(read[1].comments.is_empty());
     }
 }

@@ -12,11 +12,13 @@ mod read;
 mod timing;
 mod write;
 
+pub use checks::LabelComments;
 pub use init::GhInit;
 pub use project::repo_url;
 pub use timing::{CallOutcome, CallRecord};
 
 use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
 
 use chrono::{DateTime, Utc};
 use regia_core::init::{FieldNode, OptionInput};
@@ -24,7 +26,7 @@ use regia_core::{
     CloseReason, ClosedIssue, IssueRef, IssueState, RawComment, RawIssue, RecentComments,
     StatusHistory, Tracker, TrackerConfigV1, TrackerError,
 };
-use regia_exec::{ExecError, Output, Pin, Program};
+use regia_exec::{ExecError, Limits, Output, Pin, Program};
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
 
@@ -69,7 +71,20 @@ pub struct GhTracker {
     calls: limit::Calls,
     /// What each call took, for a reader that reports its times (#912).
     log: timing::CallLog,
+    /// The instant past which no call starts and none runs, for a reader that has one (#912): see
+    /// [`with_deadline`](Self::with_deadline).
+    deadline: Option<Instant>,
 }
+
+/// The most a call runs when its reader has a deadline: the prototype's `_gh_chiuso` gives `gh` sixty seconds, or what is
+/// left of the tick when that is less (#912).
+const DEADLINE_CALL_CAP: Duration = Duration::from_secs(60);
+
+/// With no more than this left before its deadline a call does not start, as in the prototype's `_gh_chiuso` (#912).
+const DEADLINE_MIN_LEFT: Duration = Duration::from_secs(1);
+
+/// What a call says when its deadline came before it could start (#912): the words the precheck says it with.
+const DEADLINE_RAN_OUT: &str = "the tick's deadline ran out";
 
 impl GhTracker {
     pub fn new(config: &TrackerConfigV1) -> Self {
@@ -82,7 +97,18 @@ impl GhTracker {
             status_field_id: config.status_field_id.clone(),
             calls: limit::Calls::new(limit::MAX_CALLS),
             log: timing::CallLog::default(),
+            deadline: None,
         }
+    }
+
+    /// The same tracker, whose calls end by `deadline` (the precheck's tick, #912): a call waits for its place only until
+    /// then, does not start with a second or less left, and `gh` runs for what is left, at most sixty seconds, as the
+    /// prototype's `_gh_chiuso` runs it. A call that did not start fails as the tracker unavailable. Without a deadline a
+    /// call waits for its place and runs for `regia-exec`'s own limit.
+    #[must_use]
+    pub fn with_deadline(mut self, deadline: Instant) -> Self {
+        self.deadline = Some(deadline);
+        self
     }
 
     /// Every call this tracker made or is making, in the order they were asked: what each asked for, when it had its
@@ -108,6 +134,17 @@ impl GhTracker {
         extra: &[(&str, Value)],
         after: Option<&str>,
     ) -> Result<T, TrackerError> {
+        self.graphql_within(query, extra, after, None)
+    }
+
+    /// `graphql_with` by `until` as well as by the tracker's deadline, when it is given (#912).
+    fn graphql_within<T: for<'de> Deserialize<'de>>(
+        &self,
+        query: &str,
+        extra: &[(&str, Value)],
+        after: Option<&str>,
+        until: Option<Instant>,
+    ) -> Result<T, TrackerError> {
         let mut variables = Map::new();
         variables.insert("o".to_owned(), json!(self.owner));
         variables.insert("r".to_owned(), json!(self.repo));
@@ -117,7 +154,7 @@ impl GhTracker {
         if let Some(after) = after {
             variables.insert("after".to_owned(), json!(after));
         }
-        Self::data_of(self.envelope(query, &variables)?)
+        Self::data_of(self.envelope_within(query, &variables, until)?)
     }
 
     /// `variables` as they are through the adapter's one run of `gh api graphql` ([`graphql_through`]), for
@@ -125,34 +162,63 @@ impl GhTracker {
     /// sent them: what an `errors` means is for the caller to say (`data_of` for the reads, `write::answer`
     /// for the writes).
     fn envelope(&self, query: &str, variables: &Map<String, Value>) -> Result<Value, TrackerError> {
+        self.envelope_within(query, variables, None)
+    }
+
+    /// [`envelope`](Self::envelope) by the earlier of the tracker's deadline and `until` (#912).
+    fn envelope_within(
+        &self,
+        query: &str,
+        variables: &Map<String, Value>,
+        until: Option<Instant>,
+    ) -> Result<Value, TrackerError> {
         let gh = self
             .gh
             .as_ref()
             .map_err(|error| TrackerError::Unavailable(error.clone()))?;
-        self.envelope_through(query, variables, |body| {
-            graphql_launch(gh, &self.work_dir, body)
+        let deadline = match (self.deadline, until) {
+            (Some(tracker), Some(call)) => Some(tracker.min(call)),
+            (tracker, call) => tracker.or(call),
+        };
+        self.envelope_through(query, variables, deadline, |body, limit| {
+            graphql_launch(gh, &self.work_dir, body, limit)
                 .map_err(|error| TrackerError::Unavailable(error.to_string()))
         })
     }
 
-    /// [`envelope`](Self::envelope) with the launch of `gh` given: it gets the body of the request and runs
-    /// while the call holds its place. The tests give it a launch that does not start a process.
+    /// [`envelope`](Self::envelope) with the call's deadline and the launch of `gh` given: the launch gets the body of
+    /// the request and the time `gh` may run, and runs while the call holds its place. With a deadline the call waits
+    /// for its place only until then, does not start with [`DEADLINE_MIN_LEFT`] or less left, and `gh` runs for what is
+    /// left, at most [`DEADLINE_CALL_CAP`] (#912); without one, `gh` runs for `regia-exec`'s own limit. The tests give
+    /// it a launch that does not start a process.
     fn envelope_through(
         &self,
         query: &str,
         variables: &Map<String, Value>,
-        launch: impl FnOnce(String) -> Result<Reply, TrackerError>,
+        deadline: Option<Instant>,
+        launch: impl FnOnce(String, Option<Duration>) -> Result<Reply, TrackerError>,
     ) -> Result<Value, TrackerError> {
         let entry = self.log.asked(timing::kind_of(query));
-        let reply = graphql_through(&self.calls, query, variables, |body| {
-            self.log.started(entry, None);
-            launch(body)
-        });
-        let outcome = match &reply {
-            Ok(reply) if reply.success => CallOutcome::Answered,
-            _ => CallOutcome::Failed,
+        let late = || TrackerError::Unavailable(DEADLINE_RAN_OUT.to_owned());
+        let reply = match deadline {
+            None => graphql_through(&self.calls, query, variables, |body| {
+                self.log.started(entry, None);
+                launch(body, None)
+            }),
+            Some(deadline) => {
+                graphql_until(&self.calls, deadline, query, variables, |body, left| {
+                    if left <= DEADLINE_MIN_LEFT {
+                        return Err(late());
+                    }
+                    let limit = left.min(DEADLINE_CALL_CAP);
+                    self.log.started(entry, Some(limit));
+                    launch(body, Some(limit))
+                })
+                .unwrap_or_else(|| Err(late()))
+            }
         };
-        self.log.ended(entry, outcome);
+        self.log
+            .ended(entry, matches!(&reply, Ok(reply) if reply.success));
         envelope_of(&reply?)
     }
 
@@ -198,27 +264,58 @@ impl Reply {
 /// ones of `calls` ([`limit::MAX_CALLS`]), and `launch` runs while it holds it: [`graphql_launch`], or in
 /// the tests a launch that does not start a process. What comes back is what `gh` printed and how it
 /// ended, for each caller to read with its own errors: [`envelope_of`] for the tracker, `init`'s own for
-/// its Projects.
+/// its Projects. A call with a deadline goes through [`graphql_until`], the same with a deadline.
 fn graphql_through<E>(
     calls: &limit::Calls,
     query: &str,
     variables: &Map<String, Value>,
     launch: impl FnOnce(String) -> Result<Reply, E>,
 ) -> Result<Reply, E> {
-    let body = json!({"query": query, "variables": variables}).to_string();
+    let body = request(query, variables);
     let place = calls.start();
     let reply = launch(body);
     drop(place);
     reply
 }
 
+/// [`graphql_through`] for a call with a deadline (#912): it waits for its place only until `deadline`, and `launch`
+/// gets the time left to it once it has one. `None` when the deadline came before a place.
+fn graphql_until<E>(
+    calls: &limit::Calls,
+    deadline: Instant,
+    query: &str,
+    variables: &Map<String, Value>,
+    launch: impl FnOnce(String, Duration) -> Result<Reply, E>,
+) -> Option<Result<Reply, E>> {
+    let body = request(query, variables);
+    let place = calls.start_until(deadline)?;
+    let reply = launch(body, deadline.saturating_duration_since(Instant::now()));
+    drop(place);
+    Some(reply)
+}
+
+/// The body of a request: the query and its variables as they are.
+fn request(query: &str, variables: &Map<String, Value>) -> String {
+    json!({"query": query, "variables": variables}).to_string()
+}
+
 /// `gh api graphql --input=-` in `work_dir`, with `body` on stdin: the launch of [`graphql_through`]
-/// outside the tests.
-fn graphql_launch(gh: &Pin, work_dir: &Path, body: String) -> Result<Reply, ExecError> {
-    gh.launch(regia_exec::gh::graphql(), work_dir)
-        .stdin(body)
-        .run()
-        .map(Reply::of)
+/// outside the tests. `limit` is the time `gh` may run, when its call has a deadline; else `regia-exec`'s own.
+fn graphql_launch(
+    gh: &Pin,
+    work_dir: &Path,
+    body: String,
+    limit: Option<Duration>,
+) -> Result<Reply, ExecError> {
+    let launch = gh.launch(regia_exec::gh::graphql(), work_dir).stdin(body);
+    let launch = match limit {
+        Some(timeout) => launch.limits(Limits {
+            timeout,
+            ..Limits::default()
+        }),
+        None => launch,
+    };
+    launch.run().map(Reply::of)
 }
 
 /// The envelope of a run, for the tracker's reads and writes alike. A run that fails is `gh` unavailable,
@@ -669,6 +766,7 @@ mod tests {
             status_field_id: "F".to_owned(),
             calls: limit::Calls::new(places),
             log: timing::CallLog::default(),
+            deadline: None,
         }
     }
 
@@ -778,7 +876,8 @@ mod tests {
         let (started, hear) = mpsc::channel();
         std::thread::scope(|scope| {
             let call = scope.spawn(|| {
-                tracker.envelope_through("query{x}", &Map::new(), |body| {
+                tracker.envelope_through("query{x}", &Map::new(), None, |body, limit| {
+                    assert_eq!(limit, None, "without a deadline, regia-exec's own limit");
                     started.send(body).unwrap();
                     Ok(reply(true, r#"{"data":null}"#, ""))
                 })
@@ -796,10 +895,62 @@ mod tests {
             assert_eq!(call.join().unwrap().unwrap(), json!({"data": null}));
         });
         // The place was given back, even by a call whose launch failed: taking it again would wait for ever otherwise.
-        let failed = tracker.envelope_through("q", &Map::new(), |_| {
+        let failed = tracker.envelope_through("q", &Map::new(), None, |_, _| {
             Err(TrackerError::Unavailable("down".to_owned()))
         });
         assert!(matches!(failed, Err(TrackerError::Unavailable(_))));
+        drop(tracker.calls.start());
+    }
+
+    /// #912: a call with a deadline gives `gh` what is left of it, at most sixty seconds; with a second or less left it
+    /// does not start, nor when its place does not come before the deadline, and it fails as the tracker unavailable,
+    /// with the words of the tick's deadline. Each is in the log of the calls, late or answered.
+    #[test]
+    fn a_call_with_a_deadline_runs_within_it() {
+        use std::time::Duration;
+
+        let tracker = tracker(1);
+        let ran = |deadline: Instant| {
+            let mut given = None;
+            let answer = tracker.envelope_through("q", &Map::new(), Some(deadline), |_, limit| {
+                given = limit;
+                Ok(reply(true, r#"{"data":null}"#, ""))
+            });
+            (answer, given)
+        };
+        let (answer, given) = ran(Instant::now() + Duration::from_secs(30));
+        assert!(answer.is_ok());
+        let given = given.expect("a limit");
+        assert!(given <= Duration::from_secs(30) && given > Duration::from_secs(28));
+        let (_, given) = ran(Instant::now() + Duration::from_secs(600));
+        assert_eq!(given, Some(DEADLINE_CALL_CAP), "at most sixty seconds");
+        let (answer, given) = ran(Instant::now() + Duration::from_millis(900));
+        assert!(
+            matches!(&answer, Err(TrackerError::Unavailable(said)) if said == DEADLINE_RAN_OUT),
+            "{answer:?}"
+        );
+        assert_eq!(given, None, "gh did not start");
+        let held = tracker.calls.start();
+        let (answer, given) = ran(Instant::now() + Duration::from_millis(300));
+        drop(held);
+        assert!(
+            matches!(&answer, Err(TrackerError::Unavailable(said)) if said == DEADLINE_RAN_OUT)
+        );
+        assert_eq!(given, None, "no place before the deadline");
+        let outcomes: Vec<CallOutcome> = tracker
+            .calls_made()
+            .iter()
+            .map(|call| call.outcome)
+            .collect();
+        assert_eq!(
+            outcomes,
+            [
+                CallOutcome::Answered,
+                CallOutcome::Answered,
+                CallOutcome::Late,
+                CallOutcome::Late
+            ]
+        );
         drop(tracker.calls.start());
     }
 

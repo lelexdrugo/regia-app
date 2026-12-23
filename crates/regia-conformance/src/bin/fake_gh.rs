@@ -40,6 +40,11 @@
 //! `seen-env.jsonl` beside the calls log: the call's first words and the value of each variable, null
 //! when it is not set. It is what the environment of the program that started the fake let reach `gh`
 //! (V18).
+//!
+//! A fixture's `hang` makes a read hang, by the kind its log line has (`issue 2`, `issues 0`): the call is logged with
+//! ` hang` after its kind, and answered only after the seconds given (#912). A recorded tracker's `recent_issues` also
+//! answers the precheck's read of a project's recent comments by its label, when the fixture has no page for that label
+//! (#912).
 
 use std::fs::OpenOptions;
 use std::io::{Read, Write};
@@ -384,12 +389,18 @@ fn answer(args: &[String]) -> Result<Reply, String> {
         };
         (format!("comments {index}"), page)
     } else if query.contains("filterBy:{since:$s,labels:[$e],states:[OPEN,CLOSED]}") {
-        // The prototype's precheck reads a project's recent comments by its label, one page (#393 of the dossier).
+        // The precheck reads a project's recent comments by its label, one page (#393 of the dossier): the fixture's
+        // page for the label or, when the fixture has none and holds the issues of a recorded tracker (`recent_issues`,
+        // the shadow run on real data, #472), those of the label updated since the window's start (#912).
         let label = label.ok_or("recent comments without a label")?;
-        (
-            format!("recent {label}"),
-            responses["recent_by_label"][&label].clone(),
-        )
+        let page = match (
+            &responses["recent_by_label"][&label],
+            responses["recent_issues"].as_array(),
+        ) {
+            (Value::Null, Some(issues)) => recent_of_label(issues, &label, since.as_deref())?,
+            (page, _) => page.clone(),
+        };
+        (format!("recent {label}"), page)
     } else if query.contains("states:[CLOSED]") {
         (
             format!("closed{walk} {index}"),
@@ -457,6 +468,12 @@ fn answer(args: &[String]) -> Result<Reply, String> {
     if page.is_null() {
         return Err(format!("no fixture page for {kind}"));
     }
+    // A call the fixture makes hang, by its kind (#912): logged as it starts, then answered only after the seconds the
+    // fixture gives, as a `gh` that does not come back would be. A caller with a deadline stops it before.
+    if let Some(seconds) = responses["hang"][&kind].as_f64() {
+        append(fixture.log.as_ref(), &format!("{kind} hang"))?;
+        std::thread::sleep(std::time::Duration::from_secs_f64(seconds));
+    }
     let projected = project_query(&query, &page)?;
     append(fixture.log.as_ref(), &kind)?;
     serde_json::to_string(&json!({ "data": projected }))
@@ -464,15 +481,41 @@ fn answer(args: &[String]) -> Result<Reply, String> {
         .map_err(|error| error.to_string())
 }
 
+/// An instant of the fixture, in microseconds.
+fn instant(text: &str) -> Result<i64, String> {
+    regia_store::WallTime::parse_iso(text)
+        .map(|at| at.unix_micros())
+        .ok_or_else(|| format!("{text}: not an instant"))
+}
+
+/// The one page of a label's recent issues, as GitHub filters them for the precheck's query: of the issues of a recorded
+/// tracker, those with the label updated at `since` or after, in the order the fixture holds them (the latest update
+/// first), the first hundred.
+fn recent_of_label(issues: &[Value], label: &str, since: Option<&str>) -> Result<Value, String> {
+    const PAGE: usize = 100;
+    let since = instant(since.ok_or("recent comments without since")?)?;
+    let mut nodes = Vec::new();
+    for issue in issues {
+        if nodes.len() == PAGE {
+            break;
+        }
+        let labelled = issue["labels"]["nodes"]
+            .as_array()
+            .is_some_and(|names| names.iter().any(|name| name["name"] == label));
+        let at = issue["updatedAt"]
+            .as_str()
+            .ok_or("a recorded issue without updatedAt")?;
+        if labelled && instant(at)? >= since {
+            nodes.push(issue.clone());
+        }
+    }
+    Ok(json!({"repository": {"issues": {"nodes": nodes}}}))
+}
+
 /// Page `index` of the issues updated at `since` or after, a hundred to a page, in the order the fixture holds them (the
 /// latest update first, as the query orders them), with the cursor of the next page (`page-<n>`, as the lists').
 fn recent_page(issues: &[Value], since: Option<&str>, index: usize) -> Result<Value, String> {
     const PAGE: usize = 100;
-    let instant = |text: &str| {
-        regia_store::WallTime::parse_iso(text)
-            .map(|at| at.unix_micros())
-            .ok_or_else(|| format!("{text}: not an instant"))
-    };
     let since = instant(since.ok_or("recent comments without since")?)?;
     let mut updated = Vec::new();
     for issue in issues {

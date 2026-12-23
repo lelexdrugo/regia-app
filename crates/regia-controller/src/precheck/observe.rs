@@ -666,9 +666,17 @@ fn dossier_of(
     project: &Project<'_>,
     in_progress_all: &BTreeSet<u64>,
 ) -> Option<Vec<DossierWarning>> {
+    sources.dossier_warnings(&dossier_request(project, in_progress_all)?)
+}
+
+/// What a project's dossier is asked with, by [`dossier_of`] and by the read ahead of it (#912): nothing without a folder.
+fn dossier_request(
+    project: &Project<'_>,
+    in_progress_all: &BTreeSet<u64>,
+) -> Option<DossierRequest> {
     let folder = project.folder?;
     let products = project.products.filter(|products| !blank(products));
-    let request = DossierRequest {
+    Some(DossierRequest {
         folder: folder.to_owned(),
         repo: project.repo.map(str::to_owned),
         products: products.map(str::to_owned),
@@ -677,8 +685,7 @@ fn dossier_of(
             .filter(|sites| !blank(sites))
             .map(str::to_owned),
         in_progress: in_progress_all.clone(),
-    };
-    sources.dossier_warnings(&request)
+    })
 }
 
 /// The prototype's `_dossier_compatto`: of each warning its problem, branch, commits ahead and repo; of a worker's
@@ -951,6 +958,13 @@ fn tick(sources: &dyn Sources, options: &Options, now: WallTime) -> Result<Verdi
         .filter(|task| !task.objective && task.status == Some(Status::InProgress))
         .map(|task| task.number)
         .collect();
+    // The dossiers' warnings are local git, which the tick need not wait for in turn: they are read while the
+    // tracker is, and each project's is taken in its place, by the same rules (#912).
+    let dossiers: Vec<DossierRequest> = active
+        .iter()
+        .filter_map(|(_, project)| dossier_request(project, &in_progress_all))
+        .collect();
+    sources.prefetch_dossiers(&dossiers);
 
     let policy = sources.policy();
     let mut observations = Vec::new();

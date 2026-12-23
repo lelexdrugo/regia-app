@@ -66,11 +66,16 @@ impl CallLog {
         });
     }
 
-    pub(crate) fn ended(&self, entry: usize, outcome: CallOutcome) {
+    /// The call ended: answered by `gh`, or not; a call that never started was late for its deadline.
+    pub(crate) fn ended(&self, entry: usize, answered: bool) {
         self.with(|records| {
             if let Some(record) = records.get_mut(entry) {
                 record.ended = Some(Instant::now());
-                record.outcome = outcome;
+                record.outcome = match (record.started, answered) {
+                    (None, _) => CallOutcome::Late,
+                    (Some(_), true) => CallOutcome::Answered,
+                    (Some(_), false) => CallOutcome::Failed,
+                };
             }
         });
     }
@@ -121,6 +126,7 @@ mod tests {
             crate::SUB_ISSUES_QUERY,
             crate::COMMENTS_QUERY,
             crate::checks::RECENT_COMMENTS_QUERY,
+            crate::checks::RECENT_OF_LABEL_QUERY,
             crate::checks::CLOSED_QUERY,
             crate::EDITED_QUERY,
         ]
@@ -136,6 +142,7 @@ mod tests {
                 "sub-issues",
                 "comments",
                 "recent",
+                "recent-label",
                 "closed",
                 "other"
             ]
@@ -143,9 +150,19 @@ mod tests {
         let log = CallLog::default();
         let first = log.asked("list");
         let second = log.asked("comments");
+        let third = log.asked("comments");
+        let fourth = log.asked("recent-label");
         log.started(second, Some(Duration::from_secs(3)));
-        log.ended(second, CallOutcome::Answered);
+        log.ended(second, true);
+        log.ended(third, false);
+        log.started(fourth, None);
+        log.ended(fourth, false);
         let records = log.records();
+        assert_eq!(
+            (records[third].outcome, records[fourth].outcome),
+            (CallOutcome::Late, CallOutcome::Failed),
+            "a call that never started was late; one that started and did not answer failed"
+        );
         assert_eq!(
             (records[first].outcome, records[first].started),
             (CallOutcome::Running, None)

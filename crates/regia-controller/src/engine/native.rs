@@ -33,8 +33,8 @@ use crate::precheck::{Fault, Verdict, evaluate, live_sources_in};
 pub const LOCK_TTL_S: u64 = 600;
 
 /// The precheck of this crate, in this process: the same reads and line as the `precheck` command. The
-/// tick's deadline is checked between the reads of the tracker; a read that hangs waits for the limit of
-/// `regia-exec`, and `timeout_s` has no process to stop (#465/V5, a divergence the report of #467 names).
+/// tick's deadline is checked between the reads of the tracker, and each call to the tracker ends by it, a hung
+/// one too (#912, which closes #465/V5); `timeout_s` has no process to stop.
 #[derive(Debug, Clone, Default)]
 pub struct NativePrecheck {
     /// The clock of the reads, when a run fixes it.

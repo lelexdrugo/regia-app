@@ -1,13 +1,14 @@
 //! The precheck's sources on the machine: the user's `gh` for the tracker, the state database, the
 //! reports on disk, the budget policy, the user's consent to the usage probes and their cache, and the
 //! user's git for the dossiers' warnings. The tick has a deadline, checked before each read of the tracker
-//! and of a dossier.
+//! and of a dossier, and every call to the tracker ends by it (#912). The dossiers are read ahead, a few at a
+//! time, while the tracker is read (#912).
 
 use std::cell::{Cell, OnceCell, RefCell};
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap};
 use std::convert::Infallible;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, mpsc};
+use std::sync::{Arc, Condvar, Mutex, PoisonError, mpsc};
 use std::thread;
 use std::time::{Duration, Instant, UNIX_EPOCH};
 
@@ -46,7 +47,7 @@ const LAST_COMMENTS: usize = 100;
 const DEADLINE_MARGIN_S: f64 = 1.0;
 
 pub struct LiveSources {
-    /// Shared with the thread of a read that has a deadline of its own: the recent comments (#393).
+    /// The user's `gh`, each call ending by the tick's deadline (#912).
     tracker: Arc<GhTracker>,
     binding: TrackerBinding,
     /// The tracker's owner, which a product the registry writes without one takes (the dossier's warnings).
@@ -67,6 +68,66 @@ pub struct LiveSources {
     /// What each read of the tick took, written when the tick's sources are dropped, if `REGIA_PRECHECK_TIMES` asks
     /// for it (#912).
     times: Times,
+    /// The dossiers' warnings read ahead of the tick's asking, while the tracker is read (#912).
+    dossiers: Arc<Prefetched>,
+}
+
+/// How many dossiers are read at once ahead of the tick's asking (#912): each read is a chain of local git calls, one after
+/// the other, and a few chains side by side take the dossiers off the tick's path without crowding a small machine.
+const DOSSIER_READERS: usize = 3;
+
+/// How long past the tick's deadline a dossier read ahead is waited for (#912): its last call of git is stopped at the
+/// deadline, and the read ends a moment after.
+const DOSSIER_GRACE: Duration = Duration::from_secs(2);
+
+/// The dossiers' warnings read ahead (#912): by request, `None` while its read goes on, its warnings once it ended.
+#[derive(Default)]
+struct Prefetched {
+    answers: Mutex<HashMap<DossierRequest, Option<Vec<Warning>>>>,
+    ended: Condvar,
+}
+
+impl Prefetched {
+    /// The warnings read ahead for `request`, waited for while their read goes on, until `until` when there is one: `None`
+    /// when it was not read ahead, `Some(None)` when its read did not end in time. Taken once.
+    fn take(
+        &self,
+        request: &DossierRequest,
+        until: Option<Instant>,
+    ) -> Option<Option<Vec<Warning>>> {
+        let mut answers = self.answers.lock().unwrap_or_else(PoisonError::into_inner);
+        loop {
+            match answers.get(request) {
+                None => return None,
+                Some(Some(_)) => return answers.remove(request),
+                Some(None) => {
+                    answers = match until {
+                        None => self
+                            .ended
+                            .wait(answers)
+                            .unwrap_or_else(PoisonError::into_inner),
+                        Some(until) => {
+                            let Some(left) = until.checked_duration_since(Instant::now()) else {
+                                return Some(None);
+                            };
+                            self.ended
+                                .wait_timeout(answers, left)
+                                .unwrap_or_else(PoisonError::into_inner)
+                                .0
+                        }
+                    };
+                }
+            }
+        }
+    }
+
+    fn put(&self, request: DossierRequest, warnings: Vec<Warning>) {
+        self.answers
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .insert(request, Some(warnings));
+        self.ended.notify_all();
+    }
 }
 
 /// The dossier of the prototype, while the prototype exists: a second place for `tracker.json`, and the
@@ -119,8 +180,13 @@ pub fn live_sources_in(
             None => store,
         });
     let started = Instant::now();
+    // Every call to the tracker ends by the tick's deadline, a hung `gh` too (#912, #465/V5).
+    let tracker = match tick_deadline(started, deadline_s) {
+        Some(deadline) => GhTracker::new(&config).with_deadline(deadline),
+        None => GhTracker::new(&config),
+    };
     Ok(LiveSources {
-        tracker: Arc::new(GhTracker::new(&config)),
+        tracker: Arc::new(tracker),
         binding,
         owner: config.owner.clone(),
         recent_spent: Cell::new(0.0),
@@ -132,6 +198,7 @@ pub fn live_sources_in(
         deadline_s,
         fixed,
         times: Times::new(started),
+        dossiers: Arc::new(Prefetched::default()),
     })
 }
 
@@ -143,6 +210,13 @@ impl Drop for LiveSources {
             times::write(&target, &line);
         }
     }
+}
+
+/// The instant of the tick's deadline, `deadline_s` after its start; `None` for one past what an instant can say.
+fn tick_deadline(started: Instant, deadline_s: f64) -> Option<Instant> {
+    Duration::try_from_secs_f64(deadline_s.max(0.0))
+        .ok()
+        .and_then(|after| started.checked_add(after))
 }
 
 /// The detail of a read: its pairs, as they go into the times' line.
@@ -207,6 +281,11 @@ impl LiveSources {
 /// Whether the dossier is read with `left_s` seconds before the tick's deadline: not under the format's margin.
 fn dossier_is_read(left_s: f64) -> bool {
     left_s >= format().dossier.left_min_s
+}
+
+/// What the line keeps of each warning of a dossier.
+fn compact_warnings(warnings: Vec<Warning>) -> Vec<DossierWarning> {
+    warnings.into_iter().map(compact_warning).collect()
 }
 
 /// What the line keeps of a warning of `regia-git`: its problem in the prototype's word, its branch and how far ahead
@@ -316,11 +395,22 @@ impl Sources for LiveSources {
 
     fn dossier_warnings(&self, request: &DossierRequest) -> Option<Vec<DossierWarning>> {
         let begun = Instant::now();
-        let read = self.read_dossier_warnings(request);
+        let (read, ahead) = self.read_dossier_warnings(request);
         let outcome = if read.is_some() { "ok" } else { "skipped" };
-        let detail = detail([("warnings", json!(read.as_ref().map(Vec::len)))]);
+        let detail = detail([
+            ("warnings", json!(read.as_ref().map(Vec::len))),
+            ("ahead", json!(ahead)),
+        ]);
         self.times.read("dossier", None, begun, outcome, detail);
         read
+    }
+
+    fn prefetch_dossiers(&self, requests: &[DossierRequest]) {
+        let begun = Instant::now();
+        let started = self.read_ahead_dossiers(requests);
+        let detail = detail([("dossiers", json!(started))]);
+        self.times
+            .read("dossier-ahead", None, begun, "started", detail);
     }
 
     fn events_cursor(&self, project: &str) -> Result<Value, String> {
@@ -406,9 +496,14 @@ impl Sources for LiveSources {
         read
     }
 
+    /// The precheck's only write, here and nowhere else, timed as the reads are.
     fn write_detector(&self, project: &str, value: Value) -> Result<(), String> {
         let begun = Instant::now();
-        let written = self.write_detector_row(project, value);
+        let written = Self::detector_cursor(project).and_then(|(id, name)| {
+            self.store()?
+                .write_cursor(&id, &name, value)
+                .map_err(|error| error.to_string())
+        });
         let detail = detail([("read", json!("detector-write"))]);
         self.times
             .read("state", Some(project), begun, outcome_of(&written), detail);
@@ -474,11 +569,10 @@ impl LiveSources {
         }
     }
 
-    /// The prototype's `commenti_recenti` through the read of the checks, which takes every issue updated in the
-    /// window and pages through them, kept to those with the project's label: what the prototype asks for, without
-    /// its cap of the hundred issues updated last. The read runs in a thread with its deadline; past it, or when it
-    /// fails, there is no answer, and the thread is left to end with the process. With the answer, the times' word for
-    /// how it went and what it read.
+    /// The prototype's `commenti_recenti`, with its query (#912): the issues of the project's label updated in the
+    /// window, the hundred updated last, in one call. The call ends by the read's own deadline, what `recent_budget`
+    /// gives it, and by the tick's: past it, or when it fails, there is no answer, and nothing goes on reading after.
+    /// With the answer, the times' word for how it went and what it read.
     fn read_recent_comments(
         &self,
         project: &str,
@@ -495,26 +589,22 @@ impl LiveSources {
         let Some(since) = DateTime::<Utc>::from_timestamp_micros(since.unix_micros()) else {
             return (None, "failed", detail([("budget_s", json!(budget))]));
         };
-        let (tracker, (sender, receiver)) = (Arc::clone(&self.tracker), mpsc::channel());
+        let label = format!("{}{project}", project_label_prefix());
         let begun = Instant::now();
-        thread::spawn(move || {
-            let _ = sender.send(tracker.recent_comments(since));
-        });
-        let answer = receiver.recv_timeout(Duration::from_secs_f64(budget));
-        self.recent_spent.set(spent + begun.elapsed().as_secs_f64());
+        let until = begun + Duration::from_secs_f64(budget);
+        let answer = self.tracker.recent_comments_of_label(&label, since, until);
+        let waited = begun.elapsed().as_secs_f64();
+        self.recent_spent.set(spent + waited);
         let issues = match answer {
-            Err(_) => return (None, "cut", detail([("budget_s", json!(budget))])),
-            Ok(Err(_)) => return (None, "failed", detail([("budget_s", json!(budget))])),
-            Ok(Ok(issues)) => issues,
+            Ok(issues) => issues,
+            // A call that ran to the read's deadline was cut there; any other failure is the tracker's.
+            Err(_) if waited + 0.5 >= budget => {
+                return (None, "cut", detail([("budget_s", json!(budget))]));
+            }
+            Err(_) => return (None, "failed", detail([("budget_s", json!(budget))])),
         };
         let read = issues.len();
-        let label = format!("{}{project}", project_label_prefix());
-        let mine: Vec<_> = issues
-            .into_iter()
-            .filter(|issue| issue.labels.contains(&label))
-            .collect();
-        let kept = mine.len();
-        let comments = mine
+        let comments = issues
             .into_iter()
             .flat_map(|issue| {
                 let number = issue.number;
@@ -528,11 +618,7 @@ impl LiveSources {
                 })
             })
             .collect();
-        let detail = detail([
-            ("budget_s", json!(budget)),
-            ("issues", json!(read)),
-            ("kept", json!(kept)),
-        ]);
+        let detail = detail([("budget_s", json!(budget)), ("issues", json!(read))]);
         (Some(comments), "ok", detail)
     }
 
@@ -601,34 +687,81 @@ impl LiveSources {
 
     /// The prototype's `_dossier_da_regia`: the warnings of `regia-git`, local git only, for the project's folder, its repo,
     /// its products with their sites and the tasks in progress, with no id, as the prototype asks them. Too close to the
-    /// tick's deadline they are not read; past it no call of git starts, and each call that would is a warning.
-    fn read_dossier_warnings(&self, request: &DossierRequest) -> Option<Vec<DossierWarning>> {
+    /// tick's deadline they are not read; past it no call of git starts, and each call that would is a warning. A dossier
+    /// read ahead (#912) is taken from there, waited for while its read goes on, and not read when that read did not end
+    /// by the deadline; with whether it was read ahead, for the times.
+    fn read_dossier_warnings(
+        &self,
+        request: &DossierRequest,
+    ) -> (Option<Vec<DossierWarning>>, bool) {
         let left = self.deadline_s - self.started.elapsed().as_secs_f64();
         if !dossier_is_read(left) {
-            return None;
+            return (None, false);
         }
-        let project = DossierProject {
-            id: None,
-            folder: Some(request.folder.clone()),
-            repo: request.repo.clone(),
-            products: request.products.clone(),
-            sites: request.sites.clone(),
+        let deadline = tick_deadline(self.started, self.deadline_s);
+        let until = deadline.map(|deadline| deadline + DOSSIER_GRACE);
+        let warnings = match self.dossiers.take(request, until) {
+            Some(read) => return (read.map(compact_warnings), true),
+            None => dossier_warnings(&self.warnings_request(request, deadline)),
         };
-        let deadline = Duration::try_from_secs_f64(self.deadline_s.max(0.0))
-            .ok()
-            .and_then(|after| self.started.checked_add(after));
-        let asked = WarningsRequest {
-            projects: vec![project],
+        (Some(compact_warnings(warnings)), false)
+    }
+
+    /// What `regia-git` is asked for a project's dossier: as the prototype asks it, with no id, within the tick's deadline.
+    fn warnings_request(
+        &self,
+        request: &DossierRequest,
+        deadline: Option<Instant>,
+    ) -> WarningsRequest {
+        WarningsRequest {
+            projects: vec![DossierProject {
+                id: None,
+                folder: Some(request.folder.clone()),
+                repo: request.repo.clone(),
+                products: request.products.clone(),
+                sites: request.sites.clone(),
+            }],
             deadline,
             in_progress: request.in_progress.clone(),
             owner: Some(self.owner.clone()),
-        };
-        Some(
-            dossier_warnings(&asked)
-                .into_iter()
-                .map(compact_warning)
-                .collect(),
-        )
+        }
+    }
+
+    /// Reads the dossiers of `requests` ahead (#912), [`DOSSIER_READERS`] at once, each as [`Self::read_dossier_warnings`]
+    /// would read it, within the tick's deadline; not when the tick is already too close to it. How many it started.
+    fn read_ahead_dossiers(&self, requests: &[DossierRequest]) -> usize {
+        let left = self.deadline_s - self.started.elapsed().as_secs_f64();
+        if requests.is_empty() || !dossier_is_read(left) {
+            return 0;
+        }
+        let deadline = tick_deadline(self.started, self.deadline_s);
+        let mut queue = Vec::new();
+        {
+            let mut answers = self
+                .dossiers
+                .answers
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner);
+            for request in requests {
+                if !answers.contains_key(request) {
+                    answers.insert(request.clone(), None);
+                    queue.push((request.clone(), self.warnings_request(request, deadline)));
+                }
+            }
+        }
+        let started = queue.len();
+        let queue = Arc::new(Mutex::new(queue.into_iter()));
+        for _ in 0..DOSSIER_READERS.min(started) {
+            let (queue, dossiers) = (Arc::clone(&queue), Arc::clone(&self.dossiers));
+            thread::spawn(move || {
+                loop {
+                    let next = queue.lock().unwrap_or_else(PoisonError::into_inner).next();
+                    let Some((request, asked)) = next else { break };
+                    dossiers.put(request, dossier_warnings(&asked));
+                }
+            });
+        }
+        started
     }
 
     fn read_events_cursor(&self, project: &str) -> Result<Value, String> {
@@ -766,13 +899,6 @@ impl LiveSources {
         let (id, name) = Self::detector_cursor(project)?;
         self.store()?
             .cursor(&id, &name)
-            .map_err(|error| error.to_string())
-    }
-
-    fn write_detector_row(&self, project: &str, value: Value) -> Result<(), String> {
-        let (id, name) = Self::detector_cursor(project)?;
-        self.store()?
-            .write_cursor(&id, &name, value)
             .map_err(|error| error.to_string())
     }
 }
