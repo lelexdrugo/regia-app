@@ -1829,11 +1829,14 @@ fn remove(dir: &Path) {
     fs::remove_dir_all(dir).unwrap();
 }
 
-/// #493, Acceptance 2, with the prototype's `TestUtf8NellaCli` and `test_esegui_moviola_lancia_la_cli_dal_repo_in_utf8`:
-/// on a new synthetic project, with its own git and remote and no milestone, a tick of the controller with the
-/// product's moviola finds a snapshot due, gathers the facts and starts the chronicler; the fake agent records a
-/// milestone whose text is past ASCII, `in_breve` included, and commits it. After it the milestone is in the moviola,
-/// whole, its commit is on the remote, and `due` says why no other is due today in the catalog's Italian, whole.
+/// #493, Acceptance 2, with the prototype's `test_il_record_con_caratteri_non_ascii_arriva_intero` and
+/// `test_esegui_moviola_lancia_la_cli_dal_repo_in_utf8`: on a new synthetic project, with its own git and remote and
+/// no milestone, a tick of the controller with the product's moviola finds a snapshot due, gathers the facts and
+/// starts the chronicler; the fake agent records a milestone whose text is past ASCII, `in_breve` included, from
+/// stdin, and commits it. After it the milestone is in the moviola, whole, its commit is on the remote, and `due`
+/// says why no other is due today in the catalog's Italian, whole. The product's moviola runs in the controller's
+/// process, not as a command it starts, so no timeout of the prototype's `esegui_moviola` has a counterpart: D1
+/// covers a long call.
 #[test]
 fn a_tick_on_a_new_project_ends_with_a_milestone_recorded_and_committed() {
     common::built(&BINARIES);
