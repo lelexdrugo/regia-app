@@ -1,0 +1,31 @@
+{
+  "_note": "Synthetic. A product for nu, whose CRLF field ends the file with no line end and has no products' line: the last line gets the file's line end, then the line.",
+  "scenario": "locations",
+  "args": [
+    "project",
+    "set",
+    "--project",
+    "nu",
+    "--products",
+    "example/nu-app",
+    "--json"
+  ],
+  "python": [
+    "--json",
+    "progetto",
+    "set",
+    "--progetto",
+    "nu",
+    "--prodotti",
+    "example/nu-app"
+  ],
+  "dossier": {
+    "git": false,
+    "files": {
+      "AGENTS.md": "# A synthetic dossier\r\n\r\n## Commands\r\n- none\r\n\r\n## Where the truth lives\r\n- The plan is in the tracker."
+    }
+  },
+  "written": [
+    "AGENTS.md"
+  ]
+}

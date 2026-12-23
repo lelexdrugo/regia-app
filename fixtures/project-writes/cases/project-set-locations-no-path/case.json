@@ -1,0 +1,20 @@
+{
+  "_note": "Synthetic. A location with an alias with no path: refused before any call.",
+  "args": [
+    "project",
+    "set",
+    "--project",
+    "mu",
+    "--locations",
+    "example/a=radice"
+  ],
+  "exit": 1,
+  "python": [
+    "progetto",
+    "set",
+    "--progetto",
+    "mu",
+    "--sedi",
+    "example/a=radice"
+  ]
+}

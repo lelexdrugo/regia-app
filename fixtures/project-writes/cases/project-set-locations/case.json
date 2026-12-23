@@ -1,0 +1,22 @@
+{
+  "_note": "Synthetic. Three locations for mu, given with blanks, a backslash and a slash at the end: the repo keeps its case in the registry, where the two spellings of one repo are two items, and reads in lower case in the output, the last location winning.",
+  "scenario": "locations",
+  "args": [
+    "project",
+    "set",
+    "--project",
+    "mu",
+    "--locations",
+    " Example/Mu-App=radice/apps/mu-app/, example/mu-lib=progetti\\mu-lib , example/mu-app=progetti/mu-app",
+    "--json"
+  ],
+  "python": [
+    "--json",
+    "progetto",
+    "set",
+    "--progetto",
+    "mu",
+    "--sedi",
+    " Example/Mu-App=radice/apps/mu-app/, example/mu-lib=progetti\\mu-lib , example/mu-app=progetti/mu-app"
+  ]
+}

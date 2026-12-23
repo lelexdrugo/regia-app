@@ -1,0 +1,20 @@
+{
+  "agents_md": {
+    "azione": "sostituita",
+    "esito": "riallineato",
+    "file": "{dossier}\\AGENTS.md",
+    "motivo": null
+  },
+  "commento": null,
+  "obiettivo": 2,
+  "priorita": null,
+  "prodotti": [
+    "example/nu-app",
+    "example/nu-lib"
+  ],
+  "progetto": "nu",
+  "repo": null,
+  "scritto": true,
+  "sedi": {},
+  "wip": null
+}

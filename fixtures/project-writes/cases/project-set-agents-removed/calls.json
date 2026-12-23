@@ -1,0 +1,14 @@
+[
+  {
+    "argv": [
+      "issue",
+      "edit",
+      "2",
+      "--repo",
+      "example/tracker",
+      "--body-file",
+      "-"
+    ],
+    "stdin": "<!-- regia:progetto\nid: nu\ncartella: {dossier}\nprodotti: nessuno\n-->\n"
+  }
+]

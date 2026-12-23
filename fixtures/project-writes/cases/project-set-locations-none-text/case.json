@@ -1,0 +1,20 @@
+{
+  "_note": "Synthetic. No locations for mu, as text: the word for none replaces them in place, and the text has no locations.",
+  "scenario": "locations",
+  "args": [
+    "project",
+    "set",
+    "--project",
+    "mu",
+    "--locations",
+    "none"
+  ],
+  "python": [
+    "progetto",
+    "set",
+    "--progetto",
+    "mu",
+    "--sedi",
+    "nessuna"
+  ]
+}

@@ -174,6 +174,33 @@ impl Registry {
             .collect();
         items.unwrap_or_default()
     }
+
+    /// The locations of the products' clones, each `(<owner>/<name> in lower case, <alias>/<path>)` in the order
+    /// written, a repo written twice in its first place with its last location: each item between commas with an `=`
+    /// and a repo before it, both stripped and neither checked, as the prototype reads them. A registry written by hand must
+    /// not break `project set`.
+    pub fn locations(&self) -> Vec<(String, String)> {
+        let mut out: Vec<(String, String)> = Vec::new();
+        for item in self
+            .get(format().key("locations"))
+            .unwrap_or_default()
+            .split(',')
+        {
+            let Some((repo, place)) = item.split_once('=') else {
+                continue;
+            };
+            let repo = pystr::strip(repo).to_lowercase();
+            if repo.is_empty() {
+                continue;
+            }
+            let place = pystr::strip(place).to_owned();
+            match out.iter_mut().find(|(known, _)| *known == repo) {
+                Some(entry) => entry.1 = place,
+                None => out.push((repo, place)),
+            }
+        }
+        out
+    }
 }
 
 /// `<name>` or `<owner>/<name>` as `<owner>/<name>`, or `None` if it is not a repo's name (`repo_pieno`).
@@ -358,6 +385,23 @@ mod tests {
         );
         assert!(read(&format!("{products}: -\n")).products("me").is_empty());
         assert!(read("").products("me").is_empty());
+    }
+
+    /// The locations read as written, never refused: an item needs an `=` and a repo before it, the repo reads in
+    /// lower case, and a repo twice keeps its first place with its last location.
+    #[test]
+    fn locations_read_as_written() {
+        let locations = key("locations");
+        let read = |lines: &str| Registry::parse(&block(lines)).locations();
+        let pair = |repo: &str, place: &str| (repo.to_owned(), place.to_owned());
+        assert_eq!(
+            read(&format!(
+                "{locations}: O/A = a/x, junk, =b/y, c/d=, o/a=a/z\n"
+            )),
+            [pair("o/a", "a/z"), pair("c/d", "")]
+        );
+        assert!(read(&format!("{locations}: none at all\n")).is_empty());
+        assert!(read("").is_empty());
     }
 
     #[test]

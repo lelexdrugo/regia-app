@@ -6,6 +6,18 @@
 # `[registry] no_products` in `tracker_v1.toml`, as none.
 [registry]
 no_products = "nessuno"
+# The word `project set --locations` writes for no locations, and the aliases a location starts with: `<owner>/<name>=
+# <alias>/<path>`, the path relative to the root the alias names (`lista_sedi` and `ALIAS_SEDE` of the prototype). The
+# aliases are data of the registry, as `[[registry.aliases]]` of `regia-git`'s `warnings_v1.toml` reads them, and the same.
+no_locations = "nessuna"
+location_aliases = ["radice", "progetti"]
+
+# Why `project set --products` did not realign the products' line of the dossier's `AGENTS.md` (`riallinea_prodotti`):
+# the prototype's sentences, data that pass as they are in the output's reason. `{field}` is the field's title.
+[realign]
+no_folder = "la cartella del progetto nel registro manca o non esiste"
+no_agents = "AGENTS.md manca nel dossier"
+no_field = "AGENTS.md non ha il campo «## {field}»"
 
 # The playbook when `--playbook` is not given.
 [defaults]

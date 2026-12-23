@@ -159,17 +159,26 @@ name as it is; two keys that land on one name are an error.
 | Command | Prototype | Arguments | Exit |
 |---|---|---|---|
 | `project new` | `progetto new` | `--id`, `--title` (`--titolo`), `--folder` (`--cartella`), `--playbook`, `--objective` (`--obiettivo`), `--definition-of-done` (`--fatto`), `--mandate` (`--mandato`), `--priority`, `--wip`, `--auto-defaults` (`--default-automatici`, `no` or hours), `--color` (`--colore`), `--repo`, `--products` | 0; 1 |
-| `project set` | `progetto set` | `--project`, `--repo`, `--products`, `--wip`, `--priority`, `--dry-run` | 0; 1 |
+| `project set` | `progetto set` | `--project`, `--repo`, `--products`, `--locations` (`--sedi`), `--wip`, `--priority`, `--dry-run` | 0; 1 |
 | `project mirror` | `progetto riempi` | `--dry-run`, `--pause` (`--pausa`, seconds between two writes) | 0; 1 when an item could not be written, in JSON too |
 
 `--products` takes repos separated by commas, or `none`, which the table translates to the prototype's
-`nessuno`: any other value passes as it is.
+`nessuno`: any other value passes as it is. `--locations` says where the products' clones are on this machine:
+`<owner>/<name>=<alias>/<path>` separated by commas, the path relative to the root the alias names, or `none`,
+which the table translates to the prototype's `nessuna`. The aliases (`radice`, `progetti`) are data of the
+registry, and pass as they are; an unknown alias, an absolute path or one that leaves the root is refused before
+any call.
 
 **`project new`**: `project` (`progetto`), `objective`, `scaffold` (the files written in `.regia/`), and with
 `--repo` `repo`, `git` (`init` or `existing`: whether the folder was a repo already), `first_push`
 (`primo_push`, a sentence). **`project set`**: `project`, `objective`, `repo`, `products`, `wip` and `priority`
 (integers, or null), `written` (`scritto`), `comment` (`commento`, the id of the comment that records the
-levers, or null). **`project mirror`**: `dry_run`, `items` (how many issues the Project has), `options_added`
+levers, or null), `locations` (`sedi`, always there: a map from each repo, in lower case, to its location, empty
+when there is none; in `projects` the same key is the block's text, as written), and with `--products`
+`agents_md`: the products' line of the dossier's `AGENTS.md`, realigned with the registry, as `file` (null when
+the project's folder is missing), `outcome` (`esito`: `realigned`, `unchanged`, `dry_run` or `not_written`),
+`action` (`azione`: `replaced`, `added`, `removed`, or null) and `reason` (`motivo`, the prototype's sentence when
+it is not written, which is a warning on stderr too). **`project mirror`**: `dry_run`, `items` (how many issues the Project has), `options_added`
 (`opzioni_aggiunte`), `already_right` (`gia_giusti`), `to_write` (`da_scrivere`, triples `[number, field,
 label]`), `written` (`scritti`), `unlabeled` (`senza_etichetta`), `unknown_label` (`etichetta_ignota`, pairs
 `[number, label]`), `failed` (`falliti`, pairs `[number, reason]`).

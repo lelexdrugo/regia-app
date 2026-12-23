@@ -14,12 +14,13 @@ use std::path::{Component, Path, PathBuf};
 
 use clap::Parser;
 use regia_core::{
-    BaseLabel, ObjectiveWords, ProjectLever, Registry, ScaffoldValues, SignatureRole, Status, Task,
-    Tracker, TrackerBinding, TrackerConfigV1, base_labels, comment_id, created_issue_number,
-    default_playbook, no_products_word, objective_body, products_list, project_of_labels, pystr,
-    registry_key, registry_key_count, registry_marker, registry_with, repo_argument,
-    scaffold_agents, scaffold_claude, scaffold_files, scaffold_folder, scaffold_folders,
-    scaffold_root_files, sign,
+    BaseLabel, NotRealigned, ObjectiveWords, ProductsLine, ProjectLever, Realigned, Registry,
+    ScaffoldValues, SignatureRole, Status, Task, Tracker, TrackerBinding, TrackerConfigV1,
+    base_labels, comment_id, created_issue_number, default_playbook, locations_list,
+    no_locations_word, no_products_word, objective_body, products_list, project_of_labels, pystr,
+    realign_products, registry_key, registry_key_count, registry_marker, registry_with,
+    repo_argument, scaffold_agents, scaffold_claude, scaffold_files, scaffold_folder,
+    scaffold_folders, scaffold_root_files, sign,
 };
 use regia_exec::{DossierPath, Text};
 use regia_facade::Table;
@@ -104,6 +105,9 @@ struct SetArgs {
     /// The products' repos, separated by commas, or `none`.
     #[arg(long)]
     products: Option<String>,
+    /// Where the products' clones are, `<owner>/<name>=<alias>/<path>` separated by commas, or `none`.
+    #[arg(long)]
+    locations: Option<String>,
     #[arg(long)]
     wip: Option<String>,
     #[arg(long)]
@@ -183,13 +187,19 @@ fn open_issues(
 /// The value of `--products` in format v1: the contract's word for none becomes the prototype's, as the facade
 /// translates it; any other passes as it is.
 fn products_value(command: &str, value: &str) -> Result<String, String> {
+    table_value(command, "--products", value)
+}
+
+/// The value of `option` of `command` in format v1, as the facade translates it: its keywords become the prototype's,
+/// and any other value passes as it is.
+fn table_value(command: &str, option: &str, value: &str) -> Result<String, String> {
     let argv = Table::embedded()
-        .python_argv(command, &[format!("--products={value}")])
+        .python_argv(command, &[format!("{option}={value}")])
         .map_err(|error| error.to_string())?;
     argv.last()
         .and_then(|arg| arg.split_once('='))
         .map(|(_, value)| value.to_owned())
-        .ok_or_else(|| format!("--products '{value}'"))
+        .ok_or_else(|| format!("{option} '{value}'"))
 }
 
 /// The first `count` characters of `text`, as Python cuts a string.
@@ -555,6 +565,24 @@ fn set(args: &SetArgs, catalog: &Catalog) -> Result<u8, String> {
             },
         ));
     }
+    if let Some(value) = &args.locations {
+        let locations = locations_list(
+            &table_value("project set", "--locations", value)?,
+            &config.owner,
+        )?;
+        let joined: Vec<String> = locations
+            .iter()
+            .map(|(repo, place)| format!("{repo}={place}"))
+            .collect();
+        keys.push((
+            registry_key("locations"),
+            if joined.is_empty() {
+                no_locations_word().to_owned()
+            } else {
+                joined.join(", ")
+            },
+        ));
+    }
     let mut levers: Vec<(ProjectLever, u64)> = Vec::new();
     for (lever, value) in [
         (ProjectLever::Wip, &args.wip),
@@ -568,7 +596,10 @@ fn set(args: &SetArgs, catalog: &Catalog) -> Result<u8, String> {
         }
     }
     if keys.is_empty() && levers.is_empty() {
-        return Err("nothing to set: pass --repo, --products, --wip and/or --priority".to_owned());
+        return Err(
+            "nothing to set: pass --repo, --products, --locations, --wip and/or --priority"
+                .to_owned(),
+        );
     }
     let id = pystr::strip(&args.project).to_lowercase();
     // The first open Objective of the project, in the tracker's order.
@@ -631,15 +662,36 @@ fn set(args: &SetArgs, catalog: &Catalog) -> Result<u8, String> {
     };
     let after = Registry::parse(&new_body);
     let (repo, products) = (after.repo(), after.products(&config.owner));
+    let locations: serde_json::Map<String, serde_json::Value> = after
+        .locations()
+        .into_iter()
+        .map(|(repo, place)| (repo, json!(place)))
+        .collect();
     let (wip, priority) = (
         lever_value(&after, ProjectLever::Wip),
         lever_value(&after, ProjectLever::Priority),
     );
+    // The products' line of the dossier's `AGENTS.md` follows the registry: the registry is written by then, so a
+    // line not realigned is a warning.
+    let agents = match &args.products {
+        Some(_) => Some(realign_agents(after.folder(), &products, args.dry_run)?),
+        None => None,
+    };
+    if let Some(Err(reason)) = &agents {
+        eprintln!(
+            "{}",
+            catalog.message_with("project-agents-not-realigned", "reason", &reason.reason)
+        );
+    }
     if args.json {
-        print_json(&json!({
-            "project": id, "objective": number, "repo": repo, "products": products, "wip": wip, "priority": priority,
-            "written": written, "comment": comment,
-        }))?;
+        let mut out = json!({
+            "project": id, "objective": number, "repo": repo, "products": products, "locations": locations,
+            "wip": wip, "priority": priority, "written": written, "comment": comment,
+        });
+        if let Some(agents) = &agents {
+            out["agents_md"] = agents_json(agents);
+        }
+        print_json(&out)?;
         return Ok(0);
     }
     let shown = |value: Option<String>| value.unwrap_or_else(|| NONE.to_owned());
@@ -675,7 +727,111 @@ fn set(args: &SetArgs, catalog: &Catalog) -> Result<u8, String> {
             catalog.message_with("project-set-levers-changed", "changes", &changed)
         );
     }
+    if let Some(Ok(done)) = &agents
+        && let Some(action) = done.action
+    {
+        let action = catalog.message(match action {
+            ProductsLine::Replaced => "project-agents-replaced",
+            ProductsLine::Added => "project-agents-added",
+            ProductsLine::Removed => "project-agents-removed",
+        });
+        let tail = if args.dry_run {
+            format!(" {}", catalog.message("project-set-dry-run"))
+        } else {
+            format!(
+                "; {}",
+                catalog.message_with("project-agents-not-committed", "project", &id)
+            )
+        };
+        println!(
+            "  {}{tail}",
+            catalog.message_with("project-agents-line", "action", &action)
+        );
+    }
     Ok(0)
+}
+
+/// The products' line of the dossier's `AGENTS.md`, realigned: the file, and what was done to its line, none when it
+/// says the products already.
+struct AgentsDone {
+    file: String,
+    action: Option<ProductsLine>,
+    dry_run: bool,
+}
+
+/// Why the line was not realigned, and the file when the folder is there.
+struct AgentsNotDone {
+    file: Option<String>,
+    reason: String,
+}
+
+/// `riallinea_prodotti`: the products' line of the `AGENTS.md` in the project's folder realigned with `products`,
+/// written unless `dry_run`; the reason when the folder, the file or its field is missing. Only a failure to read or
+/// write the file is an error.
+fn realign_agents(
+    folder: Option<&str>,
+    products: &[String],
+    dry_run: bool,
+) -> Result<Result<AgentsDone, AgentsNotDone>, String> {
+    let Some(folder) = folder.filter(|folder| Path::new(folder).is_dir()) else {
+        return Ok(Err(AgentsNotDone {
+            file: None,
+            reason: NotRealigned::NoFolder.reason(),
+        }));
+    };
+    let [agents, _] = scaffold_root_files();
+    let path = pathlib(folder).join(agents);
+    let file = path.display().to_string();
+    if !path.is_file() {
+        return Ok(Err(AgentsNotDone {
+            file: Some(file),
+            reason: NotRealigned::NoAgents.reason(),
+        }));
+    }
+    let text = fs::read(&path).map_err(|error| format!("{file}: {error}"))?;
+    let action = match realign_products(&text, products) {
+        Realigned::NoField => {
+            return Ok(Err(AgentsNotDone {
+                file: Some(file),
+                reason: NotRealigned::NoField.reason(),
+            }));
+        }
+        Realigned::Unchanged => None,
+        Realigned::Changed(action, bytes) => {
+            if !dry_run {
+                fs::write(&path, bytes).map_err(|error| format!("{file}: {error}"))?;
+            }
+            Some(action)
+        }
+    };
+    Ok(Ok(AgentsDone {
+        file,
+        action,
+        dry_run,
+    }))
+}
+
+/// The output's account of the products' line: the file, the outcome, the action and the reason.
+fn agents_json(agents: &Result<AgentsDone, AgentsNotDone>) -> serde_json::Value {
+    match agents {
+        Ok(done) => json!({
+            "file": done.file,
+            "outcome": match (done.action, done.dry_run) {
+                (None, _) => "unchanged",
+                (Some(_), true) => "dry_run",
+                (Some(_), false) => "realigned",
+            },
+            "action": done.action.map(|action| match action {
+                ProductsLine::Replaced => "replaced",
+                ProductsLine::Added => "added",
+                ProductsLine::Removed => "removed",
+            }),
+            "reason": null,
+        }),
+        Err(not_done) => json!({
+            "file": not_done.file, "outcome": "not_written", "action": null, "reason": not_done.reason,
+        }),
+    }
 }
 
 /// The comment that records the levers on the Objective, signed as every comment of the CLI, and its id. The body is
@@ -773,6 +929,19 @@ mod tests {
         assert_eq!(products_value("project new", "a/b, c").unwrap(), "a/b, c");
         assert_eq!(products_value("project set", "None").unwrap(), "None");
         assert_eq!(products_value("project set", "a=b").unwrap(), "a=b");
+    }
+
+    /// The contract's word for no locations becomes the prototype's, and a location passes as it is, its alias too.
+    #[test]
+    fn none_is_the_contract_s_word_for_no_locations() {
+        assert_eq!(
+            table_value("project set", "--locations", "none").unwrap(),
+            no_locations_word()
+        );
+        assert_eq!(
+            table_value("project set", "--locations", "o/a=x/y").unwrap(),
+            "o/a=x/y"
+        );
     }
 
     /// A second run writes nothing: each file is there, and a file that was there before is left as it is and not

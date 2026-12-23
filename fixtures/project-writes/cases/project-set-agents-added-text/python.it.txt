@@ -1,0 +1,2 @@
+progetto nu (#2): repo=— prodotti=example/nu-app, example/nu-lib wip=— priorita=—
+  AGENTS.md del dossier: riga dei prodotti aggiunta; non è committato: passalo a `regia checkpoint --progetto nu --file AGENTS.md` (o a `passo fine --file`)

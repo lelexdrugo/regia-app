@@ -1,0 +1,14 @@
+[
+  {
+    "argv": [
+      "issue",
+      "edit",
+      "1",
+      "--repo",
+      "example/tracker",
+      "--body-file",
+      "-"
+    ],
+    "stdin": "<!-- regia:progetto\nid: mu\nprodotti: example/mu-app\nsedi: nessuna\n-->\n"
+  }
+]
