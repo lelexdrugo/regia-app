@@ -25,10 +25,6 @@ views = "viste-del-project"
 repo = "regia-tasks"
 project_title = "Regia"
 
-# The command an item of a skill names to install the skills.
-[skills]
-install = "python tools/install_skills.py"
-
 # `tracker.json` as `derive` writes it (`configurazione` of the prototype): the note first, then the keys of the
 # format, the two of the field that mirrors the project label when the Project has that field, and last who wrote it.
 [local_file]

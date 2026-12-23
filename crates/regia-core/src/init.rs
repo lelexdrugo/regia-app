@@ -10,10 +10,16 @@
 //! canonical id (#452).
 
 mod apply;
+mod skill;
 
 pub use apply::{
-    Applied, Applying, CreatedProject, InitWrite, InitWrites, LabelWords, OptionInput,
-    Placeholders, WriteAnswer, WriteFailure, apply, new_project_statuses,
+    Applied, Applying, CreatedProject, InitWrite, InitWrites, InstallOutcome, LabelWords,
+    OptionInput, Placeholders, SkillInstall, WriteAnswer, WriteFailure, apply,
+    new_project_statuses,
+};
+pub use skill::{
+    CopyChange, RenderError, SKILL_RECORD, Skill, SkillCheck, SkillCopy, SkillValues,
+    check as check_skill, install_copy, render,
 };
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -43,7 +49,6 @@ struct Vocabulary {
     items: ItemNames,
     manual: ManualSteps,
     defaults: Defaults,
-    skills: Skills,
     local_file: LocalFileKeys,
     apply: ApplyFormat,
 }
@@ -86,11 +91,6 @@ struct ManualSteps {
 struct Defaults {
     repo: String,
     project_title: String,
-}
-
-#[derive(Debug, Deserialize)]
-struct Skills {
-    install: String,
 }
 
 #[derive(Debug, Deserialize)]
@@ -276,12 +276,15 @@ pub trait InitReads {
     fn calls(&self) -> Vec<String>;
 }
 
-/// The state of an agent's copy of a skill, against the skill's folder.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum SkillCopy {
-    Missing,
-    Same,
-    Different,
+/// What the item of a skill tells the user to do about its copies.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum SkillHint {
+    /// `apply` installs it.
+    Install,
+    /// A copy the installer did not write as it is: `apply` keeps it, unless told to replace it.
+    Keep,
+    /// The skill cannot be rendered on this machine: why.
+    Unrenderable(RenderError),
 }
 
 /// What an item says, as data. Where it holds a repo, it is `owner/repo`.
@@ -399,16 +402,18 @@ pub enum Detail {
         description: String,
         color: String,
     },
-    /// No skill to compare: none in the folder, or no folder to read them from.
-    NoSkills {
-        folder: Option<PathBuf>,
-    },
+    /// No home was found to hold the agents' copies of the skills.
+    NoHome,
     SkillCopiesSame,
     SkillCopies {
         name: String,
         claude: SkillCopy,
         agents: SkillCopy,
-        install: String,
+        hint: SkillHint,
+    },
+    /// `apply` would install the skill, and it cannot be rendered: nothing is written.
+    SkillUnrenderable {
+        error: RenderError,
     },
     ProjectViews,
 }
@@ -447,10 +452,20 @@ pub struct PlanOptions {
     pub project_title: String,
     /// The command writes to the tracker (`apply`), and needs the scope to write the Projects.
     pub writes: bool,
-    /// The folder of the skills to compare with the agents' copies; `None` when there is none to read.
-    pub skills: Option<PathBuf>,
-    /// The home that holds the agents' copies of the skills.
-    pub home: PathBuf,
+    /// The skills to compare with the agents' copies, and that `apply` installs: the binary's.
+    pub skills: Vec<Skill>,
+    /// The home that holds the agents' copies of the skills; `None` when none was found.
+    pub home: Option<PathBuf>,
+    /// The values of the placeholders the command was given: the folder of the regia system, the desk project.
+    /// The home and the tracker's repo come from the plan; a value still missing comes from a copy's record.
+    pub values: SkillValues,
+    /// The command installs the skills (`apply` for this machine): a skill it cannot render blocks every write.
+    pub installs: bool,
+    /// The installation replaces the copies the installer did not write as they are.
+    pub overwrite_skills: bool,
+    /// The words of the base labels in English and in the user's language, for the details of the labels and the
+    /// labels `apply` creates.
+    pub label_words: LabelWords,
 }
 
 /// The ids the plan found, as the items that find them fill them in, and what `apply` writes from.
@@ -471,6 +486,8 @@ struct Found {
     project_seeds: Vec<String>,
     /// The language of the base labels the repo has, which `apply` creates the missing ones in.
     labels_language: LabelsLanguage,
+    /// Each skill against its copies, which `apply` installs from.
+    skills: Vec<SkillCheck>,
 }
 
 /// The language of the base labels a tracker has, which `apply` creates the missing ones in: the prototype's when one is
@@ -554,7 +571,7 @@ pub fn plan(options: &PlanOptions, reads: &mut dyn InitReads) -> Result<Plan, In
     if plan.gh(names, options.writes, reads)? {
         let exists = plan.repository(names, reads)?;
         plan.projects(names, reads)?;
-        plan.labels(names, &labels, exists, reads)?;
+        plan.labels(names, &labels, &options.label_words, exists, reads)?;
     } else {
         for name in [
             &names.repo,
@@ -580,12 +597,9 @@ pub fn plan(options: &PlanOptions, reads: &mut dyn InitReads) -> Result<Plan, In
             ));
         }
     }
-    plan.items.extend(skill_items(
-        names,
-        &vocabulary.skills.install,
-        options.skills.as_deref(),
-        &options.home,
-    )?);
+    let (items, checks) = skill_items(names, options, plan.tracker_repo())?;
+    plan.items.extend(items);
+    plan.found.skills = checks;
     let views = format!("{}{}", names.manual_prefix, vocabulary.manual.views);
     plan.items.push(item(
         views,
@@ -608,6 +622,33 @@ impl Plan {
 
     fn slug(&self) -> String {
         format!("{}/{}", self.owner(), self.repo)
+    }
+
+    /// The tracker's repo, `owner/repo`, the value of its placeholder; `None` while the owner is not known.
+    fn tracker_repo(&self) -> Option<String> {
+        self.owner
+            .as_deref()
+            .filter(|owner| !owner.is_empty())
+            .map(|_| self.slug())
+    }
+
+    /// The plan with the items of the skills computed again from the home, the tracker's items as they were: what
+    /// `apply` leaves after it installed the skills and wrote nothing to the tracker.
+    fn with_skills_again(mut self, options: &PlanOptions) -> Result<Plan, InitError> {
+        let names = vocabulary().items;
+        let (items, checks) = skill_items(&names, options, self.tracker_repo())?;
+        let is_skill =
+            |item: &Item| item.name == names.skills || item.name.starts_with(&names.skill_prefix);
+        let at = self
+            .items
+            .iter()
+            .position(is_skill)
+            .unwrap_or(self.items.len());
+        self.items.retain(|item| !is_skill(item));
+        let at = at.min(self.items.len());
+        self.items.splice(at..at, items);
+        self.found.skills = checks;
+        Ok(self)
     }
 
     /// The item of `gh`, first; `true` when it is signed in, scopes or not. Without an owner it takes the user's.
@@ -1030,11 +1071,14 @@ impl Plan {
         Ok(projects)
     }
 
-    /// The labels of the format, each present, by its v1 name or by its canonical id (#452), or to create.
+    /// The labels of the format, each present, by its v1 name or by its canonical id (#452), or to create. A present
+    /// label is described in the language the tracker has it in: by its v1 name, the v1 words; by its id alone, the
+    /// English ones. A missing one in the language `apply` creates it in.
     fn labels(
         &mut self,
         names: &ItemNames,
         labels: &[BaseLabel],
+        words: &LabelWords,
         exists: Option<bool>,
         reads: &mut dyn InitReads,
     ) -> Result<(), InitError> {
@@ -1058,10 +1102,14 @@ impl Plan {
             }),
             Some(true) => match reads.label_names(&self.owner(), &self.repo) {
                 Ok(present) => {
-                    self.found.labels_language = LabelsLanguage::of(labels, &present);
+                    let language = LabelsLanguage::of(labels, &present);
+                    self.found.labels_language = language;
                     for label in labels {
-                        let found = present.contains(&label.name) || present.contains(&label.id);
-                        let (outcome, action, detail) = if found {
+                        let in_words = |map: &BTreeMap<String, (String, String)>| {
+                            map.get(&label.id)
+                                .map_or_else(|| label.description.clone(), |(_, text)| text.clone())
+                        };
+                        let (outcome, action, detail) = if present.contains(&label.name) {
                             (
                                 Outcome::Present,
                                 Action::None,
@@ -1069,12 +1117,25 @@ impl Plan {
                                     description: label.description.clone(),
                                 },
                             )
+                        } else if present.contains(&label.id) {
+                            (
+                                Outcome::Present,
+                                Action::None,
+                                Detail::LabelPresent {
+                                    description: in_words(&words.english),
+                                },
+                            )
                         } else {
+                            let description = match language {
+                                LabelsLanguage::Prototype => label.description.clone(),
+                                LabelsLanguage::English => in_words(&words.english),
+                                LabelsLanguage::None => in_words(&words.user),
+                            };
                             (
                                 Outcome::Missing,
                                 Action::Create,
                                 Detail::LabelMissing {
-                                    description: label.description.clone(),
+                                    description,
                                     color: label.color.clone(),
                                 },
                             )
@@ -1123,148 +1184,89 @@ fn by_name(options: &[FieldOption]) -> Vec<(String, String)> {
     out
 }
 
-/// An item for each skill of the folder, one with `SKILL.md`, in the order of their names: present when both agents'
-/// copies are the same as the folder, else to install.
+/// An item for each skill of the binary, against its copies in the agents' folders of the home, rendered with this
+/// machine's values (the prototype compares with the render too, `_resa` of `tools/inizializza.py`): present when both
+/// copies are the render; missing, to install, when there is none, which needs no render; else different, to install
+/// when each copy is the installer's own and the skill renders, by hand otherwise. When the command installs and the
+/// skill cannot be rendered, the item says why, and it blocks every write.
 fn skill_items(
     names: &ItemNames,
-    install: &str,
-    source: Option<&Path>,
-    home: &Path,
-) -> Result<Vec<Item>, InitError> {
-    let skills = match source {
-        Some(folder) if folder.is_dir() => skills_in(folder)?,
-        _ => Vec::new(),
-    };
-    if skills.is_empty() {
-        return Ok(vec![item(
+    options: &PlanOptions,
+    tracker_repo: Option<String>,
+) -> Result<(Vec<Item>, Vec<SkillCheck>), InitError> {
+    let Some(home) = &options.home else {
+        let item = item(
             &names.skills,
             Scope::Local,
             Outcome::Error,
             Action::Manual,
-            Detail::NoSkills {
-                folder: source.map(Path::to_path_buf),
-            },
-        )]);
+            Detail::NoHome,
+        );
+        return Ok((vec![item], Vec::new()));
+    };
+    let given = SkillValues {
+        home: Some(home.components().collect::<PathBuf>().display().to_string()),
+        tracker_repo,
+        ..options.values.clone()
+    };
+    let (mut items, mut checks) = (Vec::new(), Vec::new());
+    for skill in &options.skills {
+        let destinations: Vec<PathBuf> = SKILL_HOMES
+            .iter()
+            .map(|(_, folder)| home.join(folder).join("skills").join(&skill.name))
+            .collect();
+        let check = skill::check(skill, &given, &destinations, std::path::MAIN_SEPARATOR)
+            .map_err(|error| unreadable(home, &error))?;
+        let name = format!("{}{}", names.skill_prefix, skill.name);
+        let states: Vec<SkillCopy> = check.copies.iter().map(|copy| copy.state).collect();
+        let local =
+            |outcome, action, detail| item(name.clone(), Scope::Local, outcome, action, detail);
+        items.push(match &check.rendered {
+            Err(error) if options.installs => local(
+                Outcome::Error,
+                Action::Manual,
+                Detail::SkillUnrenderable {
+                    error: error.clone(),
+                },
+            ),
+            _ if states.iter().all(|state| *state == SkillCopy::Same) => {
+                local(Outcome::Present, Action::None, Detail::SkillCopiesSame)
+            }
+            rendered => {
+                let missing = states.iter().all(|state| *state == SkillCopy::Missing);
+                let hint = match rendered {
+                    Err(error) if !missing => SkillHint::Unrenderable(error.clone()),
+                    _ if check.refused(options.overwrite_skills) => SkillHint::Keep,
+                    _ => SkillHint::Install,
+                };
+                let outcome = if missing {
+                    Outcome::Missing
+                } else {
+                    Outcome::Different
+                };
+                let action = if hint == SkillHint::Install {
+                    Action::Install
+                } else {
+                    Action::Manual
+                };
+                let detail = Detail::SkillCopies {
+                    name: skill.name.clone(),
+                    claude: states[0],
+                    agents: states[1],
+                    hint,
+                };
+                local(outcome, action, detail)
+            }
+        });
+        checks.push(check);
     }
-    let mut items = Vec::new();
-    for skill in skills {
-        let name = skill
-            .file_name()
-            .map(|name| name.to_string_lossy().into_owned())
-            .unwrap_or_default();
-        let source = fingerprint(&skill)?;
-        let mut copies = Vec::new();
-        for (_, folder) in SKILL_HOMES {
-            let copy = home.join(folder).join("skills").join(&name);
-            copies.push(if !copy.is_dir() {
-                SkillCopy::Missing
-            } else if fingerprint(&copy)? == source {
-                SkillCopy::Same
-            } else {
-                SkillCopy::Different
-            });
-        }
-        let item_name = format!("{}{name}", names.skill_prefix);
-        if copies.iter().all(|copy| *copy == SkillCopy::Same) {
-            items.push(item(
-                item_name,
-                Scope::Local,
-                Outcome::Present,
-                Action::None,
-                Detail::SkillCopiesSame,
-            ));
-            continue;
-        }
-        let outcome = if copies.iter().all(|copy| *copy == SkillCopy::Missing) {
-            Outcome::Missing
-        } else {
-            Outcome::Different
-        };
-        let detail = Detail::SkillCopies {
-            name,
-            claude: copies[0],
-            agents: copies[1],
-            install: install.to_owned(),
-        };
-        items.push(item(
-            item_name,
-            Scope::Local,
-            outcome,
-            Action::Install,
-            detail,
-        ));
-    }
-    Ok(items)
+    Ok((items, checks))
 }
 
 /// The short names of the agents whose copies of the skills the plan compares, in order.
 #[must_use]
 pub fn skill_homes() -> [&'static str; 2] {
     SKILL_HOMES.map(|(name, _)| name)
-}
-
-/// The skills of `folder`: its entries that hold a `SKILL.md`, by name, as Python sorts paths (without case on
-/// Windows).
-fn skills_in(folder: &Path) -> Result<Vec<PathBuf>, InitError> {
-    let entries = std::fs::read_dir(folder).map_err(|error| unreadable(folder, &error))?;
-    let mut skills = Vec::new();
-    for entry in entries {
-        let path = entry.map_err(|error| unreadable(folder, &error))?.path();
-        if path.join("SKILL.md").exists() {
-            skills.push(path);
-        }
-    }
-    let key = |path: &PathBuf| {
-        let name = path
-            .file_name()
-            .map(|name| name.to_string_lossy().into_owned())
-            .unwrap_or_default();
-        if cfg!(windows) {
-            name.to_lowercase()
-        } else {
-            name
-        }
-    };
-    skills.sort_by_key(key);
-    Ok(skills)
-}
-
-/// Every file under `folder`, by its path relative to it with `/`, and its bytes; Python's caches do not count.
-fn fingerprint(folder: &Path) -> Result<BTreeMap<String, Vec<u8>>, InitError> {
-    fn walk(root: &Path, dir: &Path, out: &mut BTreeMap<String, Vec<u8>>) -> Result<(), InitError> {
-        for entry in std::fs::read_dir(dir).map_err(|error| unreadable(dir, &error))? {
-            let entry = entry.map_err(|error| unreadable(dir, &error))?;
-            let path = entry.path();
-            if entry
-                .file_type()
-                .map_err(|error| unreadable(&path, &error))?
-                .is_dir()
-            {
-                walk(root, &path, out)?;
-            } else if path.is_file() {
-                let cache = path
-                    .components()
-                    .any(|part| part.as_os_str() == "__pycache__");
-                if cache || path.extension().is_some_and(|extension| extension == "pyc") {
-                    continue;
-                }
-                let relative: Vec<String> = path
-                    .strip_prefix(root)
-                    .unwrap_or(&path)
-                    .components()
-                    .map(|part| part.as_os_str().to_string_lossy().into_owned())
-                    .collect();
-                out.insert(
-                    relative.join("/"),
-                    std::fs::read(&path).map_err(|error| unreadable(&path, &error))?,
-                );
-            }
-        }
-        Ok(())
-    }
-    let mut out = BTreeMap::new();
-    walk(folder, folder, &mut out)?;
-    Ok(out)
 }
 
 fn unreadable(path: &Path, error: &std::io::Error) -> InitError {
@@ -1560,14 +1562,19 @@ mod tests {
         }
     }
 
-    fn options(home: &Path) -> PlanOptions {
+    /// No home, so no skill is read or written.
+    fn options(_: &Path) -> PlanOptions {
         PlanOptions {
             owner: None,
             repo: "r".into(),
             project_title: "T".into(),
             writes: false,
-            skills: None,
-            home: home.to_path_buf(),
+            skills: Vec::new(),
+            home: None,
+            values: SkillValues::default(),
+            installs: false,
+            overwrite_skills: false,
+            label_words: LabelWords::default(),
         }
     }
 
@@ -1612,7 +1619,7 @@ mod tests {
         assert_eq!(
             outcome(&plan, &names.skills),
             (Outcome::Error, Action::Manual),
-            "no folder of skills"
+            "no home"
         );
         assert_eq!(plan.items.last().unwrap().detail, Detail::ProjectViews);
     }
