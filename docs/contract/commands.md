@@ -523,9 +523,42 @@ Exit: 0; 1 an error; 3 another controller is active (a refusal, as in `regia`).
 ### `moviola export`
 
 The history of a project as deterministic Markdown, read only: the prototype's `python -m tools.moviola esporta`.
-Arguments: `--project`, `--folder` (`--cartella`), `--from` (`--dal`), `--to` (`--al`), `--direction`
-(`--direzione`), `--output` (`--uscita`). `moviola serve`, the viewer on localhost, is not ported: the app and
-its IPC commands replace it (ADR 0001 §9).
+The command and its options are ratified names. Like `moviola consolidate`, it is a subcommand of the binary with no
+line in the facade table. `moviola serve`, the viewer on localhost, is not ported: the app and its IPC commands
+replace it (ADR 0001 §9).
+
+`moviola export --project <id> [--registry <file>] [--folder <dir>] [--from <date>] [--to <date>] [--direction <id>] [--output <file>]`
+
+| Name | Prototype | Meaning |
+|---|---|---|
+| `moviola export` | `esporta` | the command |
+| `--project <id>` | `--progetto` | the project, the document's title |
+| `--registry <file>` | `--registro` | the projects' JSON in place of the tracker's registry, as for `moviola consolidate` |
+| `--folder <dir>` | `--cartella` | the project's folder, in place of the registry |
+| `--from <date>` | `--dal` | only the milestones from this date (`YYYY-MM-DD`) or ISO 8601 instant |
+| `--to <date>` | `--al` | only the milestones up to this date, the whole day included, or instant |
+| `--direction <id>` | `--direzione` | only the milestones of this direction, the main one (`principale`) included |
+| `--output <file>` | `--uscita` | the file to write the document in, its folders made; stdout by default |
+
+The document goes to stdout as it is, with `\n` line ends on every system, and two exports of the same store are
+the same bytes: no clock, no model, no random value. Its words are the catalog's, in the language the binary speaks:
+in Italian they are the prototype's, byte for byte; in English the same lines in English. Labels `M01`, `M02`… number
+the whole story whatever the filters. References are relative to the dossier and resolved on this machine: what is
+not here is said so, and a reference that is not a path says which form it is (a link, a command, a location on a
+machine, a placeholder). With `--output` the document goes to the file and stdout has its summary in JSON, with keys
+that are provisional names:
+
+| Key | Prototype | Meaning |
+|---|---|---|
+| `output` | `uscita` | the file, as given |
+| `sha256` | `sha256` | the SHA-256 of the document's bytes, in hex |
+| `milestones` | `milestone` | the milestones in it, the lines that start `#### ` |
+| `bytes` | `byte` | its size in UTF-8 |
+
+Exit: 0 done; 1 an error, the catalog's sentence on stderr (no milestone and no direction in the store, an unknown
+direction, a date that does not read, a folder that is not there, an unknown project, a registry that does not
+read); 2 a wrong argument, the parser's. The cases, and what differs from the prototype, are in
+`fixtures/moviola-export/CASES.md`.
 
 ### `moviola consolidate`
 

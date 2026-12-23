@@ -594,3 +594,87 @@ fn the_prototype_gives_the_recorded_answers() {
         "the prototype's answers changed: record them again"
     );
 }
+
+/// «Copy for chat»: the core's `pack` against the prototype's `pacchetto`, on the packages the webview's proof replays
+/// (`app/ui/harness/moviola.json`, recorded on the prototype's viewer). The references are the prototype's order:
+/// issues, commits, reports (the path where the file is here, the text where not), then the page of the snapshot,
+/// which the product replaces with the sidecar's path in the dossier: the contract changed, declared in
+/// `fixtures/moviola-export/CASES.md`. Every package must be the prototype's, byte for byte, the long one whose
+/// summary is shortened and whose references are counted included.
+#[test]
+fn the_core_s_pack_is_the_prototype_s() {
+    use regia_core::pack::{PACK_LIMIT, PackWords, pack};
+    let harness: Value = serde_json::from_str(
+        &fs::read_to_string(workspace_root().join("app/ui/harness/moviola.json")).unwrap(),
+    )
+    .unwrap();
+    let w = &harness["packWords"];
+    let word = |key: &str| w[key].as_str().unwrap().to_owned();
+    let looking = |what: &str| format!("{}{what}", word("looking"));
+    let references = |list: &str| format!("{}{list}", word("references"));
+    let more = |n: usize| format!("{}{n}", word("more"));
+    let first_text = |value: &Value, keys: &[&str]| {
+        keys.iter()
+            .find_map(|key| value[*key].as_str().filter(|text| !text.is_empty()))
+            .unwrap_or_default()
+            .to_owned()
+    };
+    let (mut packs, mut longest) = (0, 0);
+    for case in harness["cases"].as_array().unwrap() {
+        let project = case["timeline"]["project"].as_str().unwrap();
+        let milestones = case["timeline"]["milestones"].as_array().unwrap();
+        for (frame, milestone) in case["frames"].as_array().unwrap().iter().zip(milestones) {
+            let links = &milestone["links"];
+            let mut refs: Vec<String> = Vec::new();
+            for kind in ["issue", "commit"] {
+                for link in links[kind].as_array().unwrap() {
+                    refs.push(first_text(link, &["url", "text"]));
+                }
+            }
+            for report in links["report"].as_array().unwrap() {
+                refs.push(if report["exists"] == Value::Bool(false) {
+                    first_text(report, &["text"])
+                } else {
+                    first_text(report, &["path", "text"])
+                });
+            }
+            if let Some(page) = frame["said"]["page"].as_str() {
+                refs.push(page.to_owned());
+            }
+            let id = milestone["id"].as_str().unwrap();
+            let snapshot = &case["snapshots"][id];
+            let summary = match first_text(snapshot, &["in_brief", "direction"]) {
+                text if text.is_empty() => snapshot["changed"][0].as_str().unwrap_or("").to_owned(),
+                text => text,
+            };
+            let words = PackWords {
+                head: format!(
+                    "regia · {project} · {} {id} ({}, {})",
+                    word("node"),
+                    frame["said"]["kind"].as_str().unwrap(),
+                    frame["said"]["day"].as_str().unwrap()
+                ),
+                looking: &looking,
+                references: &references,
+                none: word("none"),
+                more: &more,
+                question: word("question"),
+                skill: word("skill"),
+            };
+            let text = pack(
+                milestone["title"].as_str().unwrap(),
+                &summary,
+                &refs,
+                &words,
+            );
+            assert_eq!(text, frame["pack"].as_str().unwrap(), "{project}/{id}");
+            packs += 1;
+            longest = longest.max(text.chars().count());
+        }
+    }
+    assert!(packs >= 17, "{packs} packages");
+    assert!(
+        longest <= PACK_LIMIT && longest > 1000,
+        "the longest is {longest} characters"
+    );
+}

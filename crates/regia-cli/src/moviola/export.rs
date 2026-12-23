@@ -1,5 +1,5 @@
 //! `moviola export`: the prototype's `python -m tools.moviola esporta`, with the ratified names (`--from`, `--to`,
-//! `--direction`, `--output`; `--folder` for its `--cartella`). It reads and writes nothing
+//! `--direction`, `--output`; `--folder` for its option of the folder). It reads and writes nothing
 //! of the dossier: the document goes to stdout as it is, or to the file `--output` names, with a summary in JSON on
 //! stdout. An error is the catalog's sentence on stderr with exit 1, as the other commands of the moviola.
 //!

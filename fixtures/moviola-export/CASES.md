@@ -67,6 +67,15 @@ its test in `from`.
 `the_english_document_is_the_same_story_in_other_words` has no case of the prototype, which speaks Italian only: in the
 English catalog the document has the same lines, none of the prototype's Italian words, and the same bytes twice.
 
+## The chat package
+
+`the_core_s_pack_is_the_prototype_s` replays on the core's `pack` the packages that the webview's proof replays on
+`app/ui/src/lib/moviola/pack.ts` (`app/ui/harness/moviola.json`, recorded on the prototype's viewer): 17 packages, the
+long one with its summary shortened and its references counted. The contract changed, and is declared here: the
+prototype cites its local server's page of the snapshot (`location.origin`), the product the sidecar's path in the
+dossier, `.regia/moviola/snapshot/<id>.json`. The test puts the recorded page where the product puts the path, so the
+rest of the text is compared byte for byte.
+
 ## The command line
 
 Through the command line the prototype's names become the product's ratified ones: `esporta` → `moviola export`,

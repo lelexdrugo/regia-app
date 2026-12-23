@@ -299,7 +299,7 @@ fn names(dir: &Path, shown: &str, wanted: fn(&str) -> bool) -> Result<Vec<String
     Ok(out)
 }
 
-/// `_voci_datate`: the dated entries of `decisioni.md`, then of its archives by name, then of the journal's files by
+/// The prototype's dated entries: those of `decisioni.md`, then of its archives by name, then of the journal's files by
 /// name. A file that is not there, or is not a regular file, has none.
 fn entries(folder: &Path) -> Result<Vec<Entry>, MoviolaError> {
     let keys = &format().decisions;
