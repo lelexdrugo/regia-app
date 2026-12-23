@@ -4,8 +4,9 @@
 
 use std::collections::BTreeMap;
 
-use regia_core::{Brief, BriefTask, Status, normalize_title};
+use regia_core::{Brief, BriefTask, Finding, Status, normalize_title};
 use serde::{Deserialize, Serialize};
+use serde_json::{Map, Value};
 
 /// What the webview needs before it draws anything: the threat model's `get_app_info` (§3.4).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -127,13 +128,9 @@ pub struct BriefView {
 
 pub use sections::*;
 
-/// The three sections the brief reads from this machine, in the contract's shape (`brief.toml` of the facade).
-/// The core produces none of them yet, and names them in `not_ported`; #450 (F15) ports them. The view keeps only
-/// the fields it shows. The console builds the controller's and the dossiers' already, from the same sources (#481).
-#[expect(
-    dead_code,
-    reason = "nothing builds the outside-tracker section until the core reads it, #450 (F15)"
-)]
+/// The three sections the brief reads from this machine, in the contract's shape (`brief.toml` of the facade): the
+/// core reads them (#450, F15), and the view keeps only the fields it shows. The console builds the controller's and
+/// the dossiers' too, from the same sources (#481).
 mod sections {
     use serde::Serialize;
 
@@ -585,16 +582,107 @@ impl From<&Brief> for BriefView {
                     value: line(&ignored.value),
                 })
                 .collect(),
-            controller: None,
-            dossier: Vec::new(),
-            outside_tracker: BTreeMap::new(),
-            not_ported: brief
-                .not_ported
+            controller: brief.controller.as_ref().map(controller),
+            dossier: brief.dossier.iter().map(dossier).collect(),
+            outside_tracker: brief
+                .outside_tracker
+                .0
                 .iter()
-                .map(|&section| section.to_owned())
+                .map(|(project, section)| {
+                    (
+                        project.clone(),
+                        OutsideTrackerView {
+                            total: section.total,
+                            items: section.items.iter().map(finding).collect(),
+                            more: section.more,
+                        },
+                    )
+                })
                 .collect(),
+            not_ported: brief.not_ported.clone(),
             done_today: Vec::new(),
         }
+    }
+}
+
+/// A text of the controller's files, by the contract's key: a string that says something, else none.
+fn text_of(entry: &Map<String, Value>, key: &str) -> Option<String> {
+    entry
+        .get(key)
+        .and_then(Value::as_str)
+        .filter(|text| !text.is_empty())
+        .map(str::to_owned)
+}
+
+fn controller(warnings: &regia_core::ControllerWarnings) -> ControllerView {
+    ControllerView {
+        last_round: warnings.last_round.as_str().map(str::to_owned),
+        stale: warnings.stale,
+        budget: warnings.budget.as_ref().map(|budget| ControllerBudgetView {
+            rounds: budget.get("rounds").and_then(Value::as_u64).unwrap_or(0),
+            since: text_of(budget, "since"),
+            reason: text_of(budget, "reason"),
+        }),
+        to_open: warnings
+            .to_open
+            .iter()
+            .map(|open| ControllerToOpenView {
+                name: text_of(open, "name").unwrap_or_default(),
+                folder: text_of(open, "folder"),
+                prompt: text_of(open, "prompt"),
+                reason: text_of(open, "reason"),
+            })
+            .collect(),
+        to_resume: warnings
+            .to_resume
+            .iter()
+            .map(|resume| ControllerToResumeView {
+                project: text_of(resume, "project"),
+                session: text_of(resume, "session"),
+                resumes: text_of(resume, "resumes"),
+                // The controller's words, else the host's command, as the prototype prints them (#476/V6).
+                how: text_of(resume, "how").or_else(|| text_of(resume, "host_command")),
+                reason: text_of(resume, "reason"),
+            })
+            .collect(),
+    }
+}
+
+/// A warning of the dossiers; one without a project is filed under its folder, as the console files it.
+fn dossier(warning: &regia_core::DossierWarning) -> DossierView {
+    use regia_core::DossierProblem as Core;
+    DossierView {
+        project: warning
+            .project
+            .clone()
+            .unwrap_or_else(|| warning.folder.clone()),
+        folder: warning.folder.clone(),
+        problem: match warning.problem {
+            Core::FolderMissing => DossierProblem::FolderMissing,
+            Core::NotARepo => DossierProblem::NotARepo,
+            Core::DetachedHead => DossierProblem::DetachedHead,
+            Core::NoRemote => DossierProblem::NoRemote,
+            Core::NoUpstream => DossierProblem::NoUpstream,
+            Core::NotPushed => DossierProblem::NotPushed,
+            Core::GitFailed => DossierProblem::GitFailed,
+            Core::BranchNotPushed => DossierProblem::BranchNotPushed,
+            Core::ProductWithoutClone => DossierProblem::ProductWithoutClone,
+        },
+        branch: warning.branch.clone(),
+        ahead: warning.ahead,
+        detail: warning.detail.clone(),
+    }
+}
+
+/// A finding of the checks, its prose on one line.
+fn finding(finding: &Finding) -> OutsideTrackerItemView {
+    let some = |text: &str| Some(line(text)).filter(|text| !text.is_empty());
+    OutsideTrackerItemView {
+        check: finding.check.id().to_owned(),
+        project: finding.project.clone(),
+        place: some(&finding.location),
+        text: line(&finding.text),
+        why: some(&finding.why),
     }
 }
 
@@ -1160,7 +1248,12 @@ mod tests {
                 number: 56,
                 value: "soon\u{1B}[31m".to_owned(),
             }],
-            not_ported: regia_core::brief::NOT_PORTED,
+            controller: None,
+            codex_token: None,
+            dossier: Vec::new(),
+            outside_tracker: regia_core::OutsideTracker::default(),
+            standup: None,
+            not_ported: regia_core::brief::not_ported(),
         }
     }
 
@@ -1239,12 +1332,9 @@ mod tests {
     }
 
     #[test]
-    fn the_sections_the_core_does_not_read_are_named_not_empty() {
+    fn what_the_core_does_not_read_is_named_and_an_empty_section_is_empty() {
         let view = BriefView::from(&brief());
-        assert_eq!(
-            view.not_ported,
-            ["controller", "dossier", "outside_tracker"]
-        );
+        assert_eq!(view.not_ported, regia_core::brief::not_ported());
         assert_eq!(view.controller, None);
         assert!(view.dossier.is_empty() && view.outside_tracker.is_empty());
         let json = serde_json::to_value(&view).unwrap();
@@ -1259,5 +1349,93 @@ mod tests {
             assert!(json.get(key).is_some(), "every key is always there: {key}");
         }
         assert_eq!(json["waiting_on_owner"][0]["status"], "decision");
+    }
+
+    #[test]
+    fn the_sections_of_this_machine_reach_the_view() {
+        let object = |value: serde_json::Value| value.as_object().unwrap().clone();
+        let mut core = brief();
+        core.controller = Some(regia_core::ControllerWarnings {
+            last_round: serde_json::json!("2026-01-10T08:00:00+00:00"),
+            stale: true,
+            budget: Some(object(
+                serde_json::json!({"rounds": 3, "since": "2026-01-10T06:00:00+00:00", "reason": "", "alarm": true}),
+            )),
+            to_open: vec![object(
+                serde_json::json!({"name": "dailies", "folder": "/fake/alpha", "prompt": "go", "attempts": 2}),
+            )],
+            held_by_previous: Vec::new(),
+            to_resume: vec![
+                object(
+                    serde_json::json!({"project": "alpha", "session": "s-1", "how": "", "host_command": "resume s-1"}),
+                ),
+                object(
+                    serde_json::json!({"project": "beta", "how": "by hand", "host_command": "resume s-2", "reason": "quota"}),
+                ),
+            ],
+        });
+        core.dossier = vec![regia_core::DossierWarning {
+            project: None,
+            folder: "/fake/alpha".to_owned(),
+            problem: regia_core::DossierProblem::BranchNotPushed,
+            branch: Some("regia-12-a-slug".to_owned()),
+            ahead: Some(1),
+            detail: None,
+            repo: None,
+            task: Some(Some(12)),
+            never_pushed: Some(true),
+            expected: false,
+            site_declared: false,
+        }];
+        let finding = |n: u64| regia_core::Finding {
+            check: regia_core::CheckId::InboxStale,
+            project: "alpha".to_owned(),
+            location: format!("#{n}"),
+            text: format!("an idea\nwaiting {n}"),
+            why: String::new(),
+            url: Some(None),
+        };
+        core.outside_tracker = regia_core::OutsideTracker::of(vec![finding(2), finding(3)], 1);
+        let view = BriefView::from(&core);
+        let controller = view.controller.unwrap();
+        assert_eq!(
+            (controller.last_round.as_deref(), controller.stale),
+            (Some("2026-01-10T08:00:00+00:00"), true)
+        );
+        assert_eq!(
+            controller.budget,
+            Some(ControllerBudgetView {
+                rounds: 3,
+                since: Some("2026-01-10T06:00:00+00:00".to_owned()),
+                reason: None
+            })
+        );
+        assert_eq!(controller.to_open[0].name, "dailies");
+        let how: Vec<Option<&str>> = controller
+            .to_resume
+            .iter()
+            .map(|resume| resume.how.as_deref())
+            .collect();
+        assert_eq!(
+            how,
+            [Some("resume s-1"), Some("by hand")],
+            "how, else the host's command"
+        );
+        assert_eq!(
+            (view.dossier[0].project.as_str(), view.dossier[0].problem),
+            ("/fake/alpha", DossierProblem::BranchNotPushed)
+        );
+        let alpha = &view.outside_tracker["alpha"];
+        assert_eq!((alpha.total, alpha.items.len(), alpha.more), (2, 1, 1));
+        assert_eq!(
+            alpha.items[0],
+            OutsideTrackerItemView {
+                check: "inbox-stale".to_owned(),
+                project: "alpha".to_owned(),
+                place: Some("#2".to_owned()),
+                text: "an idea waiting 2".to_owned(),
+                why: None,
+            }
+        );
     }
 }

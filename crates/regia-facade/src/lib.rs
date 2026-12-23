@@ -892,11 +892,16 @@ mod tests {
                 }],
             },
             "dossier": [{"progetto": "x", "cartella": "c", "problema": "non-pushati", "branch": "b", "avanti": 1}],
-            "fuori_dal_tracker": {"x": {"totale": 1, "altre": 0, "voci": [{"controllo": "c", "progetto": "x", "dove": "d", "testo": "t", "perche": "p"}]}},
+            "fuori_dal_tracker": {"x": {"totale": 1, "altre": 0, "voci": [{"controllo": "commento-dopo-chiusura", "progetto": "x", "dove": "d", "testo": "t", "perche": "p"}]}},
         });
         let output = Table::embedded().translate_output("brief", &input).unwrap();
         assert_eq!(output["dossier"][0]["problem"], "not_pushed");
         assert_eq!(output["outside_tracker"]["x"]["items"][0]["why"], "p");
+        // A finding's check is `check`'s, by the contract's id (#450).
+        assert_eq!(
+            output["outside_tracker"]["x"]["items"][0]["check"],
+            "comment-after-close"
+        );
         assert_eq!(output["controller"]["stale"], false);
         assert_eq!(output["controller"]["to_open"][0]["attempts"], 2);
         assert_eq!(output["controller"]["to_resume"][0]["host_session"], "so");

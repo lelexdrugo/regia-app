@@ -172,6 +172,10 @@ pub struct CaseSpec {
     /// configured project field of the checks (#448).
     #[serde(default)]
     pub tracker: serde_json::Map<String, Value>,
+    /// Files of the case's state folder, by their path in it, written before the run: what the controller left
+    /// there, which the brief reads (#450).
+    #[serde(default)]
+    pub files: BTreeMap<String, String>,
 }
 
 /// A case's dossier: a folder of files, by default a git repo whose `files` are committed and pushed to
@@ -719,6 +723,13 @@ pub fn prepare_case_state(label: &str, case: &Case) -> PathBuf {
         fs::write(&path, serde_json::to_string_pretty(&config).expect("JSON"))
             .expect("the case's tracker.json");
     }
+    for (name, content) in &case.spec.files {
+        let path = dir.join(name);
+        if let Some(parent) = path.parent() {
+            fs::create_dir_all(parent).expect("the folder of a state file");
+        }
+        fs::write(&path, content).expect("a state file of the case");
+    }
     dir
 }
 
@@ -924,7 +935,8 @@ pub fn own_folders(launch: Launch, state: &Path) -> Launch {
 /// point at files that do not exist: the prototype's brief reads Codex's for a warning, its budget
 /// reads both and would ask the providers with them, and the machine's own must not leak in. The home
 /// is the state folder too: `init` looks for the skills there, and git for its global configuration; and so is the
-/// app's configuration folder, where `init derive` writes the anchor and every command reads it.
+/// app's configuration folder, where `init derive` writes the anchor and every command reads it. The standups are
+/// looked for under that home, never in a folder the machine's variable names (#450).
 fn fixture_env(launch: Launch, state: &Path) -> Launch {
     let launch = SESSION_VARIABLES
         .iter()
@@ -943,6 +955,7 @@ fn fixture_env(launch: Launch, state: &Path) -> Launch {
         .without(&env_var("ENGINE"))
         .without(&prototype_env_var("HOME"))
         .without(&prototype_env_var("RUOLO"))
+        .without(&prototype_env_var("STANDUP_DIR"))
 }
 
 /// The prototype against a fixture: the fake first on PATH, the fixture in its variables.
@@ -1524,6 +1537,75 @@ pub fn take_not_ported(rust: &mut Value) -> Result<Vec<String>, String> {
         .and_then(|object| object.remove("not_ported"))
         .ok_or("the Rust brief has no not_ported marker")?;
     serde_json::from_value(marker).map_err(|error| error.to_string())
+}
+
+/// How the Rust brief declares, in its `not_ported`, a check of the prototype it does not run: this prefix, then the
+/// check's id (#450).
+pub const NOT_PORTED_CHECK: &str = "outside_tracker:";
+
+/// The one normalization of the brief that `live-check` makes, declared (#450, decision B of its coordinator): the
+/// Python brief's section outside the tracker without the findings of `checks`, the checks the Rust brief does not
+/// run. `findings` are the prototype's own, from `check --json` translated, read beside the brief.
+///
+/// A project of the section with a finding of those checks is rebuilt from `findings` without them, cut as the brief
+/// cuts it: as many items as the section shows when it says there are more, all of them otherwise. A project left
+/// without findings goes, and the section with it when none is left; a project with none of those findings stays as
+/// the brief wrote it. Returns how many findings of each check it took away, every check named, on the section's
+/// projects only.
+pub fn without_checks(
+    brief: &mut Value,
+    findings: &[Value],
+    checks: &[String],
+) -> BTreeMap<String, usize> {
+    let mut removed: BTreeMap<String, usize> =
+        checks.iter().map(|check| (check.clone(), 0)).collect();
+    let Some(object) = brief.as_object_mut() else {
+        return removed;
+    };
+    let Some(Value::Object(section)) = object.get_mut("outside_tracker") else {
+        return removed;
+    };
+    let projects: Vec<String> = section.keys().cloned().collect();
+    for project in projects {
+        let mut kept = Vec::new();
+        let mut taken = 0;
+        for finding in findings
+            .iter()
+            .filter(|finding| finding["project"] == project.as_str())
+        {
+            match finding["check"]
+                .as_str()
+                .and_then(|check| removed.get_mut(check))
+            {
+                Some(count) => {
+                    *count += 1;
+                    taken += 1;
+                }
+                None => kept.push(finding.clone()),
+            }
+        }
+        if taken == 0 {
+            continue;
+        }
+        if kept.is_empty() {
+            section.remove(&project);
+            continue;
+        }
+        let entry = &section[&project];
+        let cap = (entry["more"].as_u64().unwrap_or(0) > 0)
+            .then(|| entry["items"].as_array().map_or(0, Vec::len));
+        let total = kept.len();
+        let shown = cap.map_or(total, |cap| cap.min(total));
+        kept.truncate(shown);
+        section.insert(
+            project,
+            json!({"total": total, "items": kept, "more": total - shown}),
+        );
+    }
+    if section.is_empty() {
+        object.remove("outside_tracker");
+    }
+    removed
 }
 
 /// The first field of a mutation, which names it, and the text of its arguments with no blank outside

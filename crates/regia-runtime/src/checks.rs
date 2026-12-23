@@ -1,0 +1,557 @@
+//! The checks' wiring (#448): what `check`, `step finish` and the brief's section of the commitments outside the
+//! tracker read, here so that the CLI and the brief run the checks alike (#450).
+//!
+//! The rules are `regia-core`'s; here only what they read, read only: the tracker (the open issues, the recent
+//! comments, and the closed issues when a report needs them), the leases of the state database, and the files of
+//! each project's folder, with the previous version of its state from git (`show` and `log`, never a write). The
+//! findings' texts and reasons and the warnings are the prototype's sentences, data that pass as they are.
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::path::Path;
+
+use chrono::{DateTime, Duration, Utc};
+use regia_core::checks::{
+    self, AbsoluteInputs, CommentedIssue, Finding, IssueFacts, ProjectInputs, RemainingInputs,
+    Thresholds,
+};
+use regia_core::{
+    IssueState, RawIssue, Registry, Status, Task, Tracker, TrackerBinding, TrackerConfigV1,
+    V1Error, project_field_name, project_of_labels,
+};
+use regia_exec::{DossierPath, GitRef};
+use regia_git::Git;
+use regia_github::GhTracker;
+use regia_store::{LeaseEntry, ViewField};
+use serde_json::Value;
+
+use crate::clock::Now;
+use crate::dossier_dir;
+
+/// Which version of the state file the current one is compared with.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Mode {
+    /// The last commit that touched it against the one before: `check`, and the brief.
+    Commit,
+    /// HEAD against the file on disk, before the dossier is committed: `step finish`, `check --against-disk`.
+    Step,
+}
+
+/// A project of the registry, and the folder it names.
+#[derive(Debug, Clone)]
+pub struct Project {
+    pub id: String,
+    pub folder: Option<String>,
+}
+
+/// What the tracker gave: every open issue, of any project, and the projects of the open Objectives, in its order.
+pub struct Tracked {
+    pub tasks: Vec<Task>,
+    pub projects: Vec<Project>,
+    pub tracker: GhTracker,
+    pub config: TrackerConfigV1,
+}
+
+/// The open issues `raw`, resolved, and the projects of the Objectives among them, in their order, with the folder
+/// their registry names.
+///
+/// # Errors
+///
+/// An issue the binding does not resolve.
+pub fn resolve_open(
+    raw: Vec<RawIssue>,
+    binding: &TrackerBinding,
+) -> Result<(Vec<Task>, Vec<Project>), V1Error> {
+    let mut tasks = Vec::new();
+    let mut projects = Vec::new();
+    for mut issue in raw {
+        let body = std::mem::take(&mut issue.body);
+        let task = binding.resolve(issue)?;
+        if task.objective
+            && let Some(id) = task.project.clone().filter(|id| !id.is_empty())
+        {
+            projects.push(Project {
+                id,
+                folder: Registry::parse(&body).folder().map(str::to_owned),
+            });
+        }
+        tasks.push(task);
+    }
+    Ok((tasks, projects))
+}
+
+/// The open issues of `config`'s tracker, and the projects of its Objectives.
+///
+/// # Errors
+///
+/// A tracker that does not answer, or an issue the binding does not resolve.
+pub fn read_tracker(config: TrackerConfigV1) -> Result<Tracked, String> {
+    let binding = TrackerBinding::new(&config).map_err(|error| error.to_string())?;
+    let tracker = GhTracker::new(&config);
+    let raw = tracker.open_issues().map_err(|error| error.to_string())?;
+    let (tasks, projects) = resolve_open(raw, &binding).map_err(|error| error.to_string())?;
+    Ok(Tracked {
+        tasks,
+        projects,
+        tracker,
+        config,
+    })
+}
+
+/// The thresholds: the prototype's file of its dossier while the prototype is there, else the product's defaults;
+/// with why the defaults apply, when a file did not read.
+#[must_use]
+pub fn thresholds() -> (Thresholds, Option<String>) {
+    let Some(dossier) = dossier_dir() else {
+        return (Thresholds::defaults(), None);
+    };
+    let file = &checks::files().thresholds;
+    let name = Path::new(file)
+        .file_name()
+        .and_then(|name| name.to_str())
+        .unwrap_or(file);
+    match std::fs::read(dossier.join(file)) {
+        Ok(bytes) => match String::from_utf8(bytes) {
+            Ok(text) => Thresholds::parse(&universal(&text), name),
+            Err(_) => Thresholds::undecodable(name),
+        },
+        // Python's names of the errors, and its messages of the two a user meets.
+        Err(error) => match error.kind() {
+            std::io::ErrorKind::NotFound => {
+                Thresholds::unreadable(name, "FileNotFoundError", Some("No such file or directory"))
+            }
+            std::io::ErrorKind::PermissionDenied => {
+                Thresholds::unreadable(name, "PermissionError", Some("Permission denied"))
+            }
+            _ => Thresholds::unreadable(name, "OSError", None),
+        },
+    }
+}
+
+/// Python's text mode: `\r\n` and a lone `\r` read as `\n`.
+fn universal(text: &str) -> String {
+    text.replace("\r\n", "\n").replace('\r', "\n")
+}
+
+/// A file of a project's folder as the prototype reads it: UTF-8 or nothing, a BOM kept, its line breaks as `\n`
+/// unless `exact` (the decisions' files, whose cap counts the `\r` too).
+fn read_text(folder: &Path, relative: &str, exact: bool) -> Option<String> {
+    let text = String::from_utf8(std::fs::read(folder.join(relative)).ok()?).ok()?;
+    Some(if exact { text } else { universal(&text) })
+}
+
+/// The names in `folder` that start with `prefix` and end with `suffix`, as the prototype's glob finds them: in any
+/// case on Windows, in this one elsewhere.
+fn names(folder: &Path, prefix: &str, suffix: &str) -> Vec<String> {
+    let Ok(entries) = std::fs::read_dir(folder) else {
+        return Vec::new();
+    };
+    let fold = |text: &str| {
+        if cfg!(windows) {
+            text.to_lowercase()
+        } else {
+            text.to_owned()
+        }
+    };
+    let (prefix, suffix) = (fold(prefix), fold(suffix));
+    let mut out: Vec<String> = entries
+        .flatten()
+        .filter_map(|entry| entry.file_name().into_string().ok())
+        .filter(|name| {
+            let name = fold(name);
+            name.starts_with(&prefix)
+                && name.ends_with(&suffix)
+                && name.len() >= prefix.len() + suffix.len()
+        })
+        .collect();
+    out.sort();
+    out
+}
+
+/// Files by name or path, with their text.
+type Texts = Vec<(String, String)>;
+
+/// The reports of a folder dated from `from`, `(name, text)`, and its decisions' files `(path, text)`: the archives by
+/// name, then the decisions themselves; a file that does not read is left out.
+fn dossier_files(folder: &Path, from: &str) -> (Texts, Texts) {
+    let files = checks::files();
+    let reports_folder = folder.join(&files.reports);
+    let reports = names(&reports_folder, "", &files.report_suffix)
+        .into_iter()
+        .filter(|name| name.chars().take(10).collect::<String>().as_str() >= from)
+        .filter_map(|name| read_text(&reports_folder, &name, false).map(|text| (name, text)))
+        .collect();
+    let regia = folder.join(&files.regia);
+    let mut decisions = names(&regia, &files.archive_prefix, &files.archive_suffix);
+    decisions.extend(
+        Path::new(&files.decisions)
+            .file_name()
+            .and_then(|name| name.to_str())
+            .map(str::to_owned),
+    );
+    let decisions = decisions
+        .into_iter()
+        .filter_map(|name| {
+            read_text(&regia, &name, true).map(|text| (format!("{}/{name}", files.regia), text))
+        })
+        .collect();
+    (reports, decisions)
+}
+
+/// The state file before, and a warning when there was a version to read and it did not read.
+fn previous_state(
+    folder: &Path,
+    mode: Mode,
+    git: Option<&Git>,
+    project: &str,
+) -> (Option<String>, Option<String>) {
+    let (Some(git), Ok(state)) = (git, DossierPath::parse(&checks::files().state)) else {
+        return (None, None);
+    };
+    if mode == Mode::Step {
+        let run = git.file_at(folder, &GitRef::head(), &state);
+        return (run.ok().then_some(run.stdout), None);
+    }
+    let log = git.last_two_commits_of(folder, &state);
+    let hashes: Vec<&str> = if log.ok() {
+        log.stdout.split_whitespace().collect()
+    } else {
+        Vec::new()
+    };
+    let Some(before) = hashes.get(1) else {
+        return (None, None);
+    };
+    let run = match GitRef::parse(before) {
+        Ok(rev) => git.file_at(folder, &rev, &state),
+        Err(error) => regia_git::Run {
+            code: 1,
+            stdout: String::new(),
+            stderr: error.to_string(),
+        },
+    };
+    if run.ok() {
+        return (Some(run.stdout), None);
+    }
+    let error: String = run.stderr.chars().take(80).collect();
+    (
+        None,
+        Some(checks::warning(
+            "previous_state_unread",
+            &[("project", project), ("error", &error)],
+        )),
+    )
+}
+
+/// The live leases' tasks; why not, when the state database does not read.
+fn live_leases() -> Result<BTreeSet<u64>, String> {
+    let entries = Now::read()?
+        .store()?
+        .leases(false)
+        .map_err(|error| error.to_string())?;
+    Ok(entries
+        .iter()
+        .filter_map(|entry| match entry {
+            LeaseEntry::Lease(lease) if !lease.is_expired() => {
+                lease.field(ViewField::Task).and_then(Value::as_u64)
+            }
+            _ => None,
+        })
+        .collect())
+}
+
+/// The recent comments the checks read: those of the window of `thresholds` before `now`, in one read for every
+/// project.
+///
+/// # Errors
+///
+/// A tracker that does not answer.
+pub fn read_comments(
+    tracker: &GhTracker,
+    now: DateTime<Utc>,
+    thresholds: &Thresholds,
+) -> Result<Vec<CommentedIssue>, String> {
+    let days = i64::try_from(thresholds.comment_window_days)
+        .unwrap_or(i64::MAX)
+        .min(36_500_000);
+    let since = now - Duration::days(days);
+    let read = tracker
+        .recent_comments(since)
+        .map_err(|error| error.to_string())?;
+    Ok(read
+        .into_iter()
+        .map(|issue| CommentedIssue {
+            number: issue.number,
+            state: issue.state,
+            closed_at: issue.closed_at,
+            project: project_of_labels(&issue.labels),
+            comments: issue.comments,
+        })
+        .collect())
+}
+
+/// The findings and the warnings of the checks.
+#[derive(Debug, Clone, Default)]
+pub struct Outcome {
+    pub findings: Vec<Finding>,
+    pub warnings: Vec<String>,
+}
+
+/// What a project's folder holds for the checks: its reports and decisions, read before anything else, because
+/// they say whether the closed issues are needed.
+struct Folder<'a> {
+    project: &'a Project,
+    path: Option<&'a Path>,
+    /// The reports `remaining-unreconciled` reads, and the decisions' files.
+    reports: Texts,
+    decisions: Texts,
+    /// The reports `absolute-path` reads.
+    absolute_reports: Texts,
+    with_report: BTreeSet<u64>,
+}
+
+impl<'a> Folder<'a> {
+    fn read(project: &'a Project) -> Folder<'a> {
+        let path = project
+            .folder
+            .as_deref()
+            .map(Path::new)
+            .filter(|folder| folder.is_dir());
+        let mut folder = Folder {
+            project,
+            path,
+            reports: Vec::new(),
+            decisions: Vec::new(),
+            absolute_reports: Vec::new(),
+            with_report: BTreeSet::new(),
+        };
+        if let Some(path) = path {
+            let files = checks::files();
+            folder.with_report = checks::numbers_with_report(
+                names(&path.join(&files.reports), "", &files.report_suffix)
+                    .iter()
+                    .map(String::as_str),
+            );
+            (folder.reports, folder.decisions) = dossier_files(path, checks::remaining_from());
+            folder.absolute_reports = dossier_files(path, checks::absolute_from()).0;
+        }
+        folder
+    }
+
+    /// The state file, the open questions, and the state file before with why it did not read.
+    fn state(&self, mode: Mode, git: Option<&Git>) -> StateFiles {
+        let Some(path) = self.path else {
+            return StateFiles::default();
+        };
+        let files = checks::files();
+        let state = read_text(path, &files.state, false);
+        let questions = read_text(path, &files.questions, false);
+        let (previous, warning) = if state.is_some() {
+            previous_state(path, mode, git, &self.project.id)
+        } else {
+            (None, None)
+        };
+        StateFiles {
+            state,
+            questions,
+            previous,
+            warning,
+        }
+    }
+}
+
+#[derive(Debug, Default)]
+struct StateFiles {
+    state: Option<String>,
+    questions: Option<String>,
+    previous: Option<String>,
+    warning: Option<String>,
+}
+
+/// Every issue, open and closed, for the destinations of `resta`.
+fn issue_facts(closed: Vec<regia_core::ClosedIssue>, tasks: &[Task]) -> BTreeMap<u64, IssueFacts> {
+    let mut map: BTreeMap<u64, IssueFacts> = closed
+        .into_iter()
+        .map(|issue| {
+            (
+                issue.number,
+                IssueFacts {
+                    state: issue.state,
+                    state_reason: issue.state_reason,
+                    closed_at: issue.closed_at,
+                    url: issue.url,
+                },
+            )
+        })
+        .collect();
+    for task in tasks.iter().filter(|task| task.state == IssueState::Open) {
+        let url = Some(task.url.clone()).filter(|url| !url.is_empty());
+        map.insert(
+            task.number,
+            IssueFacts {
+                state: task.state,
+                state_reason: task.state_reason.clone(),
+                closed_at: task.closed_at.clone(),
+                url,
+            },
+        );
+    }
+    map
+}
+
+/// The checks of `projects`, as the prototype's wiring runs them: one read of the comments for all, given by
+/// `comments`, which is not called without a project; the leases; the closed issues once, only when a report needs
+/// them (`closed_issues_needed`, #230/V12). The comments and the closed issues are read while the folders' state
+/// files and git are read, each folder in a thread of its own. The findings and the warnings come in the projects'
+/// order.
+///
+/// **Declared difference from the prototype:** it reads the closed issues for any report, and says it could not where
+/// the first report was; here they are read, and their failure said, only where a report needs them. The findings are
+/// the same.
+///
+/// # Errors
+///
+/// The comments did not read.
+pub fn compute(
+    tracked: &Tracked,
+    projects: &[Project],
+    mode: Mode,
+    now: DateTime<Utc>,
+    thresholds: &Thresholds,
+    comments: impl FnOnce() -> Result<Vec<CommentedIssue>, String>,
+) -> Result<Outcome, String> {
+    let open: BTreeMap<u64, Option<Status>> = tracked
+        .tasks
+        .iter()
+        .map(|task| (task.number, task.status))
+        .collect();
+    let mut warnings = vec![checks::warning("approved_history", &[])];
+    let leases = match live_leases() {
+        Ok(leases) => Some(leases),
+        Err(error) => {
+            warnings.push(checks::warning("leases_unread", &[("error", &error)]));
+            None
+        }
+    };
+    let project_field = tracked.config.project_field_configured;
+    if !project_field {
+        warnings.push(checks::warning(
+            "project_field_unset",
+            &[("field", &project_field_name())],
+        ));
+    }
+    let git = Git::resolve().ok();
+    let folders: Vec<Folder> = projects.iter().map(Folder::read).collect();
+    let open_now: BTreeSet<u64> = tracked
+        .tasks
+        .iter()
+        .filter(|task| task.state == IssueState::Open)
+        .map(|task| task.number)
+        .collect();
+    let needed_at = folders.iter().position(|folder| {
+        checks::closed_issues_needed(&folder.reports, |n| open_now.contains(&n), None)
+    });
+    let (states, closed, comments) = std::thread::scope(|scope| {
+        let closed = needed_at.map(|_| {
+            scope.spawn(|| {
+                tracked
+                    .tracker
+                    .closed_issues()
+                    .map_err(|error| error.to_string())
+            })
+        });
+        let states: Vec<_> = folders
+            .iter()
+            .map(|folder| scope.spawn(|| folder.state(mode, git.as_ref())))
+            .collect();
+        // The comments read here, while the folders and the closed issues read in their threads.
+        let comments = if projects.is_empty() {
+            Ok(Vec::new())
+        } else {
+            comments()
+        };
+        let states: Vec<StateFiles> = states
+            .into_iter()
+            .map(|state| state.join().expect("a folder's read does not panic"))
+            .collect();
+        let closed =
+            closed.map(|read| read.join().expect("the closed issues' read does not panic"));
+        (states, closed, comments)
+    });
+    let comments = comments?;
+    let mut closed_warning = None;
+    let facts = match closed {
+        Some(Ok(closed)) => Some(issue_facts(closed, &tracked.tasks)),
+        Some(Err(error)) => {
+            closed_warning = Some(checks::warning("closed_unread", &[("error", &error)]));
+            None
+        }
+        None => None,
+    };
+    let mut findings = Vec::new();
+    for (index, (folder, state)) in folders.iter().zip(&states).enumerate() {
+        let mut inputs = ProjectInputs {
+            project: &folder.project.id,
+            open: open.clone(),
+            issues: Some(&tracked.tasks),
+            comments: Some(&comments),
+            live_leases: leases.as_ref(),
+            project_field,
+            ..ProjectInputs::default()
+        };
+        if folder.path.is_none() {
+            warnings.push(checks::warning(
+                "folder_missing",
+                &[("project", &folder.project.id)],
+            ));
+            findings.extend(checks::check_project(&inputs, now, thresholds));
+            continue;
+        }
+        warnings.extend(state.warning.clone());
+        if needed_at == Some(index) {
+            warnings.extend(closed_warning.take());
+        }
+        let known = facts
+            .as_ref()
+            .filter(|map| !map.is_empty() && !folder.reports.is_empty());
+        let all_decisions: Vec<(String, Option<String>)> = folder
+            .decisions
+            .iter()
+            .map(|(path, text)| (path.clone(), Some(text.clone())))
+            .collect();
+        inputs.state = state.state.as_deref();
+        inputs.previous_state = state.previous.as_deref();
+        inputs.questions = state.questions.as_deref();
+        inputs.with_report = Some(&folder.with_report);
+        inputs.remaining = known.map(|issues| RemainingInputs {
+            reports: &folder.reports,
+            decisions: &folder.decisions,
+            issues,
+        });
+        inputs.absolute = Some(AbsoluteInputs {
+            reports: &folder.absolute_reports,
+            decisions: Some(&all_decisions),
+        });
+        findings.extend(checks::check_project(&inputs, now, thresholds));
+    }
+    Ok(Outcome { findings, warnings })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn files_read_as_python_s_text_mode_and_the_globs_match_as_its() {
+        assert_eq!(universal("a\r\nb\rc\n"), "a\nb\nc\n");
+        let dir = std::env::temp_dir().join(format!("regia-runtime-checks-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        for name in ["b.md", "a.md", "c.txt", "x-1.md", "x-.md"] {
+            std::fs::write(dir.join(name), "t\r\n").unwrap();
+        }
+        assert_eq!(names(&dir, "", ".md"), ["a.md", "b.md", "x-.md", "x-1.md"]);
+        assert_eq!(names(&dir, "x-", ".md"), ["x-.md", "x-1.md"]);
+        assert_eq!(read_text(&dir, "a.md", false).as_deref(), Some("t\n"));
+        assert_eq!(read_text(&dir, "a.md", true).as_deref(), Some("t\r\n"));
+        assert_eq!(read_text(&dir, "none.md", false), None);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+}

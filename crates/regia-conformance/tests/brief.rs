@@ -7,21 +7,48 @@ use std::path::PathBuf;
 use regia_conformance::{
     Case, SYNTHETIC_URLS, bin_dir, fake_gh_for_run, fixture_for_rust, foreign_urls,
     foreign_urls_in_tree, json_diff, prepare_state_dir, project_query, read_json, regia_binary,
-    run_rust, take_not_ported, translate_python,
+    run_case_on_dossier, run_rust, take_not_ported, translate_python, unplace_json, without_checks,
 };
 use regia_identity::env_var;
 use serde_json::{Value, json};
+
+/// What the Rust brief declares it does not produce on a fixture: the prototype's checks it does not run, and the
+/// warning on Codex's token, whose probes a fixture's configuration does not consent to (#450).
+fn not_ported_on_a_fixture() -> Vec<String> {
+    let mut expected = regia_core::brief::not_ported();
+    expected.push("token_codex".to_owned());
+    expected
+}
 
 /// The Rust brief, with its declaration of what is not ported checked and removed.
 fn rust_brief(label: &str, case: &Case, responses: &std::path::Path) -> Value {
     let mut rust = run_rust(label, &case.spec.args, responses).expect("the Rust brief runs");
     let not_ported = take_not_ported(&mut rust).expect("the marker");
-    assert_eq!(not_ported, ["controller", "dossier", "outside_tracker"]);
+    assert_eq!(not_ported, not_ported_on_a_fixture());
+    rust
+}
+
+/// The Rust brief on a case with its state folder's files and its dossier, the dossier's folder as the recording
+/// writes it, with its declaration of what is not ported checked and removed.
+fn rust_brief_on_dossier(case: &Case) -> Value {
+    let run = run_case_on_dossier(&format!("test-{}", case.name), case, |_| Vec::new());
+    assert_eq!(run.exit, Some(0), "{}: {}", case.name, run.stderr);
+    let rust: Value = serde_json::from_slice(&run.stdout).expect("the Rust brief is JSON");
+    let mut rust = match &run.dossier {
+        Some(dossier) => unplace_json(&rust, dossier),
+        None => rust,
+    };
+    let not_ported = take_not_ported(&mut rust).expect("the marker");
+    assert_eq!(not_ported, not_ported_on_a_fixture());
     rust
 }
 
 fn diff_of(case: &Case) -> Vec<String> {
-    let rust = rust_brief(&format!("test-{}", case.name), case, &case.responses_path());
+    let rust = if case.spec.dossier.is_some() || !case.spec.files.is_empty() {
+        rust_brief_on_dossier(case)
+    } else {
+        rust_brief(&format!("test-{}", case.name), case, &case.responses_path())
+    };
     let python = translate_python(&case.command_name(), &case.python_output())
         .expect("the table covers the output");
     json_diff(&rust, &python)
@@ -111,6 +138,135 @@ fn the_cases_exercise_what_they_claim() {
         of_21(&filtered, "unblocks"),
         json!(0),
         "#22 and #29 are in Inbox: no approved work"
+    );
+}
+
+/// The full case fills every section of this machine the recording can hold (#450, #476/V4), and only with the
+/// checks this engine runs: the prototype's brief needs no normalization to compare.
+#[test]
+fn the_full_case_fills_the_sections_of_this_machine() {
+    let full = translate_python("brief", &Case::named("full").python_output()).unwrap();
+    let controller = &full["controller"];
+    assert_eq!(
+        controller["stale"], true,
+        "a last run older than three intervals"
+    );
+    assert_eq!(controller["budget"]["rounds"], 3);
+    let names = |key: &str| -> Vec<Value> {
+        controller[key]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|entry| entry["name"].clone())
+            .collect()
+    };
+    assert_eq!(names("to_open"), [json!("dailies")], "today's only");
+    assert_eq!(names("precedente_aperta"), [json!("morning")]);
+    assert_eq!(
+        controller["to_resume"][0]["host_command"],
+        "host resume s-fixture-1"
+    );
+    let problems: Vec<&Value> = full["dossier"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|warning| &warning["problem"])
+        .collect();
+    assert_eq!(
+        problems,
+        [&json!("not_pushed"), &json!("branch_not_pushed")]
+    );
+    let branch = &full["dossier"][1];
+    assert_eq!(
+        (&branch["task"], &branch["never_pushed"], &branch["ahead"]),
+        (&json!(5), &json!(true), &json!(1))
+    );
+    let alpha = &full["outside_tracker"]["alpha"];
+    assert_eq!((&alpha["total"], &alpha["more"]), (&json!(11), &json!(1)));
+    let not_run: Vec<String> = regia_core::brief::CHECKS_NOT_PORTED
+        .iter()
+        .map(|check| (*check).to_owned())
+        .collect();
+    let checks: Vec<&str> = alpha["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|item| item["check"].as_str().unwrap())
+        .collect();
+    assert!(
+        checks
+            .iter()
+            .all(|check| !not_run.iter().any(|id| id == check)),
+        "a check this engine does not run found something: {checks:?}"
+    );
+    // The product asks `gh` what the prototype asked when it was recorded (`record` prints two calls): a page of
+    // the list and the recent comments the checks read; no closed issue, since no report needs one (#230/V12). The
+    // walk of the cursors is #572's declared difference, counted apart.
+    let run = run_case_on_dossier("test-full-calls", &Case::named("full"), |_| Vec::new());
+    assert_eq!(run.exit, Some(0), "{}", run.stderr);
+    let log = std::fs::read_to_string(run.state.join("fake-gh").join("calls.log")).unwrap();
+    let mut calls: Vec<&str> = log
+        .lines()
+        .filter(|call| !call.contains("-walk "))
+        .collect();
+    calls.sort_unstable();
+    assert_eq!(calls, ["comments 0", "issues 0"], "{log}");
+}
+
+/// `live-check`'s one normalization of the brief (#450): only the findings of the checks the Rust brief does not run
+/// go, a project is cut again as the brief cuts it, and what is left untouched stays as the prototype wrote it.
+#[test]
+fn live_check_takes_away_only_the_checks_not_ported_and_cuts_as_the_brief() {
+    let finding = |project: &str, check: &str, n: u64| json!({"check": check, "project": project, "where": format!("#{n}"), "text": "t", "why": "w", "url": null});
+    let findings = vec![
+        finding("alpha", "report-fields", 1),
+        finding("alpha", "inbox-stale", 2),
+        finding("alpha", "inbox-stale", 3),
+        finding("alpha", "harness-path", 4),
+        finding("alpha", "inbox-stale", 5),
+        finding("beta", "harness-path", 6),
+        finding("gamma", "inbox-stale", 7),
+        finding("delta", "harness-missing", 8),
+    ];
+    let mut brief = json!({
+        "ready": [],
+        "outside_tracker": {
+            "alpha": {"total": 5, "items": [findings[0].clone(), findings[1].clone()], "more": 3},
+            "beta": {"total": 1, "items": [findings[5].clone()], "more": 0},
+            "gamma": {"total": 1, "items": [{"written": "by the brief"}], "more": 0}
+        }
+    });
+    let checks: Vec<String> = ["report-fields", "harness-path", "harness-missing"]
+        .iter()
+        .map(|check| (*check).to_owned())
+        .collect();
+    let removed = without_checks(&mut brief, &findings, &checks);
+    assert_eq!(
+        removed.into_iter().collect::<Vec<_>>(),
+        [
+            ("harness-missing".to_owned(), 0),
+            ("harness-path".to_owned(), 2),
+            ("report-fields".to_owned(), 1)
+        ],
+        "every check named, and a project outside the section does not count"
+    );
+    assert_eq!(
+        brief["outside_tracker"]["alpha"],
+        json!({"total": 3, "items": [findings[1], findings[2]], "more": 1})
+    );
+    assert!(
+        brief["outside_tracker"].get("beta").is_none(),
+        "a project left empty goes"
+    );
+    assert_eq!(
+        brief["outside_tracker"]["gamma"]["items"][0]["written"], "by the brief",
+        "a project without those checks stays as the brief wrote it"
+    );
+    let mut alone = json!({"outside_tracker": {"beta": {"total": 1, "items": [findings[5].clone()], "more": 0}}});
+    without_checks(&mut alone, &findings, &checks);
+    assert!(
+        alone.get("outside_tracker").is_none(),
+        "an empty section goes"
     );
 }
 

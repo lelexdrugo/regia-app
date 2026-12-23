@@ -135,10 +135,10 @@ totale = { to = "total" }
 voci = { to = "items", items = "outside_tracker_item" }
 altre = { to = "more" }
 
-# `controllo` stays as the prototype's check id until that slice is ported, and `testo`/`perche` are
-# prose in the prototype's language: data, not contract.
+# A finding of `check` (`check.toml`), its check by the contract's id (#450). `testo`/`perche` are prose in the
+# prototype's language: data, not contract.
 [shapes.outside_tracker_item.fields]
-controllo = { to = "check" }
+controllo = { to = "check", enum = "check_id" }
 progetto = { to = "project" }
 dove = { to = "where" }
 testo = { to = "text" }

@@ -1,0 +1,260 @@
+{
+  "aspetta_me": [
+    {
+      "bloccato_da": [],
+      "bloccato_da_totale": 0,
+      "campo_progetto": null,
+      "catena": 1,
+      "ciclo": false,
+      "closedAt": null,
+      "createdAt": "2026-01-01T00:00:00Z",
+      "labels": [
+        "progetto:alpha"
+      ],
+      "maturita": null,
+      "number": 5,
+      "obiettivo": false,
+      "parent": 1,
+      "progetto": "alpha",
+      "sblocca": 0,
+      "sblocca_totale": 0,
+      "state": "OPEN",
+      "stateReason": null,
+      "stato": "Proposta",
+      "sub": [],
+      "title": "a proposal for the owner",
+      "updatedAt": "2026-01-02T03:04:05Z",
+      "url": "https://tracker.invalid/issues/5"
+    },
+    {
+      "bloccato_da": [],
+      "bloccato_da_totale": 0,
+      "campo_progetto": null,
+      "catena": 1,
+      "ciclo": false,
+      "closedAt": null,
+      "createdAt": "2026-01-01T00:00:00Z",
+      "labels": [
+        "progetto:alpha"
+      ],
+      "maturita": null,
+      "number": 6,
+      "obiettivo": false,
+      "parent": 1,
+      "progetto": "alpha",
+      "sblocca": 0,
+      "sblocca_totale": 0,
+      "state": "OPEN",
+      "stateReason": null,
+      "stato": "Decisione",
+      "sub": [],
+      "title": "a decision for the owner",
+      "updatedAt": "2026-01-02T03:04:05Z",
+      "url": "https://tracker.invalid/issues/6"
+    }
+  ],
+  "controller": {
+    "budget": {
+      "allarme": true,
+      "da": "2026-01-10T06:00:00+00:00",
+      "giri": 3,
+      "motivo": "the probe did not answer"
+    },
+    "da_aprire": [
+      {
+        "cartella": "/fake/alpha",
+        "esito": "non-aperta",
+        "giorno": "2026-01-10",
+        "motivo": "no window to open it in",
+        "nome": "dailies",
+        "prompt": "do the dailies",
+        "tentativi": 2
+      }
+    ],
+    "da_riprendere": [
+      {
+        "adapter": "cli",
+        "agente": "claude",
+        "cartella": "/fake/alpha",
+        "comando_orca": "host resume s-fixture-1",
+        "come": "",
+        "motivo": "the quota ran out",
+        "origine": "step",
+        "progetto": "alpha",
+        "riprende": "2026-01-10T12:00:00+00:00",
+        "sessione": "s-fixture-1",
+        "sessione_orca": "h-fixture-1",
+        "transcript": "/fake/transcripts/s-fixture-1.jsonl"
+      }
+    ],
+    "precedente_aperta": [
+      {
+        "aperta_dal": "2026-01-09",
+        "giorno": "2026-01-10",
+        "nome": "morning"
+      }
+    ],
+    "ultimo_giro": "2026-01-10T08:00:00+00:00",
+    "vecchio": true
+  },
+  "dossier": [
+    {
+      "avanti": 1,
+      "branch": "main",
+      "cartella": "{dossier}",
+      "problema": "non-pushati",
+      "progetto": "alpha"
+    },
+    {
+      "avanti": 1,
+      "branch": "regia-5-a-proposal",
+      "cartella": "{dossier}",
+      "mai_pushato": true,
+      "problema": "branch-non-pushato",
+      "progetto": "alpha",
+      "task": 5
+    }
+  ],
+  "fuori_dal_tracker": {
+    "alpha": {
+      "altre": 1,
+      "totale": 11,
+      "voci": [
+        {
+          "controllo": "stato-senza-issue",
+          "dove": ".regia/stato.md:3",
+          "perche": "domanda al titolare senza un #N in Proposta o Decisione",
+          "progetto": "alpha",
+          "testo": "✋ una proposta aspetta il titolare"
+        },
+        {
+          "controllo": "stato-senza-issue",
+          "dove": ".regia/stato.md:4",
+          "perche": "domanda al titolare senza un #N in Proposta o Decisione",
+          "progetto": "alpha",
+          "testo": "✋ una scelta sul piano"
+        },
+        {
+          "controllo": "stato-senza-issue",
+          "dove": ".regia/stato.md:5",
+          "perche": "domanda al titolare senza un #N in Proposta o Decisione",
+          "progetto": "alpha",
+          "testo": "✋ una scelta sulle prove"
+        },
+        {
+          "controllo": "stato-senza-issue",
+          "dove": ".regia/stato.md:6",
+          "perche": "domanda al titolare senza un #N in Proposta o Decisione",
+          "progetto": "alpha",
+          "testo": "✋ una scelta sui tempi"
+        },
+        {
+          "controllo": "stato-senza-issue",
+          "dove": ".regia/stato.md:7",
+          "perche": "domanda al titolare senza un #N in Proposta o Decisione",
+          "progetto": "alpha",
+          "testo": "✋ una scelta sui nomi"
+        },
+        {
+          "controllo": "stato-senza-issue",
+          "dove": ".regia/stato.md:8",
+          "perche": "domanda al titolare senza un #N in Proposta o Decisione",
+          "progetto": "alpha",
+          "testo": "✋ una scelta sulle fonti"
+        },
+        {
+          "controllo": "stato-senza-issue",
+          "dove": ".regia/stato.md:9",
+          "perche": "domanda al titolare senza un #N in Proposta o Decisione",
+          "progetto": "alpha",
+          "testo": "✋ una scelta sul formato"
+        },
+        {
+          "controllo": "domande-aperte-senza-issue",
+          "dove": "docs/open-questions.md:3",
+          "perche": "casella aperta senza un #N: senza, è solo una domanda",
+          "progetto": "alpha",
+          "testo": "una domanda senza numero"
+        },
+        {
+          "controllo": "inbox-ferma",
+          "dove": "#2",
+          "perche": "in Inbox da 21 giorni (soglia 7)",
+          "progetto": "alpha",
+          "testo": "an idea waiting in the inbox",
+          "url": "https://tracker.invalid/issues/2"
+        },
+        {
+          "controllo": "approvato-mai-partito",
+          "dove": "#3",
+          "perche": "Approvato da almeno 40 giorni (soglia 21), nessun report",
+          "progetto": "alpha",
+          "testo": "an approved task never started",
+          "url": "https://tracker.invalid/issues/3"
+        }
+      ]
+    }
+  },
+  "in_corso": [
+    {
+      "bloccato_da": [],
+      "bloccato_da_totale": 0,
+      "campo_progetto": null,
+      "closedAt": null,
+      "createdAt": "2026-01-01T00:00:00Z",
+      "labels": [
+        "progetto:alpha"
+      ],
+      "maturita": null,
+      "number": 4,
+      "obiettivo": false,
+      "parent": 1,
+      "progetto": "alpha",
+      "state": "OPEN",
+      "stateReason": null,
+      "stato": "In corso",
+      "sub": [],
+      "title": "a task in progress with no live lease",
+      "updatedAt": "2026-01-01T00:00:00Z",
+      "url": "https://tracker.invalid/issues/4"
+    }
+  ],
+  "per_progetto": {
+    "alpha": {
+      "Approvato": 1,
+      "Decisione": 1,
+      "In corso": 1,
+      "Inbox": 1,
+      "Proposta": 1
+    }
+  },
+  "pronti": [
+    {
+      "bloccato_da": [],
+      "bloccato_da_totale": 0,
+      "campo_progetto": null,
+      "catena": 1,
+      "ciclo": false,
+      "closedAt": null,
+      "createdAt": "2025-12-01T09:00:00Z",
+      "labels": [
+        "progetto:alpha",
+        "maturità:pronto"
+      ],
+      "maturita": "pronto",
+      "number": 3,
+      "obiettivo": false,
+      "parent": 1,
+      "progetto": "alpha",
+      "sblocca": 0,
+      "sblocca_totale": 0,
+      "state": "OPEN",
+      "stateReason": null,
+      "stato": "Approvato",
+      "sub": [],
+      "title": "an approved task never started",
+      "updatedAt": "2026-01-02T03:04:05Z",
+      "url": "https://tracker.invalid/issues/3"
+    }
+  ]
+}

@@ -20,10 +20,10 @@ regia-github.workspace = true
 regia-i18n.workspace = true
 regia-identity.workspace = true
 regia-store.workspace = true
+# The checks' wiring (#448), moved here so that the brief composes its section outside the tracker as `check` runs the
+# checks (#450): the paths and revisions of the dossiers' git.
+regia-exec.workspace = true
+serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
 toml.workspace = true
-
-[dev-dependencies]
-# The permission mode the controller's first start shows is the one regia-exec starts the workers with.
-regia-exec.workspace = true

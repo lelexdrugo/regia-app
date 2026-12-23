@@ -1,0 +1,13 @@
+{
+  "log": [
+    "b768cd0d3ac05505c711cd0caa007feb78d54b50 fixture: a commit not pushed",
+    "725efe48c549401aa152c2c249cc3d3b07fd68a6 fixture: the dossier before the run"
+  ],
+  "remote": [
+    "725efe48c549401aa152c2c249cc3d3b07fd68a6 fixture: the dossier before the run"
+  ],
+  "remote_refs": [
+    "refs/heads/main"
+  ],
+  "status": []
+}

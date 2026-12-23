@@ -26,7 +26,8 @@ use crate::pystr;
 pub use paths::{absolute_paths, decisions_over_cap};
 pub use remaining::{
     Destination, IssueFacts, ReconciliationRow, Reconciliations, ReportRemaining,
-    classify_destination, read_reconciliations, read_report, remaining_unreconciled,
+    classify_destination, closed_issues_needed, read_reconciliations, read_report,
+    remaining_unreconciled,
 };
 pub use state::{open_questions, segments, state_lines_removed, state_without_issue};
 pub use tracker::{

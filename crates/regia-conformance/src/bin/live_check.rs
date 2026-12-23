@@ -4,8 +4,11 @@
 //! prints only JSON paths and counts, with project ids, registry keys and table errors redacted, and writes
 //! nothing. Neither stdout nor stderr of either side is ever printed, only that a run failed. The tracker
 //! can change between the two reads, hence the retries. Sections the Rust brief declares as not ported are
-//! excluded by that declaration. The Rust side runs without `REGIA_TODAY`, on the real clock, as the
-//! prototype does (a difference of `TZ` on Windows is declared on `BriefOptions::today`).
+//! excluded by that declaration. The checks it declares as `outside_tracker:<id>` are the one normalization of the
+//! brief (#450): the Python side's section outside the tracker is rebuilt from the prototype's `check --json` without
+//! their findings ([`without_checks`]), and how many it took away, check by check, is printed. The Rust side runs
+//! without `REGIA_TODAY`, on the real clock, as the prototype does (a difference of `TZ` on Windows is declared on
+//! `BriefOptions::today`).
 //!
 //!     ./target/debug/live-check --dossier <path> [--python <interpreter>]
 //!
@@ -15,8 +18,8 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use regia_conformance::{
-    json_diff, live_python_launch, live_rust_launch, regia_binary, take_not_ported,
-    translate_python,
+    NOT_PORTED_CHECK, json_diff, live_python_launch, live_rust_launch, regia_binary,
+    take_not_ported, translate_python, without_checks,
 };
 use regia_facade::{PythonPrototype, Table};
 use serde_json::Value;
@@ -25,7 +28,7 @@ use serde_json::Value;
 mod plan_names;
 
 /// The keys of the contract a difference path may name; any other key is data and is redacted.
-const CONTRACT_KEYS: [&str; 49] = [
+const CONTRACT_KEYS: &[&str] = &[
     "waiting_on_owner",
     "ready",
     "in_progress",
@@ -75,6 +78,54 @@ const CONTRACT_KEYS: [&str; 49] = [
     "inbox_hidden",
     "edges_lost",
     "mermaid",
+    // The brief's sections of this machine (#450).
+    "controller",
+    "last_round",
+    "stale",
+    "budget",
+    "rounds",
+    "since",
+    "reason",
+    "alarm",
+    "to_open",
+    "name",
+    "day",
+    "outcome",
+    "prompt",
+    "attempts",
+    "precedente_aperta",
+    "aperta_dal",
+    "to_resume",
+    "resumes",
+    "how",
+    "host_command",
+    "origin",
+    "surface",
+    "service",
+    "host_session",
+    "transcript",
+    "token_codex",
+    "dossier",
+    "problem",
+    "branch",
+    "ahead",
+    "detail",
+    "repo",
+    "task",
+    "never_pushed",
+    "expected",
+    "sede",
+    "outside_tracker",
+    "total",
+    "items",
+    "more",
+    "check",
+    "where",
+    "text",
+    "why",
+    "standup",
+    "audio",
+    "value",
 ];
 
 /// A difference path without its value, each key that is not the contract's as `<key>`.
@@ -152,10 +203,32 @@ impl Sides<'_> {
             let mut python = self.python(args)?;
             let mut rust = self.rust(args)?;
             let mut excluded = Vec::new();
+            let mut taken = String::new();
             if args[0] == "brief" {
-                let not_ported = take_not_ported(&mut rust)?;
+                let (checks, keys): (Vec<String>, Vec<String>) = take_not_ported(&mut rust)?
+                    .into_iter()
+                    .partition(|key| key.starts_with(NOT_PORTED_CHECK));
+                let checks: Vec<String> = checks
+                    .iter()
+                    .map(|key| key[NOT_PORTED_CHECK.len()..].to_owned())
+                    .collect();
+                if !checks.is_empty() && python.get("outside_tracker").is_some() {
+                    let report = self.python(&strings(&["check", "--json"]))?;
+                    let findings = report["findings"]
+                        .as_array()
+                        .ok_or("check printed no findings")?;
+                    let removed = without_checks(&mut python, findings, &checks);
+                    let removed: Vec<String> = removed
+                        .iter()
+                        .map(|(check, n)| format!("{check}={n}"))
+                        .collect();
+                    taken = format!(
+                        "; outside_tracker without the checks not ported: {}",
+                        removed.join(" ")
+                    );
+                }
                 let object = python.as_object_mut().ok_or("the brief is not an object")?;
-                excluded = not_ported
+                excluded = keys
                     .into_iter()
                     .filter(|key| object.remove(key).is_some())
                     .collect();
@@ -170,7 +243,7 @@ impl Sides<'_> {
             }
             last = json_diff(&rust, &python);
             println!(
-                "{label}: attempt {attempt}: {} differences; {}{}",
+                "{label}: attempt {attempt}: {} differences; {}{taken}{}",
                 last.len(),
                 counts(&rust),
                 if excluded.is_empty() {
@@ -199,12 +272,24 @@ fn counts(value: &Value) -> String {
                 .iter()
                 .map(|key| format!("{key}={}", value[key].as_array().map_or(0, Vec::len)))
                 .collect();
+            let length = |key: &str| value[key].as_array().map_or(0, Vec::len);
+            let present = |key: &str| usize::from(!value[key].is_null());
+            let outside: u64 = value["outside_tracker"].as_object().map_or(0, |section| {
+                section
+                    .values()
+                    .filter_map(|entry| entry["total"].as_u64())
+                    .sum()
+            });
             format!(
-                "{}; projects={}",
+                "{}; projects={}; controller={} token_codex={} dossier={} outside_tracker={outside} standup={}",
                 sections.join(" "),
                 value["by_project"]
                     .as_object()
-                    .map_or(0, serde_json::Map::len)
+                    .map_or(0, serde_json::Map::len),
+                present("controller"),
+                present("token_codex"),
+                length("dossier"),
+                present("standup")
             )
         }
         Value::Object(object) if object.contains_key("nodes") => {

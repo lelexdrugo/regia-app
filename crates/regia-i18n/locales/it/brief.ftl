@@ -10,9 +10,30 @@ brief-by-project = Per progetto
 brief-nothing = (niente)
 brief-loading = Caricamento del brief…
 brief-error = Impossibile leggere il brief: { $reason }
-brief-partial = Qui non si vedono gli avvisi del controller, dei dossier e di ciò che è fuori dal tracker.
 brief-cycle = Task che dipendono l'uno dall'altro in un ciclo: { $reason }
 brief-truncated = Dipendenze lette solo in parte: { $reason }
+
+## The CLI's own (#450): the words of each entry of the JSON. The code joins the parts of a line, and what others
+## wrote (titles, folders, reasons, prompts) is shown beside these words, never inside them.
+
+brief-blocked-by = bloccato da { $tasks }
+brief-parent = padre #{ $n }
+brief-codex = Codex: { $warning }
+brief-controller-held = Non aperta oggi:
+brief-controller-held-why = la chat aperta il { $day } non ha ancora il suo file di chiusura. Chiudila, oppure apri subito la nuova con `{ -product } dailies start --force`.
+brief-child-waits = #{ $child } aspetta il padre #{ $parent }, ma l'arco dal figlio al padre chiuderebbe un ciclo, o ne allargherebbe uno già scritto, quindi non conta.
+brief-dossier-repo = in { $repo }
+brief-dossier-never-pushed = mai inviato
+brief-dossier-expected = atteso: aspetta il gate
+brief-dossier-clone-site = atteso dove lo dice il registro
+brief-dossier-clone-beside = atteso accanto alla cartella del progetto
+brief-standup = Standup del { $date }:
+brief-standup-done = fatto
+brief-standup-checks_failed = controlli falliti
+brief-standup-summary_failed = sintesi fallita
+brief-standup-script_failed = copione fallito
+brief-standup-collection_failed = raccolta fallita
+brief-standup-skipped_for_budget = saltato per il budget
 
 ## The app's own.
 

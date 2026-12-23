@@ -3,17 +3,19 @@
 
 use std::path::PathBuf;
 
-use regia_core::{
-    Brief, BriefOptions, Registry, Tracker, TrackerBinding, TrackerConfigV1, TrackerError, V1Error,
-    build_brief, parse_date,
-};
+use regia_core::{Registry, Tracker, TrackerBinding, TrackerConfigV1, TrackerError, V1Error};
 use regia_github::GhTracker;
 use regia_i18n::{Catalog, Language};
-use regia_identity::{config_dir, env_var, prototype_env_var, state_dir};
+use regia_identity::{config_dir, prototype_env_var, state_dir};
 
+pub mod brief;
+pub mod checks;
+pub mod clock;
 pub mod console;
 pub mod decision;
 mod moviola;
+
+pub use brief::{BriefNote, load_brief, load_brief_noting};
 
 pub use decision::{
     DecideError, DecisionRequest, Prepared, TaskDetail, context_pack, load_task, pack_of, prepare,
@@ -39,6 +41,9 @@ pub enum BriefError {
     Tracker(#[from] TrackerError),
     #[error("{name} is `{value}`, not a date YYYY-MM-DD")]
     Today { name: String, value: String },
+    /// `REGIA_NOW` is not an instant with its offset.
+    #[error("{0}")]
+    Clock(String),
 }
 
 /// Why the folder of a project was not read. The reasons of `checkpoint` and `step finish` repeat it.
@@ -81,29 +86,6 @@ pub fn project_folder(project: &str) -> Result<String, FolderError> {
         }
     }
     Err(FolderError::Unknown(project.to_owned()))
-}
-
-pub fn load_brief(options: &BriefOptions) -> Result<Brief, BriefError> {
-    // `REGIA_TODAY` makes the brief count due dates from another day: the conformance fixtures are recorded
-    // on a fixed one. A value that is not a date is an error, never the clock in its place. Without it the
-    // day is the system's clock in the system's zone, and `TZ` does not change it on Windows (`BriefOptions::today`).
-    let mut options = options.clone();
-    let name = env_var("TODAY");
-    if let (None, Ok(value)) = (options.today, std::env::var(&name)) {
-        options.today = Some(parse_date(&value).ok_or(BriefError::Today { name, value })?);
-    }
-    let config = TrackerConfigV1::load(
-        state_dir().as_deref(),
-        dossier_dir().as_deref(),
-        config_dir().as_deref(),
-    )?;
-    let binding = TrackerBinding::new(&config)?;
-    let raw = GhTracker::new(&config).open_issues()?;
-    let tasks = raw
-        .into_iter()
-        .map(|issue| binding.resolve(issue))
-        .collect::<Result<Vec<_>, _>>()?;
-    Ok(build_brief(tasks, &binding, &options))
 }
 
 #[cfg(test)]
