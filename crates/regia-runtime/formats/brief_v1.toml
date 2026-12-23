@@ -1,0 +1,22 @@
+# Format v1 of what the brief reads on this machine besides the controller's files and the dossiers (#450): the
+# prototype's words of the last standup (#605 of the dossier). The standup's generator writes them, so they are
+# data, not identifiers.
+version = 1
+
+[standup]
+# The suffix of the prototype's variable that moves the standups' folder, and the folder under the home without it.
+variable = "STANDUP_DIR"
+home_folder = ["Experiment_Data", "regia-standup"]
+# Each standup is a folder named by its day, with this file in it.
+file = "esito.json"
+outcome = "esito"
+audio = "audio"
+
+# The prototype's `STANDUP_ESITI`, by the contract's provisional names (#223): `table/brief.toml`.
+[standup.outcomes]
+done = "fatto"
+checks_failed = "controlli-falliti"
+summary_failed = "sintesi-fallita"
+script_failed = "copione-fallito"
+collection_failed = "raccolta-fallita"
+skipped_for_budget = "saltato-budget"

@@ -1,0 +1,31 @@
+{
+  "_note": "Synthetic. Two products for nu, whose AGENTS.md lists another: the products' line of the field is replaced in place, the rest byte for byte.",
+  "scenario": "locations",
+  "args": [
+    "project",
+    "set",
+    "--project",
+    "nu",
+    "--products",
+    "example/nu-app,nu-lib",
+    "--json"
+  ],
+  "python": [
+    "--json",
+    "progetto",
+    "set",
+    "--progetto",
+    "nu",
+    "--prodotti",
+    "example/nu-app,nu-lib"
+  ],
+  "dossier": {
+    "git": false,
+    "files": {
+      "AGENTS.md": "# A synthetic dossier\n\n## Commands\n- none\n\n## Where the truth lives\n- The plan is in the tracker.\n- I prodotti stanno in repo separati: `example/old-app`. Prima di modificarne uno leggi il suo `AGENTS.md`.\n\n## Definition of done\n- tests pass\n"
+    }
+  },
+  "written": [
+    "AGENTS.md"
+  ]
+}

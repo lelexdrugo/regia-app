@@ -26,6 +26,16 @@ output = "check_report"
 # Added after #442 (#283, #36 of the dossier): provisional names, for the gate of the names (#223) with the rest.
 "percorso-assoluto" = "absolute-path"
 "decisioni-oltre-tetto" = "decisions-over-cap"
+# The prototype's checks this engine does not run yet (#450): named so that the brief's section outside the tracker
+# reads through the table, and declared in the brief's `not_ported` as `outside_tracker:<id>`. Provisional names from
+# §10.4 of the names map, for the gate of the names (#223).
+"report-campi" = "report-fields"
+"credenziale-in-prove" = "credential-in-evidence"
+"harness-mancante" = "harness-missing"
+"harness-claude-md" = "harness-claude-md"
+"harness-percorso" = "harness-path"
+"harness-stantio" = "harness-stale"
+"dispatch-fuori-perimetro" = "dispatch-out-of-scope"
 
 [shapes.check_report.fields]
 voci = { to = "findings", items = "check_finding" }

@@ -7,10 +7,15 @@
   // One answer of the core fills every block, and each block says its own state: waiting, not read, empty, or its
   // rows. A block this version does not read (`not_ported`) is not drawn: the app shows what it has (#824). `data-brief` on the screen is the marker of the first brief
   // on screen (lib/brief.ts).
+  //
+  // Two phases (#450): the queue comes first, with what the controller left; the dossiers and the commitments outside
+  // the tracker come after, from a second answer, below the queue. Until it comes a line says what is being checked,
+  // where those blocks will be, so neither the queue nor the focus moves; if it fails, the line says so and the queue
+  // stays. `data-machine` on the screen is its marker.
   import { onMount, tick, untrack } from "svelte";
 
-  import type { BriefView, DossierView, OutsideTrackerView } from "../lib/bindings";
-  import { clock, day, finding, groups, type Marker, problem, type Ranked } from "../lib/brief";
+  import type { BriefView, DossierView, MachineSectionsView, OutsideTrackerView } from "../lib/bindings";
+  import { clock, day, finding, groups, type MachineMarker, type Marker, problem, type Ranked } from "../lib/brief";
   import { queue } from "../lib/daily.svelte";
   import { type Decisions, type Done, fromJournal } from "../lib/decisions.svelte";
   import type { Catalog } from "../lib/i18n";
@@ -20,40 +25,80 @@
 
   interface Props {
     strings: Catalog;
+    /** The first phase: the queue and what the controller left. */
     load: () => Promise<BriefView>;
+    /** The second phase (#450): the sections of this machine that take long, asked once the queue is drawn. */
+    loadMachine: () => Promise<MachineSectionsView>;
     /** The decisions of this session (#477): they hold their tasks out of the queue, and fill «Done today». */
     decisions: Decisions;
     /** The task whose memo is open (`#/brief/<n>`), or none for the queue. */
     task?: number | null;
     /** The harness's negative control of the memo's layout (prove/limits.js). */
     fieldsFirst?: boolean;
-    /** Called once the brief, or its error, is in the DOM, and the memo when one is open. */
+    /** Called once the queue and the second phase's answer, or the brief's error, are in the DOM, and the memo when one
+     * is open. */
     onsettled?: () => void;
   }
 
-  let { strings, load, decisions, task = null, fieldsFirst = false, onsettled }: Props = $props();
+  let { strings, load, loadMachine, decisions, task = null, fieldsFirst = false, onsettled }: Props = $props();
 
   type State = { kind: "loading" } | { kind: "ready"; brief: BriefView; read: Date } | { kind: "failed"; reason: string };
   let view: State = $state({ kind: "loading" });
   let marker: Marker = $derived.by(() => view.kind);
   let sorted = $derived.by(() => (view.kind === "ready" ? groups(view.brief) : null));
 
+  /** The second phase: not asked yet (the queue is loading, or did not read), asked, or answered. */
+  type Machine =
+    | { kind: "idle" }
+    | { kind: "checking" }
+    | { kind: "ready"; sections: MachineSectionsView }
+    | { kind: "failed"; reason: string };
+  let machine: Machine = $state({ kind: "idle" });
+  let machineMarker: MachineMarker = $derived.by(() => machine.kind);
+  /** Each read of the queue's number: a second phase's answer counts only for the read it follows. */
+  let reads = 0;
+
   let memoReady = false;
 
-  /** The brief has drawn, and the memo too when one is open: what the harness and the smoke wait for. */
+  /** The brief has drawn, its second phase answered, and the memo too when one is open: what the harness and the smoke
+   * wait for. */
   function settle(): void {
-    if (view.kind !== "loading" && (task === null || memoReady)) {
+    const drawn = view.kind === "failed" || (view.kind === "ready" && machine.kind !== "checking");
+    if (drawn && (task === null || memoReady)) {
       onsettled?.();
     }
   }
 
   async function read(): Promise<void> {
+    const mine = ++reads;
     view = { kind: "loading" };
+    machine = { kind: "idle" };
     try {
       view = { kind: "ready", brief: await load(), read: new Date() };
+      machine = { kind: "checking" };
     } catch (error) {
       view = { kind: "failed", reason: String(error) };
     }
+    await tick();
+    settle();
+    if (view.kind === "ready") {
+      void readMachine(mine);
+    }
+  }
+
+  /** The second phase, for the read `mine`: its answer fills the blocks below the queue, and nothing above them. */
+  async function readMachine(mine: number): Promise<void> {
+    machine = { kind: "checking" };
+    let answer: Machine;
+    try {
+      answer = { kind: "ready", sections: await loadMachine() };
+    } catch (error) {
+      answer = { kind: "failed", reason: String(error) };
+    }
+    if (mine !== reads) {
+      return;
+    }
+    machine = answer;
     await tick();
     settle();
   }
@@ -115,8 +160,13 @@
     return new Intl.NumberFormat(strings.language).format(n);
   }
 
-  function outside(brief: BriefView): [string, OutsideTrackerView][] {
-    return Object.entries(brief.outside_tracker);
+  function outside(sections: MachineSectionsView): [string, OutsideTrackerView][] {
+    return Object.entries(sections.outside_tracker);
+  }
+
+  /** Retry of the second phase alone: the queue stays as it is, and the core reads the rest of the same read again. */
+  function retryMachine(): void {
+    void readMachine(reads);
   }
 
   function dossierLine(warning: DossierView): string {
@@ -148,7 +198,7 @@
   </section>
 {/snippet}
 
-<div class="screen" data-brief={marker} aria-busy={view.kind === "loading"}>
+<div class="screen" data-brief={marker} data-machine={machineMarker} aria-busy={view.kind === "loading"}>
   {#if task !== null}
     {#key task}
       <Memo
@@ -246,16 +296,27 @@
     {@render group("brief-ready", sorted?.ready ?? null, "brief-ready-empty", false)}
     {@render group("brief-in-progress", sorted?.inProgress ?? null, "brief-running-empty", false)}
 
-    {#if view.kind === "ready"}
-      {@const brief = view.brief}
-      {#if brief.dossier.length > 0}
+    {#if view.kind === "ready" && machine.kind === "checking"}
+      <div class="qgroup"><p class="note" role="status">{strings.message("brief-checking")}</p></div>
+    {:else if view.kind === "ready" && machine.kind === "failed"}
+      <div class="error-box" role="status">
+        <span class="alert-icon" aria-hidden="true"></span>
+        <p>
+          <span>{strings.message("brief-checking-failed")}</span>
+          <span data-raw>{machine.reason}</span>
+        </p>
+        <button type="button" class="btn" onclick={retryMachine}>{strings.message("error-retry")}</button>
+      </div>
+    {:else if view.kind === "ready" && machine.kind === "ready"}
+      {@const sections = machine.sections}
+      {#if sections.dossier.length > 0}
         <section class="qgroup">
           <header class="qgroup-head">
             <h2>{strings.message("brief-dossiers")}</h2>
-            <span class="count">{count(brief.dossier.length)}</span>
+            <span class="count">{count(sections.dossier.length)}</span>
           </header>
           <ul class="mini">
-              {#each brief.dossier as warning, index (index)}
+              {#each sections.dossier as warning, index (index)}
                 <li>
                   <span class="mini-head">
                     <span class="project" data-raw title={warning.project}>{warning.project}</span>
@@ -273,8 +334,8 @@
           </ul>
         </section>
       {/if}
-      {#if outside(brief).length > 0}
-        {@const projects = outside(brief)}
+      {#if outside(sections).length > 0}
+        {@const projects = outside(sections)}
         <section class="qgroup">
           <header class="qgroup-head">
             <h2>{strings.message("brief-offtracker")}</h2>

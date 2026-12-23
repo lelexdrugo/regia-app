@@ -1,0 +1,28 @@
+{
+  "_note": "Synthetic. A product for nu, whose dossier has no AGENTS.md: a warning, and the registry written.",
+  "scenario": "locations",
+  "args": [
+    "project",
+    "set",
+    "--project",
+    "nu",
+    "--products",
+    "example/nu-lib",
+    "--json"
+  ],
+  "python": [
+    "--json",
+    "progetto",
+    "set",
+    "--progetto",
+    "nu",
+    "--prodotti",
+    "example/nu-lib"
+  ],
+  "dossier": {
+    "git": false,
+    "files": {
+      "README.md": "a dossier\n"
+    }
+  }
+}

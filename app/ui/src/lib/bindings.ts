@@ -21,9 +21,13 @@ export type BriefView = { waiting_on_owner: Array<TaskView>,
 /**
  * The tasks of `waiting_on_owner` that need a working session with the owner, in the same order.
  */
-session: Array<TaskView>, ready: Array<TaskView>, in_progress: Array<TaskView>, graph: GraphView | null, due_ignored: Array<IgnoredDueView>, controller: ControllerView | null, dossier: Array<DossierView>, 
+session: Array<TaskView>, ready: Array<TaskView>, in_progress: Array<TaskView>, graph: GraphView | null, due_ignored: Array<IgnoredDueView>, controller: ControllerView | null, 
 /**
- * Keyed by project.
+ * Empty from `get_brief`, which reads the queue only: `get_machine_sections` brings it (#450).
+ */
+dossier: Array<DossierView>, 
+/**
+ * Keyed by project. Empty from `get_brief`, as `dossier`.
  */
 outside_tracker: { [key in string]: OutsideTrackerView }, 
 /**
@@ -141,6 +145,12 @@ export type DossierProblem = "folder_missing" | "not_a_repo" | "no_remote" | "no
 export type OutsideTrackerView = { total: number, items: Array<OutsideTrackerItemView>, more: number, };
 
 export type OutsideTrackerItemView = { check: string, project: string, where: string | null, text: string, why: string | null, };
+
+export type MachineSectionsView = { dossier: Array<DossierView>, 
+/**
+ * Keyed by project.
+ */
+outside_tracker: { [key in string]: OutsideTrackerView }, };
 
 export type ControllerStatusView = { state: ControllerStateView, 
 /**

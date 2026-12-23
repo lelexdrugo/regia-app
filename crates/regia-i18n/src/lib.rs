@@ -66,6 +66,14 @@ pub struct Catalog {
     ids: Vec<String>,
 }
 
+/// An argument of [`Catalog::message_args`]: a number selects a plural variant (`[one]`), which a text never does; a
+/// text is shown as it is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Arg<'a> {
+    Text(&'a str),
+    Number(u64),
+}
+
 impl Catalog {
     /// Every file of the language. A file that does not parse, or an id two files define, is a bug in
     /// the catalog, and the tests of this crate load every language.
@@ -101,6 +109,18 @@ impl Catalog {
     pub fn message_with(&self, id: &str, name: &str, value: &str) -> String {
         let mut args = FluentArgs::new();
         args.set(name.to_owned(), value.to_owned());
+        self.format(id, Some(&args))
+    }
+
+    /// A message with several arguments, or with a number its variants select on.
+    pub fn message_args(&self, id: &str, values: &[(&str, Arg<'_>)]) -> String {
+        let mut args = FluentArgs::new();
+        for (name, value) in values {
+            match value {
+                Arg::Text(text) => args.set((*name).to_owned(), (*text).to_owned()),
+                Arg::Number(n) => args.set((*name).to_owned(), *n),
+            }
+        }
         self.format(id, Some(&args))
     }
 
@@ -355,6 +375,29 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn a_number_selects_the_plural_and_a_text_does_not() {
+        let en = Catalog::new(Language::En);
+        let count = |n| en.message_args("dossier-unpushed", &[("n", Arg::Number(n))]);
+        assert_eq!(count(1), "1 commit not pushed");
+        assert_eq!(count(3), "3 commits not pushed");
+        assert_eq!(
+            en.message_with("dossier-unpushed", "n", "1"),
+            "1 commits not pushed"
+        );
+        assert_eq!(
+            en.message_args(
+                "queue-unlocks-total",
+                &[("n", Arg::Number(7)), ("total", Arg::Number(9))]
+            ),
+            "unblocks 7 (9 with Inbox and Proposals)"
+        );
+        assert_eq!(
+            en.message_args("brief-error", &[("reason", Arg::Text("boom"))]),
+            "Couldn't read the brief: boom"
+        );
     }
 
     #[test]

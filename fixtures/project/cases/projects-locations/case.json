@@ -1,0 +1,12 @@
+{
+  "_note": "Synthetic. The locations of the clones as the registries write them: their text, the word for none included.",
+  "scenario": "locations",
+  "args": [
+    "projects",
+    "--json"
+  ],
+  "python": [
+    "--json",
+    "progetti"
+  ]
+}

@@ -3,7 +3,7 @@
   // with their slices, and a section appears only once its screen exists.
   import { onMount, tick, untrack } from "svelte";
 
-  import type { BriefView, LanguageTag, Settings as Saved, SettingsChange } from "./lib/bindings";
+  import type { BriefView, LanguageTag, MachineSectionsView, Settings as Saved, SettingsChange } from "./lib/bindings";
   import type { ConsoleSource } from "./lib/console";
   import { type DailySource, Discussed } from "./lib/daily.svelte";
   import { Decisions, type DecisionSource } from "./lib/decisions.svelte";
@@ -31,6 +31,8 @@
     catalogFor: (language: LanguageTag) => Catalog;
     product: string;
     load: () => Promise<BriefView>;
+    /** The brief's second phase (#450): the sections of this machine, read after the queue. */
+    loadMachine: () => Promise<MachineSectionsView>;
     /** The memo's commands (#477): the app's, or the harness's fixtures. */
     decisionSource: DecisionSource;
     /** The dailies' commands (#479): the app's, or the harness's fixtures. */
@@ -53,11 +55,12 @@
     observeTheme?: boolean;
     /** The list of moments as the product has it, or a negative control of the harness (lib/moviola/listbox.ts). */
     listMode?: ListMode;
-    /** Called each time the screen the address names has drawn: the brief once its data or error is in the DOM. */
+    /** Called each time the screen the address names has drawn: the brief once its data or error is in the DOM, and
+     * its second phase's answer. */
     onsettled?: () => void;
   }
 
-  let { strings, catalogFor, product, load, decisionSource, dailySource, memoFieldsFirst = false, settings, save, quota = null, updates = null, moviola, consoleSource, observeTheme = true, listMode = "window", onsettled }: Props =
+  let { strings, catalogFor, product, load, loadMachine, decisionSource, dailySource, memoFieldsFirst = false, settings, save, quota = null, updates = null, moviola, consoleSource, observeTheme = true, listMode = "window", onsettled }: Props =
     $props();
 
   // The decisions of this session: they outlive the screens, so a decision keeps its seconds while the owner moves on.
@@ -243,7 +246,7 @@
   />
   <main id="main" tabindex="-1" bind:this={main}>
     {#if route.section === "brief"}
-      <Brief strings={words} {load} {decisions} task={route.task} fieldsFirst={memoFieldsFirst} {...onsettled ? { onsettled } : {}} />
+      <Brief strings={words} {load} {loadMachine} {decisions} task={route.task} fieldsFirst={memoFieldsFirst} {...onsettled ? { onsettled } : {}} />
     {:else if route.section === "daily"}
       <Daily strings={words} source={dailySource} {decisions} {discussed} task={route.task} {...onsettled ? { onsettled } : {}} />
     {:else if route.section === "moviola"}

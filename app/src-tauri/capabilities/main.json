@@ -20,6 +20,7 @@
     "allow-decide-gate",
     "allow-copy-context-pack",
     "allow-get-daily",
-    "allow-close-daily"
+    "allow-close-daily",
+    "allow-get-machine-sections"
   ]
 }

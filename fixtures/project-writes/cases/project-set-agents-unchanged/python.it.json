@@ -1,0 +1,19 @@
+{
+  "agents_md": {
+    "azione": null,
+    "esito": "invariato",
+    "file": "{dossier}\\AGENTS.md",
+    "motivo": null
+  },
+  "commento": null,
+  "obiettivo": 2,
+  "priorita": null,
+  "prodotti": [
+    "example/nu-app"
+  ],
+  "progetto": "nu",
+  "repo": null,
+  "scritto": false,
+  "sedi": {},
+  "wip": null
+}

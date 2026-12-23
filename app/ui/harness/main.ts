@@ -9,7 +9,17 @@ import "../src/app.css";
 import { mount, tick, unmount } from "svelte";
 
 import tauri from "../../src-tauri/tauri.conf.json";
-import type { BriefView, ConsoleFeedView, ControllerAction, ControllerStateView, Document, JournalView, Settings, SettingsChange } from "../src/lib/bindings";
+import type {
+  BriefView,
+  ConsoleFeedView,
+  ControllerAction,
+  ControllerStateView,
+  Document,
+  JournalView,
+  MachineSectionsView,
+  Settings,
+  SettingsChange,
+} from "../src/lib/bindings";
 import type { ConsoleSource } from "../src/lib/console";
 import DocumentView from "../src/lib/content/Document.svelte";
 import { type Catalog, catalog } from "../src/lib/i18n";
@@ -43,6 +53,8 @@ declare global {
     benchList?: ListBench;
     /** Every action the console asked of the controller, in order, for prove/console.js. */
     harnessActed?: ControllerAction[];
+    /** With `machine=hold`, answers the brief's second phase that waits (#450), for prove/brief.js. */
+    harnessRelease?: () => void;
   }
 }
 
@@ -138,15 +150,60 @@ function brief(data: string, params: URLSearchParams): () => Promise<BriefView> 
     return () => Promise.reject(fixtures.error);
   }
   // The fixture is looked up when the brief asks for it: the console's own states (paused, blocked…) have no brief,
-  // and the console never asks.
-  return () => {
+  // and the console never asks. Its sections of this machine come in the second phase, as `get_brief` leaves them
+  // empty (#450).
+  const first = () => {
     let view = fixtureOf(data);
     if (params.get("sort") === "number") {
       const sorted = (tasks: BriefView["ready"]) => [...tasks].sort((a, b) => a.number - b.number);
       view = { ...view, waiting_on_owner: sorted(view.waiting_on_owner), session: sorted(view.session), ready: sorted(view.ready), in_progress: sorted(view.in_progress) };
     }
-    return Promise.resolve(view);
+    return Promise.resolve({ ...view, dossier: [], outside_tracker: {} });
   };
+  // phases=one: the negative control of prove/brief.js, a view that draws nothing until the second phase answers, and
+  // nothing at all if it fails, as the brief did in one read.
+  if (params.get("phases") === "one") {
+    const second = machine(data, params);
+    return async () => {
+      const [view, sections] = await Promise.all([first(), second()]);
+      return { ...view, ...sections };
+    };
+  }
+  return first;
+}
+
+/** The answers that wait, with `machine=hold`: `window.harnessRelease` gives each its fixture's sections. */
+let held: (() => void)[] = [];
+
+/**
+ * The brief's second phase for the address (#450): the fixture's dossiers and commitments outside the tracker, at
+ * once; `machine=hold` waits until the proof calls `window.harnessRelease()`; `machine=error` is the command's
+ * rejection.
+ */
+function machine(data: string, params: URLSearchParams): () => Promise<MachineSectionsView> {
+  const kind = params.get("machine");
+  if (data === "loading" || data === "error") {
+    // The queue never reads: nobody asks.
+    return () => new Promise<MachineSectionsView>(() => {});
+  }
+  if (kind === "error") {
+    return () => Promise.reject(fixtures.error);
+  }
+  const sections = (): MachineSectionsView => {
+    const view = fixtureOf(data);
+    return { dossier: view.dossier, outside_tracker: view.outside_tracker };
+  };
+  if (kind === "hold") {
+    // A new mount's: what an earlier one left waiting is nobody's now.
+    held = [];
+    window.harnessRelease = () => {
+      const waiting = held;
+      held = [];
+      for (const answer of waiting) answer();
+    };
+    return () => new Promise<MachineSectionsView>((resolve) => held.push(() => resolve(sections())));
+  }
+  return () => Promise.resolve(sections());
 }
 
 // The moviola's fixtures, recorded by prove/moviola-record.mjs: fixtures/moviola's portfolio and timelines as the
@@ -285,7 +342,7 @@ let mounts = 0;
 function parts(route: string) {
   const [path = "", query = ""] = route.replace(/^#\/?/, "").split("?");
   const params = new URLSearchParams(query);
-  const fixture = ["data", "lang", "dir", "density", "save", "help", "quota", "sort", "theme", "notes", "list", "text", "confirm", "cause", "login", "update", "memo", "decide"].map((name) => params.get(name)).join("&");
+  const fixture = ["data", "lang", "dir", "density", "save", "help", "quota", "sort", "theme", "notes", "list", "text", "confirm", "cause", "login", "update", "memo", "decide", "machine", "phases"].map((name) => params.get(name)).join("&");
   return { view: path.split("/")[0] ?? "", query, params, fixture };
 }
 
@@ -375,6 +432,7 @@ async function show(): Promise<void> {
       catalogFor,
       product: tauri.productName,
       load: brief(data, params),
+      loadMachine: machine(data, params),
       decisionSource,
       dailySource,
       memoFieldsFirst,
@@ -390,6 +448,15 @@ async function show(): Promise<void> {
     mounted.push(mount(App, { target: root, props }));
     // A screen whose answer never comes has drawn its waiting state.
     if ((view === "brief" || view === "daily" || view === "moviola" || view === "console") && data === "loading") {
+      await tick();
+      drawn();
+    }
+    // A brief whose second phase waits has drawn once its queue is in, or after two seconds without it (#450).
+    if (view === "brief" && params.get("machine") === "hold") {
+      const queued = () => (document.querySelector<HTMLElement>("[data-brief]")?.dataset["brief"] ?? "loading") !== "loading";
+      for (let waited = 0; !queued() && waited < 2000; waited += 20) {
+        await new Promise((resolve) => setTimeout(resolve, 20));
+      }
       await tick();
       drawn();
     }

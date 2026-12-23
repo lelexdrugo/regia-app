@@ -1,0 +1,29 @@
+{
+  "_note": "Synthetic. Two products for nu, whose field has no products' line, as text: the line goes after the field's last line that is not blank, and the text says the file is not committed.",
+  "scenario": "locations",
+  "args": [
+    "project",
+    "set",
+    "--project",
+    "nu",
+    "--products",
+    "example/nu-app,example/nu-lib"
+  ],
+  "python": [
+    "progetto",
+    "set",
+    "--progetto",
+    "nu",
+    "--prodotti",
+    "example/nu-app,example/nu-lib"
+  ],
+  "dossier": {
+    "git": false,
+    "files": {
+      "AGENTS.md": "# A synthetic dossier\n\n## Commands\n- none\n\n## Where the truth lives\n- The plan is in the tracker.\n\n\n\n## Definition of done\n- tests pass\n"
+    }
+  },
+  "written": [
+    "AGENTS.md"
+  ]
+}

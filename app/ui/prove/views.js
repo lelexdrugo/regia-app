@@ -2,6 +2,8 @@
 // proofs render. A new view adds its routes here.
 export const VIEWS = [
   ...["demo", "worst", "empty", "one", "huge", "loading", "error"].map((data) => `#/brief?data=${data}`),
+  // The brief's second phase (#450): still out, and failed.
+  ...["hold", "error"].map((machine) => `#/brief?data=worst&machine=${machine}`),
   // The memo of a task (#477): a Decision with what it unblocks, a long irreversible one, a session's, a Proposal, and
   // a number the tracker does not have.
   ...["101", "104", "105", "102", "999"].map((task) => `#/brief/${task}?data=demo`),

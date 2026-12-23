@@ -41,6 +41,9 @@ output = "project_set"
 "--wip" = "--wip"
 "--priority" = "--priorita"
 "--dry-run" = { to = "--dry-run", flag = true }
+# Where the products' clones are: `<owner>/<name>=<alias>/<path>` separated by commas, or this word for none. The
+# aliases (`radice`, `progetti`) are data of the registry, and pass as they are.
+"--locations" = { to = "--sedi", keywords = "no_locations" }
 
 # Mirrors the label `progetto:<id>` of every issue in the Project's field «Progetto», closed ones too.
 # Exits with 1 when an item could not be written, in JSON too.
@@ -56,6 +59,10 @@ output = "project_mirror"
 # The list of products: repos separated by commas, or this word for none.
 [enums.no_products]
 nessuno = "none"
+
+# The list of locations: the word for none.
+[enums.no_locations]
+nessuna = "none"
 
 # A project as the registry gives it. The keys `progetto new` writes translate; any other key of the
 # block passes as data, as it was written by hand. `priorita` and `wip` are the block's strings.
@@ -76,6 +83,8 @@ wip = { to = "wip" }
 default_automatici = { to = "auto_defaults" }
 repo = { to = "repo" }
 prodotti = { to = "products" }
+# The locations as written in the block, their text.
+sedi = { to = "locations" }
 
 # Whether the dossier's folder was a repo already, when `--repo` links it.
 [enums.dossier_link]
@@ -90,7 +99,8 @@ repo = { to = "repo" }
 git = { to = "git", enum = "dossier_link" }
 primo_push = { to = "first_push" }
 
-# `wip` and `priorita` are integers here, or null.
+# `wip` and `priorita` are integers here, or null. `sedi` is always there: a map from each repo, in lower case, to its
+# location, empty when there is none. `agents_md` is there only with `--products`.
 [shapes.project_set.fields]
 progetto = { to = "project" }
 obiettivo = { to = "objective" }
@@ -100,6 +110,28 @@ wip = { to = "wip" }
 priorita = { to = "priority" }
 scritto = { to = "written" }
 commento = { to = "comment" }
+sedi = { to = "locations" }
+agents_md = { to = "agents_md", shape = "agents_md" }
+
+# The products' line of the dossier's `AGENTS.md`, realigned with the registry by `--products`: the file, null when
+# the project's folder is missing; what happened, what was done to the line, and why it was not written, the
+# prototype's sentence.
+[shapes.agents_md.fields]
+file = { to = "file" }
+esito = { to = "outcome", enum = "agents_md_outcome" }
+azione = { to = "action", enum = "agents_md_action" }
+motivo = { to = "reason" }
+
+[enums.agents_md_outcome]
+riallineato = "realigned"
+invariato = "unchanged"
+dry-run = "dry_run"
+non-scritto = "not_written"
+
+[enums.agents_md_action]
+sostituita = "replaced"
+aggiunta = "added"
+tolta = "removed"
 
 # The pairs and triples are lists: `[number, label]`, `[number, field, label]`, `[number, reason]`.
 [shapes.project_mirror.fields]

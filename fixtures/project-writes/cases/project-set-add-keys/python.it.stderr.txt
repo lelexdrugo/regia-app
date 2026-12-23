@@ -1,0 +1,1 @@
+avviso: riga dei prodotti di AGENTS.md non riallineata: la cartella del progetto nel registro manca o non esiste

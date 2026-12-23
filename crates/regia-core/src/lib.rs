@@ -29,7 +29,11 @@ pub mod text;
 pub mod tracker;
 pub mod v1;
 
-pub use brief::{Brief, BriefOptions, BriefTask, GraphWarnings, UNSET_STATUS, build_brief};
+pub use brief::{
+    Brief, BriefOptions, BriefTask, ControllerWarnings, DossierProblem, DossierWarning,
+    GraphWarnings, HeldChat, OutsideTracker, OutsideTrackerProject, Standup, StandupOutcome,
+    UNSET_STATUS, build_brief,
+};
 pub use checks::{CheckId, Finding, Thresholds};
 pub use comment::{
     Comment, InstantError, SignatureRole, comment_id, comments, marker_role, parse_instant, sign,
@@ -54,8 +58,9 @@ pub use policy::{
     Lever, LeverValue, Local, LocalStatus, Origin, Policy, PolicyError, Room, Values,
 };
 pub use project::{
-    LeverError, ObjectiveWords, ProjectLever, ScaffoldFile, ScaffoldValues, default_playbook,
-    no_products_word, objective_body, products_list, registry_key_count, repo_argument,
+    LeverError, NotRealigned, ObjectiveWords, ProductsLine, ProjectLever, Realigned, ScaffoldFile,
+    ScaffoldValues, default_playbook, locations_list, no_locations_word, no_products_word,
+    objective_body, products_list, realign_products, registry_key_count, repo_argument,
     scaffold_agents, scaffold_claude, scaffold_files, scaffold_folder, scaffold_folders,
     scaffold_root_files,
 };

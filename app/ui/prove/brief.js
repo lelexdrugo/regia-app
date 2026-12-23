@@ -2,9 +2,12 @@
 // is the fixture's, group by group, as no field sorts it; the due marks and the measures are the core's; each
 // warning of the controller shows its own cause (#439/D16); a section this version does not read is not drawn (#824); every
 // block says its state; `data-brief` marks the first brief on screen; Retry reads again; hostile text stays text.
+// Two phases (#450): the queue shows while the sections of this machine are still out, and says so; a second phase
+// that fails leaves the queue; when it comes, its blocks are below the queue, and the queue and the focus stay put.
 // The negative controls: the same fixture sorted by number, as a view that orders would show it; the prototype's
 // stopped line with its one cause; a page that draws the blocks it does not read; the control
-// page, which has no brief at all.
+// page, which has no brief at all; a view that waits for the second phase to draw anything, and loses everything when
+// it fails, as the brief in one read; a queue that moved and lost the focus.
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
@@ -28,6 +31,7 @@ const READ = `(() => {
   }));
   return {
     marker: document.querySelector("[data-brief]")?.dataset.brief ?? null,
+    machine: document.querySelector("[data-machine]")?.dataset.machine ?? null,
     rows,
     groups,
     alerts: [...document.querySelectorAll(".alert")].map(text),
@@ -87,6 +91,79 @@ function causes(page, brief) {
 function unported(page, brief, headings) {
   const drawn = page.groups.map((group) => group.heading);
   return brief.not_ported.filter((section) => drawn.includes(headings[section])).map((section) => `${section}: drawn, but it is not read`);
+}
+
+/** Every task of the core's three lists has its row: the queue is on screen. */
+function queued(page, brief) {
+  const wanted = brief.waiting_on_owner.length + brief.ready.length + brief.in_progress.length;
+  return page.rows.length === wanted ? [] : [`${page.rows.length} rows of ${wanted}`];
+}
+
+/** The second phase still out (#450): the queue drawn and marked, and the line that says what is being checked. */
+function checking(page, brief, words, headings) {
+  return [
+    ...(page.marker === "ready" ? [] : [`marker ${page.marker}`]),
+    ...(page.machine === "checking" ? [] : [`second phase ${page.machine}`]),
+    ...queued(page, brief),
+    ...(page.all.includes(words["brief-checking"]) ? [] : ["no line says what is being checked"]),
+    ...[headings.dossier, headings.outside_tracker].filter((heading) => page.groups.some((group) => group.heading === heading)).map((heading) => `${heading}: drawn before its answer`),
+  ];
+}
+
+/** The second phase failed (#450): the queue stays, and the failure is said with its reason as text, with Retry. */
+function failedSecond(page, brief, words, reason) {
+  return [
+    ...(page.machine === "failed" ? [] : [`second phase ${page.machine}`]),
+    ...queued(page, brief),
+    ...(page.all.includes(words["brief-checking-failed"]) && page.raw.includes(reason) ? [] : ["the failure is not said with its reason"]),
+    ...(page.retry.includes(words["error-retry"]) ? [] : ["no Retry"]),
+  ];
+}
+
+/**
+ * The second phase arrived (#450): its blocks are drawn, and the queue's rows and the focus are where they were. Each
+ * side is the page as `MOMENT` reads it.
+ */
+function steady(before, after, headings) {
+  const problems = [];
+  if (before.rows.length === 0) problems.push("no queue before the second phase");
+  if (before.focus === null) problems.push("no row held the focus before the second phase");
+  if (after.focus !== before.focus) problems.push(`the focus moved from #${before.focus} to ${after.focus === null ? "nothing" : `#${after.focus}`}`);
+  const moved = before.rows.filter((row, index) => after.rows[index]?.number !== row.number || Math.abs(after.rows[index].top - row.top) > 0.5);
+  if (moved.length > 0) problems.push(`${moved.length} rows moved, the first #${moved[0].number}`);
+  if (after.machine !== "ready") problems.push(`second phase ${after.machine}`);
+  for (const heading of [headings.dossier, headings.outside_tracker]) {
+    if (!after.headings.includes(heading)) problems.push(`${heading}: not drawn`);
+  }
+  return problems;
+}
+
+/** The queue's rows with where they stand, the row whose title holds the focus, the headings, the second phase. */
+const MOMENT = `(() => ({
+  rows: [...document.querySelectorAll("li[data-section]")].map((row) => ({ number: Number(row.dataset.number), top: row.getBoundingClientRect().top })),
+  focus: document.activeElement?.closest("li[data-section]") ? Number(document.activeElement.closest("li[data-section]").dataset.number) : null,
+  headings: [...document.querySelectorAll("section.qgroup h2")].map((heading) => heading.textContent.trim()),
+  machine: document.querySelector("[data-machine]")?.dataset.machine ?? null,
+}))()`;
+
+/** Focuses the first waiting task's title, reads the page, answers the second phase, and reads the page once it is in. */
+async function arrival(page) {
+  await page.evaluate(`document.querySelector("li[data-section] a.qrow-title")?.focus()`);
+  const before = await page.evaluate(MOMENT);
+  const after = await page.evaluate(`new Promise((resolve) => {
+    window.harnessRelease?.();
+    const started = Date.now();
+    const wait = () => {
+      const marker = document.querySelector("[data-machine]")?.dataset.machine;
+      if (marker !== "checking" || Date.now() - started > 2000) {
+        requestAnimationFrame(() => resolve(${MOMENT}));
+      } else {
+        setTimeout(wait, 10);
+      }
+    };
+    wait();
+  })`);
+  return { before, after };
 }
 
 export const brief = {
@@ -179,6 +256,13 @@ export const brief = {
     const sequence = JSON.stringify(markers);
     check("Retry reads again", sequence === JSON.stringify(["failed", "loading", "failed"]) ? [] : [`markers ${sequence}`]);
 
+    // #450: the second phase. The queue while it is out, the queue after it failed, and its arrival.
+    check("demo, second phase out: the queue drawn, and a line says what is being checked", checking(await read("#/brief?data=demo&lang=en&machine=hold"), fixtures.demo, en, headings));
+    check("demo, second phase failed: the queue stays, the failure said, Retry", failedSecond(await read("#/brief?data=demo&lang=en&machine=error"), fixtures.demo, en, fixtures.error));
+    await show(page, "#/brief?data=demo&lang=en&machine=hold");
+    const { before, after } = await arrival(page);
+    check("demo, second phase in: its blocks below the queue, the queue and the focus where they were", steady(before, after, headings));
+
     // Hostile text: titles, projects, reasons and folders stay text.
     const hostile = fixtures.worst.waiting_on_owner[2].title;
     check("worst: hostile text stays text", [
@@ -193,6 +277,9 @@ export const brief = {
       ["the prototype's stopped line, one cause for all", causes(await read("#/stopped?data=worst&lang=en"), fixtures.worst)],
       ["a page that draws the blocks it does not read", unported({ groups: Object.values(headings).map((heading) => ({ heading })) }, fixtures.one, headings)],
       ["the control page: no marker", (await read("#/control?data=planted&lang=en")).marker === null ? ["no marker"] : []],
+      ["a view that waits for the second phase to draw the queue", checking(await read("#/brief?data=demo&lang=en&machine=hold&phases=one"), fixtures.demo, en, headings)],
+      ["a view that loses the queue when the second phase fails", failedSecond(await read("#/brief?data=demo&lang=en&machine=error&phases=one"), fixtures.demo, en, fixtures.error)],
+      ["a queue that moved and lost the focus", steady(before, { ...after, focus: null, rows: after.rows.map((row) => ({ ...row, top: row.top + 40 })) }, headings)],
     ];
 
     let failures = 0;

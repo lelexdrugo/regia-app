@@ -1,0 +1,31 @@
+{
+ "_note": "Synthetic. The brief with the sections of this machine full (#450, #476/V4): what the controller left (a stale last run, the unknown budget, an operation to open today and one of yesterday, a chat held by the one before, a session to resume), a dossier with a commit not pushed and a worker's branch never pushed, and more commitments outside the tracker than the brief shows. The dossier has its harness, so the checks this engine does not run find nothing.",
+ "scenario": "full",
+ "args": [
+  "brief",
+  "--json"
+ ],
+ "files": {
+  "controller-stato.json": "{\n \"ultimo_giro\": \"2026-01-10T08:00:00+00:00\",\n \"intervallo_s\": 900,\n \"budget_sconosciuto\": {\"giri\": 3, \"da\": \"2026-01-10T06:00:00+00:00\", \"motivo\": \"the probe did not answer\", \"allarme\": true},\n \"da_aprire\": [\n  {\"nome\": \"dailies\", \"giorno\": \"2026-01-10\", \"esito\": \"non-aperta\", \"cartella\": \"/fake/alpha\", \"prompt\": \"do the dailies\", \"motivo\": \"no window to open it in\", \"tentativi\": 2},\n  {\"nome\": \"evening\", \"giorno\": \"2026-01-09\", \"esito\": \"non-aperta\", \"cartella\": \"/fake/alpha\", \"prompt\": \"wrap up\", \"tentativi\": 1}\n ],\n \"operazioni\": {\n  \"morning\": {\"giorno\": \"2026-01-10\", \"esito\": \"saltata-precedente-aperta\", \"aperta_dal\": \"2026-01-09\"},\n  \"noon\": {\"giorno\": \"2026-01-10\", \"esito\": \"aperta\"}\n }\n}\n",
+  "da-riprendere.json": "{\n \"sessioni\": [\n  {\"progetto\": \"alpha\", \"sessione\": \"s-fixture-1\", \"riprende\": \"2026-01-10T12:00:00+00:00\", \"come\": \"\", \"comando_orca\": \"host resume s-fixture-1\", \"motivo\": \"the quota ran out\", \"cartella\": \"/fake/alpha\", \"origine\": \"step\", \"adapter\": \"cli\", \"agente\": \"claude\", \"sessione_orca\": \"h-fixture-1\", \"transcript\": \"/fake/transcripts/s-fixture-1.jsonl\"}\n ]\n}\n"
+ },
+ "dossier": {
+  "files": {
+   ".regia/stato.md": "# Alpha\n\n- ✋ una proposta aspetta il titolare\n- ✋ una scelta sul piano\n- ✋ una scelta sulle prove\n- ✋ una scelta sui tempi\n- ✋ una scelta sui nomi\n- ✋ una scelta sulle fonti\n- ✋ una scelta sul formato\n- da fare: rileggere il piano, #5\n",
+   "docs/open-questions.md": "# Domande\n\n- [ ] una domanda senza numero\n- [ ] una con il numero #5\n",
+   ".regia/decisioni.md": "# Decisioni\n\n- 2026-01-05 · una decisione di prova, con il suo perché.\n",
+   "AGENTS.md": "# Alpha\n\nA synthetic dossier: its rules are the regia's.\n",
+   "CLAUDE.md": "@AGENTS.md\n"
+  },
+  "branches": {
+   "regia-5-a-proposal": {
+    "notes.md": "The worker's notes.\n"
+   }
+  },
+  "local_commits": [
+   {
+    ".regia/stato.md": "# Alpha\n\n- ✋ una proposta aspetta il titolare\n- ✋ una scelta sul piano\n- ✋ una scelta sulle prove\n- ✋ una scelta sui tempi\n- ✋ una scelta sui nomi\n- ✋ una scelta sulle fonti\n- ✋ una scelta sul formato\n- da fare: rileggere il piano, #5\n- da fare: scrivere il riassunto, #6\n"
+   }
+  ]
+ }
+}

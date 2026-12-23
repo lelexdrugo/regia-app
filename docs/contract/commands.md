@@ -109,18 +109,37 @@ longest chain downstream, itself included), `cycle` (`ciclo`). `brief` adds the 
 |---|---|---|---|
 | `brief` | `brief` | `--project` | 0; 1 an error of the tracker |
 
-**Output**: `waiting_on_owner` (`aspetta_me`), `ready` (`pronti`), `in_progress` (`in_corso`), `by_project`
-(`per_progetto`, keyed by project id and then by status: both are data), and only when they are not empty
-`session` (`sessione`, the items labelled `sessione`), `graph` (`grafo`: `cycles`, `truncated`,
-`children_waiting`), `due_ignored` (`entro_ignorati`: `number`, `value`), `controller`, `dossier`,
-`outside_tracker` (`fuori_dal_tracker`). **`controller`**: `last_round` (`ultimo_giro`), `stale` (`vecchio`),
-`budget` (`rounds`, `since`, `reason`, `alarm`), `to_open` (`da_aprire`: `name`, `day`, `outcome`, `folder`,
-`prompt`, `reason`, `attempts`), `to_resume` (`da_riprendere`: `project`, `session`, `resumes`, `how`,
-`host_command` (`comando_orca`), `reason`, `folder`, `origin`, `surface` (`adapter`), `service` (`agente`),
-`host_session` (`sessione_orca`), `transcript`). **`dossier`**:
-`project`, `folder`, `problem`, `branch`, `ahead`, `detail`; **problems** `folder_missing`, `not_a_repo`,
-`no_remote`, `no_upstream`, `detached_head`, `git_failed`, `not_pushed`. **`outside_tracker`**: keyed by
-project, `total`, `items`, `more`; an item as a finding of [`check`](#check).
+**Output**, every key of `brief.toml`: `waiting_on_owner` (`aspetta_me`), `ready` (`pronti`), `in_progress`
+(`in_corso`), `by_project` (`per_progetto`, keyed by project id and then by status: both are data), and only when
+they are not empty `session` (`sessione`, the items labelled `sessione`), `graph` (`grafo`: `cycles`, `truncated`,
+`children_waiting` (`figli_che_aspettano`, pairs `[child, parent]`)), `due_ignored` (`entro_ignorati`: `number`,
+`value`), `controller`, `token_codex`, `dossier`, `outside_tracker` (`fuori_dal_tracker`), `standup`.
+
+- **`controller`**: `last_round` (`ultimo_giro`), `stale` (`vecchio`), `budget` (`rounds`, `since`, `reason`,
+  `alarm`), `to_open` (`da_aprire`: `name`, `day`, `outcome`, `folder`, `prompt`, `reason`, `attempts`),
+  `precedente_aperta` (always there, empty or not: `name`, `day`, `aperta_dal`), `to_resume` (`da_riprendere`:
+  `project`, `session`, `resumes`, `how`, `host_command` (`comando_orca`), `reason`, `folder`, `origin`, `surface`
+  (`adapter`), `service` (`agente`), `host_session` (`sessione_orca`), `transcript`).
+- **`token_codex`**: the warning that Codex's token expires, a sentence in the prototype's language (data).
+- **`dossier`**: `project`, `folder`, `problem`, `branch`, `ahead`, and only where they apply `detail`; `repo`,
+  `task`, `never_pushed` (`mai_pushato`), `expected` (`atteso`) on a worker's branch; `repo` and `sede` on a product
+  without a clone. **Problems**: `folder_missing`, `not_a_repo`, `no_remote`, `no_upstream`, `detached_head`,
+  `git_failed`, `not_pushed`, `branch_not_pushed`, `product_without_clone`.
+- **`outside_tracker`**: keyed by project, `total`, `items`, `more`; an item as a finding of [`check`](#check), its
+  `check` a check id.
+- **`standup`**: `date`, `outcome` (`esito`: `done`, `checks_failed`, `summary_failed`, `script_failed`,
+  `collection_failed`, `skipped_for_budget`), `folder`, `audio` (null unless the standup is done).
+
+The names `token_codex`, `precedente_aperta`, `aperta_dal` and `sede` stay the prototype's, and those of `standup`
+and of the seven checks below are provisional: **new proposals** for #223.
+
+**The native brief** (#450) reads the controller's files, the dossiers' git, the checks of [`check`](#check) and the
+last standup itself, and adds `not_ported`: what it does not produce. That is `outside_tracker:<id>` for each check
+of the prototype it does not run yet, by the ids of the table's `check_id` (`report-fields`,
+`credential-in-evidence`, `harness-missing`, `harness-claude-md`, `harness-path`, `harness-stale`,
+`dispatch-out-of-scope`), and `token_codex` when the probes have no consent, as its token is read only with it
+(ADR 0001 §6). Its text prints every key in the catalog's words, in the prototype's order; the checks' notes go to
+stderr, with `--json` too.
 
 ### `projects`
 
@@ -140,17 +159,26 @@ name as it is; two keys that land on one name are an error.
 | Command | Prototype | Arguments | Exit |
 |---|---|---|---|
 | `project new` | `progetto new` | `--id`, `--title` (`--titolo`), `--folder` (`--cartella`), `--playbook`, `--objective` (`--obiettivo`), `--definition-of-done` (`--fatto`), `--mandate` (`--mandato`), `--priority`, `--wip`, `--auto-defaults` (`--default-automatici`, `no` or hours), `--color` (`--colore`), `--repo`, `--products` | 0; 1 |
-| `project set` | `progetto set` | `--project`, `--repo`, `--products`, `--wip`, `--priority`, `--dry-run` | 0; 1 |
+| `project set` | `progetto set` | `--project`, `--repo`, `--products`, `--locations` (`--sedi`), `--wip`, `--priority`, `--dry-run` | 0; 1 |
 | `project mirror` | `progetto riempi` | `--dry-run`, `--pause` (`--pausa`, seconds between two writes) | 0; 1 when an item could not be written, in JSON too |
 
 `--products` takes repos separated by commas, or `none`, which the table translates to the prototype's
-`nessuno`: any other value passes as it is.
+`nessuno`: any other value passes as it is. `--locations` says where the products' clones are on this machine:
+`<owner>/<name>=<alias>/<path>` separated by commas, the path relative to the root the alias names, or `none`,
+which the table translates to the prototype's `nessuna`. The aliases (`radice`, `progetti`) are data of the
+registry, and pass as they are; an unknown alias, an absolute path or one that leaves the root is refused before
+any call.
 
 **`project new`**: `project` (`progetto`), `objective`, `scaffold` (the files written in `.regia/`), and with
 `--repo` `repo`, `git` (`init` or `existing`: whether the folder was a repo already), `first_push`
 (`primo_push`, a sentence). **`project set`**: `project`, `objective`, `repo`, `products`, `wip` and `priority`
 (integers, or null), `written` (`scritto`), `comment` (`commento`, the id of the comment that records the
-levers, or null). **`project mirror`**: `dry_run`, `items` (how many issues the Project has), `options_added`
+levers, or null), `locations` (`sedi`, always there: a map from each repo, in lower case, to its location, empty
+when there is none; in `projects` the same key is the block's text, as written), and with `--products`
+`agents_md`: the products' line of the dossier's `AGENTS.md`, realigned with the registry, as `file` (null when
+the project's folder is missing), `outcome` (`esito`: `realigned`, `unchanged`, `dry_run` or `not_written`),
+`action` (`azione`: `replaced`, `added`, `removed`, or null) and `reason` (`motivo`, the prototype's sentence when
+it is not written, which is a warning on stderr too). **`project mirror`**: `dry_run`, `items` (how many issues the Project has), `options_added`
 (`opzioni_aggiunte`), `already_right` (`gia_giusti`), `to_write` (`da_scrivere`, triples `[number, field,
 label]`), `written` (`scritti`), `unlabeled` (`senza_etichetta`), `unknown_label` (`etichetta_ignota`, pairs
 `[number, label]`), `failed` (`falliti`, pairs `[number, reason]`).
