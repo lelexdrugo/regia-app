@@ -32,6 +32,9 @@
     "allow-get-levers",
     "allow-get-project-levers",
     "allow-set-project-levers",
-    "allow-set-budget-levers"
+    "allow-set-budget-levers",
+    "allow-get-dailies-schedule",
+    "allow-set-dailies-schedule",
+    "allow-start-dailies"
   ]
 }

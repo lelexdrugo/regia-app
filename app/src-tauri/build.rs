@@ -13,7 +13,7 @@ const COMMANDS: &[&str] = &[
     "set_settings", "get_controller_status", "set_controller_state", "get_console_feed", "get_task", "decide_gate",
     "copy_context_pack", "get_daily", "close_daily", "get_machine_sections", "leave_idea", "get_session", "open_session",
     "get_session_transcript", "stop_session", "list_sessions", "get_levers", "get_project_levers", "set_project_levers",
-    "set_budget_levers",
+    "set_budget_levers", "get_dailies_schedule", "set_dailies_schedule", "start_dailies",
 ];
 
 /// Test only: compiled in with the `smoke` feature, never in a release build (see `main.rs`).

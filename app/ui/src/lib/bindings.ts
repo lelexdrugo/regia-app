@@ -649,3 +649,27 @@ export type BudgetChange = { automatic_max_pct?: number, backfill_max_pct?: numb
  * `policy reset`: no value may come with it.
  */
 reset?: boolean, };
+
+export type DailiesConfigured = "no_home" | "missing" | "unreadable" | "no_entry" | "schedule";
+
+export type DailiesView = { configured: DailiesConfigured, reason: string | null, 
+/**
+ * The hour and minute of the machine's local time, the days (0 is Monday), the switch: with a schedule only.
+ */
+hour: number | null, minute: number | null, days: Array<number>, active: boolean | null, 
+/**
+ * When the last chat started, as an instant, and whether it has no closing file yet.
+ */
+last_launched: string | null, open: boolean, 
+/**
+ * The name of the closing file that would close it, in the dossier's dailies folder.
+ */
+closing_file: string | null, 
+/**
+ * The chats' host is on this machine: without it the button opens nothing.
+ */
+host: boolean, state_error: string | null, };
+
+export type DailiesChange = { hour: number, minute: number, days: Array<number>, active: boolean, };
+
+export type DailiesStart = { "outcome": "launched", session: string | null, } | { "outcome": "held_by_previous", launched_at: string, closing_file: string, } | { "outcome": "unavailable", reason: string, } | { "outcome": "launch_failed", reason: string, };

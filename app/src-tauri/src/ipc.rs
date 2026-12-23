@@ -1236,6 +1236,7 @@ pub(crate) mod tests {
     use ts_rs::{Config, TS};
 
     use super::*;
+    use crate::dailies::{DailiesChange, DailiesConfigured, DailiesStart, DailiesView};
     use crate::levers::{
         BudgetChange, BudgetLever, CandidateView, Expiry, JobsView, LeversView, OverrideState,
         OverrideView, PolicySource, PolicyView, ProjectLeversSetView, ProjectLeversView, Service,
@@ -1353,6 +1354,10 @@ pub(crate) mod tests {
             ProjectLeversSetView::decl(&config),
             Expiry::decl(&config),
             BudgetChange::decl(&config),
+            DailiesConfigured::decl(&config),
+            DailiesView::decl(&config),
+            DailiesChange::decl(&config),
+            DailiesStart::decl(&config),
         ];
         let mut out = HEADER.to_owned();
         for declaration in declarations {
