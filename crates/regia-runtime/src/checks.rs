@@ -5,14 +5,17 @@
 //! comments, and the closed issues when a report needs them), the leases of the state database, and the files of
 //! each project's folder, with the previous version of its state from git (`show` and `log`, never a write). The
 //! findings' texts and reasons and the warnings are the prototype's sentences, data that pass as they are.
+//!
+//! The dispatches of the app of agents that no task claims come from a reader the caller gives: `check` and the brief
+//! give the adapter's, `step finish` none, as it must not depend on that app.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
 use chrono::{DateTime, Duration, Utc};
 use regia_core::checks::{
-    self, AbsoluteInputs, CommentedIssue, Finding, IssueFacts, ProjectInputs, RemainingInputs,
-    Thresholds,
+    self, AbsoluteInputs, CommentedIssue, Dispatch, Finding, IssueFacts, ProjectInputs,
+    RemainingInputs, Thresholds,
 };
 use regia_core::{
     IssueState, RawIssue, Registry, Status, Task, Tracker, TrackerBinding, TrackerConfigV1,
@@ -293,7 +296,14 @@ pub fn read_comments(
 pub struct Outcome {
     pub findings: Vec<Finding>,
     pub warnings: Vec<String>,
+    /// The warning of the check of the dispatches out of scope, also among `warnings`, when the reader failed and the
+    /// check was skipped: the brief says this one, and none of the others.
+    pub dispatches_unread: Option<String>,
 }
+
+/// What reads the dispatches in progress that no task claims, for the check of the dispatches out of scope: the
+/// adapter's reader, or a test's.
+pub type DispatchReader<'a> = &'a (dyn Fn() -> Result<Vec<Dispatch>, String> + Sync);
 
 /// What a project's folder holds for the checks: its reports and decisions, read before anything else, because
 /// they say whether the closed issues are needed.
@@ -403,6 +413,10 @@ fn issue_facts(closed: Vec<regia_core::ClosedIssue>, tasks: &[Task]) -> BTreeMap
 /// files and git are read, each folder in a thread of its own. The findings and the warnings come in the projects'
 /// order.
 ///
+/// `dispatches`, when there is one, is called once, and only when the project of the check of the dispatches out of
+/// scope is among `projects`; its findings go to that project alone. It is read from the start, while everything else
+/// is: the slowest read sets the time. When it fails the check is skipped with the prototype's warning, never an error.
+///
 /// **Declared difference from the prototype:** it reads the closed issues for any report, and says it could not where
 /// the first report was; here they are read, and their failure said, only where a report needs them. The findings are
 /// the same.
@@ -417,6 +431,32 @@ pub fn compute(
     now: DateTime<Utc>,
     thresholds: &Thresholds,
     comments: impl FnOnce() -> Result<Vec<CommentedIssue>, String>,
+    dispatches: Option<DispatchReader<'_>>,
+) -> Result<Outcome, String> {
+    let of_dispatches = checks::out_of_scope_project();
+    let dispatches =
+        dispatches.filter(|_| projects.iter().any(|project| project.id == of_dispatches));
+    std::thread::scope(|scope| {
+        let read = dispatches.map(|reader| scope.spawn(reader));
+        compute_with(tracked, projects, mode, now, thresholds, comments, || {
+            read.map(|handle| {
+                handle
+                    .join()
+                    .unwrap_or_else(|_| Err("the read stopped".to_owned()))
+            })
+        })
+    })
+}
+
+/// [`compute`], with the dispatches' read already started: `dispatches` waits for it, `None` without one.
+fn compute_with(
+    tracked: &Tracked,
+    projects: &[Project],
+    mode: Mode,
+    now: DateTime<Utc>,
+    thresholds: &Thresholds,
+    comments: impl FnOnce() -> Result<Vec<CommentedIssue>, String>,
+    dispatches: impl FnOnce() -> Option<Result<Vec<Dispatch>, String>>,
 ) -> Result<Outcome, String> {
     let open: BTreeMap<u64, Option<Status>> = tracked
         .tasks
@@ -477,6 +517,19 @@ pub fn compute(
         (states, closed, comments)
     });
     let comments = comments?;
+    // After the warnings of the whole run and before those of each project, as the prototype's.
+    let mut dispatches_unread = None;
+    let dispatches = match dispatches() {
+        Some(Ok(found)) => Some(found),
+        Some(Err(error)) => {
+            let warning = checks::warning("dispatches_unread", &[("error", &error)]);
+            warnings.push(warning.clone());
+            dispatches_unread = Some(warning);
+            None
+        }
+        None => None,
+    };
+    let of_dispatches = checks::out_of_scope_project();
     let mut closed_warning = None;
     let facts = match closed {
         Some(Ok(closed)) => Some(issue_facts(closed, &tracked.tasks)),
@@ -495,6 +548,9 @@ pub fn compute(
             comments: Some(&comments),
             live_leases: leases.as_ref(),
             project_field,
+            dispatches: dispatches
+                .as_deref()
+                .filter(|_| folder.project.id == of_dispatches),
             ..ProjectInputs::default()
         };
         if folder.path.is_none() {
@@ -532,7 +588,11 @@ pub fn compute(
         });
         findings.extend(checks::check_project(&inputs, now, thresholds));
     }
-    Ok(Outcome { findings, warnings })
+    Ok(Outcome {
+        findings,
+        warnings,
+        dispatches_unread,
+    })
 }
 
 #[cfg(test)]

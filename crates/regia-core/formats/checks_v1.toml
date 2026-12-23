@@ -28,6 +28,16 @@ thresholds = "policies/controlli.yaml"
 remaining_from = "2026-10-26"
 absolute_from = "2026-11-10"
 
+# `dispatch-fuori-perimetro`: a Dispatch of Orca still `in_progress` for more than `days` days (more, not as many),
+# whose task's title has no «regia #N». No step looks at it. The Dispatches belong to no project, and the findings go
+# to `project`, the regia's own; `location` is their `dove`, and `no_title` the text of one with an empty title. The
+# days are a constant of the prototype, not a threshold of its file.
+[dispatches]
+project = "regia"
+location = "orca"
+days = 7
+no_title = "(senza titolo)"
+
 # The keys of `policies/controlli.yaml`, one `key: integer` a line.
 [thresholds]
 inbox_days = "inbox_giorni"
@@ -133,6 +143,7 @@ open_fence_text = "recinzione aperta"
 open_fence = "recinzione mai chiusa: il resto del file non è controllato"
 over_cap_text = "{path} ha {count} caratteri"
 over_cap = "supera il tetto di {cap}: `regia compatta-decisioni --progetto {project}` sposta le voci più vecchie in un archivio"
+dispatch_out_of_scope = "Dispatch di Orca in_progress da {age} giorni (soglia {days}), senza «regia #N» nel titolo: lo chiude il titolare, o il passo solo su sua conferma"
 
 # The thresholds' file, when its values do not apply.
 [thresholds_reasons]
@@ -148,4 +159,5 @@ project_field_unset = "progetto-campo: il campo «{field}» non è in tracker.js
 folder_missing = "{project}: cartella del dossier non trovata, controlli sul dossier saltati"
 previous_state_unread = "{project}: stato.md precedente non letto: {error}"
 closed_unread = "resta-non-riconciliato: issue chiuse non lette ({error}), controllo saltato"
+dispatches_unread = "dispatch-fuori-perimetro: Orca non letta ({error}), controllo saltato"
 unknown_project = "progetto '{project}' sconosciuto"

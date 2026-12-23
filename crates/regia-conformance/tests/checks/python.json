@@ -1,5 +1,5 @@
 {
- "oracle_commit": "00136724a8759548d30307b8b8a4accb74681974",
+ "oracle_commit": "85df1e6433aca6405eaaa9f86ed3441cb23e310f",
  "python": "3.12.10",
  "results": [
   {
@@ -363,6 +363,67 @@
    "fn": "controlla_progetto",
    "result": [
     {
+     "controllo": "dispatch-fuori-perimetro",
+     "progetto": "regia",
+     "dove": "orca",
+     "testo": "dispatch1 word word",
+     "perche": "Dispatch di Orca in_progress da 70 giorni (soglia 7), senza «regia #N» nel titolo: lo chiude il titolare, o il passo solo su sua conferma"
+    }
+   ]
+  },
+  {
+   "file": "vectors.json",
+   "index": 28,
+   "fn": "controlla_progetto",
+   "result": [
+    {
+     "controllo": "stato-senza-issue",
+     "progetto": "p",
+     "dove": ".regia/stato.md:1",
+     "testo": "✋ x",
+     "perche": "domanda al titolare senza un #N in Proposta o Decisione"
+    },
+    {
+     "controllo": "dispatch-fuori-perimetro",
+     "progetto": "p",
+     "dove": "orca",
+     "testo": "dispatch6",
+     "perche": "Dispatch di Orca in_progress da 30 giorni (soglia 7), senza «regia #N» nel titolo: lo chiude il titolare, o il passo solo su sua conferma"
+    }
+   ]
+  },
+  {
+   "file": "vectors.json",
+   "index": 29,
+   "fn": "controlla_progetto",
+   "result": [
+    {
+     "controllo": "stato-senza-issue",
+     "progetto": "p",
+     "dove": ".regia/stato.md:1",
+     "testo": "✋ x",
+     "perche": "domanda al titolare senza un #N in Proposta o Decisione"
+    }
+   ]
+  },
+  {
+   "file": "vectors.json",
+   "index": 30,
+   "fn": "controlla_progetto",
+   "result": []
+  },
+  {
+   "file": "vectors.json",
+   "index": 31,
+   "fn": "controlla_progetto",
+   "result": []
+  },
+  {
+   "file": "vectors.json",
+   "index": 32,
+   "fn": "controlla_progetto",
+   "result": [
+    {
      "controllo": "progetto-campo",
      "progetto": "p",
      "dove": "#2",
@@ -374,7 +435,7 @@
   },
   {
    "file": "vectors.json",
-   "index": 28,
+   "index": 33,
    "fn": "decisione_senza_flag",
    "result": [
     {
@@ -397,7 +458,7 @@
   },
   {
    "file": "vectors.json",
-   "index": 29,
+   "index": 34,
    "fn": "decisione_senza_flag",
    "result": [
     {
@@ -412,7 +473,7 @@
   },
   {
    "file": "vectors.json",
-   "index": 30,
+   "index": 35,
    "fn": "decisione_senza_flag",
    "result": [
     {
@@ -422,44 +483,6 @@
      "testo": "Decisione: sì — regia · chat",
      "perche": "«Decisione:» firmata chat, senza --per-conto-del-titolare: il controller non la vede",
      "url": "https://example.invalid/c1"
-    }
-   ]
-  },
-  {
-   "file": "vectors.json",
-   "index": 31,
-   "fn": "decisioni_oltre_tetto",
-   "result": []
-  },
-  {
-   "file": "vectors.json",
-   "index": 32,
-   "fn": "decisioni_oltre_tetto",
-   "result": []
-  },
-  {
-   "file": "vectors.json",
-   "index": 33,
-   "fn": "decisioni_oltre_tetto",
-   "result": []
-  },
-  {
-   "file": "vectors.json",
-   "index": 34,
-   "fn": "decisioni_oltre_tetto",
-   "result": []
-  },
-  {
-   "file": "vectors.json",
-   "index": 35,
-   "fn": "decisioni_oltre_tetto",
-   "result": [
-    {
-     "controllo": "decisioni-oltre-tetto",
-     "progetto": "p",
-     "dove": ".regia/decisioni.md",
-     "testo": ".regia/decisioni.md ha 30450 caratteri",
-     "perche": "supera il tetto di 30000: `regia compatta-decisioni --progetto p` sposta le voci più vecchie in un archivio"
     }
    ]
   },
@@ -479,6 +502,44 @@
    "file": "vectors.json",
    "index": 38,
    "fn": "decisioni_oltre_tetto",
+   "result": []
+  },
+  {
+   "file": "vectors.json",
+   "index": 39,
+   "fn": "decisioni_oltre_tetto",
+   "result": []
+  },
+  {
+   "file": "vectors.json",
+   "index": 40,
+   "fn": "decisioni_oltre_tetto",
+   "result": [
+    {
+     "controllo": "decisioni-oltre-tetto",
+     "progetto": "p",
+     "dove": ".regia/decisioni.md",
+     "testo": ".regia/decisioni.md ha 30450 caratteri",
+     "perche": "supera il tetto di 30000: `regia compatta-decisioni --progetto p` sposta le voci più vecchie in un archivio"
+    }
+   ]
+  },
+  {
+   "file": "vectors.json",
+   "index": 41,
+   "fn": "decisioni_oltre_tetto",
+   "result": []
+  },
+  {
+   "file": "vectors.json",
+   "index": 42,
+   "fn": "decisioni_oltre_tetto",
+   "result": []
+  },
+  {
+   "file": "vectors.json",
+   "index": 43,
+   "fn": "decisioni_oltre_tetto",
    "result": [
     {
      "controllo": "decisioni-oltre-tetto",
@@ -491,7 +552,7 @@
   },
   {
    "file": "vectors.json",
-   "index": 39,
+   "index": 44,
    "fn": "decisioni_oltre_tetto",
    "result": [
     {
@@ -505,7 +566,96 @@
   },
   {
    "file": "vectors.json",
-   "index": 40,
+   "index": 45,
+   "fn": "dispatch_fuori_perimetro",
+   "result": [
+    {
+     "controllo": "dispatch-fuori-perimetro",
+     "progetto": "regia",
+     "dove": "orca",
+     "testo": "dispatch1 word word",
+     "perche": "Dispatch di Orca in_progress da 70 giorni (soglia 7), senza «regia #N» nel titolo: lo chiude il titolare, o il passo solo su sua conferma"
+    }
+   ]
+  },
+  {
+   "file": "vectors.json",
+   "index": 46,
+   "fn": "dispatch_fuori_perimetro",
+   "result": [
+    {
+     "controllo": "dispatch-fuori-perimetro",
+     "progetto": "regia",
+     "dove": "orca",
+     "testo": "dispatch8 word word word word word word word word word word word word word word word word word word word word word word word word…",
+     "perche": "Dispatch di Orca in_progress da 10 giorni (soglia 7), senza «regia #N» nel titolo: lo chiude il titolare, o il passo solo su sua conferma"
+    }
+   ]
+  },
+  {
+   "file": "vectors.json",
+   "index": 47,
+   "fn": "dispatch_fuori_perimetro",
+   "result": [
+    {
+     "controllo": "dispatch-fuori-perimetro",
+     "progetto": "regia",
+     "dove": "orca",
+     "testo": "dispatch3",
+     "perche": "Dispatch di Orca in_progress da 30 giorni (soglia 7), senza «regia #N» nel titolo: lo chiude il titolare, o il passo solo su sua conferma"
+    },
+    {
+     "controllo": "dispatch-fuori-perimetro",
+     "progetto": "regia",
+     "dove": "orca",
+     "testo": "dispatch2",
+     "perche": "Dispatch di Orca in_progress da 9 giorni (soglia 7), senza «regia #N» nel titolo: lo chiude il titolare, o il passo solo su sua conferma"
+    }
+   ]
+  },
+  {
+   "file": "vectors.json",
+   "index": 48,
+   "fn": "dispatch_fuori_perimetro",
+   "result": []
+  },
+  {
+   "file": "vectors.json",
+   "index": 49,
+   "fn": "dispatch_fuori_perimetro",
+   "result": [
+    {
+     "controllo": "dispatch-fuori-perimetro",
+     "progetto": "regia",
+     "dove": "orca",
+     "testo": "dispatch1 word word",
+     "perche": "Dispatch di Orca in_progress da 7 giorni (soglia 7), senza «regia #N» nel titolo: lo chiude il titolare, o il passo solo su sua conferma"
+    }
+   ]
+  },
+  {
+   "file": "vectors.json",
+   "index": 50,
+   "fn": "dispatch_fuori_perimetro",
+   "result": []
+  },
+  {
+   "file": "vectors.json",
+   "index": 51,
+   "fn": "dispatch_fuori_perimetro",
+   "result": [
+    {
+     "controllo": "dispatch-fuori-perimetro",
+     "progetto": "regia",
+     "dove": "orca",
+     "testo": "dispatch6",
+     "perche": "Dispatch di Orca in_progress da 2 giorni (soglia 1), senza «regia #N» nel titolo: lo chiude il titolare, o il passo solo su sua conferma"
+    }
+   ]
+  },
+  {
+   "file": "vectors.json",
+   "index": 52,
    "fn": "domande_aperte",
    "result": [
     {
@@ -533,13 +683,13 @@
   },
   {
    "file": "vectors.json",
-   "index": 41,
+   "index": 53,
    "fn": "domande_aperte",
    "result": []
   },
   {
    "file": "vectors.json",
-   "index": 42,
+   "index": 54,
    "fn": "in_corso_fermi",
    "result": [
     {
@@ -554,7 +704,7 @@
   },
   {
    "file": "vectors.json",
-   "index": 43,
+   "index": 55,
    "fn": "inbox_ferme",
    "result": [
     {
@@ -569,7 +719,7 @@
   },
   {
    "file": "vectors.json",
-   "index": 44,
+   "index": 56,
    "fn": "inbox_ferme",
    "result": [
     {
@@ -584,7 +734,7 @@
   },
   {
    "file": "vectors.json",
-   "index": 45,
+   "index": 57,
    "fn": "inbox_ferme",
    "result": [
     {
@@ -599,13 +749,13 @@
   },
   {
    "file": "vectors.json",
-   "index": 46,
+   "index": 58,
    "fn": "inbox_ferme",
    "result": []
   },
   {
    "file": "vectors.json",
-   "index": 47,
+   "index": 59,
    "fn": "leggi_report_resta",
    "result": {
     "task": 284,
@@ -620,7 +770,7 @@
   },
   {
    "file": "vectors.json",
-   "index": 48,
+   "index": 60,
    "fn": "leggi_report_resta",
    "result": {
     "task": 284,
@@ -644,7 +794,7 @@
   },
   {
    "file": "vectors.json",
-   "index": 49,
+   "index": 61,
    "fn": "leggi_riconciliazioni",
    "result": {
     "$tuple": [
@@ -736,7 +886,7 @@
   },
   {
    "file": "vectors.json",
-   "index": 50,
+   "index": 62,
    "fn": "leggi_riconciliazioni",
    "result": {
     "$tuple": [
@@ -773,7 +923,7 @@
   },
   {
    "file": "vectors.json",
-   "index": 51,
+   "index": 63,
    "fn": "leggi_riconciliazioni",
    "result": {
     "$tuple": [
@@ -808,7 +958,7 @@
   },
   {
    "file": "vectors.json",
-   "index": 52,
+   "index": 64,
    "fn": "leggi_riconciliazioni",
    "result": {
     "$tuple": [
@@ -843,7 +993,7 @@
   },
   {
    "file": "vectors.json",
-   "index": 53,
+   "index": 65,
    "fn": "numeri_con_report",
    "result": {
     "$set": [
@@ -854,7 +1004,7 @@
   },
   {
    "file": "vectors.json",
-   "index": 54,
+   "index": 66,
    "fn": "percorso_assoluto",
    "result": [
     {
@@ -882,13 +1032,13 @@
   },
   {
    "file": "vectors.json",
-   "index": 55,
+   "index": 67,
    "fn": "percorso_assoluto",
    "result": []
   },
   {
    "file": "vectors.json",
-   "index": 56,
+   "index": 68,
    "fn": "percorso_assoluto",
    "result": [
     {
@@ -902,7 +1052,7 @@
   },
   {
    "file": "vectors.json",
-   "index": 57,
+   "index": 69,
    "fn": "percorso_assoluto",
    "result": [
     {
@@ -916,7 +1066,7 @@
   },
   {
    "file": "vectors.json",
-   "index": 58,
+   "index": 70,
    "fn": "percorso_assoluto",
    "result": [
     {
@@ -937,118 +1087,6 @@
   },
   {
    "file": "vectors.json",
-   "index": 59,
-   "fn": "percorso_assoluto",
-   "result": []
-  },
-  {
-   "file": "vectors.json",
-   "index": 60,
-   "fn": "percorso_assoluto",
-   "result": []
-  },
-  {
-   "file": "vectors.json",
-   "index": 61,
-   "fn": "percorso_assoluto",
-   "result": []
-  },
-  {
-   "file": "vectors.json",
-   "index": 62,
-   "fn": "percorso_assoluto",
-   "result": [
-    {
-     "controllo": "percorso-assoluto",
-     "progetto": "p",
-     "dove": ".regia/decisioni.md:3",
-     "testo": "C:\\Users\\someone\\work\\dossier\\docs\\x.md",
-     "perche": "percorso assoluto: contratti.md, Riferimenti"
-    }
-   ]
-  },
-  {
-   "file": "vectors.json",
-   "index": 63,
-   "fn": "percorso_assoluto",
-   "result": []
-  },
-  {
-   "file": "vectors.json",
-   "index": 64,
-   "fn": "percorso_assoluto",
-   "result": []
-  },
-  {
-   "file": "vectors.json",
-   "index": 65,
-   "fn": "percorso_assoluto",
-   "result": [
-    {
-     "controllo": "percorso-assoluto",
-     "progetto": "p",
-     "dove": ".regia/decisioni-2026-q4.md:2",
-     "testo": "C:\\Users\\someone\\work\\dossier\\docs\\x.md",
-     "perche": "percorso assoluto: contratti.md, Riferimenti"
-    }
-   ]
-  },
-  {
-   "file": "vectors.json",
-   "index": 66,
-   "fn": "percorso_assoluto",
-   "result": []
-  },
-  {
-   "file": "vectors.json",
-   "index": 67,
-   "fn": "percorso_assoluto",
-   "result": [
-    {
-     "controllo": "percorso-assoluto",
-     "progetto": "p",
-     "dove": ".regia/stato.md:2",
-     "testo": "C:\\Users\\someone\\work\\dossier\\docs\\x.md",
-     "perche": "percorso assoluto: contratti.md, Riferimenti"
-    }
-   ]
-  },
-  {
-   "file": "vectors.json",
-   "index": 68,
-   "fn": "percorso_assoluto",
-   "result": [
-    {
-     "controllo": "percorso-assoluto",
-     "progetto": "p",
-     "dove": ".regia/stato.md:1",
-     "testo": "C:\\Users\\someone\\work\\dossier\\docs\\x.md",
-     "perche": "percorso assoluto: contratti.md, Riferimenti"
-    }
-   ]
-  },
-  {
-   "file": "vectors.json",
-   "index": 69,
-   "fn": "percorso_assoluto",
-   "result": [
-    {
-     "controllo": "percorso-assoluto",
-     "progetto": "p",
-     "dove": ".regia/stato.md:1",
-     "testo": "recinzione aperta",
-     "perche": "recinzione mai chiusa: il resto del file non è controllato"
-    }
-   ]
-  },
-  {
-   "file": "vectors.json",
-   "index": 70,
-   "fn": "percorso_assoluto",
-   "result": []
-  },
-  {
-   "file": "vectors.json",
    "index": 71,
    "fn": "percorso_assoluto",
    "result": []
@@ -1063,15 +1101,7 @@
    "file": "vectors.json",
    "index": 73,
    "fn": "percorso_assoluto",
-   "result": [
-    {
-     "controllo": "percorso-assoluto",
-     "progetto": "p",
-     "dove": ".regia/report/2026-11-10-283-x.md:1",
-     "testo": "C:\\Users\\someone\\work\\dossier\\docs\\x.md",
-     "perche": "percorso assoluto: contratti.md, Riferimenti"
-    }
-   ]
+   "result": []
   },
   {
    "file": "vectors.json",
@@ -1081,7 +1111,7 @@
     {
      "controllo": "percorso-assoluto",
      "progetto": "p",
-     "dove": ".regia/report/2026-11-12-283-x.md:3",
+     "dove": ".regia/decisioni.md:3",
      "testo": "C:\\Users\\someone\\work\\dossier\\docs\\x.md",
      "perche": "percorso assoluto: contratti.md, Riferimenti"
     }
@@ -1107,7 +1137,7 @@
     {
      "controllo": "percorso-assoluto",
      "progetto": "p",
-     "dove": ".regia/report/2026-11-12-283-x.md:4",
+     "dove": ".regia/decisioni-2026-q4.md:2",
      "testo": "C:\\Users\\someone\\work\\dossier\\docs\\x.md",
      "perche": "percorso assoluto: contratti.md, Riferimenti"
     }
@@ -1116,6 +1146,126 @@
   {
    "file": "vectors.json",
    "index": 78,
+   "fn": "percorso_assoluto",
+   "result": []
+  },
+  {
+   "file": "vectors.json",
+   "index": 79,
+   "fn": "percorso_assoluto",
+   "result": [
+    {
+     "controllo": "percorso-assoluto",
+     "progetto": "p",
+     "dove": ".regia/stato.md:2",
+     "testo": "C:\\Users\\someone\\work\\dossier\\docs\\x.md",
+     "perche": "percorso assoluto: contratti.md, Riferimenti"
+    }
+   ]
+  },
+  {
+   "file": "vectors.json",
+   "index": 80,
+   "fn": "percorso_assoluto",
+   "result": [
+    {
+     "controllo": "percorso-assoluto",
+     "progetto": "p",
+     "dove": ".regia/stato.md:1",
+     "testo": "C:\\Users\\someone\\work\\dossier\\docs\\x.md",
+     "perche": "percorso assoluto: contratti.md, Riferimenti"
+    }
+   ]
+  },
+  {
+   "file": "vectors.json",
+   "index": 81,
+   "fn": "percorso_assoluto",
+   "result": [
+    {
+     "controllo": "percorso-assoluto",
+     "progetto": "p",
+     "dove": ".regia/stato.md:1",
+     "testo": "recinzione aperta",
+     "perche": "recinzione mai chiusa: il resto del file non è controllato"
+    }
+   ]
+  },
+  {
+   "file": "vectors.json",
+   "index": 82,
+   "fn": "percorso_assoluto",
+   "result": []
+  },
+  {
+   "file": "vectors.json",
+   "index": 83,
+   "fn": "percorso_assoluto",
+   "result": []
+  },
+  {
+   "file": "vectors.json",
+   "index": 84,
+   "fn": "percorso_assoluto",
+   "result": []
+  },
+  {
+   "file": "vectors.json",
+   "index": 85,
+   "fn": "percorso_assoluto",
+   "result": [
+    {
+     "controllo": "percorso-assoluto",
+     "progetto": "p",
+     "dove": ".regia/report/2026-11-10-283-x.md:1",
+     "testo": "C:\\Users\\someone\\work\\dossier\\docs\\x.md",
+     "perche": "percorso assoluto: contratti.md, Riferimenti"
+    }
+   ]
+  },
+  {
+   "file": "vectors.json",
+   "index": 86,
+   "fn": "percorso_assoluto",
+   "result": [
+    {
+     "controllo": "percorso-assoluto",
+     "progetto": "p",
+     "dove": ".regia/report/2026-11-12-283-x.md:3",
+     "testo": "C:\\Users\\someone\\work\\dossier\\docs\\x.md",
+     "perche": "percorso assoluto: contratti.md, Riferimenti"
+    }
+   ]
+  },
+  {
+   "file": "vectors.json",
+   "index": 87,
+   "fn": "percorso_assoluto",
+   "result": []
+  },
+  {
+   "file": "vectors.json",
+   "index": 88,
+   "fn": "percorso_assoluto",
+   "result": []
+  },
+  {
+   "file": "vectors.json",
+   "index": 89,
+   "fn": "percorso_assoluto",
+   "result": [
+    {
+     "controllo": "percorso-assoluto",
+     "progetto": "p",
+     "dove": ".regia/report/2026-11-12-283-x.md:4",
+     "testo": "C:\\Users\\someone\\work\\dossier\\docs\\x.md",
+     "perche": "percorso assoluto: contratti.md, Riferimenti"
+    }
+   ]
+  },
+  {
+   "file": "vectors.json",
+   "index": 90,
    "fn": "percorso_assoluto",
    "result": [
     {
@@ -1129,19 +1279,19 @@
   },
   {
    "file": "vectors.json",
-   "index": 79,
+   "index": 91,
    "fn": "percorso_assoluto",
    "result": []
   },
   {
    "file": "vectors.json",
-   "index": 80,
+   "index": 92,
    "fn": "percorso_assoluto",
    "result": []
   },
   {
    "file": "vectors.json",
-   "index": 81,
+   "index": 93,
    "fn": "percorso_assoluto",
    "result": [
     {
@@ -1162,7 +1312,7 @@
   },
   {
    "file": "vectors.json",
-   "index": 82,
+   "index": 94,
    "fn": "percorso_assoluto",
    "result": [
     {
@@ -1183,7 +1333,7 @@
   },
   {
    "file": "vectors.json",
-   "index": 83,
+   "index": 95,
    "fn": "percorso_assoluto",
    "result": [
     {
@@ -1197,7 +1347,7 @@
   },
   {
    "file": "vectors.json",
-   "index": 84,
+   "index": 96,
    "fn": "percorso_assoluto",
    "result": [
     {
@@ -1225,13 +1375,13 @@
   },
   {
    "file": "vectors.json",
-   "index": 85,
+   "index": 97,
    "fn": "percorso_assoluto",
    "result": []
   },
   {
    "file": "vectors.json",
-   "index": 86,
+   "index": 98,
    "fn": "percorso_assoluto",
    "result": [
     {
@@ -1245,7 +1395,7 @@
   },
   {
    "file": "vectors.json",
-   "index": 87,
+   "index": 99,
    "fn": "percorso_assoluto",
    "result": [
     {
@@ -1266,7 +1416,7 @@
   },
   {
    "file": "vectors.json",
-   "index": 88,
+   "index": 100,
    "fn": "percorso_assoluto",
    "result": [
     {
@@ -1287,13 +1437,13 @@
   },
   {
    "file": "vectors.json",
-   "index": 89,
+   "index": 101,
    "fn": "percorso_assoluto",
    "result": []
   },
   {
    "file": "vectors.json",
-   "index": 90,
+   "index": 102,
    "fn": "percorso_assoluto",
    "result": [
     {
@@ -1307,25 +1457,25 @@
   },
   {
    "file": "vectors.json",
-   "index": 91,
+   "index": 103,
    "fn": "percorso_assoluto",
    "result": []
   },
   {
    "file": "vectors.json",
-   "index": 92,
+   "index": 104,
    "fn": "percorso_assoluto",
    "result": []
   },
   {
    "file": "vectors.json",
-   "index": 93,
+   "index": 105,
    "fn": "percorso_assoluto",
    "result": []
   },
   {
    "file": "vectors.json",
-   "index": 94,
+   "index": 106,
    "fn": "percorso_assoluto",
    "result": [
     {
@@ -1339,43 +1489,43 @@
   },
   {
    "file": "vectors.json",
-   "index": 95,
+   "index": 107,
    "fn": "percorso_assoluto",
    "result": []
   },
   {
    "file": "vectors.json",
-   "index": 96,
+   "index": 108,
    "fn": "percorso_assoluto",
    "result": []
   },
   {
    "file": "vectors.json",
-   "index": 97,
+   "index": 109,
    "fn": "percorso_assoluto",
    "result": []
   },
   {
    "file": "vectors.json",
-   "index": 98,
+   "index": 110,
    "fn": "percorso_assoluto",
    "result": []
   },
   {
    "file": "vectors.json",
-   "index": 99,
+   "index": 111,
    "fn": "percorso_assoluto",
    "result": []
   },
   {
    "file": "vectors.json",
-   "index": 100,
+   "index": 112,
    "fn": "percorso_assoluto",
    "result": []
   },
   {
    "file": "vectors.json",
-   "index": 101,
+   "index": 113,
    "fn": "percorso_assoluto",
    "result": [
     {
@@ -1389,13 +1539,13 @@
   },
   {
    "file": "vectors.json",
-   "index": 102,
+   "index": 114,
    "fn": "percorso_assoluto",
    "result": []
   },
   {
    "file": "vectors.json",
-   "index": 103,
+   "index": 115,
    "fn": "percorso_assoluto",
    "result": [
     {
@@ -1409,7 +1559,7 @@
   },
   {
    "file": "vectors.json",
-   "index": 104,
+   "index": 116,
    "fn": "percorso_assoluto",
    "result": [
     {
@@ -1423,7 +1573,7 @@
   },
   {
    "file": "vectors.json",
-   "index": 105,
+   "index": 117,
    "fn": "percorso_assoluto",
    "result": [
     {
@@ -1437,7 +1587,7 @@
   },
   {
    "file": "vectors.json",
-   "index": 106,
+   "index": 118,
    "fn": "percorso_assoluto",
    "result": [
     {
@@ -1451,7 +1601,7 @@
   },
   {
    "file": "vectors.json",
-   "index": 107,
+   "index": 119,
    "fn": "percorso_assoluto",
    "result": [
     {
@@ -1465,7 +1615,7 @@
   },
   {
    "file": "vectors.json",
-   "index": 108,
+   "index": 120,
    "fn": "percorso_assoluto",
    "result": [
     {
@@ -1479,7 +1629,7 @@
   },
   {
    "file": "vectors.json",
-   "index": 109,
+   "index": 121,
    "fn": "percorso_assoluto",
    "result": [
     {
@@ -1493,7 +1643,7 @@
   },
   {
    "file": "vectors.json",
-   "index": 110,
+   "index": 122,
    "fn": "percorso_assoluto",
    "result": [
     {
@@ -1507,7 +1657,7 @@
   },
   {
    "file": "vectors.json",
-   "index": 111,
+   "index": 123,
    "fn": "percorso_assoluto",
    "result": [
     {
@@ -1521,7 +1671,7 @@
   },
   {
    "file": "vectors.json",
-   "index": 112,
+   "index": 124,
    "fn": "percorso_assoluto",
    "result": [
     {
@@ -1535,7 +1685,7 @@
   },
   {
    "file": "vectors.json",
-   "index": 113,
+   "index": 125,
    "fn": "percorso_assoluto",
    "result": [
     {
@@ -1549,7 +1699,7 @@
   },
   {
    "file": "vectors.json",
-   "index": 114,
+   "index": 126,
    "fn": "percorso_assoluto",
    "result": [
     {
@@ -1563,25 +1713,25 @@
   },
   {
    "file": "vectors.json",
-   "index": 115,
+   "index": 127,
    "fn": "percorso_assoluto",
    "result": []
   },
   {
    "file": "vectors.json",
-   "index": 116,
+   "index": 128,
    "fn": "percorso_assoluto",
    "result": []
   },
   {
    "file": "vectors.json",
-   "index": 117,
+   "index": 129,
    "fn": "percorso_assoluto",
    "result": []
   },
   {
    "file": "vectors.json",
-   "index": 118,
+   "index": 130,
    "fn": "progetto_campo",
    "result": [
     {
@@ -1604,13 +1754,13 @@
   },
   {
    "file": "vectors.json",
-   "index": 119,
+   "index": 131,
    "fn": "progetto_campo",
    "result": []
   },
   {
    "file": "vectors.json",
-   "index": 120,
+   "index": 132,
    "fn": "resta_non_riconciliato",
    "result": [
     {
@@ -1625,13 +1775,13 @@
   },
   {
    "file": "vectors.json",
-   "index": 121,
+   "index": 133,
    "fn": "resta_non_riconciliato",
    "result": []
   },
   {
    "file": "vectors.json",
-   "index": 122,
+   "index": 134,
    "fn": "resta_non_riconciliato",
    "result": [
     {
@@ -1646,13 +1796,13 @@
   },
   {
    "file": "vectors.json",
-   "index": 123,
+   "index": 135,
    "fn": "resta_non_riconciliato",
    "result": []
   },
   {
    "file": "vectors.json",
-   "index": 124,
+   "index": 136,
    "fn": "resta_non_riconciliato",
    "result": [
     {
@@ -1667,7 +1817,7 @@
   },
   {
    "file": "vectors.json",
-   "index": 125,
+   "index": 137,
    "fn": "resta_non_riconciliato",
    "result": [
     {
@@ -1682,19 +1832,19 @@
   },
   {
    "file": "vectors.json",
-   "index": 126,
+   "index": 138,
    "fn": "resta_non_riconciliato",
    "result": []
   },
   {
    "file": "vectors.json",
-   "index": 127,
+   "index": 139,
    "fn": "resta_non_riconciliato",
    "result": []
   },
   {
    "file": "vectors.json",
-   "index": 128,
+   "index": 140,
    "fn": "resta_non_riconciliato",
    "result": [
     {
@@ -1709,31 +1859,31 @@
   },
   {
    "file": "vectors.json",
-   "index": 129,
+   "index": 141,
    "fn": "resta_non_riconciliato",
    "result": []
   },
   {
    "file": "vectors.json",
-   "index": 130,
+   "index": 142,
    "fn": "resta_non_riconciliato",
    "result": []
   },
   {
    "file": "vectors.json",
-   "index": 131,
+   "index": 143,
    "fn": "resta_non_riconciliato",
    "result": []
   },
   {
    "file": "vectors.json",
-   "index": 132,
+   "index": 144,
    "fn": "resta_non_riconciliato",
    "result": []
   },
   {
    "file": "vectors.json",
-   "index": 133,
+   "index": 145,
    "fn": "resta_non_riconciliato",
    "result": [
     {
@@ -1748,174 +1898,21 @@
   },
   {
    "file": "vectors.json",
-   "index": 134,
-   "fn": "resta_non_riconciliato",
-   "result": []
-  },
-  {
-   "file": "vectors.json",
-   "index": 135,
-   "fn": "resta_non_riconciliato",
-   "result": []
-  },
-  {
-   "file": "vectors.json",
-   "index": 136,
-   "fn": "resta_non_riconciliato",
-   "result": []
-  },
-  {
-   "file": "vectors.json",
-   "index": 137,
-   "fn": "resta_non_riconciliato",
-   "result": []
-  },
-  {
-   "file": "vectors.json",
-   "index": 138,
-   "fn": "resta_non_riconciliato",
-   "result": [
-    {
-     "controllo": "resta-non-riconciliato",
-     "progetto": "p",
-     "dove": ".regia/report/2026-10-26-10-lavoro.md:1",
-     "testo": "il report done di #10 non ha il campo resta",
-     "perche": "#10 chiuso Fatto il 30/10, report `done` senza «resta» e nessuna riga di riconciliazione",
-     "url": "https://example.invalid/10"
-    }
-   ]
-  },
-  {
-   "file": "vectors.json",
-   "index": 139,
-   "fn": "resta_non_riconciliato",
-   "result": [
-    {
-     "controllo": "resta-non-riconciliato",
-     "progetto": "p",
-     "dove": ".regia/report/2026-10-30-10-lavoro.md:5",
-     "testo": "integrare su main; la prova resta #360.",
-     "perche": "#10 chiuso Fatto il 30/10, «resta» non è una lista né «nessuno»",
-     "url": "https://example.invalid/10"
-    }
-   ]
-  },
-  {
-   "file": "vectors.json",
-   "index": 140,
-   "fn": "resta_non_riconciliato",
-   "result": []
-  },
-  {
-   "file": "vectors.json",
-   "index": 141,
-   "fn": "resta_non_riconciliato",
-   "result": [
-    {
-     "controllo": "resta-non-riconciliato",
-     "progetto": "p",
-     "dove": ".regia/report/2026-10-30-10-lavoro.md:5",
-     "testo": "[]",
-     "perche": "#10 chiuso Fatto il 30/10, «resta» non è una lista né «nessuno»",
-     "url": "https://example.invalid/10"
-    }
-   ]
-  },
-  {
-   "file": "vectors.json",
-   "index": 142,
-   "fn": "resta_non_riconciliato",
-   "result": []
-  },
-  {
-   "file": "vectors.json",
-   "index": 143,
-   "fn": "resta_non_riconciliato",
-   "result": [
-    {
-     "controllo": "resta-non-riconciliato",
-     "progetto": "p",
-     "dove": ".regia/report/2026-10-30-10-lavoro.md:6",
-     "testo": "V1: il Reviewer #1 (#2) chiede una prova",
-     "perche": "#10 chiuso Fatto il 30/10, destino «?», nessuno l'ha riconciliato",
-     "url": "https://example.invalid/10"
-    }
-   ]
-  },
-  {
-   "file": "vectors.json",
-   "index": 144,
-   "fn": "resta_non_riconciliato",
-   "result": [
-    {
-     "controllo": "resta-non-riconciliato",
-     "progetto": "p",
-     "dove": ".regia/report/2026-10-30-10-lavoro.md:6",
-     "testo": "V1: manca x",
-     "perche": "#10 chiuso Fatto il 30/10, destino #10, cioè il task stesso",
-     "url": "https://example.invalid/10"
-    }
-   ]
-  },
-  {
-   "file": "vectors.json",
-   "index": 145,
-   "fn": "resta_non_riconciliato",
-   "result": [
-    {
-     "controllo": "resta-non-riconciliato",
-     "progetto": "p",
-     "dove": ".regia/report/2026-10-30-10-lavoro.md:6",
-     "testo": "V1: manca x",
-     "perche": "#10 chiuso Fatto il 30/10, destino #999: l'issue non esiste nel tracker",
-     "url": "https://example.invalid/10"
-    }
-   ]
-  },
-  {
-   "file": "vectors.json",
    "index": 146,
    "fn": "resta_non_riconciliato",
-   "result": [
-    {
-     "controllo": "resta-non-riconciliato",
-     "progetto": "p",
-     "dove": ".regia/report/2026-10-30-10-lavoro.md:6",
-     "testo": "V1: manca x",
-     "perche": "#10 chiuso Fatto il 30/10, destino «?», nessuno l'ha riconciliato",
-     "url": "https://example.invalid/10"
-    }
-   ]
+   "result": []
   },
   {
    "file": "vectors.json",
    "index": 147,
    "fn": "resta_non_riconciliato",
-   "result": [
-    {
-     "controllo": "resta-non-riconciliato",
-     "progetto": "p",
-     "dove": ".regia/report/2026-10-30-10-lavoro.md:6",
-     "testo": "- \"V1: manca x → scartato: non serve\"",
-     "perche": "#10 chiuso Fatto il 30/10, riga di «resta» che non ha la forma «V<n>: <testo> → #N» o «→ ?» (scartato: e fatto: li scrive l'orchestratore)",
-     "url": "https://example.invalid/10"
-    }
-   ]
+   "result": []
   },
   {
    "file": "vectors.json",
    "index": 148,
    "fn": "resta_non_riconciliato",
-   "result": [
-    {
-     "controllo": "resta-non-riconciliato",
-     "progetto": "p",
-     "dove": ".regia/report/2026-10-30-10-lavoro.md:5",
-     "testo": "resta:",
-     "perche": "#10 chiuso Fatto il 30/10, «resta» è vuoto: se non resta nulla si scrive «resta: nessuno»",
-     "url": "https://example.invalid/10"
-    }
-   ]
+   "result": []
   },
   {
    "file": "vectors.json",
@@ -1931,7 +1928,7 @@
     {
      "controllo": "resta-non-riconciliato",
      "progetto": "p",
-     "dove": ".regia/report/2026-10-30-10-lavoro.md:1",
+     "dove": ".regia/report/2026-10-26-10-lavoro.md:1",
      "testo": "il report done di #10 non ha il campo resta",
      "perche": "#10 chiuso Fatto il 30/10, report `done` senza «resta» e nessuna riga di riconciliazione",
      "url": "https://example.invalid/10"
@@ -1942,7 +1939,16 @@
    "file": "vectors.json",
    "index": 151,
    "fn": "resta_non_riconciliato",
-   "result": []
+   "result": [
+    {
+     "controllo": "resta-non-riconciliato",
+     "progetto": "p",
+     "dove": ".regia/report/2026-10-30-10-lavoro.md:5",
+     "testo": "integrare su main; la prova resta #360.",
+     "perche": "#10 chiuso Fatto il 30/10, «resta» non è una lista né «nessuno»",
+     "url": "https://example.invalid/10"
+    }
+   ]
   },
   {
    "file": "vectors.json",
@@ -1954,7 +1960,16 @@
    "file": "vectors.json",
    "index": 153,
    "fn": "resta_non_riconciliato",
-   "result": []
+   "result": [
+    {
+     "controllo": "resta-non-riconciliato",
+     "progetto": "p",
+     "dove": ".regia/report/2026-10-30-10-lavoro.md:5",
+     "testo": "[]",
+     "perche": "#10 chiuso Fatto il 30/10, «resta» non è una lista né «nessuno»",
+     "url": "https://example.invalid/10"
+    }
+   ]
   },
   {
    "file": "vectors.json",
@@ -1966,25 +1981,61 @@
    "file": "vectors.json",
    "index": 155,
    "fn": "resta_non_riconciliato",
-   "result": []
+   "result": [
+    {
+     "controllo": "resta-non-riconciliato",
+     "progetto": "p",
+     "dove": ".regia/report/2026-10-30-10-lavoro.md:6",
+     "testo": "V1: il Reviewer #1 (#2) chiede una prova",
+     "perche": "#10 chiuso Fatto il 30/10, destino «?», nessuno l'ha riconciliato",
+     "url": "https://example.invalid/10"
+    }
+   ]
   },
   {
    "file": "vectors.json",
    "index": 156,
    "fn": "resta_non_riconciliato",
-   "result": []
+   "result": [
+    {
+     "controllo": "resta-non-riconciliato",
+     "progetto": "p",
+     "dove": ".regia/report/2026-10-30-10-lavoro.md:6",
+     "testo": "V1: manca x",
+     "perche": "#10 chiuso Fatto il 30/10, destino #10, cioè il task stesso",
+     "url": "https://example.invalid/10"
+    }
+   ]
   },
   {
    "file": "vectors.json",
    "index": 157,
    "fn": "resta_non_riconciliato",
-   "result": []
+   "result": [
+    {
+     "controllo": "resta-non-riconciliato",
+     "progetto": "p",
+     "dove": ".regia/report/2026-10-30-10-lavoro.md:6",
+     "testo": "V1: manca x",
+     "perche": "#10 chiuso Fatto il 30/10, destino #999: l'issue non esiste nel tracker",
+     "url": "https://example.invalid/10"
+    }
+   ]
   },
   {
    "file": "vectors.json",
    "index": 158,
    "fn": "resta_non_riconciliato",
-   "result": []
+   "result": [
+    {
+     "controllo": "resta-non-riconciliato",
+     "progetto": "p",
+     "dove": ".regia/report/2026-10-30-10-lavoro.md:6",
+     "testo": "V1: manca x",
+     "perche": "#10 chiuso Fatto il 30/10, destino «?», nessuno l'ha riconciliato",
+     "url": "https://example.invalid/10"
+    }
+   ]
   },
   {
    "file": "vectors.json",
@@ -1998,14 +2049,6 @@
      "testo": "- \"V1: manca x → scartato: non serve\"",
      "perche": "#10 chiuso Fatto il 30/10, riga di «resta» che non ha la forma «V<n>: <testo> → #N» o «→ ?» (scartato: e fatto: li scrive l'orchestratore)",
      "url": "https://example.invalid/10"
-    },
-    {
-     "controllo": "resta-non-riconciliato",
-     "progetto": "p",
-     "dove": ".regia/report/2026-10-30-10-lavoro.md:7",
-     "testo": "- \"manca y senza numero\"",
-     "perche": "#10 chiuso Fatto il 30/10, riga di «resta» che non ha la forma «V<n>: <testo> → #N» o «→ ?» (scartato: e fatto: li scrive l'orchestratore)",
-     "url": "https://example.invalid/10"
     }
    ]
   },
@@ -2013,73 +2056,55 @@
    "file": "vectors.json",
    "index": 160,
    "fn": "resta_non_riconciliato",
-   "result": []
+   "result": [
+    {
+     "controllo": "resta-non-riconciliato",
+     "progetto": "p",
+     "dove": ".regia/report/2026-10-30-10-lavoro.md:5",
+     "testo": "resta:",
+     "perche": "#10 chiuso Fatto il 30/10, «resta» è vuoto: se non resta nulla si scrive «resta: nessuno»",
+     "url": "https://example.invalid/10"
+    }
+   ]
   },
   {
    "file": "vectors.json",
    "index": 161,
    "fn": "resta_non_riconciliato",
-   "result": [
-    {
-     "controllo": "resta-non-riconciliato",
-     "progetto": "p",
-     "dove": ".regia/decisioni.md:2",
-     "testo": "V1: manca x",
-     "perche": "#10 chiuso Fatto il 30/10, destino «?», nessuno l'ha riconciliato",
-     "url": "https://example.invalid/10"
-    }
-   ]
+   "result": []
   },
   {
    "file": "vectors.json",
    "index": 162,
    "fn": "resta_non_riconciliato",
-   "result": []
+   "result": [
+    {
+     "controllo": "resta-non-riconciliato",
+     "progetto": "p",
+     "dove": ".regia/report/2026-10-30-10-lavoro.md:1",
+     "testo": "il report done di #10 non ha il campo resta",
+     "perche": "#10 chiuso Fatto il 30/10, report `done` senza «resta» e nessuna riga di riconciliazione",
+     "url": "https://example.invalid/10"
+    }
+   ]
   },
   {
    "file": "vectors.json",
    "index": 163,
    "fn": "resta_non_riconciliato",
-   "result": [
-    {
-     "controllo": "resta-non-riconciliato",
-     "progetto": "p",
-     "dove": ".regia/decisioni.md:1",
-     "testo": "V1: manca x",
-     "perche": "#10 chiuso Fatto il 30/10, destino «?», nessuno l'ha riconciliato",
-     "url": "https://example.invalid/10"
-    }
-   ]
+   "result": []
   },
   {
    "file": "vectors.json",
    "index": 164,
    "fn": "resta_non_riconciliato",
-   "result": [
-    {
-     "controllo": "resta-non-riconciliato",
-     "progetto": "p",
-     "dove": ".regia/decisioni.md:1",
-     "testo": "V1: al prossimo task che tocca la moviola",
-     "perche": "#10 chiuso Fatto il 30/10, destino «al prossimo task che tocca la moviola»: non è #N, scartato: <perché> né fatto: <dove> (sha, #N, percorso o round N)",
-     "url": "https://example.invalid/10"
-    }
-   ]
+   "result": []
   },
   {
    "file": "vectors.json",
    "index": 165,
    "fn": "resta_non_riconciliato",
-   "result": [
-    {
-     "controllo": "resta-non-riconciliato",
-     "progetto": "p",
-     "dove": ".regia/decisioni.md:1",
-     "testo": "V1: manca x",
-     "perche": "#10 chiuso Fatto il 30/10, destino «al prossimo task»: non è #N, scartato: <perché> né fatto: <dove> (sha, #N, percorso o round N)",
-     "url": "https://example.invalid/10"
-    }
-   ]
+   "result": []
   },
   {
    "file": "vectors.json",
@@ -2109,6 +2134,131 @@
    "file": "vectors.json",
    "index": 170,
    "fn": "resta_non_riconciliato",
+   "result": []
+  },
+  {
+   "file": "vectors.json",
+   "index": 171,
+   "fn": "resta_non_riconciliato",
+   "result": [
+    {
+     "controllo": "resta-non-riconciliato",
+     "progetto": "p",
+     "dove": ".regia/report/2026-10-30-10-lavoro.md:6",
+     "testo": "- \"V1: manca x → scartato: non serve\"",
+     "perche": "#10 chiuso Fatto il 30/10, riga di «resta» che non ha la forma «V<n>: <testo> → #N» o «→ ?» (scartato: e fatto: li scrive l'orchestratore)",
+     "url": "https://example.invalid/10"
+    },
+    {
+     "controllo": "resta-non-riconciliato",
+     "progetto": "p",
+     "dove": ".regia/report/2026-10-30-10-lavoro.md:7",
+     "testo": "- \"manca y senza numero\"",
+     "perche": "#10 chiuso Fatto il 30/10, riga di «resta» che non ha la forma «V<n>: <testo> → #N» o «→ ?» (scartato: e fatto: li scrive l'orchestratore)",
+     "url": "https://example.invalid/10"
+    }
+   ]
+  },
+  {
+   "file": "vectors.json",
+   "index": 172,
+   "fn": "resta_non_riconciliato",
+   "result": []
+  },
+  {
+   "file": "vectors.json",
+   "index": 173,
+   "fn": "resta_non_riconciliato",
+   "result": [
+    {
+     "controllo": "resta-non-riconciliato",
+     "progetto": "p",
+     "dove": ".regia/decisioni.md:2",
+     "testo": "V1: manca x",
+     "perche": "#10 chiuso Fatto il 30/10, destino «?», nessuno l'ha riconciliato",
+     "url": "https://example.invalid/10"
+    }
+   ]
+  },
+  {
+   "file": "vectors.json",
+   "index": 174,
+   "fn": "resta_non_riconciliato",
+   "result": []
+  },
+  {
+   "file": "vectors.json",
+   "index": 175,
+   "fn": "resta_non_riconciliato",
+   "result": [
+    {
+     "controllo": "resta-non-riconciliato",
+     "progetto": "p",
+     "dove": ".regia/decisioni.md:1",
+     "testo": "V1: manca x",
+     "perche": "#10 chiuso Fatto il 30/10, destino «?», nessuno l'ha riconciliato",
+     "url": "https://example.invalid/10"
+    }
+   ]
+  },
+  {
+   "file": "vectors.json",
+   "index": 176,
+   "fn": "resta_non_riconciliato",
+   "result": [
+    {
+     "controllo": "resta-non-riconciliato",
+     "progetto": "p",
+     "dove": ".regia/decisioni.md:1",
+     "testo": "V1: al prossimo task che tocca la moviola",
+     "perche": "#10 chiuso Fatto il 30/10, destino «al prossimo task che tocca la moviola»: non è #N, scartato: <perché> né fatto: <dove> (sha, #N, percorso o round N)",
+     "url": "https://example.invalid/10"
+    }
+   ]
+  },
+  {
+   "file": "vectors.json",
+   "index": 177,
+   "fn": "resta_non_riconciliato",
+   "result": [
+    {
+     "controllo": "resta-non-riconciliato",
+     "progetto": "p",
+     "dove": ".regia/decisioni.md:1",
+     "testo": "V1: manca x",
+     "perche": "#10 chiuso Fatto il 30/10, destino «al prossimo task»: non è #N, scartato: <perché> né fatto: <dove> (sha, #N, percorso o round N)",
+     "url": "https://example.invalid/10"
+    }
+   ]
+  },
+  {
+   "file": "vectors.json",
+   "index": 178,
+   "fn": "resta_non_riconciliato",
+   "result": []
+  },
+  {
+   "file": "vectors.json",
+   "index": 179,
+   "fn": "resta_non_riconciliato",
+   "result": []
+  },
+  {
+   "file": "vectors.json",
+   "index": 180,
+   "fn": "resta_non_riconciliato",
+   "result": []
+  },
+  {
+   "file": "vectors.json",
+   "index": 181,
+   "fn": "resta_non_riconciliato",
+   "result": []
+  },
+  {
+   "file": "vectors.json",
+   "index": 182,
+   "fn": "resta_non_riconciliato",
    "result": [
     {
      "controllo": "resta-non-riconciliato",
@@ -2122,13 +2272,13 @@
   },
   {
    "file": "vectors.json",
-   "index": 171,
+   "index": 183,
    "fn": "resta_non_riconciliato",
    "result": []
   },
   {
    "file": "vectors.json",
-   "index": 172,
+   "index": 184,
    "fn": "resta_non_riconciliato",
    "result": [
     {
@@ -2143,13 +2293,13 @@
   },
   {
    "file": "vectors.json",
-   "index": 173,
+   "index": 185,
    "fn": "resta_non_riconciliato",
    "result": []
   },
   {
    "file": "vectors.json",
-   "index": 174,
+   "index": 186,
    "fn": "resta_non_riconciliato",
    "result": [
     {
@@ -2164,7 +2314,7 @@
   },
   {
    "file": "vectors.json",
-   "index": 175,
+   "index": 187,
    "fn": "resta_non_riconciliato",
    "result": [
     {
@@ -2179,19 +2329,19 @@
   },
   {
    "file": "vectors.json",
-   "index": 176,
+   "index": 188,
    "fn": "resta_non_riconciliato",
    "result": []
   },
   {
    "file": "vectors.json",
-   "index": 177,
+   "index": 189,
    "fn": "resta_non_riconciliato",
    "result": []
   },
   {
    "file": "vectors.json",
-   "index": 178,
+   "index": 190,
    "fn": "resta_non_riconciliato",
    "result": [
     {
@@ -2206,13 +2356,13 @@
   },
   {
    "file": "vectors.json",
-   "index": 179,
+   "index": 191,
    "fn": "resta_non_riconciliato",
    "result": []
   },
   {
    "file": "vectors.json",
-   "index": 180,
+   "index": 192,
    "fn": "resta_non_riconciliato",
    "result": [
     {
@@ -2227,31 +2377,31 @@
   },
   {
    "file": "vectors.json",
-   "index": 181,
+   "index": 193,
    "fn": "resta_non_riconciliato",
    "result": []
   },
   {
    "file": "vectors.json",
-   "index": 182,
+   "index": 194,
    "fn": "resta_non_riconciliato",
    "result": []
   },
   {
    "file": "vectors.json",
-   "index": 183,
+   "index": 195,
    "fn": "resta_non_riconciliato",
    "result": []
   },
   {
    "file": "vectors.json",
-   "index": 184,
+   "index": 196,
    "fn": "resta_non_riconciliato",
    "result": []
   },
   {
    "file": "vectors.json",
-   "index": 185,
+   "index": 197,
    "fn": "resta_non_riconciliato",
    "result": [
     {
@@ -2266,7 +2416,7 @@
   },
   {
    "file": "vectors.json",
-   "index": 186,
+   "index": 198,
    "fn": "resta_non_riconciliato",
    "result": [
     {
@@ -2281,13 +2431,13 @@
   },
   {
    "file": "vectors.json",
-   "index": 187,
+   "index": 199,
    "fn": "resta_non_riconciliato",
    "result": []
   },
   {
    "file": "vectors.json",
-   "index": 188,
+   "index": 200,
    "fn": "resta_non_riconciliato",
    "result": [
     {
@@ -2302,7 +2452,7 @@
   },
   {
    "file": "vectors.json",
-   "index": 189,
+   "index": 201,
    "fn": "riferimenti",
    "result": {
     "$set": [
@@ -2314,7 +2464,7 @@
   },
   {
    "file": "vectors.json",
-   "index": 190,
+   "index": 202,
    "fn": "segmenti",
    "result": [
     "Prima frase #12. Seconda frase senza numero."
@@ -2322,7 +2472,7 @@
   },
   {
    "file": "vectors.json",
-   "index": 191,
+   "index": 203,
    "fn": "segmenti",
    "result": [
     "✋ #223 (fase ✋C) in Decisione: ratifica (e quelli di #465)."
@@ -2330,7 +2480,7 @@
   },
   {
    "file": "vectors.json",
-   "index": 192,
+   "index": 204,
    "fn": "segmenti",
    "result": [
     "✋ PR workspace #84 da mergiare.",
@@ -2339,7 +2489,7 @@
   },
   {
    "file": "vectors.json",
-   "index": 193,
+   "index": 205,
    "fn": "segmenti",
    "result": [
     "Restano da fare: X3 #91 (a, b)",
@@ -2349,7 +2499,7 @@
   },
   {
    "file": "vectors.json",
-   "index": 194,
+   "index": 206,
    "fn": "segmenti",
    "result": [
     "a",
@@ -2358,7 +2508,7 @@
   },
   {
    "file": "vectors.json",
-   "index": 195,
+   "index": 207,
    "fn": "segmenti",
    "result": [
     "vedi es. la prossima"
@@ -2366,7 +2516,7 @@
   },
   {
    "file": "vectors.json",
-   "index": 196,
+   "index": 208,
    "fn": "segmenti",
    "result": [
     "✋ a (b)",
@@ -2375,7 +2525,7 @@
   },
   {
    "file": "vectors.json",
-   "index": 197,
+   "index": 209,
    "fn": "segmenti",
    "result": [
     "✋ a (b",
@@ -2384,7 +2534,7 @@
   },
   {
    "file": "vectors.json",
-   "index": 198,
+   "index": 210,
    "fn": "segmenti",
    "result": [
     "ok"
@@ -2392,7 +2542,7 @@
   },
   {
    "file": "vectors.json",
-   "index": 199,
+   "index": 211,
    "fn": "stato_righe_tolte",
    "result": [
     {
@@ -2406,7 +2556,7 @@
   },
   {
    "file": "vectors.json",
-   "index": 200,
+   "index": 212,
    "fn": "stato_righe_tolte",
    "result": [
     {
@@ -2417,134 +2567,6 @@
      "perche": "riga tolta dalla versione nuova; impegno senza un #N di un'issue aperta"
     }
    ]
-  },
-  {
-   "file": "vectors.json",
-   "index": 201,
-   "fn": "stato_righe_tolte",
-   "result": []
-  },
-  {
-   "file": "vectors.json",
-   "index": 202,
-   "fn": "stato_righe_tolte",
-   "result": []
-  },
-  {
-   "file": "vectors.json",
-   "index": 203,
-   "fn": "stato_righe_tolte",
-   "result": []
-  },
-  {
-   "file": "vectors.json",
-   "index": 204,
-   "fn": "stato_righe_tolte",
-   "result": [
-    {
-     "controllo": "stato-righe-tolte",
-     "progetto": "p",
-     "dove": ".regia/stato.md:1",
-     "testo": "TODO la tabella",
-     "perche": "riga tolta dalla versione nuova; impegno senza un #N di un'issue aperta"
-    }
-   ]
-  },
-  {
-   "file": "vectors.json",
-   "index": 205,
-   "fn": "stato_righe_tolte",
-   "result": [
-    {
-     "controllo": "stato-righe-tolte",
-     "progetto": "p",
-     "dove": ".regia/stato.md:1",
-     "testo": "chiedere la tabella",
-     "perche": "riga tolta dalla versione nuova; impegno senza un #N di un'issue aperta"
-    }
-   ]
-  },
-  {
-   "file": "vectors.json",
-   "index": 206,
-   "fn": "stato_righe_tolte",
-   "result": [
-    {
-     "controllo": "stato-righe-tolte",
-     "progetto": "p",
-     "dove": ".regia/stato.md:1",
-     "testo": "domanda la tabella",
-     "perche": "riga tolta dalla versione nuova; impegno senza un #N di un'issue aperta"
-    }
-   ]
-  },
-  {
-   "file": "vectors.json",
-   "index": 207,
-   "fn": "stato_righe_tolte",
-   "result": [
-    {
-     "controllo": "stato-righe-tolte",
-     "progetto": "p",
-     "dove": ".regia/stato.md:1",
-     "testo": "manca la tabella",
-     "perche": "riga tolta dalla versione nuova; impegno senza un #N di un'issue aperta"
-    }
-   ]
-  },
-  {
-   "file": "vectors.json",
-   "index": 208,
-   "fn": "stato_righe_tolte",
-   "result": [
-    {
-     "controllo": "stato-righe-tolte",
-     "progetto": "p",
-     "dove": ".regia/stato.md:1",
-     "testo": "mancano la tabella",
-     "perche": "riga tolta dalla versione nuova; impegno senza un #N di un'issue aperta"
-    }
-   ]
-  },
-  {
-   "file": "vectors.json",
-   "index": 209,
-   "fn": "stato_righe_tolte",
-   "result": [
-    {
-     "controllo": "stato-righe-tolte",
-     "progetto": "p",
-     "dove": ".regia/stato.md:1",
-     "testo": "resta la tabella",
-     "perche": "riga tolta dalla versione nuova; impegno senza un #N di un'issue aperta"
-    }
-   ]
-  },
-  {
-   "file": "vectors.json",
-   "index": 210,
-   "fn": "stato_righe_tolte",
-   "result": [
-    {
-     "controllo": "stato-righe-tolte",
-     "progetto": "p",
-     "dove": ".regia/stato.md:1",
-     "testo": "restano la tabella",
-     "perche": "riga tolta dalla versione nuova; impegno senza un #N di un'issue aperta"
-    }
-   ]
-  },
-  {
-   "file": "vectors.json",
-   "index": 211,
-   "fn": "stato_righe_tolte",
-   "result": []
-  },
-  {
-   "file": "vectors.json",
-   "index": 212,
-   "fn": "stato_righe_tolte",
-   "result": []
   },
   {
    "file": "vectors.json",
@@ -2562,6 +2584,134 @@
    "file": "vectors.json",
    "index": 215,
    "fn": "stato_righe_tolte",
+   "result": []
+  },
+  {
+   "file": "vectors.json",
+   "index": 216,
+   "fn": "stato_righe_tolte",
+   "result": [
+    {
+     "controllo": "stato-righe-tolte",
+     "progetto": "p",
+     "dove": ".regia/stato.md:1",
+     "testo": "TODO la tabella",
+     "perche": "riga tolta dalla versione nuova; impegno senza un #N di un'issue aperta"
+    }
+   ]
+  },
+  {
+   "file": "vectors.json",
+   "index": 217,
+   "fn": "stato_righe_tolte",
+   "result": [
+    {
+     "controllo": "stato-righe-tolte",
+     "progetto": "p",
+     "dove": ".regia/stato.md:1",
+     "testo": "chiedere la tabella",
+     "perche": "riga tolta dalla versione nuova; impegno senza un #N di un'issue aperta"
+    }
+   ]
+  },
+  {
+   "file": "vectors.json",
+   "index": 218,
+   "fn": "stato_righe_tolte",
+   "result": [
+    {
+     "controllo": "stato-righe-tolte",
+     "progetto": "p",
+     "dove": ".regia/stato.md:1",
+     "testo": "domanda la tabella",
+     "perche": "riga tolta dalla versione nuova; impegno senza un #N di un'issue aperta"
+    }
+   ]
+  },
+  {
+   "file": "vectors.json",
+   "index": 219,
+   "fn": "stato_righe_tolte",
+   "result": [
+    {
+     "controllo": "stato-righe-tolte",
+     "progetto": "p",
+     "dove": ".regia/stato.md:1",
+     "testo": "manca la tabella",
+     "perche": "riga tolta dalla versione nuova; impegno senza un #N di un'issue aperta"
+    }
+   ]
+  },
+  {
+   "file": "vectors.json",
+   "index": 220,
+   "fn": "stato_righe_tolte",
+   "result": [
+    {
+     "controllo": "stato-righe-tolte",
+     "progetto": "p",
+     "dove": ".regia/stato.md:1",
+     "testo": "mancano la tabella",
+     "perche": "riga tolta dalla versione nuova; impegno senza un #N di un'issue aperta"
+    }
+   ]
+  },
+  {
+   "file": "vectors.json",
+   "index": 221,
+   "fn": "stato_righe_tolte",
+   "result": [
+    {
+     "controllo": "stato-righe-tolte",
+     "progetto": "p",
+     "dove": ".regia/stato.md:1",
+     "testo": "resta la tabella",
+     "perche": "riga tolta dalla versione nuova; impegno senza un #N di un'issue aperta"
+    }
+   ]
+  },
+  {
+   "file": "vectors.json",
+   "index": 222,
+   "fn": "stato_righe_tolte",
+   "result": [
+    {
+     "controllo": "stato-righe-tolte",
+     "progetto": "p",
+     "dove": ".regia/stato.md:1",
+     "testo": "restano la tabella",
+     "perche": "riga tolta dalla versione nuova; impegno senza un #N di un'issue aperta"
+    }
+   ]
+  },
+  {
+   "file": "vectors.json",
+   "index": 223,
+   "fn": "stato_righe_tolte",
+   "result": []
+  },
+  {
+   "file": "vectors.json",
+   "index": 224,
+   "fn": "stato_righe_tolte",
+   "result": []
+  },
+  {
+   "file": "vectors.json",
+   "index": 225,
+   "fn": "stato_righe_tolte",
+   "result": []
+  },
+  {
+   "file": "vectors.json",
+   "index": 226,
+   "fn": "stato_righe_tolte",
+   "result": []
+  },
+  {
+   "file": "vectors.json",
+   "index": 227,
+   "fn": "stato_righe_tolte",
    "result": [
     {
      "controllo": "stato-righe-tolte",
@@ -2574,13 +2724,13 @@
   },
   {
    "file": "vectors.json",
-   "index": 216,
+   "index": 228,
    "fn": "stato_senza_issue",
    "result": []
   },
   {
    "file": "vectors.json",
-   "index": 217,
+   "index": 229,
    "fn": "stato_senza_issue",
    "result": [
     {
@@ -2608,7 +2758,7 @@
   },
   {
    "file": "vectors.json",
-   "index": 218,
+   "index": 230,
    "fn": "stato_senza_issue",
    "result": [
     {
@@ -2622,13 +2772,13 @@
   },
   {
    "file": "vectors.json",
-   "index": 219,
+   "index": 231,
    "fn": "stato_senza_issue",
    "result": []
   },
   {
    "file": "vectors.json",
-   "index": 220,
+   "index": 232,
    "fn": "stato_senza_issue",
    "result": [
     {
@@ -2642,13 +2792,13 @@
   },
   {
    "file": "vectors.json",
-   "index": 221,
+   "index": 233,
    "fn": "stato_senza_issue",
    "result": []
   },
   {
    "file": "vectors.json",
-   "index": 222,
+   "index": 234,
    "fn": "stato_senza_issue",
    "result": [
     {
@@ -2662,13 +2812,13 @@
   },
   {
    "file": "vectors.json",
-   "index": 223,
+   "index": 235,
    "fn": "stato_senza_issue",
    "result": []
   },
   {
    "file": "vectors.json",
-   "index": 224,
+   "index": 236,
    "fn": "stato_senza_issue",
    "result": [
     {
@@ -2682,7 +2832,7 @@
   },
   {
    "file": "vectors.json",
-   "index": 225,
+   "index": 237,
    "fn": "stato_senza_issue",
    "result": [
     {
@@ -2696,25 +2846,25 @@
   },
   {
    "file": "vectors.json",
-   "index": 226,
+   "index": 238,
    "fn": "stato_senza_issue",
    "result": []
   },
   {
    "file": "vectors.json",
-   "index": 227,
+   "index": 239,
    "fn": "stato_senza_issue",
    "result": []
   },
   {
    "file": "vectors.json",
-   "index": 228,
+   "index": 240,
    "fn": "stato_senza_issue",
    "result": []
   },
   {
    "file": "vectors.json",
-   "index": 229,
+   "index": 241,
    "fn": "stato_senza_issue",
    "result": [
     {
@@ -2728,13 +2878,13 @@
   },
   {
    "file": "vectors.json",
-   "index": 230,
+   "index": 242,
    "fn": "stato_senza_issue",
    "result": []
   },
   {
    "file": "vectors.json",
-   "index": 231,
+   "index": 243,
    "fn": "stato_senza_issue",
    "result": [
     {
@@ -2748,13 +2898,13 @@
   },
   {
    "file": "vectors.json",
-   "index": 232,
+   "index": 244,
    "fn": "stato_senza_issue",
    "result": []
   },
   {
    "file": "vectors.json",
-   "index": 233,
+   "index": 245,
    "fn": "stato_senza_issue",
    "result": [
     {
@@ -2768,7 +2918,7 @@
   },
   {
    "file": "vectors.json",
-   "index": 234,
+   "index": 246,
    "fn": "stato_senza_issue",
    "result": [
     {
@@ -2782,19 +2932,19 @@
   },
   {
    "file": "vectors.json",
-   "index": 235,
+   "index": 247,
    "fn": "stato_senza_issue",
    "result": []
   },
   {
    "file": "vectors.json",
-   "index": 236,
+   "index": 248,
    "fn": "stato_senza_issue",
    "result": []
   },
   {
    "file": "vectors.json",
-   "index": 237,
+   "index": 249,
    "fn": "stato_senza_issue",
    "result": [
     {
@@ -2808,7 +2958,7 @@
   },
   {
    "file": "vectors.json",
-   "index": 238,
+   "index": 250,
    "fn": "stato_senza_issue",
    "result": [
     {
@@ -2822,7 +2972,7 @@
   },
   {
    "file": "vectors.json",
-   "index": 239,
+   "index": 251,
    "fn": "stato_senza_issue",
    "result": [
     {
@@ -2836,7 +2986,7 @@
   },
   {
    "file": "vectors.json",
-   "index": 240,
+   "index": 252,
    "fn": "stato_senza_issue",
    "result": [
     {
@@ -2850,7 +3000,7 @@
   },
   {
    "file": "vectors.json",
-   "index": 241,
+   "index": 253,
    "fn": "stato_senza_issue",
    "result": []
   },
@@ -3985,6 +4135,194 @@
    "index": 72,
    "fn": "data_roma",
    "result": null
+  },
+  {
+   "file": "unicode.json",
+   "index": 73,
+   "fn": "dispatch_fuori_perimetro",
+   "result": [
+    {
+     "controllo": "dispatch-fuori-perimetro",
+     "progetto": "regia",
+     "dove": "orca",
+     "testo": "past",
+     "perche": "Dispatch di Orca in_progress da 7 giorni (soglia 7), senza «regia #N» nel titolo: lo chiude il titolare, o il passo solo su sua conferma"
+    }
+   ]
+  },
+  {
+   "file": "unicode.json",
+   "index": 74,
+   "fn": "dispatch_fuori_perimetro",
+   "result": [
+    {
+     "controllo": "dispatch-fuori-perimetro",
+     "progetto": "regia",
+     "dove": "orca",
+     "testo": "one microsecond past",
+     "perche": "Dispatch di Orca in_progress da 7 giorni (soglia 7), senza «regia #N» nel titolo: lo chiude il titolare, o il passo solo su sua conferma"
+    }
+   ]
+  },
+  {
+   "file": "unicode.json",
+   "index": 75,
+   "fn": "dispatch_fuori_perimetro",
+   "result": [
+    {
+     "controllo": "dispatch-fuori-perimetro",
+     "progetto": "regia",
+     "dove": "orca",
+     "testo": "",
+     "perche": "Dispatch di Orca in_progress da 13 giorni (soglia 7), senza «regia #N» nel titolo: lo chiude il titolare, o il passo solo su sua conferma"
+    },
+    {
+     "controllo": "dispatch-fuori-perimetro",
+     "progetto": "regia",
+     "dove": "orca",
+     "testo": "",
+     "perche": "Dispatch di Orca in_progress da 12 giorni (soglia 7), senza «regia #N» nel titolo: lo chiude il titolare, o il passo solo su sua conferma"
+    },
+    {
+     "controllo": "dispatch-fuori-perimetro",
+     "progetto": "regia",
+     "dove": "orca",
+     "testo": "(senza titolo)",
+     "perche": "Dispatch di Orca in_progress da 11 giorni (soglia 7), senza «regia #N» nel titolo: lo chiude il titolare, o il passo solo su sua conferma"
+    },
+    {
+     "controllo": "dispatch-fuori-perimetro",
+     "progetto": "regia",
+     "dove": "orca",
+     "testo": "(senza titolo)",
+     "perche": "Dispatch di Orca in_progress da 10 giorni (soglia 7), senza «regia #N» nel titolo: lo chiude il titolare, o il passo solo su sua conferma"
+    },
+    {
+     "controllo": "dispatch-fuori-perimetro",
+     "progetto": "regia",
+     "dove": "orca",
+     "testo": "(senza titolo)",
+     "perche": "Dispatch di Orca in_progress da 9 giorni (soglia 7), senza «regia #N» nel titolo: lo chiude il titolare, o il passo solo su sua conferma"
+    }
+   ]
+  },
+  {
+   "file": "unicode.json",
+   "index": 76,
+   "fn": "dispatch_fuori_perimetro",
+   "result": [
+    {
+     "controllo": "dispatch-fuori-perimetro",
+     "progetto": "regia",
+     "dove": "orca",
+     "testo": "w1 w2 w3 w4 w5 w6 w7 w8 w9 w10 w11 w12 w13 w14 w15 w16 w17 w18 w19 w20 w21 w22 w23 w24 w25…",
+     "perche": "Dispatch di Orca in_progress da 22 giorni (soglia 7), senza «regia #N» nel titolo: lo chiude il titolare, o il passo solo su sua conferma"
+    },
+    {
+     "controllo": "dispatch-fuori-perimetro",
+     "progetto": "regia",
+     "dove": "orca",
+     "testo": "bold code",
+     "perche": "Dispatch di Orca in_progress da 21 giorni (soglia 7), senza «regia #N» nel titolo: lo chiude il titolare, o il passo solo su sua conferma"
+    },
+    {
+     "controllo": "dispatch-fuori-perimetro",
+     "progetto": "regia",
+     "dove": "orca",
+     "testo": "a b c",
+     "perche": "Dispatch di Orca in_progress da 20 giorni (soglia 7), senza «regia #N» nel titolo: lo chiude il titolare, o il passo solo su sua conferma"
+    }
+   ]
+  },
+  {
+   "file": "unicode.json",
+   "index": 77,
+   "fn": "dispatch_fuori_perimetro",
+   "result": [
+    {
+     "controllo": "dispatch-fuori-perimetro",
+     "progetto": "regia",
+     "dove": "orca",
+     "testo": "older",
+     "perche": "Dispatch di Orca in_progress da 11 giorni (soglia 7), senza «regia #N» nel titolo: lo chiude il titolare, o il passo solo su sua conferma"
+    },
+    {
+     "controllo": "dispatch-fuori-perimetro",
+     "progetto": "regia",
+     "dove": "orca",
+     "testo": "first",
+     "perche": "Dispatch di Orca in_progress da 10 giorni (soglia 7), senza «regia #N» nel titolo: lo chiude il titolare, o il passo solo su sua conferma"
+    },
+    {
+     "controllo": "dispatch-fuori-perimetro",
+     "progetto": "regia",
+     "dove": "orca",
+     "testo": "second",
+     "perche": "Dispatch di Orca in_progress da 10 giorni (soglia 7), senza «regia #N» nel titolo: lo chiude il titolare, o il passo solo su sua conferma"
+    }
+   ]
+  },
+  {
+   "file": "unicode.json",
+   "index": 78,
+   "fn": "dispatch_fuori_perimetro",
+   "result": [
+    {
+     "controllo": "dispatch-fuori-perimetro",
+     "progetto": "regia",
+     "dove": "orca",
+     "testo": "old",
+     "perche": "Dispatch di Orca in_progress da 400 giorni (soglia 7), senza «regia #N» nel titolo: lo chiude il titolare, o il passo solo su sua conferma"
+    },
+    {
+     "controllo": "dispatch-fuori-perimetro",
+     "progetto": "regia",
+     "dove": "orca",
+     "testo": "almost eight",
+     "perche": "Dispatch di Orca in_progress da 7 giorni (soglia 7), senza «regia #N» nel titolo: lo chiude il titolare, o il passo solo su sua conferma"
+    }
+   ]
+  },
+  {
+   "file": "unicode.json",
+   "index": 79,
+   "fn": "dispatch_fuori_perimetro",
+   "result": [
+    {
+     "controllo": "dispatch-fuori-perimetro",
+     "progetto": "regia",
+     "dove": "orca",
+     "testo": "month",
+     "perche": "Dispatch di Orca in_progress da 30 giorni (soglia 30), senza «regia #N» nel titolo: lo chiude il titolare, o il passo solo su sua conferma"
+    }
+   ]
+  },
+  {
+   "file": "unicode.json",
+   "index": 80,
+   "fn": "controlla_progetto",
+   "result": [
+    {
+     "controllo": "stato-senza-issue",
+     "progetto": "regia",
+     "dove": ".regia/stato.md:1",
+     "testo": "✋ ask",
+     "perche": "domanda al titolare senza un #N in Proposta o Decisione"
+    },
+    {
+     "controllo": "dispatch-fuori-perimetro",
+     "progetto": "regia",
+     "dove": "orca",
+     "testo": "past",
+     "perche": "Dispatch di Orca in_progress da 7 giorni (soglia 7), senza «regia #N» nel titolo: lo chiude il titolare, o il passo solo su sua conferma"
+    }
+   ]
+  },
+  {
+   "file": "unicode.json",
+   "index": 81,
+   "fn": "controlla_progetto",
+   "result": []
   }
  ]
 }
