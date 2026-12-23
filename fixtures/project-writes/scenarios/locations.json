@@ -1,0 +1,27 @@
+{
+  "_note": "Synthetic. The Objectives of the locations and of the products' line: mu has a product and its location, nu a product and the case's dossier for its folder.",
+  "project_id": "PROJECT_FIXTURE",
+  "page_size": 100,
+  "issues": [
+    {
+      "number": 1,
+      "title": "[mu] objective of mu",
+      "status": "Approvato",
+      "labels": [
+        "progetto:mu",
+        "tipo:obiettivo"
+      ],
+      "body": "<!-- regia:progetto\nid: mu\nprodotti: example/mu-app\nsedi: example/mu-app=radice/old/mu-app\n-->\n"
+    },
+    {
+      "number": 2,
+      "title": "[nu] objective of nu",
+      "status": "Approvato",
+      "labels": [
+        "progetto:nu",
+        "tipo:obiettivo"
+      ],
+      "body": "<!-- regia:progetto\nid: nu\ncartella: {dossier}\nprodotti: example/nu-app\n-->\n"
+    }
+  ]
+}

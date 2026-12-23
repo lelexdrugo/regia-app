@@ -35,7 +35,8 @@ no_products = ["", "-", "—", "nessuno", "nessuna"]
 
 # An entry of `projects`, key by key: the prototype's name → the contract's (R2, R6). The first four
 # come from the Objective, the others from the block; a key of the block of the same name wins, as in
-# the prototype. Any other key of the block passes with its name as it is.
+# the prototype. Any other key of the block passes with its name as it is. The locations of the products' clones
+# (`sedi`) pass as written, their text: `project set` reads them into a map.
 [registry.keys]
 id = "id"
 obiettivo = "objective"
@@ -48,6 +49,7 @@ wip = "wip"
 default_automatici = "auto_defaults"
 repo = "repo"
 prodotti = "products"
+sedi = "locations"
 
 # The signature of a comment written by the CLI (M1, M2 of the conformance study): the body, a blank
 # line, a visible line, and last a hidden marker `<!-- <marker> <role_key>=<role> <session_key>=<id> -->`.

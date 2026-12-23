@@ -95,7 +95,9 @@ const ALSO_ENGLISH: [&str; 9] = [
 /// Where a word of the brief's table is also the prototype's field of another command, read as data: the
 /// budget's, the policy's, the moviola's and the agents' files. They are outside the brief, and outside the
 /// owner of this guard (#559): each is listed, with the file, so a new use anywhere else is a failure.
-const DATA_OF_OTHER_COMMANDS: [(&str, &[&str]); 8] = [
+/// `regia-git`'s warnings name the prototype's reader of the products' locations in a comment, from before the word
+/// was guarded: listed here, outside the owner of the guard, until that comment says it in English.
+const DATA_OF_OTHER_COMMANDS: [(&str, &[&str]); 9] = [
     ("crates/regia-agents/src/cli.rs", &["ultimo"]),
     ("crates/regia-agents/tests/cli.rs", &["ultimo"]),
     ("crates/regia-cli/src/budget_text.rs", &["testo"]),
@@ -107,6 +109,7 @@ const DATA_OF_OTHER_COMMANDS: [(&str, &[&str]); 8] = [
     ("crates/regia-store/tests/budget.rs", &["entro", "valore"]),
     ("app/ui/prove/moviola.js", &["perche"]),
     ("app/ui/src/lib/moviola/search.ts", &["perche"]),
+    ("crates/regia-git/src/warnings.rs", &["sedi"]),
 ];
 
 /// The words the brief's output is written in, as the facade table knows them: the keys it renames, split
@@ -193,7 +196,7 @@ fn the_words_of_the_table_are_guarded_unless_they_are_english_too() {
 /// of format v1 and the oracle's fixtures are data, and live in their own non-source files.
 #[test]
 fn no_italian_identifiers_in_the_sources() {
-    const WORDS: [&str; 34] = [
+    const WORDS: [&str; 35] = [
         "aspetta",
         "pronti",
         "pronto",
@@ -228,6 +231,8 @@ fn no_italian_identifiers_in_the_sources() {
         "passo",
         "lancio",
         "oggi",
+        // The prototype's key of the products' locations: `locations` in the contract.
+        "sedi",
     ];
     let guarded = guarded_words(&WORDS);
     let mut found = std::collections::BTreeSet::new();

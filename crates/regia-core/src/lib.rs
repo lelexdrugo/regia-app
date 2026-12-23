@@ -54,8 +54,9 @@ pub use policy::{
     Lever, LeverValue, Local, LocalStatus, Origin, Policy, PolicyError, Room, Values,
 };
 pub use project::{
-    LeverError, ObjectiveWords, ProjectLever, ScaffoldFile, ScaffoldValues, default_playbook,
-    no_products_word, objective_body, products_list, registry_key_count, repo_argument,
+    LeverError, NotRealigned, ObjectiveWords, ProductsLine, ProjectLever, Realigned, ScaffoldFile,
+    ScaffoldValues, default_playbook, locations_list, no_locations_word, no_products_word,
+    objective_body, products_list, realign_products, registry_key_count, repo_argument,
     scaffold_agents, scaffold_claude, scaffold_files, scaffold_folder, scaffold_folders,
     scaffold_root_files,
 };

@@ -1,0 +1,1 @@
+errore: sede 'example/a=/srv/x': un percorso assoluto non va nel registro

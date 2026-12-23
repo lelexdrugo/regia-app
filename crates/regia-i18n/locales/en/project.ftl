@@ -51,6 +51,18 @@ project-set-levers-changed = levers changed: { $changes }
 project-levers-comment = Levers: { $changes }
 project-levers-comment-failed = warning: levers written, trace comment not published
 
+## `project set --products`: the products' line of the dossier's `AGENTS.md`, realigned with the registry. On stdout,
+## after the line of the project, `  the dossier's AGENTS.md: products' line <action>`, then ` (dry run, nothing
+## written)` on a dry run or `; <not-committed>` otherwise; on stderr, when it was not realigned, the warning with its
+## reason.
+
+project-agents-line = the dossier's AGENTS.md: products' line { $action }
+project-agents-replaced = replaced
+project-agents-added = added
+project-agents-removed = removed
+project-agents-not-committed = it is not committed: pass it to `{ -product } checkpoint --project { $project } --file AGENTS.md` (or to `step finish --file`)
+project-agents-not-realigned = warning: the products' line of AGENTS.md not realigned: { $reason }
+
 ## The Project's field that mirrors the project label (ADR 0021 of the dossier). On stderr, after `task new`,
 ## `task move` and `project new`: the command did its work, and the field was not written. The engine composes
 ## `<not-written> (<reason>); <label-source>`, and for `project new` `<not-updated> (<reason>); <label-stays>`. The

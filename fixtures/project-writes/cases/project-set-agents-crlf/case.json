@@ -1,0 +1,31 @@
+{
+  "_note": "Synthetic. An AGENTS.md with CRLF ends whose products' line is the last, with no line end: the line is replaced, and gets none.",
+  "scenario": "locations",
+  "args": [
+    "project",
+    "set",
+    "--project",
+    "nu",
+    "--products",
+    "example/nu-app",
+    "--json"
+  ],
+  "python": [
+    "--json",
+    "progetto",
+    "set",
+    "--progetto",
+    "nu",
+    "--prodotti",
+    "example/nu-app"
+  ],
+  "dossier": {
+    "git": false,
+    "files": {
+      "AGENTS.md": "# A synthetic dossier\r\n\r\n## Commands\r\n- none\r\n\r\n## Where the truth lives\r\n- The plan is in the tracker.\r\n- I prodotti stanno in repo separati: `example/old-app`. Prima di modificarne uno leggi il suo `AGENTS.md`."
+    }
+  },
+  "written": [
+    "AGENTS.md"
+  ]
+}

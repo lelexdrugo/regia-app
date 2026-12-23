@@ -625,7 +625,15 @@
     {
       "repository": {
         "issues": {
-          "nodes": [],
+          "nodes": [
+            {
+              "closedAt": "2026-01-05T09:00:00Z",
+              "number": 7,
+              "state": "CLOSED",
+              "stateReason": "COMPLETED",
+              "url": "https://tracker.invalid/issues/7"
+            }
+          ],
           "pageInfo": {
             "endCursor": null,
             "hasNextPage": false
@@ -1253,6 +1261,7 @@
         }
       },
       "id": "ISSUE_1",
+      "lastEditedAt": null,
       "state": "OPEN",
       "subIssues": {
         "totalCount": 4
@@ -1267,6 +1276,7 @@
         }
       },
       "id": "ISSUE_2",
+      "lastEditedAt": null,
       "state": "OPEN",
       "subIssues": {
         "totalCount": 0
@@ -1281,6 +1291,7 @@
         }
       },
       "id": "ISSUE_3",
+      "lastEditedAt": null,
       "state": "OPEN",
       "subIssues": {
         "totalCount": 0
@@ -1295,6 +1306,7 @@
         }
       },
       "id": "ISSUE_4",
+      "lastEditedAt": null,
       "state": "OPEN",
       "subIssues": {
         "totalCount": 0
@@ -1334,6 +1346,7 @@
         }
       },
       "id": "ISSUE_5",
+      "lastEditedAt": null,
       "state": "OPEN",
       "subIssues": {
         "totalCount": 1
@@ -1348,6 +1361,7 @@
         }
       },
       "id": "ISSUE_6",
+      "lastEditedAt": null,
       "state": "OPEN",
       "subIssues": {
         "totalCount": 0
@@ -1362,6 +1376,7 @@
         }
       },
       "id": "ISSUE_7",
+      "lastEditedAt": null,
       "state": "CLOSED",
       "subIssues": {
         "totalCount": 0
@@ -1376,6 +1391,7 @@
         }
       },
       "id": "ISSUE_8",
+      "lastEditedAt": null,
       "state": "OPEN",
       "subIssues": {
         "totalCount": 0

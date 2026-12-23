@@ -1000,6 +1000,111 @@ mod tests {
         assert_eq!(output["dossier"][0]["folder"], "/fake/x");
     }
 
+    /// `project set --json --dry-run` as the prototype prints it, with no `--locations`: its output has the key of the
+    /// locations whenever it runs, an empty map when the registry has none. Synthetic.
+    #[test]
+    fn project_set_translates_the_locations_it_always_prints() {
+        let python = json!({
+            "progetto": "beta", "obiettivo": 2, "repo": "example/beta-dossier", "prodotti": [], "sedi": {},
+            "wip": null, "priorita": null, "scritto": false, "commento": null,
+        });
+        let output = Table::embedded()
+            .translate_output("project set", &python)
+            .unwrap();
+        assert_eq!(
+            output,
+            json!({
+                "project": "beta", "objective": 2, "repo": "example/beta-dossier", "products": [], "locations": {},
+                "wip": null, "priority": null, "written": false, "comment": null,
+            })
+        );
+    }
+
+    /// `--locations` is the prototype's `--sedi`, its value data with the aliases in it, and `none` its word for none;
+    /// the map of the locations keeps its repos as keys, and `agents_md`, there with `--products`, translates its
+    /// outcome and its action and keeps its reason as data. Synthetic.
+    #[test]
+    fn project_set_takes_locations_and_reports_the_products_line() {
+        let table = Table::embedded();
+        assert_eq!(
+            table
+                .python_argv(
+                    "project set",
+                    &strings(&[
+                        "--project",
+                        "x",
+                        "--locations",
+                        "o/a=radice/a, o/b=progetti/b"
+                    ])
+                )
+                .unwrap(),
+            strings(&[
+                "progetto",
+                "set",
+                "--progetto",
+                "x",
+                "--sedi",
+                "o/a=radice/a, o/b=progetti/b"
+            ])
+        );
+        assert_eq!(
+            table
+                .python_argv(
+                    "project set",
+                    &strings(&["--project", "x", "--locations=none"])
+                )
+                .unwrap(),
+            strings(&["progetto", "set", "--progetto", "x", "--sedi=nessuna"])
+        );
+        let python = json!({
+            "progetto": "x", "obiettivo": 1, "repo": null, "prodotti": ["o/a"], "sedi": {"o/a": "radice/a"},
+            "wip": 2, "priorita": 1, "scritto": true, "commento": null,
+            "agents_md": {"file": "/fake/x/AGENTS.md", "esito": "riallineato", "azione": "sostituita", "motivo": null},
+        });
+        let output = table.translate_output("project set", &python).unwrap();
+        assert_eq!(output["locations"], json!({"o/a": "radice/a"}));
+        assert_eq!(
+            output["agents_md"],
+            json!({"file": "/fake/x/AGENTS.md", "outcome": "realigned", "action": "replaced", "reason": null})
+        );
+        for (python, english) in [
+            ("riallineato", "realigned"),
+            ("invariato", "unchanged"),
+            ("dry-run", "dry_run"),
+            ("non-scritto", "not_written"),
+        ] {
+            let value = json!({"agents_md": {"file": null, "esito": python, "azione": null, "motivo": "m"}});
+            assert_eq!(
+                table.translate_output("project set", &value).unwrap()["agents_md"],
+                json!({"file": null, "outcome": english, "action": null, "reason": "m"}),
+                "{python}"
+            );
+        }
+        let unknown =
+            json!({"agents_md": {"file": null, "esito": "boh", "azione": null, "motivo": null}});
+        assert!(matches!(
+            table.translate_output("project set", &unknown),
+            Err(FacadeError::UnknownEnumValue { .. })
+        ));
+    }
+
+    /// `projects` names the locations of a registry as the block writes them, their text, the word for none included.
+    #[test]
+    fn projects_read_the_locations_as_written() {
+        let python = json!([
+            {"id": "x", "obiettivo": 1, "titolo": "t", "stato": null, "sedi": "o/a=radice/a", "repo": null, "prodotti": []},
+            {"id": "y", "obiettivo": 2, "titolo": "u", "stato": null, "sedi": "nessuna", "repo": null, "prodotti": []},
+        ]);
+        let output = Table::embedded()
+            .translate_output("projects", &python)
+            .unwrap();
+        assert_eq!(
+            (&output[0]["locations"], &output[1]["locations"]),
+            (&json!("o/a=radice/a"), &json!("nessuna"))
+        );
+        assert!(output[0].get("sedi").is_none());
+    }
+
     #[test]
     fn arguments_translate_and_values_do_not() {
         let table = Table::embedded();
