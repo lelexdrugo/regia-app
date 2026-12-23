@@ -23,6 +23,7 @@
     { section: "daily", label: "nav-daily" },
     { section: "moviola", label: "nav-moviola" },
     { section: "console", label: "nav-console" },
+    { section: "idea", label: "nav-idea" },
   ];
 </script>
 

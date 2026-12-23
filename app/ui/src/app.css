@@ -2145,3 +2145,163 @@ a.qrow-title {
   color: var(--muted);
   font-variant-numeric: tabular-nums;
 }
+
+/* «Leave an idea» and a session on a task (#478): a form of three fields, then the panels of the three ways a session
+   opens, and the read-only log of one with no interface. No terminal: the entries are text in <pre>. */
+.icon-idea {
+  -webkit-mask-image: url("./icons/plus.svg");
+  mask-image: url("./icons/plus.svg");
+}
+
+.idea-form {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  max-width: 72ch;
+}
+
+.idea-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.idea-field select,
+.idea-field textarea {
+  min-height: var(--control);
+  padding: 4px 8px;
+  background: var(--surface);
+  border: 1px solid var(--line-control);
+  border-radius: var(--radius-control);
+}
+
+.idea-field textarea {
+  resize: vertical;
+  line-height: var(--lh-body);
+}
+
+.idea-field textarea[aria-invalid="true"] {
+  border-color: var(--accent);
+}
+
+.idea-actions,
+.session-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.idea-outcome {
+  max-width: 72ch;
+}
+
+.idea-outcome h2:focus-visible,
+.session-panel:focus-visible {
+  outline: 2px solid var(--accent);
+}
+
+.idea-left-title {
+  font-weight: 600;
+}
+
+.screen .btn.primary {
+  background: var(--primary);
+  color: var(--primary-ink);
+  border-color: var(--primary);
+}
+
+.screen .btn:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+.session-facts {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 2px 12px;
+  margin: 0;
+}
+
+.session-facts dt {
+  color: var(--muted);
+}
+
+.session-facts dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.session-panel,
+.session-run {
+  max-width: 88ch;
+  padding: var(--card-pad);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-card);
+}
+
+.session-panel h2,
+.session-run h2 {
+  margin: 0;
+  font: 600 var(--fs-section) / 22px var(--font);
+}
+
+.session-run-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+}
+
+.session-run-head .seg {
+  display: inline-flex;
+  gap: 2px;
+}
+
+.session-run-head .seg-item {
+  min-height: var(--control);
+  padding: 0 10px;
+  background: transparent;
+  border: 1px solid var(--line-control);
+  border-radius: var(--radius-control);
+}
+
+.session-run-head .seg-item.on {
+  background: var(--active);
+}
+
+.session-entries {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 60vh;
+  margin: 0;
+  padding: 0;
+  overflow: auto;
+  list-style: none;
+}
+
+.session-entry {
+  display: grid;
+  grid-template-columns: 9ch minmax(0, 1fr);
+  gap: 8px;
+}
+
+.session-kind {
+  color: var(--faint);
+  font-size: var(--fs-small);
+}
+
+.session-text,
+.session-command,
+.session-prompt {
+  margin: 0;
+  font: var(--fs-body) / var(--lh-body) var(--font-mono);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.session-author {
+  font-size: var(--fs-small);
+}

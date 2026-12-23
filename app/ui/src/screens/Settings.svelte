@@ -3,7 +3,7 @@
   // radio buttons, so the arrow keys move within it; whether the system opens the app at login (#481), a checkbox.
   // Each saves itself. Then the updates (#834): the version, and «Check for updates», or «Restart to update» when a
   // newer release is ready, the same offer as the notice in the corner.
-  import type { Density, Direction, LanguageTag, UpdateCheck } from "../lib/bindings";
+  import type { Density, Direction, HostTabs, LanguageTag, UpdateCheck } from "../lib/bindings";
   import type { Catalog } from "../lib/i18n";
   import { DENSITIES, DIRECTIONS, type Look, type Saving } from "../lib/look";
   import type { Updates } from "../lib/updates.svelte";
@@ -22,9 +22,17 @@
     onlogin: (on: boolean) => void;
     /** None where nothing updates, as in the harness. */
     updates?: Updates | null;
+    /** The host app of the sessions is on this machine (#478): only then its tabs' setting shows (R06). */
+    host?: boolean;
+    /** What happens to the host's tabs at the end of work, as saved. */
+    tabs?: HostTabs;
+    ontabs?: (tabs: HostTabs) => void;
   }
 
-  let { strings, catalogFor, look, saving, onlook, onlanguage, login, onlogin, updates = null }: Props = $props();
+  let { strings, catalogFor, look, saving, onlook, onlanguage, login, onlogin, updates = null, host = false, tabs = "keep_open", ontabs }: Props =
+    $props();
+
+  const TABS: HostTabs[] = ["keep_open", "close"];
 
   /** What a check the person asked for found, when it is not a release to install. */
   const HEARD: Record<Exclude<UpdateCheck["kind"], "ready">, string> = {
@@ -115,6 +123,22 @@
         {/each}
       </div>
     </section>
+    {#if host}
+      <section class="setting" aria-labelledby="setting-host-tabs">
+        <div class="setting-label">
+          <h2 id="setting-host-tabs">{strings.message("settings-host-tabs")}</h2>
+          <p class="note">{strings.message("settings-host-tabs-help")}</p>
+        </div>
+        <div class="choices" role="radiogroup" aria-labelledby="setting-host-tabs">
+          {#each TABS as choice (choice)}
+            <label class="choice">
+              <input type="radio" name="host-tabs" value={choice} checked={tabs === choice} onchange={() => ontabs?.(choice)} />
+              <span>{strings.message(`settings-host-tabs-${choice}`)}</span>
+            </label>
+          {/each}
+        </div>
+      </section>
+    {/if}
     {#if updates}
       {@const run = updates}
       <section class="setting" aria-labelledby="setting-updates">
