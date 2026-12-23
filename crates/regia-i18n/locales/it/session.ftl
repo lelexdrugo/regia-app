@@ -62,3 +62,4 @@ session-kind-result = Risultato
 session-kind-note = Sessione
 session-no-folder = Il registro non nomina una cartella di questo progetto su questa macchina: qui una sessione non si apre.
 session-not-found = Questo task non è un task aperto del tracker.
+session-declined = Non confermato: non è partito niente.

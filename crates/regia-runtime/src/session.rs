@@ -2,10 +2,21 @@
 //! Objective names, and the prompt, composed by the core in the app's language. The webview sends a task's number;
 //! the folder, the prompt and the service never come from it (threat model §3.1, §3.4).
 
+use std::path::Path;
+
+use regia_agents::{Cli, Env, LaunchSurface, Orca, Policy, Settings};
 use regia_core::{Registry, Status, Task, TrackerBinding, TrackerConfigV1, TrackerError, V1Error};
 use regia_github::GhTracker;
 use regia_i18n::Catalog;
 use regia_identity::{config_dir, state_dir};
+
+// What the app's sessions name of the agents' crate: the request, the receipt, the held process and the reader of the
+// log, under the names of regia-agents. The app reaches the surfaces only through the functions below.
+pub use regia_agents::watch::{Entry, EntryKind, Page, read_page};
+pub use regia_agents::{
+    EndCall, EndMemory, EndOfWork, Held, HeldProcess, Label, LaunchError, LaunchRequest, Receipt,
+    ServiceId, SurfaceKind, TerminalOpened,
+};
 
 /// What a session is for, which says its prompt.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -92,4 +103,53 @@ pub fn session_prompt(purpose: Purpose, number: u64, catalog: &Catalog) -> Strin
         Purpose::Deepen => "session-prompt-deepen",
     };
     catalog.message_with(id, "n", &number.to_string())
+}
+
+/// The principal service of the agents' settings in the configuration folder, as the controller reads it; Claude when
+/// there are none, or they do not read.
+pub fn principal() -> ServiceId {
+    config_dir()
+        .and_then(|dir| Settings::load(&dir).ok())
+        .and_then(|settings| Policy::new(settings).ok())
+        .map_or(ServiceId::Claude, |policy| policy.principal())
+}
+
+/// Whether the host app is on this machine, without starting it.
+pub fn host_installed() -> bool {
+    Orca::new(Env::of_this_process()).installed()
+}
+
+/// The session in the host app: its surface, as `controller run` launches a step there, with the arguments of the
+/// prototype's launcher. It stops once the host has taken it.
+///
+/// # Errors
+///
+/// As the surface's: before any effect when the host is missing, not reachable or the folder is not its workspace.
+pub fn open_host(request: &LaunchRequest) -> Result<Receipt, LaunchError> {
+    Orca::new(Env::of_this_process()).launch(request)
+}
+
+/// The session with no interface, its process held: the Cli surface, with the prototype's arguments and its log.
+pub fn open_headless(request: &LaunchRequest) -> Held {
+    Cli::new(Env::of_this_process()).launch_held(request)
+}
+
+/// The system's terminal on `folder`, with `service`'s agent started in it where the system allows it.
+///
+/// # Errors
+///
+/// The agent or the terminal not found, a folder the terminal would misread, a start that failed.
+pub fn open_terminal(service: ServiceId, folder: &Path) -> Result<TerminalOpened, String> {
+    regia_agents::open_terminal(service, folder, &Env::of_this_process(), None)
+}
+
+/// One reading of the end of work of the regia's workers in the host app (#478, R06): the calls `setting` asks for,
+/// within a minute. The memory is the caller's, between two readings.
+///
+/// # Errors
+///
+/// When the host does not answer its lists, or refuses a call.
+pub fn end_of_work(setting: EndOfWork, memory: &mut EndMemory) -> Result<Vec<EndCall>, String> {
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
+    regia_agents::OrcaWorkers::new().end_of_work(setting, memory, deadline)
 }

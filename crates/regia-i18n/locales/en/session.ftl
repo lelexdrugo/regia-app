@@ -62,3 +62,4 @@ session-kind-result = Result
 session-kind-note = Session
 session-no-folder = The registry names no folder for this project on this machine: a session can't open here.
 session-not-found = This task isn't an open task of the tracker.
+session-declined = Not confirmed: nothing started.
