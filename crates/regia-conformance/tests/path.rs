@@ -126,7 +126,7 @@ fn the_kinds_of_a_reference_as_the_prototype_s_tests_ask() {
         (&absolute["kind"], &absolute["path"]),
         (&json!("absolute"), &Value::Null)
     );
-    let outside = json_of("path-outside", &dossier, "../x");
+    let outside = json_of("path-outside-reference", &dossier, "../x");
     assert_eq!(outside["kind"], "outside");
 }
 
