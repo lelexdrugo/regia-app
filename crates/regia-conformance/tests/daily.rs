@@ -6,7 +6,6 @@
 
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::process::Command;
 
 use chrono::{DateTime, TimeZone, Utc};
 use regia_core::daily::{
@@ -15,6 +14,7 @@ use regia_core::daily::{
 };
 use regia_core::moviola::{self, LinkSettings, ProjectGit};
 use regia_core::{IssueState, Status, Task};
+use regia_exec::{Pin, Program};
 use regia_runtime::daily::{CloseError, Outcome, commit_message, write_note_in};
 
 const URL: &str = "https://github.com/example/tracker/issues";
@@ -375,13 +375,21 @@ fn the_story_cites_every_new_report_and_no_issue_the_tracker_lacks() {
     }
 }
 
+#[cfg(windows)]
+const NULL_DEVICE: &str = "nul";
+#[cfg(not(windows))]
+const NULL_DEVICE: &str = "/dev/null";
+
+/// The test's own git, through regia-exec's harness as every process of the workspace (V12), with no configuration but
+/// the repo's.
 fn git(dir: &Path, args: &[&str]) -> String {
-    let out = Command::new("git")
-        .arg("-C")
-        .arg(dir)
-        .args(args)
-        .output()
-        .unwrap();
+    let pin = Pin::resolve(Program::Git).expect("git");
+    let args: Vec<String> = args.iter().map(|arg| (*arg).to_owned()).collect();
+    let out = regia_exec::harness::program(&pin, &args, dir)
+        .env("GIT_CONFIG_GLOBAL", NULL_DEVICE)
+        .env("GIT_CONFIG_NOSYSTEM", "1")
+        .run()
+        .expect("git runs");
     assert!(
         out.status.success(),
         "git {args:?}: {}",
