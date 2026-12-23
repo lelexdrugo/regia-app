@@ -6,6 +6,9 @@ import type {
   AppInfo,
   BriefView,
   BudgetChange,
+  DailiesChange,
+  DailiesStart,
+  DailiesView,
   ClosedView,
   ConsoleFeedView,
   ControllerAction,
@@ -181,4 +184,18 @@ export function setProjectLevers(projectId: string, wip: number | null, priority
 /** The budget's levers: the local override of `policy set`, or its removal. */
 export function setBudgetLevers(change: BudgetChange): Promise<PolicyView> {
   return invoke<PolicyView>("set_budget_levers", { change });
+}
+
+/** The dailies' chat: its schedule in the controller's configuration, the last chat, and whether the host is here. */
+export function getDailiesSchedule(): Promise<DailiesView> {
+  return invoke<DailiesView>("get_dailies_schedule");
+}
+
+export function setDailiesSchedule(change: DailiesChange): Promise<DailiesView> {
+  return invoke<DailiesView>("set_dailies_schedule", { change });
+}
+
+/** Opens the dailies' chat now, never over one still open. */
+export function startDailies(): Promise<DailiesStart> {
+  return invoke<DailiesStart>("start_dailies");
 }

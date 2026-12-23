@@ -10,7 +10,7 @@ export type From = (typeof FROMS)[number];
 
 /** The areas of the settings this version has: the general one first, where `#/settings` opens; then the agents'
  * services, the projects' levers and the budget's. */
-export const SETTINGS_AREAS = ["general", "services", "projects", "budget"] as const;
+export const SETTINGS_AREAS = ["general", "services", "projects", "budget", "dailies"] as const;
 export type SettingsArea = (typeof SETTINGS_AREAS)[number];
 
 export interface Route {

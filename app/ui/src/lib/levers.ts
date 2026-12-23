@@ -1,13 +1,27 @@
 // The levers of the settings: the agents' services and principal, each project's wip and priority, and the
 // budget's override. The app's commands, or the harness's fixtures, behind one source; and the sidebar's quota, which
 // the same read gives.
-import type { BudgetChange, LeversView, PolicyView, ProjectLeversSetView, ProjectLeversView, Service } from "./bindings";
+import type {
+  BudgetChange,
+  DailiesChange,
+  DailiesStart,
+  DailiesView,
+  LeversView,
+  PolicyView,
+  ProjectLeversSetView,
+  ProjectLeversView,
+  Service,
+} from "./bindings";
 
 export interface LeversSource {
   read: () => Promise<LeversView>;
   projects: () => Promise<ProjectLeversView[]>;
   setProject: (project: string, wip: number | null, priority: number | null) => Promise<ProjectLeversSetView>;
   setBudget: (change: BudgetChange) => Promise<PolicyView>;
+  /** The dailies' chat: when the controller opens it by itself, and the button that opens it now. */
+  dailies: () => Promise<DailiesView>;
+  setDailies: (change: DailiesChange) => Promise<DailiesView>;
+  startDailies: () => Promise<DailiesStart>;
 }
 
 /** The share of `service`'s 5-hour window used, when its probes read it; none otherwise. */

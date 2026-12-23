@@ -69,6 +69,7 @@ export const VIEWS = [
   "#/settings/services?data=demo&levers=on&principal=codex",
   ...["off", "worst", "error"].map((levers) => `#/settings/projects?data=demo&levers=${levers}`),
   ...["off", "override", "worst", "unread", "error"].map((levers) => `#/settings/budget?data=demo&levers=${levers}`),
+  ...["on", "open", "nohost", "nohome", "error"].map((dailies) => `#/settings/dailies?data=demo&dailies=${dailies}`),
   "#/brief?data=demo&levers=on",
   ...["demo", "worst", "empty", "one", "huge"].map((data) => `#/document?data=${data}`),
   "#/corpus?data=hostile",
