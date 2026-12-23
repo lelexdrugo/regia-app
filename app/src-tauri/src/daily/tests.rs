@@ -231,7 +231,7 @@ fn the_dailies_stay_open_until_their_note_is_written() {
             closed.applied,
             closed.left
         ),
-        ("2026-03-04-0930.md", NoteSync::Pushed, 2, 2)
+        ("2026-03-04-0930.md", NoteSync::Pushed, 2, 3)
     );
     let written = notes.written.lock().unwrap().clone();
     assert_eq!(written.len(), 1, "one note");
@@ -240,9 +240,10 @@ fn the_dailies_stay_open_until_their_note_is_written() {
     let sixty = lines_of(text, "- #60 ");
     assert_eq!(sixty.len(), 1, "{text}");
     assert!(sixty[0].contains(" → B; "), "the newest answer: {text}");
+    let failed = lines_of(text, "- #21 ");
     assert!(
-        lines_of(text, "- #21 ")[0].contains("a week is enough"),
-        "the owner's words, on one line: {text}"
+        failed.len() == 2 && failed[0].contains("a week is enough"),
+        "the owner's words, on one line, and still in the queue: {text}"
     );
     assert_eq!(
         lines_of(text, "- #18 ").len(),
@@ -263,7 +264,7 @@ fn the_dailies_stay_open_until_their_note_is_written() {
         .collect();
     assert_eq!(
         order,
-        ["60", "21", "53", "18", "18", "50", "70"],
+        ["60", "21", "53", "18", "21", "18", "50", "70"],
         "the queue's order: {text}"
     );
 
@@ -279,6 +280,78 @@ fn the_dailies_stay_open_until_their_note_is_written() {
         "the next dailies are read anew"
     );
     assert_eq!(next.note, "2026-03-04-0950.md");
+}
+
+/// A task is never decided twice (#477): the core refuses a second decision, as changed meanwhile or no longer
+/// waiting, and its journal keeps the refusal. The note keeps the decision that reached the tracker, made in the brief or
+/// in the dailies alike, over a later refusal and over a deferral (#439/D10); a decision declined and then written is
+/// written; with nothing written the task stays in the queue, as the webview counts it (#439/D22).
+#[test]
+fn a_decision_written_is_the_answer_and_a_refusal_after_it_is_not() {
+    let notes = Arc::new(Notes::default());
+    let clock = Arc::new(Mutex::new(opened()));
+    let dailies = dailies(&notes, &clock);
+    dailies.open().unwrap();
+    let answer = |minutes, number, option, outcome, status| {
+        line(
+            minutes,
+            number,
+            GateDecision::Answer,
+            Some(option),
+            outcome,
+            status,
+            None,
+        )
+    };
+    let approved = Some(StatusView::Approved);
+    let decisions = decisions(
+        "daily-twice",
+        &[
+            // Decided in the brief, then again in the dailies: refused, as changed and as no longer waiting.
+            answer(2, 60, "B", DecidedOutcome::Written, approved),
+            answer(3, 60, "A", DecidedOutcome::Changed, None),
+            answer(4, 60, "A", DecidedOutcome::Failed, None),
+            // Declined at the native confirmation, then written.
+            answer(5, 21, "A", DecidedOutcome::Declined, None),
+            answer(6, 21, "C", DecidedOutcome::Written, approved),
+            // Nothing written: the newest attempt, and the task stays in the queue.
+            answer(7, 53, "A", DecidedOutcome::Failed, None),
+            answer(8, 53, "B", DecidedOutcome::Changed, None),
+            // Failed, then deferred: the deferral.
+            answer(9, 18, "A", DecidedOutcome::Failed, None),
+        ],
+    );
+    // 60 is deferred too, after its decision was written: the decision stays.
+    let closed = dailies.close(&decisions, &[60, 18], &[]).unwrap();
+    let text = &closed.text;
+    let of = |number: u64| lines_of(text, &format!("- #{number} "));
+    let sixty = of(60);
+    assert!(sixty.len() == 1 && sixty[0].contains(" → B; "), "{text}");
+    let twenty_one = of(21);
+    assert!(
+        twenty_one.len() == 1 && twenty_one[0].contains(" → C; "),
+        "{text}"
+    );
+    let words = regia_core::daily::words();
+    let fifty_three = of(53);
+    assert!(
+        fifty_three.len() == 2
+            && fifty_three[0].contains(" → B; ")
+            && fifty_three[0].contains(&words.answer.changed)
+            && fifty_three[1].ends_with(&words.answer.not_applied),
+        "{text}"
+    );
+    let eighteen = of(18);
+    assert!(
+        eighteen.len() == 2 && eighteen[1].ends_with(&words.answer.deferred),
+        "{text}"
+    );
+    assert!(of(70).is_empty(), "53 was not discarded: {text}");
+    assert_eq!(
+        (closed.applied, closed.left),
+        (2, 3),
+        "60 and 21 written; 53, 18 and 50 in the queue: {text}"
+    );
 }
 
 #[test]

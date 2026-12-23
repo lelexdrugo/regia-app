@@ -72,13 +72,23 @@ export function dailyOf(brief: BriefView | null, data: string, params: URLSearch
       if (params.get("close") === "fail") {
         throw `the note ${daily.note} is there already: these dailies are closed`;
       }
+      // As the core answers (crates/regia-runtime/src/daily.rs, `closing`): a decision that reached the tracker, then
+      // the chat, then the deferral, then a decision that reached nothing, which stays in the queue.
       const numbers = queue(brief).map((task) => task.number);
-      const decided = new Set((window.harnessDecided ?? []).map((request) => request.task_ref).filter((number) => numbers.includes(number)));
-      const text = [
-        `# ${daily.note}`,
-        "",
-        ...numbers.map((number) => `- #${number} ${decided.has(number) ? "answered" : deferred.includes(number) ? "deferred" : discussed.includes(number) ? "to discuss" : "not reached"}`),
-      ].join("\n");
+      const asked = new Set((window.harnessDecided ?? []).map((request) => request.task_ref).filter((number) => numbers.includes(number)));
+      const reached = !["declined", "changed", "failed"].includes(params.get("decide") ?? "");
+      const decided = reached ? asked : new Set<number>();
+      const said = (number: number): string =>
+        decided.has(number)
+          ? "answered"
+          : discussed.includes(number)
+            ? "to discuss"
+            : deferred.includes(number)
+              ? "deferred"
+              : asked.has(number)
+                ? "not applied"
+                : "not reached";
+      const text = [`# ${daily.note}`, "", ...numbers.map((number) => `- #${number} ${said(number)}`)].join("\n");
       return {
         note: daily.note,
         text,
