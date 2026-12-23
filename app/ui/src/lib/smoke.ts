@@ -386,11 +386,15 @@ interface Shot {
   next: View | null;
 }
 
-/** A view to show: its name, the app's address that shows it, and a selector that matches once it shows its data. */
+/**
+ * A view to show: its name, the app's address that shows it, a selector that matches once it shows its data, and the
+ * element to scroll to the top of the window, or none for the screen's top.
+ */
 interface View {
   view: string;
   address: string;
   ready: string;
+  scroll?: string | null;
 }
 
 /** How many times a screen has said it has drawn (App.svelte's `onsettled`), the brief's first time included. */
@@ -420,22 +424,53 @@ function painted(): Promise<void> {
   return Promise.race([frames, sleep(500)]);
 }
 
+/** The room left above an element scrolled to the top of the screen. */
+const SCROLL_MARGIN_PX = 12;
+
+/**
+ * The part of the screen the screenshot shows: the element `scroll` names at the top of its screen, or the screen at
+ * its top, where a view at another address of the same screen would otherwise stay scrolled. Only the screen scrolls:
+ * `scrollIntoView` would move the shell around it too, sidebar and all, when the screen cannot scroll that far. The
+ * reason it could not, or nothing.
+ */
+function scrolled(scroll: string | null | undefined): string {
+  if (!scroll) {
+    for (const screen of document.querySelectorAll<HTMLElement>(".screen")) {
+      screen.scrollTo({ top: 0 });
+    }
+    return "";
+  }
+  const target = document.querySelector(scroll);
+  const screen = target?.closest<HTMLElement>(".screen") ?? null;
+  if (target === null || screen === null) {
+    return `nothing to scroll to in a screen: ${scroll}`;
+  }
+  const below = target.getBoundingClientRect().top - screen.getBoundingClientRect().top;
+  screen.scrollTo({ top: screen.scrollTop + below - SCROLL_MARGIN_PX });
+  // Its top in the window, or the screenshot would not show it.
+  const top = Math.round(target.getBoundingClientRect().top);
+  return top >= -1 && top < innerHeight - 1 ? "" : `${scroll} is not in the window: its top at ${top} px of ${innerHeight}`;
+}
+
 /**
  * Shows a view and waits until it has drawn: its screen says so and its selector matches, then no new word for a
  * while, because a project's moviola says it twice when it first draws and its panel at the playhead reads after.
- * The reason it never drew, or nothing.
+ * A view on the address already shown is no navigation: the screen does not draw again, nor say so, and the view
+ * waits only for its selector. Then the screen scrolls to what the view shows. The reason it never drew, or nothing.
  */
 async function show(next: View): Promise<string> {
   if (!next.address.startsWith("#/")) {
     return `not an address of the app: ${next.address}`;
   }
   const before = drawn;
+  const was = location.href;
   location.hash = next.address;
+  const moved = location.href !== was;
   const start = Date.now();
   const late = (): boolean => Date.now() - start > DRAW_LIMIT_MS;
-  while (drawn === before || document.querySelector(next.ready) === null) {
+  while ((moved && drawn === before) || document.querySelector(next.ready) === null) {
     if (late()) {
-      return drawn === before ? `its screen never drew in ${DRAW_LIMIT_MS / 1000} s` : `nothing matches ${next.ready}`;
+      return moved && drawn === before ? `its screen never drew in ${DRAW_LIMIT_MS / 1000} s` : `nothing matches ${next.ready}`;
     }
     await sleep(50);
   }
@@ -445,8 +480,9 @@ async function show(next: View): Promise<string> {
       break;
     }
   }
+  const unscrolled = scrolled(next.scroll);
   await painted();
-  return "";
+  return unscrolled;
 }
 
 /**

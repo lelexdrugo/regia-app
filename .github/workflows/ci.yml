@@ -1,13 +1,13 @@
 name: ci
 
-# Minutes on a private repo are billed against a small monthly allowance, and macOS costs about ten
-# times Linux. A push to main that touches the build runs Linux and Windows. macOS runs only by hand,
-# as one job that builds what app-smoke and the budget's checks start, and nothing else. A run by hand
-# can also pick a single engine (`only`), to check WebKitGTK or WKWebView at the price of one job.
-# Spike branches trigger nothing. The supply-chain, MSRV and release jobs run on Linux only: they read
-# the lockfiles or build for the same targets. The format job reads no dependency and builds nothing: it
-# runs first by being quick, and `only: format` runs it alone, which is how a change to the check is tried
-# without paying for a build.
+# The repo is public, so its jobs on GitHub's standard runners are not billed. A push to main that
+# touches the build runs Linux and Windows. macOS runs only by hand, as it did when the repo was private
+# and its minutes cost about ten times Linux's: one job that builds what app-smoke and the budget's
+# checks start, and nothing else. A run by hand can also pick a single engine (`only`), to check
+# WebKitGTK or WKWebView with one job alone. Spike branches trigger nothing. The supply-chain, MSRV
+# and release jobs run on Linux only: they read the lockfiles or build for the same targets. The format
+# job reads no dependency and builds nothing: it runs first by being quick, and `only: format` runs it
+# alone, which is how a change to the check is tried without waiting for a build.
 on:
   push:
     branches: [main]
@@ -127,7 +127,8 @@ jobs:
           du -sh target/debug/conformance-state || true
       - name: Build the app for the smoke test
         run: cargo build -p regia-app --features smoke --locked
-      # A screen as large as a desktop's: the app photographs the moviola's views in a window of 1440 x 900 (#597).
+      # A screen as large as a desktop's: the app photographs the moviola's views in a window of 1440 x 900, which
+      # it narrows to a smaller screen's work area, as on the macOS runner (#597).
       - name: The app shows the CLI's brief, in each language, and passes its engine checks, V07 included (Linux)
         if: runner.os == 'Linux'
         run: xvfb-run -a -s "-screen 0 1920x1080x24" ./target/debug/app-smoke

@@ -35,29 +35,65 @@ const TIMEOUT: Duration = Duration::from_secs(180);
 /// The view the checks leave the app on, photographed first.
 const FIRST: &str = "brief";
 
-/// The moviola's views photographed after the brief, in order: the name of each, the address that shows it, and a
-/// selector that matches once it shows its data. All are of `alpha`, one of the moviola's fixtures: the portfolio;
-/// the lanes with the overview (the filters, the strip of the time window, the panel at the playhead, the
-/// directions); the filters at work with a lane chosen; a search with its results; and a moment's frame, last
-/// because a moment opened stays chosen when the address moves on.
-const VIEWS: [(&str, &str, &str); 5] = [
-    ("projects", "#/moviola", "li[data-project=\"alpha\"]"),
-    (
-        "lanes",
-        "#/moviola/alpha",
-        "#moviola-status[data-selected=\"\"]",
-    ),
-    (
-        "filters",
-        "#/moviola/alpha?filters=advanced&hide=gate&lane=probe-b",
-        "#moviola-found:not([data-count=\"0\"])",
-    ),
-    ("search", "#/moviola/alpha?q=probe", ".results-list li"),
-    (
-        "moment",
-        "#/moviola/alpha/01JCM300000000000000000000",
-        "#moviola-status[data-selected=\"01JCM300000000000000000000\"]",
-    ),
+/// A view the run shows after the brief: its name, the address that shows it, a selector that matches once it shows
+/// its data, and the element to scroll to the top of the window, or none for the screen's top.
+struct View {
+    name: &'static str,
+    address: &'static str,
+    ready: &'static str,
+    scroll: Option<&'static str>,
+}
+
+/// The moviola's views photographed after the brief, in order, all of `alpha`, one of the moviola's fixtures: the
+/// portfolio; the lanes with the overview (the filters, the strip of the time window, the panel at the playhead);
+/// the overview's directions, on the same address; the filters at work with a lane chosen; a search with its
+/// results; a moment chosen on the stage, and its frame on the same address, last because a moment opened stays
+/// chosen when the address moves on. In a window narrower than 1180 px, as on the macOS runner's screen, the
+/// directions and the frame are under the stage, out of the window until the screen scrolls; in a wider one they
+/// are beside it, and the views that scroll show what the view before showed.
+const VIEWS: [View; 7] = [
+    View {
+        name: "projects",
+        address: "#/moviola",
+        ready: "li[data-project=\"alpha\"]",
+        scroll: None,
+    },
+    View {
+        name: "lanes",
+        address: "#/moviola/alpha",
+        ready: "#moviola-status[data-selected=\"\"]",
+        scroll: None,
+    },
+    View {
+        name: "directions",
+        address: "#/moviola/alpha",
+        ready: "aside.overview #moviola-directions",
+        scroll: Some("aside.overview"),
+    },
+    View {
+        name: "filters",
+        address: "#/moviola/alpha?filters=advanced&hide=gate&lane=probe-b",
+        ready: "#moviola-found:not([data-count=\"0\"])",
+        scroll: None,
+    },
+    View {
+        name: "search",
+        address: "#/moviola/alpha?q=probe",
+        ready: ".results-list li",
+        scroll: None,
+    },
+    View {
+        name: "moment",
+        address: "#/moviola/alpha/01JCM300000000000000000000",
+        ready: "#moviola-status[data-selected=\"01JCM300000000000000000000\"]",
+        scroll: None,
+    },
+    View {
+        name: "frame",
+        address: "#/moviola/alpha/01JCM300000000000000000000",
+        ready: "aside.frame[data-moment=\"01JCM300000000000000000000\"]:not([data-frame=\"loading\"])",
+        scroll: Some("aside.frame[data-moment=\"01JCM300000000000000000000\"]"),
+    },
 ];
 
 /// The projects of the moviola's fixtures that the core case's Objectives point at, in their order, with a title.
@@ -204,7 +240,7 @@ fn answer(camera: &Camera, dir: &Path, view: &str) -> Value {
     } else {
         VIEWS
             .iter()
-            .position(|(name, _, _)| *name == view)
+            .position(|planned| planned.name == view)
             .map(|at| at + 1)
     };
     let Some(next) = next else {
@@ -215,7 +251,12 @@ fn answer(camera: &Camera, dir: &Path, view: &str) -> Value {
         Ok(detail) => json!({
             "file": file,
             "detail": detail,
-            "next": VIEWS.get(next).map(|(view, address, ready)| json!({ "view": view, "address": address, "ready": ready })),
+            "next": VIEWS.get(next).map(|view| json!({
+                "view": view.name,
+                "address": view.address,
+                "ready": view.ready,
+                "scroll": view.scroll,
+            })),
         }),
         Err(error) => json!({ "error": error }),
     }
@@ -380,7 +421,7 @@ fn check(
         problems.push("the hostile title is not shown as plain text".to_owned());
     }
     if camera.is_some() {
-        for view in std::iter::once(FIRST).chain(VIEWS.iter().map(|(view, _, _)| *view)) {
+        for view in std::iter::once(FIRST).chain(VIEWS.iter().map(|view| view.name)) {
             match png_size(&shots.join(format!("{view}.png"))) {
                 Ok(size) => println!("{language}: {view} photographed, {size}"),
                 Err(error) => problems.push(format!("{view} not photographed: {error}")),
@@ -439,9 +480,7 @@ fn main() -> ExitCode {
         }
         for (index, language) in Language::ALL.into_iter().enumerate() {
             // The views once, in the first language of the case whose Objectives point at the moviola.
-            let camera = camera
-                .as_ref()
-                .filter(|_| tracker.is_some() && index == 0);
+            let camera = camera.as_ref().filter(|_| tracker.is_some() && index == 0);
             if let Err(message) = check(language, &case, tracker.as_deref(), &expected, camera) {
                 eprintln!("FAILED {message}");
                 failed = true;

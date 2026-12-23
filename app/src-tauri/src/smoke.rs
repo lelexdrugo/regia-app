@@ -9,15 +9,16 @@ use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use tauri::{AppHandle, Emitter, LogicalSize, Runtime, WebviewWindow};
+use tauri::{AppHandle, Emitter, LogicalSize, PhysicalSize, Runtime, WebviewWindow};
 
 /// Shorter than `app-smoke`'s three minutes, so a frontend that never reports costs this on each language,
 /// and long enough for WebKitGTK under xvfb on a CI runner, which takes about 32 s to report, as it did
 /// before this frontend, and then for the views `app-smoke` photographs in one of the runs.
 const WATCHDOG: Duration = Duration::from_secs(150);
 
-/// The window while the views are photographed: wide enough for a project's moviola to keep its frame beside the
-/// stage, which `app.css` puts under it below 1180 px, as in the screenshots of the moviola's overview.
+/// The window while the views are photographed, where the screen has room for it: wide enough for a project's
+/// moviola to keep its frame beside the stage, which `app.css` puts under it below 1180 px, as in the screenshots
+/// of the moviola's overview.
 const VIEWS_SIZE: LogicalSize<f64> = LogicalSize {
     width: 1440.0,
     height: 900.0,
@@ -105,13 +106,15 @@ pub struct Shot {
     next: Option<NextView>,
 }
 
-/// A view to show: its name, the app's address that shows it, and a selector of the DOM that matches once the view
-/// shows its data.
+/// A view to show: its name, the app's address that shows it, a selector of the DOM that matches once the view
+/// shows its data, and the one to scroll to the top of the window, or none for the screen's top.
 #[derive(Debug, Serialize, Deserialize)]
 pub struct NextView {
     view: String,
     address: String,
     ready: String,
+    #[serde(default)]
+    scroll: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -144,10 +147,9 @@ pub fn smoke_capture<R: Runtime>(window: WebviewWindow<R>, view: String) -> Resu
     if !valid {
         return Err(format!("not a view's name: {view}"));
     }
+    let mut fitted = None;
     if !SIZED.swap(true, Ordering::SeqCst) {
-        window
-            .set_size(VIEWS_SIZE)
-            .map_err(|error| error.to_string())?;
+        fitted = Some(fit(&window).map_err(|error| error.to_string())?);
         // The page lays itself out again in the new width before the first screenshot.
         std::thread::sleep(Duration::from_millis(800));
     }
@@ -159,7 +161,12 @@ pub fn smoke_capture<R: Runtime>(window: WebviewWindow<R>, view: String) -> Resu
     loop {
         if let Ok(text) = std::fs::read_to_string(&done) {
             return match serde_json::from_str::<Answer>(&text) {
-                Ok(Answer::Shot(shot)) => Ok(shot),
+                Ok(Answer::Shot(mut shot)) => {
+                    if let Some(fitted) = fitted {
+                        shot.detail = format!("{}; {fitted}", shot.detail);
+                    }
+                    Ok(shot)
+                }
                 Ok(Answer::Failed { error }) => Err(error),
                 Err(error) => Err(format!("app-smoke's answer for {view}: {error}")),
             };
@@ -172,4 +179,42 @@ pub fn smoke_capture<R: Runtime>(window: WebviewWindow<R>, view: String) -> Resu
         }
         std::thread::sleep(Duration::from_millis(50));
     }
+}
+
+/// The window for the views: `VIEWS_SIZE`, or less where the monitor's work area has less room, as on the CI
+/// runner's screen of 1024 x 768 under macOS, at the work area's corner, so the whole window is on the screen and
+/// in its screenshot. In a narrower window the moviola puts the frame under the stage, and the views that scroll
+/// show it. Without a monitor to read, `VIEWS_SIZE` as it is. What the window became, for the report.
+fn fit<R: Runtime>(window: &WebviewWindow<R>) -> tauri::Result<String> {
+    let Some(monitor) = window.current_monitor()? else {
+        window.set_size(VIEWS_SIZE)?;
+        return Ok(format!(
+            "window {} x {}, no monitor read",
+            VIEWS_SIZE.width, VIEWS_SIZE.height
+        ));
+    };
+    let area = monitor.work_area();
+    let wanted: PhysicalSize<u32> = VIEWS_SIZE.to_physical(monitor.scale_factor());
+    // `set_size` sets the inside of the window: the title bar and the borders take the rest of the work area.
+    let (outer, inner) = (window.outer_size()?, window.inner_size()?);
+    let room = PhysicalSize::new(
+        area.size
+            .width
+            .saturating_sub(outer.width.saturating_sub(inner.width)),
+        area.size
+            .height
+            .saturating_sub(outer.height.saturating_sub(inner.height)),
+    );
+    let size = PhysicalSize::new(wanted.width.min(room.width), wanted.height.min(room.height));
+    window.set_size(size)?;
+    window.set_position(area.position)?;
+    Ok(format!(
+        "window {} x {} px inside, in a work area of {} x {} px at {}, {}",
+        size.width,
+        size.height,
+        area.size.width,
+        area.size.height,
+        area.position.x,
+        area.position.y
+    ))
 }
