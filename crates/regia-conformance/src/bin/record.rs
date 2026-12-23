@@ -22,7 +22,9 @@ use regia_conformance::{
 use regia_core::{TrackerBinding, TrackerConfigV1};
 use regia_exec::git::{self, CommitField};
 use regia_exec::{Args, DossierPath, GitRef, Pin, Program, python};
-use regia_facade::{PROTOTYPE_LIMITS, PythonPrototype, Table};
+use regia_facade::{
+    PROTOTYPE_LIMITS, PythonPrototype, Table, absolute_folders, reads_the_callers_folder,
+};
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
 
@@ -543,7 +545,8 @@ fn main() {
         .filter(|pair| pair[0] == "--family")
         .map(|pair| pair[1].clone())
         .collect();
-    // Absolute, because the prototype runs from the dossier's root and the driver takes the script's path.
+    // Absolute, because the prototype runs from the dossier's root or the caller's folder, and the driver takes the
+    // script's path.
     let dossier = std::path::absolute(PathBuf::from(flag("--dossier").expect("--dossier <path>")))
         .expect("the dossier");
     let prototype = PythonPrototype::in_dossier(&dossier, flag("--python"));
@@ -589,22 +592,30 @@ fn main() {
         let log = state.join("gh.log");
         let command = case.command_name();
         let words = command.split(' ').count();
-        // The placeholder of the dossier is a value like any other for the table.
-        let argv = table
-            .python_argv(&command, &case.spec.args[words..])
-            .expect("the table knows the case's arguments");
-        if let Some(expected) = &case.spec.python {
-            assert_eq!(
-                &argv, expected,
-                "{}: the table does not build the argv the case expects",
-                case.name
-            );
-        }
         let folder = case
             .spec
             .dossier
             .as_ref()
             .map(|spec| prepare_dossier(&state, spec));
+        let place = |args: &[String]| {
+            folder
+                .as_ref()
+                .map_or_else(|| args.to_vec(), |folder| place_args(args, folder))
+        };
+        // As the binary builds it, started in the case's state folder: the placeholder of the dossier is the run's
+        // own folder, and a folder the prototype keeps as written is made absolute against the caller's (#908).
+        let args = absolute_folders(&command, &place(&case.spec.args[words..]), &state);
+        let argv = table
+            .python_argv(&command, &args)
+            .expect("the table knows the case's arguments");
+        if let Some(expected) = &case.spec.python {
+            assert_eq!(
+                argv,
+                place(expected),
+                "{}: the table does not build the argv the case expects",
+                case.name
+            );
+        }
         // A registry that names the case's dossier: the responses the run answers from have its folder in place of the
         // placeholder, and the file the case keeps does not.
         let responses = folder.as_ref().map_or_else(
@@ -613,12 +624,15 @@ fn main() {
         );
         let mut launch_args: Vec<String> = python::FLAGS.map(str::to_owned).to_vec();
         launch_args.extend([driver.clone(), script.clone(), FIXTURE_NOW.to_owned()]);
-        launch_args.extend(
-            folder
-                .as_ref()
-                .map_or_else(|| argv.clone(), |folder| place_args(&argv, folder)),
-        );
-        let launch = regia_exec::harness::program(&interpreter, &launch_args, &dossier)
+        launch_args.extend(argv.iter().cloned());
+        // Where the binary starts it (#908): in the caller's folder, the case's state folder, where the binary is
+        // started, for a command that reads its working folder; in the dossier's root otherwise.
+        let start = if reads_the_callers_folder(&command, &args) {
+            &state
+        } else {
+            &dossier
+        };
+        let launch = regia_exec::harness::program(&interpreter, &launch_args, start)
             .limits(PROTOTYPE_LIMITS);
         let mut launch = fixture_for_python(launch, &responses, &state).env(&log_var(), &log);
         for (name, value) in case.spec.session_env() {

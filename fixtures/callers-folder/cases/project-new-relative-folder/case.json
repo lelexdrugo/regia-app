@@ -1,0 +1,71 @@
+{
+  "_note": "Synthetic. A new project whose dossier is named by a relative `--folder`: the facade makes it absolute against the caller's folder, because the registry keeps the folder as written, so the objective's registry names `{dossier}` and the scaffold is written in the caller's `project-dossier` (#908).",
+  "scenario": "project",
+  "args": [
+    "project",
+    "new",
+    "--id",
+    "delta",
+    "--title",
+    "a scaffolded project",
+    "--folder",
+    "project-dossier",
+    "--objective",
+    "An objective.",
+    "--definition-of-done",
+    "Done when it is done.",
+    "--json"
+  ],
+  "python": [
+    "--json",
+    "progetto",
+    "new",
+    "--id",
+    "delta",
+    "--titolo",
+    "a scaffolded project",
+    "--cartella",
+    "{dossier}",
+    "--obiettivo",
+    "An objective.",
+    "--fatto",
+    "Done when it is done."
+  ],
+  "dossier": {
+    "git": false,
+    "files": {
+      "notes.md": "Notes from before the project.\n"
+    }
+  },
+  "gh": {
+    "cli": {
+      "issue create": "https://tracker.invalid/issues/10\n"
+    },
+    "issues": {
+      "10": {
+        "id": "ISSUE_10",
+        "state": "OPEN",
+        "subIssues": {
+          "totalCount": 0
+        }
+      }
+    },
+    "nodes": {
+      "ISSUE_10": {
+        "projectItems": {
+          "nodes": [
+            {
+              "id": "ITEM_10",
+              "project": {
+                "id": "PROJECT_FIXTURE"
+              }
+            }
+          ]
+        }
+      }
+    }
+  },
+  "written": [
+    ".regia/stato.md"
+  ]
+}

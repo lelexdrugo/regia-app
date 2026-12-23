@@ -14,7 +14,8 @@ output = "budget"
 "--min-interval" = "--min-intervallo"
 # Only the account of this session: its plan and its organization, shortened, with no network and no token. Its
 # output is the three keys `plan`, `organization` and, when they cannot be read, `reason`. The binary's own `budget`
-# parses its arguments before the table, and does not take this one yet.
+# parses its arguments before the table and passes this one on (#908); it does not port it, so without the prototype
+# it says that it is not ported.
 "--account" = { to = "--account", flag = true }
 
 [enums.budget_status]
@@ -48,6 +49,38 @@ token = { to = "token", shape = "provider_token" }
 eta_s = { to = "age_s" }
 da_cache = { to = "from_cache" }
 aggiornamento_fallito = { to = "update_failed" }
+# Claude's reading, one per account it reads, the windows above being those of the worst one: the account each
+# window comes from, and a note on the accounts left out of the worst (not in use: an expired token, a profile of
+# another tool). Names provisional (#908).
+account = { to = "accounts", items = "budget_account" }
+peggiore = { to = "worst", shape = "budget_worst" }
+peggiore_7d = { to = "worst_7d", shape = "budget_worst" }
+nota = { to = "note" }
+
+# An account's status: read, unknown with its reason, or not in use and left out of the worst.
+[enums.budget_account_status]
+ok = "ok"
+sconosciuto = "unknown"
+non_in_uso = "not_in_use"
+
+# An account of Claude's: its organization, shortened, its plan, where its credentials come from (`default`, or the
+# profile's origin: data), its status, whether the local file and the endpoint say extra usage is on, its windows when
+# they are read, and the reason when they are not.
+[shapes.budget_account.fields]
+organizzazione = { to = "organization" }
+piano = { to = "plan" }
+origine = { to = "origin" }
+stato = { to = "status", enum = "budget_account_status" }
+uso_extra_locale = { to = "extra_usage_local" }
+uso_extra = { to = "extra_usage" }
+finestre = { to = "windows", values = "budget_window" }
+motivo = { to = "reason" }
+
+# The account a window of the worst comes from.
+[shapes.budget_worst.fields]
+organizzazione = { to = "organization" }
+piano = { to = "plan" }
+origine = { to = "origin" }
 
 [shapes.budget_window.fields]
 stato = { to = "status", enum = "budget_status" }

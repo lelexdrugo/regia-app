@@ -171,7 +171,8 @@ name as it is; two keys that land on one name are an error.
 `<owner>/<name>=<alias>/<path>` separated by commas, the path relative to the root the alias names, or `none`,
 which the table translates to the prototype's `nessuna`. The aliases (`radice`, `progetti`) are data of the
 registry, and pass as they are; an unknown alias, an absolute path or one that leaves the root is refused before
-any call.
+any call. A relative `--folder` of `project new` is the caller's: the facade makes it absolute, because the registry
+keeps the folder as it is written and the other commands start the prototype in the dossier's root (#908).
 
 **`project new`**: `project` (`progetto`), `objective`, `scaffold` (the files written in `.regia/`), and with
 `--repo` `repo`, `git` (`init` or `existing`: whether the folder was a repo already), `first_push`
@@ -224,7 +225,8 @@ task is a child of that parent already (#512/V1), and it sends no `replaceParent
 that is the child of another issue. `task move` replaces the parent. With the field `Progetto` configured,
 `task new` writes its value after the status, and `task move` after the parent (see `project`).
 
-**`task new`**: `task`, `parent`, `url`. **`task unblock`**: `number` (`numero`), `unblocked` (`sbloccati`),
+**`task new`**: `task`, `parent`, `url`; a relative `--body-file` is the caller's, since the facade starts the
+prototype in the caller's folder for it (#908). **`task unblock`**: `number` (`numero`), `unblocked` (`sbloccati`),
 `not_blocking` (`non_bloccanti`, the numbers that did not block it: a warning, not an error), `comment` (the
 id of the signed comment with the reason, or null). **`task move`**: `task`, `from` (`da`), `to` (`a`),
 `parent`. **`task list`**: a list of issues without `body`. **`task show`**: the issue with `body`, and
@@ -265,7 +267,8 @@ its child, in the note), `main_line` (`linea`), `inbox_hidden` (`inbox_fuori`), 
 printed does not end with it), `url`. The comment is signed: a blank line, a visible line, and the marker
 `<!-- regia:autore ruolo=<role> sessione=<id> -->` as its last line, in the prototype's words (`conformita.md`
 M1). The role is `titolare` with `--on-behalf-of-owner`, then `orchestratore` when this session holds the open
-step of the issue's project, then `--role`, then `chat` (M3).
+step of the issue's project, then `--role`, then `chat` (M3). A relative `--body-file` is the caller's: the facade
+starts the prototype in the caller's folder for it, which changes neither the signature nor the project (#908).
 
 ### `setup` and `init`
 
@@ -277,7 +280,8 @@ step of the issue's project, then `--role`, then `chat` (M3).
 | `init apply` | `init applica` | the same, `--dry-run` (`--a-secco`) | 0; 1; 3; 4; 5 a write failed |
 
 `init` alone is `init plan` and takes no option. The prototype's `init` exits with 2 on a wrong argument
-(argparse of `inizializza`); through the facade a wrong argument is refused before, with 1.
+(argparse of `inizializza`); through the facade a wrong argument is refused before, with 1. A relative
+`--destination` is the caller's: the facade starts the prototype in the caller's folder for it (#908).
 
 **`setup`** creates the five base labels, or updates them in place, in the prototype's order and colors. Each
 has a canonical id, in English: `type:objective`, `maturity:draft`, `maturity:ready`, `parked`, `session`
@@ -420,7 +424,8 @@ the step began to observe), `resumed` (`ripreso`, the open step of the same hold
 
 **`step finish`**: `ok`, `project`, `holder`, `cursor`, `lock` (the state of the release), `checks`
 (`controlli`), `dossier` (the [dossier outcome](#checkpoint)). A refusal has `ok`, `status`, `reason`,
-`current`. `--no-push` leaves out the checks and the dossier.
+`current`. `--no-push` leaves out the checks and the dossier. A relative `--folder` is the caller's, as for
+`checkpoint` (#908).
 
 **The `events` cursor**: `v`, `t`, `own` (`propri`: what the step wrote or processed itself), with `comments`
 (`commenti`, the ids of the comments it wrote) and **`reports`** (`report`, new with #406: the reports passed
@@ -442,7 +447,8 @@ Commits and pushes the named files of the dossier, with no lock: `.regia/stato.m
 **Outcome**: `ok`, `project`, `dossier` with `outcome` (`esito`), `folder` (`cartella`), `branch`, `sha`,
 `files` (`file`), `reason` (`motivo`), `ahead` (`avanti`). **Outcomes**: `pushed` (`pushato`), `local_commit`
 (`commit_locale`, the push did not go), `nothing` (`niente`), `no_remote` (`nessun_remoto`), `unavailable`
-(`non_disponibile`).
+(`non_disponibile`). A relative `--folder` is the caller's: the facade starts the prototype in the caller's folder
+for it, and `folder` holds it as it was written. Each `--file` stays relative to the dossier's folder (#908).
 
 ### `declare`
 
@@ -506,13 +512,19 @@ What is left of Claude's and Codex's windows, read only.
 cache `age_s` (`eta_s`), `from_cache` (`da_cache`), `update_failed` (`aggiornamento_fallito`). **A window**:
 `status`, `used_pct`, `remaining_pct`, `reset`, `reset_in_s` (`reset_tra_s`), `open` (`aperta`), `reason`.
 **Codex's token**: `status`, `expires_at`, `expires_in_s`, `reason`, `http_status` (`codice_http`). **The
-cache**: `from_cache`, `min_interval_s`, `attempt_age_s` (`eta_tentativo_s`), `note` (`nota`). **States**: `ok`,
+cache**: `from_cache`, `min_interval_s`, `attempt_age_s` (`eta_tentativo_s`), `note` (`nota`). **Claude's accounts**
+(#908, provisional names): `accounts` (`account`), one per account read, with `organization`, `plan`, `origin`
+(`origine`, data), `status` (`ok`, `unknown`, `not_in_use`: `non_in_uso`), `extra_usage_local` (`uso_extra_locale`),
+`extra_usage` (`uso_extra`), `windows` and `reason`; `worst` and `worst_7d` (`peggiore`, `peggiore_7d`: the account
+each window comes from, with `organization`, `plan`, `origin`); and `note` (`nota`), on the accounts left out of the
+worst. **States**: `ok`,
 `unknown` (`sconosciuto`); of the token `valid`, `expiring` (`in_scadenza`), `expired`, `unknown`, `refused`
 (`rifiutato`).
 
 **`--account`** prints only the account of this session, with no network and no token: `plan` (`piano`) and
-`organization` (`organizzazione`, shortened), each null when it cannot be read, and then `reason` (`motivo`). It is
-in the facade's table; the binary's own `budget` parses its arguments first, and does not take it yet.
+`organization` (`organizzazione`, shortened), each null when it cannot be read, and then `reason` (`motivo`). The
+binary's own `budget` parses its arguments first and passes it to the prototype (#908); it is not ported, so without
+the prototype, or with `REGIA_ENGINE=rust`, the binary says that it is not ported and gives no reading.
 
 **Native, and only with consent (#463).** The binary answers `budget` itself where the routing says so
 (`REGIA_ENGINE=rust`, or no prototype), with the same keys. The probes run only if the user said yes at setup:
@@ -534,7 +546,8 @@ When the dossier's `decisioni.md` is over 30,000 characters it moves the oldest 
 the month of `--date` (default today, UTC), `.regia/decisioni-YYYY-MM.md`, until the file is at 15,000 or less, and
 updates the line at its head that points to the archives. `--list` prints every entry moved, with its line in the
 archive. It prints text only, which passes as it is: the prototype gives it no JSON. With neither `--project` nor
-`--folder`, the dossier is the folder it is started in: the facade starts it in the caller's.
+`--folder`, the dossier is the folder it is started in, and a relative `--folder`, which wins over `--project`, is
+read from it: the facade always starts it in the caller's (#908).
 
 ### `lighten`
 

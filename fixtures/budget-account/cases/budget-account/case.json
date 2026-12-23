@@ -1,0 +1,13 @@
+{
+  "_note": "Synthetic. The account of this session alone, with no network and no token: the credentials point at a file that does not exist, so the plan and the organization are null, with the reason (#861/V1, #908).",
+  "args": [
+    "budget",
+    "--account",
+    "--json"
+  ],
+  "python": [
+    "--json",
+    "budget",
+    "--account"
+  ]
+}

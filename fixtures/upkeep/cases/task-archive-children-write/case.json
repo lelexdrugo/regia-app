@@ -1,0 +1,150 @@
+{
+  "_note": "Synthetic. The plan of the dry run, written: the label `archivio` is there already; #8 moves under the archive issue #9, which has one place left; the new archive issue #12 is created, closed as not planned, taken off the Project, and gets #10, then becomes a child of #7. Each step goes first into the moves file, named relative to the caller's folder: the case's dossier, whose file is kept (#908).",
+  "args": [
+    "task",
+    "archive-children",
+    "--parent",
+    "7",
+    "--moves-file",
+    "project-dossier/moves.jsonl",
+    "--pause",
+    "0",
+    "--json"
+  ],
+  "python": [
+    "--json",
+    "task",
+    "archivia-figli",
+    "--padre",
+    "7",
+    "--elenco",
+    "project-dossier/moves.jsonl",
+    "--pausa",
+    "0"
+  ],
+  "gh": {
+    "sub_issue_pages": {
+      "7": [
+        {
+          "repository": {
+            "issue": {
+              "id": "ISSUE_7",
+              "subIssues": {
+                "pageInfo": {
+                  "hasNextPage": false,
+                  "endCursor": null
+                },
+                "nodes": [
+                  {
+                    "id": "ISSUE_8",
+                    "number": 8,
+                    "state": "CLOSED",
+                    "title": "A closed task",
+                    "labels": {
+                      "nodes": [
+                        {
+                          "name": "progetto:alpha"
+                        }
+                      ]
+                    }
+                  },
+                  {
+                    "id": "ISSUE_9",
+                    "number": 9,
+                    "state": "CLOSED",
+                    "title": "[#7] Archive of the closed sub-issues",
+                    "labels": {
+                      "nodes": [
+                        {
+                          "name": "archivio"
+                        }
+                      ]
+                    }
+                  },
+                  {
+                    "id": "ISSUE_10",
+                    "number": 10,
+                    "state": "CLOSED",
+                    "title": "Another closed task",
+                    "labels": {
+                      "nodes": [
+                        {
+                          "name": "progetto:alpha"
+                        }
+                      ]
+                    }
+                  },
+                  {
+                    "id": "ISSUE_11",
+                    "number": 11,
+                    "state": "OPEN",
+                    "title": "An open task",
+                    "labels": {
+                      "nodes": [
+                        {
+                          "name": "progetto:alpha"
+                        }
+                      ]
+                    }
+                  }
+                ]
+              }
+            }
+          }
+        }
+      ]
+    },
+    "issues": {
+      "9": {
+        "subIssues": {
+          "totalCount": 99
+        }
+      },
+      "12": {
+        "id": "ISSUE_12",
+        "state": "OPEN",
+        "subIssues": {
+          "totalCount": 0
+        }
+      }
+    },
+    "cli": {
+      "label list": "[{\"name\": \"archivio\"}, {\"name\": \"progetto:alpha\"}]\n",
+      "issue create": "https://tracker.invalid/issues/12\n"
+    },
+    "nodes": {
+      "ISSUE_12": {
+        "projectItems": {
+          "nodes": [
+            {
+              "id": "ITEM_12",
+              "project": {
+                "id": "PROJECT_FIXTURE"
+              }
+            }
+          ]
+        }
+      }
+    },
+    "mutations": {
+      "addSubIssue": {
+        "addSubIssue": {
+          "issue": {
+            "id": "ISSUE_WRITTEN"
+          }
+        }
+      },
+      "deleteProjectV2Item": {
+        "deleteProjectV2Item": {
+          "deletedItemId": "ITEM_12"
+        }
+      }
+    }
+  },
+  "dossier": {
+    "git": false
+  },
+  "written": [
+    "moves.jsonl"
+  ]
+}
