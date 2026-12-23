@@ -4,6 +4,7 @@ mod check;
 mod clock;
 mod comment;
 mod controller;
+mod dailies;
 mod declare;
 mod dossier;
 mod field;
@@ -157,7 +158,7 @@ struct BudgetArgs {
 }
 
 /// The commands of the table this binary implements besides its own subcommands.
-const NATIVE_THROUGH_THE_TABLE: [&str; 35] = [
+const NATIVE_THROUGH_THE_TABLE: [&str; 36] = [
     "check",
     "checkpoint",
     "comment",
@@ -193,6 +194,7 @@ const NATIVE_THROUGH_THE_TABLE: [&str; 35] = [
     "step finish",
     "path",
     "plan",
+    "dailies start",
 ];
 
 /// The prompt: one of the two, never both.
@@ -369,6 +371,9 @@ fn native_command(command: &str, args: &[String], catalog: &Catalog) -> Result<u
         return outcome;
     }
     if let Some(outcome) = plan::run(command, args, catalog) {
+        return outcome;
+    }
+    if let Some(outcome) = dailies::run(command, args, catalog) {
         return outcome;
     }
     match command {

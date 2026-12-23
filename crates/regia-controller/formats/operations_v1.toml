@@ -95,6 +95,8 @@ origin = "origine"
 session = "sessione"
 # Where the chat of `ultima_lanciata` came from: this schedule.
 scheduled = "orario"
+# Where the chat of the start by hand came from, as its cursor says it: `dailies start`, or the app's button.
+by_hand = "avvia"
 # The chronicler's projects of the day, by id: each one's day, outcome and instant, and how it was launched.
 projects = "progetti"
 

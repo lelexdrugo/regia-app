@@ -5,6 +5,9 @@
 # there or the launch fell after its effect. The name is the nearest the table has (`step start`,
 # `--overwrite`), ratified with the `--force` of the prototype's `--forza`.
 #
+# The binary has it natively too, through the function the app's button calls: it answers with the keys
+# below, in English, wherever the routing of its group sends the command to it.
+#
 # With `--json` it prints one object, whose outcome says which of the four it is, with the same exit
 # codes. The keys and the outcomes that the table already had elsewhere keep their names (`outcome`,
 # `reason`, `surface`, `session`, `day`, `unavailable`, `held_by_previous`); `launched`, `launch_failed`,

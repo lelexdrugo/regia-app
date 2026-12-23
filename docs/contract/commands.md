@@ -587,7 +587,10 @@ Opens now the chat of the dailies in Orca, with the prompt, folder, model and ad
 `precedente-aperta`, `non-disponibile`, `errore-lancio`), and by outcome `surface` (`adapter`), `session`
 (`sessione`), `day` (`giorno`); `launched_at` (`lanciata_t`, when the previous chat was launched), `closing_file`
 (`chiusura`, the file it does not have yet); `reason` (`motivo`). `launched`, `launch_failed`, `launched_at` and
-`closing_file` are provisional.
+`closing_file` are provisional. The binary implements it natively, with the function the app's button calls: the
+same rule of one chat waiting, the same cursor `avvia-giornalieri`, the same exit codes, and the chat only in the
+agents' app, never in a session with nobody in front of it. Where the group `writes` routes to the prototype, the
+prototype answers.
 
 ## Names with no Python equivalent
 

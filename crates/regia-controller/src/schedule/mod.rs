@@ -33,6 +33,8 @@ mod chronicler;
 mod config;
 mod live;
 mod maintenance;
+mod setting;
+mod start;
 mod words;
 
 use std::path::{Path, PathBuf};
@@ -51,6 +53,10 @@ pub use chronicler::{
 pub use config::{Action, Operation, load, normalize, parse_days};
 pub use live::{PrecheckBudget, TrackerProjects, active_projects, closed as budget_closed};
 pub use maintenance::{ClosedTasks, Maintenance, MaintenanceRun};
+pub use setting::{
+    DailiesSchedule, SettingError, dailies_schedule, days_text, with_dailies_schedule,
+};
+pub use start::{LastChat, Start, StartError, Started, last_chat, start_dailies};
 
 use crate::engine::words::format as engine_words;
 use crate::engine::{
@@ -397,6 +403,53 @@ fn cut(text: &str) -> String {
     text.chars().take(words().reason_chars).collect()
 }
 
+/// The request of `operation`'s chat in `folder`, with `agent`'s model and effort where the operation names none: the
+/// same for a scheduled chat and for one started by hand.
+fn chat_request(
+    agent: &ChatAgent,
+    operation: &Operation,
+    folder: Option<&str>,
+) -> Result<LaunchRequest, String> {
+    let folder = folder.ok_or_else(|| {
+        "no folder: the operation names none, and there is no regia home".to_owned()
+    })?;
+    let model = match &operation.model {
+        Some(model) => Some(ModelId::parse(model).map_err(|error| error.to_string())?),
+        None => agent.model.clone(),
+    };
+    let effort = match &operation.effort {
+        Some(effort) => Some(Effort::parse(effort).map_err(|error| error.to_string())?),
+        None => agent.effort,
+    };
+    let prompt = operation.prompt.as_deref().unwrap_or_default();
+    Ok(
+        LaunchRequest::new(agent.service, &operation.name, Path::new(folder), prompt)
+            .map_err(|error| error.to_string())?
+            .model(model)
+            .effort(effort),
+    )
+}
+
+/// The chat of `request` on `surface`: a refusal before any effect leaves nothing open; any other failure may have
+/// opened it.
+fn launch_chat(
+    surface: &(dyn LaunchSurface + Send + Sync),
+    request: &LaunchRequest,
+) -> Result<StepReceipt, ChatError> {
+    match surface.launch(request) {
+        Ok(receipt) => Ok(StepReceipt::of(&receipt)),
+        Err(LaunchError::BeforeEffect(error)) => Err(ChatError::NotAvailable(error.to_string())),
+        Err(LaunchError::AfterEffect(error)) => Err(ChatError::Failed(error)),
+    }
+}
+
+/// The dailies' chat operation of `operations`, active or not: the first chat of the dailies' name.
+fn dailies_chat(operations: &[Operation]) -> Option<&Operation> {
+    operations
+        .iter()
+        .find(|operation| operation.name == words().dailies && operation.action == Action::Chat)
+}
+
 /// A voice of the tick's line: the operation's name, the action, then its own keys.
 fn voice(
     name: &str,
@@ -500,43 +553,11 @@ impl Operations {
         operation: &Operation,
         folder: Option<&str>,
     ) -> Result<StepReceipt, ChatError> {
-        let surface = match &self.chat {
-            ChatSurface::None => {
-                return Err(ChatError::NotAvailable(words().reasons.no_chat.clone()));
-            }
-            ChatSurface::Open(surface) => surface,
+        let ChatSurface::Open(surface) = &self.chat else {
+            return Err(ChatError::NotAvailable(words().reasons.no_chat.clone()));
         };
-        let folder = folder.ok_or_else(|| {
-            ChatError::Failed(
-                "no folder: the operation names none, and there is no regia home".to_owned(),
-            )
-        })?;
-        let failed = |error: String| ChatError::Failed(error);
-        let model = match &operation.model {
-            Some(model) => Some(ModelId::parse(model).map_err(|error| failed(error.to_string()))?),
-            None => self.agent.model.clone(),
-        };
-        let effort = match &operation.effort {
-            Some(effort) => Some(Effort::parse(effort).map_err(|error| failed(error.to_string()))?),
-            None => self.agent.effort,
-        };
-        let prompt = operation.prompt.as_deref().unwrap_or_default();
-        let request = LaunchRequest::new(
-            self.agent.service,
-            &operation.name,
-            Path::new(folder),
-            prompt,
-        )
-        .map_err(|error| failed(error.to_string()))?
-        .model(model)
-        .effort(effort);
-        match surface.launch(&request) {
-            Ok(receipt) => Ok(StepReceipt::of(&receipt)),
-            Err(LaunchError::BeforeEffect(error)) => {
-                Err(ChatError::NotAvailable(error.to_string()))
-            }
-            Err(LaunchError::AfterEffect(error)) => Err(ChatError::Failed(error)),
-        }
+        let request = chat_request(&self.agent, operation, folder).map_err(ChatError::Failed)?;
+        launch_chat(surface.as_ref(), &request)
     }
 
     /// The prototype's operations of a tick (F153).

@@ -91,6 +91,7 @@ pub(crate) struct EntryWords {
     pub(crate) origin: String,
     pub(crate) session: String,
     pub(crate) scheduled: String,
+    pub(crate) by_hand: String,
     pub(crate) projects: String,
 }
 
