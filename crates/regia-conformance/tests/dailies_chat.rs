@@ -19,14 +19,14 @@ use chrono::{DateTime, NaiveDateTime};
 use regia_agents::{
     Dry, LaunchError, LaunchRequest, LaunchSurface, Receipt, ServiceId, SurfaceKind, WakeOutcome,
 };
-use regia_conformance::{bin_dir, prepare_state_dir, regia_binary};
+use regia_conformance::{bin_dir, own_folders, prepare_state_dir, regia_binary};
 use regia_controller::schedule::{
     ChatAgent, ChatSurface, DailiesSchedule, SettingError, Started, dailies_schedule,
     with_dailies_schedule,
 };
 use regia_exec::Program;
 use regia_exec::harness::launch;
-use regia_identity::{config_dir_var, env_var, prototype_env_var};
+use regia_identity::{env_var, prototype_env_var};
 use regia_runtime::dailies::{
     Configured, ScheduleError, Spec, configured_in, schedule_with, set_schedule_in, start_with,
 };
@@ -356,12 +356,12 @@ struct Ran {
     stderr: String,
 }
 
-/// `dailies start` natively, on a state folder and a home of its own: the agents' settings in an empty folder, the
-/// chats' host a program that is not there, and a session without a front, if any started, a beating probe.
+/// `dailies start` natively, on a state folder and a regia's home of its own, with the machine's folders moved into
+/// the state folder: the chats' host a program that is not there, and a session without a front, if any started, a
+/// beating probe.
 fn dailies_start(label: &str, args: &[&str], cursor: Option<Value>) -> (Ran, PathBuf, PathBuf) {
     let (home, _) = home_with(&format!("bin-{label}"), Some(CONFIG));
     let state = prepare_state_dir(&format!("dailies-bin-state-{label}"));
-    let settings = prepare_state_dir(&format!("dailies-bin-settings-{label}"));
     if let Some(cursor) = cursor {
         Store::at(&state)
             .unwrap()
@@ -379,10 +379,8 @@ fn dailies_start(label: &str, args: &[&str], cursor: Option<Value>) -> (Ran, Pat
         .chain(args)
         .map(|arg| (*arg).to_owned())
         .collect();
-    let mut run = launch(&regia_binary(), &argv, &state)
-        .env(&prototype_env_var("RUNTIME"), &state)
+    let mut run = own_folders(launch(&regia_binary(), &argv, &state), &state)
         .env(&prototype_env_var("HOME"), &home)
-        .env(&config_dir_var(), &settings)
         .env(&env_var("ENGINE"), "rust")
         .env(&env_var("LANG"), "en")
         .env(&env_var("NOW"), "2026-10-22T09:00:00Z")
