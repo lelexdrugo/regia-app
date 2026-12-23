@@ -16,7 +16,7 @@ pub mod console;
 pub mod decision;
 mod moviola;
 
-pub use chronicler::{TrackerMoviola, chronicler_of};
+pub use chronicler::{TrackerMoviola, chronicler_agent, chronicler_of};
 pub use decision::{
     DecideError, DecisionRequest, Prepared, TaskDetail, context_pack, load_task, pack_of, prepare,
 };
