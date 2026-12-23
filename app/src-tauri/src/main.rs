@@ -7,6 +7,7 @@ compile_error!(
 
 mod console;
 mod controller;
+mod dailies;
 mod daily;
 mod decide;
 mod ipc;
@@ -344,6 +345,18 @@ fn levers_of_this_machine() -> Levers {
     Levers::new(Arc::new(levers::UnwiredLevers { folder: None }))
 }
 
+/// The dailies' chat of this machine: its regia's home, its state folder and the chats' host. A smoke run's and a
+/// test's read no home and start nothing.
+#[cfg(not(any(test, feature = "smoke")))]
+fn dailies_chat_of_this_machine() -> dailies::DailiesChat {
+    dailies::DailiesChat::new(Arc::new(dailies::MachineDailies))
+}
+
+#[cfg(any(test, feature = "smoke"))]
+fn dailies_chat_of_this_machine() -> dailies::DailiesChat {
+    dailies::DailiesChat::new(Arc::new(dailies::UnwiredDailies))
+}
+
 #[cfg(test)]
 impl Console {
     /// A test's: the host on a stand of its own under `target/`, never the machine's state, whose confirmation says
@@ -399,6 +412,7 @@ fn builder<R: Runtime>(
         .manage(MachineRead::default())
         .manage(sessions)
         .manage(levers_of_this_machine())
+        .manage(dailies_chat_of_this_machine())
         .manage(update::Pending::default())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_autostart::init(
@@ -436,6 +450,9 @@ fn builder<R: Runtime>(
         levers::get_project_levers,
         levers::set_project_levers,
         levers::set_budget_levers,
+        dailies::get_dailies_schedule,
+        dailies::set_dailies_schedule,
+        dailies::start_dailies,
         smoke::smoke_report,
         smoke::smoke_corpus,
         smoke::smoke_capture
@@ -470,7 +487,10 @@ fn builder<R: Runtime>(
         levers::get_levers,
         levers::get_project_levers,
         levers::set_project_levers,
-        levers::set_budget_levers
+        levers::set_budget_levers,
+        dailies::get_dailies_schedule,
+        dailies::set_dailies_schedule,
+        dailies::start_dailies
     ]);
     builder
 }

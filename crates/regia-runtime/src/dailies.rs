@@ -17,9 +17,12 @@ use chrono::NaiveDateTime;
 use regia_agents::{Env, Policy, Role};
 use regia_controller::resident::Config;
 use regia_controller::schedule::{
-    ChatAgent, ChatSurface, DailiesSchedule, LastChat, SettingError, Source, Start, StartError,
-    Started, chat_surface_kind, dailies_schedule, last_chat, start_dailies, system_local,
-    with_dailies_schedule,
+    ChatAgent, ChatSurface, Source, Start, chat_surface_kind, dailies_schedule, last_chat,
+    start_dailies, system_local, with_dailies_schedule,
+};
+// The core's types of the schedule and of the start, for the app, which reaches the controller only through here.
+pub use regia_controller::schedule::{
+    DailiesSchedule, LastChat, SettingError, StartError, Started,
 };
 use regia_store::Store;
 
