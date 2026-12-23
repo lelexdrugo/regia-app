@@ -329,10 +329,18 @@ pub struct Closing {
     pub left: usize,
 }
 
+/// Whether a decision reached the tracker: all of it, or its comment alone.
+fn reached(applied: &Applied) -> bool {
+    matches!(applied, Applied::Written { .. } | Applied::Partial { .. })
+}
+
 /// The closing note of `read`, the dailies as they opened (§7). `answers` are the journal's decisions since then,
-/// oldest first: the newest one of a task is its answer. `deferred` and `discussed` are the tasks the owner deferred or
-/// took to a chat, which stay in the queue; a decision wins over both. A number that is not in the queue is not the
-/// dailies': the note leaves it out.
+/// oldest first; `deferred` and `discussed` are the tasks the owner deferred or took to a chat. A task's answer is, in
+/// this order: the newest decision that reached the tracker, so an attempt the core refused after it (changed
+/// meanwhile, or no longer waiting: a task is never decided twice) does not hide it, and neither does a deferral
+/// (#439/D10); the chat; the deferral; the newest decision that reached nothing, declined, changed or failed. Every
+/// task but the first kind stays in the queue (§5), as the webview counts it (#439/D22). A number that is not in the
+/// queue is not the dailies': the note leaves it out.
 pub fn closing(
     read: &DailyRead,
     answers: &[Answer],
@@ -345,38 +353,38 @@ pub fn closing(
         let Some(item) = read.items.get(&number) else {
             continue;
         };
-        match answers.iter().rev().find(|answer| answer.number == number) {
-            Some(answer) => {
-                if matches!(
-                    answer.applied,
-                    Applied::Written { .. } | Applied::Partial { .. }
-                ) {
-                    applied += 1;
+        let mut of_task = answers
+            .iter()
+            .rev()
+            .filter(|answer| answer.number == number);
+        let attempt = of_task.clone().next();
+        let decided = |answer: &Answer| Reply::Decided {
+            choice: answer.choice.clone(),
+            applied: answer.applied.clone(),
+        };
+        if let Some(answer) = of_task.find(|answer| reached(&answer.applied)) {
+            applied += 1;
+            if let Applied::Written {
+                status: Some(Status::Discarded),
+                ..
+            } = answer.applied
+            {
+                for blocked in read.blocking.get(&number).into_iter().flatten() {
+                    orphaned.push((blocked.clone(), number));
                 }
-                if let Applied::Written {
-                    status: Some(Status::Discarded),
-                    ..
-                } = answer.applied
-                {
-                    for blocked in read.blocking.get(&number).into_iter().flatten() {
-                        orphaned.push((blocked.clone(), number));
-                    }
-                }
-                let reply = Reply::Decided {
-                    choice: answer.choice.clone(),
-                    applied: answer.applied.clone(),
-                };
-                answered.push((item.clone(), reply));
             }
-            None if discussed.contains(&number) => {
-                answered.push((item.clone(), Reply::Discussed));
-                left.push((item.clone(), Left::Discussed));
-            }
-            None if deferred.contains(&number) => {
-                answered.push((item.clone(), Reply::Deferred));
-                left.push((item.clone(), Left::Deferred));
-            }
-            None => left.push((item.clone(), Left::NotReached)),
+            answered.push((item.clone(), decided(answer)));
+        } else if discussed.contains(&number) {
+            answered.push((item.clone(), Reply::Discussed));
+            left.push((item.clone(), Left::Discussed));
+        } else if deferred.contains(&number) {
+            answered.push((item.clone(), Reply::Deferred));
+            left.push((item.clone(), Left::Deferred));
+        } else if let Some(answer) = attempt {
+            answered.push((item.clone(), decided(answer)));
+            left.push((item.clone(), Left::NotApplied));
+        } else {
+            left.push((item.clone(), Left::NotReached));
         }
     }
     let unread: Vec<(String, String)> = read

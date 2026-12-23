@@ -58,6 +58,8 @@ changed = "cambiata nel frattempo"
 deferred = "rimandata"
 discussed = "da discutere"
 not_reached = "non raggiunta"
+# Decided, and nothing reached the tracker: declined, changed meanwhile or failed (§5: the task stays in the queue).
+not_applied = "non applicata"
 # A task whose blocker the dailies discarded (§5, «Non farlo»): the next step links it again or proposes to discard it.
 orphaned = "era bloccata da #{n}, scartata in questo giornaliero: da ricollegare o proporre da scartare"
 

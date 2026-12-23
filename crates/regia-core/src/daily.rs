@@ -92,6 +92,7 @@ pub struct AnswerWords {
     pub deferred: String,
     pub discussed: String,
     pub not_reached: String,
+    pub not_applied: String,
     pub orphaned: String,
 }
 
@@ -559,6 +560,9 @@ pub enum Left {
     Deferred,
     Discussed,
     NotReached,
+    /// Decided, and nothing reached the tracker: declined, changed meanwhile or failed (§5: the task stays in the
+    /// queue).
+    NotApplied,
 }
 
 /// What the closing note says (§7).
@@ -832,6 +836,7 @@ pub fn render_note(input: &NoteInput<'_>) -> String {
             Left::Deferred => &a.deferred,
             Left::Discussed => &a.discussed,
             Left::NotReached => &a.not_reached,
+            Left::NotApplied => &a.not_applied,
         };
         out.push(format!("- {} — {why}", item_head(item)));
     }
