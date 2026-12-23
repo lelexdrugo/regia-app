@@ -133,7 +133,8 @@ keys!(DecisionsKeys {
     folder,
     file,
     archive_prefix,
-    archive_suffix
+    archive_suffix,
+    journal
 });
 keys!(DeviationKeys {
     plan,
