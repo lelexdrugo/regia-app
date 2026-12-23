@@ -1236,6 +1236,11 @@ pub(crate) mod tests {
     use ts_rs::{Config, TS};
 
     use super::*;
+    use crate::levers::{
+        BudgetChange, BudgetLever, CandidateView, Expiry, JobsView, LeversView, OverrideState,
+        OverrideView, PolicySource, PolicyView, ProjectLeversSetView, ProjectLeversView, Service,
+        ServiceRowView, ServicesView,
+    };
     use crate::session::{
         IdeaView, SessionEntryView, SessionMode, SessionPage, SessionRecordView, SessionState,
         SessionView, TranscriptSource,
@@ -1333,6 +1338,21 @@ pub(crate) mod tests {
             SessionEntryView::decl(&config),
             SessionPage::decl(&config),
             IdeaView::decl(&config),
+            Service::decl(&config),
+            JobsView::decl(&config),
+            ServiceRowView::decl(&config),
+            CandidateView::decl(&config),
+            ServicesView::decl(&config),
+            PolicySource::decl(&config),
+            OverrideState::decl(&config),
+            BudgetLever::decl(&config),
+            OverrideView::decl(&config),
+            PolicyView::decl(&config),
+            LeversView::decl(&config),
+            ProjectLeversView::decl(&config),
+            ProjectLeversSetView::decl(&config),
+            Expiry::decl(&config),
+            BudgetChange::decl(&config),
         ];
         let mut out = HEADER.to_owned();
         for declaration in declarations {

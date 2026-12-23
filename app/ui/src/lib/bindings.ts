@@ -315,7 +315,12 @@ open_at_login: boolean,
  */
 host_tabs: HostTabs, };
 
-export type SettingsChange = { direction?: Direction, density?: Density, language?: LanguageTag, open_at_login?: boolean, host_tabs?: HostTabs, };
+export type SettingsChange = { direction?: Direction, density?: Density, language?: LanguageTag, open_at_login?: boolean, host_tabs?: HostTabs, 
+/**
+ * The agents' principal service (#482): sensitive, so it asks the system's confirmation first, and goes to the
+ * agents' settings, not to this file.
+ */
+principal?: Service, };
 
 export type Direction = "montaggio" | "foglio" | "nero";
 
@@ -546,3 +551,101 @@ session: SessionRecordView | null,
  * Why the session did not open: the issue stays, and only the session is offered again.
  */
 session_error: string | null, };
+
+export type Service = "claude" | "codex";
+
+export type JobsView = { orchestrator: Service, writing: Service, code: Service, review: Service, 
+/**
+ * One service enabled: the review runs on the writer's, in a clean context.
+ */
+review_degraded: boolean, 
+/**
+ * Where the review goes past its deadline: the only role with a fallback.
+ */
+review_fallback: Service | null, review_deadline_minutes: number | null, };
+
+export type ServiceRowView = { service: Service, 
+/**
+ * Enabled in the agents' settings: only these can be the principal.
+ */
+enabled: boolean, };
+
+export type CandidateView = { service: Service, jobs: JobsView, };
+
+export type ServicesView = { principal: Service, services: Array<ServiceRowView>, 
+/**
+ * Who does what now; none when the settings do not read.
+ */
+jobs: JobsView | null, 
+/**
+ * Each other enabled service, and what it would give as the principal.
+ */
+candidates: Array<CandidateView>, 
+/**
+ * The agents' settings do not read: nothing can change until the owner fixes them.
+ */
+error: string | null, };
+
+export type PolicySource = "file" | "default" | "file_local" | "default_local";
+
+export type OverrideState = "active" | "expired" | "unreadable" | "ignored";
+
+export type BudgetLever = "automatic_max_pct" | "backfill_max_pct" | "open_per_project" | "new_per_week" | "proposal_caps" | "backfill";
+
+export type OverrideView = { state: OverrideState, 
+/**
+ * When it ends, local time to the minute; none when it does not end.
+ */
+until: string | null, note: string | null, 
+/**
+ * The values it changes.
+ */
+levers: Array<BudgetLever>, 
+/**
+ * Why it does not apply, when it does not.
+ */
+reason: string | null, };
+
+export type PolicyView = { 
+/**
+ * Above this share of Claude's 5-hour window no automatic work starts, whatever the principal.
+ */
+automatic_max_pct: number, backfill_max_pct: number, open_per_project: number, new_per_week: number, proposal_caps: boolean, backfill: boolean, 
+/**
+ * Only the dossier's file sets it.
+ */
+drain: boolean, source: PolicySource, 
+/**
+ * The policy file did not read: the product's defaults apply.
+ */
+reason: string | null, local: OverrideView | null, };
+
+export type LeversView = { services: ServicesView, policy: PolicyView | null, policy_error: string | null, 
+/**
+ * The quota, as the console has it: `probe_off` for each service without the consent.
+ */
+budget: BudgetView, 
+/**
+ * The owner said yes to the usage probes in the agents' settings.
+ */
+consent: boolean, };
+
+export type ProjectLeversView = { project: string, objective: number, wip: number | null, priority: number | null, };
+
+export type ProjectLeversSetView = { levers: ProjectLeversView, written: boolean, 
+/**
+ * Each lever that changed, as the Objective's comment says it.
+ */
+changed: Array<string>, comment: number | null, 
+/**
+ * The body is written, but the comment was not: why.
+ */
+warning: string | null, };
+
+export type Expiry = "keep" | "never" | "until";
+
+export type BudgetChange = { automatic_max_pct?: number, backfill_max_pct?: number, open_per_project?: number, new_per_week?: number, proposal_caps?: boolean, backfill?: boolean, expiry?: Expiry, until?: string, note?: string, 
+/**
+ * `policy reset`: no value may come with it.
+ */
+reset?: boolean, };

@@ -27,6 +27,10 @@
     "allow-open-session",
     "allow-get-session-transcript",
     "allow-stop-session",
-    "allow-list-sessions"
+    "allow-list-sessions",
+    "allow-get-levers",
+    "allow-get-project-levers",
+    "allow-set-project-levers",
+    "allow-set-budget-levers"
   ]
 }
