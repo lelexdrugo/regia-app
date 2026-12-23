@@ -11,6 +11,7 @@
     "allow-list-projects",
     "allow-get-timeline",
     "allow-get-snapshot",
+    "allow-get-story",
     "allow-get-settings",
     "allow-set-settings",
     "allow-get-controller-status",

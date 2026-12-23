@@ -21,6 +21,7 @@ import {
   getSettings,
   getSnapshot,
   getTask,
+  getStory,
   getTimeline,
   installUpdate,
   listProjects,
@@ -58,7 +59,7 @@ async function start(): Promise<void> {
       settings,
       save: setSettings,
       updates: new Updates({ version: info.version, check: checkForUpdate, install: installUpdate }),
-      moviola: { projects: listProjects, timeline: (project: string) => getTimeline(project), snapshot: getSnapshot },
+      moviola: { projects: listProjects, timeline: (project: string) => getTimeline(project), snapshot: getSnapshot, story: getStory },
       consoleSource: { feed: getConsoleFeed, act: setControllerState },
       onsettled: () => {
         // The first screen drawn is the brief: what app-smoke compares with the CLI.

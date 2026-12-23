@@ -294,23 +294,30 @@ export const access = {
     const backIn = await page.evaluate(`document.getElementById("moviola-level").dataset.said`);
     check("back at the zoom of detail, the hidden line says so", backIn === en["moviola-list-level-detail"], `«${backIn}»`);
 
-    // The story as text, on alpha: closed, nothing of it in the page; open, every moment once in time order, labelled
-    // M01 on, then each direction with its moments, the directions by their first moment.
-    const alpha = m.prepare(JSON.parse(readFileSync(join(ui, "harness/moviola.json"), "utf8")).cases.find((c) => c.name === "alpha").timeline, 0);
+    // The story as text, on alpha: closed, nothing of it asked; open, the core's document of the same project
+    // (harness/stories.json, which crates/regia-conformance/tests/moviola_export.rs keeps equal to the core's export),
+    // byte for byte in the page, its decisions and references included, and shown with its line ends and spaces. The
+    // negative control: the same text as a paragraph shows it, its spaces collapsed, must differ.
+    const stories = JSON.parse(readFileSync(join(ui, "harness/stories.json"), "utf8"));
+    const wanted = stories.alpha.en;
     await fresh(page, harness, "#/moviola/alpha?data=demo&lang=en");
-    const closed = await page.evaluate(`[document.querySelector("details.story-text")?.open, document.querySelectorAll(".story-text li").length]`);
+    const closed = await page.evaluate(`[document.querySelector("details.story-text")?.open, document.querySelector(".story-text pre") === null]`);
     await fresh(page, harness, "#/moviola/alpha?data=demo&lang=en&text=open");
-    const story = await page.evaluate(`({
-      index: [...document.querySelectorAll(".story-text > .story-list > li")].map((li) => li.dataset.id),
-      first: document.querySelector(".story-text > .story-list > li")?.textContent.replace(/\\s+/g, " ").trim() ?? "",
-      lanes: [...document.querySelectorAll(".story-lane")].map((section) => [section.dataset.lane, section.querySelectorAll("li").length]),
-    })`);
-    const firstAt = (lane) => (lane.nodes.length ? alpha.nodes[lane.nodes[0]].t : Infinity);
-    const lanes = [...alpha.lanes].sort((a, b) => firstAt(a) - firstAt(b)).map((lane) => [lane.id, lane.nodes.length]);
-    check("the story as text: closed, nothing built; open, every moment once in time order from M01, then each direction with its moments, by its first",
-      closed[0] === false && closed[1] === 0 && JSON.stringify(story.index) === JSON.stringify(alpha.nodes.map((node) => node.milestone.id))
-        && story.first.startsWith("M01 · ") && story.first.includes(alpha.nodes[0].milestone.title) && JSON.stringify(story.lanes) === JSON.stringify(lanes),
-      `closed ${JSON.stringify(closed)}; ${story.index.length} lines, «${story.first.slice(0, 60)}»; ${JSON.stringify(story.lanes)}`);
+    const shown = await page.evaluate(`(() => {
+      const pre = document.querySelector(".story-text pre.story-document");
+      if (!pre) return null;
+      const seen = pre.innerText;
+      pre.style.whiteSpace = "normal";
+      const flat = pre.innerText;
+      pre.style.whiteSpace = "";
+      return { text: pre.textContent, seen, flat };
+    })()`);
+    const trail = (text) => text.replace(/\n$/, "");
+    check("the story as text: closed, nothing asked; open, the core's document of the project byte for byte, decisions and references included, shown with its line ends",
+      closed[0] === false && closed[1] === true && shown !== null && shown.text === wanted && trail(shown.seen) === trail(wanted)
+        && wanted.includes("- **Decisions of that period** (pointers, not copied):") && wanted.includes("- **Reports:**"),
+      `closed ${JSON.stringify(closed)}; ${shown === null ? "no document" : `${shown.text.length} of ${wanted.length} characters, shown ${trail(shown.seen) === trail(wanted) ? "as it is" : "otherwise"}`}`);
+    const caughtStory = shown !== null && trail(shown.flat) !== trail(wanted);
 
     // The negative controls: no list at all, and the spike's list of 200.
     await fresh(page, harness, `${ROUTE}&list=none`);
@@ -323,10 +330,11 @@ export const access = {
     for (const [name, ok, detail] of results) console.log(`${ok ? "ok " : "NO "} ${name}${detail ? `  → ${detail}` : ""}`);
     console.log(`negative control, no list (as before #490): ${caughtNone ? "caught" : "NOT CAUGHT"} (${none.failure ?? "no failure"})`);
     console.log(`negative control, the spike's list of 200: ${caughtCapped ? "caught" : "NOT CAUGHT"} (${capped.failure ?? "no failure"})`);
+    console.log(`negative control, the story's text with its spaces collapsed: ${caughtStory ? "caught" : "NOT CAUGHT"}`);
     console.log(`time: ${((Date.now() - started) / 1000).toFixed(1)} s`);
     const newErrors = page.consoleErrors.slice(errors);
     console.log(`errors in the console: ${newErrors.length}`);
     for (const error of [...new Set(newErrors)].slice(0, 10)) console.log(`  ${error}`);
-    return results.every(([, ok]) => ok) && caughtNone && caughtCapped && newErrors.length === 0;
+    return results.every(([, ok]) => ok) && caughtNone && caughtCapped && caughtStory && newErrors.length === 0;
   },
 };

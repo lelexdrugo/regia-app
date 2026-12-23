@@ -1,23 +1,21 @@
 //! `moviola export`: the prototype's `python -m tools.moviola esporta`, with the ratified names (`--from`, `--to`,
-//! `--direction`, `--output`; `--folder` for its option of the folder). It reads and writes nothing
-//! of the dossier: the document goes to stdout as it is, or to the file `--output` names, with a summary in JSON on
-//! stdout. An error is the catalog's sentence on stderr with exit 1, as the other commands of the moviola.
+//! `--direction`, `--output`; `--folder` for its option of the folder). It reads and writes nothing of the dossier: the
+//! document goes to stdout as it is, or to the file `--output` names, with a summary in JSON on stdout. An error is the
+//! catalog's sentence on stderr with exit 1, as the other commands of the moviola.
 //!
 //! In the prototype's order:
 //! - **the project's folder**: `--folder`, else the registry's, as `consolidate` finds it; one that is not a folder is
 //!   an error;
-//! - **the links**: the tracker's owner and repo for the issues, by the prototype's rule
-//!   (`regia_runtime::tracker_links`), and the remote of the dossier's repo for the commits;
-//! - **git**: the dossier's own, through `regia-git`, for whether a commit the store cites is on this machine;
-//! - **the words**: the catalog's, in the language the CLI speaks: the prototype's bytes in Italian.
+//! - **the document**: `regia_runtime::export_story`, as the app composes it: the tracker's owner and repo for the
+//!   issues, by the prototype's rule; the remote of the dossier's repo for the commits, and whether each is on this
+//!   machine; the catalog's words in the language the CLI speaks, the prototype's bytes in Italian.
 
 use std::path::Path;
 
-use regia_core::moviola::{self, ExportError, ExportRequest};
+use regia_core::moviola::{self, ExportRequest};
 use regia_i18n::{Arg, Catalog};
 use serde_json::json;
 
-use super::writers::dossier_git;
 use super::{project_folder_of, registry_file};
 
 /// What `moviola export` was asked: the prototype's options, in the ratified names.
@@ -29,39 +27,6 @@ pub(crate) struct Asked<'a> {
     pub to: Option<&'a str>,
     pub direction: Option<&'a str>,
     pub output: Option<&'a Path>,
-}
-
-/// The catalog as the core's words: a message by its id, its arguments as text.
-pub(crate) fn say(catalog: &Catalog) -> impl Fn(&str, &[(&str, &str)]) -> String + '_ {
-    move |id, args| {
-        let args: Vec<(&str, Arg<'_>)> = args
-            .iter()
-            .map(|(name, value)| (*name, Arg::Text(value)))
-            .collect();
-        catalog.message_args(id, &args)
-    }
-}
-
-/// An error of the core in the catalog's words.
-pub(crate) fn said(error: &ExportError, catalog: &Catalog) -> String {
-    match error {
-        ExportError::Empty(folder) => catalog.message_with(
-            "moviola-export-empty",
-            "folder",
-            &folder.display().to_string(),
-        ),
-        ExportError::UnknownDirection { direction, known } => catalog.message_args(
-            "moviola-export-unknown-direction",
-            &[
-                ("direction", Arg::Text(direction)),
-                ("known", Arg::Text(&known.join(", "))),
-            ],
-        ),
-        ExportError::Range(error) => {
-            catalog.message_with("moviola-export-not-a-date", "value", &error.0)
-        }
-        ExportError::Moviola(error) => error.to_string(),
-    }
 }
 
 /// `moviola export`: the document, or the JSON of the file written; each without its last line end, which the printer
@@ -89,7 +54,6 @@ pub(super) fn export(asked: &Asked<'_>, catalog: &Catalog) -> Result<String, Str
         ));
     }
     let tracker = regia_runtime::tracker_links().map_err(|error| error.to_string())?;
-    let settings = regia_runtime::project_links(&tracker, &folder);
     let request = ExportRequest {
         project: asked.project,
         folder: &folder,
@@ -97,9 +61,7 @@ pub(super) fn export(asked: &Asked<'_>, catalog: &Catalog) -> Result<String, Str
         to: asked.to,
         direction: asked.direction,
     };
-    let say = say(catalog);
-    let text = moviola::export(&request, &settings, &dossier_git(), &say)
-        .map_err(|error| said(&error, catalog))?;
+    let text = regia_runtime::export_story(&request, &tracker, catalog)?;
     let Some(output) = asked.output.filter(|output| !output.as_os_str().is_empty()) else {
         return Ok(text.strip_suffix('\n').unwrap_or(&text).to_owned());
     };

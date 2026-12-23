@@ -61,6 +61,12 @@ export function getSnapshot(projectId: string, milestoneId: string): Promise<Sna
   return invoke<Snapshot | null>("get_snapshot", { project_id: projectId, milestone_id: milestoneId });
 }
 
+/** The story as text: `moviola export` of the whole project, the document the CLI writes, in the app's language.
+ * Rejects with the core's error, as text. */
+export function getStory(projectId: string): Promise<string> {
+  return invoke<string>("get_story", { project_id: projectId });
+}
+
 export function getSettings(): Promise<Settings> {
   return invoke<Settings>("get_settings");
 }

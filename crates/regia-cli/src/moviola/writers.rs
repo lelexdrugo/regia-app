@@ -39,7 +39,7 @@ use super::{project_folder_of, registry_file};
 use crate::clock::Clock;
 
 /// The dossier's git, through `regia-git`.
-pub(super) struct DossierGit(Option<Git>);
+struct DossierGit(Option<Git>);
 
 impl ProjectGit for DossierGit {
     fn log(&self, folder: &Path) -> Option<String> {
@@ -57,7 +57,7 @@ impl ProjectGit for DossierGit {
     }
 }
 
-pub(super) fn dossier_git() -> DossierGit {
+fn dossier_git() -> DossierGit {
     DossierGit(Git::resolve().ok())
 }
 

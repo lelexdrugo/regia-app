@@ -18,11 +18,12 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use regia_conformance::{lf, own_folders, regia_binary, workspace_root};
-use regia_core::moviola::{self, ExportError, ExportRequest, LinkSettings, ProjectGit};
+use regia_core::moviola::{self, ExportRequest, LinkSettings, ProjectGit};
 use regia_exec::{Output, Pin, Program, python};
 use regia_facade::PROTOTYPE_LIMITS;
-use regia_i18n::{Arg, Catalog, Language};
+use regia_i18n::{Catalog, Language};
 use regia_identity::{env_var, prototype_env_var};
+use regia_runtime::{export_error, export_words};
 use serde_json::Value;
 
 mod common;
@@ -180,39 +181,6 @@ impl ProjectGit for TestGit {
 
 // ---------------------------------------------------------------- the product
 
-/// The catalog as the core's words, as the CLI gives them.
-fn say(catalog: &Catalog) -> impl Fn(&str, &[(&str, &str)]) -> String + '_ {
-    move |id, args| {
-        let args: Vec<(&str, Arg<'_>)> = args
-            .iter()
-            .map(|(name, value)| (*name, Arg::Text(value)))
-            .collect();
-        catalog.message_args(id, &args)
-    }
-}
-
-/// An error of the core in the catalog's words, as the CLI says it.
-fn said(error: &ExportError, catalog: &Catalog) -> String {
-    match error {
-        ExportError::Empty(folder) => catalog.message_with(
-            "moviola-export-empty",
-            "folder",
-            &folder.display().to_string(),
-        ),
-        ExportError::UnknownDirection { direction, known } => catalog.message_args(
-            "moviola-export-unknown-direction",
-            &[
-                ("direction", Arg::Text(direction)),
-                ("known", Arg::Text(&known.join(", "))),
-            ],
-        ),
-        ExportError::Range(error) => {
-            catalog.message_with("moviola-export-not-a-date", "value", &error.0)
-        }
-        ExportError::Moviola(error) => error.to_string(),
-    }
-}
-
 /// A case being replayed: its folder, and the hash of its first commit.
 struct Replay {
     root: PathBuf,
@@ -320,7 +288,7 @@ impl Replay {
         };
         let catalog = Catalog::new(Language::It);
         let before = self.moviola();
-        let got = moviola::export(&request, &settings, &TestGit, &say(&catalog));
+        let got = moviola::export(&request, &settings, &TestGit, &export_words(&catalog));
         assert_eq!(
             self.moviola(),
             before,
@@ -332,7 +300,8 @@ impl Replay {
                 assert_eq!(self.said(&document), text, "{what}: the document");
             }
             (Err(error), None) => assert_eq!(
-                self.said(&said(&error, &catalog)).replace('\\', "/"),
+                self.said(&export_error(&error, &catalog))
+                    .replace('\\', "/"),
                 text(expected, "error").replace('\\', "/"),
                 "{what}: the error"
             ),
@@ -515,13 +484,13 @@ fn the_english_document_is_the_same_story_in_other_words() {
     };
     let settings = LinkSettings::default();
     let catalog = Catalog::new(Language::En);
-    let english = moviola::export(&request, &settings, &TestGit, &say(&catalog)).unwrap();
-    let again = moviola::export(&request, &settings, &TestGit, &say(&catalog)).unwrap();
+    let english = moviola::export(&request, &settings, &TestGit, &export_words(&catalog)).unwrap();
+    let again = moviola::export(&request, &settings, &TestGit, &export_words(&catalog)).unwrap();
     let italian = moviola::export(
         &request,
         &settings,
         &TestGit,
-        &say(&Catalog::new(Language::It)),
+        &export_words(&Catalog::new(Language::It)),
     )
     .unwrap();
     remove(&replay.root);
@@ -676,5 +645,87 @@ fn the_core_s_pack_is_the_prototype_s() {
     assert!(
         longest <= PACK_LIMIT && longest > 1000,
         "the longest is {longest} characters"
+    );
+}
+
+/// No commit is on this machine: the harness's stories do not depend on the repository the fixtures sit in.
+struct NoGit;
+
+impl ProjectGit for NoGit {
+    fn log(&self, _: &Path) -> Option<String> {
+        None
+    }
+
+    fn has_commit(&self, _: &Path, _: &str) -> bool {
+        false
+    }
+
+    fn full_hash(&self, _: &Path, _: &str) -> Option<String> {
+        None
+    }
+}
+
+/// The story as text of the app's harness (`app/ui/harness/stories.json`) is the core's export of the moviola's
+/// synthetic dossiers (`fixtures/moviola/projects/`), with their links of `fixtures/moviola/settings.json` and no commit
+/// on the machine, in both catalogs: decisions and references included. The webview's proof shows it in the view and
+/// compares it byte for byte (`app/ui/prove/access.js`), so the view shows the core's document. To write it again:
+///
+/// ```text
+/// RECORD_STORIES=1 cargo test -p regia-conformance --test moviola_export the_harness_s_stories
+/// ```
+#[test]
+fn the_harness_s_stories_are_the_core_s() {
+    let fixtures = workspace_root().join("fixtures").join("moviola");
+    let settings: Value =
+        serde_json::from_str(&fs::read_to_string(fixtures.join("settings.json")).unwrap()).unwrap();
+    let mut stories = serde_json::Map::new();
+    for project in ["alpha", "beta"] {
+        let links = &settings["links"][project];
+        let given = |key: &str| links[key].as_str().map(str::to_owned);
+        let settings = LinkSettings {
+            owner: given("owner"),
+            repo: given("repo"),
+            project_url: given("project_url"),
+            remote: given("remote"),
+        };
+        let folder = fixtures.join("projects").join(project);
+        let request = ExportRequest {
+            project,
+            folder: &folder,
+            from: None,
+            to: None,
+            direction: None,
+        };
+        let mut languages = serde_json::Map::new();
+        for (tag, language) in [("it", Language::It), ("en", Language::En)] {
+            let catalog = Catalog::new(language);
+            let text = moviola::export(&request, &settings, &NoGit, &export_words(&catalog))
+                .unwrap_or_else(|error| panic!("{project}: {error}"));
+            languages.insert(tag.to_owned(), Value::String(text));
+        }
+        stories.insert(project.to_owned(), Value::Object(languages));
+    }
+    let alpha = stories["alpha"]["it"].as_str().unwrap();
+    assert!(
+        alpha.contains("- **Decisioni di quel periodo** (puntatori, non copiate):")
+            && alpha.contains("## Decisioni dopo l'ultima milestone")
+            && alpha.contains("- **Report:**")
+            && alpha.contains("[#12](https://github.com/acme/tasks/issues/12)"),
+        "alpha's story has its decisions and references: {alpha}"
+    );
+    let file = workspace_root().join("app/ui/harness/stories.json");
+    let wanted = format!(
+        "{}\n",
+        serde_json::to_string_pretty(&Value::Object(stories)).unwrap()
+    );
+    if std::env::var_os("RECORD_STORIES").is_some() {
+        fs::write(&file, &wanted).unwrap();
+    }
+    let kept = fs::read_to_string(&file)
+        .unwrap_or_default()
+        .replace("\r\n", "\n");
+    assert_eq!(
+        kept, wanted,
+        "the harness's stories are not the core's: write them again"
     );
 }

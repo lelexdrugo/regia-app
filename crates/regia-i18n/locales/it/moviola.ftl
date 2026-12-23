@@ -266,18 +266,8 @@ moviola-list-level-groups = Da lontano: i momenti sono disegnati in gruppi per c
 moviola-list-level-detail = Da vicino: ogni momento è disegnato, e l'elenco va da un momento all'altro nel tempo.
 moviola-keys-pages = Sul palco: dieci momenti indietro o avanti; da lontano, il gruppo prima o dopo
 moviola-text-title = La storia come testo
-moviola-text-lead = { $n ->
-        [one] Un momento
-       *[other] { $n } momenti
-    } su { $lanes ->
-        [one] una corsia
-       *[other] { $lanes } corsie
-    }: prima in ordine di tempo, poi direzione per direzione.
-moviola-text-index = In ordine di tempo
-moviola-text-direction = Direzione:
-moviola-text-state = Stato
-moviola-text-reason = Perché
-moviola-text-label = M{ $n }
+moviola-text-loading = Sto leggendo la storia…
+moviola-text-failed = Impossibile leggere la storia:
 
 ## `moviola consolidate` (#491): ciò che dice su stderr, con exit 1. Il suo JSON su stdout è il contratto. Un messaggio
 ## prende al più una variabile: il codice aggiunge il motivo del lettore dopo ": ". Le frasi sono quelle del prototipo.

@@ -26,7 +26,8 @@ pub use decision::{
     DecideError, DecisionRequest, Prepared, TaskDetail, context_pack, load_task, pack_of, prepare,
 };
 pub use moviola::{
-    MoviolaError, moviola_projects, project_links, project_remote, registry_projects, tracker_links,
+    MoviolaError, export_error, export_story, export_words, moviola_projects, project_links,
+    project_remote, registry_projects, tracker_links,
 };
 // An error of the tracker's configuration as the user reads it, in a catalog's language: `regia-i18n`'s function, under
 // its name of #685, so the CLI and the app call it as before. The errors of this crate say it through here, so the CLI,
