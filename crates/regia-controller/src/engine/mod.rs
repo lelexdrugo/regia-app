@@ -39,7 +39,7 @@ pub mod native;
 mod prompt;
 pub(crate) mod words;
 
-pub use prompt::prompt;
+pub use prompt::{prompt, prompt_naming_parked};
 use words::format as words;
 
 /// The controller's lock is no longer this controller's: it stops, and its host exits with 3.
@@ -143,6 +143,12 @@ pub trait Folders: Send + Sync {
     ///
     /// When the registry cannot be read.
     fn folders(&self) -> Result<std::collections::BTreeMap<String, Option<String>>, String>;
+
+    /// The name of the parked label on the tracker, which the prompt of a step that drains the backlog names: the one
+    /// the tracker has. `None`, the default, when it is not known: the prompt names the v1 name.
+    fn parked_label(&self) -> Option<String> {
+        None
+    }
 }
 
 /// Whether a process lives. A host that lives on also adopts the processes its launches started, and reaps
@@ -907,6 +913,7 @@ impl Controller {
         let payload = line.get(&keys.payload).cloned().unwrap_or(Json::Null);
         let precheck_t = line.get(&keys.t).and_then(Json::as_str);
         let mut folders: Option<std::collections::BTreeMap<String, Option<String>>> = None;
+        let mut parked: Option<Option<String>> = None;
         let mut launched = 0;
         for entry in entries {
             let project = entry.get(&p.id).map_or_else(String::new, |id| {
@@ -932,7 +939,14 @@ impl Controller {
                 self.postpone(&project, json!(actions.postponed), record)?;
                 &actions.postponed
             } else {
-                match self.prepare(&project, entry, &payload, precheck_t, &mut folders) {
+                match self.prepare(
+                    &project,
+                    entry,
+                    &payload,
+                    precheck_t,
+                    &mut folders,
+                    &mut parked,
+                ) {
                     Err(error) => {
                         row.insert(row_words.error.clone(), json!(cut(&error, 300)));
                         &actions.launch_error
@@ -989,7 +1003,8 @@ impl Controller {
     }
 
     /// The folder, the prompt and the request of a launch, before any effect: a project without a folder on
-    /// this machine is a launch error. The registry is read once a tick, again after a failed read.
+    /// this machine is a launch error. The registry is read once a tick, again after a failed read. The prompt of a step
+    /// that drains the backlog names the parked label the tracker has, asked of the folders' port once a tick.
     fn prepare(
         &self,
         project: &str,
@@ -997,6 +1012,7 @@ impl Controller {
         payload: &Json,
         precheck_t: Option<&str>,
         folders: &mut Option<std::collections::BTreeMap<String, Option<String>>>,
+        parked: &mut Option<Option<String>>,
     ) -> Result<(String, String, LaunchRequest), String> {
         if folders.is_none() {
             *folders = Some(self.ports.folders.folders()?);
@@ -1008,7 +1024,21 @@ impl Controller {
             Some(folder) if !folder.is_empty() && Path::new(&folder).is_dir() => folder,
             other => return Err(format!("the project's folder was not found: {other:?}")),
         };
-        let text = prompt(project, &folder, entry, payload, precheck_t);
+        let parked = if prompt::names_the_parked_label(entry) {
+            parked
+                .get_or_insert_with(|| self.ports.folders.parked_label())
+                .clone()
+        } else {
+            None
+        };
+        let text = prompt_naming_parked(
+            project,
+            &folder,
+            entry,
+            payload,
+            precheck_t,
+            parked.as_deref(),
+        );
         let request = LaunchRequest::new(self.options.service, project, Path::new(&folder), &text)
             .map_err(|error| error.to_string())?
             .model(self.options.model.clone())

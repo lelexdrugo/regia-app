@@ -269,9 +269,15 @@ has a canonical id, in English: `type:objective`, `maturity:draft`, `maturity:re
 (`[[base_labels]]` of `formats/tracker_v1.toml`). The name and the description are those of the user's
 language (`labels.ftl`; `REGIA_LANG`, then the system's locale): in Italian the prototype's, byte for byte
 (`tipo:obiettivo`, `maturità:abbozzo`, `maturità:pronto`, `parcheggiato`, `sessione`); in English the name is
-the id. A label is recognized by its id or by its Italian name, by `init plan` and `init apply` too; the other
-writes of the tracker still write the Italian name (#452), and so does `init apply` when it creates a missing
-label. ⚠ The English names and descriptions are provisional, for #223.
+the id. A label is recognized by its id or by its Italian name, by every reader of the tracker, `init plan` and
+`init apply` included. The other writes that name a base label (`project new`, `task new`, `task maturity`, the
+app's idea) give it the name the tracker has: they read the repo's labels once, right before the write, and write
+the id when the tracker has the id and not the Italian name, else the Italian name, as they do when the read
+fails. `task maturity` takes the other maturity off by the name the issue can carry; when the tracker has both, by
+the one the issue carries. The step's prompt names the parked label the tracker has. `init apply` creates a
+missing label in the language of the base labels the tracker has already, and in the user's language when it has
+none, as `setup` does; in Italian it writes the prototype's labels byte for byte. The English names were ratified
+on 23 December 2026, with the names map.
 
 **`init plan`**: `owner`, `repo`, `project_title`, `ready` (`pronto`: every item of the environment and of the
 tracker is present), `items` (`voci`), `gh_calls` (`chiamate_gh`, the calls made, as command lines). **An

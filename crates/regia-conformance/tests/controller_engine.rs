@@ -105,11 +105,14 @@ impl Precheck for FakePrecheck {
     }
 }
 
-/// The registry's folders; `hook` runs at each read, the last thing before a launch's prompt.
+/// The registry's folders; `hook` runs at each read, the last thing before a launch's prompt. `parked` is the name of
+/// the parked label it says the tracker has, and `parked_asked` counts the asks.
 #[derive(Default)]
 struct FakeFolders {
     map: BTreeMap<String, Option<String>>,
     hook: Mutex<Option<ReadHook>>,
+    parked: Option<String>,
+    parked_asked: AtomicUsize,
 }
 
 impl Folders for FakeFolders {
@@ -118,6 +121,11 @@ impl Folders for FakeFolders {
             hook();
         }
         Ok(self.map.clone())
+    }
+
+    fn parked_label(&self) -> Option<String> {
+        self.parked_asked.fetch_add(1, Ordering::SeqCst);
+        self.parked.clone()
     }
 }
 
@@ -290,7 +298,7 @@ impl Harness {
             }),
             folders: Arc::new(FakeFolders {
                 map,
-                hook: Mutex::new(None),
+                ..FakeFolders::default()
             }),
             surface: Arc::new(FakeSurface::new(pid)),
             lock: fake_lock.clone(),
@@ -592,6 +600,51 @@ fn the_steps_of_a_tick_are_an_option() {
         .map(|x| x["progetto"].as_str().unwrap())
         .collect();
     assert_eq!(launched, ["a", "b"]);
+}
+
+/// The prompt of a step that drains the backlog names the parked label as the folders' port says the tracker names it,
+/// asked once a tick and only for such a step; with no answer it names the v1 name, as the golden prompt does.
+#[test]
+fn the_backlog_s_prompt_names_the_parked_label_the_tracker_has() {
+    let backlog = || {
+        line(
+            "new-activity",
+            "da-formulare",
+            json!([entry("a", "new-activity", "da-formulare")]),
+            None,
+            None,
+        )
+    };
+    let way_out = |name: &str| format!("`{name}` with the reason in a comment");
+    let mut h = Harness::new(vec![backlog()], Some(4242));
+    let map = h.folders.map.clone();
+    h.folders = Arc::new(FakeFolders {
+        map,
+        parked: Some("parked".to_owned()),
+        ..FakeFolders::default()
+    });
+    h.controller(Harness::options()).tick(false).unwrap();
+    let prompt = h.surface.calls.lock().unwrap()[0].prompt.clone();
+    assert!(prompt.contains(&way_out("parked")), "{prompt}");
+    assert_eq!(h.folders.parked_asked.load(Ordering::SeqCst), 1);
+
+    let v1 = regia_core::base_labels()
+        .into_iter()
+        .find(|label| label.id == "parked")
+        .unwrap()
+        .name;
+    let h = Harness::new(vec![backlog()], Some(4242));
+    h.controller(Harness::options()).tick(false).unwrap();
+    let prompt = h.surface.calls.lock().unwrap()[0].prompt.clone();
+    assert!(prompt.contains(&way_out(&v1)), "{prompt}");
+
+    let h = Harness::new(vec![work(&["a"])], Some(4242));
+    h.controller(Harness::options()).tick(false).unwrap();
+    assert_eq!(
+        h.folders.parked_asked.load(Ordering::SeqCst),
+        0,
+        "a step that does not drain the backlog does not ask"
+    );
 }
 
 #[test]

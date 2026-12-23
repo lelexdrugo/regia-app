@@ -50,14 +50,20 @@ fn native(label: &str, case: &Case) -> CliRun {
     run_case_on_dossier(label, case, |_| vec![(env_var("LANG"), "it".into())])
 }
 
-/// The calls the fake `gh` answered in a run, reads included, by kind, without the product's walk of the cursors.
+/// The calls the fake `gh` answered in a run, reads included, by kind, without the product's walk of the cursors and its
+/// read of the repo's labels before a write that names a base label.
 fn gh_calls(state: &Path, file: &str) -> Vec<String> {
     fs::read_to_string(state.join(file))
         .unwrap_or_default()
         .lines()
-        .filter(|call| !call.contains("-walk "))
+        .filter(|call| !call.contains("-walk ") && !is_label_read(call))
         .map(str::to_owned)
         .collect()
+}
+
+/// The product's own read of the repo's labels, which the prototype never made.
+fn is_label_read(call: &str) -> bool {
+    call.starts_with("api GET repos/") && call.contains("/labels?")
 }
 
 /// The text of the state folder's `tracker.json`.

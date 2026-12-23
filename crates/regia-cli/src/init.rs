@@ -26,14 +26,14 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use clap::Parser;
 use regia_core::init::{
-    Action, Applying, Detail, GhSaid, InitReads, Item, LocalConfig, Outcome, Placeholders, Plan,
-    PlanOptions, Scope, SkillCopy, WriteFailure, apply, default_project_title, default_repo,
-    new_project_statuses, plan, skill_homes,
+    Action, Applying, Detail, GhSaid, InitReads, Item, LabelWords, LocalConfig, Outcome,
+    Placeholders, Plan, PlanOptions, Scope, SkillCopy, WriteFailure, apply, default_project_title,
+    default_repo, new_project_statuses, plan, skill_homes,
 };
-use regia_core::{anchor_file, local_config_file, pystr};
+use regia_core::{anchor_file, base_labels, local_config_file, pystr};
 use regia_exec::RepoSlug;
 use regia_github::GhInit;
-use regia_i18n::Catalog;
+use regia_i18n::{Catalog, Language};
 use regia_identity::{config_dir, config_dir_var, prototype_env_var, state_dir};
 use regia_runtime::dossier_dir;
 use serde_json::{Value, json};
@@ -188,6 +188,7 @@ fn apply_command(args: &ApplyArgs, catalog: &Catalog) -> Result<u8, String> {
         &plan_options(&args.tracker),
         args.dry_run,
         &placeholders(catalog),
+        &label_words(catalog),
         &mut gh,
     )
     .map_err(|error| format!("the plan cannot be computed: {error}"))?;
@@ -300,6 +301,27 @@ fn apply_command(args: &ApplyArgs, catalog: &Catalog) -> Result<u8, String> {
 }
 
 /// The words a dry run answers its writes with: the ids a write would give.
+/// The words `apply` creates a missing base label with when the tracker has none by its v1 name: the English ones, for
+/// a tracker whose labels are English, and those of `catalog`, the user's language, for a tracker with none, as `setup`
+/// writes them.
+fn label_words(catalog: &Catalog) -> LabelWords {
+    let words = |catalog: &Catalog| {
+        base_labels()
+            .iter()
+            .map(|label| {
+                (
+                    label.id.clone(),
+                    crate::project::label_words(catalog, label),
+                )
+            })
+            .collect()
+    };
+    LabelWords {
+        english: words(&Catalog::new(Language::En)),
+        user: words(catalog),
+    }
+}
+
 fn placeholders(catalog: &Catalog) -> Placeholders {
     Placeholders {
         repo_id: catalog.message("init-apply-placeholder-repo"),

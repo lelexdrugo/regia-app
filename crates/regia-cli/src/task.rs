@@ -8,6 +8,11 @@
 //! command records its line in the sessions' log after the checks of the prototype's parser, and before
 //! its first call. `task new` and `task move` give the issue its value in the Project's field that mirrors
 //! the project label, as the prototype does (`crate::field`); a failure there is a warning.
+//!
+//! A write that names a base label (the maturity of `task new` and of `task maturity`) gives it the name the tracker
+//! has: the names of the repo's labels are read first, once, right before that write. The read is the product's own,
+//! and the comparisons with the prototype leave it out; on a tracker with the prototype's labels the writes are the
+//! prototype's.
 
 use std::time::Duration;
 
@@ -15,7 +20,8 @@ use clap::Parser;
 use clap::builder::PossibleValuesParser;
 use regia_core::{
     FieldIds, IssueState, Maturity, SignatureRole, Status, Task, Tracker, TrackerBinding,
-    TrackerConfigV1, TrackerError, comment_id, created_issue_number, project_of_labels, sign,
+    TrackerConfigV1, TrackerError, TrackerLabels, comment_id, created_issue_number,
+    project_of_labels, sign,
 };
 use regia_github::GhTracker;
 use regia_i18n::Catalog;
@@ -174,8 +180,9 @@ pub(crate) fn run(command: &str, args: &[String], catalog: &Catalog) -> Option<R
     Some(outcome.unwrap_or_else(Ok))
 }
 
-/// `task maturity`: one edit of the labels, the new maturity added and the other one taken off; nothing
-/// is read.
+/// `task maturity`: one edit of the labels, the new maturity added and the other one taken off, each by the name the
+/// tracker has. The names of the repo's labels are read first; the issue's own labels only when the tracker has both
+/// names of the other maturity, to take off the one the issue carries.
 fn maturity(args: &MaturityArgs, catalog: &Catalog) -> Result<u8, String> {
     let number = number_argument("number", &args.number)?;
     let maturity = Maturity::parse(&args.maturity)
@@ -183,13 +190,12 @@ fn maturity(args: &MaturityArgs, catalog: &Catalog) -> Result<u8, String> {
     let (binding, tracker) = tracker()?;
     record_activity("task maturity", None, Some(number), catalog);
     let number = issue_number(number)?;
-    let label = binding.maturity_label(maturity);
+    let names = TrackerLabels::new(&tracker);
+    let label = binding.maturity_label_on(maturity, names.names());
+    let remove =
+        binding.maturity_taken_off(maturity, names.names(), || tracker.labels(number).ok());
     tracker
-        .edit_labels(
-            number,
-            label,
-            Some(binding.maturity_label(maturity.other())),
-        )
+        .edit_labels(number, label, Some(remove))
         .map_err(tracker_error)?;
     println!(
         "#{number} {}",
@@ -546,9 +552,12 @@ fn new(args: &NewArgs, catalog: &Catalog) -> Result<u8, String> {
         Some(file) => read_text(file)?,
         None => args.body.clone(),
     };
+    let names = TrackerLabels::new(&tracker);
     let labels = [
         binding.project_label(&args.project),
-        binding.maturity_label(maturity).to_owned(),
+        binding
+            .maturity_label_on(maturity, names.names())
+            .to_owned(),
     ];
     let printed = tracker
         .create_issue(&args.title, &body, &labels)

@@ -214,25 +214,7 @@ impl InitReads for GhInit {
 
     fn label_names(&mut self, owner: &str, repo: &str) -> Result<BTreeSet<String>, InitError> {
         let slug = slug(owner, repo)?;
-        let mut names = BTreeSet::new();
-        let mut page = 1;
-        loop {
-            let text = self.get(
-                &format!(
-                    "repos/{}/labels?per_page={LABELS_PAGE}&page={page}",
-                    slug.as_str()
-                ),
-                false,
-            )?;
-            let labels: Vec<LabelWire> = serde_json::from_str(&text)
-                .map_err(|error| InitError::Unreadable(error.to_string()))?;
-            let count = labels.len();
-            names.extend(labels.into_iter().map(|label| label.name));
-            if count < LABELS_PAGE {
-                return Ok(names);
-            }
-            page += 1;
-        }
+        label_pages(&slug, |path| self.get(path, false), InitError::Unreadable)
     }
 
     fn calls(&self) -> Vec<String> {
@@ -500,6 +482,32 @@ fn created_project(answer: &Value) -> Result<Option<CreatedProject>, InitError> 
 #[derive(Deserialize)]
 struct LabelWire {
     name: String,
+}
+
+/// The names of the labels of the repo `slug`, page after page, each page asked through `get` by its REST path, a
+/// shorter page the last: what `init` reads, and the tracker before a write that names a base label. A page that does
+/// not read is `unreadable`, with why.
+pub(crate) fn label_pages<E>(
+    slug: &RepoSlug,
+    mut get: impl FnMut(&str) -> Result<String, E>,
+    unreadable: impl Fn(String) -> E,
+) -> Result<BTreeSet<String>, E> {
+    let mut names = BTreeSet::new();
+    let mut page = 1;
+    loop {
+        let text = get(&format!(
+            "repos/{}/labels?per_page={LABELS_PAGE}&page={page}",
+            slug.as_str()
+        ))?;
+        let labels: Vec<LabelWire> =
+            serde_json::from_str(&text).map_err(|error| unreadable(error.to_string()))?;
+        let count = labels.len();
+        names.extend(labels.into_iter().map(|label| label.name));
+        if count < LABELS_PAGE {
+            return Ok(names);
+        }
+        page += 1;
+    }
 }
 
 #[derive(Deserialize)]

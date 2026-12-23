@@ -6,6 +6,7 @@
 project_prefix = "progetto:"
 objective = "tipo:obiettivo"
 session = "sessione"
+parked = "parcheggiato"
 
 [labels.maturity]
 draft = "maturità:abbozzo"
@@ -85,12 +86,14 @@ summary_max = 240
 "Scartato" = "discarded"
 
 # The labels `setup` and `init` create on the tracker, in this order, each with a fixed color and description (T6 of
-# the dossier's conformance study). The first three and the last are the labels of `[labels]`.
+# the dossier's conformance study). They are the labels of `[labels]`.
 #
 # `id` is the label's canonical id, in English (#452): regia recognizes a label by its id or by its v1 `name`. `name`
 # and `description` are format v1, as the prototype writes them and `init` checks them. `setup` takes the name and the
 # description from the catalog of the user's language (`labels.ftl`): in Italian they are the v1 ones, byte for byte,
-# and in English the name is the id itself, so a tracker set up in either language reads the same.
+# and in English the name is the id itself, so a tracker set up in either language reads the same. The other writes
+# give a label the name the tracker has: they read the repo's labels first, and write the id only when the tracker has
+# the id and not the v1 name. `init apply` creates a missing label in the language of those the tracker has already.
 [[base_labels]]
 id = "type:objective"
 name = "tipo:obiettivo"

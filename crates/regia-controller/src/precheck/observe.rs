@@ -196,7 +196,7 @@ fn stale(task: &Task, t: Option<WallTime>) -> bool {
 }
 
 /// Whether an item can be drained from the backlog (#211): not a parent with open sub-issues, not blocked
-/// nor with its dependencies read only in part, and not parked. A new Inbox item must be so too to be an
+/// nor with its dependencies read only in part, and not parked ([`parked`]). A new Inbox item must be so too to be an
 /// event (#393): one born parked or blocked wakes nobody.
 fn drainable(task: &Task) -> bool {
     !task
@@ -208,10 +208,17 @@ fn drainable(task: &Task) -> bool {
             .iter()
             .any(|(_, state)| *state == IssueState::Open)
         && task.blocked_by_total <= u64::try_from(task.blocked_by.len()).unwrap_or(u64::MAX)
-        && !task
-            .labels
-            .iter()
-            .any(|label| *label == format().backlog.parked)
+        && !task.labels.iter().any(|label| parked(label))
+}
+
+/// Whether `label` parks an item: the parked label by the format's name, the v1 one, or by its id, as a tracker set up
+/// in English names it.
+fn parked(label: &str) -> bool {
+    static NAMES: std::sync::OnceLock<Vec<String>> = std::sync::OnceLock::new();
+    NAMES
+        .get_or_init(|| regia_core::label_names_of(&format().backlog.parked))
+        .iter()
+        .any(|name| name == label)
 }
 
 /// Episodes of the workers: each a task, with the instant its threshold passed.
@@ -1770,6 +1777,37 @@ mod tests {
         let mut item = task(number, "p", Status::Inbox);
         item.maturity = None;
         issue(item)
+    }
+
+    /// An item parked by the label's id, as on a tracker set up in English, is parked as one parked by the v1 name: a new
+    /// Inbox item that wakes nobody, an approved draft out of the backlog. The line is the same with either name.
+    #[test]
+    fn an_item_parked_by_the_label_s_id_is_parked_as_by_its_v1_name() {
+        let names = regia_core::label_names_of(&format().backlog.parked);
+        assert_eq!(names.len(), 2, "the v1 name and the id: {names:?}");
+        let line_of = |label: Option<&String>| {
+            let labels: Vec<String> = label.into_iter().cloned().collect();
+            let mut inbox = inbox_item(2);
+            inbox.task.labels.clone_from(&labels);
+            let mut draft = task(3, "p", Status::Approved);
+            (draft.maturity, draft.labels) = (Some(Maturity::Draft), labels);
+            let fake = Fake {
+                issues: vec![
+                    objective(1, "p", Status::Approved, "2", "3"),
+                    inbox,
+                    issue(draft),
+                ],
+                ..Fake::default()
+            };
+            line(&fake)
+        };
+        let (by_name, by_id, unparked) = (
+            line_of(Some(&names[0])),
+            line_of(Some(&names[1])),
+            line_of(None),
+        );
+        assert_eq!(by_id, by_name);
+        assert_ne!(by_id, unparked, "the parked items change the line");
     }
 
     /// S1 of the dossier's `da-decidere.md`, Acceptance 2: with the probes refused the candidates start,

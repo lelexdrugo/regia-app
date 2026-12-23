@@ -1276,7 +1276,7 @@ pub fn new_proposals(
         if history
             .labels
             .iter()
-            .any(|label| label == binding.objective_label())
+            .any(|label| binding.is_objective_label(label))
         {
             continue;
         }
@@ -1874,6 +1874,18 @@ mod tests {
         ];
         let since = t0() - week();
         assert_eq!(new_proposals(&histories, &binding, since).unwrap(), [1, 2]);
+        // An Objective labelled by the label's id, as on a tracker set up in English, is left out as well.
+        let objective_id = crate::v1::base_labels()
+            .into_iter()
+            .find(|label| binding.is_objective_label(&label.name))
+            .map(|label| label.id)
+            .unwrap();
+        let mut english = history(5, vec![(Status::Proposal, yesterday)], false);
+        english.labels = vec![objective_id];
+        assert_eq!(
+            new_proposals(&[english], &binding, since).unwrap(),
+            Vec::<u64>::new()
+        );
         // At the edge of the window it counts; an emptied Status or an unknown option is no Proposal.
         let edge = [StatusHistory {
             number: 6,

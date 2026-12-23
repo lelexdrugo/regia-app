@@ -420,6 +420,10 @@ impl Tracker for GhTracker {
         self.label_create(name, color, description)
     }
 
+    fn label_names(&self) -> Result<std::collections::BTreeSet<String>, TrackerError> {
+        self.repo_label_names()
+    }
+
     fn edit_body(&self, number: u64, body: &str) -> Result<(), TrackerError> {
         self.issue_edit_body(number, body)
     }

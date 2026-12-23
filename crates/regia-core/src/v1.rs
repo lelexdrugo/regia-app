@@ -1,6 +1,6 @@
 //! Reader of the v1 formats, as the prototype leaves them on disk and in the tracker.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
@@ -334,7 +334,8 @@ pub struct BaseLabel {
     pub description: String,
 }
 
-/// The names a label of the format is recognized by: its v1 name, which it is written with, and its id.
+/// The names a label of the format is recognized by: its v1 name and its id. It is written with the one the tracker
+/// has ([`LabelNames::written`]).
 #[derive(Debug, Clone)]
 struct LabelNames {
     v1: String,
@@ -357,6 +358,32 @@ impl LabelNames {
     fn names(&self, label: &str) -> bool {
         label == self.v1 || label == self.id
     }
+
+    /// The name a write gives the label on a tracker whose labels are named `present`: the id when the tracker has the
+    /// id and not the v1 name, else the v1 name. With both, the v1 name wins; with neither, or with no names (a read
+    /// that failed), the v1 name is written as before the read, and the tracker's refusal is the write's error.
+    fn written(&self, present: Option<&BTreeSet<String>>) -> &str {
+        match present {
+            Some(names) if !names.contains(&self.v1) && names.contains(&self.id) => &self.id,
+            _ => &self.v1,
+        }
+    }
+
+    /// Whether the tracker has both names of the label.
+    fn both_in(&self, present: Option<&BTreeSet<String>>) -> bool {
+        present.is_some_and(|names| names.contains(&self.v1) && names.contains(&self.id))
+    }
+}
+
+/// The names a reader recognizes the base label whose v1 name is `v1` by: that name, and the label's id. A name that is
+/// no base label's is recognized by itself alone.
+#[must_use]
+pub fn label_names_of(v1: &str) -> Vec<String> {
+    let id = base_labels()
+        .into_iter()
+        .find(|label| label.name == v1)
+        .map(|label| label.id);
+    std::iter::once(v1.to_owned()).chain(id).collect()
 }
 
 #[derive(Debug, Deserialize)]
@@ -377,6 +404,7 @@ struct Labels {
     project_prefix: String,
     objective: String,
     session: String,
+    parked: String,
     maturity: MaturityLabels,
 }
 
@@ -644,8 +672,9 @@ impl TrackerConfigV1 {
     }
 }
 
-/// Binds option ids to canonical statuses and gives labels their meaning. The labels of the objective, of the session
-/// and of the two maturities are recognized by their v1 name or by their id (#452), and written with their v1 name.
+/// Binds option ids to canonical statuses and gives labels their meaning. The labels of the objective, of the session,
+/// of a parked item and of the two maturities are recognized by their v1 name or by their id (#452). A write gives them
+/// the name the tracker has, from the names of the repo's labels (`*_on`); without those names, their v1 name.
 #[derive(Debug, Clone)]
 pub struct TrackerBinding {
     by_option: BTreeMap<String, Status>,
@@ -654,6 +683,7 @@ pub struct TrackerBinding {
     project_prefix: String,
     objective: LabelNames,
     session: LabelNames,
+    parked: LabelNames,
     draft: LabelNames,
     ready: LabelNames,
     project_field: String,
@@ -678,6 +708,7 @@ impl TrackerBinding {
             project_prefix: labels.project_prefix,
             objective: LabelNames::of(labels.objective, &base),
             session: LabelNames::of(labels.session, &base),
+            parked: LabelNames::of(labels.parked, &base),
             draft: LabelNames::of(labels.maturity.draft, &base),
             ready: LabelNames::of(labels.maturity.ready, &base),
             project_field: vocabulary.fields.project,
@@ -712,9 +743,62 @@ impl TrackerBinding {
 
     /// The label of `maturity`, as it is written: its v1 name.
     pub fn maturity_label(&self, maturity: Maturity) -> &str {
+        self.maturity_names(maturity).v1.as_str()
+    }
+
+    fn maturity_names(&self, maturity: Maturity) -> &LabelNames {
         match maturity {
-            Maturity::Draft => &self.draft.v1,
-            Maturity::Ready => &self.ready.v1,
+            Maturity::Draft => &self.draft,
+            Maturity::Ready => &self.ready,
+        }
+    }
+
+    /// Whether `label` marks an item parked, out of the backlog, by its v1 name or its id.
+    pub fn is_parked_label(&self, label: &str) -> bool {
+        self.parked.names(label)
+    }
+
+    /// The label of an Objective as a write names it on a tracker whose labels are named `present`: the name the tracker
+    /// has, its v1 name unless the tracker has only its id. `None`, names that did not read: the v1 name.
+    pub fn objective_label_on(&self, present: Option<&BTreeSet<String>>) -> &str {
+        self.objective.written(present)
+    }
+
+    /// The label of `maturity` as a write names it on a tracker whose labels are named `present`, by the rule of
+    /// [`objective_label_on`](Self::objective_label_on).
+    pub fn maturity_label_on(
+        &self,
+        maturity: Maturity,
+        present: Option<&BTreeSet<String>>,
+    ) -> &str {
+        self.maturity_names(maturity).written(present)
+    }
+
+    /// The parked label as a step is told to write it on a tracker whose labels are named `present`, by the rule of
+    /// [`objective_label_on`](Self::objective_label_on).
+    pub fn parked_label_on(&self, present: Option<&BTreeSet<String>>) -> &str {
+        self.parked.written(present)
+    }
+
+    /// The other maturity of `added`, as `task maturity` takes it off an issue on a tracker whose labels are named
+    /// `present`: the name an issue there can carry, the one the tracker has. When the tracker has both names, the
+    /// issue's own labels say which it carries: `carried` reads them, only then; an issue that carries neither, or
+    /// whose labels do not read, has the v1 name taken off.
+    pub fn maturity_taken_off(
+        &self,
+        added: Maturity,
+        present: Option<&BTreeSet<String>>,
+        carried: impl FnOnce() -> Option<Vec<String>>,
+    ) -> &str {
+        let other = self.maturity_names(added.other());
+        if !other.both_in(present) {
+            return other.written(present);
+        }
+        let carried = carried().unwrap_or_default();
+        if !carried.contains(&other.v1) && carried.contains(&other.id) {
+            &other.id
+        } else {
+            &other.v1
         }
     }
 
@@ -951,19 +1035,20 @@ mod tests {
         ));
     }
 
-    /// The labels `setup` and `init` create are those the rest of the format reads, and one more, in the
-    /// prototype's order: the objective, the two maturities, the parked one, the session.
+    /// The labels `setup` and `init` create are those the rest of the format reads, in the prototype's order: the
+    /// objective, the two maturities, the parked one, the session.
     #[test]
     fn the_base_labels_are_the_labels_of_the_format() {
         let labels = vocabulary().labels;
         let names: Vec<String> = base_labels().into_iter().map(|label| label.name).collect();
         assert_eq!(names.len(), 5);
         assert_eq!(
-            [&names[0], &names[1], &names[2], &names[4]],
+            [&names[0], &names[1], &names[2], &names[3], &names[4]],
             [
                 &labels.objective,
                 &labels.maturity.draft,
                 &labels.maturity.ready,
+                &labels.parked,
                 &labels.session
             ]
         );
@@ -1046,6 +1131,111 @@ mod tests {
     }
 
     /// A folder of its own under `target/`, beside the test's executable.
+    /// A write gives a base label the name the tracker has: the id only when the tracker has the id and not the v1
+    /// name; the v1 name when it has both, neither, or when its names did not read. The parked label is recognized by
+    /// both names, as the others.
+    #[test]
+    fn a_label_is_written_with_the_name_the_tracker_has() {
+        let binding = TrackerBinding::new(&config()).unwrap();
+        let base = base_labels();
+        let (objective, draft, ready, parked) = (&base[0], &base[1], &base[2], &base[3]);
+        let set = |names: &[&String]| -> BTreeSet<String> {
+            names.iter().map(|name| (*name).clone()).collect()
+        };
+        let v1 = set(&[&objective.name, &draft.name, &ready.name, &parked.name]);
+        let ids = set(&[&objective.id, &draft.id, &ready.id, &parked.id]);
+        let both: BTreeSet<String> = v1.union(&ids).cloned().collect();
+        let other = set(&[&"bug".to_owned()]);
+        for (present, expected) in [
+            (
+                Some(&ids),
+                [&objective.id, &draft.id, &ready.id, &parked.id],
+            ),
+            (
+                Some(&v1),
+                [&objective.name, &draft.name, &ready.name, &parked.name],
+            ),
+            (
+                Some(&both),
+                [&objective.name, &draft.name, &ready.name, &parked.name],
+            ),
+            (
+                Some(&other),
+                [&objective.name, &draft.name, &ready.name, &parked.name],
+            ),
+            (
+                None,
+                [&objective.name, &draft.name, &ready.name, &parked.name],
+            ),
+        ] {
+            assert_eq!(
+                [
+                    binding.objective_label_on(present),
+                    binding.maturity_label_on(Maturity::Draft, present),
+                    binding.maturity_label_on(Maturity::Ready, present),
+                    binding.parked_label_on(present),
+                ],
+                expected.map(String::as_str),
+                "{present:?}"
+            );
+        }
+        assert!(binding.is_parked_label(&parked.name) && binding.is_parked_label(&parked.id));
+        assert!(!binding.is_parked_label("Parked") && !binding.is_parked_label(""));
+        assert_eq!(
+            label_names_of(&parked.name),
+            [parked.name.clone(), parked.id.clone()]
+        );
+        assert_eq!(label_names_of("bug"), ["bug"]);
+    }
+
+    /// `task maturity` takes the other maturity off by the name the tracker has; with both names on the tracker, by the
+    /// one the issue carries, whose labels are read only then.
+    #[test]
+    fn the_other_maturity_is_taken_off_by_the_name_the_issue_can_carry() {
+        let binding = TrackerBinding::new(&config()).unwrap();
+        let base = base_labels();
+        let draft = &base[1];
+        let unread = || -> Option<Vec<String>> { panic!("the issue's labels are not read") };
+        let set = |names: &[&str]| -> BTreeSet<String> {
+            names.iter().map(|name| (*name).to_owned()).collect()
+        };
+        let english = set(&[&draft.id]);
+        let prototype = set(&[&draft.name]);
+        assert_eq!(
+            binding.maturity_taken_off(Maturity::Ready, Some(&english), unread),
+            draft.id
+        );
+        assert_eq!(
+            binding.maturity_taken_off(Maturity::Ready, Some(&prototype), unread),
+            draft.name
+        );
+        assert_eq!(
+            binding.maturity_taken_off(Maturity::Ready, None, unread),
+            draft.name
+        );
+        let both = set(&[&draft.name, &draft.id]);
+        let carried = |labels: &[&str]| {
+            let labels: Vec<String> = labels.iter().map(|label| (*label).to_owned()).collect();
+            move || Some(labels)
+        };
+        assert_eq!(
+            binding.maturity_taken_off(Maturity::Ready, Some(&both), carried(&[&draft.id])),
+            draft.id
+        );
+        assert_eq!(
+            binding.maturity_taken_off(Maturity::Ready, Some(&both), carried(&[&draft.name])),
+            draft.name
+        );
+        assert_eq!(
+            binding.maturity_taken_off(Maturity::Ready, Some(&both), carried(&[])),
+            draft.name
+        );
+        assert_eq!(
+            binding.maturity_taken_off(Maturity::Ready, Some(&both), || None),
+            draft.name
+        );
+    }
+
     fn scratch(name: &str) -> PathBuf {
         let root = std::env::current_exe()
             .unwrap()

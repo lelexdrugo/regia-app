@@ -13,7 +13,9 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Mutex, MutexGuard};
 
-use regia_core::{Registry, Tracker, TrackerBinding, TrackerConfigV1, project_entry};
+use regia_core::{
+    Registry, Tracker, TrackerBinding, TrackerConfigV1, TrackerLabels, project_entry,
+};
 use regia_github::GhTracker;
 use regia_identity::{config_dir, prototype_env_var, state_dir};
 use regia_store::{CursorName, Fenced, Holder, ProjectId, Store, Ttl, WallTime};
@@ -65,8 +67,9 @@ pub struct TrackerFolders {
     pub folder: Option<PathBuf>,
 }
 
-impl Folders for TrackerFolders {
-    fn folders(&self) -> Result<BTreeMap<String, Option<String>>, String> {
+impl TrackerFolders {
+    /// The configuration the folders read, its binding and the tracker it names.
+    fn tracker(&self) -> Result<(TrackerConfigV1, TrackerBinding, GhTracker), String> {
         let dossier = std::env::var_os(prototype_env_var("HOME"))
             .filter(|value| !value.is_empty())
             .map(PathBuf::from);
@@ -80,6 +83,13 @@ impl Folders for TrackerFolders {
         .map_err(|error| crate::detected(&error))?;
         let binding = TrackerBinding::new(&config).map_err(|error| crate::detected(&error))?;
         let tracker = GhTracker::new(&config);
+        Ok((config, binding, tracker))
+    }
+}
+
+impl Folders for TrackerFolders {
+    fn folders(&self) -> Result<BTreeMap<String, Option<String>>, String> {
+        let (config, binding, tracker) = self.tracker()?;
         let mut folders = BTreeMap::new();
         for mut issue in tracker.open_issues().map_err(|error| error.to_string())? {
             let body = std::mem::take(&mut issue.body);
@@ -96,6 +106,14 @@ impl Folders for TrackerFolders {
             }
         }
         Ok(folders)
+    }
+
+    /// The parked label as the tracker names it, from one read of the repo's labels: its v1 name unless the tracker has
+    /// only its id. `None` when the configuration does not load; a read that fails gives the v1 name.
+    fn parked_label(&self) -> Option<String> {
+        let (_, binding, tracker) = self.tracker().ok()?;
+        let labels = TrackerLabels::new(&tracker);
+        Some(binding.parked_label_on(labels.names()).to_owned())
     }
 }
 

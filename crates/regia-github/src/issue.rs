@@ -1,7 +1,10 @@
 //! One issue through `gh`'s own subcommands, as the prototype calls them (G2, G4, G5 of the dossier's
 //! conformance study): its labels, which a comment reads its issue's project from; a comment, whose body
 //! goes on stdin, or in argv for a change of status, as the prototype writes it; a new issue; a change of
-//! its labels. Each value is a typed argument of `regia-exec`, as `name=value`.
+//! its labels. Each value is a typed argument of `regia-exec`, as `name=value`. And the names of the repo's labels,
+//! read as `init` reads them, which a write that names a base label takes its name from.
+
+use std::collections::BTreeSet;
 
 use regia_core::TrackerError;
 use regia_exec::{Args, IssueNumber, RepoSlug, Text};
@@ -76,6 +79,20 @@ impl GhTracker {
             args = args.opt("--remove-label", &text(remove)?);
         }
         self.run_gh("issue edit", args, None).map(|_| ())
+    }
+
+    /// `gh api repos/<owner/repo>/labels?per_page=100&page=<n>`, page after page: the names of the repo's labels, as
+    /// `init` reads them.
+    pub(crate) fn repo_label_names(&self) -> Result<BTreeSet<String>, TrackerError> {
+        let slug = self.repo_slug()?;
+        crate::init::label_pages(
+            &slug,
+            |path| {
+                let args = Args::new().word("api").value(&text(path)?);
+                self.run_gh("api", args, None)
+            },
+            TrackerError::BadResponse,
+        )
     }
 
     /// `issue <verb> <n> --repo=<owner/repo>`.

@@ -75,10 +75,10 @@ pub use registry::{
 pub use text::{Normalized, normalize, normalize_document, normalize_title};
 pub use tracker::{
     ClosedIssue, IssueRef, ProjectItem, RawComment, RawIssue, RecentComments, StatusHistory,
-    Tracker, TrackerError, add_children_from_parents, created_issue_number,
+    Tracker, TrackerError, TrackerLabels, add_children_from_parents, created_issue_number,
 };
 pub use v1::{
     ANCHOR_FILE, BaseLabel, TrackerAnchor, TrackerBinding, TrackerConfigV1, TrackerNames, V1Error,
-    anchor_file, base_labels, config_file, local_config_file, project_field_keys,
+    anchor_file, base_labels, config_file, label_names_of, local_config_file, project_field_keys,
     project_field_name, project_label_prefix, project_of_labels, status_option_names,
 };

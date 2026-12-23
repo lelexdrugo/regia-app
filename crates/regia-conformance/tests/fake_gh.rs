@@ -284,3 +284,112 @@ fn the_walk_of_the_cursors_is_logged_apart_and_calls_at_once_do_not_mix_their_li
         "{lines:?}"
     );
 }
+
+/// A fixture that lists the repo's labels: the fake answers their paged read, a hundred to a page, with the ones the run
+/// created after them; and it refuses, as `gh` does, a write that names a label the repo does not have, with no line in
+/// the writes log, whether the label is added to a new issue, added to one or taken off one.
+#[test]
+fn a_fixture_with_the_repo_s_labels_answers_them_and_refuses_a_label_the_repo_has_not() {
+    let dir = bin_dir().join("conformance-state").join("fake-gh-labels");
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(&dir).unwrap();
+    let mut names: Vec<String> = (0..120).map(|n| format!("label-{n:03}")).collect();
+    names.push("maturity:draft".to_owned());
+    let responses = dir.join("responses.json");
+    let fixture =
+        json!({"labels": names, "cli": {"issue create": "https://tracker.invalid/issues/9\n"}});
+    fs::write(&responses, fixture.to_string()).unwrap();
+    let writes = dir.join("writes.jsonl");
+    let gh = |args: &[&str], stdin: Option<&str>| {
+        let args: Vec<String> = args.iter().map(|arg| (*arg).to_owned()).collect();
+        let mut launch = regia_exec::harness::launch(Path::new(FAKE_GH), &args, &dir)
+            .env(&responses_var(), &responses)
+            .env(&log_var(), dir.join("calls.log"))
+            .env(&regia_conformance::writes_var(), &writes);
+        if let Some(stdin) = stdin {
+            launch = launch.stdin(stdin.to_owned());
+        }
+        launch.run().expect("the fake runs")
+    };
+    let page = |n: u32| -> Vec<String> {
+        let output = gh(
+            &[
+                "api",
+                &format!("repos/example/tracker/labels?per_page=100&page={n}"),
+            ],
+            None,
+        );
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        let labels: Vec<Value> = serde_json::from_slice(&output.stdout).unwrap();
+        labels
+            .iter()
+            .map(|label| label["name"].as_str().unwrap().to_owned())
+            .collect()
+    };
+    assert_eq!(page(1).len(), 100);
+    assert_eq!(page(2).last().map(String::as_str), Some("maturity:draft"));
+    let created = gh(
+        &[
+            "label",
+            "create",
+            "project:new",
+            "--repo",
+            "example/tracker",
+            "--force",
+        ],
+        None,
+    );
+    assert!(created.status.success());
+    assert_eq!(page(2).last().map(String::as_str), Some("project:new"));
+    let new = |label: &str| {
+        gh(
+            &[
+                "issue",
+                "create",
+                "--repo=example/tracker",
+                "--title=t",
+                "--body-file=-",
+                "--label=project:new",
+                &format!("--label={label}"),
+            ],
+            Some("a body"),
+        )
+    };
+    assert!(new("maturity:draft").status.success());
+    assert!(
+        new("MATURITY:DRAFT").status.success(),
+        "a label's name has no case for gh"
+    );
+    let before = fs::read_to_string(&writes).unwrap().lines().count();
+    let refused = new("maturity:ready");
+    assert_eq!(refused.status.code(), Some(1));
+    assert!(String::from_utf8_lossy(&refused.stderr).contains("'maturity:ready' not found"));
+    for (flag, label) in [
+        ("--add-label", "maturity:ready"),
+        ("--remove-label", "maturity:ready"),
+    ] {
+        let refused = gh(
+            &[
+                "issue",
+                "edit",
+                "3",
+                "--repo",
+                "example/tracker",
+                flag,
+                label,
+            ],
+            None,
+        );
+        assert_eq!(refused.status.code(), Some(1), "{flag}");
+    }
+    assert_eq!(
+        fs::read_to_string(&writes).unwrap().lines().count(),
+        before,
+        "a refused write is no write"
+    );
+    let _ = fs::remove_dir_all(&dir);
+}

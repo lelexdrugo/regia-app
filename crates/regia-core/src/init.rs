@@ -12,8 +12,8 @@
 mod apply;
 
 pub use apply::{
-    Applied, Applying, CreatedProject, InitWrite, InitWrites, OptionInput, Placeholders,
-    WriteAnswer, WriteFailure, apply, new_project_statuses,
+    Applied, Applying, CreatedProject, InitWrite, InitWrites, LabelWords, OptionInput,
+    Placeholders, WriteAnswer, WriteFailure, apply, new_project_statuses,
 };
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -469,6 +469,30 @@ struct Found {
     project_field: Option<(String, Vec<(String, String)>)>,
     /// The projects the repo's labels name, when the project field is to be created with them.
     project_seeds: Vec<String>,
+    /// The language of the base labels the repo has, which `apply` creates the missing ones in.
+    labels_language: LabelsLanguage,
+}
+
+/// The language of the base labels a tracker has, which `apply` creates the missing ones in: the prototype's when one is
+/// there by its v1 name, English when one is there by its id alone, none when there is none or they did not read.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+enum LabelsLanguage {
+    #[default]
+    None,
+    Prototype,
+    English,
+}
+
+impl LabelsLanguage {
+    fn of(labels: &[BaseLabel], present: &BTreeSet<String>) -> Self {
+        if labels.iter().any(|label| present.contains(&label.name)) {
+            Self::Prototype
+        } else if labels.iter().any(|label| present.contains(&label.id)) {
+            Self::English
+        } else {
+            Self::None
+        }
+    }
 }
 
 /// The plan: the items in the prototype's order, and the ids they found.
@@ -1034,6 +1058,7 @@ impl Plan {
             }),
             Some(true) => match reads.label_names(&self.owner(), &self.repo) {
                 Ok(present) => {
+                    self.found.labels_language = LabelsLanguage::of(labels, &present);
                     for label in labels {
                         let found = present.contains(&label.name) || present.contains(&label.id);
                         let (outcome, action, detail) = if found {
