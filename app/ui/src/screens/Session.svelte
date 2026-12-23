@@ -56,10 +56,18 @@
     if (!session || session.mode !== "headless") {
       return;
     }
+    // Every page there is, in turn; an answer for a source no longer chosen is dropped.
+    const asked = reading;
     try {
-      const page = await source.page(session.reference, reading, cursor);
-      entries = [...entries, ...page.entries];
-      cursor = page.next;
+      let page;
+      do {
+        page = await source.page(session.reference, asked, cursor);
+        if (gone || asked !== reading) {
+          return;
+        }
+        entries = [...entries, ...page.entries];
+        cursor = page.next;
+      } while (page.more);
       if (page.state !== session.state) {
         record = { ...session, state: page.state };
       }
@@ -106,6 +114,8 @@
     refused = null;
     try {
       record = await source.stop(session.reference);
+      // What it wrote before the stop.
+      await read();
     } catch (error) {
       refused = String(error);
     }
@@ -217,7 +227,8 @@
         {/if}
         <p class="note">{strings.message("session-run-note")}</p>
       </section>
-    {:else if shown && shown.state === "opened"}
+    {/if}
+    {#if !view.busy && shown && shown.state === "opened"}
       <section class="qgroup session-panel" aria-labelledby="session-opened" id="session-outcome" tabindex="-1">
         <h2 id="session-opened">{strings.message(shown.mode === "host" ? "session-host-state" : "session-terminal-title")}</h2>
         {#if shown.mode === "host"}
@@ -230,9 +241,10 @@
         {/if}
         {#if shown.reason}<p class="note" data-raw>{shown.reason}</p>{/if}
       </section>
-    {:else if !view.folder}
+    {/if}
+    {#if !view.busy && !live && !view.folder}
       <p class="note">{strings.message("session-no-folder")}</p>
-    {:else}
+    {:else if !view.busy && !live}
       {#if view.host}
         <section class="qgroup session-panel" aria-labelledby="session-host">
           <h2 id="session-host">{strings.message("session-host-title")}</h2>
@@ -244,7 +256,7 @@
           </div>
           <p class="note">{strings.message("session-host-boundary")}</p>
         </section>
-      {:else}
+      {:else if !view.deepen}
         <p class="note">{strings.message("session-nohost-notice")}</p>
         <section class="qgroup session-panel" aria-labelledby="session-headless">
           <h2 id="session-headless">{strings.message("session-headless-title")}</h2>

@@ -52,7 +52,10 @@ fn main() -> ExitCode {
         .trim()
         .to_owned();
     let mut stdin = Vec::new();
-    let _ = std::io::stdin().read_to_end(&mut stdin);
+    // In a real console, as a terminal starts it (#478), there is nothing to read to the end: it would wait for ever.
+    if !std::io::IsTerminal::is_terminal(&std::io::stdin()) {
+        let _ = std::io::stdin().read_to_end(&mut stdin);
+    }
     let prompt = String::from_utf8_lossy(&stdin).into_owned();
     record(&dir, &name, &prompt);
     if name == "orca" {

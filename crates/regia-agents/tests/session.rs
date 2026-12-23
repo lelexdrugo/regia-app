@@ -127,3 +127,67 @@ fn folder_plain(path: &Path) -> std::path::PathBuf {
         None => path.to_path_buf(),
     }
 }
+
+/// R10 on the real Windows Terminal, by hand (`cargo test -p regia-agents --test session -- --ignored`): it opens two
+/// windows on this machine's desktop. The fake agent stands in for the agent, in a folder with a space, and then as a
+/// `.cmd` shim, as npm installs codex: each records the folder it started in, and the arguments it got.
+#[cfg(windows)]
+#[test]
+#[ignore = "opens windows of the real Windows Terminal"]
+fn the_real_windows_terminal_starts_the_agent_in_the_folder() {
+    let trial = Trial::new("session-real-wt");
+    let terminal =
+        regia_exec::Pin::resolve(Program::Terminal).expect("Windows Terminal on this machine");
+    let spaced = trial.dir.join("a folder with spaces");
+    std::fs::create_dir_all(&spaced).unwrap();
+    let agent = trial.pin(Program::Claude, "claude");
+    open_with(
+        System::Windows,
+        ServiceId::Claude,
+        &spaced,
+        Some(&trial.state),
+        &agent,
+        &terminal,
+        &trial.env(),
+    )
+    .expect("the terminal opened");
+    trial.wait_for(|| trial.started("claude"), Duration::from_secs(30));
+    let record = trial.record("claude", 0);
+    assert_eq!(
+        Path::new(record["cwd"].as_str().unwrap())
+            .canonicalize()
+            .unwrap(),
+        spaced.canonicalize().unwrap(),
+        "the agent started in the folder"
+    );
+    assert!(args(&record).is_empty(), "no argument: {:?}", args(&record));
+
+    let shim = trial.dir.join("shim");
+    std::fs::create_dir_all(&shim).unwrap();
+    std::fs::write(
+        shim.join("codex.cmd"),
+        format!("@\"{}\" %*\r\n", trial.bin.join(exe("codex")).display()),
+    )
+    .unwrap();
+    let batch = regia_exec::Pin::at(Program::Codex, &shim.join("codex.cmd")).unwrap();
+    assert!(batch.through_batch());
+    open_with(
+        System::Windows,
+        ServiceId::Codex,
+        &trial.folder,
+        Some(&trial.state),
+        &batch,
+        &terminal,
+        &trial.env(),
+    )
+    .expect("the terminal opened");
+    trial.wait_for(|| trial.started("codex"), Duration::from_secs(30));
+    let record = trial.record("codex", 0);
+    assert_eq!(
+        Path::new(record["cwd"].as_str().unwrap())
+            .canonicalize()
+            .unwrap(),
+        trial.folder.canonicalize().unwrap(),
+        "the shim's agent started in the folder"
+    );
+}

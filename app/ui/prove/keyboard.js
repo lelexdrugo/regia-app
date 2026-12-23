@@ -586,6 +586,27 @@ export const keyboard = {
     await page.press("Enter");
     await settledAt("#/console");
     check("its back link returns to the console, where it came from (#439/D24)", backLink !== undefined && (await hash(page)) === "#/console", await hash(page));
+    // Any task from the console: its number, then Enter (#478).
+    await fresh(page, harness, "#/console?data=demo&lang=en");
+    const ask = await find(page, "textbox", en["console-session-open-label"]);
+    if (ask) await focus(page, ask);
+    for (const key of ["1", "2", "Enter"]) await page.press(key);
+    await settledAt("#/session/12?from=console");
+    check("a session on any task from the console: its number, then Enter (#478)", (await hash(page)) === "#/session/12?from=console", await hash(page));
+    // After a session handed over, the screen still offers the ways to open one; a deep-dive offers no headless agent.
+    await focus(page, await find(page, "button", en["session-terminal-open"]));
+    await page.press("Enter");
+    await page.waitFor(`!!document.getElementById("session-opened")`, 5_000).catch(() => {});
+    const afterOpen = (await all(page, "button")).map((node) => node.name);
+    check("after a session handed over the screen still opens one (#478)", afterOpen.includes(en["session-terminal-open"]) && afterOpen.includes(en["session-headless-start"]), afterOpen.join(", "));
+    await fresh(page, harness, "#/session/9?data=demo&lang=en&inbox=9");
+    const deepOffers = (await all(page, "button")).map((node) => node.name);
+    check("an idea's deep-dive offers no agent with no interface (#478)", !deepOffers.includes(en["session-headless-start"]) && deepOffers.includes(en["session-terminal-open"]), deepOffers.join(", "));
+    // A long log reads to its end, page after page, the result last.
+    await fresh(page, harness, "#/session/12?data=demo&lang=en&principal=codex&lines=450");
+    await page.waitFor(`document.querySelectorAll(".session-entry").length >= 450`, 5_000).catch(() => {});
+    const read = await page.evaluate(`[document.querySelectorAll(".session-entry").length, document.querySelector(".session-entry:last-child .session-text")?.textContent ?? ""]`);
+    check("a log of 450 lines reads to its end, the result last (#478)", read[0] === 450 && read[1] === "Done.", JSON.stringify(read));
     await fresh(page, harness, "#/session/7?data=demo&lang=en&busy=7");
     const busyOffers = (await all(page, "button")).map((node) => node.name);
     check("a task a worker is at work on offers no session (#439/D24)", !!(await find(page, "heading", en["session-busy-title"])) && ![en["session-host-open"], en["session-headless-start"], en["session-terminal-open"]].some((name) => busyOffers.includes(name)), busyOffers.join(", "));

@@ -505,6 +505,10 @@ folder: boolean,
  */
 busy: boolean, 
 /**
+ * The task is an idea in the Inbox: its session is the deep-dive, a conversation, never with no interface.
+ */
+deepen: boolean, 
+/**
  * The newest session the app opened on the task.
  */
 record: SessionRecordView | null, };

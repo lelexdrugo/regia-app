@@ -15,23 +15,31 @@ declare global {
 
 const project = (id: string): ProjectSummary => ({ id, title: null, milestones: 0, directions: 0, health: null, last: null, from: null, to: null });
 
-const PAGE: SessionPage = {
-  entries: [
-    { kind: "note", text: "init", truncated: false },
-    { kind: "prompt", text: "Load the skill and work on #12. Read the spec and the latest memo first.", truncated: false },
-    { kind: "agent", text: "I read the spec and the memo.", truncated: false },
-    { kind: "tool", text: "Bash: git status", truncated: false },
-  ],
-  next: 4,
-  more: false,
-  state: "running",
-};
+const FIRST: SessionPage["entries"] = [
+  { kind: "note", text: "init", truncated: false },
+  { kind: "prompt", text: "Load the skill and work on #12. Read the spec and the latest memo first.", truncated: false },
+  { kind: "agent", text: "I read the spec and the memo.", truncated: false },
+  { kind: "tool", text: "Bash: git status", truncated: false },
+];
+
+/** A log of `lines` entries, read 200 at a time from `cursor`, as the core pages it; the last one is the result. */
+function page(lines: number, cursor: number): SessionPage {
+  const all = Array.from({ length: lines }, (_, index) =>
+    index < FIRST.length
+      ? FIRST[index]!
+      : { kind: index === lines - 1 ? "result" : "agent", text: index === lines - 1 ? "Done." : `step ${index}`, truncated: false },
+  );
+  const next = Math.min(cursor + 200, all.length);
+  return { entries: all.slice(cursor, next), next, more: next < all.length, state: "running" };
+}
 
 export function sessionsOf(params: URLSearchParams): SessionSource {
   window.harnessSessions = [];
   const asked = (what: string) => window.harnessSessions?.push(what);
   const records: SessionRecordView[] = [];
   const busy = Number(params.get("busy") ?? "0");
+  const inbox = Number(params.get("inbox") ?? "0");
+  const lines = Number(params.get("lines") ?? "4");
   const record = (number: number, mode: SessionMode, service = "claude"): SessionRecordView => ({
     reference: `${number}-20261102T080000-${records.length + 1}`,
     number,
@@ -73,13 +81,14 @@ export function sessionsOf(params: URLSearchParams): SessionSource {
         number,
         title: `synthetic task ${number}`,
         project: "alpha",
-        status: number === busy ? "in_progress" : "approved",
+        status: number === busy ? "in_progress" : number === inbox ? "inbox" : "approved",
         url: `https://tracker.invalid/issues/${number}`,
         prompt: `Load the skill and work on #${number}. Read the spec and the latest memo first.`,
         host: params.get("host") === "1",
         principal: params.get("principal") ?? "claude",
         folder: true,
         busy: number === busy,
+        deepen: number === inbox,
         record: records.filter((one) => one.number === number).at(-1) ?? null,
       }),
     open: (number, mode) => {
@@ -88,7 +97,7 @@ export function sessionsOf(params: URLSearchParams): SessionSource {
       records.push(opened);
       return Promise.resolve(opened);
     },
-    page: () => Promise.resolve(PAGE),
+    page: (_reference, _source, cursor) => Promise.resolve(page(lines, cursor)),
     stop: (reference) => {
       asked(`stop ${reference}`);
       const found = records.find((one) => one.reference === reference);

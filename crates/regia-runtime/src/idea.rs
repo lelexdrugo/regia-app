@@ -45,9 +45,14 @@ pub enum IdeaError {
         "#{parent} has {count} sub-issues already, GitHub's cap ({SUB_ISSUE_CAP}): choose another parent; nothing was changed"
     )]
     ParentFull { parent: u64, count: u64 },
-    /// The issue exists: what failed came after it, and it is not created again.
+    /// The issue exists: what failed came after it, and it is not created again. The folder of its project, as for
+    /// [`Left::folder`], so a session can still open on it.
     #[error("#{number} was created, then: {reason}")]
-    After { number: u64, reason: String },
+    After {
+        number: u64,
+        reason: String,
+        folder: Option<String>,
+    },
     #[error("{0}")]
     Refused(String),
 }
@@ -215,7 +220,11 @@ pub fn leave_on(
     let number = created_issue_number(&printed).ok_or_else(|| {
         IdeaError::Refused(format!("gh issue create printed no issue's URL: {printed}"))
     })?;
-    let after = |reason: String| IdeaError::After { number, reason };
+    let after = |reason: String| IdeaError::After {
+        number,
+        reason,
+        folder: folder.clone(),
+    };
     regia_core::decision::set_status(tracker, binding, number, Status::Inbox, &std::thread::sleep)
         .map_err(after)?;
     let mut mirror = Mirror::new(tracker, binding, file, config.project_field.clone());

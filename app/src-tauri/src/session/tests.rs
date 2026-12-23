@@ -38,6 +38,10 @@ pub struct Fake {
     pub host: AtomicBool,
     /// The host refuses before any effect.
     pub host_down: AtomicBool,
+    /// The host refuses after something may have started.
+    pub host_after: AtomicBool,
+    /// The idea's issue is created, then something fails.
+    pub idea_after: AtomicBool,
     pub folder: Mutex<Option<String>>,
     pub stopped: Arc<AtomicBool>,
     pub log: Mutex<Option<PathBuf>>,
@@ -52,6 +56,8 @@ impl Default for Fake {
             principal: Mutex::new(ServiceId::Claude),
             host: AtomicBool::new(false),
             host_down: AtomicBool::new(false),
+            host_after: AtomicBool::new(false),
+            idea_after: AtomicBool::new(false),
             folder: Mutex::new(Some(std::env::current_dir().unwrap().display().to_string())),
             stopped: Arc::new(AtomicBool::new(false)),
             log: Mutex::default(),
@@ -119,6 +125,11 @@ impl Machine for Fake {
                 "the host is not reachable (status: down)",
             ));
         }
+        if self.host_after.load(Ordering::SeqCst) {
+            return Err(LaunchError::AfterEffect(
+                "the launch is not available any more".to_owned(),
+            ));
+        }
         Ok(unreachable_receipt())
     }
 
@@ -153,6 +164,13 @@ impl Machine for Fake {
     fn idea(&self, project: &str, text: &str) -> Result<Left, IdeaError> {
         self.call(format!("idea {project}"));
         self.ideas.fetch_add(1, Ordering::SeqCst);
+        if self.idea_after.load(Ordering::SeqCst) {
+            return Err(IdeaError::After {
+                number: 9,
+                reason: "the status was refused".to_owned(),
+                folder: self.folder.lock().unwrap().clone(),
+            });
+        }
         Ok(Left {
             number: 9,
             title: regia_runtime::idea::title_of(text).unwrap_or_default(),
@@ -484,4 +502,66 @@ fn the_webview_s_arguments_are_checked_before_the_core() {
     for wrong in ["Alpha", "-x", "a b", "../alpha", ""] {
         assert!(checked_project(wrong).is_err(), "{wrong}");
     }
+}
+
+/// An idea in the Inbox: its session is the deep-dive, never with no interface, and a retry of it keeps the deep-dive.
+#[test]
+fn an_idea_in_the_inbox_gets_the_deep_dive_and_never_a_headless_agent() {
+    let fake = Arc::new(Fake::default());
+    *fake.status.lock().unwrap() = Some(Status::Inbox);
+    let copied = Arc::new(Copied::default());
+    let sessions = make(&fake, &copied, None);
+    let view = sessions.view(9, &en()).unwrap();
+    assert!(view.deepen);
+    assert!(view.prompt.contains("deep-dive #9"), "{}", view.prompt);
+    let refused = sessions
+        .open_task(9, SessionMode::Headless, Answer::new(true).as_ref(), &en())
+        .unwrap_err();
+    assert_eq!(refused, en().message("session-deepen-headless"));
+    assert!(!fake.calls().iter().any(|call| call.starts_with("headless")));
+    sessions
+        .open_task(9, SessionMode::Terminal, Answer::new(true).as_ref(), &en())
+        .unwrap();
+    assert!(copied.0.lock().unwrap()[0].contains("deep-dive #9"));
+    // A task that is not an idea gets the work.
+    *fake.status.lock().unwrap() = Some(Status::Approved);
+    assert!(
+        sessions
+            .view(9, &en())
+            .unwrap()
+            .prompt
+            .contains("work on #9")
+    );
+}
+
+/// A host that refuses after something may have started gives no second session in the terminal; an issue that came
+/// before a failure still gets its session, in its project's folder.
+#[test]
+fn a_host_refusal_after_an_effect_opens_no_terminal_and_a_late_failure_keeps_the_folder() {
+    let fake = Arc::new(Fake::default());
+    fake.host.store(true, Ordering::SeqCst);
+    fake.host_after.store(true, Ordering::SeqCst);
+    let copied = Arc::new(Copied::default());
+    let sessions = make(&fake, &copied, None);
+    let view = sessions
+        .leave("alpha", WORDS, true, Answer::new(true).as_ref(), &en())
+        .unwrap();
+    assert!(view.session.is_none() && view.session_error.is_some());
+    assert!(
+        !fake.calls().iter().any(|call| call.starts_with("terminal")),
+        "{:?}",
+        fake.calls()
+    );
+
+    let fake = Arc::new(Fake::default());
+    fake.idea_after.store(true, Ordering::SeqCst);
+    let sessions = make(&fake, &copied, None);
+    let view = sessions
+        .leave("alpha", WORDS, true, Answer::new(true).as_ref(), &en())
+        .unwrap();
+    assert_eq!(view.warning.as_deref(), Some("the status was refused"));
+    assert_eq!(
+        view.session.expect("its session").mode,
+        SessionMode::Terminal
+    );
 }
