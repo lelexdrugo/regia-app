@@ -153,7 +153,9 @@ struct Read {
     snapshot: Option<String>,
 }
 
-/// The milestones by instant, then id (`dati.milestones`), each with its `snapshot`.
+/// The milestones by instant, then id (`dati.milestones`), each with its `snapshot`. A title is whole, where the
+/// view's records cut it at [`crate::text::TITLE_LIMIT`]: the document writes it as the prototype does, normalized but
+/// not cut; so are the checks of its process, which the prototype writes as they are.
 fn read(folder: &Path) -> Result<Vec<Read>, MoviolaError> {
     let dir = moviola_dir(folder)?;
     let format = format();
@@ -161,14 +163,41 @@ fn read(folder: &Path) -> Result<Vec<Read>, MoviolaError> {
         .iter()
         .map(|(place, record)| {
             let fields = Fields::new(place, record);
+            let mut milestone = records::milestone(&fields)?;
+            milestone.title = normalize(&fields.text(&format.milestone.title)?);
+            if let (Some(process), Some(raw)) = (
+                milestone.process.as_mut(),
+                fields.object(&format.milestone.process)?,
+            ) {
+                process.checks = raw
+                    .texts(&format.process.checks)?
+                    .iter()
+                    .map(|check| normalize(check))
+                    .collect();
+            }
             Ok(Read {
-                milestone: records::milestone(&fields)?,
+                milestone,
                 snapshot: fields.opt_text(&format.milestone.snapshot)?,
             })
         })
         .collect::<Result<Vec<_>, MoviolaError>>()?;
     out.sort_by(|a, b| (&a.milestone.ts, &a.milestone.id).cmp(&(&b.milestone.ts, &b.milestone.id)));
     Ok(out)
+}
+
+/// The directions in the file's order (`dati.direzioni`), their titles whole as the milestones' are.
+fn read_directions(folder: &Path) -> Result<Vec<records::Direction>, MoviolaError> {
+    let dir = moviola_dir(folder)?;
+    let format = format();
+    read_lines(dir.as_deref(), &format.directions)?
+        .iter()
+        .map(|(place, record)| {
+            let fields = Fields::new(place, record);
+            let mut direction = records::direction(&fields)?;
+            direction.title = normalize(&fields.text(&format.direction.title)?);
+            Ok(direction)
+        })
+        .collect()
 }
 
 /// `ordina`: by instant and id, the parents before their children at the same instant (a depth-first order, kept on
@@ -339,6 +368,14 @@ fn decisions_by_milestone(all: &[Read], entries: Vec<Entry>) -> HashMap<Option<S
     out
 }
 
+/// A whole hash as `git log` writes it: 40 lowercase hexadecimal digits.
+fn is_full_hash(text: &str) -> bool {
+    text.len() == 40
+        && text
+            .bytes()
+            .all(|byte| matches!(byte, b'0'..=b'9' | b'a'..=b'f'))
+}
+
 /// `_intervalli`: `[3, 4, 5, 9]` is «3–5, 9».
 fn ranges(numbers: &[usize]) -> String {
     let mut parts = Vec::new();
@@ -384,6 +421,9 @@ struct Writer<'a> {
     absent: String,
     labels: HashMap<String, String>,
     by_id: HashMap<String, usize>,
+    /// The full hashes of the dossier's history, read once: a cited commit among them is on this machine without asking
+    /// git again. Any other, abbreviated or not in the history, is asked one by one (`commit_esiste`).
+    history: OnceLock<HashSet<String>>,
 }
 
 impl Writer<'_> {
@@ -409,9 +449,27 @@ impl Writer<'_> {
         }
     }
 
+    /// Whether the commit `hash` names is on this machine (`git cat-file -e <hash>^{commit}`).
+    fn has_commit(&self, hash: &str) -> bool {
+        let history = self.history.get_or_init(|| {
+            self.git
+                .log(self.folder)
+                .map(|log| {
+                    pystr::split_lines(&log)
+                        .into_iter()
+                        .filter_map(|line| line.split('\t').next())
+                        .filter(|hash| is_full_hash(hash))
+                        .map(str::to_owned)
+                        .collect()
+                })
+                .unwrap_or_default()
+        });
+        (is_full_hash(hash) && history.contains(hash)) || self.git.has_commit(self.folder, hash)
+    }
+
     fn commit(&self, hash: &str) -> String {
         let short: String = hash.chars().take(7).collect();
-        if !self.git.has_commit(self.folder, hash) {
+        if !self.has_commit(hash) {
             return format!("`{short}`: {}", self.absent);
         }
         match self.settings.commit_url(hash) {
@@ -623,7 +681,7 @@ pub fn export(
     let format = format();
     let main = format.main_direction.as_str();
     let all = order(read(folder)?);
-    let directions = super::read_directions(folder)?;
+    let directions = read_directions(folder)?;
     if all.is_empty() && directions.is_empty() {
         let mut dir = folder.to_path_buf();
         dir.extend(&format.folder);
@@ -680,6 +738,7 @@ pub fn export(
             .enumerate()
             .map(|(index, read)| (read.milestone.id.clone(), index))
             .collect(),
+        history: OnceLock::new(),
     };
 
     let mut out = vec![
