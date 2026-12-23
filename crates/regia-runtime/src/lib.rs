@@ -11,10 +11,12 @@ use regia_github::GhTracker;
 use regia_i18n::{Catalog, Language};
 use regia_identity::{config_dir, env_var, prototype_env_var, state_dir};
 
+mod chronicler;
 pub mod console;
 pub mod decision;
 mod moviola;
 
+pub use chronicler::{TrackerMoviola, chronicler_of};
 pub use decision::{
     DecideError, DecisionRequest, Prepared, TaskDetail, context_pack, load_task, pack_of, prepare,
 };

@@ -61,7 +61,7 @@ use regia_store::{ProviderUsage, WallTime};
 use serde_json::Value;
 
 pub use args::{Options, parse_options};
-pub use budget::BudgetSource;
+pub use budget::{BudgetSource, automatic_gate};
 pub use line::{Json, Outcome, Reason, error_payload, outcome_line, python_repr};
 pub use observe::evaluate;
 pub use sources::{LiveSources, live_sources, live_sources_in};

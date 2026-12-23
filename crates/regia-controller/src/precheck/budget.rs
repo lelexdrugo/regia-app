@@ -245,6 +245,32 @@ pub(crate) fn check(source: &BudgetSource, max: f64, now: WallTime) -> Check {
     Check::unknown(&reason)
 }
 
+/// The gate of automatic work outside the precheck (#493): the chronicler's, as the prototype's `budget_cronista`
+/// asks `controlla_budget` with the threshold of automatic work. `reading` gives that threshold and Claude's reading
+/// of the cache, and it is called only when the consent and the system leave the cache to decide: with the probes
+/// refused (the default) the gate is open and nothing is read. Nothing counts a failed reading, and no detector is
+/// written. The detail is `payload.budget`'s.
+///
+/// # Errors
+///
+/// When the reading fails.
+pub fn automatic_gate(
+    consent: ProbeConsent,
+    platform: Platform,
+    reading: impl FnOnce() -> Result<(f64, Option<ProviderUsage>), String>,
+    now: WallTime,
+) -> Result<(bool, Value), String> {
+    let check = match BudgetSource::before_reading(consent, platform) {
+        // Nothing is read, so no threshold is asked either.
+        Some(source) => check(&source, 0.0, now),
+        None => {
+            let (max, claude) = reading()?;
+            check(&BudgetSource::Read(claude.map(Box::new)), max, now)
+        }
+    };
+    Ok((check.open, Json::Object(check.detail).to_value()))
+}
+
 /// The count of the ticks in a row whose reading failed, as the detector keeps it: how many, since when,
 /// and why the last one failed.
 #[derive(Debug, Clone, PartialEq)]
@@ -538,6 +564,65 @@ mod tests {
             BudgetSource::before_reading(ProbeConsent::Granted, Platform::Other),
             None,
             "the cache decides"
+        );
+    }
+
+    /// #493: the chronicler's gate is the precheck's rule on the cache, with the threshold it is given; the probes
+    /// refused open it without reading the cache; a cache that does not read is the caller's error. The prototype's
+    /// `test_il_budget_vero_legge_la_cache_della_sonda_con_la_regola_del_precheck`.
+    #[test]
+    fn the_automatic_gate_reads_the_cache_only_when_the_consent_leaves_it_to() {
+        let words = &format().budget;
+        let reading = |pct: f64| {
+            let BudgetSource::Read(Some(usage)) =
+                claude(open(pct, "2026-01-10T11:00+01:00"), Some(0), None)
+            else {
+                unreachable!()
+            };
+            Ok((75.0, Some(*usage)))
+        };
+        let gate = |consent, pct: f64| {
+            automatic_gate(consent, Platform::Other, || reading(pct), now()).unwrap()
+        };
+        assert_eq!(
+            gate(ProbeConsent::Granted, 10.0),
+            (true, serde_json::json!({words.pct.as_str(): 10.0}))
+        );
+        let (open_at_80, detail) = gate(ProbeConsent::Granted, 80.0);
+        assert!(!open_at_80);
+        assert_eq!(detail[words.pct.as_str()], 80.0);
+        for platform in [Platform::Other, Platform::MacOs] {
+            let refused = automatic_gate(
+                ProbeConsent::Refused,
+                platform,
+                || panic!("nothing is read with the probes refused"),
+                now(),
+            );
+            assert_eq!(
+                refused,
+                Ok((
+                    true,
+                    serde_json::json!({words.probe.as_str(): words.probes_off})
+                ))
+            );
+        }
+        let empty = automatic_gate(
+            ProbeConsent::Granted,
+            Platform::Other,
+            || Ok((75.0, None)),
+            now(),
+        )
+        .unwrap();
+        assert!(!empty.0);
+        assert_eq!(empty.1[words.pct.as_str()], Value::Null);
+        assert_eq!(
+            automatic_gate(
+                ProbeConsent::Granted,
+                Platform::Other,
+                || Err("locked".to_owned()),
+                now()
+            ),
+            Err("locked".to_owned())
         );
     }
 
