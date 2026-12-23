@@ -1,5 +1,5 @@
 {
-  "_note": "Synthetic. #2 has no parent: the count of #1's sub-issues, under the cap, then one addSubIssue; the text passes as it is.",
+  "_note": "Synthetic. #2 has no parent: the count of #1's sub-issues, under the cap, then one addSubIssue, with replaceParent as the prototype sends it since #624; the text passes as it is.",
   "scenario": "orphan",
   "args": [
     "task",

@@ -809,7 +809,22 @@
     {
       "repository": {
         "issues": {
-          "nodes": [],
+          "nodes": [
+            {
+              "closedAt": "2026-01-05T09:00:00Z",
+              "number": 5,
+              "state": "CLOSED",
+              "stateReason": "COMPLETED",
+              "url": "https://tracker.invalid/issues/5"
+            },
+            {
+              "closedAt": "2026-01-06T09:00:00Z",
+              "number": 9,
+              "state": "CLOSED",
+              "stateReason": "NOT_PLANNED",
+              "url": "https://tracker.invalid/issues/9"
+            }
+          ],
           "pageInfo": {
             "endCursor": null,
             "hasNextPage": false

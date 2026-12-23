@@ -242,16 +242,25 @@ fn new(args: &NewArgs, catalog: &Catalog) -> Result<u8, String> {
         return Err(format!("the project '{id}' exists already"));
     }
     let git = Git::resolve();
+    // The registry keeps the folder as it is written, and the commands that read it run elsewhere: a relative folder is
+    // made absolute against the caller's, by the rule the facade applies for the prototype (#908/V4 of the dossier).
+    let folder = if args.folder.is_empty() {
+        String::new()
+    } else {
+        let here =
+            std::env::current_dir().map_err(|error| format!("the current folder: {error}"))?;
+        regia_facade::absolute_folder(&args.folder, &here)
+    };
     let repo = match args.repo.as_deref().filter(|repo| !repo.is_empty()) {
         None => None,
         Some(value) => {
-            if args.folder.is_empty() {
+            if folder.is_empty() {
                 return Err("--repo needs --folder: the dossier is the project's folder".to_owned());
             }
             let full = repo_argument(value, &config.owner)?;
             let url = repo_url(&full);
             if let Ok(git) = &git
-                && let Some(origin) = regia_git::other_origin(git, Path::new(&args.folder), &url)
+                && let Some(origin) = regia_git::other_origin(git, Path::new(&folder), &url)
             {
                 return Err(format!(
                     "the folder has an origin already ({origin}), other than {url}: no repo created"
@@ -294,7 +303,7 @@ fn new(args: &NewArgs, catalog: &Catalog) -> Result<u8, String> {
         .unwrap_or_else(|| default_playbook().to_owned());
     let mut registry = vec![
         (registry_key("id"), id.clone()),
-        (registry_key("folder"), args.folder.clone()),
+        (registry_key("folder"), folder.clone()),
         (registry_key("playbook"), playbook),
         (ProjectLever::Priority.key(), priority.to_string()),
         (ProjectLever::Wip.key(), wip.to_string()),
@@ -347,7 +356,7 @@ fn new(args: &NewArgs, catalog: &Catalog) -> Result<u8, String> {
         catalog,
     );
     let clock = Clock::read()?;
-    let created = if args.folder.is_empty() {
+    let created = if folder.is_empty() {
         Vec::new()
     } else {
         let tracker_repo = format!("{}/{}", config.owner, config.repo);
@@ -359,15 +368,11 @@ fn new(args: &NewArgs, catalog: &Catalog) -> Result<u8, String> {
             repo: &tracker_repo,
             date: &date,
         };
-        write_scaffold(
-            &args.folder,
-            &values,
-            products.as_deref().unwrap_or_default(),
-        )?
+        write_scaffold(&folder, &values, products.as_deref().unwrap_or_default())?
     };
     let mut linked = None;
     if let Some(full) = &repo {
-        let folder = Path::new(&args.folder);
+        let folder = Path::new(&folder);
         let git = git.map_err(|error| {
             link_error(full, &LinkError::Init(format!("git cannot run: {error}")))
         })?;

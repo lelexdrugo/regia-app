@@ -905,13 +905,7 @@ pub fn absolute_folders(command: &str, args: &[String], here: &Path) -> Vec<Stri
     else {
         return args.to_vec();
     };
-    let absolute = |value: &str| {
-        if value.is_empty() || value.starts_with('-') || Path::new(value).is_absolute() {
-            return value.to_owned();
-        }
-        std::path::absolute(here.join(value))
-            .map_or_else(|_| value.to_owned(), |path| path.display().to_string())
-    };
+    let absolute = |value: &str| absolute_folder(value, here);
     let mut out = Vec::with_capacity(args.len());
     let mut args = args.iter();
     while let Some(arg) = args.next() {
@@ -928,6 +922,17 @@ pub fn absolute_folders(command: &str, args: &[String], here: &Path) -> Vec<Stri
         }
     }
     out
+}
+
+/// A folder as [`absolute_folders`] writes it: absolute against `here`, the caller's folder; an empty value, an absolute
+/// one and one that starts with a dash as they are. The native `project new` records its `--folder` by the same rule, so
+/// the registry holds the same path whichever engine wrote it (#908/V4 of the dossier).
+pub fn absolute_folder(value: &str, here: &Path) -> String {
+    if value.is_empty() || value.starts_with('-') || Path::new(value).is_absolute() {
+        return value.to_owned();
+    }
+    std::path::absolute(here.join(value))
+        .map_or_else(|_| value.to_owned(), |path| path.display().to_string())
 }
 
 /// Where the prototype lives: `tools/regia.py` of the dossier.
@@ -962,14 +967,15 @@ impl PythonPrototype {
     }
 
     /// The prototype on `argv`, started from the root of the dossier through `regia-exec`: an
-    /// absolute interpreter, the environment of [`Program::Python`], and limits.
+    /// absolute interpreter, the environment of [`Program::Python`] and [`prototype_env`], and limits.
     pub fn launch(&self, argv: &[String]) -> Result<Launch, FacadeError> {
         let script = DossierPath::parse(SCRIPT).map_err(ExecError::from)?;
         let args = regia_exec::python::prototype(&script, argv).map_err(ExecError::from)?;
-        Ok(self
-            .interpreter()?
-            .launch(args, &self.dossier)
-            .limits(PROTOTYPE_LIMITS))
+        let dossier = std::path::absolute(&self.dossier).map_err(FacadeError::CallersPath)?;
+        Ok(prototype_env(
+            self.interpreter()?.launch(args, &dossier),
+            &dossier,
+        ))
     }
 
     /// As [`launch`](Self::launch), but started in the folder of the caller, with the script named in full: for
@@ -979,10 +985,35 @@ impl PythonPrototype {
         let script = std::path::absolute(&self.script).map_err(FacadeError::CallersPath)?;
         let script = AbsolutePath::new(&script).map_err(ExecError::from)?;
         let args = regia_exec::python::prototype_at(&script, argv).map_err(ExecError::from)?;
-        Ok(self
-            .interpreter()?
-            .launch(args, &here)
-            .limits(PROTOTYPE_LIMITS))
+        let dossier = std::path::absolute(&self.dossier).map_err(FacadeError::CallersPath)?;
+        Ok(prototype_env(
+            self.interpreter()?.launch(args, &here),
+            &dossier,
+        ))
+    }
+}
+
+/// Windows' variable that keeps the working folder out of the search for a program named without a folder.
+pub const NO_WORKING_FOLDER_IN_EXE_SEARCH: &str = "NoDefaultCurrentDirectoryInExePath";
+
+/// The prototype's process as the facade starts it, wherever it starts (#908/V5 and V6 of the dossier), with its limits:
+/// - the dossier's variable holds `dossier` made absolute: the prototype resolves a relative value against the folder it
+///   starts in, the dossier's root or the caller's, and the binary resolved it against the caller's, so a relative
+///   value would name another folder, or none;
+/// - on Windows, [`NO_WORKING_FOLDER_IN_EXE_SEARCH`]: the prototype's `subprocess` starts `gh` and `git` by their bare
+///   names, and Windows looks for such a name in the working folder before `PATH`. With the variable in the process's
+///   own environment it does not, so a `gh.exe` in the caller's folder, or in the dossier's, never runs in place of the
+///   one on `PATH`; tried with a harmless executable in that folder, for Python's `subprocess` too.
+///
+/// The recorder starts the prototype through it as well, so a recording is made as the binary would run it.
+pub fn prototype_env(launch: Launch, dossier: &Path) -> Launch {
+    let launch = launch
+        .env(&regia_identity::prototype_env_var("HOME"), dossier)
+        .limits(PROTOTYPE_LIMITS);
+    if cfg!(windows) {
+        launch.env(NO_WORKING_FOLDER_IN_EXE_SEARCH, "1")
+    } else {
+        launch
     }
 }
 

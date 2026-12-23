@@ -172,7 +172,8 @@ name as it is; two keys that land on one name are an error.
 which the table translates to the prototype's `nessuna`. The aliases (`radice`, `progetti`) are data of the
 registry, and pass as they are; an unknown alias, an absolute path or one that leaves the root is refused before
 any call. A relative `--folder` of `project new` is the caller's: the facade makes it absolute, because the registry
-keeps the folder as it is written and the other commands start the prototype in the dossier's root (#908).
+keeps the folder as it is written and the other commands start the prototype in the dossier's root (#908); the native
+`project new` records it absolute by the same rule (#878).
 
 **`project new`**: `project` (`progetto`), `objective`, `scaffold` (the files written in `.regia/`), and with
 `--repo` `repo`, `git` (`init` or `existing`: whether the folder was a repo already), `first_push`
@@ -220,9 +221,9 @@ waits out the tracker's limits, up to four attempts. A dry run writes nothing, n
 twice, three seconds apart, because the Project's workflows can rewrite it (`conformita.md` T10, T11).
 
 `task new`, `task parent` and `task move` count the parent's sub-issues before any write, and refuse a parent
-at GitHub's cap of 100 (#505). `task parent` gives a parent to a task that has none: it does nothing when the
-task is a child of that parent already (#512/V1), and it sends no `replaceParent`, so GitHub refuses a task
-that is the child of another issue. `task move` replaces the parent. With the field `Progetto` configured,
+at GitHub's cap of 100 (#505). `task parent` does nothing when the task is a child of that parent already
+(#512/V1); otherwise it sends `replaceParent`, as the prototype has since #624: a task with another parent,
+open or closed, changes parent, and a task with none gets one. `task move` replaces the parent too. With the field `Progetto` configured,
 `task new` writes its value after the status, and `task move` after the parent (see `project`).
 
 **`task new`**: `task`, `parent`, `url`; a relative `--body-file` is the caller's, since the facade starts the

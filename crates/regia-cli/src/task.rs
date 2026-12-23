@@ -223,7 +223,8 @@ fn block(args: &BlockArgs, catalog: &Catalog) -> Result<u8, String> {
 }
 
 /// `task parent`: nothing to do if the issue, read among every issue, is a sub-issue of that parent
-/// already, which GitHub would refuse; else the parent's cap, then the link.
+/// already, which GitHub would refuse; else the parent's cap, then the link, which replaces the parent the
+/// issue has, open or closed, and gives one to an issue that has none (#624 of the dossier).
 fn parent(args: &ParentArgs, catalog: &Catalog) -> Result<u8, String> {
     let number = number_argument("number", &args.number)?;
     let parent = number_argument("parent", &args.parent)?;
@@ -244,7 +245,7 @@ fn parent(args: &ParentArgs, catalog: &Catalog) -> Result<u8, String> {
         return Ok(0);
     }
     check_parent_cap(&tracker, parent, current)?;
-    link_sub_issue(&tracker, parent, number, false)?;
+    link_sub_issue(&tracker, parent, number, true)?;
     println!(
         "#{number} {}",
         catalog.message_with("task-parent-set", "parent", &parent.to_string())

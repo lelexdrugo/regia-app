@@ -674,7 +674,15 @@
     {
       "repository": {
         "issues": {
-          "nodes": [],
+          "nodes": [
+            {
+              "closedAt": "2026-01-05T09:00:00Z",
+              "number": 7,
+              "state": "CLOSED",
+              "stateReason": "COMPLETED",
+              "url": "https://tracker.invalid/issues/7"
+            }
+          ],
           "pageInfo": {
             "endCursor": null,
             "hasNextPage": false

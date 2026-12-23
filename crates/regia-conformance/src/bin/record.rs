@@ -23,7 +23,7 @@ use regia_core::{TrackerBinding, TrackerConfigV1};
 use regia_exec::git::{self, CommitField};
 use regia_exec::{Args, DossierPath, GitRef, Pin, Program, python};
 use regia_facade::{
-    PROTOTYPE_LIMITS, PythonPrototype, Table, absolute_folders, reads_the_callers_folder,
+    PythonPrototype, Table, absolute_folders, prototype_env, reads_the_callers_folder,
 };
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
@@ -632,8 +632,12 @@ fn main() {
         } else {
             &dossier
         };
-        let launch = regia_exec::harness::program(&interpreter, &launch_args, start)
-            .limits(PROTOTYPE_LIMITS);
+        // With the environment the binary gives it: the dossier's variable absolute and, on Windows, no program looked
+        // up in the working folder (#908/V5 and V6 of the dossier).
+        let launch = prototype_env(
+            regia_exec::harness::program(&interpreter, &launch_args, start),
+            &dossier,
+        );
         let mut launch = fixture_for_python(launch, &responses, &state).env(&log_var(), &log);
         for (name, value) in case.spec.session_env() {
             launch = launch.env(&name, value);

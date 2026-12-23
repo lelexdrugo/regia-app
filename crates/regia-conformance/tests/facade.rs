@@ -318,6 +318,8 @@ fn the_commands_that_read_the_working_folder_start_the_prototype_in_the_caller_s
         "checkpoint-relative-folder",
         "step-finish-relative-folder",
         "init-derive-relative-destination",
+        // #908/V7: the one of `init apply` (#878).
+        "init-apply-relative-destination",
     ] {
         let case = Case::named(name);
         let replay = Replay::of(&case);
@@ -414,10 +416,26 @@ fn the_callers_folder_cases_show_what_they_claim() {
         compact.starts_with("decisioni.md: 32348 caratteri, 49 voci"),
         "{compact}"
     );
-    let init = Case::named("init-derive-relative-destination");
-    assert!(
-        init.written()
-            .is_some_and(|files| files.get("tracker.json").is_some())
+    for name in [
+        "init-derive-relative-destination",
+        "init-apply-relative-destination",
+    ] {
+        let init = Case::named(name);
+        assert!(
+            init.written()
+                .is_some_and(|files| files.get("tracker.json").is_some()),
+            "{name}"
+        );
+    }
+    let (apply, applied) = {
+        let case = Case::named("init-apply-relative-destination");
+        let english = translate_python("init apply", &case.python_output()).unwrap();
+        (case, english)
+    };
+    assert_eq!(
+        (apply.writes().len(), &applied["config"]["outcome"]),
+        (0, &json!("written")),
+        "nothing written to the tracker, the configuration written in the caller's folder"
     );
 
     let write = Case::named("task-archive-children-write");
@@ -853,8 +871,8 @@ fn the_tracker_cases_show_what_they_claim() {
         "a move replaces the parent"
     );
     assert!(
-        !parent("parent-orphan-text").contains("replaceParent"),
-        "a task with no parent gets one"
+        parent("parent-orphan-text").contains("replaceParent:true"),
+        "a task with no parent gets one, with replaceParent since #624 of the dossier"
     );
     let labels = Case::named("setup-labels").writes();
     assert_eq!(labels.len(), 5);

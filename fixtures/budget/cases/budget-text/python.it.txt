@@ -1,2 +1,3 @@
-Claude: sconosciuto (credenziali Claude non trovate)
+Claude account ? · org ? · default: sconosciuto (credenziali Claude non trovate)
+Claude peggiore: sconosciuto (credenziali Claude non trovate)
 Codex: sconosciuto (credenziali Codex non trovate)

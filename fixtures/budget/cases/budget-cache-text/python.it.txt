@@ -1,0 +1,2 @@
+Claude [max]: 5h 15% usato · reset 13:40 (tra 4 h 40 min)  |  7g 41% usato · finestra non aperta (si apre al primo messaggio)  [dato di 2 min fa]
+Codex: sconosciuto (token Codex assente)
