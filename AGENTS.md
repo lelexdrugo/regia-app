@@ -3,6 +3,7 @@
 - `(cd app/ui && npm ci --ignore-scripts && npm run build)`: builds the frontend, which the workspace build embeds, so run it before the first `cargo` command in a fresh clone (proven 2026-12-22).
 - `cargo test --workspace --locked`: the whole suite, as CI runs it (proven 2026-12-22).
 - `cargo fmt --all -- --check`: fails on any Rust file that is not in rustfmt's default style; `cargo fmt --all` fixes it (proven 2026-12-22).
+- `cargo build -p regia-cli`: rebuilds the `regia` binary, which embeds the facade table; `cargo test -p regia-conformance` runs the binary already in `target/` and does not rebuild it, so after a change to the table or to the CLI's arguments run this first, or those tests pass on the old binary (proven 2026-12-23).
 
 ## Decisions and invariants
 
