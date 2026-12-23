@@ -5,15 +5,19 @@
 
 use std::path::Path;
 
-use regia_core::moviola::{LinkSettings, Project, normalize_remote};
+use regia_core::moviola::{
+    self, ExportError, ExportRequest, LinkSettings, Project, normalize_remote,
+};
 use regia_core::{
     EntryError, Registry, Tracker, TrackerBinding, TrackerConfigV1, TrackerError, V1Error,
     project_entry,
 };
 use regia_git::Git;
 use regia_github::GhTracker;
+use regia_i18n::{Arg, Catalog};
 use regia_identity::{config_dir, state_dir};
 
+use crate::chronicler::DossierGit;
 use crate::dossier_dir;
 
 #[derive(Debug, thiserror::Error)]
@@ -112,4 +116,53 @@ pub fn project_links(tracker: &LinkSettings, folder: &Path) -> LinkSettings {
         remote: project_remote(folder),
         ..tracker.clone()
     }
+}
+
+/// The words of `moviola export` in `catalog`'s language: a message of the catalog by its id, its arguments as text.
+/// The core names the ids and lays out the document; the CLI and the app give it these words.
+pub fn export_words(catalog: &Catalog) -> impl Fn(&str, &[(&str, &str)]) -> String + '_ {
+    move |id, args| {
+        let args: Vec<(&str, Arg<'_>)> = args
+            .iter()
+            .map(|(name, value)| (*name, Arg::Text(value)))
+            .collect();
+        catalog.message_args(id, &args)
+    }
+}
+
+/// An error of `moviola export` in `catalog`'s words; one of reading the moviola's files as the core says it.
+pub fn export_error(error: &ExportError, catalog: &Catalog) -> String {
+    match error {
+        ExportError::Empty(folder) => catalog.message_with(
+            "moviola-export-empty",
+            "folder",
+            &folder.display().to_string(),
+        ),
+        ExportError::UnknownDirection { direction, known } => catalog.message_args(
+            "moviola-export-unknown-direction",
+            &[
+                ("direction", Arg::Text(direction)),
+                ("known", Arg::Text(&known.join(", "))),
+            ],
+        ),
+        ExportError::Range(error) => {
+            catalog.message_with("moviola-export-not-a-date", "value", &error.0)
+        }
+        ExportError::Moviola(error) => error.to_string(),
+    }
+}
+
+/// `moviola export` of the project in `request.folder`, as the CLI and the app compose it: the tracker's part of the
+/// links as `tracker_links` reads it, the remote of the project's own repo for its commits and whether each commit is
+/// on this machine, both through `regia-git`, and the words of `catalog`. The document, or why there is none in the
+/// catalog's words.
+pub fn export_story(
+    request: &ExportRequest<'_>,
+    tracker: &LinkSettings,
+    catalog: &Catalog,
+) -> Result<String, String> {
+    let settings = project_links(tracker, request.folder);
+    let git = DossierGit(Git::resolve().ok());
+    moviola::export(request, &settings, &git, &export_words(catalog))
+        .map_err(|error| export_error(&error, catalog))
 }

@@ -230,8 +230,8 @@ impl Reads {
     }
 }
 
-/// The dossier's git, through `regia-git`.
-struct DossierGit(Option<Git>);
+/// The dossier's git, through `regia-git`: also `moviola export`'s ([`crate::export_story`]).
+pub(crate) struct DossierGit(pub(crate) Option<Git>);
 
 impl ProjectGit for DossierGit {
     fn log(&self, folder: &Path) -> Option<String> {

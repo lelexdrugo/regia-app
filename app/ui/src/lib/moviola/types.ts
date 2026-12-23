@@ -111,6 +111,8 @@ export interface MoviolaSource {
   timeline(project: string): Promise<Timeline>;
   /** A milestone's sidecar, `null` when it has none. */
   snapshot(project: string, milestone: string): Promise<Snapshot | null>;
+  /** The story as text: the core's `moviola export` of the whole project, in the language the app speaks. */
+  story(project: string): Promise<string>;
 }
 
 /** `get_snapshot`: a milestone's sidecar. */

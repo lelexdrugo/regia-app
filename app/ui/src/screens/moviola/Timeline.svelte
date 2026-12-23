@@ -516,7 +516,7 @@
     {#if at}
       <AtDate {strings} {model} state={at} {decisions} live={!(onStage && listing)} onselect={(index) => stage?.select(index)} />
     {/if}
-    <StoryText {strings} {model} />
+    <StoryText {strings} {source} {project} {model} />
     </div>
     {#if current}
       <Frame {strings} {model} frame={current} {notes} {snapshot} onselect={(index) => stage?.select(index)} onclose={close} />

@@ -8,6 +8,8 @@ with the prototype's.
   hand-written with no reference, process or author; three directions, one lane with no record; three aggregates,
   from the full one to the bare one; six sidecars, two with `in_breve` and one of a paper; report references of every
   kind the two resolvers read alike (present, absent, `{dati}`, absolute, `..`, with `\`).
+  Its `decisioni.md` has dated entries for `moviola export` and the story as text of the app: two on one day, one
+  after spaces, one after the last milestone.
 - `projects/beta`: one milestone and its sidecar, no other file, no tracker and no remote.
 - `projects/gamma`: no moviola at all.
 - `settings.json`: the projects as a registry gives them, the settings of their links, the remotes and the ranges

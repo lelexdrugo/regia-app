@@ -8,7 +8,9 @@
 
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
-use regia_core::moviola::{self, LinkSettings, Project, ProjectSummary, Range, Snapshot, Timeline};
+use regia_core::moviola::{
+    self, ExportRequest, LinkSettings, Project, ProjectSummary, Range, Snapshot, Timeline,
+};
 use regia_i18n::Catalog;
 use regia_runtime::{MoviolaError, config_message, moviola_projects, project_links, tracker_links};
 use tauri::State;
@@ -171,6 +173,27 @@ pub fn get_snapshot(
         return Err("not a milestone id".to_owned());
     }
     moviola::snapshot(&project.folder, &milestone_id).map_err(|error| error.to_string())
+}
+
+/// The story as text, the view's text alternative of the stage: `moviola export` of the whole project, the document
+/// the CLI writes, composed by `regia-runtime` in the language the app speaks (`Settings::speaks`). It reads git and
+/// the tracker's part of the links, so it runs off the main thread, and the view asks for it only when it opens.
+#[tauri::command(async, rename_all = "snake_case")]
+pub fn get_story(
+    state: State<'_, Moviola>,
+    store: State<'_, Store>,
+    project_id: String,
+) -> Result<String, String> {
+    let project = state.project(&project_id, &store)?;
+    let tracker = state.links(&store)?;
+    let request = ExportRequest {
+        project: &project.id,
+        folder: &project.folder,
+        from: None,
+        to: None,
+        direction: None,
+    };
+    regia_runtime::export_story(&request, &tracker, &Catalog::new(store.load().speaks()))
 }
 
 #[cfg(test)]

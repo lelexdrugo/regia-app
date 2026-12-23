@@ -40,6 +40,7 @@ import Control from "./Control.svelte";
 import corpusFile from "./corpus.json";
 import documentsFile from "./documents.json";
 import moviolaFile from "./moviola.json";
+import storiesFile from "./stories.json";
 import { pseudo } from "./pseudo";
 import Stopped from "./Stopped.svelte";
 import { syntheticTimeline } from "./synthetic";
@@ -226,6 +227,10 @@ const moviolaFixtures = moviolaFile as unknown as {
  * command's rejection. An unknown project is refused as the app's command refuses it; a sidecar is the core's
  * answer, `null` for a milestone with none. `notes=fail` refuses the sidecars alone, `notes=wait` never answers.
  */
+// The story as text of fixtures/moviola's dossiers, alpha and beta, in both catalogs: the core's `moviola export`,
+// written and checked by crates/regia-conformance/tests/moviola_export.rs (`the_harness_s_stories_are_the_core_s`).
+const stories = storiesFile as Record<string, Record<string, string>>;
+
 function moviolaOf(data: string, params: URLSearchParams): MoviolaSource {
   const timelines = new Map(moviolaFixtures.cases.map((c) => [c.name, c.timeline]));
   const snapshots = new Map(moviolaFixtures.cases.map((c) => [c.name, c.snapshots]));
@@ -237,12 +242,14 @@ function moviolaOf(data: string, params: URLSearchParams): MoviolaSource {
   timelines.set("dense", syntheticTimeline(10));
   const pending = () => new Promise<never>(() => {});
   if (data === "loading") {
-    return { projects: pending, timeline: pending, snapshot: pending };
+    return { projects: pending, timeline: pending, snapshot: pending, story: pending };
   }
   if (data === "error") {
     const refused = () => Promise.reject(fixtures.error);
-    return { projects: refused, timeline: refused, snapshot: refused };
+    return { projects: refused, timeline: refused, snapshot: refused, story: refused };
   }
+  // The story in the address's language, the pseudo-locale's in English: the core's text is not the webview's catalog.
+  const storyLanguage = params.get("lang") === "it" ? "it" : "en";
   const notes = params.get("notes");
   return {
     projects: () => Promise.resolve(data === "empty" ? [] : moviolaFixtures.portfolio),
@@ -256,6 +263,19 @@ function moviolaOf(data: string, params: URLSearchParams): MoviolaSource {
       if (notes === "wait") return pending();
       if (notes === "fail") return Promise.reject(fixtures.error);
       return Promise.resolve(snapshots.get(project)?.[milestone] ?? null);
+    },
+    // frame has no dossier among the fixtures: its story is its own texts from others, the milestones' titles and the
+    // directions' titles and reasons, one a line, so the limits proof still sees markup in a text in this view. Any
+    // other project with no dossier is refused, as the core refuses a folder it cannot read.
+    story: (project) => {
+      const text = stories[project]?.[storyLanguage];
+      if (text !== undefined) return Promise.resolve(text);
+      const frame = project === "frame" ? timelines.get(project) : undefined;
+      if (frame) {
+        const texts = [...frame.milestones.map((m) => m.title), ...frame.directions.flatMap((d) => [d.title, d.reason ?? ""])];
+        return Promise.resolve(`${texts.join("\n")}\n`);
+      }
+      return Promise.reject(`no story among the fixtures: ${project}`);
     },
   };
 }
@@ -417,6 +437,11 @@ async function show(): Promise<void> {
         const toggled = new Promise((resolve) => story.addEventListener("toggle", resolve, { once: true }));
         story.open = true;
         await toggled;
+        await tick();
+        // The story comes from the source: settled once it is shown, or refused.
+        for (let tries = 0; tries < 100 && story.dataset.state === "loading"; tries++) {
+          await new Promise((resolve) => setTimeout(resolve, 10));
+        }
         await tick();
       }
       drawn();

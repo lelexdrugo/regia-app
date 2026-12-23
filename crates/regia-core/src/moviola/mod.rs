@@ -18,6 +18,7 @@
 mod collect;
 mod consolidate;
 mod due;
+mod export;
 mod files;
 mod format;
 mod links;
@@ -40,6 +41,9 @@ pub use collect::{
 };
 pub use consolidate::{Consolidated, aggregates_file, consolidate};
 pub use due::{Due, DueKind, DueReason, DueSettings, Exception, due, due_variables};
+pub use export::{
+    ExportError, ExportRequest, ExportSummary, Say, export, export_summary, not_a_path_id,
+};
 pub use links::{
     CommitLink, IssueLink, LinkSettings, Links, ReportKind, ReportLink, links, normalize_remote,
 };

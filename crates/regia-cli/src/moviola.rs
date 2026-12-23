@@ -29,6 +29,7 @@ use serde_json::{Number, Value, json};
 
 use crate::clock::Clock;
 
+mod export;
 mod writers;
 
 /// The exit of an error, as the prototype's.
@@ -99,6 +100,32 @@ pub(crate) enum MoviolaCommand {
         /// The commit's message; by default it names the project and its last milestone.
         #[arg(long)]
         message: Option<String>,
+    },
+    /// The project's story as a Markdown document, the same bytes for the same store and words: on stdout, or in the
+    /// file `--output` names, with its summary in JSON. It reads the moviola and the decisions, and writes nothing else.
+    #[command(args_override_self = true)]
+    Export {
+        /// The project, by its id in the registry.
+        #[arg(long)]
+        project: String,
+        /// The projects' JSON in place of the tracker's registry: a file, read without the network.
+        #[arg(long)]
+        registry: Option<PathBuf>,
+        /// The project's folder, in place of the registry.
+        #[arg(long)]
+        folder: Option<PathBuf>,
+        /// Only the milestones from this date (YYYY-MM-DD) or ISO 8601 instant.
+        #[arg(long)]
+        from: Option<String>,
+        /// Only the milestones up to this date, included, or ISO 8601 instant.
+        #[arg(long)]
+        to: Option<String>,
+        /// Only the milestones of this direction, the main one included.
+        #[arg(long)]
+        direction: Option<String>,
+        /// The file to write the document in, its folders made; stdout by default.
+        #[arg(long)]
+        output: Option<PathBuf>,
     },
 }
 
@@ -212,6 +239,26 @@ pub(crate) fn run(command: MoviolaCommand, catalog: &Catalog) -> Result<ExitCode
             registry,
             message,
         } => writers::commit(&project, registry.as_deref(), message.as_deref(), catalog),
+        MoviolaCommand::Export {
+            project,
+            registry,
+            folder,
+            from,
+            to,
+            direction,
+            output,
+        } => export::export(
+            &export::Asked {
+                project: &project,
+                registry: registry.as_deref(),
+                folder: folder.as_deref(),
+                from: from.as_deref(),
+                to: to.as_deref(),
+                direction: direction.as_deref(),
+                output: output.as_deref(),
+            },
+            catalog,
+        ),
     };
     match outcome {
         Ok(text) => {
@@ -466,6 +513,72 @@ mod tests {
             &["record", "direction", "--file", "d.json"],
             &["record", "undo", "--project", "a"],
             &["record"],
+        ] {
+            let error = parse(wrong)
+                .err()
+                .unwrap_or_else(|| panic!("{wrong:?} parsed"));
+            assert_eq!(error.exit_code(), 2, "{wrong:?}");
+        }
+    }
+
+    /// The ratified names of the prototype's `esporta`: `moviola export --project <id> [--registry <file>]
+    /// [--folder <dir>] [--from <date>] [--to <date>] [--direction <id>] [--output <file>]`, each option given twice
+    /// keeping its last value; without `--project`, or with the prototype's names, the parser's exit 2.
+    #[test]
+    fn export_takes_the_ratified_names() {
+        let Ok(MoviolaCommand::Export {
+            project,
+            registry,
+            folder,
+            from,
+            to,
+            direction,
+            output,
+        }) = parse(&[
+            "export",
+            "--project",
+            "a",
+            "--folder",
+            "d",
+            "--from",
+            "2026-10-15",
+            "--to",
+            "2026-10-16",
+            "--to",
+            "2026-10-17",
+            "--direction",
+            "esplo",
+            "--output",
+            "story.md",
+        ])
+        else {
+            panic!("not export");
+        };
+        assert_eq!(
+            (
+                project.as_str(),
+                registry,
+                folder,
+                from.as_deref(),
+                to.as_deref(),
+                direction.as_deref(),
+                output
+            ),
+            (
+                "a",
+                None,
+                Some(PathBuf::from("d")),
+                Some("2026-10-15"),
+                Some("2026-10-17"),
+                Some("esplo"),
+                Some(PathBuf::from("story.md"))
+            )
+        );
+        for wrong in [
+            &["export"][..],
+            &["export", "--project", "a", "--dal", "2026-10-15"],
+            &["export", "--project", "a", "--uscita", "x.md"],
+            &["esporta", "--project", "a"],
         ] {
             let error = parse(wrong)
                 .err()

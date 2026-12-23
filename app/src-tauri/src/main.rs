@@ -375,6 +375,7 @@ fn builder<R: Runtime>(
         moviola::list_projects,
         moviola::get_timeline,
         moviola::get_snapshot,
+        moviola::get_story,
         get_settings,
         set_settings,
         console::get_controller_status,
@@ -405,6 +406,7 @@ fn builder<R: Runtime>(
         moviola::list_projects,
         moviola::get_timeline,
         moviola::get_snapshot,
+        moviola::get_story,
         get_settings,
         set_settings,
         console::get_controller_status,
@@ -1524,5 +1526,69 @@ mod acl {
                 &format!("get_timeline from {from}"),
             );
         }
+    }
+
+    /// The story as text: the document of `moviola export` for the whole project, in the language the app speaks,
+    /// byte for byte the one `regia-runtime` composes for the CLI, decisions and references included. Refused for what
+    /// is not one of the moviola's ids, and from another origin.
+    #[test]
+    fn the_story_is_the_export_of_the_project() {
+        use regia_core::moviola::{ExportRequest, LinkSettings};
+        let window = moviola_window();
+        let story = invoke(
+            &window,
+            "get_story",
+            json!({ "project_id": "alpha" }),
+            origin(),
+        )
+        .expect("get_story is allowed");
+        let folder =
+            PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/moviola/projects/alpha");
+        let request = ExportRequest {
+            project: "alpha",
+            folder: &folder,
+            from: None,
+            to: None,
+            direction: None,
+        };
+        let links = LinkSettings {
+            owner: Some("acme".to_owned()),
+            repo: Some("tasks".to_owned()),
+            ..LinkSettings::default()
+        };
+        let catalog = regia_i18n::Catalog::new(Store::new(None).load().speaks());
+        let expected =
+            regia_runtime::export_story(&request, &links, &catalog).expect("alpha's story");
+        assert_eq!(story, Value::String(expected.clone()));
+        assert!(
+            [
+                "**Decisioni di quel periodo**",
+                "**Decisions of that period**"
+            ]
+            .iter()
+            .any(|decisions| expected.contains(decisions))
+                && expected.contains("https://github.com/acme/tasks/issues/12")
+                && expected.contains("`.regia/report/2026-10-19-12-present.md`"),
+            "alpha's story has its decisions and references: {expected}"
+        );
+        for args in [
+            json!({ "project_id": "gamma" }),
+            json!({ "project_id": "../alpha" }),
+            json!({ "projectId": "alpha" }),
+            json!({ "project_id": 7 }),
+            json!({ "project_id": "a".repeat(65) }),
+        ] {
+            let outcome = invoke(&window, "get_story", args.clone(), origin());
+            assert!(outcome.is_err(), "get_story {args} was answered");
+        }
+        assert_refused(
+            invoke(
+                &window,
+                "get_story",
+                json!({ "project_id": "alpha" }),
+                "https://example.invalid",
+            ),
+            "get_story from another origin",
+        );
     }
 }

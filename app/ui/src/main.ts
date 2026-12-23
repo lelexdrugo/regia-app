@@ -23,6 +23,7 @@ import {
   getTask,
   getSession,
   getSessionTranscript,
+  getStory,
   getTimeline,
   installUpdate,
   leaveIdea,
@@ -63,7 +64,7 @@ async function start(): Promise<void> {
       settings,
       save: setSettings,
       updates: new Updates({ version: info.version, check: checkForUpdate, install: installUpdate }),
-      moviola: { projects: listProjects, timeline: (project: string) => getTimeline(project), snapshot: getSnapshot },
+      moviola: { projects: listProjects, timeline: (project: string) => getTimeline(project), snapshot: getSnapshot, story: getStory },
       consoleSource: { feed: getConsoleFeed, act: setControllerState },
       sessionSource: {
         projects: listProjects,
