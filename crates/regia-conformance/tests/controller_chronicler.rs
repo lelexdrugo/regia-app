@@ -1487,6 +1487,7 @@ fn the_active_projects_leave_out_the_closed_objectives() {
         status_options: options,
         project_url: None,
         project_field_configured: false,
+        project_field: Default::default(),
     };
     let binding = TrackerBinding::new(&config).expect("a binding");
     let active = active_projects(&issues, &binding, "acme").expect("the active projects");
