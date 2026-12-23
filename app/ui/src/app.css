@@ -2322,3 +2322,122 @@ a.qrow-title {
   border: 1px solid var(--line-control);
   border-radius: var(--radius-control);
 }
+
+/* The settings' areas (#482): one link each, the current one marked; the levers' fields, tables and actions. A number
+   field saves only with its button: the tables of projects and jobs are read as tables, a heading per row. */
+.settings-nav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 18px;
+  margin: 0 0 var(--gap);
+  border-bottom: 1px solid var(--rule);
+}
+
+.settings-nav a {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--control);
+  color: var(--muted);
+  text-decoration: none;
+  border-bottom: 2px solid transparent;
+}
+
+.settings-nav a:hover {
+  color: var(--text);
+}
+
+.settings-nav a[aria-current="page"] {
+  color: var(--text);
+  border-bottom-color: var(--accent);
+}
+
+.lever-body {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+
+.lever-body p {
+  margin: 0;
+}
+
+.lever-number,
+.lever-text {
+  min-height: var(--control);
+  padding: 2px 8px;
+  background: var(--surface);
+  border: 1px solid var(--line-control);
+  border-radius: var(--radius-control);
+}
+
+.lever-number {
+  width: 9ch;
+}
+
+.lever-text {
+  width: min(48ch, 100%);
+}
+
+.lever-number[aria-invalid="true"] {
+  border-color: var(--accent);
+}
+
+.lever-number:disabled {
+  opacity: 0.6;
+}
+
+.levers,
+.jobs {
+  border-collapse: collapse;
+  width: 100%;
+  max-width: 640px;
+}
+
+.levers th,
+.levers td,
+.jobs th,
+.jobs td {
+  padding: 4px 12px 4px 0;
+  text-align: left;
+  vertical-align: middle;
+  border-bottom: 1px solid var(--rule);
+  overflow-wrap: anywhere;
+}
+
+.levers thead th,
+.jobs thead th {
+  color: var(--muted);
+  font-weight: 500;
+}
+
+.jobs td.changed {
+  color: var(--accent);
+}
+
+.choices.services {
+  flex-direction: column;
+  gap: 4px;
+}
+
+.service-row,
+.service-facts {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+}
+
+.lever-actions {
+  padding: 14px 0 0;
+  border-top: 1px solid var(--rule);
+}
+
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}

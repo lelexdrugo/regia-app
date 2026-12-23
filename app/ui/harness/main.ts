@@ -43,6 +43,7 @@ import moviolaFile from "./moviola.json";
 import { pseudo } from "./pseudo";
 import Stopped from "./Stopped.svelte";
 import { syntheticTimeline } from "./synthetic";
+import { leversOf } from "./levers";
 
 declare global {
   interface Window {
@@ -349,7 +350,7 @@ let mounts = 0;
 function parts(route: string) {
   const [path = "", query = ""] = route.replace(/^#\/?/, "").split("?");
   const params = new URLSearchParams(query);
-  const fixture = ["data", "lang", "dir", "density", "save", "help", "quota", "sort", "theme", "notes", "list", "text", "confirm", "cause", "login", "update", "memo", "decide", "machine", "phases", "host", "busy", "principal", "ideafail", "tabs", "inbox", "lines"].map((name) => params.get(name)).join("&");
+  const fixture = ["data", "lang", "dir", "density", "save", "help", "quota", "sort", "theme", "notes", "list", "text", "confirm", "cause", "login", "update", "memo", "decide", "machine", "phases", "host", "busy", "principal", "ideafail", "tabs", "inbox", "lines", "levers"].map((name) => params.get(name)).join("&");
   return { view: path.split("/")[0] ?? "", query, params, fixture };
 }
 
@@ -421,9 +422,10 @@ async function show(): Promise<void> {
       }
       drawn();
     };
-    // quota=<used> shows the sidebar's quota on a fixture (#439/D29): the app has no source for it yet.
+    // quota=<used> shows the sidebar's quota on a fixture (#439/D29), with the product's threshold; the levers'
+    // fixture gives it otherwise (#482, levers=on).
     const used = params.get("quota");
-    const quota = used === null ? null : { service: "claude", used: Number(used) };
+    const quota = used === null ? null : { service: "claude", used: Number(used), threshold: 75 };
     // The memo's commands on the brief's fixture (#477); memo=late is the negative control of the memo's first screen:
     // its fields before its options.
     const decisionSource = decisionsOf(data === "huge" || BRIEFS[data] ? fixtureOf(data) : null, params);
@@ -447,6 +449,7 @@ async function show(): Promise<void> {
       memoFieldsFirst,
       ...settingsOf(params),
       quota,
+      levers: leversOf(params),
       updates: updatesOf(params),
       moviola: moviolaOf(data, params),
       consoleSource: consoleOf(data, params),

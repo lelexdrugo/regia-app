@@ -62,6 +62,14 @@ export const VIEWS = [
   ...["empty", "paused", "blocked", "failed", "reading", "unread", "worst", "loading", "error"].map((data) => `#/console?data=${data}`),
   // The setting «open at login» on (#481).
   "#/settings?data=demo&login=on",
+  // The levers (#482): the agents' services with the probes refused, read, the settings broken, one service, codex
+  // the principal, the read failed; the projects' levers, their worst case and their read failed; the budget's, with
+  // a change of the policy active, the worst case and the read failed; the sidebar's quota from the levers' read.
+  ...["off", "on", "broken", "one", "error"].map((levers) => `#/settings/services?data=demo&levers=${levers}`),
+  "#/settings/services?data=demo&levers=on&principal=codex",
+  ...["off", "worst", "error"].map((levers) => `#/settings/projects?data=demo&levers=${levers}`),
+  ...["off", "override", "worst", "error"].map((levers) => `#/settings/budget?data=demo&levers=${levers}`),
+  "#/brief?data=demo&levers=on",
   ...["demo", "worst", "empty", "one", "huge"].map((data) => `#/document?data=${data}`),
   "#/corpus?data=hostile",
 ];

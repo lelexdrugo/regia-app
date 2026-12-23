@@ -17,7 +17,9 @@ import {
   getBrief,
   getConsoleFeed,
   getDaily,
+  getLevers,
   getMachineSections,
+  getProjectLevers,
   getSettings,
   getSnapshot,
   getTask,
@@ -30,7 +32,9 @@ import {
   listSessions,
   openSession,
   stopSession,
+  setBudgetLevers,
   setControllerState,
+  setProjectLevers,
   setSettings,
 } from "./lib/ipc";
 import { draw } from "./lib/look";
@@ -63,6 +67,7 @@ async function start(): Promise<void> {
       dailySource: { read: getDaily, close: closeDaily },
       settings,
       save: setSettings,
+      levers: { read: getLevers, projects: getProjectLevers, setProject: setProjectLevers, setBudget: setBudgetLevers },
       updates: new Updates({ version: info.version, check: checkForUpdate, install: installUpdate }),
       moviola: { projects: listProjects, timeline: (project: string) => getTimeline(project), snapshot: getSnapshot },
       consoleSource: { feed: getConsoleFeed, act: setControllerState },

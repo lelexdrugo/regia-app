@@ -8,6 +8,7 @@
   import { type DailySource, Discussed } from "./lib/daily.svelte";
   import { Decisions, type DecisionSource } from "./lib/decisions.svelte";
   import type { Catalog } from "./lib/i18n";
+  import { type LeversSource, quotaOf } from "./lib/levers";
   import { draw, type Look, type Saving } from "./lib/look";
   import type { ListMode } from "./lib/moviola/listbox";
   import type { MoviolaSource } from "./lib/moviola/types";
@@ -46,8 +47,10 @@
     settings: Saved;
     /** Saves the fields given, and answers what is saved (`set_settings`). */
     save: (change: SettingsChange) => Promise<Saved>;
-    /** The principal service's quota for the sidebar, or none: no command of this version gives it. */
+    /** A fixture's quota for the sidebar, over the levers' (the harness's `quota=`), or none. */
     quota?: Quota | null;
+    /** The levers' commands (#482), or the harness's fixtures: the settings' areas, and the sidebar's quota. */
+    levers?: LeversSource | null;
     /** This build's updates (lib/updates.svelte.ts), checked once at start, or none where nothing updates. */
     updates?: Updates | null;
     /** The moviola's portfolio and timelines: the app's commands, or the harness's fixtures. */
@@ -67,8 +70,20 @@
     onsettled?: () => void;
   }
 
-  let { strings, catalogFor, product, load, loadMachine, decisionSource, dailySource, memoFieldsFirst = false, settings, save, quota = null, updates = null, moviola, consoleSource, sessionSource, host = false, observeTheme = true, listMode = "window", onsettled }: Props =
+  let { strings, catalogFor, product, load, loadMachine, decisionSource, dailySource, memoFieldsFirst = false, settings, save, quota = null, levers = null, updates = null, moviola, consoleSource, sessionSource, host = false, observeTheme = true, listMode = "window", onsettled }: Props =
     $props();
+
+  // The principal's quota, from the levers' read (#475/V2): only with the owner's consent to the probes, read at start,
+  // every five minutes (the probes' own cache), and after a change of principal or policy.
+  let leversQuota: Quota | null = $state(null);
+  async function readQuota(): Promise<void> {
+    if (!levers) return;
+    try {
+      leversQuota = quotaOf(await levers.read());
+    } catch {
+      leversQuota = null;
+    }
+  }
 
   // The decisions of this session: they outlive the screens, so a decision keeps its seconds while the owner moves on.
   const decisions = new Decisions(untrack(() => decisionSource));
@@ -163,7 +178,7 @@
   }
 
   /** The screens that say themselves when they have drawn: their data comes later than the frame. */
-  const SELF_SETTLING: readonly Section[] = ["brief", "daily", "moviola", "console", "idea", "session"];
+  const SELF_SETTLING: readonly Section[] = ["brief", "daily", "moviola", "console", "idea", "session", "settings"];
 
   function heading(): HTMLElement | null {
     return main?.querySelector<HTMLElement>("h1") ?? null;
@@ -245,13 +260,18 @@
   }
 
   onMount(() => {
+    void readQuota();
+    const quotaTimer = setInterval(() => void readQuota(), 5 * 60 * 1000);
     addEventListener("hashchange", follow);
     // Quietly: a failure at start shows nothing; a release ready shows its notice.
     void updates?.check();
     if (!SELF_SETTLING.includes(route.section)) {
       void tick().then(() => onsettled?.());
     }
-    return () => removeEventListener("hashchange", follow);
+    return () => {
+      clearInterval(quotaTimer);
+      removeEventListener("hashchange", follow);
+    };
   });
 </script>
 
@@ -264,7 +284,7 @@
     {product}
     current={route.section}
     onhelp={openHelp}
-    {quota}
+    quota={quota ?? leversQuota}
   />
   <main id="main" tabindex="-1" bind:this={main}>
     {#if route.section === "brief"}
@@ -288,7 +308,7 @@
     {:else if route.section === "console"}
       <Console strings={words} source={consoleSource} sessions={sessionSource} {...onsettled ? { onsettled } : {}} />
     {:else if route.section === "settings"}
-      <Settings strings={words} {catalogFor} {look} {saving} {login} {updates} {host} {tabs} onlook={changeLook} onlanguage={changeLanguage} onlogin={changeLogin} ontabs={changeTabs} />
+      <Settings strings={words} {catalogFor} {look} {saving} {login} {updates} {host} {tabs} onlook={changeLook} onlanguage={changeLanguage} onlogin={changeLogin} ontabs={changeTabs} area={route.area ?? "general"} {levers} {save} onlevers={readQuota} {...onsettled ? { onsettled } : {}} />
     {:else if route.section === "idea"}
       <Idea strings={words} source={sessionSource} {...onsettled ? { onsettled } : {}} />
     {:else if route.section === "session" && route.task !== null}

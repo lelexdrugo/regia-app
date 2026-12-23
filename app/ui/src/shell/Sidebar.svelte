@@ -12,7 +12,7 @@
     product: string;
     current: Section;
     onhelp: () => void;
-    /** The principal service's quota, when something tells it: no command of this version does (#463's budget). */
+    /** The principal service's quota, from the levers' read (#482), only with the owner's consent to the probes. */
     quota: Quota | null;
   }
 
