@@ -946,7 +946,7 @@ mod tests {
     #[test]
     fn the_summary_counts_the_cards_and_the_bytes() {
         let summary = export_summary("# a\n#### M01 · x\n####M02\n#### M03 · è\n");
-        assert_eq!((summary.milestones, summary.bytes), (2, 37));
+        assert_eq!((summary.milestones, summary.bytes), (2, 41));
         assert_eq!(
             export_summary("").sha256,
             "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"

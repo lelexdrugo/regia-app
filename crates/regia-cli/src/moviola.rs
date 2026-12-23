@@ -521,6 +521,72 @@ mod tests {
         }
     }
 
+    /// The names ratified on #223 for the prototype's `esporta`: `moviola export --project <id> [--registry <file>]
+    /// [--folder <dir>] [--from <date>] [--to <date>] [--direction <id>] [--output <file>]`, each option given twice
+    /// keeping its last value; without `--project`, or with the prototype's names, the parser's exit 2.
+    #[test]
+    fn export_takes_the_ratified_names() {
+        let Ok(MoviolaCommand::Export {
+            project,
+            registry,
+            folder,
+            from,
+            to,
+            direction,
+            output,
+        }) = parse(&[
+            "export",
+            "--project",
+            "a",
+            "--folder",
+            "d",
+            "--from",
+            "2026-10-15",
+            "--to",
+            "2026-10-16",
+            "--to",
+            "2026-10-17",
+            "--direction",
+            "esplo",
+            "--output",
+            "story.md",
+        ])
+        else {
+            panic!("not export");
+        };
+        assert_eq!(
+            (
+                project.as_str(),
+                registry,
+                folder,
+                from.as_deref(),
+                to.as_deref(),
+                direction.as_deref(),
+                output
+            ),
+            (
+                "a",
+                None,
+                Some(PathBuf::from("d")),
+                Some("2026-10-15"),
+                Some("2026-10-17"),
+                Some("esplo"),
+                Some(PathBuf::from("story.md"))
+            )
+        );
+        for wrong in [
+            &["export"][..],
+            &["export", "--project", "a", "--dal", "2026-10-15"],
+            &["export", "--project", "a", "--uscita", "x.md"],
+            &["esporta", "--project", "a"],
+        ] {
+            let error = parse(wrong)
+                .err()
+                .unwrap_or_else(|| panic!("{wrong:?} parsed"));
+            assert_eq!(error.exit_code(), 2, "{wrong:?}");
+        }
+    }
+
     /// `--registry`, else the variable; an empty one counts as not given, as in the prototype.
     #[test]
     fn the_registry_s_file_is_the_option_then_the_variable() {
