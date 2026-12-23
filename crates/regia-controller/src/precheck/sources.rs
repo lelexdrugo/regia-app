@@ -27,8 +27,9 @@ use regia_store::{
     CursorName, LeaseEntry, LockStatus, ManualClock, ProjectId, ProviderUsage, Store, ViewField,
     WallTime, read_state_file, reports_folder,
 };
-use serde_json::Value;
+use serde_json::{Map, Value, json};
 
+use super::times::{self, Times};
 use super::v1::format;
 use super::{
     DossierRequest, DossierWarning, ExpiredLease, HeldLock, Issue, ObjectiveRegistry,
@@ -63,6 +64,9 @@ pub struct LiveSources {
     deadline_s: f64,
     /// The clock, when the run fixes it.
     fixed: Option<WallTime>,
+    /// What each read of the tick took, written when the tick's sources are dropped, if `REGIA_PRECHECK_TIMES` asks
+    /// for it (#912).
+    times: Times,
 }
 
 /// The dossier of the prototype, while the prototype exists: a second place for `tracker.json`, and the
@@ -114,6 +118,7 @@ pub fn live_sources_in(
             Some(at) => store.with_clock(ManualClock::fixed(at)),
             None => store,
         });
+    let started = Instant::now();
     Ok(LiveSources {
         tracker: Arc::new(GhTracker::new(&config)),
         binding,
@@ -123,10 +128,34 @@ pub fn live_sources_in(
         workers: RefCell::new(WorkersRead::NotStarted),
         store,
         state,
-        started: Instant::now(),
+        started,
         deadline_s,
         fixed,
+        times: Times::new(started),
     })
+}
+
+/// The tick's times go where `REGIA_PRECHECK_TIMES` says, once its reads are over (#912).
+impl Drop for LiveSources {
+    fn drop(&mut self) {
+        if let Some(target) = times::target() {
+            let line = self.times.line(self.deadline_s, &self.tracker.calls_made());
+            times::write(&target, &line);
+        }
+    }
+}
+
+/// The detail of a read: its pairs, as they go into the times' line.
+fn detail<const N: usize>(pairs: [(&str, Value); N]) -> Map<String, Value> {
+    pairs
+        .into_iter()
+        .map(|(key, value)| (key.to_owned(), value))
+        .collect()
+}
+
+/// The outcome of a read that answers or fails, in the times' word.
+fn outcome_of<T, E>(result: &Result<T, E>) -> &'static str {
+    if result.is_ok() { "ok" } else { "failed" }
 }
 
 /// The read of the workers of a tick (#210): not asked yet, going on in its thread until a moment, or ended.
@@ -234,8 +263,162 @@ fn modified(path: &Path) -> Result<WallTime, String> {
         .ok_or_else(|| format!("{}: a date out of range", path.display()))
 }
 
+/// Each read, timed (#912): what the sources below read, and what it took.
 impl Sources for LiveSources {
     fn issues(&self) -> Result<Vec<Issue>, String> {
+        let begun = Instant::now();
+        let read = self.read_issues();
+        let issues = read.as_ref().map_or(0, Vec::len);
+        let detail = detail([("issues", json!(issues))]);
+        self.times
+            .read("list", None, begun, outcome_of(&read), detail);
+        read
+    }
+
+    fn comments(&self, number: u64) -> Result<Vec<RawComment>, String> {
+        let begun = Instant::now();
+        let read = self.read_comments(number);
+        let comments = read.as_ref().map_or(0, Vec::len);
+        let detail = detail([("issue", json!(number)), ("comments", json!(comments))]);
+        self.times
+            .read("comments", None, begun, outcome_of(&read), detail);
+        read
+    }
+
+    fn recent_comments(&self, project: &str, since: WallTime) -> Option<Vec<RecentComment>> {
+        let begun = Instant::now();
+        let (read, outcome, detail) = self.read_recent_comments(project, since);
+        self.times
+            .read("recent", Some(project), begun, outcome, detail);
+        read
+    }
+
+    fn worker_thresholds(&self) -> WorkerThresholds {
+        self.read_worker_thresholds()
+    }
+
+    fn start_workers(&self, wanted: &BTreeSet<u64>, now: WallTime) {
+        let begun = Instant::now();
+        if let Some((outcome, detail)) = self.read_start_workers(wanted, now) {
+            self.times
+                .read("workers-start", None, begun, outcome, detail);
+        }
+    }
+
+    fn workers(&self) -> Option<Vec<WorkerBeat>> {
+        let begun = Instant::now();
+        let (found, outcome) = self.read_workers();
+        let detail = detail([("workers", json!(found.as_ref().map(Vec::len)))]);
+        self.times
+            .read("workers-wait", None, begun, outcome, detail);
+        found
+    }
+
+    fn dossier_warnings(&self, request: &DossierRequest) -> Option<Vec<DossierWarning>> {
+        let begun = Instant::now();
+        let read = self.read_dossier_warnings(request);
+        let outcome = if read.is_some() { "ok" } else { "skipped" };
+        let detail = detail([("warnings", json!(read.as_ref().map(Vec::len)))]);
+        self.times.read("dossier", None, begun, outcome, detail);
+        read
+    }
+
+    fn events_cursor(&self, project: &str) -> Result<Value, String> {
+        let begun = Instant::now();
+        let read = self.read_events_cursor(project);
+        let detail = detail([("read", json!("cursor"))]);
+        self.times
+            .read("state", Some(project), begun, outcome_of(&read), detail);
+        read
+    }
+
+    fn lock(&self, project: &str) -> Result<Option<HeldLock>, String> {
+        let begun = Instant::now();
+        let read = self.read_lock(project);
+        let detail = detail([("read", json!("lock"))]);
+        self.times
+            .read("state", Some(project), begun, outcome_of(&read), detail);
+        read
+    }
+
+    fn signal(&self, project: &str, name: &str) -> Result<Value, String> {
+        let begun = Instant::now();
+        let read = self.read_signal(project, name);
+        let detail = detail([("read", json!("signal"))]);
+        self.times
+            .read("state", Some(project), begun, outcome_of(&read), detail);
+        read
+    }
+
+    fn expired_leases(&self) -> Result<Vec<ExpiredLease>, String> {
+        let begun = Instant::now();
+        let read = self.read_expired_leases();
+        let detail = detail([("read", json!("leases"))]);
+        self.times
+            .read("state", None, begun, outcome_of(&read), detail);
+        read
+    }
+
+    fn reports(&self, folder: &str) -> Result<Vec<Report>, String> {
+        let begun = Instant::now();
+        let read = self.read_reports(folder);
+        let detail = detail([("reports", json!(read.as_ref().map_or(0, Vec::len)))]);
+        self.times
+            .read("reports", None, begun, outcome_of(&read), detail);
+        read
+    }
+
+    fn policy(&self) -> Policy {
+        let begun = Instant::now();
+        let policy = self.read_policy();
+        self.times.read("policy", None, begun, "ok", Map::new());
+        policy
+    }
+
+    fn probe_consent(&self) -> Result<ProbeConsent, String> {
+        let begun = Instant::now();
+        let read = self.read_probe_consent();
+        let detail = detail([("read", json!("consent"))]);
+        self.times
+            .read("budget", None, begun, outcome_of(&read), detail);
+        read
+    }
+
+    fn platform(&self) -> Platform {
+        Platform::current()
+    }
+
+    fn claude_usage(&self) -> Result<Option<ProviderUsage>, String> {
+        let begun = Instant::now();
+        let read = self.read_claude_usage();
+        let detail = detail([("read", json!("usage"))]);
+        self.times
+            .read("budget", None, begun, outcome_of(&read), detail);
+        read
+    }
+
+    fn detector(&self, project: &str) -> Result<Value, String> {
+        let begun = Instant::now();
+        let read = self.read_detector(project);
+        let detail = detail([("read", json!("detector"))]);
+        self.times
+            .read("state", Some(project), begun, outcome_of(&read), detail);
+        read
+    }
+
+    fn write_detector(&self, project: &str, value: Value) -> Result<(), String> {
+        let begun = Instant::now();
+        let written = self.write_detector_row(project, value);
+        let detail = detail([("read", json!("detector-write"))]);
+        self.times
+            .read("state", Some(project), begun, outcome_of(&written), detail);
+        written
+    }
+}
+
+/// The reads themselves.
+impl LiveSources {
+    fn read_issues(&self) -> Result<Vec<Issue>, String> {
         self.within_deadline()?;
         let raw = self
             .tracker
@@ -275,7 +458,7 @@ impl Sources for LiveSources {
         Ok(issues)
     }
 
-    fn comments(&self, number: u64) -> Result<Vec<RawComment>, String> {
+    fn read_comments(&self, number: u64) -> Result<Vec<RawComment>, String> {
         self.within_deadline()?;
         match self
             .tracker
@@ -294,17 +477,24 @@ impl Sources for LiveSources {
     /// The prototype's `commenti_recenti` through the read of the checks, which takes every issue updated in the
     /// window and pages through them, kept to those with the project's label: what the prototype asks for, without
     /// its cap of the hundred issues updated last. The read runs in a thread with its deadline; past it, or when it
-    /// fails, there is no answer, and the thread is left to end with the process.
-    fn recent_comments(&self, project: &str, since: WallTime) -> Option<Vec<RecentComment>> {
+    /// fails, there is no answer, and the thread is left to end with the process. With the answer, the times' word for
+    /// how it went and what it read.
+    fn read_recent_comments(
+        &self,
+        project: &str,
+        since: WallTime,
+    ) -> (Option<Vec<RecentComment>>, &'static str, Map<String, Value>) {
         let spent = self.recent_spent.get();
         let budget = recent_budget(
             self.deadline_s - self.started.elapsed().as_secs_f64(),
             spent,
         );
         if budget <= 0.0 {
-            return None;
+            return (None, "skipped", detail([("budget_s", json!(budget))]));
         }
-        let since = DateTime::<Utc>::from_timestamp_micros(since.unix_micros())?;
+        let Some(since) = DateTime::<Utc>::from_timestamp_micros(since.unix_micros()) else {
+            return (None, "failed", detail([("budget_s", json!(budget))]));
+        };
         let (tracker, (sender, receiver)) = (Arc::clone(&self.tracker), mpsc::channel());
         let begun = Instant::now();
         thread::spawn(move || {
@@ -312,29 +502,42 @@ impl Sources for LiveSources {
         });
         let answer = receiver.recv_timeout(Duration::from_secs_f64(budget));
         self.recent_spent.set(spent + begun.elapsed().as_secs_f64());
-        let issues = answer.ok()?.ok()?;
+        let issues = match answer {
+            Err(_) => return (None, "cut", detail([("budget_s", json!(budget))])),
+            Ok(Err(_)) => return (None, "failed", detail([("budget_s", json!(budget))])),
+            Ok(Ok(issues)) => issues,
+        };
+        let read = issues.len();
         let label = format!("{}{project}", project_label_prefix());
-        Some(
-            issues
-                .into_iter()
-                .filter(|issue| issue.labels.contains(&label))
-                .flat_map(|issue| {
-                    let number = issue.number;
-                    issue.comments.into_iter().filter_map(move |comment| {
-                        Some(RecentComment {
-                            number,
-                            id: comment.id?,
-                            created_at: comment.created_at,
-                            body: comment.body,
-                        })
+        let mine: Vec<_> = issues
+            .into_iter()
+            .filter(|issue| issue.labels.contains(&label))
+            .collect();
+        let kept = mine.len();
+        let comments = mine
+            .into_iter()
+            .flat_map(|issue| {
+                let number = issue.number;
+                issue.comments.into_iter().filter_map(move |comment| {
+                    Some(RecentComment {
+                        number,
+                        id: comment.id?,
+                        created_at: comment.created_at,
+                        body: comment.body,
                     })
                 })
-                .collect(),
-        )
+            })
+            .collect();
+        let detail = detail([
+            ("budget_s", json!(budget)),
+            ("issues", json!(read)),
+            ("kept", json!(kept)),
+        ]);
+        (Some(comments), "ok", detail)
     }
 
     /// The prototype's `carica_soglia_s` and `carica_blocco_s`, on its file while the prototype exists.
-    fn worker_thresholds(&self) -> WorkerThresholds {
+    fn read_worker_thresholds(&self) -> WorkerThresholds {
         *self.thresholds.get_or_init(|| {
             let text = dossier_dir().and_then(|dossier| {
                 std::fs::read_to_string(dossier.join(WorkerThresholds::FILE)).ok()
@@ -344,23 +547,29 @@ impl Sources for LiveSources {
     }
 
     /// The prototype's `_avvia_battiti`: the agents' app's adapter in a thread, with what the tick's deadline leaves it past its
-    /// margin, at most its own cap. Once a tick: a read that did not start does not start later.
-    fn start_workers(&self, wanted: &BTreeSet<u64>, now: WallTime) {
+    /// margin, at most its own cap. Once a tick: a read that did not start does not start later. The times' word for what
+    /// it did, when it was asked for the first time.
+    fn read_start_workers(
+        &self,
+        wanted: &BTreeSet<u64>,
+        now: WallTime,
+    ) -> Option<(&'static str, Map<String, Value>)> {
         let mut read = self.workers.borrow_mut();
         if !matches!(*read, WorkersRead::NotStarted) {
-            return;
+            return None;
         }
         let words = &format().workers;
         let budget = words
             .read_s
             .min(self.deadline_s - self.started.elapsed().as_secs_f64() - words.margin_s);
+        let asked = detail([("tasks", json!(wanted.len())), ("budget_s", json!(budget))]);
         if wanted.is_empty() || budget <= 0.0 {
             *read = WorkersRead::Ended(None);
-            return;
+            return Some(("skipped", asked));
         }
         let deadline = Instant::now() + Duration::from_secs_f64(budget);
         let (sender, answer) = mpsc::channel();
-        let (wanted, thresholds) = (wanted.clone(), self.worker_thresholds());
+        let (wanted, thresholds) = (wanted.clone(), self.read_worker_thresholds());
         thread::spawn(move || {
             let _ = sender.send(running_workers(&wanted, thresholds, now, deadline));
         });
@@ -368,27 +577,32 @@ impl Sources for LiveSources {
             answer,
             until: deadline + Duration::from_secs_f64(words.grace_s),
         };
+        Some(("started", asked))
     }
 
-    /// The prototype's `_battiti`, the collection: waited for until the read's deadline and its grace, once.
-    fn workers(&self) -> Option<Vec<WorkerBeat>> {
+    /// The prototype's `_battiti`, the collection: waited for until the read's deadline and its grace, once. With the
+    /// times' word for how the wait ended.
+    fn read_workers(&self) -> (Option<Vec<WorkerBeat>>, &'static str) {
         let mut read = self.workers.borrow_mut();
-        let found = match std::mem::replace(&mut *read, WorkersRead::Ended(None)) {
-            WorkersRead::NotStarted => None,
-            WorkersRead::Running { answer, until } => answer
-                .recv_timeout(until.saturating_duration_since(Instant::now()))
-                .ok()
-                .and_then(Result::ok),
-            WorkersRead::Ended(found) => found,
+        let (found, outcome) = match std::mem::replace(&mut *read, WorkersRead::Ended(None)) {
+            WorkersRead::NotStarted => (None, "not-started"),
+            WorkersRead::Running { answer, until } => {
+                match answer.recv_timeout(until.saturating_duration_since(Instant::now())) {
+                    Ok(Ok(found)) => (Some(found), "ok"),
+                    Ok(Err(_)) => (None, "failed"),
+                    Err(_) => (None, "cut"),
+                }
+            }
+            WorkersRead::Ended(found) => (found, "again"),
         };
         *read = WorkersRead::Ended(found.clone());
-        found
+        (found, outcome)
     }
 
     /// The prototype's `_dossier_da_regia`: the warnings of `regia-git`, local git only, for the project's folder, its repo,
     /// its products with their sites and the tasks in progress, with no id, as the prototype asks them. Too close to the
     /// tick's deadline they are not read; past it no call of git starts, and each call that would is a warning.
-    fn dossier_warnings(&self, request: &DossierRequest) -> Option<Vec<DossierWarning>> {
+    fn read_dossier_warnings(&self, request: &DossierRequest) -> Option<Vec<DossierWarning>> {
         let left = self.deadline_s - self.started.elapsed().as_secs_f64();
         if !dossier_is_read(left) {
             return None;
@@ -417,14 +631,14 @@ impl Sources for LiveSources {
         )
     }
 
-    fn events_cursor(&self, project: &str) -> Result<Value, String> {
+    fn read_events_cursor(&self, project: &str) -> Result<Value, String> {
         let id = ProjectId::new(project).map_err(|error| error.to_string())?;
         self.store()?
             .cursor(&id, &CursorName::events())
             .map_err(|error| error.to_string())
     }
 
-    fn lock(&self, project: &str) -> Result<Option<HeldLock>, String> {
+    fn read_lock(&self, project: &str) -> Result<Option<HeldLock>, String> {
         let id = ProjectId::new(project).map_err(|error| error.to_string())?;
         let field =
             |view: &regia_store::LockView, field| view.field(field).cloned().unwrap_or(Value::Null);
@@ -450,7 +664,7 @@ impl Sources for LiveSources {
         )
     }
 
-    fn signal(&self, project: &str, name: &str) -> Result<Value, String> {
+    fn read_signal(&self, project: &str, name: &str) -> Result<Value, String> {
         let id = ProjectId::new(project).map_err(|error| error.to_string())?;
         let name = CursorName::new(name).map_err(|error| error.to_string())?;
         self.store()?
@@ -458,7 +672,7 @@ impl Sources for LiveSources {
             .map_err(|error| error.to_string())
     }
 
-    fn expired_leases(&self) -> Result<Vec<ExpiredLease>, String> {
+    fn read_expired_leases(&self) -> Result<Vec<ExpiredLease>, String> {
         let leases = self
             .store()?
             .leases(true)
@@ -478,7 +692,7 @@ impl Sources for LiveSources {
             .collect())
     }
 
-    fn reports(&self, folder: &str) -> Result<Vec<Report>, String> {
+    fn read_reports(&self, folder: &str) -> Result<Vec<Report>, String> {
         let dir = reports_folder(Path::new(folder));
         if !dir.is_dir() {
             return Ok(Vec::new());
@@ -503,7 +717,7 @@ impl Sources for LiveSources {
 
     /// The prototype's `carica`: the dossier's file, else the defaults, and the override of the state
     /// folder, in the machine's time zone. A state folder that does not resolve has no override.
-    fn policy(&self) -> Policy {
+    fn read_policy(&self) -> Policy {
         let file = match dossier_dir() {
             Some(dossier) => Policy::from_file(std::fs::read(dossier.join(file_path()))),
             None => Policy::defaults(),
@@ -520,7 +734,7 @@ impl Sources for LiveSources {
 
     /// The consent in the user's settings, in the configuration folder of every command: `config_dir`, which
     /// `REGIA_CONFIG_DIR` moves (#466/V10).
-    fn probe_consent(&self) -> Result<ProbeConsent, String> {
+    fn read_probe_consent(&self) -> Result<ProbeConsent, String> {
         let Some(dir) = config_dir() else {
             return Ok(ProbeConsent::Refused);
         };
@@ -529,13 +743,13 @@ impl Sources for LiveSources {
             .map_err(|error| error.to_string())
     }
 
-    fn platform(&self) -> Platform {
-        Platform::current()
-    }
-
-    fn claude_usage(&self) -> Result<Option<ProviderUsage>, String> {
+    fn read_claude_usage(&self) -> Result<Option<ProviderUsage>, String> {
         let store = self.store()?;
-        let probes = UsageProbes::new(self.probe_consent()?, Env::of_this_process(), Https::new());
+        let probes = UsageProbes::new(
+            self.read_probe_consent()?,
+            Env::of_this_process(),
+            Https::new(),
+        );
         let probes = match self.fixed {
             Some(at) => probes.with_clock(ManualClock::fixed(at)),
             None => probes,
@@ -548,14 +762,14 @@ impl Sources for LiveSources {
         Ok(reading.provider(&format().budget.provider).cloned())
     }
 
-    fn detector(&self, project: &str) -> Result<Value, String> {
+    fn read_detector(&self, project: &str) -> Result<Value, String> {
         let (id, name) = Self::detector_cursor(project)?;
         self.store()?
             .cursor(&id, &name)
             .map_err(|error| error.to_string())
     }
 
-    fn write_detector(&self, project: &str, value: Value) -> Result<(), String> {
+    fn write_detector_row(&self, project: &str, value: Value) -> Result<(), String> {
         let (id, name) = Self::detector_cursor(project)?;
         self.store()?
             .write_cursor(&id, &name, value)

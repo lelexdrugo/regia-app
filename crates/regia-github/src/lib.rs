@@ -9,10 +9,12 @@ mod issue;
 mod limit;
 mod project;
 mod read;
+mod timing;
 mod write;
 
 pub use init::GhInit;
 pub use project::repo_url;
+pub use timing::{CallOutcome, CallRecord};
 
 use std::path::{Path, PathBuf};
 
@@ -65,6 +67,8 @@ pub struct GhTracker {
     status_field_id: String,
     /// The calls running at once, at most [`limit::MAX_CALLS`].
     calls: limit::Calls,
+    /// What each call took, for a reader that reports its times (#912).
+    log: timing::CallLog,
 }
 
 impl GhTracker {
@@ -77,7 +81,14 @@ impl GhTracker {
             project_id: config.project_id.clone(),
             status_field_id: config.status_field_id.clone(),
             calls: limit::Calls::new(limit::MAX_CALLS),
+            log: timing::CallLog::default(),
         }
+    }
+
+    /// Every call this tracker made or is making, in the order they were asked: what each asked for, when it had its
+    /// place, when and how it ended (#912).
+    pub fn calls_made(&self) -> Vec<CallRecord> {
+        self.log.records()
     }
 
     fn graphql<T: for<'de> Deserialize<'de>>(
@@ -132,7 +143,17 @@ impl GhTracker {
         variables: &Map<String, Value>,
         launch: impl FnOnce(String) -> Result<Reply, TrackerError>,
     ) -> Result<Value, TrackerError> {
-        envelope_of(&graphql_through(&self.calls, query, variables, launch)?)
+        let entry = self.log.asked(timing::kind_of(query));
+        let reply = graphql_through(&self.calls, query, variables, |body| {
+            self.log.started(entry, None);
+            launch(body)
+        });
+        let outcome = match &reply {
+            Ok(reply) if reply.success => CallOutcome::Answered,
+            _ => CallOutcome::Failed,
+        };
+        self.log.ended(entry, outcome);
+        envelope_of(&reply?)
     }
 
     /// The `data` of an envelope, for the reads: an answer with `errors`, whatever they are but `null`, is a
@@ -647,6 +668,7 @@ mod tests {
             project_id: "P".to_owned(),
             status_field_id: "F".to_owned(),
             calls: limit::Calls::new(places),
+            log: timing::CallLog::default(),
         }
     }
 

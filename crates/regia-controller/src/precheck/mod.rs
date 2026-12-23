@@ -51,6 +51,7 @@ mod line;
 mod observe;
 mod series;
 mod sources;
+mod times;
 pub(crate) mod v1;
 
 use std::collections::BTreeSet;
