@@ -14,7 +14,8 @@
 //!     REGIA_HOME=<copy> cargo test -p regia-conformance --test task_writes -- --ignored
 //!
 //! - **The calls.** The prototype, run on each case, calls `gh` as the product does: the same calls, reads
-//!   included, in the same order, and the same writes.
+//!   included, in the same order, and the same writes. The walk of the cursors before a read of the list is
+//!   the product's own (#572) and is left out, as in `project_writes` and `project_field`.
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -395,12 +396,11 @@ fn the_prototype_calls_gh_as_the_product_does_on_each_write_case() {
         );
         let rust = native(&format!("native-calls-{}", case.name), &case);
         let python = gh_calls(&dir, "python-calls.log");
-        assert_eq!(
-            gh_calls(&rust.state, "fake-gh/calls.log"),
-            python,
-            "{}: the calls",
-            case.name
-        );
+        let rust_calls: Vec<String> = gh_calls(&rust.state, "fake-gh/calls.log")
+            .into_iter()
+            .filter(|call| !call.contains("-walk "))
+            .collect();
+        assert_eq!(rust_calls, python, "{}: the calls", case.name);
         let writes = json_diff(
             &Value::Array(rust.writes.clone()),
             &Value::Array(writes_of_run(&dir)),
