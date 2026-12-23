@@ -27,7 +27,7 @@ session-run-note = Read only. The final report shows up in the brief.
 
 ## #478: the deepening session, the terminal, a task already at work, and where the page came from.
 
-session-prompt-deepen = Load the { -product } skill and deepen #{ $n } with me: the idea I just left. One question at a time, as the deepening session asks.
+session-prompt-deepen = Load the { -product } skill and deep-dive #{ $n } with me: the idea I just left. One question at a time, as the deep-dive session asks.
 session-back-brief = Back to the brief
 session-back-daily = Back to the dailies
 session-back-console = Back to the console

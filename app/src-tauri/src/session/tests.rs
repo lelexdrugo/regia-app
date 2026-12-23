@@ -252,7 +252,7 @@ fn with_the_box_the_issue_comes_first_then_the_session_on_it() {
     assert_eq!(calls.len(), 2, "{calls:?}");
     assert_eq!(calls[0], "idea alpha");
     assert!(
-        calls[1].starts_with("host claude: ") && calls[1].contains("deepen #9"),
+        calls[1].starts_with("host claude: ") && calls[1].contains("deep-dive #9"),
         "{calls:?}"
     );
     let session = view.session.expect("the session");
@@ -269,13 +269,13 @@ fn with_the_box_the_issue_comes_first_then_the_session_on_it() {
     assert_eq!(calls[0], "idea alpha");
     assert!(calls[1].starts_with("terminal claude in "), "{calls:?}");
     assert!(
-        !calls[1].contains("deepen"),
+        !calls[1].contains("deep-dive"),
         "no prompt in the terminal: {calls:?}"
     );
     assert_eq!(view.session.unwrap().mode, SessionMode::Terminal);
     let clip = copied.0.lock().unwrap().clone();
     assert_eq!(clip.len(), 1);
-    assert!(clip[0].contains("deepen #9"), "{clip:?}");
+    assert!(clip[0].contains("deep-dive #9"), "{clip:?}");
 
     // A host down before any effect gives the session to the terminal.
     let fake = Arc::new(Fake::default());
