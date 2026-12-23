@@ -72,6 +72,15 @@ fn declared(text: &str) -> String {
     )
 }
 
+/// The product's JSON without what it declares beyond the prototype's (#885): the `skills` of `apply`, when it installed
+/// nothing, as in the recorded cases, which write another machine's file.
+fn without_declared(mut rust: Value) -> Value {
+    if rust.get("skills") == Some(&json!([])) {
+        rust.as_object_mut().unwrap().remove("skills");
+    }
+    rust
+}
+
 fn declared_json(value: &Value) -> Value {
     serde_json::from_str(&declared(&value.to_string())).unwrap()
 }
@@ -177,14 +186,9 @@ fn differences(case: &Case, run: &CliRun, written: Option<&Value>) -> Vec<String
                 native_json(run),
                 translate_python(&case.command_name(), &python),
             ) {
-                (Ok(mut rust), Ok(translated)) => {
-                    // Declared (#885): `apply` says what it did with the skills, which the prototype leaves by hand;
-                    // nothing, in the recorded cases, which write another machine's file.
-                    if rust.get("skills") == Some(&json!([])) {
-                        rust.as_object_mut().unwrap().remove("skills");
-                    }
+                (Ok(rust), Ok(translated)) => {
                     out.extend(
-                        json_diff(&rust, &declared_json(&translated))
+                        json_diff(&without_declared(rust), &declared_json(&translated))
                             .into_iter()
                             .map(|line| format!("stdout {line}")),
                     );
@@ -657,12 +661,27 @@ fn labels_of_a_tracker_set_up_in_english_are_found_by_plan_and_apply() {
             .filter(|item| item["item"].as_str().unwrap().starts_with("etichetta:"))
             .collect();
         assert_eq!(labels.len(), 5);
+        let v1: Vec<String> = regia_core::base_labels()
+            .into_iter()
+            .map(|label| label.description)
+            .collect();
         for label in labels {
             assert_eq!(
                 (&label["outcome"], &label["action"]),
                 (&json!("present"), &json!("none")),
                 "{label}"
             );
+            // #885 (#814/V4): described in the tracker's language, English, for an Italian user too.
+            assert!(
+                !v1.contains(&label["detail"].as_str().unwrap().to_owned()),
+                "{label}"
+            );
+            if label["item"] == "etichetta:parcheggiato" {
+                assert_eq!(
+                    label["detail"],
+                    "Out of the backlog that gets drained: the reason is in a comment"
+                );
+            }
         }
         assert!(writes_of_run(&state).is_empty(), "{args:?}");
         if args[1] == "apply" {
@@ -1578,7 +1597,7 @@ fn the_prototype_calls_gh_and_writes_as_the_product_does_on_each_case() {
                     .as_ref()
                     .map_or_else(|| python.clone(), |dossier| unplace_json(&python, dossier));
                 let diff = json_diff(
-                    &native_json(&rust).unwrap(),
+                    &without_declared(native_json(&rust).unwrap()),
                     &declared_json(&translate_python(&case.command_name(), &python).unwrap()),
                 );
                 assert_eq!(diff, Vec::<String>::new(), "{}: the output", case.name);
