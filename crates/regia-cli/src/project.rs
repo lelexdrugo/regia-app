@@ -8,6 +8,10 @@
 //! the prototype. `project new` then gives the Project's field that mirrors the project label the new project's option,
 //! and its Objective the value, as the prototype does (`crate::field`, #454); a failure there is a warning, and the
 //! project is made all the same.
+//!
+//! The Objective's label is written with the name the tracker has: `project new` reads the names of the repo's labels
+//! once, right before it creates the issue, a read of the product's own that the comparisons with the prototype leave
+//! out. `setup` reads nothing: it creates the labels in the user's language.
 
 use std::fs;
 use std::path::{Component, Path, PathBuf};
@@ -16,7 +20,7 @@ use clap::Parser;
 use regia_core::{
     BaseLabel, NotRealigned, ObjectiveWords, ProductsLine, ProjectLever, Realigned, Registry,
     ScaffoldValues, SignatureRole, Status, Task, Tracker, TrackerBinding, TrackerConfigV1,
-    base_labels, comment_id, created_issue_number, default_playbook, locations_list,
+    TrackerLabels, base_labels, comment_id, created_issue_number, default_playbook, locations_list,
     no_locations_word, no_products_word, objective_body, products_list, project_of_labels, pystr,
     realign_products, registry_key, registry_key_count, registry_marker, registry_with,
     repo_argument, scaffold_agents, scaffold_claude, scaffold_files, scaffold_folder,
@@ -150,7 +154,7 @@ fn setup(catalog: &Catalog) -> Result<u8, String> {
 }
 
 /// The name and the description of a base label in `catalog`'s language, by its id (`labels.ftl`).
-fn label_words(catalog: &Catalog, label: &BaseLabel) -> (String, String) {
+pub(crate) fn label_words(catalog: &Catalog, label: &BaseLabel) -> (String, String) {
     let key = label.id.replace(':', "-");
     (
         catalog.message(&format!("label-{key}-name")),
@@ -326,7 +330,8 @@ fn new(args: &NewArgs, catalog: &Catalog) -> Result<u8, String> {
         &args.definition_of_done,
         &args.mandate,
     );
-    let labels = [label, binding.objective_label().to_owned()];
+    let names = TrackerLabels::new(&tracker);
+    let labels = [label, binding.objective_label_on(names.names()).to_owned()];
     let printed = tracker
         .create_issue(&format!("[{id}] {}", args.title), &body, &labels)
         .map_err(tracker_error)?;

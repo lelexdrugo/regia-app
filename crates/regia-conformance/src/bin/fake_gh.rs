@@ -30,6 +30,12 @@
 //! its argv. An answer of the fixture can be a failure, which it prints as `gh` would, with its exit
 //! code; the Projects can also be refused by GraphQL, with `errors`.
 //!
+//! A fixture whose `labels` lists names is a repo with those labels and the ones its run created (`gh label create`, or
+//! a POST to the labels' path, in its writes log). It answers the paged read of the repo's labels from them where `rest`
+//! has no answer, and it refuses a write whose `--label`, `--add-label` or `--remove-label` names a label that is not
+//! among them, as `gh` refuses a label the repo does not have: `'<name>' not found`, exit 1, and no write. Without
+//! `labels`, no label is checked.
+//!
 //! A fixture whose `seen_env` lists names of variables has, for every call, a JSON line appended to
 //! `seen-env.jsonl` beside the calls log: the call's first words and the value of each variable, null
 //! when it is not set. It is what the environment of the program that started the fake let reach `gh`
@@ -198,8 +204,9 @@ fn normalized(args: &[String]) -> Vec<String> {
     out
 }
 
-/// A subcommand of `gh` other than `api graphql`: a write is logged with the body it read.
-fn subcommand(args: &[String], responses: &Value, fixture: &Fixture) -> Result<String, String> {
+/// A subcommand of `gh` other than `api graphql`: a write is logged with the body it read, unless it names a label the
+/// repo does not have ([`absent_label`]).
+fn subcommand(args: &[String], responses: &Value, fixture: &Fixture) -> Result<Reply, String> {
     let words = args
         .get(..2)
         .map(|words| words.join(" "))
@@ -218,6 +225,10 @@ fn subcommand(args: &[String], responses: &Value, fixture: &Fixture) -> Result<S
         } else {
             None
         };
+        if let Some(absent) = absent_label(&argv, responses, fixture) {
+            append(fixture.log.as_ref(), &words)?;
+            return Ok(Reply::Fail(format!("'{absent}' not found\n"), 1));
+        }
         append(
             fixture.writes.as_ref(),
             &json!({"argv": argv, "stdin": stdin}).to_string(),
@@ -230,12 +241,12 @@ fn subcommand(args: &[String], responses: &Value, fixture: &Fixture) -> Result<S
         return if view.is_null() {
             Err(format!("no fixture view of {:?}", args.get(2)))
         } else {
-            Ok(view.to_string())
+            Ok(Reply::Out(view.to_string()))
         };
     }
     match &responses["cli"][&words] {
-        Value::String(text) => Ok(text.clone()),
-        Value::Null if write => Ok(String::new()),
+        Value::String(text) => Ok(Reply::Out(text.clone())),
+        Value::Null if write => Ok(Reply::Out(String::new())),
         other => Err(format!("no fixture answer for `gh {words}`: {other}")),
     }
 }
@@ -273,7 +284,7 @@ fn answer(args: &[String]) -> Result<Reply, String> {
         return rest(args, &responses, &fixture);
     }
     if args.get(..2) != Some(&["api".to_owned(), "graphql".to_owned()]) {
-        return subcommand(args, &responses, &fixture).map(Reply::Out);
+        return subcommand(args, &responses, &fixture);
     }
     let mut variables = variables(&args[2..])?;
     let at = variables
@@ -520,6 +531,12 @@ fn rest(args: &[String], responses: &Value, fixture: &Fixture) -> Result<Reply, 
     }
     append(fixture.log.as_ref(), &format!("api {key}"))?;
     let answer = &responses["rest"][&key];
+    if answer.is_null()
+        && method == "GET"
+        && let Some(page) = label_page(&path, responses, fixture)?
+    {
+        return Ok(Reply::Out(page));
+    }
     if let Some(error) = answer["error"].as_str() {
         let code = answer["exit"]
             .as_u64()
@@ -545,4 +562,86 @@ fn rest(args: &[String], responses: &Value, fixture: &Fixture) -> Result<Reply, 
         })
         .unwrap_or_default();
     Ok(Reply::Out(format!("{status}\n{headers}\n{body}")))
+}
+
+/// The labels of the fixture's repo, when it lists them in `labels`: those, then the ones the run created, in the order
+/// of its writes log, by `gh label create <name>` or by a POST of `name=<name>` to the labels' path.
+fn repo_labels(responses: &Value, fixture: &Fixture) -> Option<Vec<String>> {
+    let listed = responses["labels"].as_array()?;
+    let mut names: Vec<String> = listed
+        .iter()
+        .filter_map(Value::as_str)
+        .map(str::to_owned)
+        .collect();
+    let log = fixture
+        .writes
+        .as_ref()
+        .and_then(|path| std::fs::read_to_string(path).ok())
+        .unwrap_or_default();
+    for line in log.lines() {
+        let Ok(write) = serde_json::from_str::<Value>(line) else {
+            continue;
+        };
+        let argv: Vec<&str> = write["argv"]
+            .as_array()
+            .map(|argv| argv.iter().filter_map(Value::as_str).collect())
+            .unwrap_or_default();
+        let created = match argv.as_slice() {
+            ["label", "create", name, ..] => Some((*name).to_owned()),
+            ["api", rest @ ..] if rest.iter().any(|word| word.ends_with("/labels")) => rest
+                .iter()
+                .find_map(|word| word.strip_prefix("name="))
+                .map(str::to_owned),
+            _ => None,
+        };
+        if let Some(name) = created.filter(|name| !names.contains(name)) {
+            names.push(name);
+        }
+    }
+    Some(names)
+}
+
+/// The first label a write names that the fixture's repo does not have ([`repo_labels`]): the values of `--label`,
+/// `--add-label` and `--remove-label`, each split at its commas as `gh` splits it, compared without regard to case, as
+/// `gh` finds a label by its name. `None` when every one is there, or when the fixture lists no labels.
+fn absent_label(argv: &[String], responses: &Value, fixture: &Fixture) -> Option<String> {
+    let present = repo_labels(responses, fixture)?;
+    argv.windows(2)
+        .filter(|pair| {
+            matches!(
+                pair[0].as_str(),
+                "--label" | "--add-label" | "--remove-label"
+            )
+        })
+        .flat_map(|pair| pair[1].split(',').map(str::to_owned).collect::<Vec<_>>())
+        .find(|name| {
+            !present
+                .iter()
+                .any(|label| label.to_lowercase() == name.to_lowercase())
+        })
+}
+
+/// Page `<n>` of the fixture repo's labels, a hundred to a page as `gh api` asks for them, for the path
+/// `repos/<owner>/<repo>/labels?per_page=100&page=<n>`; `None` for another path, or when the fixture lists no labels.
+fn label_page(path: &str, responses: &Value, fixture: &Fixture) -> Result<Option<String>, String> {
+    let Some((_, page)) = path
+        .strip_prefix("repos/")
+        .and_then(|rest| rest.split_once("/labels?per_page=100&page="))
+    else {
+        return Ok(None);
+    };
+    let page: usize = page
+        .parse()
+        .map_err(|_| format!("a page of labels that is no number: {path}"))?;
+    let Some(names) = repo_labels(responses, fixture) else {
+        return Ok(None);
+    };
+    let start = page.saturating_sub(1) * 100;
+    let labels: Vec<Value> = names
+        .iter()
+        .skip(start)
+        .take(100)
+        .map(|name| json!({"name": name}))
+        .collect();
+    Ok(Some(Value::Array(labels).to_string()))
 }

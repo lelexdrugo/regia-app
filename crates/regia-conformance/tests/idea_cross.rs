@@ -201,4 +201,73 @@ fn an_idea_from_the_app_makes_the_cli_s_calls_and_one_issue_in_the_inbox() {
         .filter(|write| write["argv"].get(1) == Some(&json!("create")))
         .count();
     assert_eq!(creates, 1);
+
+    // On a tracker set up in English both sides give the draft the name the tracker has, its id, after one read of the
+    // repo's labels: the fake would refuse the v1 name, as `gh` does a label the repo has not.
+    let english = |state: &Path| -> PathBuf {
+        let path = responses(state, false);
+        let mut answers: Value = read_json(&path);
+        let mut labels: Vec<String> = regia_core::base_labels()
+            .into_iter()
+            .map(|label| label.id)
+            .collect();
+        labels.push(format!("{}alpha", regia_core::project_label_prefix()));
+        answers["labels"] = json!(labels);
+        fs::write(&path, answers.to_string()).expect("the responses");
+        path
+    };
+    let cli_state = prepare_state_dir("idea-cross-english-cli");
+    let args: Vec<String> = [
+        "task",
+        "new",
+        "--project",
+        "alpha",
+        "--title",
+        &title,
+        "--body",
+        WORDS,
+    ]
+    .iter()
+    .map(|arg| (*arg).to_owned())
+    .collect();
+    let launch = regia_exec::harness::launch(&regia_binary(), &args, &cli_state);
+    let (launch, _) = fixture_for_rust(launch, &english(&cli_state), &cli_state);
+    let output = launch
+        .env(&env_var("LANG"), "en")
+        .run()
+        .expect("regia runs");
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let cli_calls = ordered(lines(&cli_state.join("fake-gh").join("calls.log")));
+    let app_state = prepare_state_dir("idea-cross-english-app");
+    let log = as_the_app(&app_state, &english(&app_state));
+    leave_idea("alpha", WORDS).expect("the idea is left on a tracker set up in English");
+    assert_eq!(ordered(lines(&log)), cli_calls, "the calls, in English");
+    let app_writes = writes_of_run(&app_state);
+    assert_eq!(
+        app_writes,
+        writes_of_run(&cli_state),
+        "the writes, in English"
+    );
+    assert_eq!(
+        cli_calls
+            .iter()
+            .filter(|call| call.ends_with("/labels?per_page=100&page=1"))
+            .count(),
+        1,
+        "one read of the labels: {cli_calls:?}"
+    );
+    let draft = regia_core::base_labels().remove(1);
+    let argv = app_writes
+        .iter()
+        .find(|write| write["argv"].get(1) == Some(&json!("create")))
+        .map(|write| write["argv"].to_string())
+        .expect("the issue");
+    assert!(
+        argv.contains(&format!("\"{}\"", draft.id)) && !argv.contains(&draft.name),
+        "{argv}"
+    );
 }

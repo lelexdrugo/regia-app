@@ -8,15 +8,17 @@
 //! The writes are data, [`InitWrite`], and go through the port [`InitWrites`]: the adapter turns each into its call to
 //! `gh`. Each write is one the plan asked for, so a second run on the tracker the first one left makes none.
 //!
-//! A label is created with its v1 name, color and description, whatever the user's language: the tracker's other
-//! writes still write the v1 name (#452); the plan finds a label by its v1 name or by its canonical id. The items of
-//! the skills stay a step for the user, with the command that installs them.
+//! A missing label is created in the language of the base labels the tracker has, with the format's color: with its v1
+//! name and description, the prototype's byte for byte, when one is there by its v1 name; with its English words when
+//! one is there by its id alone; when there is none, in the user's language, as `setup` creates it ([`LabelWords`]).
+//! The plan finds a label by its v1 name or by its canonical id, and its item keeps the v1 name. The items of the
+//! skills stay a step for the user, with the command that installs them.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use super::{
-    Action, ApplyFormat, FieldNode, FieldOption, GhSaid, InitError, InitReads, Item, Outcome, Plan,
-    PlanOptions, Scope, label_item, plan, vocabulary,
+    Action, ApplyFormat, FieldNode, FieldOption, GhSaid, InitError, InitReads, Item,
+    LabelsLanguage, Outcome, Plan, PlanOptions, Scope, label_item, plan, vocabulary,
 };
 use crate::v1::{base_labels, project_field_name, status_option_names};
 
@@ -108,6 +110,16 @@ pub struct Placeholders {
     pub option_ids: Vec<String>,
 }
 
+/// The words a missing base label is created with when the tracker has none by its v1 name, each by the label's id,
+/// a name and a description as the catalog gives them (`labels.ftl`): the English ones, for a tracker whose base labels
+/// are there by their ids; the user's language's, for a tracker that has none yet, as `setup` writes them. An id
+/// missing from a map is created with its v1 words.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct LabelWords {
+    pub english: BTreeMap<String, (String, String)>,
+    pub user: BTreeMap<String, (String, String)>,
+}
+
 /// Why the writes stopped.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum WriteFailure {
@@ -163,12 +175,14 @@ pub fn new_project_statuses() -> Vec<String> {
     vocabulary().apply.new_project_statuses
 }
 
-/// `apply`: the plan with the scope that writes (`options.writes` does not matter), then its writes. An error is a
-/// plan that cannot be computed, the first or the one after the writes.
+/// `apply`: the plan with the scope that writes (`options.writes` does not matter), then its writes, a missing label
+/// with `words` when the tracker has no base label by its v1 name. An error is a plan that cannot be computed, the
+/// first or the one after the writes.
 pub fn apply<P: InitReads + InitWrites>(
     options: &PlanOptions,
     dry_run: bool,
     placeholders: &Placeholders,
+    words: &LabelWords,
     port: &mut P,
 ) -> Result<Applied, InitError> {
     let options = PlanOptions {
@@ -192,6 +206,7 @@ pub fn apply<P: InitReads + InitWrites>(
     let mut writing = Writing {
         dry_run,
         placeholders,
+        words,
         format: vocabulary().apply,
         writes: Vec::new(),
     };
@@ -223,6 +238,7 @@ fn blocks(item: &Item) -> bool {
 struct Writing<'a> {
     dry_run: bool,
     placeholders: &'a Placeholders,
+    words: &'a LabelWords,
     format: ApplyFormat,
     writes: Vec<(String, InitWrite)>,
 }
@@ -264,12 +280,18 @@ impl Writing<'_> {
         for label in base_labels() {
             let item = label_item(&names, &label);
             if action(&item) == Some(Action::Create) {
+                let words = match found.labels_language {
+                    LabelsLanguage::Prototype => None,
+                    LabelsLanguage::English => self.words.english.get(&label.id),
+                    LabelsLanguage::None => self.words.user.get(&label.id),
+                };
+                let (name, description) = words.cloned().unwrap_or((label.name, label.description));
                 let write = InitWrite::CreateLabel {
                     owner: owner.clone(),
                     repo: repo.clone(),
-                    name: label.name,
+                    name,
                     color: label.color,
-                    description: label.description,
+                    description,
                 };
                 self.write(port, &item, write)?;
             }
@@ -750,12 +772,125 @@ mod tests {
         }
     }
 
+    /// The words of an Italian user, whose labels are the v1 ones, and English words that say so: the CLI takes them
+    /// from the catalog.
+    fn words() -> LabelWords {
+        let english = base_labels()
+            .into_iter()
+            .map(|label| {
+                let description = format!("English: {}", label.id);
+                (label.id.clone(), (label.id, description))
+            })
+            .collect();
+        let user = base_labels()
+            .into_iter()
+            .map(|label| (label.id, (label.name, label.description)))
+            .collect();
+        LabelWords { english, user }
+    }
+
+    /// The words of an English user.
+    fn english_words() -> LabelWords {
+        let words = words();
+        LabelWords {
+            user: words.english.clone(),
+            ..words
+        }
+    }
+
+    /// The label writes of a run, as name and description.
+    fn label_writes(world: &World) -> Vec<(String, String)> {
+        world
+            .writes
+            .iter()
+            .filter_map(|write| match write {
+                InitWrite::CreateLabel {
+                    name, description, ..
+                } => Some((name.clone(), description.clone())),
+                _ => None,
+            })
+            .collect()
+    }
+
+    /// An empty tracker of an English user gets the base labels by their ids, with their English descriptions, as
+    /// `setup` would give them; of an Italian user, the v1 ones. A second run writes nothing.
+    #[test]
+    fn an_empty_tracker_gets_the_labels_of_the_user_s_language() {
+        let english: Vec<(String, String)> = base_labels()
+            .into_iter()
+            .map(|label| (label.id.clone(), format!("English: {}", label.id)))
+            .collect();
+        let prototype: Vec<(String, String)> = base_labels()
+            .into_iter()
+            .map(|label| (label.name, label.description))
+            .collect();
+        for (words, expected) in [(english_words(), &english), (words(), &prototype)] {
+            let mut world = World::empty();
+            let applied =
+                apply(&options(None), false, &placeholders(), &words, &mut world).unwrap();
+            assert_eq!(applied.outcome, Applying::Done);
+            assert_eq!(&label_writes(&world), expected);
+            assert!(
+                applied.plan.ready(),
+                "the labels are found after the writes"
+            );
+            let again = apply(&options(None), false, &placeholders(), &words, &mut world).unwrap();
+            assert!(again.writes.is_empty(), "{:?}", again.writes);
+        }
+    }
+
+    /// A tracker that has its base labels in one language gets the missing ones in that language, whatever the user's:
+    /// in English when they are there by their ids, the v1 words, byte for byte the prototype's, when they are there by
+    /// their v1 names. A second run writes nothing.
+    #[test]
+    fn a_missing_label_is_created_in_the_language_of_the_tracker_s_labels() {
+        let missing = base_labels().remove(3);
+        for words in [words(), english_words()] {
+            let mut world = World {
+                labels: base_labels()
+                    .into_iter()
+                    .map(|label| label.id)
+                    .filter(|id| *id != missing.id)
+                    .collect(),
+                ..World::complete()
+            };
+            run_with(&mut world, &words);
+            assert_eq!(
+                label_writes(&world),
+                [(missing.id.clone(), format!("English: {}", missing.id))]
+            );
+            let mut world = World {
+                labels: base_labels()
+                    .into_iter()
+                    .map(|label| label.name)
+                    .filter(|name| *name != missing.name)
+                    .collect(),
+                ..World::complete()
+            };
+            run_with(&mut world, &words);
+            assert_eq!(
+                label_writes(&world),
+                [(missing.name.clone(), missing.description.clone())]
+            );
+        }
+    }
+
+    /// `apply` with `words`, done and ready, then again with nothing written.
+    fn run_with(world: &mut World, words: &LabelWords) {
+        let applied = apply(&options(None), false, &placeholders(), words, world).unwrap();
+        assert_eq!(applied.outcome, Applying::Done);
+        assert!(applied.plan.ready());
+        let writes = world.writes.len();
+        let again = apply(&options(None), false, &placeholders(), words, world).unwrap();
+        assert!(again.writes.is_empty() && world.writes.len() == writes);
+    }
+
     fn run(world: &mut World) -> Applied {
-        apply(&options(None), false, &placeholders(), world).expect("a plan")
+        apply(&options(None), false, &placeholders(), &words(), world).expect("a plan")
     }
 
     fn dry(world: &mut World) -> Applied {
-        apply(&options(None), true, &placeholders(), world).expect("a plan")
+        apply(&options(None), true, &placeholders(), &words(), world).expect("a plan")
     }
 
     fn items(applied: &Applied) -> Vec<&str> {
@@ -830,7 +965,14 @@ mod tests {
     fn another_owner_than_the_login_gets_the_repo_of_the_organization() {
         for (owner, organization) in [("an-org", true), ("ME", false)] {
             let mut world = World::empty();
-            let applied = apply(&options(Some(owner)), true, &placeholders(), &mut world).unwrap();
+            let applied = apply(
+                &options(Some(owner)),
+                true,
+                &placeholders(),
+                &words(),
+                &mut world,
+            )
+            .unwrap();
             let (_, first) = &applied.writes[0];
             assert_eq!(
                 *first,
@@ -1157,7 +1299,14 @@ mod tests {
                     scopes: Some(scopes.iter().map(|scope| (*scope).to_owned()).collect()),
                     ..World::empty()
                 };
-                let applied = apply(&options(None), dry_run, &placeholders(), &mut world).unwrap();
+                let applied = apply(
+                    &options(None),
+                    dry_run,
+                    &placeholders(),
+                    &words(),
+                    &mut world,
+                )
+                .unwrap();
                 let Applying::Blocked(blockers) = &applied.outcome else {
                     panic!("{scopes:?}: {:?}", applied.outcome)
                 };
@@ -1219,6 +1368,7 @@ mod tests {
         let writing = Writing {
             dry_run: true,
             placeholders: &placeholders(),
+            words: &words(),
             format: vocabulary().apply,
             writes: Vec::new(),
         };
@@ -1356,7 +1506,7 @@ mod tests {
             projects: Vec::new(),
             ..World::complete()
         });
-        let applied = apply(&options(None), false, &placeholders(), &mut world).unwrap();
+        let applied = apply(&options(None), false, &placeholders(), &words(), &mut world).unwrap();
         assert_eq!(
             applied.outcome,
             Applying::Failed(WriteFailure::NoNodeId {

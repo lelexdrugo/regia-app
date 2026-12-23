@@ -14,7 +14,7 @@ use std::path::{Path, PathBuf};
 
 use regia_core::{
     ConfigFile, FieldError, Maturity, Mirror, Registry, Status, Task, Tracker, TrackerBinding,
-    TrackerConfigV1, TrackerError, V1Error, config_file, created_issue_number,
+    TrackerConfigV1, TrackerError, TrackerLabels, V1Error, config_file, created_issue_number,
 };
 use regia_github::GhTracker;
 use regia_identity::{config_dir, state_dir};
@@ -212,9 +212,12 @@ pub fn leave_on(
     if count >= SUB_ISSUE_CAP {
         return Err(IdeaError::ParentFull { parent, count });
     }
+    let names = TrackerLabels::new(tracker);
     let labels = [
         binding.project_label(project),
-        binding.maturity_label(Maturity::Draft).to_owned(),
+        binding
+            .maturity_label_on(Maturity::Draft, names.names())
+            .to_owned(),
     ];
     let printed = tracker.create_issue(&title, text, &labels)?;
     let number = created_issue_number(&printed).ok_or_else(|| {

@@ -645,6 +645,66 @@ fn labels_of_a_tracker_set_up_in_english_are_found_by_plan_and_apply() {
     }
 }
 
+/// `init apply` creates a missing base label in the language of the base labels the repo has: on a repo with none, in
+/// the user's language, English here, by the labels' ids and English descriptions; on a repo with some by their v1
+/// names, with the v1 words of the two it lacks, the prototype's writes, for an English user too. A dry run says them.
+#[test]
+fn apply_creates_a_missing_label_in_the_language_of_the_repo_s_labels() {
+    let args = apply_args(&["--destination", "out.json", "--dry-run", "--json"]);
+    let english = || vec![(env_var("LANG"), OsString::from("en"))];
+    let label_commands = |output: &Output| -> Vec<String> {
+        let printed: Value = serde_json::from_slice(&output.stdout).unwrap();
+        printed["writes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|write| write["command"].as_str())
+            .filter(|command| command.contains("/labels "))
+            .map(str::to_owned)
+            .collect()
+    };
+    let none = responses_changed("init-apply-dry-run", |responses| {
+        responses["rest"]["GET repos/example/tracker/labels?per_page=100&page=1"]["body"] =
+            json!([{"name": format!("{}alpha", regia_core::project_label_prefix())}]);
+    });
+    let (output, state) = run_with("native-apply-english-labels", &args, &none, |_| english());
+    assert_eq!(
+        output.status.code(),
+        Some(0),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let commands = label_commands(&output);
+    let labels = regia_core::base_labels();
+    assert_eq!(commands.len(), labels.len(), "{commands:?}");
+    for (command, label) in commands.iter().zip(&labels) {
+        assert!(
+            command.contains(&format!("-f name={} -f color={} ", label.id, label.color))
+                && !command.contains(&label.description),
+            "{command}"
+        );
+    }
+    let _ = fs::remove_dir_all(&state);
+    let recorded = responses_of("init-apply-dry-run");
+    let (output, state) = run_with("native-apply-v1-labels", &args, &recorded, |_| english());
+    let missing: Vec<String> = labels
+        .iter()
+        .skip(3)
+        .map(|label| {
+            format!(
+                "-f name={} -f color={} -f description={}",
+                label.name, label.color, label.description
+            )
+        })
+        .collect();
+    let commands = label_commands(&output);
+    assert_eq!(commands.len(), 2, "{commands:?}");
+    for (command, words) in commands.iter().zip(&missing) {
+        assert!(command.ends_with(words.as_str()), "{command}");
+    }
+    let _ = fs::remove_dir_all(&state);
+}
+
 /// `test_a_secco_non_chiama_la_porta_di_scrittura_e_elenca_le_scritture`, `test_la_skill_non_si_tocca_e_si_segnala_il_comando`
 /// and `test_le_voci_manuali_si_stampano_e_basta`, in text: a dry run prints each write it would make with its command
 /// line, as the prototype recorded them, then each step left to the user, the skill's included, and nothing else.

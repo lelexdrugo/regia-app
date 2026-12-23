@@ -337,9 +337,20 @@ fn differences(case: &Case, run: &CliRun) -> Vec<String> {
         }
     }
     if let Some((_, calls)) = CALLS.iter().find(|(name, _)| *name == case.name) {
-        let (walk, rust) = walk_and_reads(&gh_calls(&run.state, "fake-gh/calls.log"));
+        let (labels, rest): (Vec<String>, Vec<String>) = gh_calls(&run.state, "fake-gh/calls.log")
+            .into_iter()
+            .partition(|call| is_label_read(call));
+        let (walk, rust) = walk_and_reads(&rest);
         if rust != *calls {
             out.push(format!("gh calls: rust {rust:?}, expected {calls:?}"));
+        }
+        let creates = calls.contains(&"issue create");
+        if labels.len() != usize::from(creates) {
+            out.push(format!(
+                "gh calls: {} reads of the labels, for {} issue created",
+                labels.len(),
+                usize::from(creates)
+            ));
         }
         let pages = calls
             .iter()
@@ -353,6 +364,12 @@ fn differences(case: &Case, run: &CliRun) -> Vec<String> {
         }
     }
     out
+}
+
+/// The product's own read of the repo's labels, before a write that names a base label, which the prototype never made:
+/// the comparisons leave it out, and count it apart.
+fn is_label_read(call: &str) -> bool {
+    call.starts_with("api GET repos/") && call.contains("/labels?")
 }
 
 /// The calls of a run apart: the walk of the cursors, the product's own light read of the list before its pages

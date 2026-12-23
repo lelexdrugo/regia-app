@@ -323,6 +323,14 @@ pub trait Tracker {
         Err(not_written(format!("the label {name}")))
     }
 
+    /// The names of the repo's labels, every page of them: which name of a base label the tracker has, for a write
+    /// that gives it one ([`TrackerLabels`]).
+    fn label_names(&self) -> Result<BTreeSet<String>, TrackerError> {
+        Err(TrackerError::Unavailable(
+            "this tracker does not read the repo's labels".to_owned(),
+        ))
+    }
+
     /// Replaces the body of issue `number`.
     fn edit_body(&self, number: u64, body: &str) -> Result<(), TrackerError> {
         let _ = body;
@@ -339,6 +347,33 @@ pub trait Tracker {
     /// Adds `topic` to the topics of the repo `full`.
     fn add_repo_topic(&self, full: &str, topic: &str) -> Result<(), TrackerError> {
         Err(not_written(format!("the topic {topic} of {full}")))
+    }
+}
+
+/// The names of the tracker's labels for the writes of one command: read at most once, and only when a write asks
+/// for them, since the name a base label is written with is the one the tracker has
+/// ([`TrackerBinding::objective_label_on`](crate::TrackerBinding::objective_label_on) and its siblings). A read that
+/// fails gives no names and says nothing: the v1 name is written, as before the read, and what the tracker says of it is
+/// the write's error.
+pub struct TrackerLabels<'a> {
+    tracker: &'a dyn Tracker,
+    names: std::cell::OnceCell<Option<BTreeSet<String>>>,
+}
+
+impl<'a> TrackerLabels<'a> {
+    #[must_use]
+    pub fn new(tracker: &'a dyn Tracker) -> Self {
+        Self {
+            tracker,
+            names: std::cell::OnceCell::new(),
+        }
+    }
+
+    /// The names, read the first time they are asked for; `None` when that read failed.
+    pub fn names(&self) -> Option<&BTreeSet<String>> {
+        self.names
+            .get_or_init(|| self.tracker.label_names().ok())
+            .as_ref()
     }
 }
 
@@ -448,6 +483,43 @@ mod tests {
             None
         );
         assert_eq!(created_issue_number("  \n"), None);
+    }
+
+    /// The names of the tracker's labels are read once, at the first ask, and a read that fails is no names.
+    #[test]
+    fn the_tracker_s_labels_are_read_once_and_only_when_asked() {
+        struct Labels {
+            answer: Result<Vec<&'static str>, ()>,
+            reads: std::cell::Cell<u32>,
+        }
+        impl Tracker for Labels {
+            fn open_issues(&self) -> Result<Vec<RawIssue>, TrackerError> {
+                Ok(Vec::new())
+            }
+            fn label_names(&self) -> Result<BTreeSet<String>, TrackerError> {
+                self.reads.set(self.reads.get() + 1);
+                self.answer
+                    .clone()
+                    .map(|names| names.into_iter().map(str::to_owned).collect())
+                    .map_err(|()| TrackerError::Unavailable("gh: no".to_owned()))
+            }
+        }
+        let tracker = Labels {
+            answer: Ok(vec!["parked", "bug"]),
+            reads: std::cell::Cell::new(0),
+        };
+        let labels = TrackerLabels::new(&tracker);
+        assert_eq!(tracker.reads.get(), 0, "nothing read before the ask");
+        assert!(labels.names().is_some_and(|names| names.contains("parked")));
+        assert!(labels.names().is_some());
+        assert_eq!(tracker.reads.get(), 1, "one read");
+        let failing = Labels {
+            answer: Err(()),
+            reads: std::cell::Cell::new(0),
+        };
+        let labels = TrackerLabels::new(&failing);
+        assert!(labels.names().is_none() && labels.names().is_none());
+        assert_eq!(failing.reads.get(), 1, "a failed read is not tried again");
     }
 
     #[test]
