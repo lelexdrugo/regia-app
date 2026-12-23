@@ -1,0 +1,29 @@
+{
+  "_note": "Synthetic. #4 from alpha to beta with the field configured: its labels, its parent #2, then the value beta on its item. JSON, nothing on stderr.",
+  "scenario": "tracker",
+  "args": [
+    "task",
+    "move",
+    "4",
+    "--project",
+    "beta",
+    "--json"
+  ],
+  "python": [
+    "--json",
+    "task",
+    "sposta",
+    "4",
+    "--progetto",
+    "beta"
+  ],
+  "tracker": {
+    "progetto_field_id": "FIELD_PROJECT_FIXTURE",
+    "progetto_options": {
+      "alpha": "opt-project-alpha",
+      "beta": "opt-project-beta"
+    }
+  },
+  "tracker_after": true,
+  "gh_calls": true
+}

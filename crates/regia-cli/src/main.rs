@@ -5,6 +5,7 @@ mod comment;
 mod controller;
 mod declare;
 mod dossier;
+mod field;
 mod init;
 mod moviola;
 mod plan;
@@ -151,7 +152,7 @@ struct BudgetArgs {
 }
 
 /// The commands of the table this binary implements besides its own subcommands.
-const NATIVE_THROUGH_THE_TABLE: [&str; 34] = [
+const NATIVE_THROUGH_THE_TABLE: [&str; 35] = [
     "check",
     "checkpoint",
     "comment",
@@ -163,6 +164,7 @@ const NATIVE_THROUGH_THE_TABLE: [&str; 34] = [
     "projects",
     "project new",
     "project set",
+    "project mirror",
     "setup",
     "task show",
     "task list",

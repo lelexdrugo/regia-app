@@ -472,7 +472,7 @@ fn python_path(path: &Path) -> String {
 /// Writes `text` at `path` as the prototype does: into a new temporary file beside it, flushed to the disk, then
 /// moved into its place, so a reader finds the old file or the new one, never half of one. The folder is created if
 /// it is missing; a temporary file that could not be moved is removed.
-fn write_atomically(path: &Path, text: &str) -> io::Result<()> {
+pub(crate) fn write_atomically(path: &Path, text: &str) -> io::Result<()> {
     let folder = match path.parent() {
         Some(parent) if !parent.as_os_str().is_empty() => parent.to_path_buf(),
         _ => PathBuf::from("."),

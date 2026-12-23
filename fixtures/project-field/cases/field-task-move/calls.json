@@ -1,0 +1,34 @@
+[
+  {
+    "argv": [
+      "issue",
+      "edit",
+      "4",
+      "--repo",
+      "example/tracker",
+      "--add-label",
+      "progetto:beta",
+      "--remove-label",
+      "progetto:alpha"
+    ],
+    "stdin": null
+  },
+  {
+    "arguments": "input:{issueId:$p,subIssueId:$c,replaceParent:true}",
+    "mutation": "addSubIssue",
+    "variables": {
+      "c": "ISSUE_4",
+      "p": "ISSUE_2"
+    }
+  },
+  {
+    "arguments": "input:{projectId:$p,itemId:$i,fieldId:$f,value:{singleSelectOptionId:$o}}",
+    "mutation": "updateProjectV2ItemFieldValue",
+    "variables": {
+      "f": "FIELD_PROJECT_FIXTURE",
+      "i": "ITEM_4",
+      "o": "opt-project-beta",
+      "p": "PROJECT_FIXTURE"
+    }
+  }
+]

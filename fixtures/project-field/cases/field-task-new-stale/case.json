@@ -1,0 +1,81 @@
+{
+  "_note": "Synthetic. tracker.json has a stale id for alpha's option, which the tracker refuses: the field is read again, its ids are written into tracker.json, and the value is written again with the id the tracker has. JSON, nothing on stderr.",
+  "scenario": "tracker",
+  "args": [
+    "task",
+    "new",
+    "--project",
+    "alpha",
+    "--title",
+    "a new task",
+    "--body",
+    "A body.",
+    "--maturity",
+    "ready",
+    "--status",
+    "approved",
+    "--json"
+  ],
+  "python": [
+    "--json",
+    "task",
+    "new",
+    "--progetto",
+    "alpha",
+    "--titolo",
+    "a new task",
+    "--corpo",
+    "A body.",
+    "--maturita",
+    "pronto",
+    "--stato",
+    "Approvato"
+  ],
+  "gh": {
+    "cli": {
+      "issue create": "https://tracker.invalid/issues/20\n"
+    },
+    "issues": {
+      "20": {
+        "id": "ISSUE_20",
+        "state": "OPEN",
+        "subIssues": {
+          "totalCount": 0
+        }
+      }
+    },
+    "nodes": {
+      "ISSUE_20": {
+        "projectItems": {
+          "nodes": [
+            {
+              "id": "ITEM_20",
+              "project": {
+                "id": "PROJECT_FIXTURE"
+              }
+            }
+          ]
+        }
+      }
+    },
+    "mutation_errors": {
+      "updateProjectV2ItemFieldValue": [
+        {
+          "when": {
+            "o": "opt-stale-alpha"
+          },
+          "message": "Could not resolve to a node with the global id of 'opt-stale-alpha'"
+        }
+      ]
+    }
+  },
+  "tracker": {
+    "progetto_field_id": "FIELD_PROJECT_FIXTURE",
+    "progetto_options": {
+      "alpha": "opt-stale-alpha",
+      "beta": "opt-project-beta"
+    }
+  },
+  "tracker_after": true,
+  "gh_calls": true
+}

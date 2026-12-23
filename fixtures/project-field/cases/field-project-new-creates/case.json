@@ -1,0 +1,75 @@
+{
+  "_note": "Synthetic. Project gamma in a Project with no field «Progetto», and tracker.json without its keys: the field is created with the option gamma, its ids go into tracker.json as two new keys at the end, then #20 gets the value. Text, nothing on stderr.",
+  "scenario": "no-field",
+  "args": [
+    "project",
+    "new",
+    "--id",
+    "gamma",
+    "--title",
+    "a new project",
+    "--objective",
+    "An objective.",
+    "--definition-of-done",
+    "Done when it is done."
+  ],
+  "python": [
+    "progetto",
+    "new",
+    "--id",
+    "gamma",
+    "--titolo",
+    "a new project",
+    "--obiettivo",
+    "An objective.",
+    "--fatto",
+    "Done when it is done."
+  ],
+  "gh": {
+    "cli": {
+      "issue create": "https://tracker.invalid/issues/20\n"
+    },
+    "issues": {
+      "20": {
+        "id": "ISSUE_20",
+        "state": "OPEN",
+        "subIssues": {
+          "totalCount": 0
+        }
+      }
+    },
+    "nodes": {
+      "ISSUE_20": {
+        "projectItems": {
+          "nodes": [
+            {
+              "id": "ITEM_20",
+              "project": {
+                "id": "PROJECT_FIXTURE"
+              }
+            }
+          ]
+        }
+      }
+    },
+    "mutations": {
+      "createProjectV2Field": {
+        "createProjectV2Field": {
+          "projectV2Field": {
+            "id": "FIELD_PROJECT_FIXTURE",
+            "options": [
+              {
+                "id": "opt-project-gamma",
+                "name": "gamma",
+                "color": "BLUE",
+                "description": ""
+              }
+            ]
+          }
+        }
+      }
+    }
+  },
+  "tracker_after": true,
+  "gh_calls": true
+}

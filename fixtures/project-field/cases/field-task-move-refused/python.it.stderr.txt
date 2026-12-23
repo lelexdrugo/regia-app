@@ -1,0 +1,1 @@
+avviso: campo «Progetto» non scritto (the item is archived); l'etichetta progetto:beta resta la fonte, `regia progetto riempi` lo riallinea

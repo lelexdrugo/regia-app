@@ -1,0 +1,96 @@
+{
+  "_note": "Synthetic. Project gamma, with no folder: after the objective #20 and its status, the field gets the option gamma, sent with the two it had, ids, colors and descriptions kept, and the next color; its ids go into tracker.json, gamma last; then #20 gets the value gamma. JSON, nothing on stderr.",
+  "scenario": "tracker",
+  "args": [
+    "project",
+    "new",
+    "--id",
+    "gamma",
+    "--title",
+    "a new project",
+    "--objective",
+    "An objective.",
+    "--definition-of-done",
+    "Done when it is done.",
+    "--json"
+  ],
+  "python": [
+    "--json",
+    "progetto",
+    "new",
+    "--id",
+    "gamma",
+    "--titolo",
+    "a new project",
+    "--obiettivo",
+    "An objective.",
+    "--fatto",
+    "Done when it is done."
+  ],
+  "gh": {
+    "cli": {
+      "issue create": "https://tracker.invalid/issues/20\n"
+    },
+    "issues": {
+      "20": {
+        "id": "ISSUE_20",
+        "state": "OPEN",
+        "subIssues": {
+          "totalCount": 0
+        }
+      }
+    },
+    "nodes": {
+      "ISSUE_20": {
+        "projectItems": {
+          "nodes": [
+            {
+              "id": "ITEM_20",
+              "project": {
+                "id": "PROJECT_FIXTURE"
+              }
+            }
+          ]
+        }
+      }
+    },
+    "mutations": {
+      "updateProjectV2Field": {
+        "updateProjectV2Field": {
+          "projectV2Field": {
+            "id": "FIELD_PROJECT_FIXTURE",
+            "options": [
+              {
+                "id": "opt-project-alpha",
+                "name": "alpha",
+                "color": "BLUE",
+                "description": ""
+              },
+              {
+                "id": "opt-project-beta",
+                "name": "beta",
+                "color": "GREEN",
+                "description": ""
+              },
+              {
+                "id": "opt-project-gamma",
+                "name": "gamma",
+                "color": "ORANGE",
+                "description": ""
+              }
+            ]
+          }
+        }
+      }
+    }
+  },
+  "tracker": {
+    "progetto_field_id": "FIELD_PROJECT_FIXTURE",
+    "progetto_options": {
+      "alpha": "opt-project-alpha",
+      "beta": "opt-project-beta"
+    }
+  },
+  "tracker_after": true,
+  "gh_calls": true
+}

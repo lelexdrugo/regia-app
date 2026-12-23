@@ -1,7 +1,8 @@
 //! Local only. Expands each synthetic scenario into GraphQL responses, writes each case's state rows,
 //! runs the Python prototype on them through the fake `gh`, at the fixtures' fixed instant, and stores
 //! its raw output: JSON or text, its stderr if any, the writes it made to the tracker, and for a case
-//! that asks, the rows of the state database after the run. The prototype is not modified and the real
+//! that asks, the rows of the state database after the run, the text of its `tracker.json` after the run, and
+//! its calls to `gh`, reads included. The prototype is not modified and the real
 //! tracker is never read: a scenario's URLs must come back, or
 //! recording stops, and so does an exit code other than the case's or an argv other than the one it
 //! expects. `--family` records only the families named, so a slice leaves the others' files alone.
@@ -721,6 +722,22 @@ fn main() {
             files
         });
         replace(&case.dir.join("written.json"), written);
+        replace(
+            &case.dir.join("tracker_after.json"),
+            case.spec.tracker_after.then(|| {
+                let path = state.join("tracker.json");
+                Value::String(
+                    fs::read_to_string(&path)
+                        .unwrap_or_else(|error| panic!("{}: {error}", path.display())),
+                )
+            }),
+        );
+        replace(
+            &case.dir.join("gh_calls.json"),
+            case.spec
+                .gh_calls
+                .then(|| json!(calls.lines().collect::<Vec<_>>())),
+        );
         // What the case keeps on disk, its inputs too: a scenario's title that no output prints is in the
         // responses, and goes wherever the repo goes.
         let held = foreign_urls_in_tree(&case.dir, &[URL_PREFIX, &owner_url])

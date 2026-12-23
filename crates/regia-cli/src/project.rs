@@ -5,8 +5,9 @@
 //! Each calls the tracker as the prototype does, reads included and in the same order, and checks its arguments where
 //! the prototype checks them, some only after the read of the open issues. `project new` records its line in the sessions'
 //! log after the parser's checks and before its own, with the id as given (#445/V5); the other two record none, as in
-//! the prototype. One part of the prototype is not here: the Project's field that mirrors the project label, which its `project new`
-//! fills last, belongs to #454, and a warning says the label stays the source.
+//! the prototype. `project new` then gives the Project's field that mirrors the project label the new project's option,
+//! and its Objective the value, as the prototype does (`crate::field`, #454); a failure there is a warning, and the
+//! project is made all the same.
 
 use std::fs;
 use std::path::{Component, Path, PathBuf};
@@ -121,6 +122,8 @@ pub(crate) fn run(command: &str, args: &[String], catalog: &Catalog) -> Option<R
         "setup" => parse::<SetupArgs>(command, args).map(|_| setup(catalog)),
         "project new" => parse::<NewArgs>(command, args).map(|args| new(&args, catalog)),
         "project set" => parse::<SetArgs>(command, args).map(|args| set(&args, catalog)),
+        "project mirror" => parse::<crate::field::MirrorArgs>(command, args)
+            .map(|args| crate::field::mirror(&args, catalog)),
         _ => return None,
     };
     Some(outcome.unwrap_or_else(Ok))
@@ -320,9 +323,13 @@ fn new(args: &NewArgs, catalog: &Catalog) -> Result<u8, String> {
     let number = created_issue_number(&printed)
         .ok_or_else(|| format!("gh issue create printed no issue's URL: {printed}"))?;
     set_status(&tracker, &binding, number, Status::Approved)?;
-    eprintln!(
-        "{}",
-        catalog.message_with("project-new-field-not-written", "project", &id)
+    crate::field::mirror_new_project(
+        &tracker,
+        &binding,
+        config.project_field.clone(),
+        number,
+        &id,
+        catalog,
     );
     let clock = Clock::read()?;
     let created = if args.folder.is_empty() {

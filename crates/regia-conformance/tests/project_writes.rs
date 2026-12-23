@@ -5,10 +5,9 @@
 //!   `project-set-levers`, `project-set-dry-text`), gives the prototype's exit code; its JSON through the table, or
 //!   its Italian text; its writes to the tracker, in order; the dossier's repo after the run; and the files of the
 //!   scaffold, byte for byte after the declared `lf`. stderr is each side's own words: both empty or both not.
+//!   The Project's field «Progetto», the last step of `project new`, is compared as the rest since #454: its calls, its
+//!   writes and its warning, which the prototype prints where the fake has no answer for the field's update.
 //! - **What differs, and why** (each declared here and nowhere else):
-//!   - the Project's field «Progetto», the prototype's last step of `project new`, is #454's: its calls and writes
-//!     are a suffix of the prototype's, which the product does not make, and it warns instead. Where the prototype's
-//!     mirror succeeded (`project-new-repo`) its stderr is empty and the product's is that warning;
 //!   - the scaffold has two additions of #452, the moviola's folder and its rule: one more file written and listed,
 //!     and one more line in `git status`;
 //!   - the dossier's `AGENTS.md` and `CLAUDE.md` in its root (#539 of the dossier) are newer than the recordings of
@@ -55,12 +54,6 @@ const RECORDED_BEFORE: [&str; 4] = [
     "project-set-dry-text",
 ];
 
-/// The cases whose recording has the prototype's mirror succeed: its stderr is empty.
-const MIRRORED: [&str; 1] = ["project-new-repo"];
-
-/// The id the recorder gives the Project's field «Progetto».
-const PROJECT_FIELD: &str = "FIELD_PROJECT_FIXTURE";
-
 /// The rule of the moviola, the scaffold's last file, under the dossier.
 const MOVIOLA_RULE: &str = ".regia/moviola/.gitignore";
 
@@ -68,8 +61,8 @@ const MOVIOLA_RULE: &str = ".regia/moviola/.gitignore";
 /// (#539 of the dossier, 26/11): their recordings have neither file.
 const RECORDED_BEFORE_THE_ROOT: [&str; 2] = ["project-writes", "project"];
 
-/// The calls to `gh` of some cases, reads included, by kind as the fake logs them: what the prototype made, up to
-/// its mirror. The cross test checks every case against the prototype's own.
+/// The calls to `gh` of some cases, reads included, by kind as the fake logs them: what the prototype made, the
+/// mirror of the project label last. The cross test checks every case against the prototype's own.
 const CALLS: [(&str, &[&str]); 8] = [
     ("project-new-bad-id", &[]),
     ("project-new-repo-no-folder", &["issues 0"]),
@@ -82,6 +75,8 @@ const CALLS: [(&str, &[&str]); 8] = [
             "issue 10",
             "node ISSUE_10",
             "mutation updateProjectV2ItemFieldValue",
+            "node PROJECT_FIXTURE",
+            "mutation updateProjectV2Field",
         ],
     ),
     (
@@ -95,6 +90,8 @@ const CALLS: [(&str, &[&str]); 8] = [
             "issue 10",
             "node ISSUE_10",
             "mutation updateProjectV2ItemFieldValue",
+            "node PROJECT_FIXTURE",
+            "mutation updateProjectV2Field",
         ],
     ),
     ("project-set-nothing", &[]),
@@ -148,29 +145,6 @@ fn raw_writes(run: &CliRun) -> Vec<Value> {
                 .map_or_else(|| write.clone(), |dossier| unplace_json(&write, dossier))
         })
         .collect()
-}
-
-/// Whether a write is the mirror's: the field «Progetto» created or given an option, or an item given its value.
-fn is_mirror_write(write: &Value) -> bool {
-    match write["mutation"].as_str() {
-        Some("createProjectV2Field" | "updateProjectV2Field") => true,
-        Some("updateProjectV2ItemFieldValue") => write["variables"]["f"] == PROJECT_FIELD,
-        _ => false,
-    }
-}
-
-/// The prototype's writes up to its mirror, and an error if a write after the mirror's first is not the mirror's.
-fn without_mirror(writes: &[Value]) -> Result<Vec<Value>, String> {
-    let at = writes
-        .iter()
-        .position(is_mirror_write)
-        .unwrap_or(writes.len());
-    match writes[at..].iter().find(|write| !is_mirror_write(write)) {
-        Some(other) => Err(format!(
-            "a write after the mirror is not the mirror's: {other}"
-        )),
-        None => Ok(writes[..at].to_vec()),
-    }
 }
 
 /// A path of the scaffold with `/` for its separators.
@@ -283,22 +257,18 @@ fn differences(case: &Case, run: &CliRun) -> Vec<String> {
     }
     let python_stderr = !case.recorded_stderr().trim().is_empty();
     let rust_stderr = !run.stderr.trim().is_empty();
-    let expected_stderr = python_stderr || MIRRORED.contains(&case.name.as_str());
-    if rust_stderr != expected_stderr {
+    if rust_stderr != python_stderr {
         out.push(format!(
             "stderr: rust {:?}, python {:?}",
             run.stderr,
             case.recorded_stderr()
         ));
     }
-    match without_mirror(&case.writes()) {
-        Ok(python) => out.extend(
-            json_diff(&Value::Array(raw_writes(run)), &Value::Array(python))
-                .into_iter()
-                .map(|line| format!("writes {line}")),
-        ),
-        Err(error) => out.push(error),
-    }
+    out.extend(
+        json_diff(&Value::Array(raw_writes(run)), &Value::Array(case.writes()))
+            .into_iter()
+            .map(|line| format!("writes {line}")),
+    );
     if let (Some(python), Some(mut rust)) = (case.dossier_after(), run.dossier_after.clone()) {
         if added && let Some(Value::Array(status)) = rust.get_mut("status") {
             status.retain(|line| line.as_str() != Some(&format!("?? {MOVIOLA_RULE}")));
@@ -387,8 +357,7 @@ fn every_case_natively_gives_the_prototype_s_outcome() {
     }
 }
 
-/// The controls: one byte of a model, or two writes swapped in the recording, is a difference; and a write after
-/// the mirror's first that is not the mirror's is an error, never a part of the suffix.
+/// The controls: one byte of a model, or two writes swapped in the recording, is a difference.
 #[test]
 fn a_byte_of_the_scaffold_or_a_write_out_of_order_fails_the_comparison() {
     let case = Case::named("project-new-scaffold");
@@ -420,16 +389,8 @@ fn a_byte_of_the_scaffold_or_a_write_out_of_order_fails_the_comparison() {
     );
     let mut swapped = case.writes();
     swapped.swap(0, 1);
-    let shown = json_diff(
-        &Value::Array(raw_writes(&run)),
-        &Value::Array(without_mirror(&swapped).unwrap()),
-    );
+    let shown = json_diff(&Value::Array(raw_writes(&run)), &Value::Array(swapped));
     assert!(!shown.is_empty(), "a swap must show");
-    let mirror = json!({"mutation": "updateProjectV2Field", "variables": {}, "arguments": ""});
-    assert!(
-        without_mirror(&[mirror, case.writes()[0].clone()]).is_err(),
-        "nothing but the mirror after it"
-    );
 }
 
 /// V20: every repo is created private, with no other visibility; the control with `--public` fails.
@@ -760,19 +721,8 @@ fn prototype_run(home: &Path, case: &Case, dir: &Path) -> (Option<i32>, String) 
     )
 }
 
-/// The calls of the mirror, which the prototype makes last: the read of the Project's fields, then its writes and
-/// the reads before them.
-fn is_mirror_call(call: &str) -> bool {
-    call == "node PROJECT_FIXTURE"
-        || call.starts_with("mutation updateProjectV2Field")
-        || call.starts_with("mutation createProjectV2Field")
-        || call.starts_with("issue ")
-        || call.starts_with("node ISSUE_")
-        || call == "mutation updateProjectV2ItemFieldValue"
-}
-
-/// The calls: the prototype, run on each case, calls `gh` as the product does, reads included, in the same order, up
-/// to its mirror, which starts with the read of the Project's fields; and writes the same up to it.
+/// The calls: the prototype, run on each case, calls `gh` as the product does, reads included, in the same order, the
+/// mirror of the project label included; and writes the same.
 #[test]
 #[ignore = "needs a copy of the prototype in REGIA_HOME"]
 fn the_prototype_calls_gh_as_the_product_does_on_each_case() {
@@ -790,25 +740,12 @@ fn the_prototype_calls_gh_as_the_product_does_on_each_case() {
         let rust = native(&format!("native-calls-{}", case.name), &case);
         let (_, rust_calls) = walk_and_reads(&gh_calls(&rust.state, "fake-gh/calls.log"));
         let python_calls = gh_calls(&dir, "python-calls.log");
-        assert!(
-            python_calls.starts_with(&rust_calls),
+        assert_eq!(
+            rust_calls, python_calls,
             "{}: the calls\nrust   {rust_calls:?}\npython {python_calls:?}",
             case.name
         );
-        let rest = &python_calls[rust_calls.len()..];
-        assert!(
-            rest.first()
-                .is_none_or(|first| first == "node PROJECT_FIXTURE"),
-            "{}: the mirror starts with the fields: {rest:?}",
-            case.name
-        );
-        assert!(
-            rest.iter().all(|call| is_mirror_call(call)),
-            "{}: only the mirror after: {rest:?}",
-            case.name
-        );
-        let python_writes = without_mirror(&writes_of_run(&dir))
-            .unwrap_or_else(|error| panic!("{}: {error}", case.name));
+        let python_writes = writes_of_run(&dir);
         let python_writes: Vec<Value> = match case.spec.dossier.as_ref() {
             Some(_) => python_writes
                 .iter()
@@ -824,11 +761,10 @@ fn the_prototype_calls_gh_as_the_product_does_on_each_case() {
             case.name
         );
         report.push(format!(
-            "{}: exit {:?}, {} calls of the product, {} of the mirror after them",
+            "{}: exit {:?}, {} calls",
             case.name,
             exit,
-            rust_calls.len(),
-            rest.len()
+            rust_calls.len()
         ));
     }
     println!("{}", report.join("\n"));

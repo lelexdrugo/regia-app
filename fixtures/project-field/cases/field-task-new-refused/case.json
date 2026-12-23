@@ -1,0 +1,79 @@
+{
+  "_note": "Synthetic. As field-task-new, and the tracker refuses the value: the field is read again, its ids are those of tracker.json, so nothing is written to the file and the value is not tried again. The task is made all the same and goes under #1: a warning on stderr, exit 0. Text.",
+  "scenario": "tracker",
+  "args": [
+    "task",
+    "new",
+    "--project",
+    "alpha",
+    "--title",
+    "a new task",
+    "--body",
+    "A body.",
+    "--maturity",
+    "ready",
+    "--status",
+    "approved"
+  ],
+  "python": [
+    "task",
+    "new",
+    "--progetto",
+    "alpha",
+    "--titolo",
+    "a new task",
+    "--corpo",
+    "A body.",
+    "--maturita",
+    "pronto",
+    "--stato",
+    "Approvato"
+  ],
+  "gh": {
+    "cli": {
+      "issue create": "https://tracker.invalid/issues/20\n"
+    },
+    "issues": {
+      "20": {
+        "id": "ISSUE_20",
+        "state": "OPEN",
+        "subIssues": {
+          "totalCount": 0
+        }
+      }
+    },
+    "nodes": {
+      "ISSUE_20": {
+        "projectItems": {
+          "nodes": [
+            {
+              "id": "ITEM_20",
+              "project": {
+                "id": "PROJECT_FIXTURE"
+              }
+            }
+          ]
+        }
+      }
+    },
+    "mutation_errors": {
+      "updateProjectV2ItemFieldValue": [
+        {
+          "when": {
+            "f": "FIELD_PROJECT_FIXTURE"
+          },
+          "message": "the option was deleted"
+        }
+      ]
+    }
+  },
+  "tracker": {
+    "progetto_field_id": "FIELD_PROJECT_FIXTURE",
+    "progetto_options": {
+      "alpha": "opt-project-alpha",
+      "beta": "opt-project-beta"
+    }
+  },
+  "tracker_after": true,
+  "gh_calls": true
+}

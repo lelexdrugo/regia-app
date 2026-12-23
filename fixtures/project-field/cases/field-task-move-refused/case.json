@@ -1,0 +1,39 @@
+{
+  "_note": "Synthetic. As field-task-move, and the tracker refuses the value: the field is read again, nothing changes, a warning on stderr; the task has moved all the same, exit 0. Text.",
+  "scenario": "tracker",
+  "args": [
+    "task",
+    "move",
+    "4",
+    "--project",
+    "beta"
+  ],
+  "python": [
+    "task",
+    "sposta",
+    "4",
+    "--progetto",
+    "beta"
+  ],
+  "gh": {
+    "mutation_errors": {
+      "updateProjectV2ItemFieldValue": [
+        {
+          "when": {
+            "f": "FIELD_PROJECT_FIXTURE"
+          },
+          "message": "the item is archived"
+        }
+      ]
+    }
+  },
+  "tracker": {
+    "progetto_field_id": "FIELD_PROJECT_FIXTURE",
+    "progetto_options": {
+      "alpha": "opt-project-alpha",
+      "beta": "opt-project-beta"
+    }
+  },
+  "tracker_after": true,
+  "gh_calls": true
+}

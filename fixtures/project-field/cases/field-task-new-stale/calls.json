@@ -1,0 +1,57 @@
+[
+  {
+    "argv": [
+      "issue",
+      "create",
+      "--repo",
+      "example/tracker",
+      "--title",
+      "a new task",
+      "--body-file",
+      "-",
+      "--label",
+      "progetto:alpha",
+      "--label",
+      "maturità:pronto"
+    ],
+    "stdin": "A body."
+  },
+  {
+    "arguments": "input:{projectId:$p,itemId:$i,fieldId:$f,value:{singleSelectOptionId:$o}}",
+    "mutation": "updateProjectV2ItemFieldValue",
+    "variables": {
+      "f": "FIELD_FIXTURE",
+      "i": "ITEM_20",
+      "o": "opt-c3",
+      "p": "PROJECT_FIXTURE"
+    }
+  },
+  {
+    "arguments": "input:{projectId:$p,itemId:$i,fieldId:$f,value:{singleSelectOptionId:$o}}",
+    "mutation": "updateProjectV2ItemFieldValue",
+    "variables": {
+      "f": "FIELD_PROJECT_FIXTURE",
+      "i": "ITEM_20",
+      "o": "opt-stale-alpha",
+      "p": "PROJECT_FIXTURE"
+    }
+  },
+  {
+    "arguments": "input:{projectId:$p,itemId:$i,fieldId:$f,value:{singleSelectOptionId:$o}}",
+    "mutation": "updateProjectV2ItemFieldValue",
+    "variables": {
+      "f": "FIELD_PROJECT_FIXTURE",
+      "i": "ITEM_20",
+      "o": "opt-project-alpha",
+      "p": "PROJECT_FIXTURE"
+    }
+  },
+  {
+    "arguments": "input:{issueId:$p,subIssueId:$c}",
+    "mutation": "addSubIssue",
+    "variables": {
+      "c": "ISSUE_20",
+      "p": "ISSUE_1"
+    }
+  }
+]

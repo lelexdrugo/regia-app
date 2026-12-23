@@ -6,15 +6,16 @@
 //! conformance tests compare the calls one by one, and the order of the writes is part of the behaviour.
 //! The prototype reads an issue's node before each write that names it, and so does this module. Each
 //! command records its line in the sessions' log after the checks of the prototype's parser, and before
-//! its first call.
+//! its first call. `task new` and `task move` give the issue its value in the Project's field that mirrors
+//! the project label, as the prototype does (`crate::field`); a failure there is a warning.
 
 use std::time::Duration;
 
 use clap::Parser;
 use clap::builder::PossibleValuesParser;
 use regia_core::{
-    IssueState, Maturity, SignatureRole, Status, Task, Tracker, TrackerBinding, TrackerConfigV1,
-    TrackerError, comment_id, created_issue_number, project_of_labels, sign,
+    FieldIds, IssueState, Maturity, SignatureRole, Status, Task, Tracker, TrackerBinding,
+    TrackerConfigV1, TrackerError, comment_id, created_issue_number, project_of_labels, sign,
 };
 use regia_github::GhTracker;
 use regia_i18n::Catalog;
@@ -23,6 +24,7 @@ use serde_json::json;
 use crate::clock::Clock;
 use crate::comment::{is_this_session_s_step, record_own, session};
 use crate::declare::record_activity;
+use crate::field::mirror_issue;
 use crate::print_json;
 use crate::reads::{parse, python_int};
 
@@ -253,7 +255,7 @@ fn move_task(args: &MoveArgs, catalog: &Catalog) -> Result<u8, String> {
         .as_deref()
         .map(|parent| number_argument("--parent", parent))
         .transpose()?;
-    let (binding, tracker) = tracker()?;
+    let (binding, tracker, field) = tracker_and_field()?;
     record_activity("task move", Some(&args.project), Some(number), catalog);
     let number = issue_number(number)?;
     let tasks = open_tasks(&tracker, &binding)?;
@@ -286,7 +288,7 @@ fn move_task(args: &MoveArgs, catalog: &Catalog) -> Result<u8, String> {
     if task.parent != Some(parent) {
         link_sub_issue(&tracker, parent, number, true)?;
     }
-    project_field_not_written(&tracker, &binding, number, project, catalog);
+    mirror_issue(&tracker, &binding, field, number, project, catalog);
     if args.json {
         print_json(&json!({"task": number, "from": old, "to": project, "parent": parent}))?;
     } else {
@@ -490,29 +492,6 @@ fn check_parent_cap(
     Ok(())
 }
 
-/// The mirror of the project label in the Project's field is not written by this engine: the issue's node
-/// is read, as the prototype reads it before it looks at the config, and a warning says the label stays
-/// the source.
-fn project_field_not_written(
-    tracker: &dyn Tracker,
-    binding: &TrackerBinding,
-    number: u64,
-    project: &str,
-    catalog: &Catalog,
-) {
-    let label = binding.project_label(project);
-    match tracker.issue_node(number) {
-        Ok(_) => eprintln!(
-            "{}",
-            catalog.message_with("task-project-field-not-written", "label", &label)
-        ),
-        Err(error) => eprintln!(
-            "{} ({error})",
-            catalog.message_with("task-project-field-not-written", "label", &label)
-        ),
-    }
-}
-
 /// The open issues, resolved without their statuses: a write needs their labels and links only.
 fn open_tasks(tracker: &dyn Tracker, binding: &TrackerBinding) -> Result<Vec<Task>, String> {
     let mut tasks = Vec::new();
@@ -535,7 +514,7 @@ fn new(args: &NewArgs, catalog: &Catalog) -> Result<u8, String> {
         .ok_or_else(|| format!("unknown maturity `{}`", args.maturity))?;
     let status =
         Status::parse(&args.status).ok_or_else(|| format!("unknown status `{}`", args.status))?;
-    let (binding, tracker) = tracker()?;
+    let (binding, tracker, field) = tracker_and_field()?;
     record_activity("task new", Some(&args.project), None, catalog);
     // Checked before the issue exists, so a wrong list leaves no issue without its blockers.
     let blocked_by = match args.blocked_by.as_deref() {
@@ -577,7 +556,7 @@ fn new(args: &NewArgs, catalog: &Catalog) -> Result<u8, String> {
     let number = created_issue_number(&printed)
         .ok_or_else(|| format!("gh issue create printed no issue's URL: {printed}"))?;
     set_status(&tracker, &binding, number, status)?;
-    project_field_not_written(&tracker, &binding, number, &args.project, catalog);
+    mirror_issue(&tracker, &binding, field, number, &args.project, catalog);
     link_sub_issue(&tracker, parent, number, false)?;
     for blocker in blocked_by {
         add_blocker(&tracker, number, blocker)?;
@@ -613,9 +592,17 @@ fn read_text(file: &str) -> Result<String, String> {
 
 /// The binding of the config, and the tracker it names.
 pub(crate) fn tracker() -> Result<(TrackerBinding, GhTracker), String> {
+    let (binding, tracker, _) = tracker_and_field()?;
+    Ok((binding, tracker))
+}
+
+/// The binding of the config, the tracker it names, and the ids of the Project's field that mirrors the project
+/// label, for the writes that give an issue its value after their own work.
+fn tracker_and_field() -> Result<(TrackerBinding, GhTracker, FieldIds), String> {
     let config: TrackerConfigV1 = crate::tracker_config()?;
     let binding = TrackerBinding::new(&config).map_err(|error| error.to_string())?;
-    Ok((binding, GhTracker::new(&config)))
+    let tracker = GhTracker::new(&config);
+    Ok((binding, tracker, config.project_field))
 }
 
 /// An issue's number as the prototype's parser reads it, `int()`.
