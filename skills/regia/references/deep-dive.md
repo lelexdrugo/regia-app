@@ -92,7 +92,7 @@ If new branches come out of the session, they become Proposals: the task does no
   - the load-bearing assumptions and the contrary evidence found;
   - what was left out, and why;
   - the triage, if there is one.
-- **The «Piano» (Plan) section** ([contracts.md](contracts.md), «Mandato»), next to the «Approfondimento» and not inside its 12 lines, when the work becomes more than one task. The «Approfondimento» says why and with what; the «Piano» says in what order and where it stops to wait for the owner.
+- **The «Piano» (Plan) section** ([contracts.md](contracts.md), «Mandate»), next to the «Approfondimento» and not inside its 12 lines, when the work becomes more than one task. The «Approfondimento» says why and with what; the «Piano» says in what order and where it stops to wait for the owner.
 - **For a new project**, the same summary in the Objective issue and in the mandate, and the choices in `decisioni.md`. The automatic sessions will not see the conversation: what matters must be there.
 
 ## 6. Checks
@@ -101,4 +101,4 @@ If new branches come out of the session, they become Proposals: the task does no
 - **Independent critique.** For a new project and for L tasks, if the budget allows: a different model critiques the deep dive before the Proposal.
 - **Who judges.** The owner approves the Proposal, but the fourth question stands: something external to both proves the result.
 
-Source of the four questions: Felix Rieseberg, "How to be more ambitious: a tutorial for humans with models" (13/10/2026), https://felixrieseberg.com/how-to-be-more-ambitious-a-tutorial-for-humans-with-models/
+Source of the four questions: the public essay "How to be more ambitious: a tutorial for humans with models" (October 2026).

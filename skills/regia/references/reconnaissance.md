@@ -16,7 +16,7 @@ In the same round the reconnaissance agent also does the **plan review**: a crit
 
 ## The raw material
 
-It is produced before you by `python -m tools.ricognizione materiale --progetto X --da AAAA-MM-GG --a AAAA-MM-GG`, run from `{{REGIA_HOME}}`. Without `--uscita` it writes it in the material's location, `<runtime>/materiale/<X>-<da>-<a>/`: outside git and `Experiment_Data`, never in `%TEMP%`; it is thrown away 30 days after the round closes. `indice.json` lists what is there and where it comes from:
+It is produced before you by `python -m tools.ricognizione materiale --progetto X --da AAAA-MM-GG --a AAAA-MM-GG`, run from `{{REGIA_HOME}}`. Without `--uscita` it writes it in the material's location, `<runtime>/materiale/<X>-<da>-<a>/`: outside git and the experiments' data folder, never in `%TEMP%`; it is thrown away 30 days after the round closes. `indice.json` lists what is there and where it comes from:
 
 | File | What | From where |
 |---|---|---|

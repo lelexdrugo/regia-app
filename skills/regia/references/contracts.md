@@ -165,7 +165,7 @@ In these texts, which are also read from a clone on another machine, every path 
 | Where it is | How it is written | Example |
 |---|---|---|
 | in the dossier, even on a branch (the report carries `branch:`) | relative to the dossier's folder | `docs/design/contratto-3.md` |
-| in the dossier, evidence of a task | `.regia/prove/` plus the task's real number (protocol §2 point 3 bis) | `.regia/prove/342/esito.txt` |
+| in the dossier, evidence of a task | `.regia/prove/` plus the task's real number (protocol §2 point 3 bis) | `.regia/prove/7/esito.txt` |
 | in the experiments' data folder, experimental data of a paper | `{dati}/<EXP-ID>/…` | `{dati}/ALPHA-RERUN-20260927/results-pass1.json` |
 | in another repo, reachable with a link | link to the repo: `blob/<sha>` for a file that backs a piece of evidence, `blob/main` for a living file, `tree/…` for a folder; lines with `#L23-L31` | `https://github.com/<owner>/<repo>/blob/<sha>/<path>` |
 | in another repo, with no possible link (not versioned, not pushed) | the path inside that repo, and the repo's name | `.regia/briefings/` of `alpha` |
@@ -178,7 +178,7 @@ Never an absolute path (`C:\…`, `/c/…`, `/home/…`), never `..`. A bare roo
 - **Whole repos and worktrees.** The folder of a repo or of a worktree is called by its name (`<owner>/<repo>`, `alpha-7-sub-issue`), without a path.
 - **Addresses.** `dossier:` and `worktree:` of the dispatch spec, and the `worktree:` key in the report's front matter, serve to launch a worker and for git on the machine that runs: they stay absolute.
 - **Transcriptions.** A copied terminal or output, the value of a test, the text under discussion stay as they were in a fenced code block or in a `>` quotation. Inside the block or the quotation this rule does not apply. Backticks are not enough, and a table cell is not a block. A path the reader must open is not put there to avoid the rule.
-- **Decision memo** (also when copied into a report): the owner reads it from the tracker, without a dossier in which to resolve. Every versioned file is a link to the repo, written in full: `blob/main/…`, even for the report itself, or `blob/<sha>` if the version matters. The rest has the form of the table, and what is in `Experiment_Data` is `{dati}/…`. Never an absolute path of the machine, not even to say how to open a file locally: it does not open from a phone. The absolute path of a file that exists only on the machine is given by the chat, at the dailies ([dailies.md](dailies.md) §3).
+- **Decision memo** (also when copied into a report): the owner reads it from the tracker, without a dossier in which to resolve. Every versioned file is a link to the repo, written in full: `blob/main/…`, even for the report itself, or `blob/<sha>` if the version matters. The rest has the form of the table, and what is in the experiments' data folder is `{dati}/…`. Never an absolute path of the machine, not even to say how to open a file locally: it does not open from a phone. The absolute path of a file that exists only on the machine is given by the chat, at the dailies ([dailies.md](dailies.md) §3).
 
 **How to show them.** With `tools/riferimenti.py`, never by joining paths by hand: from the command line `regia path <reference> [--project X]`; from code `risolvi(rif, cartella)` gives the kind (`relativo`, `dati`, `assoluto`, `fuori`, `non-percorso`; `regia path` prints them as `relative`, `data`, `absolute`, `outside`, `not_a_path`), the path, whether a file or a folder exists (`cartella` says which) and, if it does not resolve, the `motivo` (reason); `rendi(rif, cartella)` gives the text for a document, with the final `/` for a folder that exists. Pass it only the path, relative to the dossier or `{dati}/…`. `assoluto` and `fuori` are forms to correct. A link, a command, `~/…`, `%VAR%` or `<name>` are not paths: they come out `non-percorso`, with the `motivo` saying which form it is. `{dati}/…` comes out `dati` and «non presente su questa macchina» (not present on this machine) until the root is configured: it means «not resolved», not «does not exist».
 
@@ -186,15 +186,15 @@ Never an absolute path (`C:\…`, `/c/…`, `/home/…`), never `..`. A bare roo
 
 ## Evidence manifest (`.regia/prove/<N>/MANIFEST.json`)
 
-Evidence that does not go into git (a file over 50 MB, sensitive evidence: protocol §2 point 3 bis) has in its place a manifest entry, in the task's evidence folder. One file per task, committed like the other evidence. The report cites the manifest (`.regia/prove/342/MANIFEST.json`). `{archivio}/…` is not a form of «References»: it appears only in the manifest, which is not a report nor `stato.md` or `decisioni.md`, and there it names a location without resolving it.
+Evidence that does not go into git (a file over 50 MB, sensitive evidence: protocol §2 point 3 bis) has in its place a manifest entry, in the task's evidence folder. One file per task, committed like the other evidence. The report cites the manifest (`.regia/prove/7/MANIFEST.json`). `{archivio}/…` is not a form of «References»: it appears only in the manifest, which is not a report nor `stato.md` or `decisioni.md`, and there it names a location without resolving it.
 
 ```json
 {
-  "task": 342,
+  "task": 7,
   "voci": [
     {
       "radice": "{archivio}",
-      "percorso": "342/misure-grezze.parquet",
+      "percorso": "7/misure-grezze.parquet",
       "byte": 73400320,
       "sha256": "9f2c4e0b7a1d3f5e8c6b4a2d0e9f7c5b3a1d8e6f4c2b0a9e7d5c3b1a0f8e6d4c",
       "sede": "archivio",

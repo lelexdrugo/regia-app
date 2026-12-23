@@ -93,7 +93,7 @@ Whoever writes a line can answer the three questions. If they cannot answer one,
 - If the product already has a harness of its own, the same task does not restructure it: it adds, as «Repo with its own harness» below says.
 - The lines that the dossier keeps for that product (below, «Rules of a product without a file») the worker copies into the new file. The orchestrator removes them from the dossier, in the step that reads the report, and only when the file is in the product: pushed, integrated if the task was isolated, approved if the push was a gate. Until then they stay where they are.
 - The task creates the file only if its absence is not intended. If the dossier's section for that product says that the file does not go into the repo, with the #N that decides it, the file is not created and the rules stay in the dossier.
-- On a shared or public repo, creating the file is a push like the others: it goes through the push gate (protocol §1.3). A push on a public repo stays in Decision, even if the repo is the owner's, unless the project's directions written by the owner say otherwise (protocol §1.3: the mandate, or one of their Decisions reported in `decisioni.md`).
+- On a shared or public repo, creating the file is a push like the others: it goes through the push gate (protocol §1.3). A push on a public repo stays in Decision, even if the repo is the owner's, unless the project's instructions written by the owner say otherwise (protocol §1.3: the mandate, or one of their Decisions reported in `decisioni.md`).
 - **The playbook template** carries the rules common to a type of project. It is copied into the repo at birth, citing the origin. Whether the template is more recent than the copy is checked by hand today, because no check does it (§9), and the orchestrator decides whether to update.
 
 ### Repo with its own harness (brownfield)
@@ -127,7 +127,7 @@ Every new line passes the test of §4 and carries the origin where §3 asks for 
 - The chat that creates a project (new-project.md, step 3).
 - A worker that sees a candidate rule and does not have the file in its Ownership does not touch it: it puts the rule in `resta` of the report (contracts.md, «Worker report»).
 
-**Proposal or not.** The file follows the rules of the repo it sits in, like the code: the regia updates it when needed, without a gate of its own. It makes a Proposal only if the change is critical or delicate, as for the other project choices: for example if it removes a prohibition or an external constraint, or if it changes, without a new decision, a line that comes from a decision of the owner. The gates do not change: a push on a shared or public repo stays in Decision for this file too, unless the project's directions written by the owner say otherwise (protocol §1.3).
+**Proposal or not.** The file follows the rules of the repo it sits in, like the code: the regia updates it when needed, without a gate of its own. It makes a Proposal only if the change is critical or delicate, as for the other project choices: for example if it removes a prohibition or an external constraint, or if it changes, without a new decision, a line that comes from a decision of the owner. The gates do not change: a push on a shared or public repo stays in Decision for this file too, unless the project's instructions written by the owner say otherwise (protocol §1.3).
 
 ## 8. Who reads it, and a spec that goes against a line
 

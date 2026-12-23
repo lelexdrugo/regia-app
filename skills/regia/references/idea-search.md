@@ -4,8 +4,8 @@ A session that looks for what a project is **missing**. It opens in two ways: **
 
 ## What you do and what you don't
 
-- **You write only:** at most 3 new issues in Inbox (`regia task new --project X --title … --body-file <file> --status inbox`), the files under `runtime/cerca-idee-X-<data>/` and the report in `.regia/report/` of the dossier.
-- **The cap belongs to the session** and holds even with `tetti_proposte=off`: that switch does not remove it. It is 3 on request; unattended it is the number the prompt gives (the controller's `idee` lever, from 1 to 5), never more.
+- **You write only:** at most 3 new issues in Inbox (`regia task new --project X --title … --body-file <file> --status inbox`), the files under `runtime/cerca-idee-X-<AAAA-MM-GG>/` and the report in `.regia/report/` of the dossier.
+- **The cap belongs to the session** and holds even with `proposal_caps=off`: that switch does not remove it. It is 3 on request; unattended it is the number the prompt gives (the controller's `idee` lever, from 1 to 5), never more.
 - **Never** Proposal or Approved, never a status change or a comment on an existing issue, never the spec of an existing task. A candidate that extends an open task is discarded with «extends #N».
 - **The raw material is raw**, not digested: papercuts, checkboxes of `open-questions.md`, «Off the tracker» (`outside_tracker`), `failed` and `gate` reports, transcripts (`orca search`) and, for a paper, the venue and the citations. Not `stato.md`, not the summaries.
 
@@ -13,7 +13,7 @@ A session that looks for what a project is **missing**. It opens in two ways: **
 
 First of all, even if the controller has already checked, a single call to `regia budget`: it is the double guard for the sessions launched by hand, and for those of the controller if the budget rose between the launch and the start.
 
-- **Threshold.** Idea search is a **filling** operation: the threshold is the one the controller's prompt says; on request, that of filling in `regia policy show` (`backfill_max_pct`; 50 % of Claude's 5 hours by default, more with a local override).
+- **Threshold.** Idea search is a **backfill** operation: the threshold is the one the controller's prompt says; on request, that of backfill in `regia policy show` (`backfill_max_pct`; 50 % of Claude's 5 hours by default, more with a local override).
 - **Over the threshold** (Claude, 5-hour window): search nothing and create nothing. Write a short report (`tipo: done`, `resta: nessuno`, `riassunto` that starts with «Sessione cerca idee su X (non chiude #<N>): non eseguita, budget oltre soglia.» (Idea search session on X (does not close #<N>): not run, budget over threshold.), with the budget reading and the threshold) in `.regia/report/AAAA-MM-GG-<N>-cerca-idee-X.md`, run `regia checkpoint --project X --file <report>` and stop. On request also tell the owner in one line.
 - **Budget not known** (the reading fails or gives «sconosciuto», unknown): on request, tell the owner and ask whether to go on. Unattended, the controller has already read a known budget under the threshold before launching you (it is in the prompt): proceed on that reading, without calling `regia budget` again in search of a second answer.
 
