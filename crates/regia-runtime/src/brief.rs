@@ -8,6 +8,12 @@
 //! **Time.** The reads of the tracker are the long part: the open issues, the recent comments and, for a report that
 //! needs them, the closed issues. The comments and the closed issues are read while the folders and the dossiers' git
 //! are read, and only when a project in scope has a folder: the prototype makes no call more, and neither does this.
+//!
+//! **Two parts** (#450, round 2). [`load_queue`] reads the open issues and gives the queue, with what the controller
+//! left, which two small files of this machine hold; [`MachineReader::read`] reads the rest from the issues the queue
+//! read, never listing them again: Codex's token, the dossiers' git, the checks and the last standup. The app shows
+//! the queue first and these sections when they come; [`load_brief`] reads both parts, one after the other, as the
+//! CLI prints them.
 
 use std::collections::BTreeSet;
 use std::fmt::Display;
@@ -19,7 +25,7 @@ use regia_agents::{Env, Https, TOKEN_WARNING_S, UsageProbes};
 use regia_core::brief::{CODEX_TOKEN, OutsideTracker};
 use regia_core::{
     Brief, BriefOptions, DossierProblem, DossierWarning, Registry, Standup, StandupOutcome, Status,
-    Tracker, TrackerBinding, TrackerConfigV1, build_brief, parse_date, policy,
+    Task, Tracker, TrackerBinding, TrackerConfigV1, build_brief, parse_date, policy,
 };
 use regia_git::{Problem, Warning, WarningsRequest, dossier_warnings};
 use regia_github::GhTracker;
@@ -57,12 +63,28 @@ pub fn load_brief(options: &BriefOptions) -> Result<Brief, BriefError> {
     load_brief_noting(options).map(|(brief, _)| brief)
 }
 
-/// [`load_brief`], and what the brief could not say in its JSON.
+/// [`load_brief`], and what the brief could not say in its JSON: the queue, then the rest, from the issues the queue
+/// read.
 ///
 /// # Errors
 ///
 /// As [`load_brief`].
 pub fn load_brief_noting(options: &BriefOptions) -> Result<(Brief, Vec<BriefNote>), BriefError> {
+    let (mut brief, reader) = load_queue(options)?;
+    let (sections, notes) = reader.read();
+    sections.fill(&mut brief);
+    Ok((brief, notes))
+}
+
+/// The brief's queue, from the tracker's open issues, and what the controller left: the part the app shows first
+/// (#450, round 2). The controller's two files are small and on this machine, and its block stands above the queue,
+/// so it comes with the queue and never moves it. The other sections of this machine are left empty, for the
+/// [`MachineReader`] that comes with the brief.
+///
+/// # Errors
+///
+/// As [`load_brief`].
+pub fn load_queue(options: &BriefOptions) -> Result<(Brief, MachineReader), BriefError> {
     // `REGIA_TODAY` makes the brief count due dates from another day: the conformance fixtures are recorded
     // on a fixed one. A value that is not a date is an error, never the clock in its place. Without it the
     // day is the system's clock in the system's zone, and `TZ` does not change it on Windows (`BriefOptions::today`).
@@ -78,102 +100,156 @@ pub fn load_brief_noting(options: &BriefOptions) -> Result<(Brief, Vec<BriefNote
         config_dir().as_deref(),
     )?;
     let binding = TrackerBinding::new(&config)?;
-    let (thresholds, reason) = checks::thresholds();
-    std::thread::scope(|scope| {
-        let tracker = GhTracker::new(&config);
-        let raw = tracker.open_issues()?;
-        let mut tasks = Vec::with_capacity(raw.len());
-        let mut objectives = Vec::new();
-        for issue in raw {
-            let registry = Registry::parse(&issue.body);
-            let task = binding.resolve(issue)?;
-            if task.objective
-                && let Some(id) = task.project.clone().filter(|id| !id.is_empty())
-            {
-                objectives.push((id, registry));
-            }
-            tasks.push(task);
+    let tracker = GhTracker::new(&config);
+    let raw = tracker.open_issues()?;
+    let mut tasks = Vec::with_capacity(raw.len());
+    let mut objectives = Vec::new();
+    for issue in raw {
+        let registry = Registry::parse(&issue.body);
+        let task = binding.resolve(issue)?;
+        if task.objective
+            && let Some(id) = task.project.clone().filter(|id| !id.is_empty())
+        {
+            objectives.push((id, registry));
         }
-        // An empty name scopes nothing, as in the prototype.
-        let scope_of = options
-            .project
-            .as_deref()
-            .filter(|project| !project.is_empty());
-        let in_scope: Vec<&(String, Registry)> = objectives
-            .iter()
-            .filter(|(id, _)| scope_of.is_none_or(|only| id == only))
-            .collect();
-        let in_progress: BTreeSet<u64> = tasks
+        tasks.push(task);
+    }
+    // An empty name scopes nothing, as in the prototype.
+    let scope_of = options
+        .project
+        .as_deref()
+        .filter(|project| !project.is_empty());
+    let in_scope: Vec<(String, Registry)> = objectives
+        .into_iter()
+        .filter(|(id, _)| scope_of.is_none_or(|only| id == only))
+        .collect();
+    let reader = MachineReader {
+        tasks: tasks.clone(),
+        in_scope,
+        config,
+        now,
+    };
+    let mut brief = build_brief(tasks, &binding, &options);
+    brief.controller = console::state_folder()
+        .ok()
+        .and_then(|folder| console::brief_controller(&folder, now.instant, now.today()));
+    Ok((brief, reader))
+}
+
+/// What the brief reads after its queue, from the issues the queue read: none is listed again. It reads at the
+/// queue's instant, and as often as it is asked: each read looks at the dossiers and the comments anew, with a `gh`
+/// of its own, found again on the path.
+pub struct MachineReader {
+    /// Every open issue, resolved: the checks look at them all.
+    tasks: Vec<Task>,
+    /// The projects of the open Objectives in the brief's scope, with their registries, in the tracker's order.
+    in_scope: Vec<(String, Registry)>,
+    config: TrackerConfigV1,
+    now: Now,
+}
+
+/// The sections of this machine that the [`MachineReader`] reads, and what of them this implementation does not
+/// produce.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct MachineSections {
+    pub codex_token: Option<String>,
+    pub dossier: Vec<DossierWarning>,
+    pub outside_tracker: OutsideTracker,
+    pub standup: Option<Standup>,
+    /// The warning on Codex's token, when the probes are refused: it follows the brief's own in `not_ported`.
+    pub not_ported: Vec<String>,
+}
+
+impl MachineSections {
+    /// Puts the sections in `brief`, as one read would have.
+    pub fn fill(self, brief: &mut Brief) {
+        brief.codex_token = self.codex_token;
+        brief.dossier = self.dossier;
+        brief.outside_tracker = self.outside_tracker;
+        brief.standup = self.standup;
+        brief.not_ported.extend(self.not_ported);
+    }
+}
+
+impl MachineReader {
+    /// Codex's token, the dossiers' git, the checks of the section outside the tracker and the last standup, with
+    /// what the CLI says of them on stderr, in the prototype's order. The dossiers' git is read while the checks run.
+    /// Nothing here fails the brief: a section that does not read is absent.
+    #[must_use]
+    pub fn read(&self) -> (MachineSections, Vec<BriefNote>) {
+        let (thresholds, reason) = checks::thresholds();
+        let now = self.now;
+        let in_progress: BTreeSet<u64> = self
+            .tasks
             .iter()
             .filter(|task| task.status == Some(Status::InProgress) && !task.objective)
             .map(|task| task.number)
             .collect();
         let request = WarningsRequest {
-            projects: in_scope
+            projects: self
+                .in_scope
                 .iter()
                 .map(|(id, registry)| console::dossier_project(Some(id.clone()), registry))
                 .collect(),
             deadline: None,
             in_progress,
-            owner: Some(config.owner.clone()),
+            owner: Some(self.config.owner.clone()),
         };
-        let dossier = scope.spawn(move || dossier_warnings(&request));
-        // A project without a folder in its registry has no dossier to look at.
-        let projects: Vec<Project> = in_scope
-            .iter()
-            .filter_map(|(id, registry)| {
-                registry.folder().map(|folder| Project {
-                    id: id.clone(),
-                    folder: Some(folder.to_owned()),
+        std::thread::scope(|scope| {
+            let dossier = scope.spawn(move || dossier_warnings(&request));
+            // A project without a folder in its registry has no dossier to look at.
+            let projects: Vec<Project> = self
+                .in_scope
+                .iter()
+                .filter_map(|(id, registry)| {
+                    registry.folder().map(|folder| Project {
+                        id: id.clone(),
+                        folder: Some(folder.to_owned()),
+                    })
                 })
-            })
-            .collect();
-        let mut notes = Vec::new();
-        let mut outside_tracker = OutsideTracker::default();
-        if !projects.is_empty() {
-            notes.extend(reason.clone().map(BriefNote::Thresholds));
-            let tracked = Tracked {
-                tasks: tasks.clone(),
-                projects: Vec::new(),
-                tracker,
-                config: config.clone(),
-            };
-            let read = || checks::read_comments(&tracked.tracker, now.utc(), &thresholds);
-            match checks::compute(
-                &tracked,
-                &projects,
-                Mode::Commit,
-                now.utc(),
-                &thresholds,
-                read,
-            ) {
-                Ok(outcome) => {
-                    let max = usize::try_from(thresholds.brief_max).unwrap_or(usize::MAX);
-                    outside_tracker = OutsideTracker::of(outcome.findings, max);
+                .collect();
+            let mut notes = Vec::new();
+            let mut sections = MachineSections::default();
+            if !projects.is_empty() {
+                notes.extend(reason.map(BriefNote::Thresholds));
+                let tracked = Tracked {
+                    tasks: self.tasks.clone(),
+                    projects: Vec::new(),
+                    tracker: GhTracker::new(&self.config),
+                    config: self.config.clone(),
+                };
+                let read = || checks::read_comments(&tracked.tracker, now.utc(), &thresholds);
+                match checks::compute(
+                    &tracked,
+                    &projects,
+                    Mode::Commit,
+                    now.utc(),
+                    &thresholds,
+                    read,
+                ) {
+                    Ok(outcome) => {
+                        let max = usize::try_from(thresholds.brief_max).unwrap_or(usize::MAX);
+                        sections.outside_tracker = OutsideTracker::of(outcome.findings, max);
+                    }
+                    Err(error) => notes.push(BriefNote::ChecksUnavailable(error)),
                 }
-                Err(error) => notes.push(BriefNote::ChecksUnavailable(error)),
             }
-        }
-        let mut brief = build_brief(tasks, &binding, &options);
-        brief.controller = console::state_folder()
-            .ok()
-            .and_then(|folder| console::brief_controller(&folder, now.instant, now.today()));
-        match codex_token(&now) {
-            Ok(Some((warning, expires_at))) => {
-                brief.codex_token = Some(warning);
-                notes.push(BriefNote::CodexToken { expires_at });
+            match codex_token(&now) {
+                Ok(Some((warning, expires_at))) => {
+                    sections.codex_token = Some(warning);
+                    notes.push(BriefNote::CodexToken { expires_at });
+                }
+                Ok(None) => {}
+                Err(Refused) => sections.not_ported.push(CODEX_TOKEN.to_owned()),
             }
-            Ok(None) => {}
-            Err(Refused) => brief.not_ported.push(CODEX_TOKEN.to_owned()),
-        }
-        brief.dossier = dossier
-            .join()
-            .map(|warnings| warnings.into_iter().map(dossier_warning).collect())
-            .unwrap_or_default();
-        brief.outside_tracker = outside_tracker;
-        brief.standup = home().and_then(|home| last_standup(&home));
-        Ok((brief, notes))
-    })
+            sections.dossier = dossier
+                .join()
+                .map(|warnings| warnings.into_iter().map(dossier_warning).collect())
+                .unwrap_or_default();
+            sections.standup = home().and_then(|home| last_standup(&home));
+            (sections, notes)
+        })
+    }
 }
 
 // ---------------------------------------------------------------------------------------------------------------

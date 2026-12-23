@@ -98,6 +98,8 @@ dossier-missing = cartella mancante
 
 brief-error-lead = Impossibile leggere il brief:
 brief-not-read = Non disponibile.
+brief-checking = Sto controllando le cartelle dei progetti e ciò che è fuori dal tracker…
+brief-checking-failed = Impossibile controllare le cartelle dei progetti e ciò che è fuori dal tracker:
 queue-due = entro il { $day }
 queue-overdue = scaduto il { $day }
 queue-unlocks-total = sblocca { $n } ({ $total } con Inbox e Proposte)

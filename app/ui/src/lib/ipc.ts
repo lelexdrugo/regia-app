@@ -11,6 +11,7 @@ import type {
   ControllerStatusView,
   DailyView,
   DoneView,
+  MachineSectionsView,
   Settings,
   SettingsChange,
   TaskDetailView,
@@ -33,9 +34,15 @@ export function installUpdate(): Promise<void> {
   return invoke<void>("install_update");
 }
 
-/** Rejects with the core's error, as text. */
+/** The brief's queue, and what the controller left. Rejects with the core's error, as text. */
 export function getBrief(): Promise<BriefView> {
   return invoke<BriefView>("get_brief");
+}
+
+/** The brief's second phase (#450): the dossiers and the commitments outside the tracker, read from the queue the last
+ * `getBrief` read. Rejects with the core's error, as text. */
+export function getMachineSections(): Promise<MachineSectionsView> {
+  return invoke<MachineSectionsView>("get_machine_sections");
 }
 
 /** The moviola's portfolio (L0): the projects with a folder here, by id. Rejects with the core's error, as text. */

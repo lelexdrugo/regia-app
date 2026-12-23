@@ -17,7 +17,9 @@ pub mod daily;
 pub mod decision;
 mod moviola;
 
-pub use brief::{BriefNote, load_brief, load_brief_noting};
+pub use brief::{
+    BriefNote, MachineReader, MachineSections, load_brief, load_brief_noting, load_queue,
+};
 pub use chronicler::{TrackerMoviola, chronicler_agent, chronicler_of};
 pub use daily::{CloseError, DailyRead, read_dailies, write_note};
 pub use decision::{

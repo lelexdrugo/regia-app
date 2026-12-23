@@ -100,6 +100,8 @@ dossier-missing = folder missing
 
 brief-error-lead = Couldn't read the brief:
 brief-not-read = Not available.
+brief-checking = Checking the project folders and what's off the tracker…
+brief-checking-failed = Couldn't check the project folders and what's off the tracker:
 queue-due = due { $day }
 queue-overdue = overdue since { $day }
 queue-unlocks-total = unblocks { $n } ({ $total } with Inbox and Proposals)

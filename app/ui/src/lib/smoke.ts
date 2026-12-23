@@ -103,17 +103,28 @@ function rows(): Placed[] {
   }));
 }
 
+/** The brief's second phase as the screen marks it (#450): `ready`, `failed`, or what it still was after 60 s. */
+async function machineAnswered(): Promise<string> {
+  const marker = () => document.querySelector<HTMLElement>("[data-machine]")?.dataset["machine"] ?? "";
+  for (let waited = 0; marker() === "checking" && waited < 60_000; waited += 100) {
+    await sleep(100);
+  }
+  return marker();
+}
+
 /**
- * What `app-smoke` compares with the CLI, taken before any probe adds an element to the page. The tasks that need
- * a session show in their own group, as in the CLI's text, so the core's `waiting_on_owner` comes back by place.
+ * What `app-smoke` compares with the CLI, taken before any probe adds an element to the page, once the brief's second
+ * phase has answered: the blocks of this machine come with it (#450). The tasks that need a session show in their own
+ * group, as in the CLI's text, so the core's `waiting_on_owner` comes back by place.
  */
-function snapshot(language: string) {
+function snapshot(language: string, machine: string) {
   const sections: Record<string, number[]> = { waiting_on_owner: [], ready: [], in_progress: [] };
   for (const row of rows().sort((a, b) => a.rank - b.rank)) {
     (sections[row.section] ??= []).push(row.number);
   }
   return {
     language,
+    machine,
     sections,
     headings: [...document.querySelectorAll("h1, h2")].map((node) => node.textContent ?? ""),
     images: document.querySelectorAll("img").length,
@@ -366,7 +377,7 @@ async function controller(): Promise<Check[]> {
 }
 
 export async function runSmoke(strings: Catalog): Promise<void> {
-  const report = snapshot(strings.language);
+  const report = snapshot(strings.language, await machineAnswered());
   const ordered = order();
   const saved = await invoke<Settings>("get_settings");
   // V07 first, while the page has no probe's element, violation or request in it.

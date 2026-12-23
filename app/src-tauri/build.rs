@@ -11,7 +11,7 @@ use tauri_build::{AppManifest, Attributes};
 const COMMANDS: &[&str] = &[
     "get_app_info", "check_for_update", "install_update", "get_brief", "list_projects", "get_timeline", "get_snapshot", "get_settings",
     "set_settings", "get_controller_status", "set_controller_state", "get_console_feed", "get_task", "decide_gate",
-    "copy_context_pack", "get_daily", "close_daily",
+    "copy_context_pack", "get_daily", "close_daily", "get_machine_sections",
 ];
 
 /// Test only: compiled in with the `smoke` feature, never in a release build (see `main.rs`).

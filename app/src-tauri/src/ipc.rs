@@ -5,6 +5,7 @@
 use std::collections::BTreeMap;
 
 use regia_core::{Brief, BriefTask, Finding, Status, normalize_title};
+use regia_runtime::MachineSections;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
@@ -117,13 +118,24 @@ pub struct BriefView {
     pub graph: Option<GraphView>,
     pub due_ignored: Vec<IgnoredDueView>,
     pub controller: Option<ControllerView>,
+    /// Empty from `get_brief`, which reads the queue only: `get_machine_sections` brings it (#450).
     pub dossier: Vec<DossierView>,
-    /// Keyed by project.
+    /// Keyed by project. Empty from `get_brief`, as `dossier`.
     pub outside_tracker: BTreeMap<String, OutsideTrackerView>,
     /// The sections of the contract this build does not produce: the view says so, instead of an all-clear.
     pub not_ported: Vec<String>,
     /// The decisions taken in the app today, from the decisions' journal (#477): what was chosen, and what was written.
     pub done_today: Vec<DoneView>,
+}
+
+/// The brief's second phase (#450, round 2), `get_machine_sections`: the sections of this machine that take the long
+/// reads, the dossiers' git and the checks, read after the queue that `get_brief` gave.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub struct MachineSectionsView {
+    pub dossier: Vec<DossierView>,
+    /// Keyed by project.
+    pub outside_tracker: BTreeMap<String, OutsideTrackerView>,
 }
 
 pub use sections::*;
@@ -584,25 +596,38 @@ impl From<&Brief> for BriefView {
                 .collect(),
             controller: brief.controller.as_ref().map(controller),
             dossier: brief.dossier.iter().map(dossier).collect(),
-            outside_tracker: brief
-                .outside_tracker
-                .0
-                .iter()
-                .map(|(project, section)| {
-                    (
-                        project.clone(),
-                        OutsideTrackerView {
-                            total: section.total,
-                            items: section.items.iter().map(finding).collect(),
-                            more: section.more,
-                        },
-                    )
-                })
-                .collect(),
+            outside_tracker: outside(&brief.outside_tracker),
             not_ported: brief.not_ported.clone(),
             done_today: Vec::new(),
         }
     }
+}
+
+impl From<&MachineSections> for MachineSectionsView {
+    fn from(sections: &MachineSections) -> Self {
+        MachineSectionsView {
+            dossier: sections.dossier.iter().map(dossier).collect(),
+            outside_tracker: outside(&sections.outside_tracker),
+        }
+    }
+}
+
+/// The section outside the tracker, project by project: each one's first findings, of its total.
+fn outside(section: &regia_core::OutsideTracker) -> BTreeMap<String, OutsideTrackerView> {
+    section
+        .0
+        .iter()
+        .map(|(project, section)| {
+            (
+                project.clone(),
+                OutsideTrackerView {
+                    total: section.total,
+                    items: section.items.iter().map(finding).collect(),
+                    more: section.more,
+                },
+            )
+        })
+        .collect()
 }
 
 /// A text of the controller's files, by the contract's key: a string that says something, else none.
@@ -1248,6 +1273,7 @@ pub(crate) mod tests {
             DossierProblem::decl(&config),
             OutsideTrackerView::decl(&config),
             OutsideTrackerItemView::decl(&config),
+            MachineSectionsView::decl(&config),
             ControllerStatusView::decl(&config),
             ControllerStateView::decl(&config),
             PermissionView::decl(&config),
@@ -1704,6 +1730,59 @@ pub(crate) mod tests {
                 text: "an idea waiting 2".to_owned(),
                 why: None,
             }
+        );
+    }
+
+    /// #450, round 2: the second phase shows the dossiers and the commitments outside the tracker as one read of the
+    /// whole brief showed them, and the first phase's queue has them empty, the controller aside.
+    #[test]
+    fn the_second_phase_shows_what_one_read_showed() {
+        let finding = |n: u64| regia_core::Finding {
+            check: regia_core::CheckId::InboxStale,
+            project: "beta".to_owned(),
+            location: format!("#{n}"),
+            text: format!("an idea\twaiting {n}"),
+            why: "since\nlong".to_owned(),
+            url: Some(None),
+        };
+        let sections = MachineSections {
+            codex_token: Some("expires soon".to_owned()),
+            dossier: vec![regia_core::DossierWarning {
+                project: Some("beta".to_owned()),
+                folder: "/fake/beta".to_owned(),
+                problem: regia_core::DossierProblem::NotPushed,
+                branch: Some("main".to_owned()),
+                ahead: Some(2),
+                detail: None,
+                repo: None,
+                task: None,
+                never_pushed: None,
+                expected: false,
+                site_declared: false,
+            }],
+            outside_tracker: regia_core::OutsideTracker::of(vec![finding(4), finding(5)], 1),
+            standup: None,
+            not_ported: vec![regia_core::brief::CODEX_TOKEN.to_owned()],
+        };
+        let queue = BriefView::from(&brief());
+        assert!(queue.dossier.is_empty() && queue.outside_tracker.is_empty());
+        let mut whole = brief();
+        sections.clone().fill(&mut whole);
+        let whole = BriefView::from(&whole);
+        let second = MachineSectionsView::from(&sections);
+        assert_eq!(
+            (&second.dossier, &second.outside_tracker),
+            (&whole.dossier, &whole.outside_tracker)
+        );
+        assert_eq!(second.dossier[0].problem, DossierProblem::NotPushed);
+        assert_eq!(
+            second.outside_tracker["beta"].items[0].why.as_deref(),
+            Some("since long")
+        );
+        assert_eq!(
+            (queue.controller, queue.not_ported.len() + 1),
+            (whole.controller, whole.not_ported.len()),
+            "the controller is the queue's; the token's entry follows the brief's own"
         );
     }
 }

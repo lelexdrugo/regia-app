@@ -25,6 +25,9 @@ const TIMEOUT: Duration = Duration::from_secs(120);
 #[derive(Debug, Deserialize)]
 struct Report {
     language: String,
+    /// The brief's second phase when the webview took the report: `ready` once the sections of this machine are in
+    /// (#450). The webview waits for it, and only then looks for their headings.
+    machine: String,
     sections: std::collections::BTreeMap<String, Vec<u64>>,
     headings: Vec<String>,
     images: u64,
@@ -121,6 +124,12 @@ fn check(language: Language, case: &Case, expected: &Value) -> Result<(), String
     let mut problems = Vec::new();
     if report.language != language.tag() {
         problems.push(format!("language is {}", report.language));
+    }
+    if report.machine != "ready" {
+        problems.push(format!(
+            "the brief's second phase is {:?}, not ready",
+            report.machine
+        ));
     }
     for key in ["waiting_on_owner", "ready", "in_progress"] {
         let wanted = numbers(&expected[key]);

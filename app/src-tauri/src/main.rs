@@ -26,12 +26,12 @@ mod tray;
 mod update;
 
 use std::path::PathBuf;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, PoisonError};
 
 use regia_core::{Brief, BriefOptions};
 use regia_i18n::Catalog;
 use regia_runtime::console::Wiring;
-use regia_runtime::{BriefError, config_message, load_brief};
+use regia_runtime::{BriefError, MachineReader, config_message, load_queue};
 use tauri::webview::NewWindowResponse;
 use tauri::{
     AppHandle, Manager, RunEvent, Runtime, State, WebviewWindow, WebviewWindowBuilder, WindowEvent,
@@ -41,7 +41,7 @@ use crate::console::ConsoleReads;
 use crate::controller::{Confirm as _, ControllerHost, Machine, Native};
 use crate::daily::Dailies;
 use crate::decide::Decisions;
-use crate::ipc::{AppInfo, BriefView, UpdateCheck};
+use crate::ipc::{AppInfo, BriefView, MachineSectionsView, UpdateCheck};
 use crate::moviola::Moviola;
 use crate::navigation::AppOrigin;
 use crate::settings::{Login, Settings, SettingsChange, Store};
@@ -73,15 +73,52 @@ async fn install_update<R: Runtime>(app: AppHandle<R>) -> Result<(), String> {
     update::install(app).await
 }
 
-/// Runs off the main thread: reading the tracker takes seconds. «Done today» comes from the decisions' journal.
+/// The brief's first phase (#450, round 2): the queue, from the tracker's open issues, and what the controller left.
+/// Runs off the main thread: reading the tracker takes seconds. The sections of this machine come after, from
+/// `get_machine_sections`, which reads them from what this read kept. «Done today» comes from the decisions' journal.
 #[tauri::command(async)]
 fn get_brief(
     store: State<'_, Store>,
     decisions: State<'_, Decisions>,
+    machine: State<'_, MachineRead>,
 ) -> Result<BriefView, String> {
-    let mut view = brief_view(load_brief(&BriefOptions::default()), &store)?;
+    let read = load_queue(&BriefOptions::default()).map(|(brief, reader)| {
+        machine.keep(reader);
+        brief
+    });
+    let mut view = brief_view(read, &store)?;
     view.done_today = decisions.today();
     Ok(view)
+}
+
+/// The brief's second phase (#450, round 2): the dossiers' warnings and the commitments outside the tracker, read
+/// from the issues the last `get_brief` read, never listed again. They take the git of every dossier and the checks'
+/// reads, so the queue is on screen first. Without a `get_brief` before it, the error says so and nothing is read.
+#[tauri::command(async)]
+fn get_machine_sections(machine: State<'_, MachineRead>) -> Result<MachineSectionsView, String> {
+    let reader = machine.last().ok_or_else(|| {
+        "the brief's queue was not read: nothing to read the rest from".to_owned()
+    })?;
+    let (sections, _) = reader.read();
+    Ok(MachineSectionsView::from(&sections))
+}
+
+/// What the last `get_brief` read, for `get_machine_sections`: a new queue takes the place of the old one, and a read
+/// of the rest may run as often as the webview asks, each from the queue it follows.
+#[derive(Default)]
+struct MachineRead(Mutex<Option<Arc<MachineReader>>>);
+
+impl MachineRead {
+    fn keep(&self, reader: MachineReader) {
+        *self.0.lock().unwrap_or_else(PoisonError::into_inner) = Some(Arc::new(reader));
+    }
+
+    fn last(&self) -> Option<Arc<MachineReader>> {
+        self.0
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
+    }
 }
 
 /// The brief for the webview, or what it hears of a read that failed: an error of the tracker's configuration, such
@@ -296,6 +333,7 @@ fn builder<R: Runtime>(
         .manage(console.login)
         .manage(decisions)
         .manage(dailies)
+        .manage(MachineRead::default())
         .manage(update::Pending::default())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_autostart::init(
@@ -321,6 +359,7 @@ fn builder<R: Runtime>(
         decide::copy_context_pack,
         daily::get_daily,
         daily::close_daily,
+        get_machine_sections,
         smoke::smoke_report,
         smoke::smoke_corpus
     ]);
@@ -342,7 +381,8 @@ fn builder<R: Runtime>(
         decide::decide_gate,
         decide::copy_context_pack,
         daily::get_daily,
-        daily::close_daily
+        daily::close_daily,
+        get_machine_sections
     ]);
     builder
 }
