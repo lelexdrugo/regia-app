@@ -260,6 +260,7 @@ fn the_registry_keeps_the_objectives_with_a_folder_here_and_the_first_of_an_id()
         status_options: options,
         project_url: None,
         project_field_configured: false,
+        project_field: Default::default(),
     };
     let binding = TrackerBinding::new(&config).expect("a binding");
     let projects = registry_projects(&issues, &binding, "acme").expect("a registry");

@@ -18,6 +18,7 @@ const PROJECT_ITEMS_QUERY: &str =
 const ADD_ITEM: &str =
     "mutation($p:ID!,$c:ID!){addProjectV2ItemById(input:{projectId:$p,contentId:$c}){item{id}}}";
 
+/// The value of an item's single-select field: the status, and the field that mirrors the project label.
 const SET_STATUS: &str =
     "mutation($p:ID!,$i:ID!,$f:ID!,$o:String!){updateProjectV2ItemFieldValue(input:{
         projectId:$p,itemId:$i,fieldId:$f,value:{singleSelectOptionId:$o}}){projectV2Item{id}}}";
@@ -43,7 +44,11 @@ const SUB_ISSUE_COUNT_QUERY: &str = "query($o:String!,$r:String!,$n:Int!){reposi
 impl GhTracker {
     /// `variables` as they are through the one `gh api graphql` of the adapter ([`GhTracker::envelope`]): the
     /// `data` of the answer, `answer` of its errors.
-    fn request(&self, query: &str, variables: Map<String, Value>) -> Result<Value, TrackerError> {
+    pub(crate) fn request(
+        &self,
+        query: &str,
+        variables: Map<String, Value>,
+    ) -> Result<Value, TrackerError> {
         answer(self.envelope(query, &variables)?)
     }
 
@@ -93,10 +98,20 @@ impl GhTracker {
     }
 
     pub(crate) fn status_option(&self, item: &str, option: &str) -> Result<(), TrackerError> {
+        self.field_option(item, &self.status_field_id, option)
+    }
+
+    /// The single-select field `field` of an item set to `option`, with the status's mutation.
+    pub(crate) fn field_option(
+        &self,
+        item: &str,
+        field: &str,
+        option: &str,
+    ) -> Result<(), TrackerError> {
         let variables = [
             ("p", self.project_id.as_str()),
             ("i", item),
-            ("f", self.status_field_id.as_str()),
+            ("f", field),
             ("o", option),
         ];
         self.mutate(SET_STATUS, &variables).map(|_| ())
@@ -203,7 +218,7 @@ fn answer(mut envelope: Value) -> Result<Value, TrackerError> {
     }
 }
 
-fn parse<T: for<'de> Deserialize<'de>>(value: &Value) -> Result<T, TrackerError> {
+pub(crate) fn parse<T: for<'de> Deserialize<'de>>(value: &Value) -> Result<T, TrackerError> {
     T::deserialize(value).map_err(|error| TrackerError::BadResponse(error.to_string()))
 }
 

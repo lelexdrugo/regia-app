@@ -7,6 +7,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::due::DueRule;
 use crate::model::{Maturity, Status, Task};
+use crate::project_field::FieldIds;
 use crate::tracker::RawIssue;
 
 pub(crate) const VOCABULARY: &str = include_str!("../formats/tracker_v1.toml");
@@ -439,6 +440,30 @@ pub fn local_config_file(state_dir: &Path) -> PathBuf {
     state_dir.join("tracker.json")
 }
 
+/// The `tracker.json` of a dossier, which a state folder with none of its own reads.
+fn shared_config_file(dossier: &Path) -> PathBuf {
+    dossier.join("config").join("tracker.json")
+}
+
+/// The file [`TrackerConfigV1::load`] reads, by its rule: the state folder's when it is there, else the dossier's,
+/// there or not. `None` with neither folder. The mirror of the project label writes the ids of its field back into it,
+/// as the prototype writes the file it read.
+#[must_use]
+pub fn config_file(state_dir: Option<&Path>, dossier: Option<&Path>) -> Option<PathBuf> {
+    state_dir
+        .map(local_config_file)
+        .filter(|path| path.is_file())
+        .or_else(|| dossier.map(shared_config_file))
+}
+
+/// The keys of `tracker.json` that configure the field mirroring the project label: its id, and its options by
+/// project.
+#[must_use]
+pub fn project_field_keys() -> (String, String) {
+    let fields = vocabulary().fields;
+    (fields.project_field_id_key, fields.project_options_key)
+}
+
 /// The project an issue's labels name, as a comment reads it (`_contesto_commento`): what follows the
 /// project's prefix in the first label that has it; `None` without one, or with nothing after the prefix.
 #[must_use]
@@ -467,22 +492,15 @@ pub struct TrackerConfigV1 {
     /// the prototype asks. Read from the file's JSON, by the vocabulary's keys.
     #[serde(skip)]
     pub project_field_configured: bool,
+    /// The ids of that field as the file holds them, which its mirror writes with and writes back when they change.
+    #[serde(skip)]
+    pub project_field: FieldIds,
 }
 
 /// The prototype's test of the configured field: its id is a value that is not empty, false, zero or null, and its options are
 /// an object.
 fn project_field_configured(value: &serde_json::Value) -> bool {
-    let fields = vocabulary().fields;
-    let id = &value[fields.project_field_id_key.as_str()];
-    let truthy = match id {
-        serde_json::Value::Null => false,
-        serde_json::Value::Bool(flag) => *flag,
-        serde_json::Value::Number(number) => number.as_f64() != Some(0.0),
-        serde_json::Value::String(text) => !text.is_empty(),
-        serde_json::Value::Array(items) => !items.is_empty(),
-        serde_json::Value::Object(fields) => !fields.is_empty(),
-    };
-    truthy && value[fields.project_options_key.as_str()].is_object()
+    FieldIds::of(value).configured()
 }
 
 fn string_or_none<'de, D: serde::Deserializer<'de>>(
@@ -514,7 +532,7 @@ impl TrackerConfigV1 {
             check_anchor(anchor.as_deref(), path, &value)?;
             return Ok(config);
         }
-        let shared = dossier.map(|dir| dir.join("config").join("tracker.json"));
+        let shared = dossier.map(shared_config_file);
         if let Some(path) = shared.as_ref().filter(|path| path.is_file()) {
             let (config, value) = Self::read_with_value(path)?;
             check_anchor(anchor.as_deref(), path, &value)?;
@@ -598,6 +616,7 @@ impl TrackerConfigV1 {
                 source,
             })?;
         config.project_field_configured = project_field_configured(&value);
+        config.project_field = FieldIds::of(&value);
         Ok((config, value))
     }
 
@@ -620,6 +639,7 @@ impl TrackerConfigV1 {
         let mut config: Self = serde_json::from_str(&text).map_err(parse)?;
         let value: serde_json::Value = serde_json::from_str(&text).map_err(parse)?;
         config.project_field_configured = project_field_configured(&value);
+        config.project_field = FieldIds::of(&value);
         Ok((config, value))
     }
 }
@@ -673,6 +693,11 @@ impl TrackerBinding {
     /// The name of the Project field that mirrors the project label.
     pub fn project_field_name(&self) -> &str {
         &self.project_field
+    }
+
+    /// Whether `label` marks an Objective, by its v1 name or its id.
+    pub fn is_objective_label(&self, label: &str) -> bool {
+        self.objective.names(label)
     }
 
     /// The label of the issues of `project`.
@@ -798,6 +823,7 @@ mod tests {
             status_options,
             project_url: None,
             project_field_configured: false,
+            project_field: FieldIds::default(),
         }
     }
 
@@ -1304,5 +1330,42 @@ mod tests {
             .map(|name| binding.status_of_name(name).unwrap())
             .collect();
         assert_eq!(statuses, Status::ALL);
+    }
+
+    /// #454: the file the mirror of the project label writes its ids back into is the one the loader reads, the state
+    /// folder's when it is there, else the dossier's, there or not, and none with neither folder; the loader gives the
+    /// field's ids of that file.
+    #[test]
+    fn the_file_written_back_is_the_one_the_loader_reads() {
+        let root = scratch("config-file");
+        let (state, dossier) = (root.join("state"), root.join("dossier"));
+        std::fs::create_dir_all(&state).unwrap();
+        assert_eq!(
+            config_file(Some(&state), Some(&dossier)),
+            Some(dossier.join("config").join("tracker.json"))
+        );
+        assert_eq!(config_file(Some(&state), None), None);
+        assert_eq!(config_file(None, None), None);
+        write_local(&state);
+        assert_eq!(
+            config_file(Some(&state), Some(&dossier)),
+            Some(local_config_file(&state))
+        );
+        let loaded = TrackerConfigV1::load(Some(&state), Some(&dossier), None).unwrap();
+        assert!(!loaded.project_field.configured(), "no field yet");
+        let file = local_config_file(&state);
+        let mut value: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(&file).unwrap()).unwrap();
+        let (id_key, options_key) = project_field_keys();
+        value[id_key.as_str()] = serde_json::json!("FIELD_P");
+        value[options_key.as_str()] = serde_json::json!({"alpha": "opt-alpha"});
+        std::fs::write(&file, value.to_string()).unwrap();
+        let loaded = TrackerConfigV1::load(Some(&state), Some(&dossier), None).unwrap();
+        assert!(loaded.project_field.configured());
+        assert_eq!(
+            loaded.project_field.option("alpha").as_deref(),
+            Some("opt-alpha")
+        );
+        assert_eq!(loaded.project_field.option("beta"), None);
     }
 }

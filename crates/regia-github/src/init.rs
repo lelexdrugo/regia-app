@@ -389,14 +389,14 @@ fn call_of(write: &InitWrite) -> WriteCall {
 
 /// A string literal of GraphQL, as the prototype writes one: the text in JSON, escapes and all, which GraphQL reads as
 /// the same text.
-fn literal(text: &str) -> String {
+pub(crate) fn literal(text: &str) -> String {
     Value::String(text.to_owned()).to_string()
 }
 
 /// The options, each a `ProjectV2SingleSelectFieldOptionInput` literal, joined by commas: its id when it keeps one,
 /// its name, its color, its description. The color is an enum's value, outside quotes: only its capital letters and
 /// underscores reach the query, and the core gives one of GitHub's colors.
-fn options_literal(options: &[OptionInput]) -> String {
+pub(crate) fn options_literal(options: &[OptionInput]) -> String {
     let each: Vec<String> = options
         .iter()
         .map(|option| {
@@ -515,13 +515,13 @@ struct ProjectWire {
 }
 
 #[derive(Deserialize)]
-struct FieldsWire {
+pub(crate) struct FieldsWire {
     #[serde(default)]
-    nodes: Vec<Option<FieldWire>>,
+    pub(crate) nodes: Vec<Option<FieldWire>>,
 }
 
 #[derive(Deserialize)]
-struct FieldWire {
+pub(crate) struct FieldWire {
     #[serde(rename = "__typename", default)]
     kind: Option<String>,
     #[serde(default)]
@@ -567,7 +567,7 @@ impl ProjectWire {
 }
 
 impl FieldWire {
-    fn into_node(self) -> FieldNode {
+    pub(crate) fn into_node(self) -> FieldNode {
         let options = self.options.map(|options| {
             options
                 .into_iter()

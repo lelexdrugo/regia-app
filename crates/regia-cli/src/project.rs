@@ -840,6 +840,7 @@ mod tests {
                 .collect(),
             project_url: None,
             project_field_configured: false,
+            project_field: Default::default(),
         })
         .unwrap();
         for label in base_labels() {

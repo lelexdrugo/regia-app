@@ -119,6 +119,18 @@ pub fn default_project_title() -> String {
     vocabulary().defaults.project_title
 }
 
+/// The colors of the project field's options, in turn: the first for its first option, the next for the next.
+#[must_use]
+pub fn project_field_colors() -> Vec<String> {
+    vocabulary().apply.project_colors
+}
+
+/// The color an option is written again with when it has none.
+#[must_use]
+pub fn other_option_color() -> String {
+    vocabulary().apply.other_color
+}
+
 /// Where an item belongs: what `ready` counts is the environment and the tracker.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
