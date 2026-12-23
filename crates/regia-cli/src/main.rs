@@ -247,6 +247,10 @@ fn run(cli: Cli, catalog: &Catalog) -> Result<ExitCode, String> {
                         "{}",
                         catalog.message_with("check-unavailable", "reason", &reason)
                     ),
+                    BriefNote::CheckSkipped(warning) => eprintln!(
+                        "{}",
+                        catalog.message_with("check-warning", "warning", &warning)
+                    ),
                     BriefNote::CodexToken { expires_at } => {
                         codex = regia_runtime::brief::codex_warning(&expires_at, catalog);
                     }

@@ -22,7 +22,9 @@ use std::sync::LazyLock;
 use std::thread;
 use std::time::{Duration, Instant, SystemTime};
 
+use chrono::DateTime;
 use regex::Regex;
+use regia_core::checks::Dispatch;
 use regia_exec::{
     AbsolutePath, Args, Effort, ExecError, Limits, Pin, Program, Search, Text, neutral_folder, orca,
 };
@@ -1367,6 +1369,86 @@ pub fn read_dispatches(
         .collect())
 }
 
+// ---------- the dispatches no task claims (the check `dispatch-out-of-scope`) ----------
+
+/// How long the read of the dispatches no task claims may take, all of its calls together, as the prototype's: past it the
+/// read fails, and the check is skipped with a warning.
+pub const UNCLAIMED_DEADLINE: Duration = Duration::from_secs(25);
+
+/// The titles of the tasks of `runs`, by Orca's id: every task with an id, whatever its title says. A task without a title
+/// has an empty one; a title that is not a text is written as JSON writes it.
+fn task_titles(
+    call: &mut OrcaCall<'_>,
+    deadline: Instant,
+    runs: &BTreeSet<&str>,
+) -> Result<BTreeMap<String, String>, String> {
+    let mut titles = BTreeMap::new();
+    for run in runs {
+        let answer = call(&["task-list", "--run", run], deadline)?;
+        for task in objects(object(&answer, "task-list's result")?.get("tasks")) {
+            let Some(id) = text_of(task, "id") else {
+                continue;
+            };
+            let title = match task.get("title") {
+                Some(Value::String(text)) => text.clone(),
+                Some(other) if truthy(other) => other.to_string(),
+                _ => String::new(),
+            };
+            titles.insert(id.to_owned(), title);
+        }
+    }
+    Ok(titles)
+}
+
+/// The dispatches in progress whose task's title claims no task of the product (`<product> #N`), as the prototype's
+/// reader of the check reads them: `worker-list` to the end of the list, `task-list` for the runs of the dispatches in
+/// progress, `worker-show --full` for the candidates only, since the list does not say when a dispatch started
+/// (`dispatchedAt`, else `createdAt`). Each with its title, its blanks collapsed, and that instant, the oldest first and
+/// those without one last; no id of Orca. Read only, and all of it or nothing: a call that fails, or the deadline, fails the
+/// read, since a list read in half would make a false check.
+fn read_unclaimed(call: &mut OrcaCall<'_>, deadline: Instant) -> Result<Vec<Dispatch>, String> {
+    let listed = all_in_progress(call, deadline)?;
+    let runs: BTreeSet<&str> = listed
+        .iter()
+        .filter_map(|dispatch| dispatch.run.as_deref())
+        .collect();
+    let titles = task_titles(call, deadline, &runs)?;
+    let mut found = Vec::new();
+    for dispatch in &listed {
+        let title = dispatch
+            .task
+            .as_ref()
+            .and_then(|task| titles.get(task))
+            .map_or("", String::as_str);
+        if TASK_TITLE.is_match(title) {
+            continue;
+        }
+        let shown = call(
+            &["worker-show", "--dispatch", &dispatch.dispatch, "--full"],
+            deadline,
+        )?;
+        let started = match object(&shown, "worker-show's result")?.get("dispatch") {
+            Some(Value::Object(of_dispatch)) => orca_instant(of_dispatch.get("dispatchedAt"))
+                .or_else(|| orca_instant(of_dispatch.get("createdAt"))),
+            Some(other) if truthy(other) => {
+                return Err("orca: worker-show's dispatch is not an object".to_owned());
+            }
+            _ => None,
+        };
+        let words: Vec<&str> = title
+            .split(regia_core::pystr::is_space)
+            .filter(|word| !word.is_empty())
+            .collect();
+        found.push(Dispatch {
+            title: Some(words.join(" ")),
+            started: started.and_then(|at| DateTime::from_timestamp_micros(at.unix_micros())),
+        });
+    }
+    // Stable: those that started at the same instant, and those without one, keep the list's order.
+    found.sort_by_key(|dispatch| (dispatch.started.is_none(), dispatch.started));
+    Ok(found)
+}
+
 /// The workers of Orca on `orca` as setup finds it, or pinned: `orca orchestration <words> --json` for each call, with no
 /// stdin, each within its cap and the read's deadline, in a neutral folder and the environment of its allow-list.
 #[derive(Debug, Clone, Default)]
@@ -1416,6 +1498,16 @@ impl OrcaWorkers {
     ) -> Result<Vec<TaskDispatches>, String> {
         let pin = self.pin()?;
         read_dispatches(&mut orca_call(&pin), tasks, thresholds, now, deadline)
+    }
+
+    /// The dispatches in progress no task claims, on this machine's Orca, the whole read within `deadline`.
+    ///
+    /// # Errors
+    ///
+    /// When `orca` cannot be found, a call fails, or the deadline comes before the read ends.
+    pub fn read_unclaimed(&self, deadline: Instant) -> Result<Vec<Dispatch>, String> {
+        let pin = self.pin()?;
+        read_unclaimed(&mut orca_call(&pin), deadline)
     }
 
     pub(crate) fn pin(&self) -> Result<Pin, String> {
@@ -1490,6 +1582,17 @@ pub fn running_dispatches(
     deadline: Instant,
 ) -> Result<Vec<TaskDispatches>, String> {
     OrcaWorkers::new().read_dispatches(tasks, thresholds, now, deadline)
+}
+
+/// The dispatches in progress that no task of the product claims, as this machine's app of agents shows them, with
+/// `orca` as setup finds it and the whole read within [`UNCLAIMED_DEADLINE`]: what the check of the dispatches out of
+/// scope looks at. The rest of the product names none of this.
+///
+/// # Errors
+///
+/// When the app cannot be found, does not answer, or the deadline comes before the read ends.
+pub fn unclaimed_dispatches() -> Result<Vec<Dispatch>, String> {
+    OrcaWorkers::new().read_unclaimed(Instant::now() + UNCLAIMED_DEADLINE)
 }
 
 /// What the resume of a session a usage limit stopped sends it (#576): a status message, from a sender, to a step's
@@ -2074,6 +2177,237 @@ mod tests {
             .is_err(),
             "a list without end is no answer"
         );
+    }
+
+    /// An injected Orca with five pages of `worker-list`, the dispatch nobody claims on the last one, past the precheck's
+    /// three pages: a dispatch in progress of a worker's task, three concluded ones, the forgotten one and a recent one of
+    /// another title. Ids, titles and instants are invented. Every call is logged, as its words.
+    struct Unclaimed {
+        pages: Vec<Vec<Value>>,
+        titles: BTreeMap<&'static str, Vec<(&'static str, String)>>,
+        shows: BTreeMap<&'static str, Value>,
+        broken: bool,
+        asked: Vec<Vec<String>>,
+    }
+
+    impl Unclaimed {
+        fn new() -> Unclaimed {
+            let record = |dispatch: &str, task: &str, run: &str, outcome: &str| json!({"dispatchId": dispatch, "taskId": task, "runId": run, "projection": {"outcome": outcome, "liveness": {"verdict": "live"}}});
+            let worker =
+                |n: u64, what: &str| format!("{} #{n} {what}", regia_identity::PRODUCT_NAME);
+            let started = |at: &str| json!({"dispatch": {"dispatchedAt": at, "createdAt": at}});
+            Unclaimed {
+                pages: vec![
+                    vec![record("ctx_ok", "task_ok", "run_1", "in_progress")],
+                    vec![record("ctx_f", "task_f", "run_2", "succeeded")],
+                    vec![record("ctx_g", "task_f", "run_2", "failed")],
+                    vec![record("ctx_h", "task_f", "run_2", "succeeded")],
+                    vec![
+                        record("ctx_old", "task_old", "run_3", "in_progress"),
+                        record("ctx_new", "task_new", "run_2", "in_progress"),
+                    ],
+                ],
+                titles: BTreeMap::from([
+                    ("run_1", vec![("task_ok", worker(12, "of a worker"))]),
+                    (
+                        "run_2",
+                        vec![
+                            ("task_f", worker(3, "done")),
+                            ("task_new", "lesson review".to_owned()),
+                        ],
+                    ),
+                    ("run_3", vec![("task_old", "Draft operator B".to_owned())]),
+                ]),
+                shows: BTreeMap::from([
+                    ("ctx_ok", started("2026-03-01 10:00:00")),
+                    ("ctx_old", started("2026-01-05 04:10:20")),
+                    ("ctx_new", started("2026-03-01 09:00:00")),
+                ]),
+                broken: false,
+                asked: Vec::new(),
+            }
+        }
+
+        fn call(&mut self, words: &[&str], _: Instant) -> Result<Value, String> {
+            self.asked
+                .push(words.iter().map(|word| (*word).to_owned()).collect());
+            if self.broken {
+                return Err("orca worker-list: not answering".to_owned());
+            }
+            let value = |flag: &str| {
+                words
+                    .iter()
+                    .position(|word| *word == flag)
+                    .map(|at| words[at + 1])
+            };
+            match words[0] {
+                "worker-list" => {
+                    let page: usize = value("--cursor").map_or(0, |cursor| cursor.parse().unwrap());
+                    let last = page + 1 >= self.pages.len();
+                    Ok(json!({
+                        "scope": {"source": "all"},
+                        "workers": self.pages[page],
+                        "page": {"limit": 100, "hasMore": !last, "nextCursor": if last { Value::Null } else { json!((page + 1).to_string()) }},
+                    }))
+                }
+                "task-list" => {
+                    let tasks: Vec<Value> = self
+                        .titles
+                        .get(value("--run").unwrap())
+                        .into_iter()
+                        .flatten()
+                        .map(
+                            |(id, title)| json!({"id": id, "title": title, "status": "dispatched"}),
+                        )
+                        .collect();
+                    Ok(json!({ "tasks": tasks }))
+                }
+                "worker-show" => self
+                    .shows
+                    .get(value("--dispatch").unwrap())
+                    .cloned()
+                    .ok_or_else(|| "orca worker-show: not_found".to_owned()),
+                other => Err(format!("unexpected {other}")),
+            }
+        }
+
+        fn read(&mut self) -> Result<Vec<Dispatch>, String> {
+            read_unclaimed(
+                &mut |words: &[&str], deadline: Instant| self.call(words, deadline),
+                Instant::now() + Duration::from_secs(30),
+            )
+        }
+
+        fn commands(&self, name: &str) -> Vec<&[String]> {
+            self.asked
+                .iter()
+                .filter(|words| words[0] == name)
+                .map(Vec::as_slice)
+                .collect()
+        }
+    }
+
+    fn titles(found: &[Dispatch]) -> Vec<&str> {
+        found
+            .iter()
+            .map(|dispatch| dispatch.title.as_deref().unwrap_or("?"))
+            .collect()
+    }
+
+    /// The prototype's tests of its reader: the forgotten dispatch at the bottom of the list, past the precheck's pages, the
+    /// oldest first; a worker's title and a concluded dispatch are not candidates; the calls are the reads it needs and no
+    /// more, and the result holds no id of Orca; a task without a known title is a candidate.
+    #[test]
+    fn the_unclaimed_dispatches_read_as_the_prototype_s_reader_reads_them() {
+        assert!(5 > WORKER_LIST_PAGES);
+        let mut orca = Unclaimed::new();
+        let found = orca.read().unwrap();
+        assert_eq!(titles(&found), ["Draft operator B", "lesson review"]);
+        assert_eq!(
+            found[0].started.map(|at| at.to_rfc3339()).as_deref(),
+            Some("2026-01-05T04:10:20+00:00")
+        );
+        assert_eq!(orca.commands("worker-list").len(), 5);
+        let mut runs: Vec<&str> = orca
+            .commands("task-list")
+            .iter()
+            .map(|words| words[2].as_str())
+            .collect();
+        runs.sort_unstable();
+        assert_eq!(
+            runs,
+            ["run_1", "run_2", "run_3"],
+            "only the runs of the dispatches in progress"
+        );
+        let mut shown: Vec<&str> = orca
+            .commands("worker-show")
+            .iter()
+            .map(|words| words[2].as_str())
+            .collect();
+        shown.sort_unstable();
+        assert_eq!(shown, ["ctx_new", "ctx_old"], "only the candidates");
+        assert!(
+            orca.commands("worker-show")
+                .iter()
+                .all(|words| words.iter().any(|word| word == "--full"))
+        );
+        let kinds: BTreeSet<&str> = orca.asked.iter().map(|words| words[0].as_str()).collect();
+        assert_eq!(
+            kinds,
+            ["task-list", "worker-list", "worker-show"].into(),
+            "read only, and no transcript"
+        );
+        let shown = format!("{found:?}");
+        assert!(!shown.contains("ctx_") && !shown.contains("task_") && !shown.contains("run_"));
+        let mut untitled = Unclaimed::new();
+        untitled.titles.insert("run_3", Vec::new());
+        assert!(titles(&untitled.read().unwrap()).contains(&""));
+    }
+
+    /// Orca that does not answer, a list limited to one run, a show that fails and a deadline already past fail the whole
+    /// read: a list read in half would make a false check. `createdAt` stands for a missing `dispatchedAt`, a dispatch with
+    /// neither comes last with no instant, and a title's blanks, Python's included, collapse to one space.
+    #[test]
+    fn the_read_of_the_unclaimed_is_all_or_nothing() {
+        let mut broken = Unclaimed::new();
+        broken.broken = true;
+        assert!(broken.read().is_err());
+        let mut limited = |words: &[&str], _: Instant| {
+            Ok(if words[0] == "worker-list" {
+                json!({"scope": {"source": "bound"}, "workers": []})
+            } else {
+                json!({})
+            })
+        };
+        assert!(read_unclaimed(&mut limited, Instant::now() + Duration::from_secs(30)).is_err());
+        let mut failing = Unclaimed::new();
+        failing.shows.remove("ctx_new");
+        assert!(failing.read().is_err(), "a candidate whose show fails");
+        let mut odd = Unclaimed::new();
+        odd.shows.insert("ctx_new", json!({"dispatch": "text"}));
+        assert!(odd.read().is_err(), "a dispatch that is not an object");
+        let mut fallback = Unclaimed::new();
+        fallback.shows.insert(
+            "ctx_old",
+            json!({"dispatch": {"createdAt": "2026-01-06T01:00:00Z"}}),
+        );
+        fallback.shows.insert("ctx_new", json!({"dispatch": {}}));
+        fallback.titles.insert(
+            "run_2",
+            vec![("task_new", " lesson\t\u{1f}review \n".to_owned())],
+        );
+        let found = fallback.read().unwrap();
+        assert_eq!(titles(&found), ["Draft operator B", "lesson review"]);
+        assert_eq!(
+            found
+                .iter()
+                .map(|dispatch| dispatch.started.map(|at| at.to_rfc3339()))
+                .collect::<Vec<_>>(),
+            [Some("2026-01-06T01:00:00+00:00".to_owned()), None]
+        );
+        // The real call, with a deadline already past: it fails before it starts anything.
+        let pin = Pin::at(Program::Orca, &std::env::current_exe().unwrap()).unwrap();
+        let error = read_unclaimed(&mut orca_call(&pin), Instant::now()).unwrap_err();
+        assert!(error.contains("deadline"), "{error}");
+    }
+
+    /// The reader and the check together give the finding of the forgotten dispatch alone: the recent one is under the
+    /// threshold.
+    #[test]
+    fn the_reader_with_the_check_finds_the_forgotten_dispatch() {
+        let now = DateTime::parse_from_rfc3339("2026-03-01T12:00:00Z")
+            .unwrap()
+            .to_utc();
+        let found = Unclaimed::new().read().unwrap();
+        let findings = regia_core::checks::dispatches_out_of_scope(
+            &found,
+            "p",
+            now,
+            regia_core::checks::out_of_scope_days(),
+        );
+        assert_eq!(findings.len(), 1);
+        assert_eq!(findings[0].text, "Draft operator B");
+        assert!(findings[0].why.contains(" 55 "), "{}", findings[0].why);
     }
 
     #[test]

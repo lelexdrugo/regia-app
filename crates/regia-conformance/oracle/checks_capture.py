@@ -3,8 +3,10 @@
 It runs the unit test classes of the dossier's `tools/tests/` that call `tools/controlli.py` with data only (no
 git, no tracker), with every public function of that module wrapped, so that each outermost call is recorded:
 its name and its arguments by parameter. The arguments are then made synthetic (no path, name or host of the
-owner's machine) and written as the vectors, sorted and without repeats. `checks_oracle.py` replays them on the
-prototype for the golden; the Rust side replays them on the port (`tests/checks_vectors.rs`).
+owner's machine) and written as the vectors, sorted and without repeats. The titles of the dispatches of
+`dispatch_fuori_perimetro` are rewritten whole, since the prototype's tests may echo real ones: the n-th distinct
+title becomes `dispatch<n>` and as many more words as it had, an empty one stays empty. `checks_oracle.py` replays
+the vectors on the prototype for the golden; the Rust side replays them on the port (`tests/checks_vectors.rs`).
 
     python -I checks_capture.py --dossier <dossier> --out ../tests/checks/vectors.json
 
@@ -30,7 +32,8 @@ sys.dont_write_bytecode = True
 FUNCTIONS = ("tronca", "riferimenti", "segmenti", "stato_senza_issue", "stato_righe_tolte", "domande_aperte", "ruolo_del_commento",
              "commenti_dopo_chiusura", "decisione_senza_flag", "inbox_ferme", "approvati_mai_partiti", "in_corso_fermi",
              "progetto_campo", "leggi_report_resta", "leggi_riconciliazioni", "classifica_destino", "resta_non_riconciliato",
-             "percorso_assoluto", "decisioni_oltre_tetto", "controlla_progetto", "numeri_con_report")
+             "percorso_assoluto", "decisioni_oltre_tetto", "controlla_progetto", "numeri_con_report",
+             "dispatch_fuori_perimetro")
 
 # The unit test classes, by module: those of the wiring (a git repo, a mocked tracker) are the fixture cases' job.
 CLASSES = {
@@ -39,6 +42,8 @@ CLASSES = {
     "test_resta_non_riconciliato": ("TestCasiDelContratto", "TestNessunaVoce", "TestLetturaDelleRighe"),
     "test_decisioni_tetto_crlf": ("TettoCrlfTest",),
     "test_campo_progetto": ("TestControllo",),
+    # The pure part only: the reader and the wiring call Orca and the tracker, which the fixture cases fake.
+    "test_dispatch_fuori_perimetro": ("TestDispatchFuoriPerimetro",),
 }
 # Only these tests of a class that also reaches the wiring.
 ONLY = {"TestControllo": ("test_campo_diverso_o_assente_e_una_voce", "test_issue_senza_etichetta_non_e_una_voce",
@@ -113,6 +118,24 @@ def synthetic(value):
     return value
 
 
+def generic_titles(calls):
+    """The titles of the dispatches the calls carry (`dispatch` of `dispatch_fuori_perimetro`, `dispatch_orca` of
+    `controlla_progetto`), each rewritten as `dispatch<n>` and as many more words as it had, `n` counting the distinct
+    titles in the order met; an empty title, or one that is not a text, stays as it is. The check only cuts a title and
+    passes it on, so its words do not matter, and none of the prototype's reaches the public repo."""
+    seen = {}
+    for call in calls:
+        for key in ("dispatch", "dispatch_orca"):
+            for dispatch in call["args"].get(key) or []:
+                title = dispatch.get("titolo") if isinstance(dispatch, dict) else None
+                if isinstance(title, str) and title.split():
+                    if title not in seen:
+                        n = len(seen) + 1
+                        seen[title] = " ".join([f"dispatch{n}"] + ["word"] * (len(title.split()) - 1))
+                    dispatch["titolo"] = seen[title]
+    return calls
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--dossier", required=True)
@@ -156,7 +179,7 @@ def main():
             print(test, trace, file=sys.stderr)
         sys.exit("the prototype's tests did not pass: no vectors")
     seen, vectors = set(), []
-    for call in calls:
+    for call in generic_titles(calls):
         call = synthetic(call)
         key = json.dumps(call, sort_keys=True, ensure_ascii=False)
         if key not in seen:

@@ -49,6 +49,9 @@ pub enum BriefNote {
     Thresholds(String),
     /// The checks did not run, and the section outside the tracker is absent.
     ChecksUnavailable(String),
+    /// One check was skipped, with the wiring's warning in the prototype's words: the check of the dispatches out of
+    /// scope, when the app of agents did not answer. The section has the findings of the others.
+    CheckSkipped(String),
     /// The instant Codex's token expires, as its file has it, when the brief warns of it.
     CodexToken { expires_at: String },
 }
@@ -226,8 +229,10 @@ impl MachineReader {
                     now.utc(),
                     &thresholds,
                     read,
+                    Some(&regia_agents::unclaimed_dispatches),
                 ) {
                     Ok(outcome) => {
+                        notes.extend(outcome.dispatches_unread.map(BriefNote::CheckSkipped));
                         let max = usize::try_from(thresholds.brief_max).unwrap_or(usize::MAX);
                         sections.outside_tracker = OutsideTracker::of(outcome.findings, max);
                     }
