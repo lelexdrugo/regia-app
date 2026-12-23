@@ -93,8 +93,8 @@ const CONTRACT_KEYS: &[&str] = &[
     "outcome",
     "prompt",
     "attempts",
-    "precedente_aperta",
-    "aperta_dal",
+    "held_by_previous",
+    "open_since",
     "to_resume",
     "resumes",
     "how",
@@ -104,7 +104,7 @@ const CONTRACT_KEYS: &[&str] = &[
     "service",
     "host_session",
     "transcript",
-    "token_codex",
+    "codex_token",
     "dossier",
     "problem",
     "branch",
@@ -114,7 +114,7 @@ const CONTRACT_KEYS: &[&str] = &[
     "task",
     "never_pushed",
     "expected",
-    "sede",
+    "location_declared",
     "outside_tracker",
     "total",
     "items",
@@ -281,13 +281,13 @@ fn counts(value: &Value) -> String {
                     .sum()
             });
             format!(
-                "{}; projects={}; controller={} token_codex={} dossier={} outside_tracker={outside} standup={}",
+                "{}; projects={}; controller={} codex_token={} dossier={} outside_tracker={outside} standup={}",
                 sections.join(" "),
                 value["by_project"]
                     .as_object()
                     .map_or(0, serde_json::Map::len),
                 present("controller"),
-                present("token_codex"),
+                present("codex_token"),
                 length("dossier"),
                 present("standup")
             )

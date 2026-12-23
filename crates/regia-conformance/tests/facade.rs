@@ -10,9 +10,10 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use regia_conformance::{
-    Case, CliRun, FAKE_PYTHON_WRONG_ARGV, Recorded, Replay, Writes, bin_dir, differences,
-    json_diff, path_with_fake_gh, prototype_at_fixture_now, replay_prototype, responses_var,
-    run_case, run_case_on_dossier, translate_python, writes_log, writes_var,
+    Case, CliRun, FAKE_PYTHON_WRONG_ARGV, FAKE_PYTHON_WRONG_CWD, Recorded, Replay, SCRIPT_IN_FULL,
+    Writes, bin_dir, differences, fixtures_root, json_diff, path_with_fake_gh,
+    prototype_at_fixture_now, read_json, replay_prototype, responses_var, run_case,
+    run_case_on_dossier, translate_python, writes_log, writes_var,
 };
 use regia_facade::Table;
 use regia_i18n::{Catalog, Language};
@@ -167,6 +168,194 @@ fn dailies_start_reaches_the_prototype_with_its_arguments_and_opens_no_chat() {
         "the stand-in took another argv: {}",
         run.stderr
     );
+}
+
+/// `dailies start --json`: the four outcomes as the prototype's own code builds them, with a fake chat launcher and its
+/// cursors in memory (`fixtures/dailies-start/outcomes.json`, whose note says how: `record` would open a real chat),
+/// replayed through the binary by the stand-in. Each keeps its exit code, 0, 3, 1 and 1, and prints its JSON in English,
+/// with no key of the prototype left. No chat is opened.
+#[test]
+fn dailies_start_json_carries_the_four_outcomes_with_their_exit_codes() {
+    let fixture: Value = read_json(&fixtures_root().join("dailies-start").join("outcomes.json"));
+    let outcomes = fixture["outcomes"].as_array().expect("the outcomes");
+    let expected = [
+        ("launched", 0, &["surface", "session", "day"][..]),
+        ("held_by_previous", 3, &["launched_at", "closing_file"]),
+        ("unavailable", 1, &["reason"]),
+        ("launch_failed", 1, &["reason"]),
+    ];
+    assert_eq!(outcomes.len(), expected.len());
+    let python_argv = ["--json", "giornalieri", "avvia"].map(str::to_owned);
+    let mut case = Case::named("core");
+    case.spec.args = ["dailies", "start", "--json"].map(str::to_owned).to_vec();
+    case.spec.python = Some(python_argv.to_vec());
+    for (recorded, (outcome, exit, keys)) in outcomes.iter().zip(expected) {
+        let python = &recorded["python"];
+        assert_eq!(recorded["exit"], exit, "{outcome}: the recorded exit");
+        let replay = Replay {
+            argv: regia_exec::python::FLAGS
+                .iter()
+                .map(|flag| (*flag).to_owned())
+                .chain(["tools/regia.py".to_owned()])
+                .chain(python_argv.clone())
+                .collect(),
+            stdout: format!("{}\n", serde_json::to_string_pretty(python).unwrap()),
+            stderr: String::new(),
+            exit,
+            json: true,
+            cwd: None,
+        };
+        let run = replayed(&format!("dailies-start-json-{outcome}"), &case, &replay);
+        assert_eq!(run.exit, Some(i32::from(exit)), "{outcome}: {}", run.stderr);
+        let output: Value = serde_json::from_slice(&run.stdout).expect("JSON");
+        assert_eq!(
+            output,
+            translate_python("dailies start", python).unwrap(),
+            "{outcome}"
+        );
+        assert_eq!(
+            (&output["outcome"], &output["ok"]),
+            (&json!(outcome), &json!(exit == 0))
+        );
+        let mut names: Vec<&str> = output
+            .as_object()
+            .unwrap()
+            .keys()
+            .map(String::as_str)
+            .collect();
+        names.sort_unstable();
+        let mut wanted = [&["ok", "outcome"][..], keys].concat();
+        wanted.sort_unstable();
+        assert_eq!(names, wanted, "{outcome}: only the contract's keys");
+    }
+}
+
+/// The three commands the table lacked, on outputs the real prototype printed (`fixtures/upkeep`): `lighten` and
+/// `task archive-children` come out in English with their outcomes and their data, and the text of
+/// `compact-decisions` passes as it is. The replay of every case runs them through the binary too.
+#[test]
+fn the_upkeep_cases_show_what_they_claim() {
+    let english = |name: &str| {
+        let case = Case::named(name);
+        let Recorded::Json(python) = case.recorded() else {
+            panic!("{name} printed JSON")
+        };
+        translate_python(&case.command_name(), &python).unwrap()
+    };
+    let lighten = english("lighten-dry-run");
+    assert_eq!(
+        (
+            &lighten["dry_run"],
+            &lighten["worktree"],
+            &lighten["errors"]
+        ),
+        (&json!(true), &json!("{dossier}"), &json!([]))
+    );
+    let folders = lighten["folders"].as_array().unwrap();
+    assert_eq!(
+        (
+            &folders[0]["name"],
+            &folders[0]["outcome"],
+            &folders[0]["external"]
+        ),
+        (&json!("kept"), &json!("kept"), &json!(false))
+    );
+    assert_eq!(folders[0]["reason"], "contiene file tracciati da git");
+    assert_eq!(
+        (&folders[1]["name"], &folders[1]["outcome"]),
+        (&json!("target"), &json!("to_delete"))
+    );
+    assert!(folders[1]["bytes"].as_u64().unwrap() > 0);
+    assert_eq!(lighten["total_bytes"], folders[1]["bytes"]);
+
+    let plan = english("task-archive-children-dry-run");
+    assert_eq!(
+        plan,
+        json!({
+            "parent": 7, "children": 4, "closed_to_move": 2, "existing_containers": [9], "new_containers": 1,
+            "dry_run": true,
+            "moves": [
+                {"child": 8, "old_parent": 7, "new_parent": 9},
+                {"child": 10, "old_parent": 7, "new_parent": "nuovo-1"},
+            ],
+        })
+    );
+
+    let compact = Case::named("compact-decisions-dry-run");
+    assert!(!compact.spec.args.contains(&"--project".to_owned()));
+    let Recorded::Text(text) = compact.recorded() else {
+        panic!("compact-decisions prints text")
+    };
+    assert!(
+        text.contains("decisioni-2026-01.md:2 · 2025-10-01"),
+        "{text}"
+    );
+    let run = replayed(
+        "replay-compact-decisions-text",
+        &compact,
+        &Replay::of(&compact),
+    );
+    assert_eq!(
+        (run.exit, String::from_utf8_lossy(&run.stdout).as_ref()),
+        (Some(0), text.as_str())
+    );
+}
+
+/// The commands whose prototype resolves paths in its working folder start it in the caller's, with the script in
+/// full: the replays of their cases hold the stand-in to both. The controls: the same replay with the script relative,
+/// as the dossier's root would have it, and one that expects another folder, are refused by the stand-in.
+#[test]
+fn the_commands_that_read_the_working_folder_start_the_prototype_in_the_caller_s() {
+    for name in [
+        "lighten-dry-run",
+        "task-archive-children-dry-run",
+        "compact-decisions-dry-run",
+    ] {
+        let case = Case::named(name);
+        let replay = Replay::of(&case);
+        assert!(replay.argv.contains(&SCRIPT_IN_FULL.to_owned()), "{name}");
+        let run = replayed(&format!("caller-{name}"), &case, &replay);
+        assert_eq!(
+            run.exit,
+            Some(i32::from(case.spec.exit)),
+            "{name}: {}",
+            run.stderr
+        );
+
+        let relative = Replay {
+            argv: replay
+                .argv
+                .iter()
+                .map(|arg| {
+                    if arg == SCRIPT_IN_FULL {
+                        "tools/regia.py".to_owned()
+                    } else {
+                        arg.clone()
+                    }
+                })
+                .collect(),
+            ..replay.clone()
+        };
+        let run = replayed(&format!("caller-relative-{name}"), &case, &relative);
+        assert_eq!(
+            run.exit,
+            Some(i32::from(FAKE_PYTHON_WRONG_ARGV)),
+            "{name}: {}",
+            run.stderr
+        );
+
+        let elsewhere = Replay {
+            cwd: Some(bin_dir().display().to_string()),
+            ..replay.clone()
+        };
+        let run = replayed(&format!("caller-elsewhere-{name}"), &case, &elsewhere);
+        assert_eq!(
+            run.exit,
+            Some(i32::from(FAKE_PYTHON_WRONG_CWD)),
+            "{name}: {}",
+            run.stderr
+        );
+    }
 }
 
 /// #568/V2 (#441/V2): a comment whose body starts with a dash goes through the facade in the joined form,

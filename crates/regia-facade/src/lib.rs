@@ -245,6 +245,15 @@ pub struct Table {
     reverse: BTreeMap<String, BTreeMap<String, String>>,
 }
 
+/// A word of a command's name: lowercase letters, with a hyphen only between two of them, as in
+/// `compact-decisions`.
+fn is_command_word(word: &str) -> bool {
+    !word.is_empty()
+        && word
+            .split('-')
+            .all(|part| !part.is_empty() && part.chars().all(|c| c.is_ascii_lowercase()))
+}
+
 fn merge<V>(
     into: &mut BTreeMap<String, V>,
     from: BTreeMap<String, V>,
@@ -313,14 +322,12 @@ impl Table {
         };
         for (name, command) in &self.commands {
             let words: Vec<&str> = name.split(' ').collect();
-            if words.len() > 2
-                || words
-                    .iter()
-                    .any(|word| word.is_empty() || !word.chars().all(|c| c.is_ascii_lowercase()))
-            {
+            if words.len() > 2 || !words.iter().all(|word| is_command_word(word)) {
                 return problem(
                     file,
-                    format!("command `{name}` is not one or two lowercase words"),
+                    format!(
+                        "command `{name}` is not one or two lowercase words, with hyphens only inside them"
+                    ),
                 );
             }
             if !self.groups.contains_key(&command.group) {
@@ -770,14 +777,20 @@ impl Table {
     }
 }
 
-/// Whether the prototype's answer to `command` depends on the folder it starts in: `path` with no `--project`
-/// resolves a reference in the working folder, which must then be the caller's, as it is for the native `path`
-/// (#448/V3, #701). No other command is started anywhere but the dossier's root.
-fn reads_the_callers_folder(command: &str, args: &[String]) -> bool {
-    command == "path"
-        && !args
-            .iter()
-            .any(|arg| arg == "--project" || arg.starts_with("--project="))
+/// Whether the prototype's answer to `command` depends on the folder it starts in, which must then be the caller's:
+/// `path` with no `--project` resolves a reference in the working folder, as the native `path` does (#448/V3, #701);
+/// `compact-decisions` with no `--project` takes the working folder for the dossier, and a relative `--folder` from
+/// it; `lighten` resolves a relative worktree and `--external-target` from it, and `task archive-children` a relative
+/// `--moves-file`. Every other command is started in the dossier's root. The conformance harness reads the same rule.
+pub fn reads_the_callers_folder(command: &str, args: &[String]) -> bool {
+    let project = args
+        .iter()
+        .any(|arg| arg == "--project" || arg.starts_with("--project="));
+    match command {
+        "path" | "compact-decisions" => !project,
+        "lighten" | "task archive-children" => true,
+        _ => false,
+    }
 }
 
 /// Where the prototype lives: `tools/regia.py` of the dossier.
@@ -949,19 +962,21 @@ mod tests {
         ));
     }
 
-    /// Codex's token warning (#550): a sentence in the prototype's language, which passes as data under its own name.
+    /// Codex's token warning (#550): a sentence in the prototype's language, which passes as data under the
+    /// contract's name.
     #[test]
     fn the_codex_token_warning_passes_as_data() {
-        let input = json!({"token_codex": "token scade tra 2 giorni (il 12/01 10:00): fai girare Codex per rinnovarlo"});
+        let warning = "token scade tra 2 giorni (il 12/01 10:00): fai girare Codex per rinnovarlo";
         assert_eq!(
-            Table::embedded().translate_output("brief", &input).unwrap(),
-            input
+            Table::embedded()
+                .translate_output("brief", &json!({"token_codex": warning}))
+                .unwrap(),
+            json!({"codex_token": warning})
         );
     }
 
     /// The scheduled chats of today that did not start because the one before has no closing file (#209): the
-    /// controller's block has the list whenever it is there, empty or not. The list and its `aperta_dal` keep their
-    /// names until #223.
+    /// controller's block has the list whenever it is there, empty or not, by the ratified names.
     #[test]
     fn the_controller_s_chats_held_by_the_previous_one_translate() {
         let table = Table::embedded();
@@ -971,13 +986,14 @@ mod tests {
         }});
         let output = table.translate_output("brief", &held).unwrap();
         assert_eq!(
-            output["controller"]["precedente_aperta"],
-            json!([{"name": "giornalieri", "day": "2026-01-10", "aperta_dal": "2026-01-09T08:00:00Z"}])
+            output["controller"]["held_by_previous"],
+            json!([{"name": "giornalieri", "day": "2026-01-10", "open_since": "2026-01-09T08:00:00Z"}])
         );
+        assert!(output["controller"].get("precedente_aperta").is_none());
         assert_eq!(output["controller"]["last_round"], "t");
         let none = json!({"controller": {"ultimo_giro": "t", "vecchio": false, "budget": null, "da_aprire": [], "precedente_aperta": [], "da_riprendere": [{"progetto": "x"}]}});
         assert_eq!(
-            table.translate_output("brief", &none).unwrap()["controller"]["precedente_aperta"],
+            table.translate_output("brief", &none).unwrap()["controller"]["held_by_previous"],
             json!([])
         );
         let unknown = json!({"controller": {"precedente_aperta": [{"nome": "giornalieri", "chiave_nuova": 1}]}});
@@ -987,8 +1003,8 @@ mod tests {
         ));
     }
 
-    /// A product repo without its clone says whether the registry declares where the clone is (#646): `sede` keeps its
-    /// name until #223.
+    /// A product repo without its clone says whether the registry declares where the clone is (#646): the prototype's
+    /// `sede` is the contract's `location_declared`.
     #[test]
     fn a_product_without_its_clone_says_whether_the_registry_declares_the_place() {
         let input = json!({"dossier": [{
@@ -998,10 +1014,11 @@ mod tests {
         assert_eq!(
             (
                 &output["dossier"][0]["problem"],
-                &output["dossier"][0]["sede"]
+                &output["dossier"][0]["location_declared"]
             ),
             (&json!("product_without_clone"), &json!(true))
         );
+        assert!(output["dossier"][0].get("sede").is_none());
         assert_eq!(output["dossier"][0]["folder"], "/fake/x");
     }
 
@@ -1678,5 +1695,305 @@ mod tests {
             .collect();
         on_disk.sort();
         assert_eq!(on_disk, Table::embedded_files());
+    }
+
+    /// A word of a command's name may have hyphens inside it, as `compact-decisions`, and nowhere else.
+    #[test]
+    fn a_command_word_may_have_hyphens_inside_it() {
+        for good in ["lighten", "compact-decisions", "archive-children", "a-b-c"] {
+            assert!(is_command_word(good), "{good}");
+        }
+        for bad in ["", "-x", "x-", "a--b", "Compact", "a_b", "a b", "a1"] {
+            assert!(!is_command_word(bad), "{bad:?}");
+        }
+        let table = |name: &str| {
+            format!("schema = 1\n[commands.\"{name}\"]\npython = [\"x\"]\ngroup = \"reads\"\n")
+        };
+        for name in ["-x", "task -archive", "task archive-", "one two three"] {
+            let text = table(name);
+            let files = [FILES.to_vec(), vec![("x.toml", text.as_str())]].concat();
+            assert!(
+                Table::from_files(files)
+                    .unwrap_err()
+                    .problem
+                    .contains("lowercase words"),
+                "{name}"
+            );
+        }
+        let text = table("tidy-up now");
+        let files = [FILES.to_vec(), vec![("x.toml", text.as_str())]].concat();
+        assert!(Table::from_files(files).is_ok());
+    }
+
+    /// The four commands of the prototype that the table lacked, with every option, by the ratified names: each
+    /// reaches the prototype's argv, and the prototype's own names are not the interface.
+    #[test]
+    fn the_commands_the_table_lacked_build_the_prototype_argv() {
+        let table = Table::embedded();
+        let cases: &[(&str, &[&str], &[&str])] = &[
+            (
+                "compact-decisions",
+                &[
+                    "--project",
+                    "alpha",
+                    "--dry-run",
+                    "--list",
+                    "--date",
+                    "2026-01-10",
+                ],
+                &[
+                    "compatta-decisioni",
+                    "--progetto",
+                    "alpha",
+                    "--prova",
+                    "--elenco",
+                    "--data",
+                    "2026-01-10",
+                ],
+            ),
+            (
+                "compact-decisions",
+                &["--folder", "/fake/alpha", "--json"],
+                &["--json", "compatta-decisioni", "--cartella", "/fake/alpha"],
+            ),
+            (
+                "lighten",
+                &[
+                    "/fake/worktree",
+                    "--external-target",
+                    "/fake/target-a",
+                    "--external-target",
+                    "/fake/target-b",
+                    "--dry-run",
+                    "--json",
+                ],
+                &[
+                    "--json",
+                    "alleggerisci",
+                    "/fake/worktree",
+                    "--target-esterno",
+                    "/fake/target-a",
+                    "--target-esterno",
+                    "/fake/target-b",
+                    "--prova",
+                ],
+            ),
+            ("lighten", &["wt"], &["alleggerisci", "wt"]),
+            (
+                "task archive-children",
+                &["--parent", "7", "--dry-run", "--json"],
+                &[
+                    "--json",
+                    "task",
+                    "archivia-figli",
+                    "--padre",
+                    "7",
+                    "--prova",
+                ],
+            ),
+            (
+                "task archive-children",
+                &[
+                    "--parent",
+                    "7",
+                    "--moves-file",
+                    "moves.jsonl",
+                    "--limit",
+                    "1",
+                    "--pause",
+                    "0.5",
+                ],
+                &[
+                    "task",
+                    "archivia-figli",
+                    "--padre",
+                    "7",
+                    "--elenco",
+                    "moves.jsonl",
+                    "--limite",
+                    "1",
+                    "--pausa",
+                    "0.5",
+                ],
+            ),
+            (
+                "budget",
+                &["--account", "--json"],
+                &["--json", "budget", "--account"],
+            ),
+        ];
+        for (command, args, python) in cases {
+            assert_eq!(
+                table.python_argv(command, &strings(args)).unwrap(),
+                *python,
+                "{command} {args:?}"
+            );
+        }
+        let argv = strings(&["task", "archive-children", "--parent", "7"]);
+        let (command, rest) = table.split_command(&argv).unwrap();
+        assert_eq!((command.as_str(), rest.len()), ("task archive-children", 2));
+        let (command, _) = table
+            .split_command(&strings(&["compact-decisions", "--dry-run"]))
+            .unwrap();
+        assert_eq!(command, "compact-decisions");
+        let refused: &[(&str, &[&str])] = &[
+            ("compact-decisions", &["--prova"]),
+            ("compact-decisions", &["--list=yes"]),
+            ("compact-decisions", &["extra"]),
+            ("lighten", &["wt", "--prova"]),
+            ("lighten", &["wt", "--target-esterno", "t"]),
+            ("lighten", &["wt", "--external-target"]),
+            ("lighten", &["wt", "other"]),
+            ("task archive-children", &["--padre", "7"]),
+            ("task archive-children", &["--parent"]),
+            ("task archive-children", &["7"]),
+            ("budget", &["--account=yes"]),
+        ];
+        for (command, args) in refused {
+            assert!(
+                table.python_argv(command, &strings(args)).is_err(),
+                "{command} {args:?}"
+            );
+        }
+    }
+
+    /// `lighten --json`: the folders with their outcome, each of the prototype's four, and an outcome the table does
+    /// not know fails closed. The paths are made up.
+    #[test]
+    fn lighten_translates_its_folders_and_their_outcomes() {
+        let table = Table::embedded();
+        let folder = |outcome: &str| json!({"percorso": "/fake/wt/target", "rel": "target", "esterno": false, "esito": outcome, "motivo": "", "bytes": 2048, "gb": 0.0});
+        let python = json!({
+            "worktree": "/fake/wt", "prova": true, "cartelle": [folder("da-cancellare")],
+            "totale_bytes": 2048, "totale_gb": 0.0, "errori": [],
+        });
+        assert_eq!(
+            table.translate_output("lighten", &python).unwrap(),
+            json!({
+                "worktree": "/fake/wt", "dry_run": true,
+                "folders": [{"path": "/fake/wt/target", "name": "target", "external": false, "outcome": "to_delete", "reason": "", "bytes": 2048, "gb": 0.0}],
+                "total_bytes": 2048, "total_gb": 0.0, "errors": [],
+            })
+        );
+        for (python, english) in [
+            ("cancellata", "deleted"),
+            ("lasciata", "kept"),
+            ("errore", "failed"),
+        ] {
+            let value = json!({"cartelle": [folder(python)]});
+            assert_eq!(
+                table.translate_output("lighten", &value).unwrap()["folders"][0]["outcome"],
+                english
+            );
+        }
+        assert_eq!(table.enums["lighten_outcome"].len(), 4);
+        let unknown = json!({"cartelle": [folder("rimandata")]});
+        assert!(matches!(
+            table.translate_output("lighten", &unknown),
+            Err(FacadeError::UnknownEnumValue { .. })
+        ));
+    }
+
+    /// `task archive-children --json`: the plan, whose new parent is a number or a placeholder, both data, and the
+    /// keys only a run that wrote adds, which a dry run never shows.
+    #[test]
+    fn task_archive_children_translates_its_plan_and_what_it_created() {
+        let python = json!({
+            "padre": 7, "figli": 3, "chiuse_da_spostare": 2, "contenitori_esistenti": [9], "contenitori_nuovi": 1, "prova": false,
+            "spostamenti": [
+                {"figlio": 8, "padre_vecchio": 7, "padre_nuovo": 9},
+                {"figlio": 10, "padre_vecchio": 7, "padre_nuovo": "nuovo-1"},
+            ],
+            "contenitori_creati": [11], "elenco": "/fake/moves.jsonl",
+        });
+        assert_eq!(
+            Table::embedded()
+                .translate_output("task archive-children", &python)
+                .unwrap(),
+            json!({
+                "parent": 7, "children": 3, "closed_to_move": 2, "existing_containers": [9], "new_containers": 1, "dry_run": false,
+                "moves": [
+                    {"child": 8, "old_parent": 7, "new_parent": 9},
+                    {"child": 10, "old_parent": 7, "new_parent": "nuovo-1"},
+                ],
+                "created_containers": [11], "moves_file": "/fake/moves.jsonl",
+            })
+        );
+    }
+
+    /// `budget --account --json`: the account's plan and organization, or nulls and the reason. Made-up values: the
+    /// prototype reads them from this machine's credentials, so they are never recorded.
+    #[test]
+    fn budget_account_translates_the_account() {
+        let table = Table::embedded();
+        assert_eq!(
+            table
+                .translate_output(
+                    "budget",
+                    &json!({"piano": "max", "organizzazione": "0000abcd"})
+                )
+                .unwrap(),
+            json!({"plan": "max", "organization": "0000abcd"})
+        );
+        let unknown = json!({"piano": null, "organizzazione": null, "motivo": "credenziali Claude non leggibili"});
+        assert_eq!(
+            table.translate_output("budget", &unknown).unwrap(),
+            json!({"plan": null, "organization": null, "reason": "credenziali Claude non leggibili"})
+        );
+    }
+
+    /// `dailies start --json`: each of the prototype's four outcomes, with the keys it carries; an outcome the table
+    /// does not know fails closed. The values are made up; the outputs the prototype builds are in the conformance tests.
+    #[test]
+    fn dailies_start_translates_its_four_outcomes() {
+        let table = Table::embedded();
+        let cases = [
+            (
+                json!({"ok": true, "esito": "lanciata", "adapter": "orca", "sessione": "s-1", "giorno": "2026-01-10"}),
+                json!({"ok": true, "outcome": "launched", "surface": "orca", "session": "s-1", "day": "2026-01-10"}),
+            ),
+            (
+                json!({"ok": false, "esito": "precedente-aperta", "lanciata_t": "2026-01-10T07:00:00+00:00", "chiusura": "/fake/closings/2026-01-10-0700.md"}),
+                json!({"ok": false, "outcome": "held_by_previous", "launched_at": "2026-01-10T07:00:00+00:00", "closing_file": "/fake/closings/2026-01-10-0700.md"}),
+            ),
+            (
+                json!({"ok": false, "esito": "non-disponibile", "motivo": "m"}),
+                json!({"ok": false, "outcome": "unavailable", "reason": "m"}),
+            ),
+            (
+                json!({"ok": false, "esito": "errore-lancio", "motivo": "m"}),
+                json!({"ok": false, "outcome": "launch_failed", "reason": "m"}),
+            ),
+        ];
+        for (python, english) in cases {
+            assert_eq!(
+                table.translate_output("dailies start", &python).unwrap(),
+                english
+            );
+        }
+        assert_eq!(table.enums["dailies_outcome"].len(), 4);
+        assert!(matches!(
+            table.translate_output("dailies start", &json!({"ok": false, "esito": "rimandata"})),
+            Err(FacadeError::UnknownEnumValue { .. })
+        ));
+    }
+
+    /// The commands whose prototype resolves paths in its working folder are started in the caller's: `path` and
+    /// `compact-decisions` without `--project`, `lighten` and `task archive-children` always. Every other command
+    /// is started in the dossier's root.
+    #[test]
+    fn the_commands_that_read_the_working_folder_start_in_the_caller_s() {
+        let caller =
+            |command: &str, args: &[&str]| reads_the_callers_folder(command, &strings(args));
+        assert!(caller("path", &[".regia/stato.md"]));
+        assert!(!caller("path", &[".regia/stato.md", "--project", "alpha"]));
+        assert!(caller("compact-decisions", &["--dry-run"]));
+        assert!(caller("compact-decisions", &["--folder", "copy"]));
+        assert!(!caller("compact-decisions", &["--project", "alpha"]));
+        assert!(!caller("compact-decisions", &["--project=alpha"]));
+        assert!(caller("lighten", &["wt"]));
+        assert!(caller("task archive-children", &["--parent", "7"]));
+        assert!(!caller("brief", &[]));
+        assert!(!caller("checkpoint", &["--folder", "copy"]));
     }
 }

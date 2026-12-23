@@ -42,9 +42,8 @@ entro_ignorati = { to = "due_ignored", items = "due_ignored_item" }
 controller = { to = "controller", shape = "controller_warnings" }
 dossier = { to = "dossier", items = "dossier_warning" }
 fuori_dal_tracker = { to = "outside_tracker", values = "outside_tracker_project" }
-# The warning that Codex's token expires (#550): a sentence in the prototype's language, data. Its name stays as it
-# is: renamed, its words would be guarded in the sources (`guards.rs`). Provisional (#223).
-token_codex = { to = "token_codex" }
+# The warning that Codex's token expires (#550): a sentence in the prototype's language, data.
+token_codex = { to = "codex_token" }
 # The last standup the generator made (#605), when there is one. Provisional names (#223).
 standup = { to = "standup", shape = "standup" }
 
@@ -74,10 +73,8 @@ vecchio = { to = "stale" }
 budget = { to = "budget", shape = "controller_budget" }
 da_aprire = { to = "to_open", items = "controller_to_open" }
 da_riprendere = { to = "to_resume", items = "controller_to_resume" }
-# Always there, empty or not, once the block is (#209). Its name, and that of `aperta_dal`, stay as they are for now:
-# renamed, their words would be guarded in the sources, where they name the prototype's tests (`guards.rs`). #223
-# names them.
-precedente_aperta = { to = "precedente_aperta", items = "controller_previous_open" }
+# Always there, empty or not, once the block is (#209).
+precedente_aperta = { to = "held_by_previous", items = "controller_previous_open" }
 
 [shapes.controller_budget.fields]
 giri = { to = "rounds" }
@@ -98,7 +95,7 @@ tentativi = { to = "attempts" }
 [shapes.controller_previous_open.fields]
 nome = { to = "name" }
 giorno = { to = "day" }
-aperta_dal = { to = "aperta_dal" }
+aperta_dal = { to = "open_since" }
 
 [shapes.controller_to_resume.fields]
 progetto = { to = "project" }
@@ -126,9 +123,8 @@ repo = { to = "repo" }
 task = { to = "task" }
 mai_pushato = { to = "never_pushed" }
 atteso = { to = "expected" }
-# Only a product without a clone carries it, true when the registry declares where its clone is (#646). Its name
-# stays as it is for now, as `precedente_aperta`'s: #223 names it.
-sede = { to = "sede" }
+# Only a product without a clone carries it, true when the registry declares where its clone is (#646).
+sede = { to = "location_declared" }
 
 [shapes.outside_tracker_project.fields]
 totale = { to = "total" }

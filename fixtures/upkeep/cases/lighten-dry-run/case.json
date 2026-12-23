@@ -1,0 +1,27 @@
+{
+  "_note": "Synthetic. A dry run on a worktree with two folders that carry Cargo's tag: the untracked target/, to delete with its size, and a folder with tracked files, kept with its reason. Nothing is deleted.",
+  "args": [
+    "lighten",
+    "{dossier}",
+    "--dry-run",
+    "--json"
+  ],
+  "python": [
+    "--json",
+    "alleggerisci",
+    "{dossier}",
+    "--prova"
+  ],
+  "dossier": {
+    "files": {
+      "README.md": "A synthetic worktree.\n",
+      ".gitignore": "target/\n",
+      "kept/CACHEDIR.TAG": "Signature: 8a477f597d28d172789f06886806bc55\n",
+      "kept/notes.txt": "tracked by git\n"
+    },
+    "changes": {
+      "target/CACHEDIR.TAG": "Signature: 8a477f597d28d172789f06886806bc55\n# This file is a cache directory tag created by cargo.\n",
+      "target/debug/build.bin": "0123456789abcdef0123456789abcdef\n"
+    }
+  }
+}

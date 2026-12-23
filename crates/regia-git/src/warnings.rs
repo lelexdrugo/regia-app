@@ -826,7 +826,8 @@ fn url_is_of(url: &str, repo: &str) -> bool {
     url == repo || url.ends_with(&format!("/{repo}")) || url.ends_with(&format!(":{repo}"))
 }
 
-/// The prototype's `_sede_del_clone`: where a product's clone is, or why the site the registry gives it does not say.
+/// Where a product's clone is, as the prototype finds it from the registry's locations in `tools/regia.py`, or why the
+/// site the registry gives it does not say.
 /// Without a site, the dossier's sibling folder with the repo's name; with one, its path under the root its alias
 /// names, never above it. Only lexical: nothing is read.
 fn clone_place(dossier: &str, repo: &str, site: Option<&str>) -> Result<PathBuf, String> {
@@ -915,7 +916,7 @@ fn shown(path: &Path) -> String {
     }
 }
 
-/// The prototype's `sedi_del_registro` of the registry's text: each product's site by its repo without regard to case,
+/// The prototype's reader of the locations in the registry's text: each product's site by its repo without regard to case,
 /// the last one written winning; an entry without the separator, or without a repo, is no site.
 fn sites_of(raw: Option<&str>) -> BTreeMap<String, String> {
     let words = &format().registry;

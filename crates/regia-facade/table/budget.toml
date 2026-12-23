@@ -12,6 +12,10 @@ output = "budget"
 [commands.budget.args]
 "--cache" = { to = "--cache", flag = true }
 "--min-interval" = "--min-intervallo"
+# Only the account of this session: its plan and its organization, shortened, with no network and no token. Its
+# output is the three keys `plan`, `organization` and, when they cannot be read, `reason`. The binary's own `budget`
+# parses its arguments before the table, and does not take this one yet.
+"--account" = { to = "--account", flag = true }
 
 [enums.budget_status]
 ok = "ok"
@@ -28,6 +32,11 @@ rifiutato = "refused"
 generato = { to = "generated" }
 provider = { to = "provider", values = "provider_budget" }
 cache = { to = "cache", shape = "budget_cache" }
+# With `--account`, these instead of the reading: the plan and the organization, each null when it cannot be read,
+# and then the reason.
+piano = { to = "plan" }
+organizzazione = { to = "organization" }
+motivo = { to = "reason" }
 
 [shapes.provider_budget.fields]
 provider = { to = "provider" }

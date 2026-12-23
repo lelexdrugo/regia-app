@@ -16,7 +16,7 @@ use serde_json::{Value, json};
 /// warning on Codex's token, whose probes a fixture's configuration does not consent to (#450).
 fn not_ported_on_a_fixture() -> Vec<String> {
     let mut expected = regia_core::brief::not_ported();
-    expected.push("token_codex".to_owned());
+    expected.push("codex_token".to_owned());
     expected
 }
 
@@ -70,6 +70,127 @@ fn rust_and_python_agree_on_every_recorded_case() {
         }
         let diff = diff_of(&case);
         assert!(diff.is_empty(), "case {}:\n{}", case.name, diff.join("\n"));
+    }
+}
+
+/// Every key of `value`, at any depth, but the keys of the maps whose keys are data.
+fn keys_of(value: &Value, out: &mut Vec<String>) {
+    match value {
+        Value::Object(object) => {
+            for (key, inner) in object {
+                out.push(key.clone());
+                if key != "by_project" && key != "outside_tracker" {
+                    keys_of(inner, out);
+                }
+            }
+        }
+        Value::Array(items) => items.iter().for_each(|item| keys_of(item, out)),
+        _ => {}
+    }
+}
+
+/// The prototype's names of the four keys that the ratification renamed.
+const RENAMED: [(&str, &str); 4] = [
+    ("token_codex", "codex_token"),
+    ("precedente_aperta", "held_by_previous"),
+    ("aperta_dal", "open_since"),
+    ("sede", "location_declared"),
+];
+
+/// The four keys the ratification renamed: the native brief and the facade's translation of the prototype's give them
+/// the same English names on the same case, with none of the prototype's names left. The recorded cases carry two of
+/// them (no fixture has Codex's token, nor a product whose clone's location the registry declares), so this case is
+/// written in both languages, the prototype's in its shape; the recorded ones are checked for the names below.
+#[test]
+fn the_renamed_keys_read_the_same_natively_and_through_the_facade() {
+    use regia_core::{
+        Brief, ControllerWarnings, DossierProblem, DossierWarning, HeldChat, OutsideTracker,
+    };
+    let native = Brief {
+        waiting_on_owner: Vec::new(),
+        ready: Vec::new(),
+        in_progress: Vec::new(),
+        by_project: std::collections::BTreeMap::new(),
+        session: Vec::new(),
+        graph: None,
+        due_ignored: Vec::new(),
+        controller: Some(ControllerWarnings {
+            last_round: json!("2026-01-10T08:55:00+00:00"),
+            stale: false,
+            budget: None,
+            to_open: Vec::new(),
+            held_by_previous: vec![HeldChat {
+                name: "dailies".to_owned(),
+                day: json!("2026-01-10"),
+                open_since: json!("2026-01-09"),
+            }],
+            to_resume: Vec::new(),
+        }),
+        codex_token: Some("token scade tra 2 giorni".to_owned()),
+        dossier: vec![DossierWarning {
+            project: Some("alpha".to_owned()),
+            folder: "/fake/alpha".to_owned(),
+            problem: DossierProblem::ProductWithoutClone,
+            branch: None,
+            ahead: None,
+            detail: Some("d".to_owned()),
+            repo: Some("example/alpha-app".to_owned()),
+            task: None,
+            never_pushed: None,
+            expected: false,
+            site_declared: true,
+        }],
+        outside_tracker: OutsideTracker::default(),
+        standup: None,
+        not_ported: Vec::new(),
+    };
+    let mut native = serde_json::to_value(&native).unwrap();
+    native.as_object_mut().unwrap().remove("not_ported");
+    let python = json!({
+        "aspetta_me": [], "pronti": [], "in_corso": [], "per_progetto": {},
+        "controller": {
+            "ultimo_giro": "2026-01-10T08:55:00+00:00", "vecchio": false, "budget": null, "da_aprire": [],
+            "precedente_aperta": [{"nome": "dailies", "giorno": "2026-01-10", "aperta_dal": "2026-01-09"}],
+            "da_riprendere": [],
+        },
+        "token_codex": "token scade tra 2 giorni",
+        "dossier": [{
+            "progetto": "alpha", "cartella": "/fake/alpha", "problema": "prodotto-senza-clone", "branch": null,
+            "avanti": null, "dettaglio": "d", "repo": "example/alpha-app", "sede": true,
+        }],
+    });
+    let through = translate_python("brief", &python).unwrap();
+    assert_eq!(json_diff(&native, &through), Vec::<String>::new());
+    for (pointer, value) in [
+        ("/codex_token", json!("token scade tra 2 giorni")),
+        (
+            "/controller/held_by_previous/0/open_since",
+            json!("2026-01-09"),
+        ),
+        ("/dossier/0/location_declared", json!(true)),
+    ] {
+        assert_eq!(native.pointer(pointer), Some(&value), "{pointer}");
+    }
+    let mut keys = Vec::new();
+    keys_of(&native, &mut keys);
+    for (italian, english) in RENAMED {
+        assert!(!keys.iter().any(|key| key == italian), "{italian}");
+        assert!(keys.iter().any(|key| key == english), "{english}");
+    }
+    // The recorded cases, through the facade: none of the four names of the prototype is left.
+    for case in Case::of_family("brief") {
+        let mut keys = Vec::new();
+        keys_of(
+            &translate_python("brief", &case.python_output()).unwrap(),
+            &mut keys,
+        );
+        for (italian, _) in RENAMED {
+            assert!(
+                !keys.iter().any(|key| key == italian),
+                "{}: {italian}",
+                case.name
+            );
+        }
     }
 }
 
@@ -161,7 +282,7 @@ fn the_full_case_fills_the_sections_of_this_machine() {
             .collect()
     };
     assert_eq!(names("to_open"), [json!("dailies")], "today's only");
-    assert_eq!(names("precedente_aperta"), [json!("morning")]);
+    assert_eq!(names("held_by_previous"), [json!("morning")]);
     assert_eq!(
         controller["to_resume"][0]["host_command"],
         "host resume s-fixture-1"

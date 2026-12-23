@@ -2,15 +2,40 @@
 # chat of the dailies in Orca, with the prompt, the folder, the model and the adapter of the
 # `giornalieri` entry of the controller's configuration. It is a write: it opens a chat. It exits with
 # 3 when the previous chat has no closing file yet and `--force` is missing, and with 1 when Orca is not
-# there or the launch fell after its effect. It prints text; `--json` would give the prototype's keys
-# in Italian, which the table does not translate yet. The name is the nearest the table has (`step
-# start`, `--overwrite`) and not decided: it goes to the gate of the names (#223), the `--force` of the
-# prototype's `--forza` with it. Not in `docs/contract/commands.md`.
+# there or the launch fell after its effect. The name is the nearest the table has (`step start`,
+# `--overwrite`), ratified with the `--force` of the prototype's `--forza`.
+#
+# With `--json` it prints one object, whose outcome says which of the four it is, with the same exit
+# codes. The keys and the outcomes that the table already had elsewhere keep their names (`outcome`,
+# `reason`, `surface`, `session`, `day`, `unavailable`, `held_by_previous`); `launched`, `launch_failed`,
+# `launched_at` and `closing_file` are provisional.
 schema = 1
 
 [commands."dailies start"]
 python = ["giornalieri", "avvia"]
 group = "writes"
+output = "dailies_start"
 [commands."dailies start".args]
 # Opens the chat even if the previous one has no closing file.
 "--force" = { to = "--forza", flag = true }
+
+# The prototype's outcomes of `avvia_giornalieri`: the chat is there; the previous one is still open and nothing
+# was opened; Orca was not there before any effect; the launch fell after its effect, and the chat may exist.
+[enums.dailies_outcome]
+lanciata = "launched"
+precedente-aperta = "held_by_previous"
+non-disponibile = "unavailable"
+errore-lancio = "launch_failed"
+
+[shapes.dailies_start.fields]
+ok = { to = "ok" }
+esito = { to = "outcome", enum = "dailies_outcome" }
+# Launched: the surface the chat opened on, its session, and the day it counts for.
+adapter = { to = "surface" }
+sessione = { to = "session" }
+giorno = { to = "day" }
+# Held by the previous chat: when that one was launched, and the closing file it does not have yet.
+lanciata_t = { to = "launched_at" }
+chiusura = { to = "closing_file" }
+# Unavailable, or failed after its effect: why, in the prototype's words.
+motivo = { to = "reason" }

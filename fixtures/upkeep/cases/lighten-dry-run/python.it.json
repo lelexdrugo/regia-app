@@ -1,0 +1,27 @@
+{
+  "cartelle": [
+    {
+      "bytes": 0,
+      "esito": "lasciata",
+      "esterno": false,
+      "gb": 0.0,
+      "motivo": "contiene file tracciati da git",
+      "percorso": "{dossier}\\kept",
+      "rel": "kept"
+    },
+    {
+      "bytes": 132,
+      "esito": "da-cancellare",
+      "esterno": false,
+      "gb": 0.0,
+      "motivo": "",
+      "percorso": "{dossier}\\target",
+      "rel": "target"
+    }
+  ],
+  "errori": [],
+  "prova": true,
+  "totale_bytes": 132,
+  "totale_gb": 0.0,
+  "worktree": "{dossier}"
+}

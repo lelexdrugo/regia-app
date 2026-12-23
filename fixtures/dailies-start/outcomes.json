@@ -1,0 +1,45 @@
+{
+  "_note": "Synthetic. The four outcomes of the prototype's `giornalieri avvia --json`, in its order: launched, held by the previous chat, unavailable, failed after its effect. Built by the prototype's own `cmd_giornalieri` at the commit below, with a fake chat launcher, its cursors in memory, a fixed clock, a made-up operation and a closings folder that does not exist: no chat was opened and no state written. Not a recording of `record`, which would open a real chat: the driver is in the dossier's evidence of this change. The closing file's path is written with `/`.",
+  "oracle_commit": "60c5a36b0984c315fb0506f8d24eee6fc19371cb",
+  "outcomes": [
+    {
+      "exit": 0,
+      "stderr": "",
+      "python": {
+        "ok": true,
+        "esito": "lanciata",
+        "adapter": "orca",
+        "sessione": "s-fixture-1",
+        "giorno": "2026-01-10"
+      }
+    },
+    {
+      "exit": 3,
+      "stderr": "",
+      "python": {
+        "ok": false,
+        "esito": "precedente-aperta",
+        "lanciata_t": "2026-01-10T07:00:00+00:00",
+        "chiusura": "/fake/alpha/.regia/giornalieri/2026-01-10-0700.md"
+      }
+    },
+    {
+      "exit": 1,
+      "stderr": "",
+      "python": {
+        "ok": false,
+        "esito": "non-disponibile",
+        "motivo": "orca non risponde"
+      }
+    },
+    {
+      "exit": 1,
+      "stderr": "",
+      "python": {
+        "ok": false,
+        "esito": "errore-lancio",
+        "motivo": "RuntimeError: the launch fell after its effect"
+      }
+    }
+  ]
+}

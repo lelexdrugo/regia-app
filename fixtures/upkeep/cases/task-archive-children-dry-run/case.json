@@ -1,0 +1,99 @@
+{
+  "_note": "Synthetic. The plan for the closed sub-issues of #7: #8 goes to the archive issue #9, which has one place left, and #10 to a new one; #11 is open and stays. Nothing is written.",
+  "args": [
+    "task",
+    "archive-children",
+    "--parent",
+    "7",
+    "--dry-run",
+    "--json"
+  ],
+  "python": [
+    "--json",
+    "task",
+    "archivia-figli",
+    "--padre",
+    "7",
+    "--prova"
+  ],
+  "gh": {
+    "sub_issue_pages": {
+      "7": [
+        {
+          "repository": {
+            "issue": {
+              "id": "ISSUE_7",
+              "subIssues": {
+                "pageInfo": {
+                  "hasNextPage": false,
+                  "endCursor": null
+                },
+                "nodes": [
+                  {
+                    "id": "ISSUE_8",
+                    "number": 8,
+                    "state": "CLOSED",
+                    "title": "A closed task",
+                    "labels": {
+                      "nodes": [
+                        {
+                          "name": "progetto:alpha"
+                        }
+                      ]
+                    }
+                  },
+                  {
+                    "id": "ISSUE_9",
+                    "number": 9,
+                    "state": "CLOSED",
+                    "title": "[#7] Archive of the closed sub-issues",
+                    "labels": {
+                      "nodes": [
+                        {
+                          "name": "archivio"
+                        }
+                      ]
+                    }
+                  },
+                  {
+                    "id": "ISSUE_10",
+                    "number": 10,
+                    "state": "CLOSED",
+                    "title": "Another closed task",
+                    "labels": {
+                      "nodes": [
+                        {
+                          "name": "progetto:alpha"
+                        }
+                      ]
+                    }
+                  },
+                  {
+                    "id": "ISSUE_11",
+                    "number": 11,
+                    "state": "OPEN",
+                    "title": "An open task",
+                    "labels": {
+                      "nodes": [
+                        {
+                          "name": "progetto:alpha"
+                        }
+                      ]
+                    }
+                  }
+                ]
+              }
+            }
+          }
+        }
+      ]
+    },
+    "issues": {
+      "9": {
+        "subIssues": {
+          "totalCount": 99
+        }
+      }
+    }
+  }
+}
