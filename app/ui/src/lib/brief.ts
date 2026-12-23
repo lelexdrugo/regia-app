@@ -14,16 +14,6 @@ export interface Ranked {
   rank: number;
 }
 
-/** A decision taken in the app today: #477 (F34) records them, and this version takes none. */
-export interface Done {
-  number: number;
-  title: string;
-  outcome: "approve" | "discard" | "defer" | "option";
-  /** The option chosen, for `option`. */
-  choice: string | null;
-  written: boolean;
-}
-
 function ranked(tasks: TaskView[], section: SectionKey): Ranked[] {
   return tasks.map((task, rank) => ({ task, section, rank }));
 }
@@ -132,6 +122,8 @@ const PROBLEMS: Record<Exclude<DossierProblem, "not_pushed">, string> = {
   no_upstream: "dossier-no-upstream",
   detached_head: "dossier-detached",
   git_failed: "dossier-git-failed",
+  branch_not_pushed: "dossier-branch-not-pushed",
+  product_without_clone: "dossier-product-without-clone",
 };
 
 /** What is wrong with a dossier, in the catalog's words. */

@@ -15,6 +15,7 @@ use serde_json::{Map, Value};
 
 use super::MoviolaError;
 use super::format::format;
+use super::pyjson::{self, Json, Object};
 use crate::pystr;
 
 /// A record and where it was read.
@@ -33,7 +34,10 @@ impl Place {
     }
 
     fn at(&self, line: usize) -> Place {
-        Place { file: self.file.clone(), line: Some(line) }
+        Place {
+            file: self.file.clone(),
+            line: Some(line),
+        }
     }
 
     pub(crate) fn invalid(&self, problem: impl Into<String>) -> MoviolaError {
@@ -41,7 +45,10 @@ impl Place {
             Some(line) => format!("{} line {line}", self.file),
             None => self.file.clone(),
         };
-        MoviolaError::Invalid { place, problem: problem.into() }
+        MoviolaError::Invalid {
+            place,
+            problem: problem.into(),
+        }
     }
 }
 
@@ -60,8 +67,15 @@ pub(crate) fn moviola_dir(folder: &Path) -> Result<Option<PathBuf>, MoviolaError
         walked.push(segment);
         match fs::symlink_metadata(&dir) {
             Err(error) if error.kind() == ErrorKind::NotFound => return Ok(None),
-            Err(source) => return Err(MoviolaError::Read { file: shown(&walked), source }),
-            Ok(metadata) if metadata.file_type().is_symlink() => return Err(MoviolaError::Link(shown(&walked))),
+            Err(source) => {
+                return Err(MoviolaError::Read {
+                    file: shown(&walked),
+                    source,
+                });
+            }
+            Ok(metadata) if metadata.file_type().is_symlink() => {
+                return Err(MoviolaError::Link(shown(&walked)));
+            }
             Ok(metadata) if !metadata.is_dir() => return Ok(None),
             Ok(_) => {}
         }
@@ -78,27 +92,45 @@ fn relative(rest: &[&str]) -> String {
 
 /// The text of a regular file at `path`: `None` when nothing is there, an error for a link or anything that
 /// is not a file.
-fn read_regular(path: &Path, shown: &str) -> Result<Option<String>, MoviolaError> {
+pub(crate) fn read_regular(path: &Path, shown: &str) -> Result<Option<String>, MoviolaError> {
     match fs::symlink_metadata(path) {
         Err(error) if error.kind() == ErrorKind::NotFound => return Ok(None),
-        Err(source) => return Err(MoviolaError::Read { file: shown.to_owned(), source }),
-        Ok(metadata) if metadata.file_type().is_symlink() => return Err(MoviolaError::Link(shown.to_owned())),
-        Ok(metadata) if !metadata.is_file() => return Err(MoviolaError::NotAFile(shown.to_owned())),
+        Err(source) => {
+            return Err(MoviolaError::Read {
+                file: shown.to_owned(),
+                source,
+            });
+        }
+        Ok(metadata) if metadata.file_type().is_symlink() => {
+            return Err(MoviolaError::Link(shown.to_owned()));
+        }
+        Ok(metadata) if !metadata.is_file() => {
+            return Err(MoviolaError::NotAFile(shown.to_owned()));
+        }
         Ok(_) => {}
     }
     match fs::read(path) {
         Err(error) if error.kind() == ErrorKind::NotFound => Ok(None),
-        Err(source) => Err(MoviolaError::Read { file: shown.to_owned(), source }),
-        Ok(bytes) => String::from_utf8(bytes).map(Some).map_err(|_| Place::file(shown.to_owned()).invalid("not UTF-8")),
+        Err(source) => Err(MoviolaError::Read {
+            file: shown.to_owned(),
+            source,
+        }),
+        Ok(bytes) => String::from_utf8(bytes)
+            .map(Some)
+            .map_err(|_| Place::file(shown.to_owned()).invalid("not UTF-8")),
     }
 }
 
 /// The records of a JSONL file of the moviola, each with its place: lines split and skipped as Python's
 /// `splitlines` and `strip` do, each one JSON object. A file that is not there has none.
 pub(crate) fn read_lines(dir: Option<&Path>, name: &str) -> Result<Vec<Record>, MoviolaError> {
-    let Some(dir) = dir else { return Ok(Vec::new()) };
+    let Some(dir) = dir else {
+        return Ok(Vec::new());
+    };
     let shown = relative(&[name]);
-    let Some(text) = read_regular(&dir.join(name), &shown)? else { return Ok(Vec::new()) };
+    let Some(text) = read_regular(&dir.join(name), &shown)? else {
+        return Ok(Vec::new());
+    };
     let file = Place::file(shown);
     let mut records = Vec::new();
     for (index, line) in pystr::split_lines(&text).into_iter().enumerate() {
@@ -116,6 +148,40 @@ pub(crate) fn read_lines(dir: Option<&Path>, name: &str) -> Result<Vec<Record>, 
     Ok(records)
 }
 
+/// The records of a JSONL file of the moviola as its writers read them, in Python's JSON ([`pyjson`]): what they
+/// write back keeps its keys, their order and its numbers, as the prototype's `json.loads` and `json.dumps` keep
+/// them. Lines are split and skipped as in [`read_lines`]; each is one JSON object.
+pub(crate) fn read_objects(
+    dir: Option<&Path>,
+    name: &str,
+) -> Result<Vec<(Place, Object)>, MoviolaError> {
+    let Some(dir) = dir else {
+        return Ok(Vec::new());
+    };
+    let shown = relative(&[name]);
+    let Some(text) = read_regular(&dir.join(name), &shown)? else {
+        return Ok(Vec::new());
+    };
+    let file = Place::file(shown);
+    let mut records = Vec::new();
+    for (index, line) in pystr::split_lines(&text).into_iter().enumerate() {
+        if pystr::strip(line).is_empty() {
+            continue;
+        }
+        let place = file.at(index + 1);
+        let record = match pyjson::loads(line) {
+            Ok(Json::Object(record)) => record,
+            Ok(_) => return Err(place.invalid("not a JSON object")),
+            Err(_) if pyjson::past_the_limits(line) => {
+                return Err(place.invalid("a line that Python reads and this port cannot read"));
+            }
+            Err(error) => return Err(place.invalid(format!("invalid JSON ({error})"))),
+        };
+        records.push((place, record));
+    }
+    Ok(records)
+}
+
 /// The sidecar of the milestone `id`, an id the caller has already found among the milestones, as one JSON
 /// object: the folder of the sidecars is listed and the entry whose name is the id's file name is read, if it is
 /// a regular file. `None` when there is none.
@@ -126,20 +192,35 @@ pub(crate) fn read_sidecar(dir: Option<&Path>, id: &str) -> Result<Option<Record
     let shown_dir = relative(&[&format.snapshots]);
     match fs::symlink_metadata(&snapshots) {
         Err(error) if error.kind() == ErrorKind::NotFound => return Ok(None),
-        Err(source) => return Err(MoviolaError::Read { file: shown_dir, source }),
-        Ok(metadata) if metadata.file_type().is_symlink() => return Err(MoviolaError::Link(shown_dir)),
+        Err(source) => {
+            return Err(MoviolaError::Read {
+                file: shown_dir,
+                source,
+            });
+        }
+        Ok(metadata) if metadata.file_type().is_symlink() => {
+            return Err(MoviolaError::Link(shown_dir));
+        }
         Ok(metadata) if !metadata.is_dir() => return Ok(None),
         Ok(_) => {}
     }
     let wanted = OsString::from(format!("{id}.{}", format.snapshot_extension));
-    let entries = fs::read_dir(&snapshots).map_err(|source| MoviolaError::Read { file: shown_dir.clone(), source })?;
+    let entries = fs::read_dir(&snapshots).map_err(|source| MoviolaError::Read {
+        file: shown_dir.clone(),
+        source,
+    })?;
     for entry in entries {
-        let entry = entry.map_err(|source| MoviolaError::Read { file: shown_dir.clone(), source })?;
+        let entry = entry.map_err(|source| MoviolaError::Read {
+            file: shown_dir.clone(),
+            source,
+        })?;
         if entry.file_name() != wanted {
             continue;
         }
         let shown = relative(&[&format.snapshots, &wanted.to_string_lossy()]);
-        let Some(text) = read_regular(&entry.path(), &shown)? else { return Ok(None) };
+        let Some(text) = read_regular(&entry.path(), &shown)? else {
+            return Ok(None);
+        };
         let place = Place::file(shown);
         return match serde_json::from_str::<Value>(&text) {
             Ok(Value::Object(record)) => Ok(Some((place, record))),
@@ -171,7 +252,8 @@ impl<'a> Fields<'a> {
     }
 
     pub fn text(&self, key: &str) -> Result<String, MoviolaError> {
-        self.opt_text(key)?.ok_or_else(|| self.place.invalid(format!("`{key}` is missing")))
+        self.opt_text(key)?
+            .ok_or_else(|| self.place.invalid(format!("`{key}` is missing")))
     }
 
     pub fn opt_text(&self, key: &str) -> Result<Option<String>, MoviolaError> {
@@ -185,12 +267,16 @@ impl<'a> Fields<'a> {
     pub fn opt_number(&self, key: &str) -> Result<Option<u64>, MoviolaError> {
         match self.present(key) {
             None => Ok(None),
-            Some(value) => value.as_u64().map(Some).ok_or_else(|| self.wrong(key, "a whole number")),
+            Some(value) => value
+                .as_u64()
+                .map(Some)
+                .ok_or_else(|| self.wrong(key, "a whole number")),
         }
     }
 
     pub fn number(&self, key: &str) -> Result<u64, MoviolaError> {
-        self.opt_number(key)?.ok_or_else(|| self.place.invalid(format!("`{key}` is missing")))
+        self.opt_number(key)?
+            .ok_or_else(|| self.place.invalid(format!("`{key}` is missing")))
     }
 
     fn list(&self, key: &str) -> Result<&'a [Value], MoviolaError> {
@@ -204,18 +290,31 @@ impl<'a> Fields<'a> {
     pub fn texts(&self, key: &str) -> Result<Vec<String>, MoviolaError> {
         self.list(key)?
             .iter()
-            .map(|item| item.as_str().map(str::to_owned).ok_or_else(|| self.wrong(key, "a list of strings")))
+            .map(|item| {
+                item.as_str()
+                    .map(str::to_owned)
+                    .ok_or_else(|| self.wrong(key, "a list of strings"))
+            })
             .collect()
     }
 
     pub fn numbers(&self, key: &str) -> Result<Vec<u64>, MoviolaError> {
-        self.list(key)?.iter().map(|item| item.as_u64().ok_or_else(|| self.wrong(key, "a list of whole numbers"))).collect()
+        self.list(key)?
+            .iter()
+            .map(|item| {
+                item.as_u64()
+                    .ok_or_else(|| self.wrong(key, "a list of whole numbers"))
+            })
+            .collect()
     }
 
     pub fn object(&self, key: &str) -> Result<Option<Fields<'a>>, MoviolaError> {
         match self.present(key) {
             None => Ok(None),
-            Some(Value::Object(record)) => Ok(Some(Fields { place: self.place, record })),
+            Some(Value::Object(record)) => Ok(Some(Fields {
+                place: self.place,
+                record,
+            })),
             Some(_) => Err(self.wrong(key, "an object")),
         }
     }
@@ -224,7 +323,10 @@ impl<'a> Fields<'a> {
         self.list(key)?
             .iter()
             .map(|item| match item {
-                Value::Object(record) => Ok(Fields { place: self.place, record }),
+                Value::Object(record) => Ok(Fields {
+                    place: self.place,
+                    record,
+                }),
                 _ => Err(self.wrong(key, "a list of objects")),
             })
             .collect()

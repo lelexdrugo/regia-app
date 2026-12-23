@@ -39,21 +39,34 @@ impl Https {
     }
 
     fn configured(https_only: bool, timeout: Duration) -> Https {
-        let tls = TlsConfig::builder().provider(TlsProvider::NativeTls).root_certs(RootCerts::PlatformVerifier).build();
+        let tls = TlsConfig::builder()
+            .provider(TlsProvider::NativeTls)
+            .root_certs(RootCerts::PlatformVerifier)
+            .build();
         let config = Agent::config_builder()
             .https_only(https_only)
             .max_redirects(0)
             .http_status_as_error(false)
             .timeout_global(Some(timeout))
-            .user_agent(format!("{PRODUCT_NAME}-usage/{}", env!("CARGO_PKG_VERSION")))
+            .user_agent(format!(
+                "{PRODUCT_NAME}-usage/{}",
+                env!("CARGO_PKG_VERSION")
+            ))
             .tls_config(tls)
             .build();
-        Https { agent: config.into() }
+        Https {
+            agent: config.into(),
+        }
     }
 }
 
 impl Transport for Https {
-    fn get(&self, url: &str, bearer: &Bearer, headers: &[(&'static str, String)]) -> Result<Vec<u8>, TransportError> {
+    fn get(
+        &self,
+        url: &str,
+        bearer: &Bearer,
+        headers: &[(&'static str, String)],
+    ) -> Result<Vec<u8>, TransportError> {
         let mut request = self
             .agent
             .get(url)
@@ -67,10 +80,15 @@ impl Transport for Https {
         if !(200..300).contains(&status) {
             return Err(TransportError::Status(status));
         }
-        answer.body_mut().with_config().limit(BODY_LIMIT).read_to_vec().map_err(|error| match failure(error) {
-            TransportError::Timeout => TransportError::Timeout,
-            _ => TransportError::Invalid,
-        })
+        answer
+            .body_mut()
+            .with_config()
+            .limit(BODY_LIMIT)
+            .read_to_vec()
+            .map_err(|error| match failure(error) {
+                TransportError::Timeout => TransportError::Timeout,
+                _ => TransportError::Invalid,
+            })
     }
 }
 
@@ -79,7 +97,11 @@ fn failure(error: ureq::Error) -> TransportError {
     match error {
         ureq::Error::StatusCode(code) => TransportError::Status(code),
         ureq::Error::Timeout(_) => TransportError::Timeout,
-        ureq::Error::Io(error) if matches!(error.kind(), ErrorKind::TimedOut | ErrorKind::WouldBlock) => TransportError::Timeout,
+        ureq::Error::Io(error)
+            if matches!(error.kind(), ErrorKind::TimedOut | ErrorKind::WouldBlock) =>
+        {
+            TransportError::Timeout
+        }
         ureq::Error::BodyExceedsLimit(_) => TransportError::Invalid,
         _ => TransportError::Unreachable,
     }
@@ -136,43 +158,91 @@ mod tests {
     fn the_token_goes_only_in_its_header_and_the_status_maps_to_a_kind() {
         let ok = "HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{}";
         let refused = "HTTP/1.1 401 Unauthorized\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
-        let limited = "HTTP/1.1 429 Too Many Requests\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
+        let limited =
+            "HTTP/1.1 429 Too Many Requests\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
         let moved = "HTTP/1.1 302 Found\r\nLocation: http://127.0.0.1:9/elsewhere\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
         let (address, requests) = server(vec![ok, refused, limited, moved]);
         let https = plain(Duration::from_secs(5));
         let bearer = Bearer(CANARY.to_owned());
         let url = format!("{address}/api/oauth/usage");
-        assert_eq!(https.get(&url, &bearer, &[("anthropic-beta", "oauth-2025-04-20".to_owned())]).unwrap(), b"{}");
+        assert_eq!(
+            https
+                .get(
+                    &url,
+                    &bearer,
+                    &[("anthropic-beta", "oauth-2025-04-20".to_owned())]
+                )
+                .unwrap(),
+            b"{}"
+        );
         let first = requests.recv().unwrap().to_ascii_lowercase();
-        assert!(first.starts_with("get /api/oauth/usage http/1.1"), "{first}");
-        assert!(first.contains(&format!("authorization: bearer {CANARY}")), "{first}");
-        assert!(first.contains("anthropic-beta: oauth-2025-04-20") && first.contains("accept: application/json"), "{first}");
-        assert!(first.contains(&format!("user-agent: {PRODUCT_NAME}-usage/")), "{first}");
-        for expected in [TransportError::Status(401), TransportError::Status(429), TransportError::Status(302)] {
+        assert!(
+            first.starts_with("get /api/oauth/usage http/1.1"),
+            "{first}"
+        );
+        assert!(
+            first.contains(&format!("authorization: bearer {CANARY}")),
+            "{first}"
+        );
+        assert!(
+            first.contains("anthropic-beta: oauth-2025-04-20")
+                && first.contains("accept: application/json"),
+            "{first}"
+        );
+        assert!(
+            first.contains(&format!("user-agent: {PRODUCT_NAME}-usage/")),
+            "{first}"
+        );
+        for expected in [
+            TransportError::Status(401),
+            TransportError::Status(429),
+            TransportError::Status(302),
+        ] {
             let error = https.get(&url, &bearer, &[]).unwrap_err();
             assert_eq!(error, expected);
             assert!(!format!("{error:?}").contains(CANARY));
             requests.recv().unwrap();
         }
-        assert!(requests.try_recv().is_err(), "the redirect was not followed");
+        assert!(
+            requests.try_recv().is_err(),
+            "the redirect was not followed"
+        );
     }
 
     #[test]
     fn a_silent_server_is_a_timeout_and_a_bad_body_is_invalid() {
-        let (address, _requests) = server(vec!["", "HTTP/1.1 200 OK\r\nContent-Length: 5\r\nConnection: close\r\n\r\n{"]);
+        let (address, _requests) = server(vec![
+            "",
+            "HTTP/1.1 200 OK\r\nContent-Length: 5\r\nConnection: close\r\n\r\n{",
+        ]);
         let https = plain(Duration::from_millis(300));
         let bearer = Bearer(CANARY.to_owned());
-        assert_eq!(https.get(&address, &bearer, &[]), Err(TransportError::Timeout));
-        assert!(matches!(https.get(&address, &bearer, &[]), Err(TransportError::Invalid | TransportError::Timeout)));
+        assert_eq!(
+            https.get(&address, &bearer, &[]),
+            Err(TransportError::Timeout)
+        );
+        assert!(matches!(
+            https.get(&address, &bearer, &[]),
+            Err(TransportError::Invalid | TransportError::Timeout)
+        ));
         // Windows retries a refused connection for about two seconds before it fails.
-        let closed = TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap();
-        assert_eq!(plain(Duration::from_secs(10)).get(&format!("http://{closed}"), &bearer, &[]), Err(TransportError::Unreachable));
+        let closed = TcpListener::bind("127.0.0.1:0")
+            .unwrap()
+            .local_addr()
+            .unwrap();
+        assert_eq!(
+            plain(Duration::from_secs(10)).get(&format!("http://{closed}"), &bearer, &[]),
+            Err(TransportError::Unreachable)
+        );
     }
 
     #[test]
     fn plain_http_is_refused_by_the_product() {
         let (address, _requests) = server(vec![]);
-        assert_eq!(Https::new().get(&address, &Bearer(CANARY.to_owned()), &[]), Err(TransportError::Unreachable));
+        assert_eq!(
+            Https::new().get(&address, &Bearer(CANARY.to_owned()), &[]),
+            Err(TransportError::Unreachable)
+        );
     }
 
     /// A real handshake on the system's TLS and roots: one GET to GitHub, with a bearer that is no
@@ -181,8 +251,13 @@ mod tests {
     #[test]
     #[ignore = "needs the network"]
     fn the_system_tls_shakes_hands_with_github() {
-        let answer = Https::new().get("https://api.github.com/", &Bearer(CANARY.to_owned()), &[]).map(|body| body.len());
+        let answer = Https::new()
+            .get("https://api.github.com/", &Bearer(CANARY.to_owned()), &[])
+            .map(|body| body.len());
         eprintln!("GitHub answered {answer:?}");
-        assert!(matches!(answer, Ok(_) | Err(TransportError::Status(_))), "{answer:?}");
+        assert!(
+            matches!(answer, Ok(_) | Err(TransportError::Status(_))),
+            "{answer:?}"
+        );
     }
 }

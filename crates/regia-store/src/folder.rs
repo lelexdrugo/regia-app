@@ -24,7 +24,9 @@ pub fn database_name() -> String {
 ///
 /// [`StoreError::NoFolder`] when the environment names no folder, as on Windows without `LOCALAPPDATA`.
 pub fn default_folder() -> Result<PathBuf, StoreError> {
-    state_dir().ok_or_else(|| StoreError::NoFolder { variable: prototype_env_var("RUNTIME") })
+    state_dir().ok_or_else(|| StoreError::NoFolder {
+        variable: prototype_env_var("RUNTIME"),
+    })
 }
 
 /// Refuses a folder inside the temporary folder, as the prototype does.
@@ -42,12 +44,21 @@ pub(crate) fn check(folder: &Path) -> Result<(), StoreError> {
 
 /// Creates the folder if it is missing; the prototype does it before every operation.
 pub(crate) fn create(folder: &Path) -> Result<(), StoreError> {
-    fs::create_dir_all(folder).map_err(|source| StoreError::CreateFolder { folder: folder.to_path_buf(), source })
+    fs::create_dir_all(folder).map_err(|source| StoreError::CreateFolder {
+        folder: folder.to_path_buf(),
+        source,
+    })
 }
 
-/// Python's `tempfile.gettempdir()`: the first of its candidates that is a folder, else the current one.
-/// Python also checks that it can create a file there; this does not, so it can only refuse more.
-fn temporary_folder() -> PathBuf {
+/// The temporary folder, which Storage Sense empties: Python's `tempfile.gettempdir()`, the first of
+/// its candidates that is a folder, else the current one. Python also skips a candidate it cannot create
+/// a file in; this does not, so when the first candidate is a folder nobody can write to the two name
+/// different folders, and this one is then the one that refuses less.
+///
+/// This is the one place the rule lives: a state folder is refused inside it (see [`is_within`]), by the
+/// store and by the launch surfaces alike, so the two cannot name different folders.
+#[must_use]
+pub fn temporary_folder() -> PathBuf {
     let mut candidates: Vec<PathBuf> = ["TMPDIR", "TEMP", "TMP"]
         .into_iter()
         .filter_map(env::var_os)
@@ -84,7 +95,11 @@ pub fn is_within(path: &Path, base: &Path) -> bool {
 fn resolved(path: &Path) -> PathBuf {
     let absolute = lexically_absolute(path);
     let real = real_where_it_exists(&absolute);
-    if cfg!(windows) { PathBuf::from(real.as_os_str().to_string_lossy().to_lowercase()) } else { real }
+    if cfg!(windows) {
+        PathBuf::from(real.as_os_str().to_string_lossy().to_lowercase())
+    } else {
+        real
+    }
 }
 
 fn lexically_absolute(path: &Path) -> PathBuf {
@@ -134,14 +149,20 @@ mod tests {
         let temporary = temporary_folder();
         assert!(is_within(&temporary, &temporary));
         assert!(is_within(&temporary.join("a").join("b"), &temporary));
-        assert!(is_within(&temporary.join("a").join("..").join("b"), &temporary));
+        assert!(is_within(
+            &temporary.join("a").join("..").join("b"),
+            &temporary
+        ));
         assert!(!is_within(&temporary.join(".."), &temporary));
     }
 
     #[test]
     fn the_check_refuses_before_creating_anything() {
         let inside = temporary_folder().join("regia-store-refused-folder");
-        assert!(matches!(check(&inside), Err(StoreError::TemporaryFolder { .. })));
+        assert!(matches!(
+            check(&inside),
+            Err(StoreError::TemporaryFolder { .. })
+        ));
         assert!(!inside.exists());
     }
 

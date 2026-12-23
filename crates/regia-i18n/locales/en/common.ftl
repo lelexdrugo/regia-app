@@ -23,6 +23,7 @@ error-brief-detail = When the tracker answers again, the first memo opens here.
 toast-decided = #{ $n }: { $outcome ->
         [approve] approved
         [discard] discarded
+        [words] answered in your words
        *[option] chose { $choice }
     }.
 toast-seconds = Writing in { $s } s

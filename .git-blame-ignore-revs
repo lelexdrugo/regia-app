@@ -1,0 +1,5 @@
+# Commits that only reformat code; git blame skips them with
+# git config blame.ignoreRevsFile .git-blame-ignore-revs
+
+# Format the workspace with rustfmt's default style, once (#649)
+f7ab6125f4107fdef705d06aee43f5396eb8fdaa

@@ -163,3 +163,33 @@ init-derive-not-ready = nothing to derive: the tracker is not all present.
 init-derive-same = { $path }: already the same, left alone
 init-derive-different = error: { $path } exists and differs; use --overwrite to replace it
 init-derive-written = { $path }: written
+init-derive-would-write = { $path }: would be written (dry run)
+init-anchor-mismatch = { $file } names another tracker than the one this app is anchored to
+init-anchor-file = {" "}({ $anchor })
+init-anchor-found = in the file: { $tracker }
+init-anchor-anchored = anchored:    { $tracker }
+init-anchor-again = if the tracker really moved, run `init derive` again to anchor the app to it
+init-anchor-status-mismatch = { $file } binds the statuses otherwise than the anchor of this app
+init-anchor-invalid = the anchor of this app does not read: { $anchor }
+init-anchor-rewrite = run `init derive` again to write it anew
+
+## `init apply`: what stops every write (the items joined by `; `, each `<item>: <detail>`), a write that failed (the
+## code adds `: ` and what gh said), each write made or that a dry run would make (the code adds the command line on
+## the next line), the steps left to the user (the code adds `: ` and the detail). The placeholders are the ids a
+## dry run answers its writes with, inside the command lines it prints; `$name` is an option of the status field of
+## a new Project, as GitHub names it.
+
+init-apply-blocked = nothing to write: { $items }
+init-apply-failed = error: write failed ({ $item })
+init-apply-replanned = here is what is still missing (the plan computed again):
+init-apply-written = written: { $item }
+init-apply-would-write = would write: { $item }
+init-apply-nothing = no write to make: the tracker is already complete.
+init-apply-by-hand = to do by hand ({ $item })
+init-apply-no-node-id = node_id of { $repo } not available: the Project cannot be linked to the repo
+init-apply-no-project = createProjectV2 returned no Project
+init-apply-placeholder-repo = <node_id of the repo>
+init-apply-placeholder-owner = <node_id of the owner>
+init-apply-placeholder-project = <id of the Project>
+init-apply-placeholder-status-field = <id of the Status field of the new Project>
+init-apply-placeholder-option = <id of { $name }>

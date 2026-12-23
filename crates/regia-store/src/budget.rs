@@ -82,10 +82,19 @@ impl Store {
                 let now = self.clock.now();
                 let age = self.attempt_age_s(&cache, now);
                 if !force && age.is_some_and(|age| 0.0 <= age && age < min_interval_s as f64) {
-                    return Ok(Look::Fresh(self.compose(&cache, now, true, min_interval_s, None)));
+                    return Ok(Look::Fresh(self.compose(
+                        &cache,
+                        now,
+                        true,
+                        min_interval_s,
+                        None,
+                    )));
                 }
                 let claim = db::select(conn, &kinds.probe, key)?;
-                if claim.is_none_or(|claim| self.remaining(&claim, now, &format().budget.claim_expires_at).is_none_or(|left| left <= 0.0)) {
+                if claim.is_none_or(|claim| {
+                    self.remaining(&claim, now, &format().budget.claim_expires_at)
+                        .is_none_or(|left| left <= 0.0)
+                }) {
                     db::upsert(conn, &kinds.probe, key, &self.claim(&token, now)?)?;
                     return Ok(Look::Claimed);
                 }
@@ -103,7 +112,13 @@ impl Store {
                     Some(cache) => cache,
                     None => self.db.read(&kinds.cache, key)?.unwrap_or_default(),
                 };
-                return Ok(self.compose(&cache, self.clock.now(), true, min_interval_s, Some(NOTE_RUNNING)));
+                return Ok(self.compose(
+                    &cache,
+                    self.clock.now(),
+                    true,
+                    min_interval_s,
+                    Some(NOTE_RUNNING),
+                ));
             }
             thread::sleep(PAUSE.mul_f64(0.5 + db::random_unit()));
         }
@@ -119,7 +134,10 @@ impl Store {
             let mut cache = db::select(conn, &kinds.cache, key)?.unwrap_or_default();
             let now = self.clock.now();
             let claim = db::select(conn, &kinds.probe, key)?;
-            let ours = claim.as_ref().and_then(|claim| claim.get(&format().budget.claim_token)).and_then(Value::as_str)
+            let ours = claim
+                .as_ref()
+                .and_then(|claim| claim.get(&format().budget.claim_token))
+                .and_then(Value::as_str)
                 == Some(token.as_str());
             if !ours {
                 return Ok(self.compose(&cache, now, true, min_interval_s, Some(NOTE_OVERTAKEN)));
@@ -141,22 +159,29 @@ impl Store {
     fn attempt_age_s(&self, cache: &Doc, now: WallTime) -> Option<f64> {
         let keys = &format().monotonic;
         if let Some(Value::Object(stamp)) = cache.get(&keys.key) {
-            let same_clock = stamp.get(&keys.clock).and_then(Value::as_str) == Some(&*self.clock.tag());
-            if let (true, Some(written)) = (same_clock, stamp.get(&keys.written).and_then(Value::as_f64)) {
+            let same_clock =
+                stamp.get(&keys.clock).and_then(Value::as_str) == Some(&*self.clock.tag());
+            if let (true, Some(written)) =
+                (same_clock, stamp.get(&keys.written).and_then(Value::as_f64))
+            {
                 let monotonic = self.clock.monotonic();
                 if monotonic >= written {
                     return Some(monotonic - written);
                 }
             }
         }
-        let attempted = cache.get(&format().budget.attempted_at).and_then(parse_instant)?;
+        let attempted = cache
+            .get(&format().budget.attempted_at)
+            .and_then(parse_instant)?;
         Some(attempted.seconds_until(now))
     }
 
     /// The claim of a probe: its token, and an expiry [`PROBE_TTL_S`] from now on both clocks.
     fn claim(&self, token: &str, now: WallTime) -> Result<Doc, StoreError> {
         let keys = &format().budget;
-        let expires = now.checked_add_secs(PROBE_TTL_S).ok_or(StoreError::TtlOutOfRange { ttl: PROBE_TTL_S })?;
+        let expires = now
+            .checked_add_secs(PROBE_TTL_S)
+            .ok_or(StoreError::TtlOutOfRange { ttl: PROBE_TTL_S })?;
         let mut doc = Doc::new();
         doc.insert(keys.claim_token.clone(), token.into());
         doc.insert(keys.claim_expires_at.clone(), expires.to_iso().into());
@@ -168,7 +193,12 @@ impl Store {
         let (kinds, keys) = (&format().kinds, &format().budget);
         self.db.write(|conn| {
             let claim = db::select(conn, &kinds.probe, &keys.key)?;
-            if claim.and_then(|claim| claim.get(&keys.claim_token).cloned()).as_ref().and_then(Value::as_str) == Some(token) {
+            if claim
+                .and_then(|claim| claim.get(&keys.claim_token).cloned())
+                .as_ref()
+                .and_then(Value::as_str)
+                == Some(token)
+            {
                 db::delete(conn, &kinds.probe, &keys.key)?;
             }
             Ok(())
@@ -181,16 +211,22 @@ impl Store {
         if !cache.get(&keys.providers).is_some_and(Value::is_object) {
             cache.insert(keys.providers.clone(), Value::Object(Map::new()));
         }
-        let Some(Value::Object(records)) = cache.get_mut(&keys.providers) else { unreachable!("an object was just put there") };
+        let Some(Value::Object(records)) = cache.get_mut(&keys.providers) else {
+            unreachable!("an object was just put there")
+        };
         for (name, usage) in &reading.providers {
-            let Some(stored) = usage.to_v1() else { continue };
+            let Some(stored) = usage.to_v1() else {
+                continue;
+            };
             if !records.get(name).is_some_and(Value::is_object) {
                 let mut fresh = Map::new();
                 fresh.insert(keys.valid.clone(), Value::Null);
                 fresh.insert(keys.valid_at.clone(), Value::Null);
                 records.insert(name.clone(), Value::Object(fresh));
             }
-            let Some(Value::Object(record)) = records.get_mut(name) else { unreachable!("an object was just put there") };
+            let Some(Value::Object(record)) = records.get_mut(name) else {
+                unreachable!("an object was just put there")
+            };
             record.insert(keys.last.clone(), stored.clone());
             if usage.status == UsageStatus::Ok {
                 record.insert(keys.valid.clone(), stored);
@@ -200,21 +236,39 @@ impl Store {
         cache.insert(keys.attempted_at.clone(), now.to_iso().into());
         let monotonic = &format().monotonic;
         let mut stamp = Map::new();
-        stamp.insert(monotonic.written.clone(), Value::from(self.clock.monotonic()));
-        stamp.insert(monotonic.clock.clone(), self.clock.tag().into_owned().into());
+        stamp.insert(
+            monotonic.written.clone(),
+            Value::from(self.clock.monotonic()),
+        );
+        stamp.insert(
+            monotonic.clock.clone(),
+            self.clock.tag().into_owned().into(),
+        );
         cache.insert(monotonic.key.clone(), Value::Object(stamp));
     }
 
     /// The reading the cache gives at `now`: each provider's last valid reading with its age and the
     /// seconds to its resets counted again, or its last reading if none was valid.
-    fn compose(&self, cache: &Doc, now: WallTime, from_cache: bool, min_interval_s: u64, note: Option<&str>) -> Reading {
+    fn compose(
+        &self,
+        cache: &Doc,
+        now: WallTime,
+        from_cache: bool,
+        min_interval_s: u64,
+        note: Option<&str>,
+    ) -> Reading {
         let keys = &format().budget;
         let attempted = cache.get(&keys.attempted_at).and_then(parse_instant);
         let providers = cache
             .get(&keys.providers)
             .and_then(Value::as_object)
             .map(|records| {
-                records.iter().map(|(name, record)| (name.clone(), compose_one(name, record, now, from_cache))).collect()
+                records
+                    .iter()
+                    .map(|(name, record)| {
+                        (name.clone(), compose_one(name, record, now, from_cache))
+                    })
+                    .collect()
             })
             .unwrap_or_default();
         let cache = CacheInfo {
@@ -223,36 +277,61 @@ impl Store {
             attempt_age_s: attempted.map(|at| whole_seconds(at, now)),
             note: note.map(str::to_owned),
         };
-        let generated = attempted.map(|at| at.to_local_iso(self.clock.local_offset_s(at), Precision::Seconds));
-        Reading { generated, providers, cache: Some(cache) }
+        let generated =
+            attempted.map(|at| at.to_local_iso(self.clock.local_offset_s(at), Precision::Seconds));
+        Reading {
+            generated,
+            providers,
+            cache: Some(cache),
+        }
     }
 }
 
 fn compose_one(name: &str, record: &Value, now: WallTime, from_cache: bool) -> ProviderUsage {
     let (keys, usage_keys) = (&format().budget, &format().usage);
     let field = |key: &str| record.get(key).filter(|value| is_truthy(value));
-    if let Some(mut valid) = field(&keys.valid).and_then(|valid| ProviderUsage::from_v1(name, valid)) {
-        let age_s = record.get(&keys.valid_at).and_then(parse_instant).map(|at| whole_seconds(at, now));
+    if let Some(mut valid) =
+        field(&keys.valid).and_then(|valid| ProviderUsage::from_v1(name, valid))
+    {
+        let age_s = record
+            .get(&keys.valid_at)
+            .and_then(parse_instant)
+            .map(|at| whole_seconds(at, now));
         for (_, window) in &mut valid.windows {
-            if let Window::Open { reset, reset_in_s, .. } = window
+            if let Window::Open {
+                reset, reset_in_s, ..
+            } = window
                 && let Some(at) = WallTime::parse_iso(reset)
             {
                 *reset_in_s = whole_seconds(now, at);
             }
         }
         let last = field(&keys.last).and_then(Value::as_object);
-        let last_ok = last.and_then(|last| last.get(&usage_keys.status)).and_then(Value::as_str)
+        let last_ok = last
+            .and_then(|last| last.get(&usage_keys.status))
+            .and_then(Value::as_str)
             == Some(format().usage_statuses.ok.as_str());
         let update_failed = (!last_ok).then(|| {
-            last.and_then(|last| last.get(&usage_keys.reason)).and_then(Value::as_str).unwrap_or(UPDATE_FAILED).to_owned()
+            last.and_then(|last| last.get(&usage_keys.reason))
+                .and_then(Value::as_str)
+                .unwrap_or(UPDATE_FAILED)
+                .to_owned()
         });
-        valid.served = Some(Served { age_s, from_cache, update_failed });
+        valid.served = Some(Served {
+            age_s,
+            from_cache,
+            update_failed,
+        });
         return valid;
     }
     let mut usage = field(&keys.last)
         .and_then(|last| ProviderUsage::from_v1(name, last))
         .unwrap_or_else(|| ProviderUsage::unknown(name, None, NO_VALUE, None));
-    usage.served = Some(Served { age_s: None, from_cache, update_failed: None });
+    usage.served = Some(Served {
+        age_s: None,
+        from_cache,
+        update_failed: None,
+    });
     usage
 }
 
@@ -275,7 +354,11 @@ fn is_truthy(value: &Value) -> bool {
 
 /// 32 hexadecimal digits, as the prototype's `uuid4().hex`: only its uniqueness counts.
 fn fencing_token() -> String {
-    format!("{:016x}{:016x}", db::random_u64(), db::random_u64() ^ u64::from(std::process::id()))
+    format!(
+        "{:016x}{:016x}",
+        db::random_u64(),
+        db::random_u64() ^ u64::from(std::process::id())
+    )
 }
 
 #[cfg(test)]
@@ -295,8 +378,14 @@ mod tests {
             assert_eq!(is_truthy(&value), truthy, "{value}");
         }
         let start = WallTime::from_unix_micros(10_000_000).unwrap();
-        assert_eq!(whole_seconds(start, WallTime::from_unix_micros(17_900_000).unwrap()), 7);
-        assert_eq!(whole_seconds(start, WallTime::from_unix_micros(9_000_000).unwrap()), 0);
+        assert_eq!(
+            whole_seconds(start, WallTime::from_unix_micros(17_900_000).unwrap()),
+            7
+        );
+        assert_eq!(
+            whole_seconds(start, WallTime::from_unix_micros(9_000_000).unwrap()),
+            0
+        );
         let token = fencing_token();
         assert_eq!(token.len(), 32);
         assert_ne!(token, fencing_token());

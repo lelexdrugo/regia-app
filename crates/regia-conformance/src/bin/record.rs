@@ -1,7 +1,8 @@
 //! Local only. Expands each synthetic scenario into GraphQL responses, writes each case's state rows,
 //! runs the Python prototype on them through the fake `gh`, at the fixtures' fixed instant, and stores
 //! its raw output: JSON or text, its stderr if any, the writes it made to the tracker, and for a case
-//! that asks, the rows of the state database after the run. The prototype is not modified and the real
+//! that asks, the rows of the state database after the run, the text of its `tracker.json` after the run, and
+//! its calls to `gh`, reads included. The prototype is not modified and the real
 //! tracker is never read: a scenario's URLs must come back, or
 //! recording stops, and so does an exit code other than the case's or an argv other than the one it
 //! expects. `--family` records only the families named, so a slice leaves the others' files alone.
@@ -13,8 +14,10 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use regia_conformance::{
-    Case, FIXTURE_NOW, FIXTURE_TODAY, dossier_after, fixed_now_driver, git_double_env, fixture_for_python, fixtures_dir, lf, log_var,
-    place_args, prepare_case_state, prepare_dossier, read_json, state_rows, unplace_json, unplace_text, writes_of_run, written_files,
+    Case, FIXTURE_NOW, FIXTURE_TODAY, SYNTHETIC_URLS, dossier_after, fixed_now_driver,
+    fixture_for_python, fixtures_dir, foreign_urls, foreign_urls_in_tree, git_double_env, lf,
+    log_var, place_args, placed_responses, prepare_case_state, prepare_dossier, read_json,
+    state_rows, unplace_json, unplace_text, writes_of_run, written_files,
 };
 use regia_core::{TrackerBinding, TrackerConfigV1};
 use regia_exec::git::{self, CommitField};
@@ -80,7 +83,20 @@ struct ScenarioIssue {
     /// Recent comments, which the checks read.
     #[serde(default)]
     comments: Vec<ScenarioComment>,
+    /// The instant of the last edit of the body, which `task show --since` reads (#656); without it the
+    /// body was never edited.
+    #[serde(default)]
+    last_edited_at: Option<String>,
+    /// When the issue was created and last updated, which the checks count days from (#448); without them the
+    /// same instants for every issue.
+    #[serde(default)]
+    created_at: Option<String>,
+    #[serde(default)]
+    updated_at: Option<String>,
 }
+
+const CREATED_AT: &str = "2026-01-01T00:00:00Z";
+const UPDATED_AT: &str = "2026-01-02T03:04:05Z";
 
 #[derive(Deserialize)]
 struct ScenarioComment {
@@ -89,7 +105,7 @@ struct ScenarioComment {
     body: String,
 }
 
-/// The checks' read of recent comments: one page with the issues that have comments.
+/// The checks' read of recent comments: one page with the issues that have comments, open or closed (#442/V6).
 fn comment_pages(scenario: &Scenario) -> Value {
     let nodes: Vec<Value> = scenario
         .issues
@@ -105,14 +121,29 @@ fn comment_pages(scenario: &Scenario) -> Value {
                     json!({"databaseId": comment.id, "createdAt": comment.created_at, "body": comment.body, "url": url})
                 })
                 .collect();
-            json!({"number": issue.number, "state": "OPEN", "closedAt": null, "labels": {"nodes": labels}, "comments": {"nodes": comments}})
+            json!({"number": issue.number, "state": state(issue), "closedAt": issue.closed_at, "labels": {"nodes": labels}, "comments": {"nodes": comments}})
         })
         .collect();
     json!([{"repository": {"issues": {"pageInfo": {"hasNextPage": false, "endCursor": null}, "nodes": nodes}}}])
 }
 
+/// The closed issues as the checks read them: number, state, reason, when, URL.
+fn closed_nodes(scenario: &Scenario) -> Vec<Value> {
+    scenario
+        .issues
+        .iter()
+        .filter(|issue| issue.closed_at.is_some())
+        .map(|issue| {
+            let url = format!("{URL_PREFIX}issues/{}", issue.number);
+            json!({"number": issue.number, "state": "CLOSED", "stateReason": issue.state_reason, "closedAt": issue.closed_at, "url": url})
+        })
+        .collect()
+}
+
 fn pairs(list: &[(u64, String)]) -> Vec<Value> {
-    list.iter().map(|(number, state)| json!({"number": number, "state": state})).collect()
+    list.iter()
+        .map(|(number, state)| json!({"number": number, "state": state}))
+        .collect()
 }
 
 /// A single-select value, both as `fieldValues` lists it and as `fieldValueByName` answers it.
@@ -137,31 +168,62 @@ fn project_item(project_id: &str, values: &[(Value, Value, &str)]) -> Value {
     json!({"project": {"id": project_id}, "fieldValueByName": by_name, "fieldValues": {"nodes": nodes}})
 }
 
-fn issue_node(issue: &ScenarioIssue, scenario: &Scenario, config: &TrackerConfigV1, binding: &TrackerBinding) -> Value {
+fn issue_node(
+    issue: &ScenarioIssue,
+    scenario: &Scenario,
+    config: &TrackerConfigV1,
+    binding: &TrackerBinding,
+) -> Value {
     let project_field = binding.project_field_name();
     let mut items = Vec::new();
     if issue.also_in_other_project {
-        let (status_node, status) = select_value("OTHER_FIELD", STATUS_FIELD_NAME, "other-project-option", "Inbox");
-        let (project_node, project) = select_value("OTHER_PROJECT_FIELD", project_field, "other-project-value", "omega");
+        let (status_node, status) = select_value(
+            "OTHER_FIELD",
+            STATUS_FIELD_NAME,
+            "other-project-option",
+            "Inbox",
+        );
+        let (project_node, project) = select_value(
+            "OTHER_PROJECT_FIELD",
+            project_field,
+            "other-project-value",
+            "omega",
+        );
         items.push(project_item(
             "OTHER_PROJECT",
-            &[(status_node, status, STATUS_FIELD_NAME), (project_node, project, project_field)],
+            &[
+                (status_node, status, STATUS_FIELD_NAME),
+                (project_node, project, project_field),
+            ],
         ));
     }
     let mut values = Vec::new();
     if let Some(status) = &issue.status {
-        let option = config.status_options.get(status).unwrap_or_else(|| panic!("unknown status {status}"));
-        let (node, answer) = select_value(&config.status_field_id, STATUS_FIELD_NAME, option, status);
+        let option = config
+            .status_options
+            .get(status)
+            .unwrap_or_else(|| panic!("unknown status {status}"));
+        let (node, answer) =
+            select_value(&config.status_field_id, STATUS_FIELD_NAME, option, status);
         values.push((node, answer, STATUS_FIELD_NAME));
     }
     if let Some(value) = &issue.project_field {
-        let (node, answer) = select_value(PROJECT_FIELD_ID, project_field, &format!("opt-project-{value}"), value);
+        let (node, answer) = select_value(
+            PROJECT_FIELD_ID,
+            project_field,
+            &format!("opt-project-{value}"),
+            value,
+        );
         values.push((node, answer, project_field));
     }
     if !values.is_empty() {
         items.push(project_item(&scenario.project_id, &values));
     }
-    let labels: Vec<Value> = issue.labels.iter().map(|name| json!({"name": name})).collect();
+    let labels: Vec<Value> = issue
+        .labels
+        .iter()
+        .map(|name| json!({"name": name}))
+        .collect();
     json!({
         "number": issue.number,
         "title": issue.title,
@@ -169,8 +231,8 @@ fn issue_node(issue: &ScenarioIssue, scenario: &Scenario, config: &TrackerConfig
         "stateReason": issue.state_reason,
         "body": issue.body.clone().unwrap_or_default(),
         "url": format!("{URL_PREFIX}issues/{}", issue.number),
-        "updatedAt": "2026-01-02T03:04:05Z",
-        "createdAt": "2026-01-01T00:00:00Z",
+        "updatedAt": issue.updated_at.as_deref().unwrap_or(UPDATED_AT),
+        "createdAt": issue.created_at.as_deref().unwrap_or(CREATED_AT),
         "closedAt": issue.closed_at,
         "labels": {"nodes": labels},
         "parent": issue.parent.map(|number| json!({"number": number})),
@@ -223,12 +285,25 @@ fn extra_pages(extra: &BTreeMap<String, Value>, connection: &str) -> Map<String,
 }
 
 fn state(issue: &ScenarioIssue) -> &'static str {
-    if issue.closed_at.is_some() { "CLOSED" } else { "OPEN" }
+    if issue.closed_at.is_some() {
+        "CLOSED"
+    } else {
+        "OPEN"
+    }
 }
 
 /// The pages of the list of `issues`, `page_size` at a time.
-fn list_pages(issues: &[&ScenarioIssue], scenario: &Scenario, config: &TrackerConfigV1, binding: &TrackerBinding) -> Vec<Value> {
-    let chunks: Vec<&[&ScenarioIssue]> = if issues.is_empty() { vec![&[]] } else { issues.chunks(scenario.page_size).collect() };
+fn list_pages(
+    issues: &[&ScenarioIssue],
+    scenario: &Scenario,
+    config: &TrackerConfigV1,
+    binding: &TrackerBinding,
+) -> Vec<Value> {
+    let chunks: Vec<&[&ScenarioIssue]> = if issues.is_empty() {
+        vec![&[]]
+    } else {
+        issues.chunks(scenario.page_size).collect()
+    };
     let pages = chunks.len();
     chunks
         .iter()
@@ -269,6 +344,8 @@ fn issues_by_number(scenario: &Scenario) -> Map<String, Value> {
                 "state": state(issue),
                 "subIssues": {"totalCount": issue.sub_total.unwrap_or(issue.sub.len() as u64)},
                 "comments": {"pageInfo": {"hasNextPage": false, "endCursor": null}, "nodes": comments},
+                // `task show --since` asks it (#557): a body never edited has none.
+                "lastEditedAt": issue.last_edited_at,
             });
             (issue.number.to_string(), entry)
         })
@@ -278,12 +355,20 @@ fn issues_by_number(scenario: &Scenario) -> Map<String, Value> {
 /// What `gh issue view <n> --json labels` prints for each issue.
 fn views(scenario: &Scenario) -> Map<String, Value> {
     let view = |issue: &ScenarioIssue| json!({"labels": issue.labels.iter().map(|name| json!({"name": name})).collect::<Vec<_>>()});
-    scenario.issues.iter().map(|issue| (issue.number.to_string(), view(issue))).collect()
+    scenario
+        .issues
+        .iter()
+        .map(|issue| (issue.number.to_string(), view(issue)))
+        .collect()
 }
 
 /// Each issue's node by its id, with its item in the Project when it has a status there, and the
 /// Project's node.
-fn nodes(scenario: &Scenario, config: &TrackerConfigV1, binding: &TrackerBinding) -> Map<String, Value> {
+fn nodes(
+    scenario: &Scenario,
+    config: &TrackerConfigV1,
+    binding: &TrackerBinding,
+) -> Map<String, Value> {
     let mut out: Map<String, Value> = scenario
         .issues
         .iter()
@@ -296,19 +381,28 @@ fn nodes(scenario: &Scenario, config: &TrackerConfigV1, binding: &TrackerBinding
             (issue_id(issue.number), json!({"projectItems": {"nodes": items}}))
         })
         .collect();
-    out.insert(scenario.project_id.clone(), project_node(scenario, config, binding));
+    out.insert(
+        scenario.project_id.clone(),
+        project_node(scenario, config, binding),
+    );
     out
 }
 
 /// The colors the prototype gives the options of the project field, in turn.
-const OPTION_COLORS: [&str; 8] = ["BLUE", "GREEN", "ORANGE", "PURPLE", "PINK", "RED", "YELLOW", "GRAY"];
+const OPTION_COLORS: [&str; 8] = [
+    "BLUE", "GREEN", "ORANGE", "PURPLE", "PINK", "RED", "YELLOW", "GRAY",
+];
 
 /// The Project's node: its fields, a text one, the status and the project field if the scenario has one,
 /// and its items, one per issue with a status, closed ones too, each with its project value by name.
 fn project_node(scenario: &Scenario, config: &TrackerConfigV1, binding: &TrackerBinding) -> Value {
     let project_field = binding.project_field_name();
     let option = |id: &str, name: &str, color: &str| json!({"id": id, "name": name, "color": color, "description": ""});
-    let statuses: Vec<Value> = config.status_options.iter().map(|(name, id)| option(id, name, "GRAY")).collect();
+    let statuses: Vec<Value> = config
+        .status_options
+        .iter()
+        .map(|(name, id)| option(id, name, "GRAY"))
+        .collect();
     let mut fields = vec![
         json!({"__typename": "ProjectV2Field", "id": "FIELD_TITLE", "name": "Title"}),
         json!({"__typename": "ProjectV2SingleSelectField", "id": config.status_field_id, "name": STATUS_FIELD_NAME, "options": statuses}),
@@ -317,7 +411,13 @@ fn project_node(scenario: &Scenario, config: &TrackerConfigV1, binding: &Tracker
         let options: Vec<Value> = options
             .iter()
             .enumerate()
-            .map(|(i, name)| option(&format!("opt-project-{name}"), name, OPTION_COLORS[i % OPTION_COLORS.len()]))
+            .map(|(i, name)| {
+                option(
+                    &format!("opt-project-{name}"),
+                    name,
+                    OPTION_COLORS[i % OPTION_COLORS.len()],
+                )
+            })
             .collect();
         fields.push(json!({"__typename": "ProjectV2SingleSelectField", "id": PROJECT_FIELD_ID, "name": project_field, "options": options}));
     }
@@ -362,8 +462,16 @@ fn mutations() -> Value {
 fn case_responses(case: &Case, config: &TrackerConfigV1, binding: &TrackerBinding) -> Value {
     let mut responses = match &case.spec.scenario {
         Some(name) => {
-            let scenario: Scenario = read_json(&case.family_dir().join("scenarios").join(format!("{name}.json")));
-            assert_eq!(scenario.project_id, config.project_id, "scenario and tracker.json must agree");
+            let scenario: Scenario = read_json(
+                &case
+                    .family_dir()
+                    .join("scenarios")
+                    .join(format!("{name}.json")),
+            );
+            assert_eq!(
+                scenario.project_id, config.project_id,
+                "scenario and tracker.json must agree"
+            );
             responses_of(&scenario, config, binding)
         }
         None => json!({"expect": {"o": config.owner, "r": config.repo}}),
@@ -381,7 +489,11 @@ fn case_responses(case: &Case, config: &TrackerConfigV1, binding: &TrackerBindin
 
 fn responses_of(scenario: &Scenario, config: &TrackerConfigV1, binding: &TrackerBinding) -> Value {
     let all: Vec<&ScenarioIssue> = scenario.issues.iter().collect();
-    let open: Vec<&ScenarioIssue> = all.iter().copied().filter(|issue| issue.closed_at.is_none()).collect();
+    let open: Vec<&ScenarioIssue> = all
+        .iter()
+        .copied()
+        .filter(|issue| issue.closed_at.is_none())
+        .collect();
     json!({
         "expect": {"o": config.owner, "r": config.repo},
         "issue_pages": list_pages(&open, scenario, config, binding),
@@ -393,37 +505,60 @@ fn responses_of(scenario: &Scenario, config: &TrackerConfigV1, binding: &Tracker
         "blocker_pages": extra_pages(&scenario.extra_blockers, "blockedBy"),
         "sub_issue_pages": extra_pages(&scenario.extra_sub_issues, "subIssues"),
         "comment_pages": comment_pages(scenario),
-        // No scenario that runs the checks has a closed issue.
-        "closed_pages": [{"repository": {"issues": {"pageInfo": {"hasNextPage": false, "endCursor": null}, "nodes": []}}}],
+        // The light read of the closed issues, for `remaining-unreconciled` (#442/V6).
+        "closed_pages": [{"repository": {"issues": {"pageInfo": {"hasNextPage": false, "endCursor": null}, "nodes": closed_nodes(scenario)}}}],
     })
 }
 
 fn git_output(dossier: &Path, args: Args) -> String {
-    let output = Pin::resolve(Program::Git).expect("git").launch(args, dossier).run().expect("git");
+    let output = Pin::resolve(Program::Git)
+        .expect("git")
+        .launch(args, dossier)
+        .run()
+        .expect("git");
     // An empty answer must mean nothing to report, never a git that failed.
-    assert!(output.status.success(), "git failed: {}", String::from_utf8_lossy(&output.stderr));
+    assert!(
+        output.status.success(),
+        "git failed: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
     String::from_utf8_lossy(&output.stdout).trim().to_owned()
 }
 
 fn write_json(path: &Path, value: &Value) {
     let text = serde_json::to_string_pretty(value).expect("json");
-    fs::write(path, format!("{text}\n")).unwrap_or_else(|error| panic!("{}: {error}", path.display()));
+    fs::write(path, format!("{text}\n"))
+        .unwrap_or_else(|error| panic!("{}: {error}", path.display()));
 }
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let flag = |name: &str| {
-        args.iter().position(|arg| arg == name).map(|i| args[i + 1].clone())
+        args.iter()
+            .position(|arg| arg == name)
+            .map(|i| args[i + 1].clone())
     };
-    let only: BTreeSet<String> = args.windows(2).filter(|pair| pair[0] == "--family").map(|pair| pair[1].clone()).collect();
+    let only: BTreeSet<String> = args
+        .windows(2)
+        .filter(|pair| pair[0] == "--family")
+        .map(|pair| pair[1].clone())
+        .collect();
     // Absolute, because the prototype runs from the dossier's root and the driver takes the script's path.
-    let dossier = std::path::absolute(PathBuf::from(flag("--dossier").expect("--dossier <path>"))).expect("the dossier");
+    let dossier = std::path::absolute(PathBuf::from(flag("--dossier").expect("--dossier <path>")))
+        .expect("the dossier");
     let prototype = PythonPrototype::in_dossier(&dossier, flag("--python"));
-    assert!(prototype.script.is_file(), "{} not found", prototype.script.display());
+    assert!(
+        prototype.script.is_file(),
+        "{} not found",
+        prototype.script.display()
+    );
     // RECORDED.json cites a commit: the prototype that answers must be that commit, not a working copy.
     let tools = DossierPath::parse("tools").expect("a dossier path");
     let local_changes = git_output(&dossier, git::status(&tools));
-    assert!(local_changes.is_empty(), "the dossier's tools/ has local changes:\n{local_changes}");
+    assert!(
+        local_changes.is_empty(),
+        "the dossier's tools/ has local changes:\n{local_changes}"
+    );
     let config = TrackerConfigV1::read(&fixtures_dir().join("tracker.json")).expect("tracker.json");
     let binding = TrackerBinding::new(&config).expect("tracker.json binds every status");
     let table = Table::embedded();
@@ -435,76 +570,183 @@ fn main() {
     let owner_url = format!("https://github.com/{}/", config.owner);
 
     let mut families = BTreeSet::new();
-    let cases: Vec<Case> = Case::all().into_iter().filter(|case| only.is_empty() || only.contains(&case.family)).collect();
+    let cases: Vec<Case> = Case::all()
+        .into_iter()
+        .filter(|case| only.is_empty() || only.contains(&case.family))
+        .collect();
     let known: BTreeSet<&String> = cases.iter().map(|case| &case.family).collect();
-    assert!(only.iter().all(|family| known.contains(family)), "--family names a family without cases: {only:?}");
+    assert!(
+        only.iter().all(|family| known.contains(family)),
+        "--family names a family without cases: {only:?}"
+    );
     for case in cases {
-        write_json(&case.responses_path(), &case_responses(&case, &config, &binding));
+        write_json(
+            &case.responses_path(),
+            &case_responses(&case, &config, &binding),
+        );
 
         let state = prepare_case_state(&format!("record-{}", case.name), &case);
         let log = state.join("gh.log");
         let command = case.command_name();
         let words = command.split(' ').count();
         // The placeholder of the dossier is a value like any other for the table.
-        let argv = table.python_argv(&command, &case.spec.args[words..]).expect("the table knows the case's arguments");
+        let argv = table
+            .python_argv(&command, &case.spec.args[words..])
+            .expect("the table knows the case's arguments");
         if let Some(expected) = &case.spec.python {
-            assert_eq!(&argv, expected, "{}: the table does not build the argv the case expects", case.name);
+            assert_eq!(
+                &argv, expected,
+                "{}: the table does not build the argv the case expects",
+                case.name
+            );
         }
-        let folder = case.spec.dossier.as_ref().map(|spec| prepare_dossier(&state, spec));
+        let folder = case
+            .spec
+            .dossier
+            .as_ref()
+            .map(|spec| prepare_dossier(&state, spec));
+        // A registry that names the case's dossier: the responses the run answers from have its folder in place of the
+        // placeholder, and the file the case keeps does not.
+        let responses = folder.as_ref().map_or_else(
+            || case.responses_path(),
+            |folder| placed_responses(&case.responses_path(), &state, folder),
+        );
         let mut launch_args: Vec<String> = python::FLAGS.map(str::to_owned).to_vec();
         launch_args.extend([driver.clone(), script.clone(), FIXTURE_NOW.to_owned()]);
-        launch_args.extend(folder.as_ref().map_or_else(|| argv.clone(), |folder| place_args(&argv, folder)));
-        let launch = regia_exec::harness::program(&interpreter, &launch_args, &dossier).limits(PROTOTYPE_LIMITS);
-        let mut launch = fixture_for_python(launch, &case.responses_path(), &state).env(&log_var(), &log);
+        launch_args.extend(
+            folder
+                .as_ref()
+                .map_or_else(|| argv.clone(), |folder| place_args(&argv, folder)),
+        );
+        let launch = regia_exec::harness::program(&interpreter, &launch_args, &dossier)
+            .limits(PROTOTYPE_LIMITS);
+        let mut launch = fixture_for_python(launch, &responses, &state).env(&log_var(), &log);
         for (name, value) in case.spec.session_env() {
             launch = launch.env(&name, value);
         }
         if let Some(double) = case.spec.dossier.as_ref().and_then(|spec| spec.git_double) {
             // The prototype looks git up on PATH; the variable for the product is of no use to it.
-            for (name, value) in git_double_env(&state, double).into_iter().filter(|(name, _)| name == "PATH") {
+            for (name, value) in git_double_env(&state, double)
+                .into_iter()
+                .filter(|(name, _)| name == "PATH")
+            {
                 launch = launch.env(&name, value);
             }
         }
         let output = launch.run().expect("run the prototype");
         let stderr = String::from_utf8_lossy(&output.stderr).into_owned();
-        assert_eq!(output.status.code(), Some(i32::from(case.spec.exit)), "{}: the prototype ended otherwise: {stderr}", case.name);
+        assert_eq!(
+            output.status.code(),
+            Some(i32::from(case.spec.exit)),
+            "{}: the prototype ended otherwise: {stderr}",
+            case.name
+        );
 
         // Proof that the fake answered and no real data came through.
         let calls = fs::read_to_string(&log).unwrap_or_default();
-        assert!(case.spec.scenario.is_none() || !calls.is_empty(), "{}: the fake gh was not called", case.name);
+        assert!(
+            case.spec.scenario.is_none() || !calls.is_empty(),
+            "{}: the fake gh was not called",
+            case.name
+        );
         // A write can name the dossier's folder too: the registry of a project new is one.
         let writes: Vec<Value> = match &folder {
-            Some(folder) => writes_of_run(&state).iter().map(|write| unplace_json(write, folder)).collect(),
+            Some(folder) => writes_of_run(&state)
+                .iter()
+                .map(|write| unplace_json(write, folder))
+                .collect(),
             None => writes_of_run(&state),
         };
         let text = String::from_utf8(output.stdout).expect("the prototype printed UTF-8");
-        let recorded = [text.as_str(), stderr.as_str(), &serde_json::to_string(&writes).expect("JSON")].concat();
+        let recorded = [
+            text.as_str(),
+            stderr.as_str(),
+            &serde_json::to_string(&writes).expect("JSON"),
+        ]
+        .concat();
         // The prototype builds the URL of an issue it creates, and of a repo, from the tracker's owner:
         // those of the fixture's owner are synthetic too.
-        let urls = recorded.matches("https://").count() + recorded.matches("http://").count();
-        let synthetic = recorded.matches(URL_PREFIX).count() + recorded.matches(&owner_url).count();
-        assert_eq!(synthetic, urls, "{}: foreign URL", case.name);
+        // Any `scheme://` of any string counts, whichever the key: a title can hold one as well (#439/D6).
+        let urls = recorded.matches("://").count();
+        let foreign = foreign_urls(&recorded, &[URL_PREFIX, &owner_url]);
+        assert!(foreign.is_empty(), "{}: foreign URL {foreign:?}", case.name);
         // An error prints nothing on stdout, even with `--json`: the facade passes it as text, empty.
-        let json = argv.first().is_some_and(|arg| arg == "--json") && table.has_output(&command) && !text.trim().is_empty();
-        let parsed = json.then(|| serde_json::from_str::<Value>(&text).expect("the prototype printed JSON"));
+        let json = argv.first().is_some_and(|arg| arg == "--json")
+            && table.has_output(&command)
+            && !text.trim().is_empty();
+        let parsed =
+            json.then(|| serde_json::from_str::<Value>(&text).expect("the prototype printed JSON"));
         // No path of this machine is stored: the dossier's folder becomes the placeholder.
         let (parsed, text, stderr) = match &folder {
-            Some(folder) => (parsed.map(|value| unplace_json(&value, folder)), unplace_text(&text, folder), unplace_text(&stderr, folder)),
+            Some(folder) => (
+                parsed.map(|value| unplace_json(&value, folder)),
+                unplace_text(&text, folder),
+                unplace_text(&stderr, folder),
+            ),
             None => (parsed, text, stderr),
         };
         replace(&case.dir.join("python.it.json"), parsed);
-        replace_text(&case.dir.join("python.it.txt"), (!json).then(|| lf(&text)).as_deref());
-        replace_text(&case.dir.join("python.it.stderr.txt"), Some(lf(&stderr)).filter(|text| !text.is_empty()).as_deref());
-        replace(&case.dir.join("calls.json"), (!writes.is_empty()).then(|| Value::Array(writes.clone())));
-        replace(&case.dir.join("dossier.json"), case.spec.dossier.as_ref().and_then(|spec| dossier_after(&state, spec)));
-        replace(&case.dir.join("state.json"), case.spec.state_after.then(|| state_rows(&state)));
+        replace_text(
+            &case.dir.join("python.it.txt"),
+            (!json).then(|| lf(&text)).as_deref(),
+        );
+        replace_text(
+            &case.dir.join("python.it.stderr.txt"),
+            Some(lf(&stderr)).filter(|text| !text.is_empty()).as_deref(),
+        );
+        replace(
+            &case.dir.join("calls.json"),
+            (!writes.is_empty()).then(|| Value::Array(writes.clone())),
+        );
+        replace(
+            &case.dir.join("dossier.json"),
+            case.spec
+                .dossier
+                .as_ref()
+                .and_then(|spec| dossier_after(&state, spec)),
+        );
+        replace(
+            &case.dir.join("state.json"),
+            case.spec.state_after.then(|| state_rows(&state)),
+        );
         let written = (!case.spec.written.is_empty()).then(|| {
-            let folder = folder.as_ref().unwrap_or_else(|| panic!("{}: written files need a dossier", case.name));
+            let folder = folder
+                .as_ref()
+                .unwrap_or_else(|| panic!("{}: written files need a dossier", case.name));
             let files = written_files(folder, &case.spec.written);
-            assert!(!files.to_string().contains(&folder.display().to_string()), "{}: a written file names the machine's folder", case.name);
+            assert!(
+                !files.to_string().contains(&folder.display().to_string()),
+                "{}: a written file names the machine's folder",
+                case.name
+            );
             files
         });
         replace(&case.dir.join("written.json"), written);
+        replace(
+            &case.dir.join("tracker_after.json"),
+            case.spec.tracker_after.then(|| {
+                let path = state.join("tracker.json");
+                Value::String(
+                    fs::read_to_string(&path)
+                        .unwrap_or_else(|error| panic!("{}: {error}", path.display())),
+                )
+            }),
+        );
+        replace(
+            &case.dir.join("gh_calls.json"),
+            case.spec
+                .gh_calls
+                .then(|| json!(calls.lines().collect::<Vec<_>>())),
+        );
+        // What the case keeps on disk, its inputs too: a scenario's title that no output prints is in the
+        // responses, and goes wherever the repo goes.
+        let held = foreign_urls_in_tree(&case.dir, &[URL_PREFIX, &owner_url])
+            .unwrap_or_else(|error| panic!("{}: {error}", case.name));
+        assert!(
+            held.is_empty(),
+            "{}: holds a foreign URL {held:?}",
+            case.name
+        );
         println!(
             "{}/{}: exit {}, {} calls to the fake gh, {} writes, {urls} URLs, all synthetic",
             case.family,
@@ -528,6 +770,14 @@ fn main() {
     });
     for family in families {
         write_json(&family.join("RECORDED.json"), &recorded);
+        // The whole family, its scenarios and RECORDED.json too: the cases were scanned one by one above.
+        let held = foreign_urls_in_tree(&family, &SYNTHETIC_URLS)
+            .unwrap_or_else(|error| panic!("{error}"));
+        assert!(
+            held.is_empty(),
+            "{}: holds a foreign URL {held:?}",
+            family.display()
+        );
     }
 }
 
@@ -541,7 +791,9 @@ fn replace(path: &Path, value: Option<Value>) {
 
 fn replace_text(path: &Path, text: Option<&str>) {
     match text {
-        Some(text) => fs::write(path, text).unwrap_or_else(|error| panic!("{}: {error}", path.display())),
+        Some(text) => {
+            fs::write(path, text).unwrap_or_else(|error| panic!("{}: {error}", path.display()))
+        }
         None => remove(path),
     }
 }

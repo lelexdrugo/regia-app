@@ -1,0 +1,5 @@
+campo «Progetto» (dry-run): 9 issue nel Project, 3 già giuste, 4 da scrivere
+  opzioni da aggiungere: delta
+  senza etichetta progetto (restano senza valore): #6
+  etichetta senza progetto nel registro (saltate): #7 (omega)
+  da scrivere: #4 (— → alpha), #5 (alpha → beta), #8 (— → alpha), #9 (— → delta)

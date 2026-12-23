@@ -11,7 +11,9 @@ use std::fs;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
-use regia_agents::{Cli, Env, LaunchError, LaunchRequest, LaunchSurface, Orca, OrcaWaits, Receipt, ServiceId, Waits};
+use regia_agents::{
+    Cli, Env, LaunchError, LaunchRequest, LaunchSurface, Orca, OrcaWaits, Receipt, ServiceId, Waits,
+};
 use regia_exec::{Pin, Program, Search};
 use regia_identity::prototype_env_var;
 use serde_json::Value;
@@ -49,9 +51,16 @@ pub struct Trial {
 
 impl Trial {
     pub fn new(label: &str) -> Trial {
-        let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("agents-cli").join(label);
+        let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR"))
+            .join("agents-cli")
+            .join(label);
         let _ = fs::remove_dir_all(&dir);
-        let trial = Trial { bin: dir.join("bin"), folder: dir.join("work"), state: dir.join("state"), dir };
+        let trial = Trial {
+            bin: dir.join("bin"),
+            folder: dir.join("work"),
+            state: dir.join("state"),
+            dir,
+        };
         for folder in [&trial.bin, &trial.folder, &trial.state] {
             fs::create_dir_all(folder).expect("a scratch folder");
         }
@@ -60,8 +69,16 @@ impl Trial {
             fs::copy(&fake, trial.bin.join(exe(name))).expect("a copy of the fake");
         }
         // Where the agents that the fake Orca's app starts write their sessions.
-        fs::write(trial.bin.join("claude-home"), trial.claude_home().display().to_string()).expect("claude's home");
-        fs::write(trial.bin.join("codex-home"), trial.codex_home().display().to_string()).expect("codex's home");
+        fs::write(
+            trial.bin.join("claude-home"),
+            trial.claude_home().display().to_string(),
+        )
+        .expect("claude's home");
+        fs::write(
+            trial.bin.join("codex-home"),
+            trial.codex_home().display().to_string(),
+        )
+        .expect("codex's home");
         trial
     }
 
@@ -88,22 +105,38 @@ impl Trial {
             session,
             tick: Duration::from_millis(50),
         };
-        Orca::new(self.env()).with_state(self.state.clone()).with_pin(self.pin(Program::Orca, "orca")).with_waits(waits)
+        Orca::new(self.env())
+            .with_state(self.state.clone())
+            .with_pin(self.pin(Program::Orca, "orca"))
+            .with_waits(waits)
     }
 
     /// Every call the fake Orca got, in order.
     pub fn orca_calls(&self) -> Vec<Vec<String>> {
-        (0..).map_while(|n| fs::read_to_string(self.bin.join(format!("orca.{n}.json"))).ok()).map(|text| args(&serde_json::from_str(&text).expect("a record"))).collect()
+        (0..)
+            .map_while(|n| fs::read_to_string(self.bin.join(format!("orca.{n}.json"))).ok())
+            .map(|text| args(&serde_json::from_str(&text).expect("a record")))
+            .collect()
     }
 
     /// The arguments of each `orca agent launch`.
     pub fn agent_launches(&self) -> Vec<Vec<String>> {
-        self.orca_calls().into_iter().filter(|args| args.len() > 1 && args[0] == "agent" && args[1] == "launch").collect()
+        self.orca_calls()
+            .into_iter()
+            .filter(|args| args.len() > 1 && args[0] == "agent" && args[1] == "launch")
+            .collect()
     }
 
     /// The files of the state folder for the trial's launches.
     pub fn steps(&self) -> Vec<PathBuf> {
-        fs::read_dir(self.state.join("passi").join("trial")).map(|entries| entries.filter_map(Result::ok).map(|entry| entry.path()).collect()).unwrap_or_default()
+        fs::read_dir(self.state.join("passi").join("trial"))
+            .map(|entries| {
+                entries
+                    .filter_map(Result::ok)
+                    .map(|entry| entry.path())
+                    .collect()
+            })
+            .unwrap_or_default()
     }
 
     pub fn claude_home(&self) -> PathBuf {
@@ -118,7 +151,10 @@ impl Trial {
     /// it, which the child must not see.
     pub fn env(&self) -> Env {
         Env::from_pairs([
-            ("CLAUDE_CONFIG_DIR".to_owned(), OsString::from(self.claude_home())),
+            (
+                "CLAUDE_CONFIG_DIR".to_owned(),
+                OsString::from(self.claude_home()),
+            ),
             ("CODEX_HOME".to_owned(), self.codex_home().into()),
             (prototype_env_var("RUNTIME"), self.state.clone().into()),
             ("ORCA_TERMINAL_HANDLE".to_owned(), "x".into()),
@@ -166,7 +202,8 @@ impl Trial {
 
     /// What the fake named `name` received at its `n`-th start.
     pub fn record(&self, name: &str, n: usize) -> Value {
-        let text = fs::read_to_string(self.bin.join(format!("{name}.{n}.json"))).expect("the fake started");
+        let text = fs::read_to_string(self.bin.join(format!("{name}.{n}.json")))
+            .expect("the fake started");
         serde_json::from_str(&text).expect("a record")
     }
 
@@ -177,14 +214,23 @@ impl Trial {
     pub fn wait_for(&self, what: impl Fn() -> bool, limit: Duration) {
         let start = Instant::now();
         while !what() {
-            assert!(start.elapsed() < limit, "not reached in {} s", limit.as_secs());
+            assert!(
+                start.elapsed() < limit,
+                "not reached in {} s",
+                limit.as_secs()
+            );
             std::thread::sleep(Duration::from_millis(50));
         }
     }
 }
 
 pub fn args(record: &Value) -> Vec<String> {
-    record["args"].as_array().expect("args").iter().map(|arg| arg.as_str().expect("text").to_owned()).collect()
+    record["args"]
+        .as_array()
+        .expect("args")
+        .iter()
+        .map(|arg| arg.as_str().expect("text").to_owned())
+        .collect()
 }
 
 pub fn env_of(record: &Value) -> BTreeMap<String, String> {
@@ -192,6 +238,11 @@ pub fn env_of(record: &Value) -> BTreeMap<String, String> {
         .as_object()
         .expect("env")
         .iter()
-        .map(|(name, value)| (name.to_ascii_uppercase(), value.as_str().unwrap_or_default().to_owned()))
+        .map(|(name, value)| {
+            (
+                name.to_ascii_uppercase(),
+                value.as_str().unwrap_or_default().to_owned(),
+            )
+        })
         .collect()
 }

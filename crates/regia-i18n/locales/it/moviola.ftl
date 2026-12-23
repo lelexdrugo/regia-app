@@ -5,7 +5,7 @@ moviola-sub = { $n ->
         [one] { $n } momento su { $p } progetti, in sola lettura.
        *[other] { $n } momenti su { $p } progetti.
     }
-moviola-sub-empty = Ancora nessun momento: il cronista scrive il primo a fine giornata.
+moviola-sub-empty = Ancora nessun momento. Il primo compare a fine giornata.
 moviola-readonly = Sola lettura. Scritta dal cronista ogni sera: ultimo giro { $when }
 moviola-lanes-note = Più larga è la corsia, più worker lavoravano insieme quel giorno. Il puntino accanto a un segno: difetti aperti (rosso) o tutti chiusi (verde).
 moviola-search-clear = Svuota la ricerca
@@ -25,7 +25,7 @@ moviola-noresult = Nessun momento corrisponde. Prova una parola sola.
 moviola-empty-table = Nessun momento ancora.
 moviola-detail = Momento scelto
 moviola-nothing-title = Scegli un momento
-moviola-nothing-body = Clicca un segno sulle corsie o una riga dell'elenco: qui leggi prima il perché, poi i numeri.
+moviola-nothing-body = Clicca un segno sulle corsie o una riga dell'elenco per vederne il perché e i numeri.
 moviola-why = Perché
 moviola-numbers = I numeri
 moviola-health = Salute
@@ -67,7 +67,7 @@ moviola-projects-sub = { $n ->
     }
 moviola-projects-empty = Nessun progetto ha ancora una cartella su questo computer.
 moviola-projects-note = Apri un progetto per vederne la storia: una corsia per ogni direzione presa.
-moviola-error-lead = Non riesco a leggere la moviola:
+moviola-error-lead = Impossibile leggere la moviola:
 moviola-project-none = ancora nessun momento
 moviola-project-counts = { $milestones ->
         [one] un momento
@@ -103,7 +103,7 @@ moviola-changed = Che cosa è cambiato
 moviola-open-decisions = Decisioni aperte
 moviola-risks = Rischi
 moviola-next-step = Prossimo passo
-moviola-claims = Claim cambiati
+moviola-claims = Affermazioni cambiate
 moviola-deviations = Deviazioni dal piano
 moviola-deviation = { $plan } → { $deviation }: { $reason } ({ $impact })
 moviola-none = nessuna voce
@@ -115,34 +115,34 @@ moviola-checks = Controlli
 moviola-found = Difetti trovati
 moviola-closed = Chiusi
 moviola-work = Come ci si è arrivati
-moviola-work-sub = Chi ha lavorato, per task, dagli aggregati della moviola.
+moviola-work-sub = Chi ha lavorato, task per task.
 moviola-no-tasks = Il momento non cita nessun task.
-moviola-no-aggregate = Nessun aggregato per questo task: il suo processo non è dichiarato.
+moviola-no-aggregate = Nessuna traccia del lavoro su questo task: il suo processo non è dichiarato.
 moviola-task-head = #{ $task } · round { $round } · sottoagenti { $subagents }
 moviola-model-use = { $agent } · { $model } · effort { $effort } · { $sessions ->
-        [one] un dispatch
-       *[other] { $sessions } dispatch
+        [one] un avvio
+       *[other] { $sessions } avvii
     }
 moviola-model-cited = { $agent } · { $model } · effort { $effort } · { $sessions ->
         [one] una sessione citata dal report, lavoro in sessione
        *[other] { $sessions } sessioni citate dal report, lavoro in sessione
     }
-moviola-no-session = Nessuna sessione registrata qui: chi ha lavorato non si sa su questa macchina.
+moviola-no-session = Nessuna sessione registrata su questo computer: chi ha lavorato non si sa.
 moviola-check = controllo { $kind }: { $outcome }
 moviola-check-model = controllo { $kind }: { $outcome } · { $model }
 moviola-task-defects = difetti trovati { $found } · chiusi { $closed }
 moviola-task-closes = chiude { $refs }
 moviola-tokens = token: in { $input } · out { $output } · cache letta { $read } · cache scritta { $written }
-moviola-no-tokens = Token non registrati qui: vengono dalle sessioni che questa macchina legge.
+moviola-no-tokens = Nessun conteggio di token qui: vengono dalle sessioni registrate su questo computer.
 moviola-issues = Issue
 moviola-commits = Commit
 moviola-reports = Report
-moviola-not-here = non presente su questa macchina
+moviola-not-here = non presente su questo computer
 moviola-tracker-project = Il Project del tracker
-moviola-notes-loading = Leggo le note del momento…
-moviola-notes-failed = Le note del momento non si leggono:
-moviola-notes-none = Il cronista non ha scritto note per questo momento.
-moviola-link-note = Questa versione non apre ancora il browser. L'indirizzo:
+moviola-notes-loading = Caricamento delle note…
+moviola-notes-failed = Impossibile leggere le note:
+moviola-notes-none = Nessuna nota per questo momento.
+moviola-link-note = Copia l'indirizzo per aprirlo nel browser:
 
 ## La ricerca di un momento (#487): una parola, un #numero; Esc la svuota, Invio apre il primo trovato.
 
@@ -151,7 +151,7 @@ moviola-search-count = { $n ->
        *[other] { $n } momenti su { $total }
     }
 moviola-results = Momenti trovati
-moviola-search-none = Nessun momento corrisponde a «{ $query }». La ricerca vuole ogni parola nel titolo, nel tipo o nella corsia di un momento, e ogni #numero fra i task che cita.
+moviola-search-none = Nessun momento corrisponde a «{ $query }». Ogni parola deve comparire nel titolo, nel tipo o nella corsia di un momento, e ogni #numero fra i task che cita.
 moviola-search-none-task = Nessun momento cita il task #{ $task }.
 
 ## «Copia per la chat» nel fotogramma (#487): cinque righe, solo puntatori, sotto i 1.500 caratteri.
@@ -164,7 +164,7 @@ moviola-pack-more = … e altri { $n }
 moviola-pack-question = Domanda: <da completare>
 moviola-pack-skill = Carica la skill { -product } e leggi i riferimenti prima di rispondere.
 moviola-pack-label = Il pacchetto per la chat
-moviola-pack-note = Il pacchetto è selezionato: copialo e incollalo in una chat. L'app non scrive ancora negli appunti.
+moviola-pack-note = Il testo è selezionato: copialo e incollalo in una chat.
 
 ## La parte della moviola nell'aiuto su ? (#487): i suoi tasti e i segni del palco, come li aveva la guida del prototipo.
 
@@ -174,11 +174,11 @@ moviola-keys-lanes = Sul palco: il momento più vicino nella corsia sopra o sott
 moviola-keys-ends = Sul palco: il primo o l'ultimo momento
 moviola-keys-zoom = Sul palco: avvicina, allontana, tutta la storia
 moviola-keys-enter = Nella ricerca: apre il primo momento trovato
-moviola-keys-escape = Svuota la ricerca; sul palco o nel fotogramma, lascia il momento
+moviola-keys-escape = Svuota la ricerca; sul palco o nel fotogramma, deseleziona il momento
 moviola-word-kinds-term = I sette tipi
 moviola-word-kinds = Un cerchio pieno è un traguardo, un rombo una decisione presa, un quadrato ambra una decisione che aspetta te, un triangolo rosso un'eccezione, un cerchio tratteggiato un'esplorazione, una punta di freccia un rientro nella linea principale, una croce una strada abbandonata.
 moviola-word-health-term = Salute
-moviola-word-health = Un alone attorno a un momento a rischio, o che aspetta te. Un momento in salute non ne ha: il colore segnala, non decora.
+moviola-word-health = Un alone attorno a un momento a rischio, o che aspetta te. Un momento in salute non ne ha.
 moviola-word-rings-term = Anelli
 moviola-word-rings = Un anello per ogni round di ciascun task che il momento cita, sopra e sotto il segno; tratteggiato quando il task non dichiara il round. Il lavoro in parallelo allarga la corsia.
 moviola-word-badges-term = Badge
@@ -191,3 +191,167 @@ moviola-word-playhead-term = Testina
 moviola-word-playhead = La linea ambra con la sua ora: la data che stai leggendo. Trascinala sul palco o sul nastro.
 moviola-word-joint-term = Giunta
 moviola-word-joint = ✂ sul nastro: giorni senza momenti, tagliati come in un montaggio.
+
+## La panoramica di un progetto (#598): i filtri, la finestra temporale, lo stato alla testina, le direzioni.
+
+moviola-filters = Filtri
+moviola-filter-mode = Quanto filtrare
+moviola-filter-basic = Base
+moviola-filter-advanced = Avanzati
+moviola-filter-who = Chi ha lavorato
+moviola-filter-who-any = Chiunque
+moviola-filter-who-use = { $agent } · { $model }
+moviola-filter-who-cited = { $agent } · { $model } (in sessione)
+moviola-filter-lane = Corsia
+moviola-filter-lane-any = Tutte le corsie
+moviola-filter-lane-option = { $lane } · { $status }
+moviola-filter-health-any = Ogni salute
+moviola-filter-declared = Con controlli o difetti dichiarati
+moviola-filter-hidden = I filtri nascondono tutti i momenti che la ricerca trova.
+moviola-window = Finestra temporale
+moviola-window-range = { $from } → { $to }
+moviola-window-whole = Tutta la storia, { $from } → { $to }
+moviola-window-hint = Trascina sulla striscia per una finestra di tempo, i suoi capi per allargarla, il centro per spostarla; un doppio clic mostra tutta la storia.
+moviola-at = Alla testina
+moviola-at-counts = { $before } prima · { $after } dopo
+moviola-at-none = Ancora nessun momento
+moviola-at-last = Ultimo momento
+moviola-at-open = Direzioni aperte
+moviola-at-open-hint = Una direzione si chiude al primo abbandono o rientro.
+moviola-at-open-none = nessuna
+moviola-at-decisions = Decisioni aperte nelle sue note
+moviola-at-decisions-count = { $n ->
+        [one] { $first }
+       *[other] { $n } · la prima: { $first }
+    }
+moviola-at-decisions-none = nessuna nelle sue note
+moviola-at-decisions-reading = caricamento delle note…
+moviola-at-decisions-failed = impossibile leggere le sue note
+moviola-directions = Direzioni
+moviola-direction-main-title = Linea principale
+moviola-direction-main = La linea del progetto: le altre corsie se ne staccano e vi rientrano.
+moviola-direction-count = { $n ->
+        [one] un momento
+       *[other] { $n } momenti
+    }
+moviola-direction-opened = Aperta da
+moviola-direction-abandoned = Abbandonata con
+moviola-direction-rejoined = Rientrata con
+moviola-direction-no-reason = Nessun motivo registrato.
+moviola-direction-no-record = Questa corsia si conosce solo dai suoi momenti.
+moviola-direction-empty = Ancora nessun momento su questa corsia.
+moviola-groups = { $moments ->
+        [one] Un momento in vista, disegnato come gruppo: ingrandisci per vederlo con i suoi anelli.
+       *[other] { $moments } momenti in vista, disegnati in { $groups ->
+            [one] un gruppo
+           *[other] { $groups } gruppi
+        } per corsia: ingrandisci per vederli uno per uno, con i loro anelli.
+    }
+moviola-list-group = Gruppo { $position } di { $total }
+moviola-list-moments = { $n ->
+        [one] un momento
+       *[other] { $n } momenti
+    }
+moviola-list-span = da { $from } a { $to }
+moviola-list-kind = { $kind }: { $n }
+moviola-list-at-risk = { $n ->
+        [one] uno a rischio
+       *[other] { $n } a rischio
+    }
+moviola-list-waiting = { $n ->
+        [one] uno aspetta te
+       *[other] { $n } aspettano te
+    }
+moviola-list-level-groups = Da lontano: i momenti sono disegnati in gruppi per corsia, e l'elenco va di gruppo in gruppo.
+moviola-list-level-detail = Da vicino: ogni momento è disegnato, e l'elenco va da un momento all'altro nel tempo.
+moviola-keys-pages = Sul palco: dieci momenti indietro o avanti; da lontano, il gruppo prima o dopo
+moviola-text-title = La storia come testo
+moviola-text-lead = { $n ->
+        [one] Un momento
+       *[other] { $n } momenti
+    } su { $lanes ->
+        [one] una corsia
+       *[other] { $lanes } corsie
+    }: prima in ordine di tempo, poi direzione per direzione.
+moviola-text-index = In ordine di tempo
+moviola-text-direction = Direzione:
+moviola-text-state = Stato
+moviola-text-reason = Perché
+moviola-text-label = M{ $n }
+
+## `moviola consolidate` (#491): ciò che dice su stderr, con exit 1. Il suo JSON su stdout è il contratto. Un messaggio
+## prende al più una variabile: il codice aggiunge il motivo del lettore dopo ": ". Le frasi sono quelle del prototipo.
+
+moviola-error = errore: { $reason }
+moviola-unknown-project = progetto sconosciuto o senza cartella: { $project }
+moviola-registry-unreadable = registro dei progetti illeggibile ({ $file })
+moviola-registry-not-a-list = il registro dei progetti deve essere una lista
+moviola-registry-tracker = non riesco a leggere il registro dei progetti: { $reason }
+moviola-store-temporary = lo store non può stare in { $folder }: Storage Sense lo svuota
+moviola-store-no-folder = nessuna cartella per lo store dell'attività: imposta { $variable }
+
+## `moviola due`, `moviola collect` e `moviola record` (#492): il perché di `due` nel suo JSON, e ciò che dicono su
+## stderr, con exit 1. Un messaggio prende al più una variabile: il codice compone le frasi del prototipo, parola per
+## parola, unendo i pezzi con ": ", " " o "; ".
+
+moviola-due-manual = richiesta manuale
+moviola-due-failed = report failed di #{ $task }
+moviola-due-defects = difetti trovati in #{ $task }
+moviola-due-stall = stallo: #{ $issue } In corso senza aggiornamenti da
+moviola-due-stall-hours = { $hours } ore
+moviola-due-rounds = ha { $round } round
+moviola-due-cap = tetto { $cap }
+moviola-due-daily-cap = tetto giornaliero: uno snapshot è già stato registrato oggi ({ $id })
+moviola-due-no-change = nessun delta dall'ultima milestone
+moviola-due-end-of-phase = fine fase: chiusa la issue padre { $issues }
+moviola-due-changes-since-last = delta dall'ultima milestone
+moviola-due-changes-since-start = delta dall'inizio (nessuna milestone)
+moviola-due-issues = { $n } issue
+moviola-due-reports = { $n } report
+moviola-due-commits = { $n } commit
+moviola-since-invalid = --since «{ $since }» non è né una milestone di questo progetto né una data (AAAA-MM-GG o ISO)
+moviola-issues-unreadable = elenco delle issue illeggibile ({ $file })
+moviola-issues-not-a-list = l'elenco delle issue deve essere una lista
+moviola-issues-not-objects = ogni voce dell'elenco delle issue deve essere un oggetto
+moviola-issues-tracker = non riesco a leggere le issue dalla regia: { $reason }
+moviola-not-a-whole-number = non è un numero intero: { $value }
+moviola-record-unreadable = non riesco a leggere { $file }
+moviola-record-not-json = JSON non valido ({ $reason })
+moviola-invalid-record = record non valido:
+moviola-problem-not-an-object = deve essere un oggetto
+moviola-problem-produced = lo produce la moviola, non va fornito dal cronista
+moviola-problem-unknown = campo sconosciuto nello schema v0
+moviola-problem-missing = campo obbligatorio mancante
+moviola-problem-numeric = campo numerico fornito dal cronista; i numeri li produce la moviola
+moviola-problem-url = contiene un URL; i link li produce la moviola (si indicano rif.issue, rif.commit, rif.report)
+moviola-problem-too-long = testo troppo lungo ({ $length } caratteri)
+moviola-problem-not-a-string = deve essere una stringa
+moviola-problem-empty = non può essere vuoto
+moviola-problem-not-a-list-of-strings = deve essere una lista di stringhe
+moviola-problem-not-a-non-empty-string = deve essere una stringa non vuota
+moviola-problem-not-a-list-of-objects = deve essere una lista di oggetti
+moviola-problem-issue-numbers = deve essere una lista di numeri di issue (interi positivi)
+moviola-problem-duplicate-numbers = numeri duplicati
+moviola-problem-commit-hashes = deve essere una lista di hash esadecimali minuscoli (7–40 caratteri)
+moviola-problem-no-commit = { $hash } non esiste nel repo del progetto
+moviola-problem-report-paths = deve essere una lista di percorsi
+moviola-problem-report-outside = «{ $report }» deve stare in .regia/report/ ed essere un .md
+moviola-problem-no-report = { $report } non esiste
+moviola-problem-one-of = deve essere uno tra { $words }
+moviola-problem-string-or-null = deve essere una stringa o null
+moviola-problem-slug = slug minuscolo (a-z, 0-9, trattino, max 64) diverso da «principale»
+moviola-problem-direction-exists = la direzione «{ $direction }» esiste già
+moviola-problem-parent-ids = deve essere una lista di id di milestone
+moviola-problem-no-parent = la milestone { $id } non esiste in questo progetto
+moviola-problem-duplicate-ids = id duplicati
+moviola-problem-no-parents = vuoto, ma il progetto ha già milestone (solo la prima è senza genitori)
+moviola-problem-direction-mismatch = con apre_direzione deve coincidere con l'id della direzione che si apre
+moviola-problem-no-direction = «{ $direction }» non esiste (si usa «principale», una direzione registrata o apre_direzione)
+moviola-problem-not-a-milestone = deve essere l'id di una milestone esistente
+moviola-problem-reason-required = obbligatorio quando la direzione è abbandonata o rientrata
+moviola-problem-immutable = non si modifica su una direzione esistente (cambiano solo stato e motivo)
+moviola-problem-not-an-instant = --ts «{ $ts }» non è un orario ISO 8601
+moviola-undo-not-found = milestone { $id } non trovata in
+moviola-undo-parent = è genitore di { $children }: annulla prima quelle
+moviola-undo-direction-opened = la direzione «{ $direction }» aperta da
+moviola-undo-direction-used = è usata da { $users }

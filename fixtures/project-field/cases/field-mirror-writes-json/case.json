@@ -1,0 +1,27 @@
+{
+  "_note": "Synthetic. A fill with no pause: the options are all there and tracker.json has their ids, so nothing is written to it; #4, #5 and the closed #8 get the value of their label, the right ones are left alone. JSON.",
+  "scenario": "tracker",
+  "args": [
+    "project",
+    "mirror",
+    "--pause",
+    "0",
+    "--json"
+  ],
+  "python": [
+    "--json",
+    "progetto",
+    "riempi",
+    "--pausa",
+    "0"
+  ],
+  "tracker": {
+    "progetto_field_id": "FIELD_PROJECT_FIXTURE",
+    "progetto_options": {
+      "alpha": "opt-project-alpha",
+      "beta": "opt-project-beta"
+    }
+  },
+  "tracker_after": true,
+  "gh_calls": true
+}

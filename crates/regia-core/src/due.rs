@@ -17,14 +17,22 @@ pub const DUE_SOON_DAYS: u64 = 3;
 pub fn parse_date(text: &str) -> Option<NaiveDate> {
     let bytes = text.as_bytes();
     let shaped = bytes.len() == 10
-        && bytes.iter().enumerate().all(|(i, byte)| if i == 4 || i == 7 { *byte == b'-' } else { byte.is_ascii_digit() });
+        && bytes.iter().enumerate().all(|(i, byte)| {
+            if i == 4 || i == 7 {
+                *byte == b'-'
+            } else {
+                byte.is_ascii_digit()
+            }
+        });
     if !shaped {
         return None;
     }
     let year: i32 = text[..4].parse().ok()?;
     let month: u32 = text[5..7].parse().ok()?;
     let day: u32 = text[8..].parse().ok()?;
-    (year >= 1).then(|| NaiveDate::from_ymd_opt(year, month, day)).flatten()
+    (year >= 1)
+        .then(|| NaiveDate::from_ymd_opt(year, month, day))
+        .flatten()
 }
 
 /// How a body declares its due date: the first YAML block is the spec's, and only a line of its own, in the
@@ -40,7 +48,11 @@ impl DueRule {
     pub fn new(key: &str, placeholder: &str) -> Self {
         Self {
             block: Regex::new(r"(?s)```ya?ml[ \t]*\r?\n(.*?)```").expect("a valid pattern"),
-            line: Regex::new(&format!(r"(?m)^{}[ \t]*:[ \t]*(.*?)[ \t]*$", regex::escape(key))).expect("a valid pattern"),
+            line: Regex::new(&format!(
+                r"(?m)^{}[ \t]*:[ \t]*(.*?)[ \t]*$",
+                regex::escape(key)
+            ))
+            .expect("a valid pattern"),
             placeholder: placeholder.to_owned(),
         }
     }
@@ -79,8 +91,13 @@ pub struct IgnoredDue {
 
 /// `entries`, already in their section's order, with the tasks due soon on top, by date and then in that
 /// order; the rest does not move. Returns the entries and the due dates that could not be read.
-pub fn with_due_dates(entries: Vec<BriefTask>, today: NaiveDate) -> (Vec<BriefTask>, Vec<IgnoredDue>) {
-    let last = today.checked_add_days(Days::new(DUE_SOON_DAYS)).unwrap_or(NaiveDate::MAX);
+pub fn with_due_dates(
+    entries: Vec<BriefTask>,
+    today: NaiveDate,
+) -> (Vec<BriefTask>, Vec<IgnoredDue>) {
+    let last = today
+        .checked_add_days(Days::new(DUE_SOON_DAYS))
+        .unwrap_or(NaiveDate::MAX);
     let mut ignored = Vec::new();
     let mut soon = Vec::new();
     let mut rest = Vec::new();
@@ -88,7 +105,10 @@ pub fn with_due_dates(entries: Vec<BriefTask>, today: NaiveDate) -> (Vec<BriefTa
         match entry.task.due.clone() {
             None => rest.push(entry),
             Some(DueDate::Malformed(value)) => {
-                ignored.push(IgnoredDue { number: entry.task.number, value });
+                ignored.push(IgnoredDue {
+                    number: entry.task.number,
+                    value,
+                });
                 rest.push(entry);
             }
             Some(DueDate::Date(date)) => {
@@ -105,7 +125,13 @@ pub fn with_due_dates(entries: Vec<BriefTask>, today: NaiveDate) -> (Vec<BriefTa
     }
     // Stable: on the same date the section's order stays.
     soon.sort_by_key(|(date, _)| *date);
-    (soon.into_iter().map(|(_, entry)| entry).chain(rest).collect(), ignored)
+    (
+        soon.into_iter()
+            .map(|(_, entry)| entry)
+            .chain(rest)
+            .collect(),
+        ignored,
+    )
 }
 
 #[cfg(test)]
@@ -147,7 +173,11 @@ mod tests {
             closed_at: None,
             due,
         };
-        BriefTask { task, metrics: None, due: DueMark::default() }
+        BriefTask {
+            task,
+            metrics: None,
+            due: DueMark::default(),
+        }
     }
 
     #[test]
@@ -157,28 +187,56 @@ mod tests {
         assert_eq!(rule().read(&spec("due: 2026-11-05   # the K0")), date);
         assert_eq!(rule().read(&spec("due: \"2026-11-05\"")), date);
         assert_eq!(rule().read(&spec("due: '2026-11-05'")), date);
-        assert_eq!(rule().read("```yaml\r\ndue: 2026-11-05\r\n```\r\n"), date, "CRLF lines");
+        assert_eq!(
+            rule().read("```yaml\r\ndue: 2026-11-05\r\n```\r\n"),
+            date,
+            "CRLF lines"
+        );
         assert_eq!(rule().read("```yml\ndue: 2026-11-05\n```"), date);
         assert_eq!(rule().read(&spec("size: M")), None);
-        assert_eq!(rule().read("due: 2026-11-05\n(in prose, not in the YAML block)"), None);
+        assert_eq!(
+            rule().read("due: 2026-11-05\n(in prose, not in the YAML block)"),
+            None
+        );
         assert_eq!(rule().read(""), None);
-        let later = "```yaml\nproject: p\n```\n\n## A quoted example\n```yaml\ndue: 2026-11-03\n```\n";
+        let later =
+            "```yaml\nproject: p\n```\n\n## A quoted example\n```yaml\ndue: 2026-11-03\n```\n";
         assert_eq!(rule().read(later), None, "only the first block is the spec");
         let two = "```yaml\ndue: 2026-11-02\n```\n\n```yaml\ndue: 2026-12-01\n```\n";
         assert_eq!(rule().read(two), Some(DueDate::Date(day("2026-11-02"))));
-        assert_eq!(rule().read("```yaml\nother:\n  due: 2026-11-03\n```\n"), None, "a nested key");
+        assert_eq!(
+            rule().read("```yaml\nother:\n  due: 2026-11-03\n```\n"),
+            None,
+            "a nested key"
+        );
     }
 
     #[test]
     fn a_malformed_date_is_kept_as_written() {
-        for value in ["tomorrow", "5/11", "2026-13-40", "2026-11-5", "2026-02-30", "0000-01-01", "２０２６-１１-０５"] {
-            assert_eq!(rule().read(&spec(&format!("due: {value}"))), Some(DueDate::Malformed(value.to_owned())), "{value}");
+        for value in [
+            "tomorrow",
+            "5/11",
+            "2026-13-40",
+            "2026-11-5",
+            "2026-02-30",
+            "0000-01-01",
+            "２０２６-１１-０５",
+        ] {
+            assert_eq!(
+                rule().read(&spec(&format!("due: {value}"))),
+                Some(DueDate::Malformed(value.to_owned())),
+                "{value}"
+            );
         }
     }
 
     #[test]
     fn the_placeholder_and_an_empty_value_mean_no_date() {
-        for line in ["due: YYYY-MM-DD        # optional: the date after which…", "due:", "due:   # to decide"] {
+        for line in [
+            "due: YYYY-MM-DD        # optional: the date after which…",
+            "due:",
+            "due:   # to decide",
+        ] {
             assert_eq!(rule().read(&spec(line)), None, "{line}");
         }
     }
@@ -186,13 +244,20 @@ mod tests {
     #[test]
     fn whitespace_is_stripped_as_python_strips_it() {
         let date = Some(DueDate::Date(day("2026-11-05")));
-        assert_eq!(rule().read(&spec("due:\u{1c}2026-11-05\u{1f}")), date, "separators Python counts as space");
+        assert_eq!(
+            rule().read(&spec("due:\u{1c}2026-11-05\u{1f}")),
+            date,
+            "separators Python counts as space"
+        );
         assert_eq!(rule().read(&spec("due: \u{a0}2026-11-05\u{3000}")), date);
     }
 
     #[test]
     fn leap_days_and_the_first_year() {
-        assert_eq!(parse_date("2028-02-29"), NaiveDate::from_ymd_opt(2028, 2, 29));
+        assert_eq!(
+            parse_date("2028-02-29"),
+            NaiveDate::from_ymd_opt(2028, 2, 29)
+        );
         assert_eq!(parse_date("2026-02-29"), None);
         assert_eq!(parse_date("0001-01-01"), NaiveDate::from_ymd_opt(1, 1, 1));
         assert_eq!(parse_date("+2026-01-01"), None);
@@ -219,7 +284,14 @@ mod tests {
         assert_eq!(soon, [true, true, true, false, false, false]);
         assert!(out[4].due.overdue && out[4].due.due == Some(day("2026-10-28")));
         assert!(!out[0].due.overdue, "today is soon, not overdue");
-        assert_eq!(out[3].due, DueMark { due: Some(day("2026-11-06")), due_soon: false, overdue: false });
+        assert_eq!(
+            out[3].due,
+            DueMark {
+                due: Some(day("2026-11-06")),
+                due_soon: false,
+                overdue: false
+            }
+        );
         assert_eq!(out[5].due, DueMark::default());
     }
 
@@ -234,16 +306,33 @@ mod tests {
         let (out, ignored) = with_due_dates(entries, today);
         let numbers: Vec<u64> = out.iter().map(|e| e.task.number).collect();
         assert_eq!(numbers, [30, 20, 10]);
-        assert_eq!(ignored, [IgnoredDue { number: 10, value: "soon".into() }]);
+        assert_eq!(
+            ignored,
+            [IgnoredDue {
+                number: 10,
+                value: "soon".into()
+            }]
+        );
     }
 
     #[test]
     fn only_the_keys_that_apply_are_written() {
         let mark = |due: Option<&str>, due_soon, overdue| {
-            serde_json::to_value(DueMark { due: due.map(day), due_soon, overdue }).unwrap()
+            serde_json::to_value(DueMark {
+                due: due.map(day),
+                due_soon,
+                overdue,
+            })
+            .unwrap()
         };
         assert_eq!(mark(None, false, false), serde_json::json!({}));
-        assert_eq!(mark(Some("2026-11-03"), true, false), serde_json::json!({"due": "2026-11-03", "due_soon": true}));
-        assert_eq!(mark(Some("2026-10-03"), false, true), serde_json::json!({"due": "2026-10-03", "overdue": true}));
+        assert_eq!(
+            mark(Some("2026-11-03"), true, false),
+            serde_json::json!({"due": "2026-11-03", "due_soon": true})
+        );
+        assert_eq!(
+            mark(Some("2026-10-03"), false, true),
+            serde_json::json!({"due": "2026-10-03", "overdue": true})
+        );
     }
 }

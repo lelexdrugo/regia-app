@@ -1,13 +1,21 @@
 mod budget_text;
+mod check;
 mod clock;
 mod comment;
+mod controller;
 mod declare;
 mod dossier;
+mod field;
 mod init;
+mod moviola;
+mod plan;
 mod policy;
+mod project;
 mod reads;
+mod self_update;
 mod state;
 mod task;
+mod workers;
 
 use std::io::Write;
 use std::path::PathBuf;
@@ -16,14 +24,15 @@ use std::process::ExitCode;
 use clap::builder::PossibleValuesParser;
 use clap::{Parser, Subcommand};
 use regia_agents::{
-    Assignment, Diversity, Env, Https, LaunchRequest, Policy, ProbeConsent, Receipt, Role, ServiceId, Settings, SurfaceKind, UsageProbes,
+    Assignment, Diversity, Env, Https, LaunchRequest, Policy, ProbeConsent, Receipt, Role,
+    ServiceId, Settings, SurfaceKind, UsageProbes,
 };
-use regia_core::{Brief, BriefOptions, BriefTask};
+use regia_core::{Brief, BriefOptions, BriefTask, TrackerConfigV1};
 use regia_exec::{Effort, ExecError, ModelId, Program};
 use regia_facade::{Engine, FacadeError, Printed, PythonPrototype, Table};
 use regia_i18n::{Catalog, Language};
-use regia_identity::{BIN_NAME, config_dir, env_var};
-use regia_runtime::{dossier_dir, load_brief};
+use regia_identity::{BIN_NAME, config_dir, env_var, state_dir};
+use regia_runtime::{BriefError, config_message, dossier_dir, load_brief};
 use regia_store::{MIN_INTERVAL_S, Reading, Store};
 use serde_json::Value;
 
@@ -61,6 +70,27 @@ enum Commands {
         #[command(subcommand)]
         command: policy::PolicyCommand,
     },
+    /// The workers of the agents' app on the tasks given, read only: when each dispatch in progress last wrote, whether it waits for
+    /// a person, whether it is blocked or stopped by its session. Exits 1 when the app does not answer. Native only: the
+    /// prototype has it in a script of its own, which the facade does not start.
+    #[command(args_override_self = true)]
+    Workers(workers::WorkersArgs),
+    /// The resident controller: `controller run`, the prototype's `tools/controller.py`. Its arguments exit 1 when
+    /// they do not hold, as the prototype's.
+    #[command(disable_help_flag = true)]
+    Controller {
+        #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
+        args: Vec<String>,
+    },
+    /// The moviola's commands that write: `moviola consolidate`. Native only: the prototype has them in a module of its
+    /// own, which the facade does not start. The JSON is printed always; an error exits 1, a wrong argument 2.
+    Moviola {
+        #[command(subcommand)]
+        command: moviola::MoviolaCommand,
+    },
+    /// Replaces this command line with the one of the newest release, once its signature verifies. A copy
+    /// that came with the app is the app's to update. Native only: the prototype has no updater.
+    SelfUpdate(self_update::SelfUpdateArgs),
     /// Commands not ported yet go to the prototype through the facade table.
     #[command(external_subcommand)]
     External(Vec<String>),
@@ -103,6 +133,9 @@ struct LaunchArgs {
     /// Without it: the service's own default.
     #[arg(long)]
     effort: Option<String>,
+    /// Accepted and ignored: the receipt is always JSON (#223, D3 A).
+    #[arg(long)]
+    json: bool,
 }
 
 #[derive(clap::Args)]
@@ -119,14 +152,20 @@ struct BudgetArgs {
 }
 
 /// The commands of the table this binary implements besides its own subcommands.
-const NATIVE_THROUGH_THE_TABLE: [&str; 23] = [
+const NATIVE_THROUGH_THE_TABLE: [&str; 35] = [
+    "check",
     "checkpoint",
     "comment",
     "declare",
     "init",
     "init plan",
     "init derive",
+    "init apply",
     "projects",
+    "project new",
+    "project set",
+    "project mirror",
+    "setup",
     "task show",
     "task list",
     "task status",
@@ -136,6 +175,10 @@ const NATIVE_THROUGH_THE_TABLE: [&str; 23] = [
     "task block",
     "task parent",
     "task move",
+    "lock acquire",
+    "lock renew",
+    "lock release",
+    "lock status",
     "lease acquire",
     "lease heartbeat",
     "lease release",
@@ -143,13 +186,15 @@ const NATIVE_THROUGH_THE_TABLE: [&str; 23] = [
     "step start",
     "step renew",
     "step finish",
+    "path",
+    "plan",
 ];
 
 /// The prompt: one of the two, never both.
 #[derive(clap::Args)]
 #[group(required = true, multiple = false)]
 struct PromptSource {
-    /// A UTF-8 file, sent byte for byte.
+    /// A UTF-8 file, read as the prototype reads it: its line ends are `\n`.
     #[arg(long)]
     prompt_file: Option<PathBuf>,
     #[arg(long)]
@@ -181,8 +226,14 @@ fn run(cli: Cli, catalog: &Catalog) -> Result<ExitCode, String> {
                 }
                 return passthrough(&table, &prototype, "brief", &args, catalog);
             }
-            let brief =
-                load_brief(&BriefOptions { project, ..BriefOptions::default() }).map_err(|error| error.to_string())?;
+            let brief = load_brief(&BriefOptions {
+                project,
+                ..BriefOptions::default()
+            })
+            .map_err(|error| match &error {
+                BriefError::Format(error) => config_message(error, catalog),
+                _ => error.to_string(),
+            })?;
             eprintln!("{}", catalog.message("brief-partial"));
             if json {
                 print_json(&serde_json::to_value(&brief).map_err(|error| error.to_string())?)?;
@@ -191,7 +242,9 @@ fn run(cli: Cli, catalog: &Catalog) -> Result<ExitCode, String> {
             }
             Ok(ExitCode::SUCCESS)
         }
-        Commands::Agents { command: AgentsCommand::Show { role, writer, json } } => {
+        Commands::Agents {
+            command: AgentsCommand::Show { role, writer, json },
+        } => {
             let assignment = agents_show(&role, writer.as_deref(), settings()?)?;
             if json {
                 print_json(&serde_json::to_value(&assignment).map_err(|error| error.to_string())?)?;
@@ -201,6 +254,8 @@ fn run(cli: Cli, catalog: &Catalog) -> Result<ExitCode, String> {
             Ok(ExitCode::SUCCESS)
         }
         Commands::Launch(args) => {
+            // `--json` changes nothing: the receipt is JSON with it and without it.
+            let _ = args.json;
             let (kind, request) = launch_request(&args, settings()?)?;
             let launched = regia_agents::surface(kind, Env::of_this_process()).launch(&request);
             let receipt: Receipt = launched.map_err(|error| error.to_string())?;
@@ -214,7 +269,11 @@ fn run(cli: Cli, catalog: &Catalog) -> Result<ExitCode, String> {
                     argv.push("--json".to_owned());
                 }
                 if args.cache {
-                    argv.extend(["--cache".to_owned(), "--min-interval".to_owned(), args.min_interval.to_string()]);
+                    argv.extend([
+                        "--cache".to_owned(),
+                        "--min-interval".to_owned(),
+                        args.min_interval.to_string(),
+                    ]);
                 }
                 return passthrough(&table, &prototype, "budget", &argv, catalog);
             }
@@ -230,9 +289,16 @@ fn run(cli: Cli, catalog: &Catalog) -> Result<ExitCode, String> {
             Ok(ExitCode::SUCCESS)
         }
         Commands::Policy { command } => policy::run(command, catalog),
+        Commands::Workers(args) => workers::run(&args, catalog),
+        Commands::Controller { args } => controller::run(&args, catalog).map(ExitCode::from),
+        Commands::Moviola { command } => moviola::run(command, catalog),
+        Commands::SelfUpdate(args) => self_update::run(&args, catalog),
         Commands::External(argv) => {
             let Some((command, args)) = table.split_command(&argv) else {
-                return Err(format!("unknown command `{}`", argv.first().map_or("", String::as_str)));
+                return Err(format!(
+                    "unknown command `{}`",
+                    argv.first().map_or("", String::as_str)
+                ));
             };
             let native = NATIVE_THROUGH_THE_TABLE.contains(&command.as_str());
             match route(&table, &command, native, catalog)? {
@@ -251,6 +317,9 @@ fn native_command(command: &str, args: &[String], catalog: &Catalog) -> Result<u
     if let Some(outcome) = state::run(command, args, catalog) {
         return outcome;
     }
+    if let Some(outcome) = check::run(command, args, catalog) {
+        return outcome;
+    }
     if let Some(outcome) = comment::run(command, args, catalog) {
         return outcome;
     }
@@ -263,6 +332,12 @@ fn native_command(command: &str, args: &[String], catalog: &Catalog) -> Result<u
     if let Some(outcome) = init::run(command, args, catalog) {
         return outcome;
     }
+    if let Some(outcome) = project::run(command, args, catalog) {
+        return outcome;
+    }
+    if let Some(outcome) = plan::run(command, args, catalog) {
+        return outcome;
+    }
     match command {
         "checkpoint" => dossier::checkpoint(args),
         other => Err(format!("`{other}` has no native engine")),
@@ -271,15 +346,27 @@ fn native_command(command: &str, args: &[String], catalog: &Catalog) -> Result<u
 
 /// Where `command` runs: `Some` with the prototype, `None` in this binary. `REGIA_ENGINE` forces one
 /// side, for checks: `python` the prototype, `rust` this binary.
-fn route(table: &Table, command: &str, native: bool, catalog: &Catalog) -> Result<Option<PythonPrototype>, String> {
+fn route(
+    table: &Table,
+    command: &str,
+    native: bool,
+    catalog: &Catalog,
+) -> Result<Option<PythonPrototype>, String> {
     let name = env_var("ENGINE");
-    let forced = match std::env::var(&name).ok().filter(|value| !value.is_empty()).as_deref() {
+    let forced = match std::env::var(&name)
+        .ok()
+        .filter(|value| !value.is_empty())
+        .as_deref()
+    {
         None => None,
         Some("python") => Some(Engine::Prototype),
         Some("rust") => Some(Engine::Native),
         Some(other) => return Err(format!("{name} is `{other}`, not `python` or `rust`")),
     };
-    let prototype = PythonPrototype::find(dossier_dir().as_deref(), std::env::var(env_var("PYTHON")).ok());
+    let prototype = PythonPrototype::find(
+        dossier_dir().as_deref(),
+        std::env::var(env_var("PYTHON")).ok(),
+    );
     match table.engine(command, native, prototype.is_some(), forced) {
         Ok(Engine::Native) => Ok(None),
         Ok(Engine::Prototype) => Ok(prototype),
@@ -293,7 +380,10 @@ fn explain(error: &FacadeError, command: &str, catalog: &Catalog) -> String {
     let id = match error {
         FacadeError::NotPorted(_) => "facade-not-ported",
         FacadeError::NoPrototype(_) => "facade-no-prototype",
-        FacadeError::Exec(ExecError::NotFound { program: Program::Python, .. }) => "facade-no-python",
+        FacadeError::Exec(ExecError::NotFound {
+            program: Program::Python,
+            ..
+        }) => "facade-no-python",
         _ => return error.to_string(),
     };
     let sentence = catalog.message_with(id, "command", command);
@@ -304,13 +394,25 @@ fn explain(error: &FacadeError, command: &str, catalog: &Catalog) -> String {
 }
 
 /// The prototype's answer, as the table translates it, with its exit code: 3 stays a refusal.
-fn passthrough(table: &Table, prototype: &PythonPrototype, command: &str, args: &[String], catalog: &Catalog) -> Result<ExitCode, String> {
-    let run = table.run_prototype(prototype, command, args).map_err(|error| explain(&error, command, catalog))?;
+fn passthrough(
+    table: &Table,
+    prototype: &PythonPrototype,
+    command: &str,
+    args: &[String],
+    catalog: &Catalog,
+) -> Result<ExitCode, String> {
+    let run = table
+        .run_prototype(prototype, command, args)
+        .map_err(|error| explain(&error, command, catalog))?;
     // Its warnings are the only sign that a section was lost, and its errors say why it refused.
-    std::io::stderr().write_all(&run.stderr).map_err(|error| error.to_string())?;
+    std::io::stderr()
+        .write_all(&run.stderr)
+        .map_err(|error| error.to_string())?;
     match run.stdout {
         Printed::Json(value) => print_json(&value)?,
-        Printed::Text(text) => std::io::stdout().write_all(&text).map_err(|error| error.to_string())?,
+        Printed::Text(text) => std::io::stdout()
+            .write_all(&text)
+            .map_err(|error| error.to_string())?,
     }
     Ok(ExitCode::from(run.exit))
 }
@@ -323,33 +425,70 @@ fn settings() -> Result<Settings, String> {
     }
 }
 
+/// The tracker's configuration as every command reads it: the state folder's `tracker.json`, else the dossier's,
+/// checked against the anchor of the configuration folder. An error says it as the app and `regia-runtime`'s other
+/// callers say it ([`config_message`]), and exits 1, as an invalid local configuration does (`conformita.md` §7.1): 3
+/// is a refusal, which the precheck reads as a lock held.
+fn tracker_config() -> Result<TrackerConfigV1, String> {
+    TrackerConfigV1::load(
+        state_dir().as_deref(),
+        dossier_dir().as_deref(),
+        config_dir().as_deref(),
+    )
+    .map_err(|error| config_message(&error, &Catalog::new(Language::detect())))
+}
+
 /// `agents show`: what `role` gets under `settings`, for work `writer` wrote.
 fn agents_show(role: &str, writer: Option<&str>, settings: Settings) -> Result<Assignment, String> {
     let role = Role::parse(role).ok_or_else(|| format!("unknown role `{role}`"))?;
-    let writer = writer.map(|writer| ServiceId::parse(writer).ok_or_else(|| format!("unknown service `{writer}`"))).transpose()?;
-    Ok(Policy::new(settings).map_err(|error| error.to_string())?.assign(role, writer))
+    let writer = writer
+        .map(|writer| ServiceId::parse(writer).ok_or_else(|| format!("unknown service `{writer}`")))
+        .transpose()?;
+    Ok(Policy::new(settings)
+        .map_err(|error| error.to_string())?
+        .assign(role, writer))
 }
 
 /// `launch`, before any effect: the surface the arguments or the settings name, and the request,
 /// checked as the prototype checks it.
-fn launch_request(args: &LaunchArgs, settings: Settings) -> Result<(SurfaceKind, LaunchRequest), String> {
+fn launch_request(
+    args: &LaunchArgs,
+    settings: Settings,
+) -> Result<(SurfaceKind, LaunchRequest), String> {
     let policy = Policy::new(settings).map_err(|error| error.to_string())?;
     let service = match &args.service {
         Some(id) => ServiceId::parse(id).ok_or_else(|| format!("unknown service `{id}`"))?,
         None => policy.principal(),
     };
     let kind = match args.surface.as_deref() {
-        Some(name) => SurfaceKind::parse(name).ok_or_else(|| format!("unknown surface `{name}`"))?,
+        Some(name) => {
+            SurfaceKind::parse(name).ok_or_else(|| format!("unknown surface `{name}`"))?
+        }
         None => policy.settings().surface.unwrap_or(SurfaceKind::Cli),
     };
     let prompt = match (&args.prompt.prompt, &args.prompt.prompt_file) {
         (Some(prompt), _) => prompt.clone(),
-        (None, Some(file)) => std::fs::read_to_string(file).map_err(|error| format!("{}: {error}", file.display()))?,
+        (None, Some(file)) => regia_agents::read_prompt_file(file)
+            .map_err(|error| format!("{}: {error}", file.display()))?,
         (None, None) => return Err("no prompt".to_owned()),
     };
-    let model = args.model.as_deref().map(ModelId::parse).transpose().map_err(|error| error.to_string())?;
-    let effort = args.effort.as_deref().map(Effort::parse).transpose().map_err(|error| error.to_string())?;
-    let secrets = policy.settings().service(service).map(|entry| entry.secret_env.clone()).unwrap_or_default();
+    let model = args
+        .model
+        .as_deref()
+        .map(ModelId::parse)
+        .transpose()
+        .map_err(|error| error.to_string())?;
+    let effort = args
+        .effort
+        .as_deref()
+        .map(Effort::parse)
+        .transpose()
+        .map_err(|error| error.to_string())?;
+    let secrets = policy
+        .settings()
+        .service(service)
+        .map(|entry| entry.secret_env.clone())
+        .unwrap_or_default();
     let request = LaunchRequest::new(service, &args.project, &args.folder, &prompt)
         .map_err(|error| error.to_string())?
         .model(model)
@@ -361,12 +500,20 @@ fn launch_request(args: &LaunchArgs, settings: Settings) -> Result<(SurfaceKind,
 /// `budget`, natively: the probes as the settings consent to them, from the cache with `--cache`. With
 /// the probes refused nothing is read, not even the cache, which holds what probes read.
 fn budget(args: &BudgetArgs, settings: &Settings) -> Result<Reading, String> {
-    let probes = UsageProbes::new(settings.probe_consent(), Env::of_this_process(), Https::new());
+    let probes = UsageProbes::new(
+        settings.probe_consent(),
+        Env::of_this_process(),
+        Https::new(),
+    );
     if !args.cache || probes.consent() == ProbeConsent::Refused {
         return Ok(probes.read());
     }
     let store = Store::open().map_err(|error| error.to_string())?;
-    store.budget(args.min_interval, false, || Ok::<_, std::convert::Infallible>(probes.read())).map_err(|error| error.to_string())
+    store
+        .budget(args.min_interval, false, || {
+            Ok::<_, std::convert::Infallible>(probes.read())
+        })
+        .map_err(|error| error.to_string())
 }
 
 /// A JSON value as `key: value` lines, one per leaf, the keys of the contract joined by dots: the text
@@ -376,7 +523,11 @@ fn flat(value: &Value) -> Vec<String> {
         match value {
             Value::Object(fields) if !fields.is_empty() => {
                 for (key, value) in fields {
-                    let path = if prefix.is_empty() { key.clone() } else { format!("{prefix}.{key}") };
+                    let path = if prefix.is_empty() {
+                        key.clone()
+                    } else {
+                        format!("{prefix}.{key}")
+                    };
                     walk(&path, value, out);
                 }
             }
@@ -400,11 +551,24 @@ fn print_assignment(assignment: &Assignment, catalog: &Catalog) {
         Value::String(text) => text.clone(),
         other => other.to_string(),
     };
-    for key in ["role", "service", "tier", "model", "effort", "surface", "deadline_minutes", "clean_context", "diversity"] {
+    for key in [
+        "role",
+        "service",
+        "tier",
+        "model",
+        "effort",
+        "surface",
+        "deadline_minutes",
+        "clean_context",
+        "diversity",
+    ] {
         println!("{key}: {}", text(&value[key]));
     }
     if let Some(fallback) = value["fallback"].as_object() {
-        let parts: Vec<String> = ["service", "tier", "model", "effort"].iter().map(|key| text(&fallback[*key])).collect();
+        let parts: Vec<String> = ["service", "tier", "model", "effort"]
+            .iter()
+            .map(|key| text(&fallback[*key]))
+            .collect();
         println!("fallback: {}", parts.join(" "));
     }
     if assignment.diversity == Diversity::Degraded {
@@ -419,19 +583,38 @@ fn print_json(value: &Value) -> Result<(), String> {
 }
 
 fn numbers(list: &[u64]) -> String {
-    list.iter().map(|number| format!("#{number}")).collect::<Vec<_>>().join(", ")
+    list.iter()
+        .map(|number| format!("#{number}"))
+        .collect::<Vec<_>>()
+        .join(", ")
 }
 
 /// A number as Python's `format(x, "g")` writes it, as the prototype prints a percentage: six significant
 /// digits without trailing zeros, and an exponent below 1e-4 or from 1e6.
 fn python_g(x: f64) -> String {
     if !x.is_finite() {
-        return if x.is_nan() { "nan".to_owned() } else if x > 0.0 { "inf".to_owned() } else { "-inf".to_owned() };
+        return if x.is_nan() {
+            "nan".to_owned()
+        } else if x > 0.0 {
+            "inf".to_owned()
+        } else {
+            "-inf".to_owned()
+        };
     }
     if x == 0.0 {
-        return if x.is_sign_negative() { "-0".to_owned() } else { "0".to_owned() };
+        return if x.is_sign_negative() {
+            "-0".to_owned()
+        } else {
+            "0".to_owned()
+        };
     }
-    let trim = |text: &str| if text.contains('.') { text.trim_end_matches('0').trim_end_matches('.').to_owned() } else { text.to_owned() };
+    let trim = |text: &str| {
+        if text.contains('.') {
+            text.trim_end_matches('0').trim_end_matches('.').to_owned()
+        } else {
+            text.to_owned()
+        }
+    };
     // The exponent of the number once rounded to six digits, as Python chooses the form by it.
     let scientific = format!("{x:.5e}");
     let (mantissa, exponent) = scientific.split_once('e').unwrap_or((&scientific, "0"));
@@ -440,7 +623,12 @@ fn python_g(x: f64) -> String {
         let decimals = usize::try_from(5 - exponent).unwrap_or(0);
         trim(&format!("{x:.decimals$}"))
     } else {
-        format!("{}e{}{:02}", trim(mantissa), if exponent < 0 { '-' } else { '+' }, exponent.unsigned_abs())
+        format!(
+            "{}e{}{:02}",
+            trim(mantissa),
+            if exponent < 0 { '-' } else { '+' },
+            exponent.unsigned_abs()
+        )
     }
 }
 
@@ -452,15 +640,24 @@ fn print_human(brief: &Brief, catalog: &Catalog) {
         }
         for entry in tasks {
             let status = entry.task.status.map_or("-", |status| status.id());
-            println!("  #{:<4} [{status}] {}", entry.task.number, entry.task.title);
+            println!(
+                "  #{:<4} [{status}] {}",
+                entry.task.number, entry.task.title
+            );
         }
     };
     if let Some(graph) = &brief.graph {
         for cycle in &graph.cycles {
-            println!("  ! {}", catalog.message_with("brief-cycle", "reason", &numbers(cycle)));
+            println!(
+                "  ! {}",
+                catalog.message_with("brief-cycle", "reason", &numbers(cycle))
+            );
         }
         if !graph.truncated.is_empty() {
-            println!("  ! {}", catalog.message_with("brief-truncated", "reason", &numbers(&graph.truncated)));
+            println!(
+                "  ! {}",
+                catalog.message_with("brief-truncated", "reason", &numbers(&graph.truncated))
+            );
         }
     }
     // A task that needs a session shows there, not twice.
@@ -478,7 +675,10 @@ fn print_human(brief: &Brief, catalog: &Catalog) {
     print_section("brief-in-progress", &brief.in_progress);
     println!("== {}", catalog.message("brief-by-project"));
     for (project, counts) in &brief.by_project {
-        let counts: Vec<String> = counts.iter().map(|(key, count)| format!("{key} {count}")).collect();
+        let counts: Vec<String> = counts
+            .iter()
+            .map(|(key, count)| format!("{key} {count}"))
+            .collect();
         println!("  {project}: {}", counts.join(", "));
     }
 }
@@ -510,61 +710,203 @@ mod tests {
     #[test]
     fn with_one_service_the_review_is_the_same_service_in_a_clean_context() {
         let one = Settings::parse("principal = \"claude\"\nservices = [\"claude\"]\n").unwrap();
-        let json = serde_json::to_value(agents_show("adversarial_review", None, one).unwrap()).unwrap();
+        let json =
+            serde_json::to_value(agents_show("adversarial_review", None, one).unwrap()).unwrap();
         assert_eq!(
-            (json["service"].as_str(), json["clean_context"].as_bool(), json["diversity"].as_str()),
+            (
+                json["service"].as_str(),
+                json["clean_context"].as_bool(),
+                json["diversity"].as_str()
+            ),
             (Some("claude"), Some(true), Some("degraded"))
         );
-        for key in ["role", "service", "tier", "model", "effort", "surface", "deadline_minutes", "fallback"] {
+        for key in [
+            "role",
+            "service",
+            "tier",
+            "model",
+            "effort",
+            "surface",
+            "deadline_minutes",
+            "fallback",
+        ] {
             assert!(json.get(key).is_some(), "{key}");
         }
         assert_eq!(json["deadline_minutes"], 20);
         // With both, another service than the writer's.
-        assert_eq!(agents_show("adversarial_review", None, Settings::default()).unwrap().service, ServiceId::Codex);
-        assert_eq!(agents_show("adversarial_review", Some("codex"), Settings::default()).unwrap().service, ServiceId::Claude);
+        assert_eq!(
+            agents_show("adversarial_review", None, Settings::default())
+                .unwrap()
+                .service,
+            ServiceId::Codex
+        );
+        assert_eq!(
+            agents_show("adversarial_review", Some("codex"), Settings::default())
+                .unwrap()
+                .service,
+            ServiceId::Claude
+        );
         assert!(parse(&["agents", "show", "--role", "adversarial_review", "--json"]).is_ok());
-        assert!(parse(&["agents", "show", "--role", "nobody"]).is_err() && parse(&["agents", "show"]).is_err());
+        assert!(
+            parse(&["agents", "show", "--role", "nobody"]).is_err()
+                && parse(&["agents", "show"]).is_err()
+        );
         assert!(parse(&["agents", "show", "--role", "code", "--writer", "gemini"]).is_err());
+    }
+
+    /// V14 of #460: `--prompt-file` is read as the prototype reads it, with `\r\n` and a lone `\r` as
+    /// `\n`; `--prompt` stays as written.
+    #[test]
+    fn a_prompt_file_has_its_line_ends_normalised_like_the_prototype_reads_it() {
+        let file = std::env::temp_dir().join(format!("regia-cli-prompt-{}.md", std::process::id()));
+        std::fs::write(&file, "first\r\nsecond\rthird\n").unwrap();
+        let path = file.to_str().unwrap();
+        let from_file = launch_request(
+            &launch_args(&[
+                "--project",
+                "trial",
+                "--folder",
+                FOLDER,
+                "--prompt-file",
+                path,
+            ]),
+            Settings::default(),
+        );
+        let inline = launch_request(
+            &launch_args(&[
+                "--project",
+                "trial",
+                "--folder",
+                FOLDER,
+                "--prompt",
+                "a\r\nb",
+            ]),
+            Settings::default(),
+        );
+        std::fs::remove_file(&file).unwrap();
+        assert_eq!(from_file.unwrap().1.prompt, "first\nsecond\nthird\n");
+        assert_eq!(inline.unwrap().1.prompt, "a\r\nb");
     }
 
     /// The prototype's command line, on the Dry surface: the prompt from a file, the model and the
     /// effort; the service is the principal.
     #[test]
     fn the_command_line_builds_the_request() {
-        let argv = ["--project", "trial", "--folder", FOLDER, "--prompt-file", FILE, "--surface", "dry", "--model", "haiku", "--effort", "low"];
+        let argv = [
+            "--project",
+            "trial",
+            "--folder",
+            FOLDER,
+            "--prompt-file",
+            FILE,
+            "--surface",
+            "dry",
+            "--model",
+            "haiku",
+            "--effort",
+            "low",
+        ];
         let (kind, request) = launch_request(&launch_args(&argv), Settings::default()).unwrap();
         assert_eq!(kind, SurfaceKind::Dry);
         let receipt = serde_json::to_value(Dry::new().launch(&request).unwrap()).unwrap();
         assert_eq!(
-            (receipt["surface"].as_str(), receipt["service"].as_str(), receipt["model"].as_str(), receipt["effort"].as_str()),
+            (
+                receipt["surface"].as_str(),
+                receipt["service"].as_str(),
+                receipt["model"].as_str(),
+                receipt["effort"].as_str()
+            ),
             (Some("dry"), Some("claude"), Some("haiku"), Some("low"))
         );
-        assert!(receipt["request"]["prompt"].as_str().unwrap().starts_with("[package]"), "the prompt is the file");
+        assert!(
+            receipt["request"]["prompt"]
+                .as_str()
+                .unwrap()
+                .starts_with("[package]"),
+            "the prompt is the file"
+        );
         let codex = Settings::parse("principal = \"codex\"\nsurface = \"dry\"\n[service.codex]\nsecret_env = [\"OPENAI_API_KEY\"]\n").unwrap();
-        let (kind, request) = launch_request(&launch_args(&["--project", "trial", "--folder", FOLDER, "--prompt", "p"]), codex).unwrap();
-        assert_eq!((kind, request.service, request.secret_env.as_slice()), (SurfaceKind::Dry, ServiceId::Codex, &["OPENAI_API_KEY".to_owned()][..]));
-        assert_eq!(launch_request(&launch_args(&["--project", "trial", "--folder", FOLDER, "--prompt", "p"]), Settings::default()).unwrap().0, SurfaceKind::Cli);
+        let (kind, request) = launch_request(
+            &launch_args(&["--project", "trial", "--folder", FOLDER, "--prompt", "p"]),
+            codex,
+        )
+        .unwrap();
+        assert_eq!(
+            (kind, request.service, request.secret_env.as_slice()),
+            (
+                SurfaceKind::Dry,
+                ServiceId::Codex,
+                &["OPENAI_API_KEY".to_owned()][..]
+            )
+        );
+        assert_eq!(
+            launch_request(
+                &launch_args(&["--project", "trial", "--folder", FOLDER, "--prompt", "p"]),
+                Settings::default()
+            )
+            .unwrap()
+            .0,
+            SurfaceKind::Cli
+        );
     }
 
     /// Acceptance 2 of #463, through the command: with no answer to the probes, or a refusal, both
     /// providers read `probe_off`, also with `--cache`, which is then not read either.
     #[test]
     fn with_the_probes_refused_the_budget_is_probe_off() {
-        let args = |argv: &[&str]| match parse(&[&["budget"][..], argv].concat()).map(|cli| cli.command) {
-            Ok(Commands::Budget(args)) => args,
-            Ok(_) => panic!("not budget"),
-            Err(error) => panic!("{error}"),
-        };
-        for settings in [Settings::default(), Settings::parse("probes = \"refused\"\n").unwrap()] {
-            for argv in [&["--json"][..], &["--json", "--cache", "--min-interval", "60"]] {
+        let args =
+            |argv: &[&str]| match parse(&[&["budget"][..], argv].concat()).map(|cli| cli.command) {
+                Ok(Commands::Budget(args)) => args,
+                Ok(_) => panic!("not budget"),
+                Err(error) => panic!("{error}"),
+            };
+        for settings in [
+            Settings::default(),
+            Settings::parse("probes = \"refused\"\n").unwrap(),
+        ] {
+            for argv in [
+                &["--json"][..],
+                &["--json", "--cache", "--min-interval", "60"],
+            ] {
                 let json = serde_json::to_value(budget(&args(argv), &settings).unwrap()).unwrap();
-                assert_eq!(json["provider"]["claude"]["status"], "probe_off", "{argv:?}");
+                assert_eq!(
+                    json["provider"]["claude"]["status"], "probe_off",
+                    "{argv:?}"
+                );
                 assert_eq!(json["provider"]["codex"]["status"], "probe_off", "{argv:?}");
-                assert!(json.get("cache").is_none(), "the cache was not read: {json}");
+                assert!(
+                    json.get("cache").is_none(),
+                    "the cache was not read: {json}"
+                );
             }
         }
         assert_eq!(args(&[]).min_interval, 300);
         assert!(parse(&["budget", "--min-interval", "soon"]).is_err());
+    }
+
+    /// `workers` (#744): the help of `--dispatch` speaks of the ids, as the prototype's `test_l_help_di_dispatch_dice_degli_id`;
+    /// `--task` takes one number at least, and only numbers.
+    #[test]
+    fn the_workers_command_takes_its_options() {
+        use clap::CommandFactory;
+        let mut command = Cli::command();
+        let help = command
+            .find_subcommand_mut("workers")
+            .expect("the workers command")
+            .render_long_help()
+            .to_string();
+        assert!(
+            help.contains("--dispatch") && help.contains("ids"),
+            "{help}"
+        );
+        assert!(parse(&["workers", "--task", "10", "11", "--json", "--dispatch"]).is_ok());
+        for wrong in [
+            &["workers"][..],
+            &["workers", "--task"],
+            &["workers", "--task", "ten"],
+        ] {
+            assert!(parse(wrong).is_err(), "{wrong:?}");
+        }
     }
 
     /// Python's `format(x, "g")`, as Python 3.12 prints these values.
@@ -591,26 +933,104 @@ mod tests {
         }
     }
 
+    /// D3 A of #223: `--json` is accepted, before or after the other arguments, and builds the same request as
+    /// without it.
+    #[test]
+    fn launch_accepts_json_and_ignores_it() {
+        let base = [
+            "--project",
+            "trial",
+            "--folder",
+            FOLDER,
+            "--prompt",
+            "p",
+            "--surface",
+            "dry",
+        ];
+        let after = launch_args(&[&base[..], &["--json"]].concat());
+        let before = launch_args(&[&["--json"][..], &base].concat());
+        let without = launch_args(&base);
+        assert!(after.json && before.json && !without.json);
+        let request = |args: &LaunchArgs| launch_request(args, Settings::default()).unwrap();
+        assert_eq!(request(&after), request(&without));
+        assert_eq!(request(&before), request(&without));
+    }
+
     /// The prototype's checks: each of these fails before a surface is even chosen.
     #[test]
     fn invalid_arguments_launch_nothing() {
         let base = ["--project", "trial", "--folder", FOLDER, "--prompt", "p"];
         for extra in [["--service", "gemini"], ["--surface", "ssh"]] {
-            assert!(parse(&[&["launch"][..], &base, &extra].concat()).is_err(), "{extra:?}");
+            assert!(
+                parse(&[&["launch"][..], &base, &extra].concat()).is_err(),
+                "{extra:?}"
+            );
         }
-        assert!(parse(&["launch", "--project", "trial", "--folder", FOLDER]).is_err(), "a prompt is required");
-        assert!(parse(&["launch", "--project", "trial", "--folder", FOLDER, "--prompt", "p", "--prompt-file", FILE]).is_err(), "one, not both");
+        assert!(
+            parse(&["launch", "--project", "trial", "--folder", FOLDER]).is_err(),
+            "a prompt is required"
+        );
+        assert!(
+            parse(&[
+                "launch",
+                "--project",
+                "trial",
+                "--folder",
+                FOLDER,
+                "--prompt",
+                "p",
+                "--prompt-file",
+                FILE
+            ])
+            .is_err(),
+            "one, not both"
+        );
         let missing = format!("{FOLDER}/does-not-exist");
         for argv in [
             vec!["--project", "Trial X", "--folder", FOLDER, "--prompt", "p"],
             vec!["--project", "", "--folder", FOLDER, "--prompt", "p"],
-            vec!["--project", "trial", "--folder", FOLDER, "--prompt", "p", "--effort", "alto; rm"],
-            vec!["--project", "trial", "--folder", FOLDER, "--prompt", "p", "--model", "a b"],
+            vec![
+                "--project",
+                "trial",
+                "--folder",
+                FOLDER,
+                "--prompt",
+                "p",
+                "--effort",
+                "alto; rm",
+            ],
+            vec![
+                "--project",
+                "trial",
+                "--folder",
+                FOLDER,
+                "--prompt",
+                "p",
+                "--model",
+                "a b",
+            ],
             vec!["--project", "trial", "--folder", FOLDER, "--prompt", "  "],
-            vec!["--project", "trial", "--folder", missing.as_str(), "--prompt", "p"],
-            vec!["--project", "trial", "--folder", FOLDER, "--prompt-file", missing.as_str()],
+            vec![
+                "--project",
+                "trial",
+                "--folder",
+                missing.as_str(),
+                "--prompt",
+                "p",
+            ],
+            vec![
+                "--project",
+                "trial",
+                "--folder",
+                FOLDER,
+                "--prompt-file",
+                missing.as_str(),
+            ],
         ] {
-            assert!(launch_request(&launch_args(&argv), Settings::default()).is_err(), "{argv:?}");
+            assert!(
+                launch_request(&launch_args(&argv), Settings::default()).is_err(),
+                "{argv:?}"
+            );
         }
     }
 }

@@ -60,7 +60,15 @@ pub struct Brief {
 #[derive(Debug, Clone, Default)]
 pub struct BriefOptions {
     pub project: Option<String>,
-    /// The day due dates count from. `None` is today's date on this machine.
+    /// The day due dates count from. `None` is today's date on this machine, from the system's zone. Two
+    /// ways to be told the day: `REGIA_TODAY`, read by `regia-runtime` before this (the conformance
+    /// fixtures are recorded on a fixed day, and `live-check` runs without it), and this field.
+    ///
+    /// **Declared difference from the prototype (#435/V6, #559):** the prototype's Python takes the zone from
+    /// the `TZ` variable, which on Windows chrono ignores. With `TZ` set to a zone other than the system's, the
+    /// two can count from different days between local midnights, and a due date of that day reads as due
+    /// today on one and overdue or due soon on the other. No test can show it: a day from the real clock
+    /// against fixtures of a fixed one gives the same brief in every zone.
     pub today: Option<NaiveDate>,
 }
 
@@ -70,17 +78,26 @@ fn ordered(mut tasks: Vec<Task>, graph: &GraphOrder) -> Vec<BriefTask> {
         .into_iter()
         .map(|task| {
             let metrics = graph.metrics_of(task.number);
-            BriefTask { task, metrics: Some(metrics), due: DueMark::default() }
+            BriefTask {
+                task,
+                metrics: Some(metrics),
+                due: DueMark::default(),
+            }
         })
         .collect()
 }
 
 /// `tasks` are all the open issues: the scope filters the sections, not the graph.
 pub fn build_brief(tasks: Vec<Task>, binding: &TrackerBinding, options: &BriefOptions) -> Brief {
-    let today = options.today.unwrap_or_else(|| chrono::Local::now().date_naive());
+    let today = options
+        .today
+        .unwrap_or_else(|| chrono::Local::now().date_naive());
     let graph = graph_order(&tasks);
     // An empty name scopes nothing and counts nowhere, as in the prototype.
-    let scope = options.project.as_deref().filter(|project| !project.is_empty());
+    let scope = options
+        .project
+        .as_deref()
+        .filter(|project| !project.is_empty());
     let scoped: Vec<Task> = tasks
         .into_iter()
         .filter(|task| scope.is_none() || task.project.as_deref() == scope)
@@ -111,12 +128,23 @@ pub fn build_brief(tasks: Vec<Task>, binding: &TrackerBinding, options: &BriefOp
         } else if task.is_ready() {
             ready.push(task);
         } else if task.status == Some(Status::InProgress) {
-            in_progress.push(BriefTask { task, metrics: None, due: DueMark::default() });
+            in_progress.push(BriefTask {
+                task,
+                metrics: None,
+                due: DueMark::default(),
+            });
         } else if let Some(DueDate::Malformed(value)) = &task.due {
-            due_ignored.push(IgnoredDue { number: task.number, value: value.clone() });
+            due_ignored.push(IgnoredDue {
+                number: task.number,
+                value: value.clone(),
+            });
         }
     }
-    let mut sections = [ordered(waiting, &graph), ordered(ready, &graph), in_progress];
+    let mut sections = [
+        ordered(waiting, &graph),
+        ordered(ready, &graph),
+        in_progress,
+    ];
     for section in &mut sections {
         let (entries, ignored) = with_due_dates(std::mem::take(section), today);
         *section = entries;
@@ -127,15 +155,23 @@ pub fn build_brief(tasks: Vec<Task>, binding: &TrackerBinding, options: &BriefOp
 
     let session = waiting_on_owner
         .iter()
-        .filter(|entry| entry.task.labels.iter().any(|l| binding.is_session_label(l)))
+        .filter(|entry| {
+            entry
+                .task
+                .labels
+                .iter()
+                .any(|l| binding.is_session_label(l))
+        })
         .cloned()
         .collect();
-    let warnings = (!graph.cycles.is_empty() || !graph.truncated.is_empty() || !graph.children_waiting.is_empty())
-        .then(|| GraphWarnings {
-            cycles: graph.cycles.clone(),
-            truncated: graph.truncated.clone(),
-            children_waiting: graph.children_waiting.clone(),
-        });
+    let warnings = (!graph.cycles.is_empty()
+        || !graph.truncated.is_empty()
+        || !graph.children_waiting.is_empty())
+    .then(|| GraphWarnings {
+        cycles: graph.cycles.clone(),
+        truncated: graph.truncated.clone(),
+        children_waiting: graph.children_waiting.clone(),
+    });
 
     Brief {
         waiting_on_owner,

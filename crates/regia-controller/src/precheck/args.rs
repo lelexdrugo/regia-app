@@ -59,7 +59,9 @@ fn names() -> [(&'static str, Name); 6] {
 
 /// `-3`, `-.5`, `-3.5`: what the parser takes as a value, not as an option.
 fn is_negative_number(text: &str) -> bool {
-    let Some(rest) = text.strip_prefix('-') else { return false };
+    let Some(rest) = text.strip_prefix('-') else {
+        return false;
+    };
     let digits = |part: &str| !part.is_empty() && part.bytes().all(|byte| byte.is_ascii_digit());
     match rest.split_once('.') {
         None => digits(rest),
@@ -69,7 +71,10 @@ fn is_negative_number(text: &str) -> bool {
 
 /// Whether the parser reads `text` as an option rather than as a value.
 fn looks_like_an_option(text: &str) -> bool {
-    text.starts_with('-') && text.chars().count() > 1 && !is_negative_number(text) && !text.contains(' ')
+    text.starts_with('-')
+        && text.chars().count() > 1
+        && !is_negative_number(text)
+        && !text.contains(' ')
 }
 
 fn error(detail: String) -> Fault {
@@ -81,7 +86,10 @@ fn option(name: &str) -> Result<Name, Fault> {
     if let Some((_, option)) = names().into_iter().find(|(word, _)| *word == name) {
         return Ok(option);
     }
-    let matches: Vec<(&str, Name)> = names().into_iter().filter(|(word, _)| name.len() > 2 && word.starts_with(name)).collect();
+    let matches: Vec<(&str, Name)> = names()
+        .into_iter()
+        .filter(|(word, _)| name.len() > 2 && word.starts_with(name))
+        .collect();
     match matches.as_slice() {
         [(_, option)] => Ok(*option),
         [] => Err(error(format!("unrecognized argument {name}"))),
@@ -105,7 +113,11 @@ pub(crate) fn python_int(text: &str) -> Option<i64> {
 
 /// Digits with `_` only between two of them.
 fn well_formed_digits(text: &str, digit: impl Fn(char) -> bool) -> bool {
-    !text.is_empty() && !text.starts_with('_') && !text.ends_with('_') && !text.contains("__") && text.chars().all(|c| digit(c) || c == '_')
+    !text.is_empty()
+        && !text.starts_with('_')
+        && !text.ends_with('_')
+        && !text.contains("__")
+        && text.chars().all(|c| digit(c) || c == '_')
 }
 
 /// A number as Python's `float()` reads one: blanks around it, a sign, a fraction, an exponent, `_`
@@ -121,10 +133,20 @@ fn python_float(text: &str) -> Option<f64> {
         Some(at) => (&unsigned[..at], Some(&unsigned[at + 1..])),
         None => (unsigned, None),
     };
-    let (whole, fraction) = mantissa.split_once('.').map_or((mantissa, None), |(whole, fraction)| (whole, Some(fraction)));
+    let (whole, fraction) = mantissa
+        .split_once('.')
+        .map_or((mantissa, None), |(whole, fraction)| {
+            (whole, Some(fraction))
+        });
     let part = |part: &str| part.is_empty() || well_formed_digits(part, |c| c.is_ascii_digit());
-    let mantissa_ok = part(whole) && fraction.is_none_or(part) && !(whole.is_empty() && fraction.is_none_or(str::is_empty));
-    let exponent_ok = exponent.is_none_or(|exponent| well_formed_digits(exponent.strip_prefix(['+', '-']).unwrap_or(exponent), |c| c.is_ascii_digit()));
+    let mantissa_ok = part(whole)
+        && fraction.is_none_or(part)
+        && !(whole.is_empty() && fraction.is_none_or(str::is_empty));
+    let exponent_ok = exponent.is_none_or(|exponent| {
+        well_formed_digits(exponent.strip_prefix(['+', '-']).unwrap_or(exponent), |c| {
+            c.is_ascii_digit()
+        })
+    });
     if !(mantissa_ok && exponent_ok) {
         return None;
     }
@@ -156,10 +178,16 @@ pub fn parse_options(argv: &[String]) -> Result<Options, Fault> {
                 _ => return Err(error(format!("{name}: expected one argument"))),
             },
         };
-        let float = |value: &str| python_float(value).ok_or_else(|| error(format!("{name}: invalid float value: {value:?}")));
+        let float = |value: &str| {
+            python_float(value)
+                .ok_or_else(|| error(format!("{name}: invalid float value: {value:?}")))
+        };
         match option {
             Name::Project => options.projects.push(value),
-            Name::StallN => options.stall_n = python_int(&value).ok_or_else(|| error(format!("{name}: invalid int value: {value:?}")))?,
+            Name::StallN => {
+                options.stall_n = python_int(&value)
+                    .ok_or_else(|| error(format!("{name}: invalid int value: {value:?}")))?
+            }
             Name::StallS => options.stall_s = float(&value)?,
             Name::RealertS => options.realert_s = float(&value)?,
             Name::BudgetMax => options.budget_max = Some(float(&value)?),
@@ -175,18 +203,32 @@ mod tests {
     use crate::precheck::Reason;
 
     fn parse(argv: &[&str]) -> Result<Options, Reason> {
-        parse_options(&argv.iter().map(|arg| (*arg).to_owned()).collect::<Vec<_>>()).map_err(|fault| fault.reason)
+        parse_options(&argv.iter().map(|arg| (*arg).to_owned()).collect::<Vec<_>>())
+            .map_err(|fault| fault.reason)
     }
 
     #[test]
     fn the_options_read_by_name_prefix_and_equals() {
         let words = &format().options;
-        let options = parse(&[&words.project, "alpha", &format!("{}=beta", words.project), &words.stall_n, " 4 ", &words.deadline_s, "2.5e1"]).unwrap();
+        let options = parse(&[
+            &words.project,
+            "alpha",
+            &format!("{}=beta", words.project),
+            &words.stall_n,
+            " 4 ",
+            &words.deadline_s,
+            "2.5e1",
+        ])
+        .unwrap();
         assert_eq!(options.projects, ["alpha", "beta"]);
         assert_eq!((options.stall_n, options.deadline_s), (4, 25.0));
         assert_eq!(options.budget_max, None);
         let prefix = &words.budget_max[..4];
-        assert_eq!(parse(&[prefix, "-3"]).unwrap().budget_max, Some(-3.0), "a unique prefix, and a negative number as a value");
+        assert_eq!(
+            parse(&[prefix, "-3"]).unwrap().budget_max,
+            Some(-3.0),
+            "a unique prefix, and a negative number as a value"
+        );
         assert_eq!(parse(&[]).unwrap(), Options::default());
         assert_eq!(Options::default().deadline_s, 100.0);
     }
@@ -216,7 +258,13 @@ mod tests {
         assert_eq!(python_int("+1_000"), Some(1000));
         assert_eq!(python_int("1.0"), None);
         assert_eq!(python_int("_1"), None);
-        for (text, value) in [("1_0.5", 10.5), (".5", 0.5), ("5.", 5.0), ("-1E2", -100.0), (" 7 ", 7.0)] {
+        for (text, value) in [
+            ("1_0.5", 10.5),
+            (".5", 0.5),
+            ("5.", 5.0),
+            ("-1E2", -100.0),
+            (" 7 ", 7.0),
+        ] {
             assert_eq!(python_float(text), Some(value), "{text}");
         }
         assert!(python_float("nan").is_some_and(f64::is_nan));

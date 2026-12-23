@@ -19,7 +19,18 @@ pub fn rstrip(text: &str) -> &str {
 
 /// A boundary of `str.splitlines()`: U+001F is whitespace but not a line break.
 pub fn is_line_break(c: char) -> bool {
-    matches!(c, '\n' | '\r' | '\u{0b}' | '\u{0c}' | '\u{1c}' | '\u{1d}' | '\u{1e}' | '\u{85}' | '\u{2028}' | '\u{2029}')
+    matches!(
+        c,
+        '\n' | '\r'
+            | '\u{0b}'
+            | '\u{0c}'
+            | '\u{1c}'
+            | '\u{1d}'
+            | '\u{1e}'
+            | '\u{85}'
+            | '\u{2028}'
+            | '\u{2029}'
+    )
 }
 
 /// `str.splitlines()`: `\r\n` is one break, and a break at the end makes no empty last line.
@@ -66,7 +77,10 @@ mod tests {
             ("a\r\nb", &["a", "b"]),
             ("a\r\rb", &["a", "", "b"]),
             ("a\u{85}b\u{2028}c\u{2029}d", &["a", "b", "c", "d"]),
-            ("a\u{1c}b\u{1d}c\u{1e}d\u{1f}e", &["a", "b", "c", "d\u{1f}e"]),
+            (
+                "a\u{1c}b\u{1d}c\u{1e}d\u{1f}e",
+                &["a", "b", "c", "d\u{1f}e"],
+            ),
             ("a\u{0b}b\u{0c}c", &["a", "b", "c"]),
         ];
         for (text, lines) in cases {
@@ -78,6 +92,9 @@ mod tests {
     fn whitespace_is_python_s() {
         assert_eq!(strip("\u{1f}\u{a0} a b\u{3000}\u{1c}"), "a b");
         assert_eq!(rstrip(" a \u{2029}"), " a");
-        assert!(!is_space('\u{200b}'), "a zero-width space is not whitespace in Python");
+        assert!(
+            !is_space('\u{200b}'),
+            "a zero-width space is not whitespace in Python"
+        );
     }
 }

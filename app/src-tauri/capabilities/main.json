@@ -5,11 +5,21 @@
   "windows": ["main"],
   "permissions": [
     "allow-get-app-info",
+    "allow-check-for-update",
+    "allow-install-update",
     "allow-get-brief",
     "allow-list-projects",
     "allow-get-timeline",
     "allow-get-snapshot",
     "allow-get-settings",
-    "allow-set-settings"
+    "allow-set-settings",
+    "allow-get-controller-status",
+    "allow-set-controller-state",
+    "allow-get-console-feed",
+    "allow-get-task",
+    "allow-decide-gate",
+    "allow-copy-context-pack",
+    "allow-get-daily",
+    "allow-close-daily"
   ]
 }

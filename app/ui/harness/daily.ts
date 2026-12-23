@@ -1,0 +1,103 @@
+// The dailies' fixtures (#479): the brief's fixture as their queue, the story of daily.json, and a close that writes
+// nothing and answers as the core would, from the harness's decisions (`window.harnessDecided`). The calls are kept in
+// `window.harnessClosed`, for the proofs. `close=fail` makes the close refuse, as a note already there does;
+// `home=none` is a machine with no dossier; `worst` stretches every text and count.
+import type { BriefView, ClosedView, DailyView, ReportView } from "../src/lib/bindings";
+import { type DailySource, queue } from "../src/lib/daily.svelte";
+import story from "./daily.json";
+
+declare global {
+  interface Window {
+    harnessClosed?: { deferred: number[]; discussed: number[] }[];
+  }
+}
+
+type Story = Omit<DailyView, "brief" | "home">;
+
+const HOSTILE = '<img src=x onerror="window.__pwned=1"> ‹U+202E›evil‹U+202C› مشروع 既定 🏳️‍🌈';
+
+/** Every text long, every count large, markup and other scripts in the texts. */
+function worst(daily: DailyView): DailyView {
+  const long = (text: string) => `${text} ${HOSTILE} `.repeat(6).trim();
+  const report = (entry: ReportView): ReportView => ({ ...entry, summary: long(entry.summary), kind: "an-unknown-kind-of-report" });
+  const projects = [...new Set(daily.brief.waiting_on_owner.map((task) => task.project ?? ""))].filter((project) => project !== "");
+  return {
+    ...daily,
+    stories: projects.slice(0, 3).map((project, index) => ({
+      project,
+      since: daily.since[0]?.at ?? "2026-03-03T08:15:00Z",
+      closed: Array.from({ length: 40 }, (_, at) => ({ number: 2147483000 + at + index, url: null })),
+      changed: 2147483647,
+      reports: (story.stories[0]?.reports ?? []).map((entry) => report(entry as ReportView)),
+      commits: 2147483647,
+      decisions: 99999,
+      in_brief: long("The last milestone says this."),
+    })),
+    idle: projects.slice(3),
+    unread: [{ project: projects[0] ?? "x", reason: long("the moviola could not read the facts") }],
+    about: daily.brief.waiting_on_owner.map((task) => ({
+      number: task.number,
+      url: `https://github.com/example/tracker/issues/${task.number}`,
+      goal: long("What the spec wants."),
+      report: report(story.about[0]?.report as ReportView),
+    })),
+  };
+}
+
+export function dailyOf(brief: BriefView | null, data: string, params: URLSearchParams, error: string): DailySource {
+  window.harnessClosed = [];
+  if (data === "loading") {
+    return { read: () => new Promise<DailyView>(() => {}), close: () => new Promise<ClosedView>(() => {}) };
+  }
+  if (data === "error" || brief === null) {
+    // The app's command rejects with the core's error, as text.
+    return { read: () => Promise.reject(error), close: () => Promise.reject(error) };
+  }
+  const base = story as unknown as Story;
+  let daily: DailyView = {
+    ...base,
+    about: base.about.map((entry) => ({ ...entry, url: `https://github.com/example/tracker/issues/${entry.number}` })),
+    brief,
+    home: params.get("home") !== "none",
+  };
+  if (data === "empty") {
+    daily = { ...daily, stories: [], idle: [], unread: [], about: [] };
+  } else if (data === "worst") {
+    daily = worst(daily);
+  }
+  return {
+    read: async () => daily,
+    close: async (deferred, discussed) => {
+      window.harnessClosed?.push({ deferred, discussed });
+      if (params.get("close") === "fail") {
+        throw `the note ${daily.note} is there already: these dailies are closed`;
+      }
+      // As the core answers (crates/regia-runtime/src/daily.rs, `closing`): a decision that reached the tracker, then
+      // the chat, then the deferral, then a decision that reached nothing, which stays in the queue.
+      const numbers = queue(brief).map((task) => task.number);
+      const asked = new Set((window.harnessDecided ?? []).map((request) => request.task_ref).filter((number) => numbers.includes(number)));
+      const reached = !["declined", "changed", "failed"].includes(params.get("decide") ?? "");
+      const decided = reached ? asked : new Set<number>();
+      const said = (number: number): string =>
+        decided.has(number)
+          ? "answered"
+          : discussed.includes(number)
+            ? "to discuss"
+            : deferred.includes(number)
+              ? "deferred"
+              : asked.has(number)
+                ? "not applied"
+                : "not reached";
+      const text = [`# ${daily.note}`, "", ...numbers.map((number) => `- #${number} ${said(number)}`)].join("\n");
+      return {
+        note: daily.note,
+        text,
+        sync: "pushed",
+        sha: "0123456789abcdef0123456789abcdef01234567",
+        reason: null,
+        applied: decided.size,
+        left: numbers.length - decided.size,
+      };
+    },
+  };
+}

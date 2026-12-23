@@ -2,7 +2,17 @@
 // proofs render. A new view adds its routes here.
 export const VIEWS = [
   ...["demo", "worst", "empty", "one", "huge", "loading", "error"].map((data) => `#/brief?data=${data}`),
-  ...["daily", "moviola", "console", "settings"].map((section) => `#/${section}?data=demo`),
+  // The memo of a task (#477): a Decision with what it unblocks, a long irreversible one, a session's, a Proposal, and
+  // a number the tracker does not have.
+  ...["101", "104", "105", "102", "999"].map((task) => `#/brief/${task}?data=demo`),
+  ...["moviola", "console", "settings"].map((section) => `#/${section}?data=demo`),
+  // The dailies (#479) in each state of their fixtures, a question, a machine with no dossier, a closing refused, and
+  // their end once closed.
+  ...["demo", "worst", "empty", "one", "huge", "loading", "error"].map((data) => `#/daily?data=${data}`),
+  "#/daily/101?data=demo",
+  "#/daily?data=demo&home=none",
+  "#/daily?data=demo&close=1",
+  "#/daily?data=demo&close=fail",
   // The moviola: the portfolio in each state, then each project's lanes, one with no milestone, one unknown.
   ...["empty", "error", "loading"].map((data) => `#/moviola?data=${data}`),
   ...["alpha", "beta", "gamma", "viewer", "frame", "nowhere"].map((project) => `#/moviola/${project}?data=demo`),
@@ -14,14 +24,30 @@ export const VIEWS = [
   "#/moviola/frame/01JCF100000000000000000000?data=demo&notes=fail",
   // The search (#487): moments found by a word, by a #number, and none, which says why.
   ...["probe", "%2399", "zzzz", "%23404"].map((q) => `#/moviola/alpha?data=demo&q=${q}`),
+  // The overview (#598): the advanced filters with kinds hidden and a direction chosen; a search the filters empty;
+  // the panel at the playhead with its notes refused.
+  "#/moviola/alpha?data=demo&filters=advanced&hide=gate,exception&lane=probe-b",
+  "#/moviola/alpha?data=demo&q=probe&hide=exploration,abandonment,exception,rejoin",
+  "#/moviola/frame?data=demo&notes=fail&lane=probe",
+  // The story as text (#490), open: every moment and every direction's record, markup in a text included.
+  ...["alpha", "frame", "viewer"].map((project) => `#/moviola/${project}?data=demo&text=open`),
   // The comfortable density is larger in every measure, and the setup may choose it (#483).
   "#/brief?data=worst&density=comfortable",
   "#/settings?data=demo&density=comfortable&dir=nero",
+  // The notice of an update in the corner, over a screen, and Settings offering it (#834); an install that failed.
+  "#/brief?data=demo&update=ready",
+  "#/settings?data=demo&update=ready",
+  "#/brief?data=worst&update=failed",
   // The help, open over a screen: the keys and the words.
   "#/settings?data=demo&help=1",
   // The sidebar's quota on a fixture (#439/D29), under and over the 75 % where nothing starts by itself.
   "#/brief?data=demo&quota=6",
   "#/console?data=demo&quota=82",
+  // The console (#481) in each state of its fixtures: off with the probes refused, paused, blocked by another holder
+  // of the lock, failed, its sources still reading or unread, the worst case, and the first read waiting or refused.
+  ...["empty", "paused", "blocked", "failed", "reading", "unread", "worst", "loading", "error"].map((data) => `#/console?data=${data}`),
+  // The setting «open at login» on (#481).
+  "#/settings?data=demo&login=on",
   ...["demo", "worst", "empty", "one", "huge"].map((data) => `#/document?data=${data}`),
   "#/corpus?data=hostile",
 ];

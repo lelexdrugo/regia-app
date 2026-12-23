@@ -4,11 +4,12 @@
   // marked data-raw (app/ui/README.md). The row says where it is in the core's list, for app-smoke (lib/smoke.ts).
   import { due, frames, measure, type Ranked } from "../../lib/brief";
   import type { Catalog } from "../../lib/i18n";
+  import { taskHref } from "../../lib/route";
 
   interface Props {
     strings: Catalog;
     row: Ranked;
-    /** Show the status: the waiting groups mix proposals and decisions. */
+    /** Show the status, and open the memo from the title: the waiting groups mix proposals and decisions. */
     status?: boolean;
   }
 
@@ -30,7 +31,11 @@
       <span class="pill {mark.overdue ? 'negative' : 'accent'}">{mark.text}</span>
     {/if}
   </span>
-  <span class="qrow-title" data-raw title={task.title}>{task.title}</span>
+  {#if status}
+    <a class="qrow-title" href={taskHref(task.number)} data-raw title={task.title}>{task.title}</a>
+  {:else}
+    <span class="qrow-title" data-raw title={task.title}>{task.title}</span>
+  {/if}
   {#if task.project || measured}
     <span class="qrow-foot">
       {#if task.project}

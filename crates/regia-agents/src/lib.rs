@@ -19,26 +19,38 @@ use std::path::{Path, PathBuf};
 use regia_exec::{ExecError, ModelId, Pin, Program};
 use serde::{Deserialize, Serialize};
 
+mod chats;
 mod cli;
 mod gates;
 mod https;
 mod launch;
 mod orca;
 mod policy;
+pub mod suspension;
 mod usage;
 mod wake;
 
-pub use cli::{Cli, WAKE_PROMPT, Waits};
+pub use chats::{
+    CHAT_ENTRYPOINT, ChatHost, DryMessenger, Known, Messenger, NoChatHost, OrcaChats, WakeChannel,
+    chat_host, chat_wake_command, coordinated_workers, messenger, session_by_marker, worker_ids,
+    worker_wake_command,
+};
+pub use cli::{Cli, ResumeRequest, Resumed, WAKE_PROMPT, Waits};
 pub use gates::{Gate, GateError, Gates};
 pub use https::{Https, TIMEOUT};
 pub use launch::{
-    Dry, Label, LaunchError, LaunchRequest, LaunchSurface, Receipt, SurfaceKind, launch_with_fallback,
+    Dry, Label, LaunchError, LaunchRequest, LaunchSurface, Receipt, SurfaceKind,
+    launch_with_fallback, read_prompt_file,
 };
-pub use orca::{Auto, Orca, OrcaWaits, PROMPT_IN_ARGV_MAX, surface};
+pub use orca::{
+    Auto, Blocked, DispatchRead, DispatchState, Orca, OrcaWaits, OrcaWorkers, PROMPT_IN_ARGV_MAX,
+    SessionCause, StatusMessage, TaskDispatches, WAITING_ACTIVITIES, WorkerBeat, WorkerThresholds,
+    read_dispatches, read_workers, running_dispatches, running_workers, session_cause, surface,
+};
 pub use policy::{Assignment, Diversity, Fallback, Policy, Role, Settings, SettingsError, Tier};
 pub use usage::{
-    Bearer, CLAUDE_URL, CODEX_URL, MACOS_CLAUDE, PROBES_OFF, Platform, ProbeConsent, TOKEN_WARNING_S, Transport, TransportError,
-    UsageProbes,
+    Bearer, CLAUDE_URL, CODEX_URL, MACOS_CLAUDE, PROBES_OFF, Platform, ProbeConsent,
+    TOKEN_WARNING_S, Transport, TransportError, UsageProbes,
 };
 pub use wake::{WakeAttempt, WakeOutcome, WakeUp};
 
@@ -62,7 +74,9 @@ impl ServiceId {
     }
 
     pub fn parse(text: &str) -> Option<ServiceId> {
-        ServiceId::ALL.into_iter().find(|service| service.id() == text)
+        ServiceId::ALL
+            .into_iter()
+            .find(|service| service.id() == text)
     }
 
     pub fn program(self) -> Program {
@@ -89,8 +103,13 @@ impl Env {
         Env(std::env::vars_os().collect())
     }
 
-    pub fn from_pairs(pairs: impl IntoIterator<Item = (impl Into<OsString>, impl Into<OsString>)>) -> Env {
-        Env(pairs.into_iter().map(|(name, value)| (name.into(), value.into())).collect())
+    pub fn from_pairs(
+        pairs: impl IntoIterator<Item = (impl Into<OsString>, impl Into<OsString>)>,
+    ) -> Env {
+        Env(pairs
+            .into_iter()
+            .map(|(name, value)| (name.into(), value.into()))
+            .collect())
     }
 
     /// Sets or replaces a variable.
@@ -103,7 +122,10 @@ impl Env {
 
     /// An empty value counts as unset, as the prototype has it.
     pub fn get(&self, name: &str) -> Option<&std::ffi::OsStr> {
-        self.0.iter().find(|(other, value)| same_name(other, name) && !value.is_empty()).map(|(_, value)| value.as_os_str())
+        self.0
+            .iter()
+            .find(|(other, value)| same_name(other, name) && !value.is_empty())
+            .map(|(_, value)| value.as_os_str())
     }
 
     pub fn names(&self) -> impl Iterator<Item = &std::ffi::OsStr> {
@@ -111,7 +133,9 @@ impl Env {
     }
 
     pub fn pairs(&self) -> impl Iterator<Item = (&std::ffi::OsStr, &std::ffi::OsStr)> {
-        self.0.iter().map(|(name, value)| (name.as_os_str(), value.as_os_str()))
+        self.0
+            .iter()
+            .map(|(name, value)| (name.as_os_str(), value.as_os_str()))
     }
 
     fn home(&self) -> Option<PathBuf> {
@@ -122,7 +146,13 @@ impl Env {
 
 /// Names compare without case on Windows, as its environment does.
 fn same_name(name: &std::ffi::OsStr, wanted: &str) -> bool {
-    name.to_str().is_some_and(|name| if cfg!(windows) { name.eq_ignore_ascii_case(wanted) } else { name == wanted })
+    name.to_str().is_some_and(|name| {
+        if cfg!(windows) {
+            name.eq_ignore_ascii_case(wanted)
+        } else {
+            name == wanted
+        }
+    })
 }
 
 /// Prefixes of the variables that bind a process to the session that started it, or to the Orca app
@@ -211,20 +241,30 @@ impl AgentService {
 
     /// The service with its compiled file.
     pub fn known(service: ServiceId) -> AgentService {
-        AgentService::from_toml(service, AgentService::text(service)).expect("the compiled service files are valid")
+        AgentService::from_toml(service, AgentService::text(service))
+            .expect("the compiled service files are valid")
     }
 
     /// A service from the text of its file, which must be the file of that service.
     pub fn from_toml(service: ServiceId, text: &str) -> Result<AgentService, ServiceError> {
-        let file: ServiceFile =
-            toml::from_str(text).map_err(|error| ServiceError::Parse { service, reason: error.message().to_owned() })?;
+        let file: ServiceFile = toml::from_str(text).map_err(|error| ServiceError::Parse {
+            service,
+            reason: error.message().to_owned(),
+        })?;
         let [launch, stream, transcript] = rules(service);
-        if file.service != service || file.launch != launch || file.stream != stream || file.transcript != transcript {
+        if file.service != service
+            || file.launch != launch
+            || file.stream != stream
+            || file.transcript != transcript
+        {
             return Err(ServiceError::Rules { service });
         }
         let mut tiers = std::collections::BTreeMap::new();
         for (tier, model) in &file.tiers {
-            tiers.insert(*tier, ModelId::parse(model).map_err(|_| ServiceError::Model { service })?);
+            tiers.insert(
+                *tier,
+                ModelId::parse(model).map_err(|_| ServiceError::Model { service })?,
+            );
         }
         Ok(AgentService { file, tiers })
     }
@@ -254,7 +294,9 @@ impl AgentService {
 
     /// The service's folder: its variable when set, otherwise its folder in the home.
     pub fn home(&self, env: &Env) -> Option<PathBuf> {
-        env.get(&self.file.home_env).map(PathBuf::from).or_else(|| env.home().map(|home| home.join(&self.file.home_default)))
+        env.get(&self.file.home_env)
+            .map(PathBuf::from)
+            .or_else(|| env.home().map(|home| home.join(&self.file.home_default)))
     }
 
     /// Where the user's skills for this service live.
@@ -309,7 +351,9 @@ impl AgentService {
             .filter_map(|name| name.to_str())
             .filter(|name| {
                 let upper = name.to_ascii_uppercase();
-                SESSION_BINDINGS.iter().any(|prefix| upper.starts_with(prefix))
+                SESSION_BINDINGS
+                    .iter()
+                    .any(|prefix| upper.starts_with(prefix))
             })
             .map(str::to_owned)
             .collect()
@@ -320,12 +364,16 @@ impl AgentService {
         let event: serde_json::Value = serde_json::from_str(line.trim()).ok()?;
         let id = match self.id() {
             ServiceId::Claude => event.get("session_id"),
-            ServiceId::Codex if event.get("type").and_then(|kind| kind.as_str()) == Some("thread.started") => {
+            ServiceId::Codex
+                if event.get("type").and_then(|kind| kind.as_str()) == Some("thread.started") =>
+            {
                 event.get("thread_id")
             }
             ServiceId::Codex => None,
         };
-        id.and_then(|id| id.as_str()).filter(|id| !id.is_empty()).map(str::to_owned)
+        id.and_then(|id| id.as_str())
+            .filter(|id| !id.is_empty())
+            .map(str::to_owned)
     }
 
     /// Where the transcript of a session is, if it is there yet.
@@ -338,7 +386,10 @@ impl AgentService {
                     return Some(expected);
                 }
                 let wanted = format!("{session}.jsonl");
-                children(&home.join("projects")).into_iter().map(|dir| dir.join(&wanted)).find(|path| path.is_file())
+                children(&home.join("projects"))
+                    .into_iter()
+                    .map(|dir| dir.join(&wanted))
+                    .find(|path| path.is_file())
             }
             ServiceId::Codex => {
                 let suffix = format!("-{session}.jsonl");
@@ -348,9 +399,11 @@ impl AgentService {
                         for day in children(&month) {
                             found = found.or_else(|| {
                                 children(&day).into_iter().find(|file| {
-                                    file.file_name().and_then(|name| name.to_str()).is_some_and(|name| {
-                                        name.starts_with("rollout-") && name.ends_with(&suffix)
-                                    })
+                                    file.file_name().and_then(|name| name.to_str()).is_some_and(
+                                        |name| {
+                                            name.starts_with("rollout-") && name.ends_with(&suffix)
+                                        },
+                                    )
                                 })
                             });
                         }
@@ -367,18 +420,30 @@ impl AgentService {
         (self.id() == ServiceId::Claude)
             .then(|| self.home(env))
             .flatten()
-            .map(|home| home.join("projects").join(claude_slug(folder)).join(format!("{session}.jsonl")))
+            .map(|home| {
+                home.join("projects")
+                    .join(claude_slug(folder))
+                    .join(format!("{session}.jsonl"))
+            })
     }
 }
 
 /// Claude Code's folder name for a working folder: every character outside `[A-Za-z0-9]` becomes `-`.
 pub fn claude_slug(folder: &Path) -> String {
-    folder.to_string_lossy().chars().map(|c| if c.is_ascii_alphanumeric() { c } else { '-' }).collect()
+    folder
+        .to_string_lossy()
+        .chars()
+        .map(|c| if c.is_ascii_alphanumeric() { c } else { '-' })
+        .collect()
 }
 
 pub(crate) fn children(dir: &Path) -> Vec<PathBuf> {
-    let mut out: Vec<PathBuf> =
-        std::fs::read_dir(dir).into_iter().flatten().filter_map(Result::ok).map(|entry| entry.path()).collect();
+    let mut out: Vec<PathBuf> = std::fs::read_dir(dir)
+        .into_iter()
+        .flatten()
+        .filter_map(Result::ok)
+        .map(|entry| entry.path())
+        .collect();
     out.sort();
     out
 }
@@ -394,15 +459,34 @@ mod tests {
             assert_eq!(agent.id(), service);
             assert_eq!(agent.program().name(), service.id());
         }
-        assert_eq!(AgentService::known(ServiceId::Claude).model_for(Tier::Deep).unwrap().as_str(), "opus");
-        assert!(AgentService::known(ServiceId::Codex).model_for(Tier::Standard).is_none());
+        assert_eq!(
+            AgentService::known(ServiceId::Claude)
+                .model_for(Tier::Deep)
+                .unwrap()
+                .as_str(),
+            "opus"
+        );
+        assert!(
+            AgentService::known(ServiceId::Codex)
+                .model_for(Tier::Standard)
+                .is_none()
+        );
         // A file cannot borrow another service's rules: those are code.
         let swapped = AgentService::text(ServiceId::Claude).replace("claude_print", "codex_exec");
-        assert!(matches!(AgentService::from_toml(ServiceId::Claude, &swapped), Err(ServiceError::Rules { .. })));
+        assert!(matches!(
+            AgentService::from_toml(ServiceId::Claude, &swapped),
+            Err(ServiceError::Rules { .. })
+        ));
         let other = AgentService::text(ServiceId::Codex);
-        assert!(matches!(AgentService::from_toml(ServiceId::Claude, other), Err(ServiceError::Rules { .. })));
+        assert!(matches!(
+            AgentService::from_toml(ServiceId::Claude, other),
+            Err(ServiceError::Rules { .. })
+        ));
         let bad_model = AgentService::text(ServiceId::Claude).replace("\"opus\"", "\"--x\"");
-        assert!(matches!(AgentService::from_toml(ServiceId::Claude, &bad_model), Err(ServiceError::Model { .. })));
+        assert!(matches!(
+            AgentService::from_toml(ServiceId::Claude, &bad_model),
+            Err(ServiceError::Model { .. })
+        ));
     }
 
     #[test]
@@ -417,7 +501,10 @@ mod tests {
         assert_eq!(claude.session_from_line("[1]"), None);
         let started = format!(r#"{{"type":"thread.started","thread_id":"{sid}"}}"#);
         assert_eq!(codex.session_from_line(&started).as_deref(), Some(sid));
-        assert_eq!(codex.session_from_line(&format!(r#"{{"type":"turn.started","thread_id":"{sid}"}}"#)), None);
+        assert_eq!(
+            codex.session_from_line(&format!(r#"{{"type":"turn.started","thread_id":"{sid}"}}"#)),
+            None
+        );
         assert_eq!(claude.resume(sid), format!("claude --resume {sid}"));
         assert_eq!(codex.resume(sid), format!("codex resume {sid}"));
     }
@@ -427,7 +514,10 @@ mod tests {
         let claude = AgentService::known(ServiceId::Claude);
         assert_eq!(claude.classify_end(Some(0), true), End::Finished);
         assert_eq!(claude.classify_end(Some(1), true), End::Failed(Some(1)));
-        assert_eq!(claude.classify_end(Some(2), false), End::NotStarted(Some(2)));
+        assert_eq!(
+            claude.classify_end(Some(2), false),
+            End::NotStarted(Some(2))
+        );
         assert_eq!(claude.classify_end(None, true), End::Failed(None));
     }
 
@@ -443,7 +533,15 @@ mod tests {
         ]);
         let mut scrubbed = AgentService::known(ServiceId::Claude).scrub(&env);
         scrubbed.sort();
-        assert_eq!(scrubbed, ["CLAUDECODE", "CLAUDE_CODE_SESSION_ID", "CODEX_COMPANION_X", "ORCA_TERMINAL_HANDLE"]);
+        assert_eq!(
+            scrubbed,
+            [
+                "CLAUDECODE",
+                "CLAUDE_CODE_SESSION_ID",
+                "CODEX_COMPANION_X",
+                "ORCA_TERMINAL_HANDLE"
+            ]
+        );
     }
 
     #[test]
@@ -455,7 +553,10 @@ mod tests {
         assert_eq!(claude.home(&env), Some(root.join(".claude")));
         let moved = env.clone().with("CLAUDE_CONFIG_DIR", root.join("moved"));
         assert_eq!(claude.home(&moved), Some(root.join("moved")));
-        assert_eq!(claude.home(&env.clone().with("CLAUDE_CONFIG_DIR", "")), Some(root.join(".claude")));
+        assert_eq!(
+            claude.home(&env.clone().with("CLAUDE_CONFIG_DIR", "")),
+            Some(root.join(".claude"))
+        );
         let codex = AgentService::known(ServiceId::Codex);
         assert_eq!(codex.auth_state(&env), AuthState::SignedOut);
         assert_eq!(codex.auth_state(&Env::default()), AuthState::Unknown);

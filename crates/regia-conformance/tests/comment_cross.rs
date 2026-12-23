@@ -25,8 +25,9 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use regia_conformance::{
-    Case, CliRun, FIXTURE_NOW, Recorded, StateRow, fixed_now_driver, fixture_for_python, fixture_for_rust, json_diff, lf, log_var,
-    place_args, prepare_case_state, prepare_dossier, prepare_state_dir, regia_binary, run_case_on_dossier, state_rows, translate_python,
+    Case, CliRun, FIXTURE_NOW, Recorded, StateRow, fixed_now_driver, fixture_for_python,
+    fixture_for_rust, json_diff, lf, log_var, place_args, prepare_case_state, prepare_dossier,
+    prepare_state_dir, regia_binary, run_case_on_dossier, state_rows, translate_python,
     workspace_root, write_state, writes_of_run,
 };
 use regia_core::{SignatureRole, sign, signature_role};
@@ -47,13 +48,25 @@ fn marker(role: &str, session: &str) -> String {
 #[test]
 fn the_marker_reads_as_the_prototype_reads_it() {
     let cases: [(&str, Option<&str>); 11] = [
-        ("x\n<!-- regia:autore ruolo=worker sessione=a -->", Some("worker")),
-        ("x\n<!-- regia:autore ruolo=titolare sessione=- -->\n\n  \n", Some("titolare")),
+        (
+            "x\n<!-- regia:autore ruolo=worker sessione=a -->",
+            Some("worker"),
+        ),
+        (
+            "x\n<!-- regia:autore ruolo=titolare sessione=- -->\n\n  \n",
+            Some("titolare"),
+        ),
         ("x\n<!--regia:autore  ruolo=chat-->", Some("chat")),
-        ("x\n<!-- regia:autore ruolo=orchestratore -->", Some("orchestratore")),
+        (
+            "x\n<!-- regia:autore ruolo=orchestratore -->",
+            Some("orchestratore"),
+        ),
         ("x", None),
         ("", None),
-        ("<!-- regia:autore ruolo=worker sessione=a -->\nsegue testo", None),
+        (
+            "<!-- regia:autore ruolo=worker sessione=a -->\nsegue testo",
+            None,
+        ),
         ("x\n<!-- regia:autore ruolo= sessione=a -->", None),
         ("x\n<!-- regia:autore sessione=a -->", None),
         ("x\n<!-- regia:autore ruolo=worker sessione=a", None),
@@ -69,22 +82,56 @@ fn the_marker_reads_as_the_prototype_reads_it() {
 #[test]
 fn the_signature_is_the_prototype_s_byte_for_byte() {
     use SignatureRole::{Chat, Orchestrator, Owner, Worker};
-    assert_eq!(sign("ciao", Chat, Some(SESSION)), format!("ciao\n\n— regia · chat\n{}", marker("chat", SESSION)));
-    assert_eq!(sign("ciao", Worker, Some(SESSION)), format!("ciao\n\n— regia · worker\n{}", marker("worker", SESSION)));
+    assert_eq!(
+        sign("ciao", Chat, Some(SESSION)),
+        format!("ciao\n\n— regia · chat\n{}", marker("chat", SESSION))
+    );
+    assert_eq!(
+        sign("ciao", Worker, Some(SESSION)),
+        format!("ciao\n\n— regia · worker\n{}", marker("worker", SESSION))
+    );
     assert_eq!(
         sign("per #7 scelgo A", Owner, Some(SESSION)),
-        format!("per #7 scelgo A\n\n— il titolare, via chat\n{}", marker("titolare", SESSION))
+        format!(
+            "per #7 scelgo A\n\n— il titolare, via chat\n{}",
+            marker("titolare", SESSION)
+        )
     );
-    assert_eq!(sign("ciao", Orchestrator, Some(SESSION)), format!("ciao\n\n— regia · orchestratore\n{}", marker("orchestratore", SESSION)));
-    assert_eq!(sign("x", Chat, None).lines().last(), Some(marker("chat", "-").as_str()));
+    assert_eq!(
+        sign("ciao", Orchestrator, Some(SESSION)),
+        format!(
+            "ciao\n\n— regia · orchestratore\n{}",
+            marker("orchestratore", SESSION)
+        )
+    );
+    assert_eq!(
+        sign("x", Chat, None).lines().last(),
+        Some(marker("chat", "-").as_str())
+    );
     let already = "ciao\n\n— regia · worker\n<!-- regia:autore ruolo=worker sessione=abc -->\n";
     assert_eq!(sign(already, Chat, Some(SESSION)), already);
-    let quoted = sign("il marcatore è `<!-- regia:autore ruolo=x -->`\naltro testo", Chat, Some(SESSION));
-    assert_eq!((quoted.matches("regia:autore").count(), signature_role(&quoted).as_deref()), (2, Some("chat")));
-    assert!(sign("dal file\n", Worker, Some(SESSION)).starts_with("dal file\n\n— regia · worker\n<!-- regia:autore ruolo=worker"));
+    let quoted = sign(
+        "il marcatore è `<!-- regia:autore ruolo=x -->`\naltro testo",
+        Chat,
+        Some(SESSION),
+    );
+    assert_eq!(
+        (
+            quoted.matches("regia:autore").count(),
+            signature_role(&quoted).as_deref()
+        ),
+        (2, Some("chat"))
+    );
+    assert!(
+        sign("dal file\n", Worker, Some(SESSION))
+            .starts_with("dal file\n\n— regia · worker\n<!-- regia:autore ruolo=worker")
+    );
     for role in SignatureRole::ALL {
         let word = role.word();
-        assert_eq!(signature_role(&sign("x", role, Some(SESSION))).as_deref(), Some(word));
+        assert_eq!(
+            signature_role(&sign("x", role, Some(SESSION))).as_deref(),
+            Some(word)
+        );
     }
 }
 
@@ -104,14 +151,30 @@ fn gh_calls(run: &CliRun) -> Vec<String> {
 fn native_differences(case: &Case, run: &CliRun, calls: &[&str]) -> Vec<String> {
     let mut out = Vec::new();
     if run.exit != Some(i32::from(case.spec.exit)) {
-        out.push(format!("exit: rust {:?}, python {}; stderr: {}", run.exit, case.spec.exit, run.stderr.trim()));
+        out.push(format!(
+            "exit: rust {:?}, python {}; stderr: {}",
+            run.exit,
+            case.spec.exit,
+            run.stderr.trim()
+        ));
     }
     let stdout = lf(&String::from_utf8_lossy(&run.stdout));
     match case.recorded() {
-        Recorded::Json(python) => match (serde_json::from_str::<Value>(&stdout), translate_python(&case.command_name(), &python)) {
-            (Ok(rust), Ok(python)) => out.extend(json_diff(&rust, &python).into_iter().map(|line| format!("stdout {line}"))),
-            (Err(error), _) => out.push(format!("stdout: rust printed no JSON ({error}): {stdout}")),
-            (_, Err(error)) => out.push(format!("stdout: the table does not cover the prototype's output: {error}")),
+        Recorded::Json(python) => match (
+            serde_json::from_str::<Value>(&stdout),
+            translate_python(&case.command_name(), &python),
+        ) {
+            (Ok(rust), Ok(python)) => out.extend(
+                json_diff(&rust, &python)
+                    .into_iter()
+                    .map(|line| format!("stdout {line}")),
+            ),
+            (Err(error), _) => {
+                out.push(format!("stdout: rust printed no JSON ({error}): {stdout}"))
+            }
+            (_, Err(error)) => out.push(format!(
+                "stdout: the table does not cover the prototype's output: {error}"
+            )),
         },
         Recorded::Text(python) => {
             if stdout != python {
@@ -120,15 +183,33 @@ fn native_differences(case: &Case, run: &CliRun, calls: &[&str]) -> Vec<String> 
         }
     }
     if run.stderr.trim().is_empty() != case.recorded_stderr().trim().is_empty() {
-        out.push(format!("stderr: rust {:?}, python {:?}", run.stderr, case.recorded_stderr()));
+        out.push(format!(
+            "stderr: rust {:?}, python {:?}",
+            run.stderr,
+            case.recorded_stderr()
+        ));
     }
-    out.extend(json_diff(&Value::Array(run.writes.clone()), &Value::Array(case.writes())).into_iter().map(|line| format!("writes {line}")));
+    out.extend(
+        json_diff(
+            &Value::Array(run.writes.clone()),
+            &Value::Array(case.writes()),
+        )
+        .into_iter()
+        .map(|line| format!("writes {line}")),
+    );
     if gh_calls(run) != calls {
-        out.push(format!("gh calls: rust {:?}, expected {calls:?}", gh_calls(run)));
+        out.push(format!(
+            "gh calls: rust {:?}, expected {calls:?}",
+            gh_calls(run)
+        ));
     }
     if case.spec.state_after {
         let python = case.state_after().unwrap_or(Value::Null);
-        out.extend(json_diff(&state_rows(&run.state), &python).into_iter().map(|line| format!("state {line}")));
+        out.extend(
+            json_diff(&state_rows(&run.state), &python)
+                .into_iter()
+                .map(|line| format!("state {line}")),
+        );
     }
     out
 }
@@ -136,14 +217,22 @@ fn native_differences(case: &Case, run: &CliRun, calls: &[&str]) -> Vec<String> 
 /// The calls the prototype makes for a case of `comment`: the labels, then the comment, unless it stops
 /// before them.
 fn comment_calls(case: &Case) -> Vec<&'static str> {
-    if case.spec.exit == 0 { vec!["issue view", "issue comment"] } else { Vec::new() }
+    if case.spec.exit == 0 {
+        vec!["issue view", "issue comment"]
+    } else {
+        Vec::new()
+    }
 }
 
 /// Acceptance 2 on `comment`: each case, natively, is what the prototype did, its calls to `gh` included.
 #[test]
 fn every_comment_case_natively_gives_the_prototype_s_outcome() {
     let cases = Case::of_family("comment");
-    assert!(cases.len() >= 5, "the cases of `comment` are missing: {}", cases.len());
+    assert!(
+        cases.len() >= 5,
+        "the cases of `comment` are missing: {}",
+        cases.len()
+    );
     for case in &cases {
         let run = native(&format!("native-{}", case.name), case);
         let diff = native_differences(case, &run, &comment_calls(case));
@@ -160,29 +249,54 @@ const OTHER_SESSION: &str = "session-of-a-worker";
 type Ran = (Option<i32>, String, String);
 
 fn ran(output: regia_exec::Output) -> Ran {
-    (output.status.code(), String::from_utf8_lossy(&output.stdout).into_owned(), String::from_utf8_lossy(&output.stderr).into_owned())
+    (
+        output.status.code(),
+        String::from_utf8_lossy(&output.stdout).into_owned(),
+        String::from_utf8_lossy(&output.stderr).into_owned(),
+    )
 }
 
 fn v1() -> toml::Table {
-    let path = workspace_root().join("crates").join("regia-store").join("formats").join("store_v1.toml");
+    let path = workspace_root()
+        .join("crates")
+        .join("regia-store")
+        .join("formats")
+        .join("store_v1.toml");
     toml::from_str(&fs::read_to_string(path).expect("the v1 state format")).expect("TOML")
 }
 
 fn name(section: &str, key: &str) -> String {
-    v1()[section][key].as_str().unwrap_or_else(|| panic!("{section}.{key} in the v1 format")).to_owned()
+    v1()[section][key]
+        .as_str()
+        .unwrap_or_else(|| panic!("{section}.{key} in the v1 format"))
+        .to_owned()
 }
 
 /// The copy of the prototype in `REGIA_HOME`.
 fn prototype() -> PathBuf {
-    let home = std::env::var_os(prototype_env_var("HOME")).filter(|value| !value.is_empty()).map(PathBuf::from);
-    let home = home.unwrap_or_else(|| panic!("set {} to a copy of the prototype", prototype_env_var("HOME")));
-    assert!(home.join("tools").join("regia.py").is_file(), "no tools/regia.py in {}", home.display());
+    let home = std::env::var_os(prototype_env_var("HOME"))
+        .filter(|value| !value.is_empty())
+        .map(PathBuf::from);
+    let home = home.unwrap_or_else(|| {
+        panic!(
+            "set {} to a copy of the prototype",
+            prototype_env_var("HOME")
+        )
+    });
+    assert!(
+        home.join("tools").join("regia.py").is_file(),
+        "no tools/regia.py in {}",
+        home.display()
+    );
     home
 }
 
 /// The variables of a run in `session`, Claude's.
 fn in_session(session: Option<&str>) -> Vec<(&'static str, &str)> {
-    session.map(|session| ("CLAUDE_CODE_SESSION_ID", session)).into_iter().collect()
+    session
+        .map(|session| ("CLAUDE_CODE_SESSION_ID", session))
+        .into_iter()
+        .collect()
 }
 
 /// The product with no prototype, on the state folder `dir` and the tracker of `responses`, in `session`.
@@ -193,35 +307,89 @@ fn product(dir: &Path, responses: &Path, session: Option<&str>, args: &[&str]) -
 /// [`product`] with the variables `env`.
 fn product_with(dir: &Path, responses: &Path, env: &[(&str, &str)], args: &[&str]) -> Ran {
     let args: Vec<String> = args.iter().map(|arg| (*arg).to_owned()).collect();
-    let (launch, _) = fixture_for_rust(regia_exec::harness::launch(&regia_binary(), &args, dir), responses, dir);
-    ran(env.iter().fold(launch, |launch, (name, value)| launch.env(name, value)).run().expect("run regia"))
+    let (launch, _) = fixture_for_rust(
+        regia_exec::harness::launch(&regia_binary(), &args, dir),
+        responses,
+        dir,
+    );
+    ran(env
+        .iter()
+        .fold(launch, |launch, (name, value)| launch.env(name, value))
+        .run()
+        .expect("run regia"))
 }
 
 /// A Python script of the prototype's copy, `regia.py` at the fixtures' instant as `record` starts it, on
 /// `dir` and `responses`, in `session`; the fake `gh` logs its calls in `log`.
-fn python_run(home: &Path, dir: &Path, responses: &Path, session: Option<&str>, script: &Path, args: &[&str], log: &Path) -> Ran {
-    python_with(home, dir, responses, &in_session(session), script, args, log)
+fn python_run(
+    home: &Path,
+    dir: &Path,
+    responses: &Path,
+    session: Option<&str>,
+    script: &Path,
+    args: &[&str],
+    log: &Path,
+) -> Ran {
+    python_with(
+        home,
+        dir,
+        responses,
+        &in_session(session),
+        script,
+        args,
+        log,
+    )
 }
 
 /// [`python_run`] with the variables `env`.
-fn python_with(home: &Path, dir: &Path, responses: &Path, env: &[(&str, &str)], script: &Path, args: &[&str], log: &Path) -> Ran {
+fn python_with(
+    home: &Path,
+    dir: &Path,
+    responses: &Path,
+    env: &[(&str, &str)],
+    script: &Path,
+    args: &[&str],
+    log: &Path,
+) -> Ran {
     let interpreter = Pin::resolve(Program::Python).expect("a Python interpreter");
     let mut argv: Vec<String> = python::FLAGS.map(str::to_owned).to_vec();
     let text = script.display().to_string();
     if script.file_name().is_some_and(|file| file == "regia.py") {
-        argv.extend([fixed_now_driver().display().to_string(), text, FIXTURE_NOW.to_owned()]);
+        argv.extend([
+            fixed_now_driver().display().to_string(),
+            text,
+            FIXTURE_NOW.to_owned(),
+        ]);
     } else {
         argv.push(text);
     }
     argv.extend(args.iter().map(|arg| (*arg).to_owned()));
     let launch = regia_exec::harness::program(&interpreter, &argv, home).limits(PROTOTYPE_LIMITS);
     let launch = fixture_for_python(launch, responses, dir).env(&log_var(), log);
-    ran(env.iter().fold(launch, |launch, (name, value)| launch.env(name, value)).run().expect("run the prototype"))
+    ran(env
+        .iter()
+        .fold(launch, |launch, (name, value)| launch.env(name, value))
+        .run()
+        .expect("run the prototype"))
 }
 
 /// `regia.py <args>` of the copy.
-fn prototype_regia(home: &Path, dir: &Path, responses: &Path, session: Option<&str>, args: &[&str]) -> Ran {
-    python_run(home, dir, responses, session, &home.join("tools").join("regia.py"), args, &dir.join("python-calls.log"))
+fn prototype_regia(
+    home: &Path,
+    dir: &Path,
+    responses: &Path,
+    session: Option<&str>,
+    args: &[&str],
+) -> Ran {
+    python_run(
+        home,
+        dir,
+        responses,
+        session,
+        &home.join("tools").join("regia.py"),
+        args,
+        &dir.join("python-calls.log"),
+    )
 }
 
 /// The prototype's own reader of the signature, `ruolo_firma`, on each body.
@@ -242,15 +410,28 @@ fn prototype_roles(home: &Path, dir: &Path, bodies: &[String]) -> Vec<Option<Str
     let empty = dir.join("no-responses.json");
     fs::write(&empty, "{}").expect("empty responses");
     let args = [tools.as_str(), &input.display().to_string()];
-    let (exit, stdout, stderr) = python_run(home, dir, &empty, None, &script, &args, &dir.join("roles.log"));
-    assert_eq!(exit, Some(0), "the prototype's reader\nstdout: {stdout}\nstderr: {stderr}");
+    let (exit, stdout, stderr) = python_run(
+        home,
+        dir,
+        &empty,
+        None,
+        &script,
+        &args,
+        &dir.join("roles.log"),
+    );
+    assert_eq!(
+        exit,
+        Some(0),
+        "the prototype's reader\nstdout: {stdout}\nstderr: {stderr}"
+    );
     serde_json::from_str(stdout.trim()).expect("JSON")
 }
 
 /// The responses of the comment's scenario, with #5's comments as `comments` (id, body), each created after
 /// the events cursor's instant; written in `dir`.
 fn responses_with_comments(dir: &Path, comments: &[(u64, &str)]) -> PathBuf {
-    let text = fs::read_to_string(Case::named("comment-owner").responses_path()).expect("responses");
+    let text =
+        fs::read_to_string(Case::named("comment-owner").responses_path()).expect("responses");
     let mut responses: Value = serde_json::from_str(&text).expect("JSON");
     let nodes: Vec<Value> = comments
         .iter()
@@ -276,18 +457,44 @@ fn events_cursor(dir: &Path, own: &[u64]) {
         },
         name("cursor", "updated"): "2026-01-10T09:00:00.000+00:00",
     });
-    write_state(dir, &[StateRow { kind: name("kinds", "cursor"), key: "alpha".to_owned(), doc: cursor }]);
+    write_state(
+        dir,
+        &[StateRow {
+            kind: name("kinds", "cursor"),
+            key: "alpha".to_owned(),
+            doc: cursor,
+        }],
+    );
 }
 
 /// The answers the prototype's real precheck counts on alpha, reading `responses`.
 fn precheck_answers(home: &Path, dir: &Path, responses: &Path) -> i64 {
     let script = home.join("tools").join("precheck.py");
-    let (exit, stdout, stderr) = python_run(home, dir, responses, None, &script, &["--progetto", "alpha"], &dir.join("precheck.log"));
-    assert!(matches!(exit, Some(0 | 3)), "the precheck ended with {exit:?}\nstdout: {stdout}\nstderr: {stderr}");
-    let last = stdout.lines().rev().find(|line| line.starts_with('{')).unwrap_or_else(|| panic!("no outcome line: {stdout}"));
+    let (exit, stdout, stderr) = python_run(
+        home,
+        dir,
+        responses,
+        None,
+        &script,
+        &["--progetto", "alpha"],
+        &dir.join("precheck.log"),
+    );
+    assert!(
+        matches!(exit, Some(0 | 3)),
+        "the precheck ended with {exit:?}\nstdout: {stdout}\nstderr: {stderr}"
+    );
+    let last = stdout
+        .lines()
+        .rev()
+        .find(|line| line.starts_with('{'))
+        .unwrap_or_else(|| panic!("no outcome line: {stdout}"));
     let outcome: Value = serde_json::from_str(last).expect("the outcome line is JSON");
-    let alpha = outcome["payload"]["progetti"].as_array().and_then(|projects| projects.iter().find(|project| project["id"] == "alpha"));
-    alpha.and_then(|alpha| alpha["gate"].as_i64()).unwrap_or_else(|| panic!("no count of answers for alpha: {last}"))
+    let alpha = outcome["payload"]["progetti"]
+        .as_array()
+        .and_then(|projects| projects.iter().find(|project| project["id"] == "alpha"));
+    alpha
+        .and_then(|alpha| alpha["gate"].as_i64())
+        .unwrap_or_else(|| panic!("no count of answers for alpha: {last}"))
 }
 
 /// The open step of alpha, `session`'s, as the prototype writes it.
@@ -302,7 +509,11 @@ fn open_step(session: &str) -> StateRow {
         },
         name("cursor", "updated"): "2026-01-10T08:30:00.000+00:00",
     });
-    StateRow { kind: name("kinds", "cursor"), key: format!("alpha:{}", name("cursor", "step")), doc }
+    StateRow {
+        kind: name("kinds", "cursor"),
+        key: format!("alpha:{}", name("cursor", "step")),
+        doc,
+    }
 }
 
 /// Acceptance 1: one comment per role, written by the product on #5, read by the prototype. Its reader of
@@ -316,29 +527,78 @@ fn the_precheck_tells_the_owner_s_comment_from_the_regia_s() {
     write_state(&dir, &[open_step(STEP_SESSION)]);
     let responses = Case::named("comment-owner").responses_path();
     let writes: [(&[&str], &str); 4] = [
-        (&["comment", "5", "--body", "Decisione: B.", "--on-behalf-of-owner"], OTHER_SESSION),
-        (&["comment", "5", "--body", "A report.", "--role", "worker"], OTHER_SESSION),
+        (
+            &[
+                "comment",
+                "5",
+                "--body",
+                "Decisione: B.",
+                "--on-behalf-of-owner",
+            ],
+            OTHER_SESSION,
+        ),
+        (
+            &["comment", "5", "--body", "A report.", "--role", "worker"],
+            OTHER_SESSION,
+        ),
         (&["comment", "5", "--body", "A note."], OTHER_SESSION),
-        (&["comment", "5", "--body", "A step's note.", "--role", "worker"], STEP_SESSION),
+        (
+            &[
+                "comment",
+                "5",
+                "--body",
+                "A step's note.",
+                "--role",
+                "worker",
+            ],
+            STEP_SESSION,
+        ),
     ];
     for (args, session) in writes {
         let (exit, stdout, stderr) = product(&dir, &responses, Some(session), args);
-        assert_eq!(exit, Some(0), "{args:?}\nstdout: {stdout}\nstderr: {stderr}");
+        assert_eq!(
+            exit,
+            Some(0),
+            "{args:?}\nstdout: {stdout}\nstderr: {stderr}"
+        );
     }
-    let bodies: Vec<String> = writes_of_run(&dir).iter().map(|write| write["stdin"].as_str().expect("a body on stdin").to_owned()).collect();
+    let bodies: Vec<String> = writes_of_run(&dir)
+        .iter()
+        .map(|write| write["stdin"].as_str().expect("a body on stdin").to_owned())
+        .collect();
     assert_eq!(bodies.len(), 4, "one write per comment");
     let roles = prototype_roles(&home, &dir, &bodies);
-    let expected = ["titolare", "worker", "chat", "orchestratore"].map(|role| Some(role.to_owned()));
-    assert_eq!(roles, expected, "the prototype reads the role the product signed");
+    let expected =
+        ["titolare", "worker", "chat", "orchestratore"].map(|role| Some(role.to_owned()));
+    assert_eq!(
+        roles, expected,
+        "the prototype reads the role the product signed"
+    );
     events_cursor(&dir, &[]);
-    let numbered: Vec<(u64, &str)> = bodies.iter().enumerate().map(|(i, body)| (9301 + i as u64, body.as_str())).collect();
-    assert_eq!(precheck_answers(&home, &dir, &responses_with_comments(&dir, &numbered)), 1, "only the owner's is an answer");
-    assert_eq!(precheck_answers(&home, &dir, &responses_with_comments(&dir, &numbered[1..])), 0, "the regia's are not");
+    let numbered: Vec<(u64, &str)> = bodies
+        .iter()
+        .enumerate()
+        .map(|(i, body)| (9301 + i as u64, body.as_str()))
+        .collect();
+    assert_eq!(
+        precheck_answers(&home, &dir, &responses_with_comments(&dir, &numbered)),
+        1,
+        "only the owner's is an answer"
+    );
+    assert_eq!(
+        precheck_answers(&home, &dir, &responses_with_comments(&dir, &numbered[1..])),
+        0,
+        "the regia's are not"
+    );
     // The control: a worker's marker that does not read, and the comment is the owner's.
     let broken = bodies[1].replace("regia:autore", "regia:autor");
     let mut altered = numbered.clone();
     altered[1].1 = &broken;
-    assert_eq!(precheck_answers(&home, &dir, &responses_with_comments(&dir, &altered)), 2, "a broken marker is the owner's");
+    assert_eq!(
+        precheck_answers(&home, &dir, &responses_with_comments(&dir, &altered)),
+        2,
+        "a broken marker is the owner's"
+    );
 }
 
 /// X: the prototype opens the step of a session; the product comments in that session, reads the
@@ -353,30 +613,102 @@ fn the_prototype_reads_the_comment_the_product_records_in_the_step() {
     for (label, prototype_s_step) in [("x-prototype-step", true), ("x-product-step", false)] {
         let dir = prepare_state_dir(label);
         let (exit, stdout, stderr) = if prototype_s_step {
-            prototype_regia(&home, &dir, &responses, Some(STEP_SESSION), &["--json", "passo", "inizio", "--progetto", "alpha"])
+            prototype_regia(
+                &home,
+                &dir,
+                &responses,
+                Some(STEP_SESSION),
+                &["--json", "passo", "inizio", "--progetto", "alpha"],
+            )
         } else {
-            product(&dir, &responses, Some(STEP_SESSION), &["step", "start", "--project", "alpha", "--json"])
+            product(
+                &dir,
+                &responses,
+                Some(STEP_SESSION),
+                &["step", "start", "--project", "alpha", "--json"],
+            )
         };
-        assert_eq!(exit, Some(0), "{label}: the step opens\nstdout: {stdout}\nstderr: {stderr}");
-        let (exit, stdout, stderr) = product(&dir, &responses, Some(STEP_SESSION), &["comment", "5", "--body", "A step's note.", "--json"]);
+        assert_eq!(
+            exit,
+            Some(0),
+            "{label}: the step opens\nstdout: {stdout}\nstderr: {stderr}"
+        );
+        let (exit, stdout, stderr) = product(
+            &dir,
+            &responses,
+            Some(STEP_SESSION),
+            &["comment", "5", "--body", "A step's note.", "--json"],
+        );
         assert_eq!((exit, stderr.as_str()), (Some(0), ""), "{label}: {stdout}");
         let printed: Value = serde_json::from_str(&stdout).expect("JSON");
         assert_eq!(printed["id"], json!(9204), "{label}");
-        let body = writes_of_run(&dir)[0]["stdin"].as_str().expect("the body").to_owned();
-        assert_eq!(prototype_roles(&home, &dir, &[body]), [Some("orchestratore".to_owned())], "{label}: the orchestrator's");
+        let body = writes_of_run(&dir)[0]["stdin"]
+            .as_str()
+            .expect("the body")
+            .to_owned();
+        assert_eq!(
+            prototype_roles(&home, &dir, &[body]),
+            [Some("orchestratore".to_owned())],
+            "{label}: the orchestrator's"
+        );
         let (exit, stdout, stderr) = if prototype_s_step {
-            prototype_regia(&home, &dir, &responses, Some(STEP_SESSION), &["--json", "passo", "fine", "--progetto", "alpha", "--no-push"])
+            prototype_regia(
+                &home,
+                &dir,
+                &responses,
+                Some(STEP_SESSION),
+                &[
+                    "--json",
+                    "passo",
+                    "fine",
+                    "--progetto",
+                    "alpha",
+                    "--no-push",
+                ],
+            )
         } else {
-            product(&dir, &responses, Some(STEP_SESSION), &["step", "finish", "--project", "alpha", "--no-push", "--json"])
+            product(
+                &dir,
+                &responses,
+                Some(STEP_SESSION),
+                &[
+                    "step",
+                    "finish",
+                    "--project",
+                    "alpha",
+                    "--no-push",
+                    "--json",
+                ],
+            )
         };
-        assert_eq!(exit, Some(0), "{label}: the step closes\nstdout: {stdout}\nstderr: {stderr}");
+        assert_eq!(
+            exit,
+            Some(0),
+            "{label}: the step closes\nstdout: {stdout}\nstderr: {stderr}"
+        );
         let closed: Value = serde_json::from_str(&stdout).expect("JSON");
-        let own = if prototype_s_step { &closed["cursore"]["propri"]["commenti"] } else { &closed["cursor"]["own"]["comments"] };
-        assert_eq!(own, &json!([9204]), "{label}: the end copies the product's id");
+        let own = if prototype_s_step {
+            &closed["cursore"]["propri"]["commenti"]
+        } else {
+            &closed["cursor"]["own"]["comments"]
+        };
+        assert_eq!(
+            own,
+            &json!([9204]),
+            "{label}: the end copies the product's id"
+        );
         let unsigned = [(9204, "Unsigned, and the step's own.")];
-        assert_eq!(precheck_answers(&home, &dir, &responses_with_comments(&dir, &unsigned)), 0, "{label}: not new, by its id");
+        assert_eq!(
+            precheck_answers(&home, &dir, &responses_with_comments(&dir, &unsigned)),
+            0,
+            "{label}: not new, by its id"
+        );
         let another = [(9205, "Unsigned, and not the step's.")];
-        assert_eq!(precheck_answers(&home, &dir, &responses_with_comments(&dir, &another)), 1, "{label}: the control");
+        assert_eq!(
+            precheck_answers(&home, &dir, &responses_with_comments(&dir, &another)),
+            1,
+            "{label}: the control"
+        );
     }
 }
 
@@ -389,15 +721,35 @@ fn the_prototype_calls_gh_as_the_product_does_on_each_comment_case() {
     for case in Case::of_family("comment") {
         let dir = prepare_case_state(&format!("python-calls-{}", case.name), &case);
         let argv = case.spec.python.clone().expect("a case of the facade");
-        let argv = case.spec.dossier.as_ref().map_or_else(|| argv.clone(), |spec| place_args(&argv, &prepare_dossier(&dir, spec)));
+        let argv = case.spec.dossier.as_ref().map_or_else(
+            || argv.clone(),
+            |spec| place_args(&argv, &prepare_dossier(&dir, spec)),
+        );
         let argv: Vec<&str> = argv.iter().map(String::as_str).collect();
-        let session = case.spec.env.get("CLAUDE_CODE_SESSION_ID").map(String::as_str);
-        let (exit, _, stderr) = prototype_regia(&home, &dir, &case.responses_path(), session, &argv);
-        assert_eq!(exit, Some(i32::from(case.spec.exit)), "{}: {stderr}", case.name);
-        let python: Vec<String> = fs::read_to_string(dir.join("python-calls.log")).unwrap_or_default().lines().map(str::to_owned).collect();
+        let session = case
+            .spec
+            .env
+            .get("CLAUDE_CODE_SESSION_ID")
+            .map(String::as_str);
+        let (exit, _, stderr) =
+            prototype_regia(&home, &dir, &case.responses_path(), session, &argv);
+        assert_eq!(
+            exit,
+            Some(i32::from(case.spec.exit)),
+            "{}: {stderr}",
+            case.name
+        );
+        let python: Vec<String> = fs::read_to_string(dir.join("python-calls.log"))
+            .unwrap_or_default()
+            .lines()
+            .map(str::to_owned)
+            .collect();
         let rust = native(&format!("native-calls-{}", case.name), &case);
         assert_eq!(gh_calls(&rust), python, "{}: the calls", case.name);
-        let writes = json_diff(&Value::Array(rust.writes.clone()), &Value::Array(writes_of_run(&dir)));
+        let writes = json_diff(
+            &Value::Array(rust.writes.clone()),
+            &Value::Array(writes_of_run(&dir)),
+        );
         assert_eq!(writes, Vec::<String>::new(), "{}: the writes", case.name);
     }
 }
@@ -406,26 +758,51 @@ fn the_prototype_calls_gh_as_the_product_does_on_each_comment_case() {
 /// run is a process, with a file of its own named by its pid: compare them as sorted lines.
 fn log_lines(dir: &Path) -> Vec<String> {
     let folder = dir.join("dichiarazioni");
-    let mut files: Vec<PathBuf> =
-        fs::read_dir(&folder).map(|entries| entries.map(|entry| entry.expect("an entry").path()).collect()).unwrap_or_default();
+    let mut files: Vec<PathBuf> = fs::read_dir(&folder)
+        .map(|entries| {
+            entries
+                .map(|entry| entry.expect("an entry").path())
+                .collect()
+        })
+        .unwrap_or_default();
     files.sort();
-    files.iter().flat_map(|file| fs::read_to_string(file).expect("a log file").lines().map(str::to_owned).collect::<Vec<_>>()).collect()
+    files
+        .iter()
+        .flat_map(|file| {
+            fs::read_to_string(file)
+                .expect("a log file")
+                .lines()
+                .map(str::to_owned)
+                .collect::<Vec<_>>()
+        })
+        .collect()
 }
 
 /// A Claude session that has an Orca id too.
-const TWO_IDS: [(&str, &str); 2] = [("CLAUDE_CODE_SESSION_ID", "claude-1"), ("ORCA_AGENT_SESSION_ID", "orca-1")];
+const TWO_IDS: [(&str, &str); 2] = [
+    ("CLAUDE_CODE_SESSION_ID", "claude-1"),
+    ("ORCA_AGENT_SESSION_ID", "orca-1"),
+];
 
 /// Acceptance 2 on `declare`: each case natively is what the prototype did, and leaves the line the
 /// prototype writes, byte for byte; with no session nothing is written. Neither opens the state database.
 #[test]
 fn every_declare_case_natively_gives_the_prototype_s_outcome_and_line() {
     let cases = Case::of_family("declare");
-    assert!(cases.len() >= 2, "the cases of `declare` are missing: {}", cases.len());
+    assert!(
+        cases.len() >= 2,
+        "the cases of `declare` are missing: {}",
+        cases.len()
+    );
     for case in &cases {
         let run = native(&format!("native-{}", case.name), case);
         let diff = native_differences(case, &run, &[]);
         assert!(diff.is_empty(), "case {}:\n{}", case.name, diff.join("\n"));
-        assert!(!run.state.join(regia_store::database_name()).exists(), "{}: the state database is not opened", case.name);
+        assert!(
+            !run.state.join(regia_store::database_name()).exists(),
+            "{}: the state database is not opened",
+            case.name
+        );
         if case.spec.exit == 0 {
             let line = match case.name.as_str() {
                 "declare-session" => {
@@ -441,7 +818,11 @@ fn every_declare_case_natively_gives_the_prototype_s_outcome_and_line() {
             };
             assert_eq!(log_lines(&run.state), [line], "{}", case.name);
         } else {
-            assert!(!run.state.join("dichiarazioni").exists(), "{}: nothing without a session", case.name);
+            assert!(
+                !run.state.join("dichiarazioni").exists(),
+                "{}: nothing without a session",
+                case.name
+            );
         }
     }
 }
@@ -457,9 +838,48 @@ fn the_commands_that_write_record_a_line_each() {
     let commands: [(&[&str], i32); 11] = [
         (&["comment", "5", "--body", "BODY-OF-THE-COMMENT"], 0),
         (&["step", "start", "--project", "alpha"], 0),
-        (&["lease", "acquire", "146", "--project", "alpha", "--holder", "x", "--ttl", "60"], 0),
-        (&["lease", "acquire", "146", "--project", "alpha", "--holder", "y", "--ttl", "60"], 3),
-        (&["lease", "acquire", "147", "--project", "alpha", "--holder", "x", "--ttl", "soon"], 1),
+        (
+            &[
+                "lease",
+                "acquire",
+                "146",
+                "--project",
+                "alpha",
+                "--holder",
+                "x",
+                "--ttl",
+                "60",
+            ],
+            0,
+        ),
+        (
+            &[
+                "lease",
+                "acquire",
+                "146",
+                "--project",
+                "alpha",
+                "--holder",
+                "y",
+                "--ttl",
+                "60",
+            ],
+            3,
+        ),
+        (
+            &[
+                "lease",
+                "acquire",
+                "147",
+                "--project",
+                "alpha",
+                "--holder",
+                "x",
+                "--ttl",
+                "soon",
+            ],
+            1,
+        ),
         (&["lease", "heartbeat", "146", "--holder", "x"], 0),
         (&["lease", "list"], 0),
         (&["lease", "release", "146", "--holder", "x"], 0),
@@ -469,14 +889,35 @@ fn the_commands_that_write_record_a_line_each() {
     ];
     for (args, exit) in commands {
         let (code, stdout, stderr) = product_with(&dir, &responses, &TWO_IDS, args);
-        assert_eq!(code, Some(exit), "{args:?}\nstdout: {stdout}\nstderr: {stderr}");
+        assert_eq!(
+            code,
+            Some(exit),
+            "{args:?}\nstdout: {stdout}\nstderr: {stderr}"
+        );
     }
     let lines = log_lines(&dir);
-    assert!(lines.iter().all(|line| !line.contains("BODY-OF-THE-COMMENT")), "never a body");
-    let events: Vec<Value> = lines.iter().map(|line| serde_json::from_str(line).expect("a JSON line")).collect();
+    assert!(
+        lines
+            .iter()
+            .all(|line| !line.contains("BODY-OF-THE-COMMENT")),
+        "never a body"
+    );
+    let events: Vec<Value> = lines
+        .iter()
+        .map(|line| serde_json::from_str(line).expect("a JSON line"))
+        .collect();
     let field = |event: &Value, key: &str| event.get(key).cloned().unwrap_or(Value::Null);
-    let mut summary: Vec<Value> =
-        events.iter().map(|event| json!([event["comando"], field(event, "progetto"), field(event, "task"), field(event, "ruolo")])).collect();
+    let mut summary: Vec<Value> = events
+        .iter()
+        .map(|event| {
+            json!([
+                event["comando"],
+                field(event, "progetto"),
+                field(event, "task"),
+                field(event, "ruolo")
+            ])
+        })
+        .collect();
     let step = "orchestratore";
     let mut expected = [
         json!(["commento", null, 5, null]),
@@ -493,7 +934,20 @@ fn the_commands_that_write_record_a_line_each() {
     expected.sort_by_key(Value::to_string);
     assert_eq!(summary, expected);
     for event in &events {
-        assert_eq!((&event["sessione"], &event["agente"], &event["claude"], &event["orca"]), (&json!("claude-1"), &json!("claude"), &json!("claude-1"), &json!("orca-1")));
+        assert_eq!(
+            (
+                &event["sessione"],
+                &event["agente"],
+                &event["claude"],
+                &event["orca"]
+            ),
+            (
+                &json!("claude-1"),
+                &json!("claude"),
+                &json!("claude-1"),
+                &json!("orca-1")
+            )
+        );
     }
 }
 
@@ -504,24 +958,55 @@ fn the_commands_that_write_record_a_line_each() {
 #[test]
 fn a_log_that_cannot_be_written_changes_no_command() {
     let responses = Case::named("comment-owner").responses_path();
-    let (writable, unwritable) = (prepare_state_dir("native-log-writable"), prepare_state_dir("native-log-unwritable"));
+    let (writable, unwritable) = (
+        prepare_state_dir("native-log-writable"),
+        prepare_state_dir("native-log-unwritable"),
+    );
     fs::write(unwritable.join("dichiarazioni"), "a file, not a folder").expect("the file");
     let debug = prototype_env_var("DEBUG");
     for args in [
-        &["lease", "acquire", "146", "--project", "alpha", "--holder", "x", "--ttl", "60", "--json"][..],
+        &[
+            "lease",
+            "acquire",
+            "146",
+            "--project",
+            "alpha",
+            "--holder",
+            "x",
+            "--ttl",
+            "60",
+            "--json",
+        ][..],
         &["comment", "5", "--body", "x", "--json"],
         &["step", "start", "--project", "alpha", "--json"],
     ] {
         let with_log = product_with(&writable, &responses, &TWO_IDS, args);
         let without = product_with(&unwritable, &responses, &TWO_IDS, args);
-        assert_eq!(without, with_log, "{args:?}: the same answer, and nothing on stderr");
+        assert_eq!(
+            without, with_log,
+            "{args:?}: the same answer, and nothing on stderr"
+        );
         assert_eq!(without.2, "", "{args:?}");
     }
     let env = [TWO_IDS[0], TWO_IDS[1], (debug.as_str(), "1")];
-    let (exit, _, stderr) = product_with(&unwritable, &responses, &env, &["lease", "release", "146", "--holder", "x", "--json"]);
-    assert_eq!((exit, stderr.lines().count()), (Some(0), 1), "one line with the debug variable: {stderr}");
+    let (exit, _, stderr) = product_with(
+        &unwritable,
+        &responses,
+        &env,
+        &["lease", "release", "146", "--holder", "x", "--json"],
+    );
+    assert_eq!(
+        (exit, stderr.lines().count()),
+        (Some(0), 1),
+        "one line with the debug variable: {stderr}"
+    );
     assert!(stderr.starts_with("debug: "), "{stderr}");
-    let (exit, stdout, stderr) = product_with(&unwritable, &responses, &TWO_IDS, &["declare", "--project", "alpha"]);
+    let (exit, stdout, stderr) = product_with(
+        &unwritable,
+        &responses,
+        &TWO_IDS,
+        &["declare", "--project", "alpha"],
+    );
     assert_eq!((exit, stdout.as_str()), (Some(1), ""), "{stderr}");
     assert!(stderr.contains("declaration not recorded"), "{stderr}");
 }
@@ -535,25 +1020,101 @@ fn the_prototype_reads_the_product_s_log_as_its_own() {
     let home = prototype();
     let responses = Case::named("comment-owner").responses_path();
     let pairs: [(&[&str], &[&str]); 8] = [
-        (&["comment", "5", "--body", "x"], &["commento", "5", "--corpo", "x"]),
-        (&["step", "start", "--project", "alpha"], &["passo", "inizio", "--progetto", "alpha"]),
         (
-            &["lease", "acquire", "146", "--project", "alpha", "--holder", "x", "--ttl", "60"],
-            &["lease", "prendi", "146", "--progetto", "alpha", "--proprietario", "x", "--ttl", "60"],
+            &["comment", "5", "--body", "x"],
+            &["commento", "5", "--corpo", "x"],
         ),
-        (&["lease", "heartbeat", "146", "--holder", "x"], &["lease", "battito", "146", "--proprietario", "x"]),
-        (&["lease", "release", "146", "--holder", "x"], &["lease", "rilascia", "146", "--proprietario", "x"]),
-        (&["step", "renew", "--project", "alpha"], &["passo", "rinnova", "--progetto", "alpha"]),
-        (&["step", "finish", "--project", "alpha", "--no-push"], &["passo", "fine", "--progetto", "alpha", "--no-push"]),
-        (&["declare", "--project", "alpha", "--task", "7", "--role", "worker"], &["dichiara", "--progetto", "alpha", "--task", "7", "--ruolo", "worker"]),
+        (
+            &["step", "start", "--project", "alpha"],
+            &["passo", "inizio", "--progetto", "alpha"],
+        ),
+        (
+            &[
+                "lease",
+                "acquire",
+                "146",
+                "--project",
+                "alpha",
+                "--holder",
+                "x",
+                "--ttl",
+                "60",
+            ],
+            &[
+                "lease",
+                "prendi",
+                "146",
+                "--progetto",
+                "alpha",
+                "--proprietario",
+                "x",
+                "--ttl",
+                "60",
+            ],
+        ),
+        (
+            &["lease", "heartbeat", "146", "--holder", "x"],
+            &["lease", "battito", "146", "--proprietario", "x"],
+        ),
+        (
+            &["lease", "release", "146", "--holder", "x"],
+            &["lease", "rilascia", "146", "--proprietario", "x"],
+        ),
+        (
+            &["step", "renew", "--project", "alpha"],
+            &["passo", "rinnova", "--progetto", "alpha"],
+        ),
+        (
+            &["step", "finish", "--project", "alpha", "--no-push"],
+            &["passo", "fine", "--progetto", "alpha", "--no-push"],
+        ),
+        (
+            &[
+                "declare",
+                "--project",
+                "alpha",
+                "--task",
+                "7",
+                "--role",
+                "worker",
+            ],
+            &[
+                "dichiara",
+                "--progetto",
+                "alpha",
+                "--task",
+                "7",
+                "--ruolo",
+                "worker",
+            ],
+        ),
     ];
-    let (rust_dir, python_dir) = (prepare_state_dir("log-of-the-product"), prepare_state_dir("log-of-the-prototype"));
+    let (rust_dir, python_dir) = (
+        prepare_state_dir("log-of-the-product"),
+        prepare_state_dir("log-of-the-prototype"),
+    );
     let script = home.join("tools").join("regia.py");
     for (rust, python) in pairs {
         let (exit, stdout, stderr) = product_with(&rust_dir, &responses, &TWO_IDS, rust);
-        assert_eq!(exit, Some(0), "{rust:?}\nstdout: {stdout}\nstderr: {stderr}");
-        let (exit, stdout, stderr) = python_with(&home, &python_dir, &responses, &TWO_IDS, &script, python, &python_dir.join("calls.log"));
-        assert_eq!(exit, Some(0), "{python:?}\nstdout: {stdout}\nstderr: {stderr}");
+        assert_eq!(
+            exit,
+            Some(0),
+            "{rust:?}\nstdout: {stdout}\nstderr: {stderr}"
+        );
+        let (exit, stdout, stderr) = python_with(
+            &home,
+            &python_dir,
+            &responses,
+            &TWO_IDS,
+            &script,
+            python,
+            &python_dir.join("calls.log"),
+        );
+        assert_eq!(
+            exit,
+            Some(0),
+            "{python:?}\nstdout: {stdout}\nstderr: {stderr}"
+        );
     }
     let (mut lines, mut python_lines) = (log_lines(&rust_dir), log_lines(&python_dir));
     assert_eq!(lines.len(), 8, "a line per command");
@@ -575,15 +1136,33 @@ fn the_prototype_reads_the_product_s_log_as_its_own() {
         "print(json.dumps(out))",
     ];
     fs::write(&reader, text.join("\n") + "\n").expect("the reader");
-    let folders = [rust_dir.join("dichiarazioni").display().to_string(), python_dir.join("dichiarazioni").display().to_string()];
+    let folders = [
+        rust_dir.join("dichiarazioni").display().to_string(),
+        python_dir.join("dichiarazioni").display().to_string(),
+    ];
     let tools = home.join("tools").display().to_string();
     let empty = rust_dir.join("no-responses.json");
     fs::write(&empty, "{}").expect("empty responses");
     let args = [tools.as_str(), folders[0].as_str(), folders[1].as_str()];
-    let (exit, stdout, stderr) = python_with(&home, &rust_dir, &empty, &[], &reader, &args, &rust_dir.join("reader.log"));
-    assert_eq!(exit, Some(0), "the reader\nstdout: {stdout}\nstderr: {stderr}");
+    let (exit, stdout, stderr) = python_with(
+        &home,
+        &rust_dir,
+        &empty,
+        &[],
+        &reader,
+        &args,
+        &rust_dir.join("reader.log"),
+    );
+    assert_eq!(
+        exit,
+        Some(0),
+        "the reader\nstdout: {stdout}\nstderr: {stderr}"
+    );
     let read: Value = serde_json::from_str(stdout.trim()).expect("JSON");
-    assert_eq!(read[0], read[1], "the product's log reads as the prototype's");
+    assert_eq!(
+        read[0], read[1],
+        "the product's log reads as the prototype's"
+    );
     let attributed = json!([
         ["commento", false],
         ["dichiara", true],
@@ -594,6 +1173,9 @@ fn the_prototype_reads_the_product_s_log_as_its_own() {
         ["passo inizio", true],
         ["passo rinnova", true],
     ]);
-    assert_eq!(read[0]["attributed"], attributed, "a comment does not attribute");
+    assert_eq!(
+        read[0]["attributed"], attributed,
+        "a comment does not attribute"
+    );
     assert_eq!(read[0]["ids"][0], json!(["claude-1", "orca-1"]));
 }

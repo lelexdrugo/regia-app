@@ -125,9 +125,22 @@ fn word(path: &str, word: &str) -> Option<&'static str> {
         ("rientro", "rejoin"),
         ("abbandono", "abandonment"),
     ];
-    let health = [("in salute", "healthy"), ("a rischio", "at_risk"), ("in attesa del titolare", "waiting_on_owner")];
-    let status = [("attiva", "active"), ("abbandonata", "abandoned"), ("rientrata", "rejoined")];
-    let references = [("relativo", "relative"), ("dati", "data"), ("assoluto", "absolute"), ("fuori", "outside")];
+    let health = [
+        ("in salute", "healthy"),
+        ("a rischio", "at_risk"),
+        ("in attesa del titolare", "waiting_on_owner"),
+    ];
+    let status = [
+        ("attiva", "active"),
+        ("abbandonata", "abandoned"),
+        ("rientrata", "rejoined"),
+    ];
+    let references = [
+        ("relativo", "relative"),
+        ("dati", "data"),
+        ("assoluto", "absolute"),
+        ("fuori", "outside"),
+    ];
     let list: &[(&str, &'static str)] = if path.ends_with("link/report/[]/tipo") {
         &references
     } else if path == "milestones/[]/tipo" || path == "ultima/tipo" {
@@ -139,7 +152,12 @@ fn word(path: &str, word: &str) -> Option<&'static str> {
     } else {
         return None;
     };
-    Some(list.iter().find(|(known, _)| *known == word).unwrap_or_else(|| panic!("{path}: `{word}` is not in the table")).1)
+    Some(
+        list.iter()
+            .find(|(known, _)| *known == word)
+            .unwrap_or_else(|| panic!("{path}: `{word}` is not in the table"))
+            .1,
+    )
 }
 
 fn product_key(path: &str, key: &str) -> String {
@@ -147,12 +165,20 @@ fn product_key(path: &str, key: &str) -> String {
         .chain(MORE_KEYS.iter())
         .find(|(python, _)| *python == key)
         .map(|(_, product)| (*product).to_owned())
-        .unwrap_or_else(|| panic!("{path}/{key}: a key of the prototype neither translated nor dropped"))
+        .unwrap_or_else(|| {
+            panic!("{path}/{key}: a key of the prototype neither translated nor dropped")
+        })
 }
 
 /// The prototype's JSON in the product's names, its dropped keys left out.
 fn translated(value: &Value, path: &str) -> Value {
-    let child = |key: &str| if path.is_empty() { key.to_owned() } else { format!("{path}/{key}") };
+    let child = |key: &str| {
+        if path.is_empty() {
+            key.to_owned()
+        } else {
+            format!("{path}/{key}")
+        }
+    };
     match value {
         Value::Object(map) => {
             let mut out = Map::new();
@@ -165,7 +191,12 @@ fn translated(value: &Value, path: &str) -> Value {
             }
             Value::Object(out)
         }
-        Value::Array(items) => Value::Array(items.iter().map(|item| translated(item, &child("[]"))).collect()),
+        Value::Array(items) => Value::Array(
+            items
+                .iter()
+                .map(|item| translated(item, &child("[]")))
+                .collect(),
+        ),
         Value::String(text) => word(path, text).map_or_else(|| value.clone(), |id| json!(id)),
         _ => value.clone(),
     }
@@ -194,7 +225,9 @@ fn differences(expected: &Value, actual: &Value, path: &str, out: &mut Vec<Strin
             }
             for (key, value) in actual {
                 if !expected.contains_key(key) && !empty(value) {
-                    out.push(format!("{path}/{key}: {value} where the prototype has nothing"));
+                    out.push(format!(
+                        "{path}/{key}: {value} where the prototype has nothing"
+                    ));
                 }
             }
         }
@@ -219,13 +252,18 @@ fn fixtures() -> PathBuf {
 }
 
 fn read_json(path: &Path) -> Value {
-    serde_json::from_str(&fs::read_to_string(path).unwrap_or_else(|error| panic!("{}: {error}", path.display()))).unwrap()
+    serde_json::from_str(
+        &fs::read_to_string(path).unwrap_or_else(|error| panic!("{}: {error}", path.display())),
+    )
+    .unwrap()
 }
 
 /// The drive's form of a Windows verbatim path, as the resolver gives it.
 fn strip(path: PathBuf) -> PathBuf {
     let text = path.display().to_string();
-    text.strip_prefix(r"\\?\").filter(|rest| rest.chars().nth(1) == Some(':')).map_or(path, PathBuf::from)
+    text.strip_prefix(r"\\?\")
+        .filter(|rest| rest.chars().nth(1) == Some(':'))
+        .map_or(path, PathBuf::from)
 }
 
 /// `root`, as the resolver writes the paths under it.
@@ -236,9 +274,17 @@ fn canonical(root: &Path) -> PathBuf {
 /// Every string under `root` written relative to it, as the oracle writes the prototype's.
 fn relative(value: Value, root: &str) -> Value {
     match value {
-        Value::Object(map) => Value::Object(map.into_iter().map(|(key, item)| (key, relative(item, root))).collect()),
-        Value::Array(items) => Value::Array(items.into_iter().map(|item| relative(item, root)).collect()),
-        Value::String(text) if text.starts_with(root) => json!(format!("<root>{}", text[root.len()..].replace('\\', "/"))),
+        Value::Object(map) => Value::Object(
+            map.into_iter()
+                .map(|(key, item)| (key, relative(item, root)))
+                .collect(),
+        ),
+        Value::Array(items) => {
+            Value::Array(items.into_iter().map(|item| relative(item, root)).collect())
+        }
+        Value::String(text) if text.starts_with(root) => {
+            json!(format!("<root>{}", text[root.len()..].replace('\\', "/")))
+        }
         other => other,
     }
 }
@@ -251,7 +297,11 @@ struct Fixture {
 
 fn fixture() -> Fixture {
     let root = canonical(&fixtures());
-    Fixture { settings: read_json(&root.join("settings.json")), oracle: read_json(&root.join("oracle.json")), root }
+    Fixture {
+        settings: read_json(&root.join("settings.json")),
+        oracle: read_json(&root.join("oracle.json")),
+        root,
+    }
 }
 
 impl Fixture {
@@ -269,17 +319,28 @@ impl Fixture {
     }
 
     fn project(&self, id: &str) -> Project {
-        self.projects().into_iter().find(|project| project.id == id).unwrap()
+        self.projects()
+            .into_iter()
+            .find(|project| project.id == id)
+            .unwrap()
     }
 
     fn links(&self, id: &str) -> LinkSettings {
         let link = &self.settings["links"][id];
         let field = |key: &str| link[key].as_str().map(str::to_owned);
-        LinkSettings { owner: field("owner"), repo: field("repo"), project_url: field("project_url"), remote: field("remote") }
+        LinkSettings {
+            owner: field("owner"),
+            repo: field("repo"),
+            project_url: field("project_url"),
+            remote: field("remote"),
+        }
     }
 
     fn product<T: serde::Serialize>(&self, value: &T) -> Value {
-        relative(serde_json::to_value(value).unwrap(), &self.root.display().to_string())
+        relative(
+            serde_json::to_value(value).unwrap(),
+            &self.root.display().to_string(),
+        )
     }
 }
 
@@ -287,8 +348,19 @@ impl Fixture {
 fn the_portfolio_is_the_prototype_s() {
     let f = fixture();
     let portfolio = moviola::portfolio(&f.projects()).unwrap();
-    assert_eq!(portfolio.iter().map(|summary| summary.id.as_str()).collect::<Vec<_>>(), ["alpha", "beta", "gamma"]);
-    let expected: Vec<Value> = f.oracle["portfolio"].as_array().unwrap().iter().map(|entry| translated(entry, "")).collect();
+    assert_eq!(
+        portfolio
+            .iter()
+            .map(|summary| summary.id.as_str())
+            .collect::<Vec<_>>(),
+        ["alpha", "beta", "gamma"]
+    );
+    let expected: Vec<Value> = f.oracle["portfolio"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|entry| translated(entry, ""))
+        .collect();
     assert_same(&json!(expected), &f.product(&portfolio), "the portfolio");
 }
 
@@ -297,12 +369,23 @@ fn each_timeline_is_the_prototype_s_view_without_its_sidecars() {
     let f = fixture();
     for project in f.projects() {
         let mut view = f.oracle["views"][&project.id].clone();
-        view.as_object_mut().unwrap().remove("snapshot").expect("the view has its sidecars");
-        let timeline = moviola::timeline(&project, &f.links(&project.id), &Range::default()).unwrap();
+        view.as_object_mut()
+            .unwrap()
+            .remove("snapshot")
+            .expect("the view has its sidecars");
+        let timeline =
+            moviola::timeline(&project, &f.links(&project.id), &Range::default()).unwrap();
         // The product's one key of its own: the implicit direction, which the prototype's viewer names in its code.
         let mut product = f.product(&timeline);
-        assert_eq!(product.as_object_mut().unwrap().remove("main_direction"), Some(json!("principale")));
-        assert_same(&translated(&view, ""), &product, &format!("the timeline of {}", project.id));
+        assert_eq!(
+            product.as_object_mut().unwrap().remove("main_direction"),
+            Some(json!("principale"))
+        );
+        assert_same(
+            &translated(&view, ""),
+            &product,
+            &format!("the timeline of {}", project.id),
+        );
     }
 }
 
@@ -311,10 +394,16 @@ fn each_sidecar_is_the_prototype_s_and_only_a_milestone_s_id_finds_one() {
     let f = fixture();
     let mut read = 0;
     for project in f.projects() {
-        let sidecars = f.oracle["views"][&project.id]["snapshot"].as_object().unwrap();
+        let sidecars = f.oracle["views"][&project.id]["snapshot"]
+            .as_object()
+            .unwrap();
         for (id, sidecar) in sidecars {
             let product = moviola::snapshot(&project.folder, id).unwrap();
-            assert_same(&translated(sidecar, "sidecar"), &f.product(&product), &format!("the sidecar {id}"));
+            assert_same(
+                &translated(sidecar, "sidecar"),
+                &f.product(&product),
+                &format!("the sidecar {id}"),
+            );
             read += usize::from(product.is_some());
         }
     }
@@ -322,8 +411,20 @@ fn each_sidecar_is_the_prototype_s_and_only_a_milestone_s_id_finds_one() {
     let alpha = f.project("alpha");
     let known = "01JCM100000000000000000000";
     assert!(moviola::snapshot(&alpha.folder, known).unwrap().is_some());
-    for unknown in ["", "01jcm100000000000000000000", "01JCM100000000000000000000.json", "../alpha", "snapshot", "CON", "01JCB100000000000000000000"] {
-        assert_eq!(moviola::snapshot(&alpha.folder, unknown).unwrap(), None, "{unknown:?}");
+    for unknown in [
+        "",
+        "01jcm100000000000000000000",
+        "01JCM100000000000000000000.json",
+        "../alpha",
+        "snapshot",
+        "CON",
+        "01JCB100000000000000000000",
+    ] {
+        assert_eq!(
+            moviola::snapshot(&alpha.folder, unknown).unwrap(),
+            None,
+            "{unknown:?}"
+        );
     }
     // A sidecar's file with no milestone of its id is not read.
     let gamma = f.project("gamma");
@@ -334,11 +435,22 @@ fn each_sidecar_is_the_prototype_s_and_only_a_milestone_s_id_finds_one() {
 fn in_brief_is_read_where_the_sidecar_has_it_and_absent_elsewhere() {
     let f = fixture();
     let alpha = f.project("alpha");
-    let with = moviola::snapshot(&alpha.folder, "01JCM100000000000000000000").unwrap().unwrap();
-    assert_eq!(with.in_brief.as_deref(), Some("The project starts. Nothing is late."));
-    let without = moviola::snapshot(&alpha.folder, "01JCM200000000000000000000").unwrap().unwrap();
+    let with = moviola::snapshot(&alpha.folder, "01JCM100000000000000000000")
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        with.in_brief.as_deref(),
+        Some("The project starts. Nothing is late.")
+    );
+    let without = moviola::snapshot(&alpha.folder, "01JCM200000000000000000000")
+        .unwrap()
+        .unwrap();
     assert_eq!(without.in_brief, None);
-    assert_eq!(f.product(&without)["in_brief"], Value::Null, "the key is there, empty");
+    assert_eq!(
+        f.product(&without)["in_brief"],
+        Value::Null,
+        "the key is there, empty"
+    );
 }
 
 #[test]
@@ -346,7 +458,11 @@ fn the_remotes_are_the_prototype_s() {
     let f = fixture();
     for case in f.oracle["remotes"].as_array().unwrap() {
         let url = case[0].as_str().unwrap();
-        assert_eq!(moviola::normalize_remote(url).as_deref(), case[1].as_str(), "{url:?}");
+        assert_eq!(
+            moviola::normalize_remote(url).as_deref(),
+            case[1].as_str(),
+            "{url:?}"
+        );
     }
 }
 
@@ -362,20 +478,46 @@ fn the_ranges_are_the_prototype_s() {
             continue;
         }
         let range = range.unwrap();
-        let from = range.from.map(|at| at.format("%Y-%m-%dT%H:%M:%SZ").to_string());
-        let to = range.to.map(|at| at.format("%Y-%m-%dT%H:%M:%SZ").to_string());
-        assert_eq!((from.as_deref(), to.as_deref()), (expected["from"].as_str(), expected["to"].as_str()), "{case}");
-        let kept: Vec<String> =
-            moviola::timeline(&alpha, &LinkSettings::default(), &range).unwrap().milestones.into_iter().map(|m| m.milestone.id).collect();
+        let from = range
+            .from
+            .map(|at| at.format("%Y-%m-%dT%H:%M:%SZ").to_string());
+        let to = range
+            .to
+            .map(|at| at.format("%Y-%m-%dT%H:%M:%SZ").to_string());
+        assert_eq!(
+            (from.as_deref(), to.as_deref()),
+            (expected["from"].as_str(), expected["to"].as_str()),
+            "{case}"
+        );
+        let kept: Vec<String> = moviola::timeline(&alpha, &LinkSettings::default(), &range)
+            .unwrap()
+            .milestones
+            .into_iter()
+            .map(|m| m.milestone.id)
+            .collect();
         assert_eq!(json!(kept), expected["kept"], "{from:?} {to:?}");
     }
 }
 
 /// The copy of the prototype in `REGIA_HOME`.
 fn prototype() -> PathBuf {
-    let home = std::env::var_os(prototype_env_var("HOME")).filter(|value| !value.is_empty()).map(PathBuf::from);
-    let home = home.unwrap_or_else(|| panic!("set {} to a copy of the prototype's tools/", prototype_env_var("HOME")));
-    assert!(home.join("tools").join("moviola").join("serve.py").is_file(), "no tools/moviola/serve.py in {}", home.display());
+    let home = std::env::var_os(prototype_env_var("HOME"))
+        .filter(|value| !value.is_empty())
+        .map(PathBuf::from);
+    let home = home.unwrap_or_else(|| {
+        panic!(
+            "set {} to a copy of the prototype's tools/",
+            prototype_env_var("HOME")
+        )
+    });
+    assert!(
+        home.join("tools")
+            .join("moviola")
+            .join("serve.py")
+            .is_file(),
+        "no tools/moviola/serve.py in {}",
+        home.display()
+    );
     home
 }
 
@@ -383,30 +525,48 @@ fn prototype() -> PathBuf {
 #[ignore = "needs a copy of the prototype in REGIA_HOME"]
 fn the_prototype_gives_the_recorded_answers() {
     let home = prototype();
-    let script = workspace_root().join("crates").join("regia-conformance").join("oracle").join("moviola_oracle.py");
+    let script = workspace_root()
+        .join("crates")
+        .join("regia-conformance")
+        .join("oracle")
+        .join("moviola_oracle.py");
     let interpreter = Pin::resolve(Program::Python).expect("a Python interpreter");
     let mut argv: Vec<String> = python::FLAGS.map(str::to_owned).to_vec();
-    argv.extend([script.display().to_string(), fixtures().display().to_string()]);
+    argv.extend([
+        script.display().to_string(),
+        fixtures().display().to_string(),
+    ]);
     let output = regia_exec::harness::program(&interpreter, &argv, &home)
         .limits(PROTOTYPE_LIMITS)
         .env(&prototype_env_var("HOME"), &home)
         .run()
         .expect("run the oracle");
     let stdout = String::from_utf8_lossy(&output.stdout).replace("\r\n", "\n");
-    assert_eq!(output.status.code(), Some(0), "{}", String::from_utf8_lossy(&output.stderr));
+    assert_eq!(
+        output.status.code(),
+        Some(0),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
     let recorded = fixtures().join("oracle.json");
     if std::env::var_os("RECORD_MOVIOLA").is_some() {
         fs::write(&recorded, &stdout).unwrap();
     }
     let answers: Value = serde_json::from_str(&stdout).unwrap();
-    assert_eq!(answers, read_json(&recorded), "the prototype's answers changed: record them again");
+    assert_eq!(
+        answers,
+        read_json(&recorded),
+        "the prototype's answers changed: record them again"
+    );
 }
 
 // ---------- the dossier's hostile paths (T05, V14) ----------
 
 /// A copy of `alpha` in a clean folder of the build's own: the tests below change it.
 fn copy_of_alpha(case: &str) -> (PathBuf, PathBuf) {
-    let root = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("moviola").join(case);
+    let root = PathBuf::from(env!("CARGO_TARGET_TMPDIR"))
+        .join("moviola")
+        .join(case);
     let _ = fs::remove_dir_all(&root);
     fs::create_dir_all(&root).unwrap();
     let root = canonical(&root);
@@ -439,11 +599,22 @@ fn link_folder(link: &Path, target: &Path) -> bool {
         if std::os::windows::fs::symlink_dir(target, link).is_ok() {
             return true;
         }
-        let Ok(interpreter) = Pin::resolve(Program::Python) else { return false };
+        let Ok(interpreter) = Pin::resolve(Program::Python) else {
+            return false;
+        };
         let code = "import _winapi, sys; _winapi.CreateJunction(sys.argv[1], sys.argv[2])";
-        let argv = ["-I".to_owned(), "-c".to_owned(), code.to_owned(), target.display().to_string(), link.display().to_string()];
+        let argv = [
+            "-I".to_owned(),
+            "-c".to_owned(),
+            code.to_owned(),
+            target.display().to_string(),
+            link.display().to_string(),
+        ];
         let cwd = link.parent().unwrap();
-        regia_exec::harness::program(&interpreter, &argv, cwd).run().is_ok_and(|output| output.status.success()) && link.exists()
+        regia_exec::harness::program(&interpreter, &argv, cwd)
+            .run()
+            .is_ok_and(|output| output.status.success())
+            && link.exists()
     }
 }
 
@@ -456,7 +627,10 @@ fn link_file(link: &Path, target: &Path) -> bool {
 
 /// Appends a milestone to the copy's `milestones.jsonl`.
 fn add_milestone(folder: &Path, id: &str, reports: &[String]) {
-    let path = folder.join(".regia").join("moviola").join("milestones.jsonl");
+    let path = folder
+        .join(".regia")
+        .join("moviola")
+        .join("milestones.jsonl");
     let mut text = fs::read_to_string(&path).unwrap();
     let milestone = json!({"id": id, "ts": "2026-10-22T09:00:00Z", "tipo": "milestone", "direzione": "principale", "genitori": [],
                            "titolo": "Hostile references", "salute": "in salute", "rif": {"report": reports}});
@@ -501,38 +675,83 @@ fn a_report_s_path_is_never_followed_out_of_the_dossier() {
     reports.push(root.join("outside.md").display().to_string());
     let linked = link_folder(&alpha.join(".regia").join("report").join("ln"), &outside);
     if linked {
-        reports.extend([".regia/report/ln/s.md".to_owned(), ".regia\\report\\ln\\s.md".to_owned()]);
+        reports.extend([
+            ".regia/report/ln/s.md".to_owned(),
+            ".regia\\report\\ln\\s.md".to_owned(),
+        ]);
     } else {
-        eprintln!("links not allowed on this machine: the case of a link out of the dossier is skipped");
+        eprintln!(
+            "links not allowed on this machine: the case of a link out of the dossier is skipped"
+        );
     }
-    let file_linked = link_file(&alpha.join(".regia").join("report").join("ln.md"), &root.join("outside.md"));
+    let file_linked = link_file(
+        &alpha.join(".regia").join("report").join("ln.md"),
+        &root.join("outside.md"),
+    );
     if file_linked {
         reports.push(".regia/report/ln.md".to_owned());
     }
     add_milestone(&alpha, "01JCX000000000000000000001", &reports);
-    let project = Project { id: "alpha".to_owned(), folder: alpha.clone(), title: None };
-    let timeline = moviola::timeline(&project, &LinkSettings::default(), &Range::default()).unwrap();
-    let hostile = timeline.milestones.iter().find(|m| m.milestone.id == "01JCX000000000000000000001").unwrap();
+    let project = Project {
+        id: "alpha".to_owned(),
+        folder: alpha.clone(),
+        title: None,
+    };
+    let timeline =
+        moviola::timeline(&project, &LinkSettings::default(), &Range::default()).unwrap();
+    let hostile = timeline
+        .milestones
+        .iter()
+        .find(|m| m.milestone.id == "01JCX000000000000000000001")
+        .unwrap();
     assert_eq!(hostile.links.report.len(), reports.len());
     for (reference, link) in reports.iter().zip(&hostile.links.report) {
         // A path, when there is one, is inside the dossier: nothing out of it is named, let alone read.
         if let Some(path) = &link.path {
-            assert!(Path::new(path).starts_with(&alpha), "{reference:?} resolves out of the dossier: {path}");
+            assert!(
+                Path::new(path).starts_with(&alpha),
+                "{reference:?} resolves out of the dossier: {path}"
+            );
         }
         assert!(!(link.exists && link.path.is_none()), "{reference:?}");
     }
-    let kind = |reference: &str| hostile.links.report[reports.iter().position(|r| r == reference).unwrap()].kind;
-    for out in ["../outside.md", "..\\outside.md", ".regia/../../outside.md", ".regia/report/../../../outside.md", "a\0b"] {
+    let kind = |reference: &str| {
+        hostile.links.report[reports.iter().position(|r| r == reference).unwrap()].kind
+    };
+    for out in [
+        "../outside.md",
+        "..\\outside.md",
+        ".regia/../../outside.md",
+        ".regia/report/../../../outside.md",
+        "a\0b",
+    ] {
         assert_eq!(kind(out), moviola::ReportKind::Outside, "{out:?}");
     }
-    for absolute in ["C:\\Windows\\win.ini", "\\\\?\\C:\\Windows\\win.ini", "\\\\.\\C:\\Windows\\win.ini", "/etc/passwd", "c:outside.md"] {
-        assert_eq!(kind(absolute), moviola::ReportKind::Absolute, "{absolute:?}");
+    for absolute in [
+        "C:\\Windows\\win.ini",
+        "\\\\?\\C:\\Windows\\win.ini",
+        "\\\\.\\C:\\Windows\\win.ini",
+        "/etc/passwd",
+        "c:outside.md",
+    ] {
+        assert_eq!(
+            kind(absolute),
+            moviola::ReportKind::Absolute,
+            "{absolute:?}"
+        );
     }
-    assert_eq!(kind(&root.join("outside.md").display().to_string()), moviola::ReportKind::Absolute);
+    assert_eq!(
+        kind(&root.join("outside.md").display().to_string()),
+        moviola::ReportKind::Absolute
+    );
     if linked {
         for through in [".regia/report/ln/s.md", ".regia\\report\\ln\\s.md"] {
             let link = &hostile.links.report[reports.iter().position(|r| r == through).unwrap()];
-            assert_eq!((link.kind, link.path.as_deref(), link.exists), (moviola::ReportKind::Outside, None, false), "{through:?}");
+            assert_eq!(
+                (link.kind, link.path.as_deref(), link.exists),
+                (moviola::ReportKind::Outside, None, false),
+                "{through:?}"
+            );
         }
     }
     if file_linked {
@@ -544,7 +763,14 @@ fn a_report_s_path_is_never_followed_out_of_the_dossier() {
 fn a_link_on_the_way_to_the_moviola_s_files_is_refused() {
     let (root, alpha) = copy_of_alpha("hostile-links");
     let elsewhere = root.join("elsewhere");
-    copy_tree(&fixtures().join("projects").join("beta").join(".regia").join("moviola"), &elsewhere);
+    copy_tree(
+        &fixtures()
+            .join("projects")
+            .join("beta")
+            .join(".regia")
+            .join("moviola"),
+        &elsewhere,
+    );
     // The moviola's folder is a link to another project's.
     let other = root.join("other");
     fs::create_dir_all(other.join(".regia")).unwrap();
@@ -552,18 +778,30 @@ fn a_link_on_the_way_to_the_moviola_s_files_is_refused() {
         eprintln!("links not allowed on this machine: the test is skipped, as the prototype's");
         return;
     }
-    assert!(matches!(moviola::read_milestones(&other), Err(MoviolaError::Link(_))));
-    let project = Project { id: "other".to_owned(), folder: other.clone(), title: None };
+    assert!(matches!(
+        moviola::read_milestones(&other),
+        Err(MoviolaError::Link(_))
+    ));
+    let project = Project {
+        id: "other".to_owned(),
+        folder: other.clone(),
+        title: None,
+    };
     assert!(moviola::timeline(&project, &LinkSettings::default(), &Range::default()).is_err());
     assert!(moviola::portfolio(&[project]).is_err());
     // The folder of the sidecars is a link.
     let snapshots = alpha.join(".regia").join("moviola").join("snapshot");
     fs::rename(&snapshots, root.join("moved")).unwrap();
     assert!(link_folder(&snapshots, &root.join("moved")));
-    assert!(matches!(moviola::snapshot(&alpha, "01JCM100000000000000000000"), Err(MoviolaError::Link(_))));
+    assert!(matches!(
+        moviola::snapshot(&alpha, "01JCM100000000000000000000"),
+        Err(MoviolaError::Link(_))
+    ));
     // A sidecar or a JSONL file that is a link to a file.
     // The link itself, never what it leads to.
-    fs::remove_dir(&snapshots).or_else(|_| fs::remove_file(&snapshots)).unwrap();
+    fs::remove_dir(&snapshots)
+        .or_else(|_| fs::remove_file(&snapshots))
+        .unwrap();
     fs::rename(root.join("moved"), &snapshots).unwrap();
     let sidecar = snapshots.join("01JCM100000000000000000000.json");
     fs::rename(&sidecar, root.join("sidecar.json")).unwrap();
@@ -571,11 +809,17 @@ fn a_link_on_the_way_to_the_moviola_s_files_is_refused() {
         eprintln!("links to files not allowed on this machine: their cases are skipped");
         return;
     }
-    assert!(matches!(moviola::snapshot(&alpha, "01JCM100000000000000000000"), Err(MoviolaError::Link(_))));
+    assert!(matches!(
+        moviola::snapshot(&alpha, "01JCM100000000000000000000"),
+        Err(MoviolaError::Link(_))
+    ));
     let directions = alpha.join(".regia").join("moviola").join("direzioni.jsonl");
     fs::rename(&directions, root.join("direzioni.jsonl")).unwrap();
     assert!(link_file(&directions, &root.join("direzioni.jsonl")));
-    assert!(matches!(moviola::read_directions(&alpha), Err(MoviolaError::Link(_))));
+    assert!(matches!(
+        moviola::read_directions(&alpha),
+        Err(MoviolaError::Link(_))
+    ));
 }
 
 #[test]
@@ -586,7 +830,10 @@ fn a_moviola_that_does_not_read_says_where() {
     let cases = [
         ("{not json\n", "aggregati.jsonl line 1: invalid JSON"),
         ("\n\n[1, 2]\n", "aggregati.jsonl line 3: not a JSON object"),
-        ("{\"task\": \"12\"}\n", "line 1: `task` is not a whole number"),
+        (
+            "{\"task\": \"12\"}\n",
+            "line 1: `task` is not a whole number",
+        ),
         ("{\"round\": 1}\n", "line 1: `task` is missing"),
     ];
     for (text, message) in cases {
@@ -595,25 +842,50 @@ fn a_moviola_that_does_not_read_says_where() {
         assert!(error.contains(message), "{error}");
     }
     fs::write(&file, good).unwrap();
-    let milestones = alpha.join(".regia").join("moviola").join("milestones.jsonl");
+    let milestones = alpha
+        .join(".regia")
+        .join("moviola")
+        .join("milestones.jsonl");
     let text = fs::read_to_string(&milestones).unwrap();
     // A value outside a closed list: the prototype's `registra` refuses it, and the product does not read it.
-    fs::write(&milestones, text.replacen("\"salute\": \"in salute\"", "\"salute\": \"verde\"", 1)).unwrap();
+    fs::write(
+        &milestones,
+        text.replacen("\"salute\": \"in salute\"", "\"salute\": \"verde\"", 1),
+    )
+    .unwrap();
     let error = moviola::read_milestones(&alpha).unwrap_err().to_string();
     assert!(error.contains("`salute` is `verde`"), "{error}");
     // A folder in the place of a file.
     fs::remove_file(&milestones).unwrap();
     fs::create_dir_all(&milestones).unwrap();
-    assert!(matches!(moviola::read_milestones(&alpha), Err(MoviolaError::NotAFile(_))));
+    assert!(matches!(
+        moviola::read_milestones(&alpha),
+        Err(MoviolaError::NotAFile(_))
+    ));
 }
 
 #[test]
 fn text_written_by_agents_reaches_the_view_normalized() {
     let (_, alpha) = copy_of_alpha("text");
-    let milestones = alpha.join(".regia").join("moviola").join("milestones.jsonl");
+    let milestones = alpha
+        .join(".regia")
+        .join("moviola")
+        .join("milestones.jsonl");
     let text = fs::read_to_string(&milestones).unwrap();
-    fs::write(&milestones, text.replacen("First synthetic step", "First\\u202e step\\n\\u001b[31mred", 1)).unwrap();
-    let first = moviola::read_milestones(&alpha).unwrap().into_iter().next().unwrap();
+    fs::write(
+        &milestones,
+        text.replacen(
+            "First synthetic step",
+            "First\\u202e step\\n\\u001b[31mred",
+            1,
+        ),
+    )
+    .unwrap();
+    let first = moviola::read_milestones(&alpha)
+        .unwrap()
+        .into_iter()
+        .next()
+        .unwrap();
     assert_eq!(first.title, "First‹U+202E› step red");
 }
 
@@ -621,12 +893,14 @@ fn text_written_by_agents_reaches_the_view_normalized() {
 /// file that does not read is an error, never the dossier's in its place (#203 of the dossier).
 #[test]
 fn the_links_take_the_tracker_s_configuration_by_the_prototype_s_rule() {
-    let root = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("moviola").join("config");
+    let root = PathBuf::from(env!("CARGO_TARGET_TMPDIR"))
+        .join("moviola")
+        .join("config");
     let _ = fs::remove_dir_all(&root);
     let (state, dossier) = (root.join("state"), root.join("dossier"));
     fs::create_dir_all(&state).unwrap();
     fs::create_dir_all(dossier.join("config")).unwrap();
-    let load = || TrackerConfigV1::load_for_links(Some(&state), Some(&dossier));
+    let load = || TrackerConfigV1::load_for_links(Some(&state), Some(&dossier), None);
     assert!(load().unwrap().is_none());
     let shared = dossier.join("config").join("tracker.json");
     fs::write(&shared, "{not json").unwrap();
@@ -635,10 +909,17 @@ fn the_links_take_the_tracker_s_configuration_by_the_prototype_s_rule() {
                         "project_url": "https://github.com/users/acme/projects/7"});
     fs::write(&shared, config.to_string()).unwrap();
     let read = load().unwrap().unwrap();
-    assert_eq!((read.owner.as_str(), read.project_url.as_deref()), ("acme", Some("https://github.com/users/acme/projects/7")));
+    assert_eq!(
+        (read.owner.as_str(), read.project_url.as_deref()),
+        ("acme", Some("https://github.com/users/acme/projects/7"))
+    );
     fs::write(&shared, json!({"owner": "acme", "repo": "tasks", "project_id": "p", "status_field_id": "f", "status_options": {},
                               "project_url": 7}).to_string()).unwrap();
-    assert_eq!(load().unwrap().unwrap().project_url, None, "a Project that is not a string is none");
+    assert_eq!(
+        load().unwrap().unwrap().project_url,
+        None,
+        "a Project that is not a string is none"
+    );
     fs::write(state.join("tracker.json"), "{}").unwrap();
     assert!(load().is_err(), "a local file that does not read");
 }

@@ -6,25 +6,25 @@
 //! conformance tests compare the calls one by one, and the order of the writes is part of the behaviour.
 //! The prototype reads an issue's node before each write that names it, and so does this module. Each
 //! command records its line in the sessions' log after the checks of the prototype's parser, and before
-//! its first call.
+//! its first call. `task new` and `task move` give the issue its value in the Project's field that mirrors
+//! the project label, as the prototype does (`crate::field`); a failure there is a warning.
 
 use std::time::Duration;
 
 use clap::Parser;
 use clap::builder::PossibleValuesParser;
 use regia_core::{
-    IssueState, Maturity, SignatureRole, Status, Task, Tracker, TrackerBinding, TrackerConfigV1, TrackerError, comment_id,
-    created_issue_number, project_of_labels, sign,
+    FieldIds, IssueState, Maturity, SignatureRole, Status, Task, Tracker, TrackerBinding,
+    TrackerConfigV1, TrackerError, comment_id, created_issue_number, project_of_labels, sign,
 };
 use regia_github::GhTracker;
 use regia_i18n::Catalog;
-use regia_identity::state_dir;
-use regia_runtime::dossier_dir;
 use serde_json::json;
 
 use crate::clock::Clock;
 use crate::comment::{is_this_session_s_step, record_own, session};
 use crate::declare::record_activity;
+use crate::field::mirror_issue;
 use crate::print_json;
 use crate::reads::{parse, python_int};
 
@@ -163,7 +163,9 @@ pub(crate) fn run(command: &str, args: &[String], catalog: &Catalog) -> Option<R
         "task status" => parse::<StatusArgs>(command, args).map(|args| status(&args, catalog)),
         "task unblock" => parse::<UnblockArgs>(command, args).map(|args| unblock(&args, catalog)),
         "task new" => parse::<NewArgs>(command, args).map(|args| new(&args, catalog)),
-        "task maturity" => parse::<MaturityArgs>(command, args).map(|args| maturity(&args, catalog)),
+        "task maturity" => {
+            parse::<MaturityArgs>(command, args).map(|args| maturity(&args, catalog))
+        }
         "task block" => parse::<BlockArgs>(command, args).map(|args| block(&args, catalog)),
         "task parent" => parse::<ParentArgs>(command, args).map(|args| parent(&args, catalog)),
         "task move" => parse::<MoveArgs>(command, args).map(|args| move_task(&args, catalog)),
@@ -176,13 +178,23 @@ pub(crate) fn run(command: &str, args: &[String], catalog: &Catalog) -> Option<R
 /// is read.
 fn maturity(args: &MaturityArgs, catalog: &Catalog) -> Result<u8, String> {
     let number = number_argument("number", &args.number)?;
-    let maturity = Maturity::parse(&args.maturity).ok_or_else(|| format!("unknown maturity `{}`", args.maturity))?;
+    let maturity = Maturity::parse(&args.maturity)
+        .ok_or_else(|| format!("unknown maturity `{}`", args.maturity))?;
     let (binding, tracker) = tracker()?;
     record_activity("task maturity", None, Some(number), catalog);
     let number = issue_number(number)?;
     let label = binding.maturity_label(maturity);
-    tracker.edit_labels(number, label, Some(binding.maturity_label(maturity.other()))).map_err(tracker_error)?;
-    println!("#{number} {}", catalog.message_with("task-maturity-set", "label", label));
+    tracker
+        .edit_labels(
+            number,
+            label,
+            Some(binding.maturity_label(maturity.other())),
+        )
+        .map_err(tracker_error)?;
+    println!(
+        "#{number} {}",
+        catalog.message_with("task-maturity-set", "label", label)
+    );
     Ok(0)
 }
 
@@ -191,12 +203,16 @@ fn block(args: &BlockArgs, catalog: &Catalog) -> Result<u8, String> {
     let number = number_argument("number", &args.number)?;
     let (_, tracker) = tracker()?;
     record_activity("task block", None, Some(number), catalog);
-    let blockers = numbers(&args.by).ok_or_else(|| format!("--by takes numbers separated by commas: '{}'", args.by))?;
+    let blockers = numbers(&args.by)
+        .ok_or_else(|| format!("--by takes numbers separated by commas: '{}'", args.by))?;
     let number = issue_number(number)?;
     for blocker in blockers {
         add_blocker(&tracker, number, issue_number(blocker)?)?;
     }
-    println!("#{number} {}", catalog.message_with("task-blocked", "by", &args.by));
+    println!(
+        "#{number} {}",
+        catalog.message_with("task-blocked", "by", &args.by)
+    );
     Ok(0)
 }
 
@@ -208,15 +224,25 @@ fn parent(args: &ParentArgs, catalog: &Catalog) -> Result<u8, String> {
     let (_, tracker) = tracker()?;
     record_activity("task parent", None, Some(number), catalog);
     let (number, parent) = (issue_number(number)?, issue_number(parent)?);
-    let issue = tracker.all_issues().map_err(tracker_error)?.into_iter().find(|issue| issue.number == number);
+    let issue = tracker
+        .all_issues()
+        .map_err(tracker_error)?
+        .into_iter()
+        .find(|issue| issue.number == number);
     let current = issue.as_ref().and_then(|issue| issue.parent);
     if issue.is_some() && current == Some(parent) {
-        println!("#{number} {}", catalog.message_with("task-parent-already", "parent", &parent.to_string()));
+        println!(
+            "#{number} {}",
+            catalog.message_with("task-parent-already", "parent", &parent.to_string())
+        );
         return Ok(0);
     }
     check_parent_cap(&tracker, parent, current)?;
     link_sub_issue(&tracker, parent, number, false)?;
-    println!("#{number} {}", catalog.message_with("task-parent-set", "parent", &parent.to_string()));
+    println!(
+        "#{number} {}",
+        catalog.message_with("task-parent-set", "parent", &parent.to_string())
+    );
     Ok(0)
 }
 
@@ -224,12 +250,19 @@ fn parent(args: &ParentArgs, catalog: &Catalog) -> Result<u8, String> {
 /// parent, the project's first Objective or `--parent`, unless it is that already.
 fn move_task(args: &MoveArgs, catalog: &Catalog) -> Result<u8, String> {
     let number = number_argument("number", &args.number)?;
-    let parent = args.parent.as_deref().map(|parent| number_argument("--parent", parent)).transpose()?;
-    let (binding, tracker) = tracker()?;
+    let parent = args
+        .parent
+        .as_deref()
+        .map(|parent| number_argument("--parent", parent))
+        .transpose()?;
+    let (binding, tracker, field) = tracker_and_field()?;
     record_activity("task move", Some(&args.project), Some(number), catalog);
     let number = issue_number(number)?;
     let tasks = open_tasks(&tracker, &binding)?;
-    let task = tasks.iter().find(|task| task.number == number).ok_or_else(|| format!("#{number} not found among the open issues"))?;
+    let task = tasks
+        .iter()
+        .find(|task| task.number == number)
+        .ok_or_else(|| format!("#{number} not found among the open issues"))?;
     if task.objective {
         return Err(format!("#{number} is an Objective: it does not move"));
     }
@@ -245,16 +278,22 @@ fn move_task(args: &MoveArgs, catalog: &Catalog) -> Result<u8, String> {
     };
     let old = task.project.clone();
     check_parent_cap(&tracker, parent, task.parent)?;
-    let remove = old.as_deref().filter(|old| !old.is_empty() && *old != project).map(|old| binding.project_label(old));
-    tracker.edit_labels(number, &binding.project_label(project), remove.as_deref()).map_err(tracker_error)?;
+    let remove = old
+        .as_deref()
+        .filter(|old| !old.is_empty() && *old != project)
+        .map(|old| binding.project_label(old));
+    tracker
+        .edit_labels(number, &binding.project_label(project), remove.as_deref())
+        .map_err(tracker_error)?;
     if task.parent != Some(parent) {
         link_sub_issue(&tracker, parent, number, true)?;
     }
-    project_field_not_written(&tracker, &binding, number, project, catalog);
+    mirror_issue(&tracker, &binding, field, number, project, catalog);
     if args.json {
         print_json(&json!({"task": number, "from": old, "to": project, "parent": parent}))?;
     } else {
-        let from = catalog.message_with("task-moved-from", "project", old.as_deref().unwrap_or("-"));
+        let from =
+            catalog.message_with("task-moved-from", "project", old.as_deref().unwrap_or("-"));
         let under = catalog.message_with("task-moved-parent", "parent", &parent.to_string());
         println!("#{number}: {from} → {project}, {under}");
     }
@@ -264,11 +303,19 @@ fn move_task(args: &MoveArgs, catalog: &Catalog) -> Result<u8, String> {
 /// A list of numbers as the prototype reads one: `#` dropped, split on commas, blank pieces skipped, each
 /// piece read by `int()`; `None` if a piece is not a number.
 fn numbers(text: &str) -> Option<Vec<i64>> {
-    text.replace('#', "").split(',').filter(|piece| !regia_core::pystr::strip(piece).is_empty()).map(python_int).collect()
+    text.replace('#', "")
+        .split(',')
+        .filter(|piece| !regia_core::pystr::strip(piece).is_empty())
+        .map(python_int)
+        .collect()
 }
 
 fn joined(numbers: &[i64]) -> String {
-    numbers.iter().map(|number| format!("#{number}")).collect::<Vec<_>>().join(", ")
+    numbers
+        .iter()
+        .map(|number| format!("#{number}"))
+        .collect::<Vec<_>>()
+        .join(", ")
 }
 
 /// `task unblock`: each blocker of the list that blocks the issue is removed, in the list's order; then one
@@ -280,7 +327,9 @@ fn unblock(args: &UnblockArgs, catalog: &Catalog) -> Result<u8, String> {
     let (_, tracker) = tracker()?;
     record_activity("task unblock", None, Some(number), catalog);
     let mut by: Vec<i64> = Vec::new();
-    for blocker in numbers(&args.by).ok_or_else(|| format!("--by takes numbers separated by commas: '{}'", args.by))? {
+    for blocker in numbers(&args.by)
+        .ok_or_else(|| format!("--by takes numbers separated by commas: '{}'", args.by))?
+    {
         if !by.contains(&blocker) {
             by.push(blocker);
         }
@@ -293,12 +342,22 @@ fn unblock(args: &UnblockArgs, catalog: &Catalog) -> Result<u8, String> {
         return Err("--reason cannot be blank".to_owned());
     }
     let number = issue_number(number)?;
-    let current = tracker.blocker_numbers(number).map_err(tracker_error)?.ok_or_else(|| not_found(number))?;
+    let current = tracker
+        .blocker_numbers(number)
+        .map_err(tracker_error)?
+        .ok_or_else(|| not_found(number))?;
     let (mut unblocked, mut not_blocking, mut failure) = (Vec::new(), Vec::new(), None);
     for blocker in by {
-        let Some(found) = current.iter().copied().find(|current| i64::try_from(*current).is_ok_and(|current| current == blocker)) else {
+        let Some(found) = current
+            .iter()
+            .copied()
+            .find(|current| i64::try_from(*current).is_ok_and(|current| current == blocker))
+        else {
             not_blocking.push(blocker);
-            eprintln!("{} #{number}", catalog.message_with("task-not-a-blocker", "blocker", &blocker.to_string()));
+            eprintln!(
+                "{} #{number}",
+                catalog.message_with("task-not-a-blocker", "blocker", &blocker.to_string())
+            );
             continue;
         };
         if let Err(error) = remove_blocker(&tracker, number, found) {
@@ -309,55 +368,103 @@ fn unblock(args: &UnblockArgs, catalog: &Catalog) -> Result<u8, String> {
     }
     let mut id = None;
     if !unblocked.is_empty() {
-        let body = format!("{}: {reason}", catalog.message_with("task-unblock-comment", "blockers", &joined(&unblocked)));
+        let body = format!(
+            "{}: {reason}",
+            catalog.message_with("task-unblock-comment", "blockers", &joined(&unblocked))
+        );
         let session = session();
-        let project = tracker.labels(number).map(|labels| project_of_labels(&labels));
+        let project = tracker
+            .labels(number)
+            .map(|labels| project_of_labels(&labels));
         let clock = Clock::read()?;
         let step_of_this_session = || match &project {
             Ok(Some(project)) => is_this_session_s_step(&clock, project, session.as_deref()),
             _ => false,
         };
-        let role = SignatureRole::of_comment(args.on_behalf_of_owner, !args.on_behalf_of_owner && step_of_this_session(), given);
-        let printed = tracker.add_comment(number, &sign(&body, role, session.as_deref())).map_err(tracker_error)?;
+        let role = SignatureRole::of_comment(
+            args.on_behalf_of_owner,
+            !args.on_behalf_of_owner && step_of_this_session(),
+            given,
+        );
+        let printed = tracker
+            .add_comment(number, &sign(&body, role, session.as_deref()))
+            .map_err(tracker_error)?;
         id = comment_id(regia_core::pystr::strip(&printed));
         if let Some(id) = id
             && let Err(error) = record_own(&clock, id, &project, session.as_deref())
         {
-            eprintln!("{} ({error})", catalog.message_with("comment-id-not-recorded", "id", &id.to_string()));
+            eprintln!(
+                "{} ({error})",
+                catalog.message_with("comment-id-not-recorded", "id", &id.to_string())
+            );
         }
     }
     if let Some(failure) = failure {
         return Err(failure);
     }
     if args.json {
-        print_json(&json!({"number": number, "unblocked": unblocked, "not_blocking": not_blocking, "comment": id}))?;
+        print_json(
+            &json!({"number": number, "unblocked": unblocked, "not_blocking": not_blocking, "comment": id}),
+        )?;
     } else if unblocked.is_empty() {
         println!("#{number}: {}", catalog.message("task-unblock-none"));
     } else {
-        println!("#{number} {}", catalog.message_with("task-unblocked", "blockers", &joined(&unblocked)));
+        println!(
+            "#{number} {}",
+            catalog.message_with("task-unblocked", "blockers", &joined(&unblocked))
+        );
     }
     Ok(0)
 }
 
 /// Removes `blocker` from the blockers of `number`, each read by its node first.
 fn remove_blocker(tracker: &dyn Tracker, number: u64, blocker: u64) -> Result<(), String> {
-    let issue = tracker.issue_node(number).map_err(tracker_error)?.ok_or_else(|| not_found(number))?;
-    let blocking = tracker.issue_node(blocker).map_err(tracker_error)?.ok_or_else(|| not_found(blocker))?;
-    tracker.remove_blocked_by(&issue.id, &blocking.id).map_err(tracker_error)
+    let issue = tracker
+        .issue_node(number)
+        .map_err(tracker_error)?
+        .ok_or_else(|| not_found(number))?;
+    let blocking = tracker
+        .issue_node(blocker)
+        .map_err(tracker_error)?
+        .ok_or_else(|| not_found(blocker))?;
+    tracker
+        .remove_blocked_by(&issue.id, &blocking.id)
+        .map_err(tracker_error)
 }
 
 /// Adds `blocker` to the blockers of `number`, each read by its node first.
 fn add_blocker(tracker: &dyn Tracker, number: u64, blocker: u64) -> Result<(), String> {
-    let issue = tracker.issue_node(number).map_err(tracker_error)?.ok_or_else(|| not_found(number))?;
-    let blocking = tracker.issue_node(blocker).map_err(tracker_error)?.ok_or_else(|| not_found(blocker))?;
-    tracker.add_blocked_by(&issue.id, &blocking.id).map_err(tracker_error)
+    let issue = tracker
+        .issue_node(number)
+        .map_err(tracker_error)?
+        .ok_or_else(|| not_found(number))?;
+    let blocking = tracker
+        .issue_node(blocker)
+        .map_err(tracker_error)?
+        .ok_or_else(|| not_found(blocker))?;
+    tracker
+        .add_blocked_by(&issue.id, &blocking.id)
+        .map_err(tracker_error)
 }
 
 /// Makes `child` a sub-issue of `parent`, each read by its node first, the parent before the child.
-fn link_sub_issue(tracker: &dyn Tracker, parent: u64, child: u64, replace_parent: bool) -> Result<(), String> {
-    let parent_issue = tracker.issue_node(parent).map_err(tracker_error)?.ok_or_else(|| not_found(parent))?;
-    let child_issue = tracker.issue_node(child).map_err(tracker_error)?.ok_or_else(|| not_found(child))?;
-    tracker.add_sub_issue(&parent_issue.id, &child_issue.id, replace_parent).map_err(tracker_error)
+fn link_sub_issue(
+    tracker: &dyn Tracker,
+    parent: u64,
+    child: u64,
+    replace_parent: bool,
+) -> Result<(), String> {
+    let parent_issue = tracker
+        .issue_node(parent)
+        .map_err(tracker_error)?
+        .ok_or_else(|| not_found(parent))?;
+    let child_issue = tracker
+        .issue_node(child)
+        .map_err(tracker_error)?
+        .ok_or_else(|| not_found(child))?;
+    tracker
+        .add_sub_issue(&parent_issue.id, &child_issue.id, replace_parent)
+        .map_err(tracker_error)
 }
 
 /// The sub-issues GitHub lets an issue have, closed ones included (#505 of the dossier).
@@ -365,26 +472,24 @@ const SUB_ISSUE_CAP: u64 = 100;
 
 /// An error if `parent` is at the cap of sub-issues, before any write. The parent the issue has already
 /// adds no child, and is not counted.
-fn check_parent_cap(tracker: &dyn Tracker, parent: u64, current: Option<u64>) -> Result<(), String> {
+fn check_parent_cap(
+    tracker: &dyn Tracker,
+    parent: u64,
+    current: Option<u64>,
+) -> Result<(), String> {
     if current == Some(parent) {
         return Ok(());
     }
-    let count = tracker.sub_issue_count(parent).map_err(tracker_error)?.ok_or_else(|| not_found(parent))?;
+    let count = tracker
+        .sub_issue_count(parent)
+        .map_err(tracker_error)?
+        .ok_or_else(|| not_found(parent))?;
     if count >= SUB_ISSUE_CAP {
-        return Err(format!("#{parent} has {count} sub-issues already, GitHub's cap ({SUB_ISSUE_CAP}): choose another parent; nothing was changed"));
+        return Err(format!(
+            "#{parent} has {count} sub-issues already, GitHub's cap ({SUB_ISSUE_CAP}): choose another parent; nothing was changed"
+        ));
     }
     Ok(())
-}
-
-/// The mirror of the project label in the Project's field is not written by this engine: the issue's node
-/// is read, as the prototype reads it before it looks at the config, and a warning says the label stays
-/// the source.
-fn project_field_not_written(tracker: &dyn Tracker, binding: &TrackerBinding, number: u64, project: &str, catalog: &Catalog) {
-    let label = binding.project_label(project);
-    match tracker.issue_node(number) {
-        Ok(_) => eprintln!("{}", catalog.message_with("task-project-field-not-written", "label", &label)),
-        Err(error) => eprintln!("{} ({error})", catalog.message_with("task-project-field-not-written", "label", &label)),
-    }
 }
 
 /// The open issues, resolved without their statuses: a write needs their labels and links only.
@@ -400,22 +505,37 @@ fn open_tasks(tracker: &dyn Tracker, binding: &TrackerBinding) -> Result<Vec<Tas
 /// `task new`: an issue in the project, under its Objective or `--parent`, with its labels, its status, its
 /// parent and its blockers, in the prototype's order; the parent's cap is checked before the issue exists.
 fn new(args: &NewArgs, catalog: &Catalog) -> Result<u8, String> {
-    let parent = args.parent.as_deref().map(|parent| number_argument("--parent", parent)).transpose()?;
-    let maturity = Maturity::parse(&args.maturity).ok_or_else(|| format!("unknown maturity `{}`", args.maturity))?;
-    let status = Status::parse(&args.status).ok_or_else(|| format!("unknown status `{}`", args.status))?;
-    let (binding, tracker) = tracker()?;
+    let parent = args
+        .parent
+        .as_deref()
+        .map(|parent| number_argument("--parent", parent))
+        .transpose()?;
+    let maturity = Maturity::parse(&args.maturity)
+        .ok_or_else(|| format!("unknown maturity `{}`", args.maturity))?;
+    let status =
+        Status::parse(&args.status).ok_or_else(|| format!("unknown status `{}`", args.status))?;
+    let (binding, tracker, field) = tracker_and_field()?;
     record_activity("task new", Some(&args.project), None, catalog);
     // Checked before the issue exists, so a wrong list leaves no issue without its blockers.
     let blocked_by = match args.blocked_by.as_deref() {
-        Some(list) => numbers(list).ok_or_else(|| format!("--blocked-by takes numbers separated by commas: '{list}'"))?,
+        Some(list) => numbers(list)
+            .ok_or_else(|| format!("--blocked-by takes numbers separated by commas: '{list}'"))?,
         None => Vec::new(),
     };
-    let blocked_by = blocked_by.into_iter().map(issue_number).collect::<Result<Vec<u64>, String>>()?;
+    let blocked_by = blocked_by
+        .into_iter()
+        .map(issue_number)
+        .collect::<Result<Vec<u64>, String>>()?;
     // The last Objective of a project wins, as in the prototype's map.
     let objective = open_tasks(&tracker, &binding)?
         .into_iter()
         .rfind(|task| task.objective && task.project.as_deref() == Some(args.project.as_str()))
-        .ok_or_else(|| format!("unknown project '{}': create it with `project new`", args.project))?;
+        .ok_or_else(|| {
+            format!(
+                "unknown project '{}': create it with `project new`",
+                args.project
+            )
+        })?;
     // A parent of 0 is none, as for the prototype.
     let parent = match parent.filter(|parent| *parent != 0) {
         Some(parent) => issue_number(parent)?,
@@ -426,11 +546,17 @@ fn new(args: &NewArgs, catalog: &Catalog) -> Result<u8, String> {
         Some(file) => read_text(file)?,
         None => args.body.clone(),
     };
-    let labels = [binding.project_label(&args.project), binding.maturity_label(maturity).to_owned()];
-    let printed = tracker.create_issue(&args.title, &body, &labels).map_err(tracker_error)?;
-    let number = created_issue_number(&printed).ok_or_else(|| format!("gh issue create printed no issue's URL: {printed}"))?;
+    let labels = [
+        binding.project_label(&args.project),
+        binding.maturity_label(maturity).to_owned(),
+    ];
+    let printed = tracker
+        .create_issue(&args.title, &body, &labels)
+        .map_err(tracker_error)?;
+    let number = created_issue_number(&printed)
+        .ok_or_else(|| format!("gh issue create printed no issue's URL: {printed}"))?;
     set_status(&tracker, &binding, number, status)?;
-    project_field_not_written(&tracker, &binding, number, &args.project, catalog);
+    mirror_issue(&tracker, &binding, field, number, &args.project, catalog);
     link_sub_issue(&tracker, parent, number, false)?;
     for blocker in blocked_by {
         add_blocker(&tracker, number, blocker)?;
@@ -441,10 +567,18 @@ fn new(args: &NewArgs, catalog: &Catalog) -> Result<u8, String> {
     } else {
         let parts = [
             catalog.message_with("task-created-parent", "parent", &parent.to_string()),
-            catalog.message_with("task-created-status", "status", &catalog.message(&format!("state-{}", status.id()))),
+            catalog.message_with(
+                "task-created-status",
+                "status",
+                &catalog.message(&format!("state-{}", status.id())),
+            ),
             catalog.message(&format!("maturity-{}", maturity.id())),
         ];
-        println!("{} ({}) {url}", catalog.message_with("task-created", "number", &number.to_string()), parts.join(", "));
+        println!(
+            "{} ({}) {url}",
+            catalog.message_with("task-created", "number", &number.to_string()),
+            parts.join(", ")
+        );
     }
     Ok(0)
 }
@@ -457,10 +591,18 @@ fn read_text(file: &str) -> Result<String, String> {
 }
 
 /// The binding of the config, and the tracker it names.
-fn tracker() -> Result<(TrackerBinding, GhTracker), String> {
-    let config = TrackerConfigV1::load(state_dir().as_deref(), dossier_dir().as_deref()).map_err(|error| error.to_string())?;
+pub(crate) fn tracker() -> Result<(TrackerBinding, GhTracker), String> {
+    let (binding, tracker, _) = tracker_and_field()?;
+    Ok((binding, tracker))
+}
+
+/// The binding of the config, the tracker it names, and the ids of the Project's field that mirrors the project
+/// label, for the writes that give an issue its value after their own work.
+fn tracker_and_field() -> Result<(TrackerBinding, GhTracker, FieldIds), String> {
+    let config: TrackerConfigV1 = crate::tracker_config()?;
     let binding = TrackerBinding::new(&config).map_err(|error| error.to_string())?;
-    Ok((binding, GhTracker::new(&config)))
+    let tracker = GhTracker::new(&config);
+    Ok((binding, tracker, config.project_field))
 }
 
 /// An issue's number as the prototype's parser reads it, `int()`.
@@ -473,7 +615,7 @@ fn issue_number(number: i64) -> Result<u64, String> {
     u64::try_from(number).map_err(|_| format!("invalid issue number: {number}"))
 }
 
-fn tracker_error(error: TrackerError) -> String {
+pub(crate) fn tracker_error(error: TrackerError) -> String {
     error.to_string()
 }
 
@@ -485,13 +627,17 @@ fn not_found(number: u64) -> String {
 /// prototype writes it, so a body argv cannot carry is refused before the status changes.
 fn status(args: &StatusArgs, catalog: &Catalog) -> Result<u8, String> {
     let number = number_argument("number", &args.number)?;
-    let status = Status::parse(&args.status).ok_or_else(|| format!("unknown status `{}`", args.status))?;
+    let status =
+        Status::parse(&args.status).ok_or_else(|| format!("unknown status `{}`", args.status))?;
     let given = args.role.as_deref().and_then(SignatureRole::from_word);
     let (binding, tracker) = tracker()?;
     record_activity("task status", None, Some(number), catalog);
     let number = issue_number(number)?;
     // An empty comment is none, as for the prototype.
-    let comment = args.comment.as_deref().filter(|comment| !comment.is_empty());
+    let comment = args
+        .comment
+        .as_deref()
+        .filter(|comment| !comment.is_empty());
     if let Some(comment) = comment {
         inline_body(comment)?;
     }
@@ -499,18 +645,36 @@ fn status(args: &StatusArgs, catalog: &Catalog) -> Result<u8, String> {
     if let Some(comment) = comment {
         let session = session();
         // Read once, before signing; a failure leaves no project, and the comment is signed as by hand.
-        let project = tracker.labels(number).ok().and_then(|labels| project_of_labels(&labels));
+        let project = tracker
+            .labels(number)
+            .ok()
+            .and_then(|labels| project_of_labels(&labels));
         let step_of_this_session = || {
             let clock = Clock::read().ok();
             match (&project, clock) {
-                (Some(project), Some(clock)) => is_this_session_s_step(&clock, project, session.as_deref()),
+                (Some(project), Some(clock)) => {
+                    is_this_session_s_step(&clock, project, session.as_deref())
+                }
                 _ => false,
             }
         };
-        let role = SignatureRole::of_comment(args.on_behalf_of_owner, !args.on_behalf_of_owner && step_of_this_session(), given);
-        tracker.add_comment_inline(number, &sign(comment, role, session.as_deref())).map_err(tracker_error)?;
+        let role = SignatureRole::of_comment(
+            args.on_behalf_of_owner,
+            !args.on_behalf_of_owner && step_of_this_session(),
+            given,
+        );
+        tracker
+            .add_comment_inline(number, &sign(comment, role, session.as_deref()))
+            .map_err(tracker_error)?;
     }
-    println!("#{number} {}", catalog.message_with("task-status-set", "status", &catalog.message(&format!("state-{}", status.id()))));
+    println!(
+        "#{number} {}",
+        catalog.message_with(
+            "task-status-set",
+            "status",
+            &catalog.message(&format!("state-{}", status.id()))
+        )
+    );
     Ok(0)
 }
 
@@ -521,7 +685,10 @@ fn inline_body(body: &str) -> Result<(), String> {
     if body.starts_with('-') {
         return Err(refused("it starts with a dash"));
     }
-    if body.chars().any(|c| c.is_control() && !matches!(c, '\t' | '\n' | '\r')) {
+    if body
+        .chars()
+        .any(|c| c.is_control() && !matches!(c, '\t' | '\n' | '\r'))
+    {
         return Err(refused("it has a control character"));
     }
     if body.len() + SIGNATURE_ROOM > 64 * 1024 {
@@ -533,12 +700,26 @@ fn inline_body(body: &str) -> Result<(), String> {
 /// The status of issue `number`, as the prototype sets it (T10, T11): a closing status closes an open
 /// issue, any other reopens a closed one; then the status field of its item, added to the Project if it
 /// is not there; and for a closing status the same field again after a pause.
-fn set_status(tracker: &dyn Tracker, binding: &TrackerBinding, number: u64, status: Status) -> Result<(), String> {
-    let option = binding.option_id(status).ok_or_else(|| format!("the config binds no option to `{}`", status.id()))?;
-    let issue = tracker.issue_node(number).map_err(tracker_error)?.ok_or_else(|| not_found(number))?;
+pub(crate) fn set_status(
+    tracker: &dyn Tracker,
+    binding: &TrackerBinding,
+    number: u64,
+    status: Status,
+) -> Result<(), String> {
+    let option = binding
+        .option_id(status)
+        .ok_or_else(|| format!("the config binds no option to `{}`", status.id()))?;
+    let issue = tracker
+        .issue_node(number)
+        .map_err(tracker_error)?
+        .ok_or_else(|| not_found(number))?;
     match status.close_reason() {
-        Some(reason) if issue.state == IssueState::Open => tracker.close_issue(&issue.id, reason).map_err(tracker_error)?,
-        None if issue.state == IssueState::Closed => tracker.reopen_issue(&issue.id).map_err(tracker_error)?,
+        Some(reason) if issue.state == IssueState::Open => tracker
+            .close_issue(&issue.id, reason)
+            .map_err(tracker_error)?,
+        None if issue.state == IssueState::Closed => {
+            tracker.reopen_issue(&issue.id).map_err(tracker_error)?
+        }
         _ => {}
     }
     write_status(tracker, &issue.id, option)?;
@@ -551,7 +732,9 @@ fn set_status(tracker: &dyn Tracker, binding: &TrackerBinding, number: u64, stat
 
 fn write_status(tracker: &dyn Tracker, issue: &str, option: &str) -> Result<(), String> {
     let item = tracker.project_item(issue).map_err(tracker_error)?;
-    tracker.set_status_option(&item, option).map_err(tracker_error)
+    tracker
+        .set_status_option(&item, option)
+        .map_err(tracker_error)
 }
 
 #[cfg(test)]

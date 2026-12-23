@@ -13,13 +13,18 @@
 use std::fs;
 use std::path::PathBuf;
 
-use regia_conformance::{Case, CliRun, Recorded, bin_dir, json_diff, lf, read_json, run_case, translate_python};
+use regia_conformance::{
+    Case, CliRun, Recorded, bin_dir, json_diff, lf, read_json, run_case, translate_python,
+};
 use serde_json::{Value, json};
 
 const COMMANDS: [&str; 3] = ["projects", "task show", "task list"];
 
 fn read_cases() -> Vec<Case> {
-    Case::all().into_iter().filter(|case| COMMANDS.contains(&case.command_name().as_str())).collect()
+    Case::all()
+        .into_iter()
+        .filter(|case| COMMANDS.contains(&case.command_name().as_str()))
+        .collect()
 }
 
 fn native(label: &str, case: &Case) -> CliRun {
@@ -29,10 +34,15 @@ fn native(label: &str, case: &Case) -> CliRun {
 /// The issue numbers and the URLs of a text, in order: what both texts say, in different words.
 fn tokens(text: &str) -> Vec<String> {
     let mut out = Vec::new();
-    for word in text.split(|c: char| c.is_whitespace() || matches!(c, '(' | ')' | ',' | ';' | '[' | ']')) {
+    for word in
+        text.split(|c: char| c.is_whitespace() || matches!(c, '(' | ')' | ',' | ';' | '[' | ']'))
+    {
         if word.contains("://") {
             out.push(word.to_owned());
-        } else if let Some(digits) = word.strip_prefix('#').filter(|digits| !digits.is_empty() && digits.bytes().all(|b| b.is_ascii_digit())) {
+        } else if let Some(digits) = word
+            .strip_prefix('#')
+            .filter(|digits| !digits.is_empty() && digits.bytes().all(|b| b.is_ascii_digit()))
+        {
             out.push(format!("#{digits}"));
         }
     }
@@ -44,7 +54,12 @@ fn tokens(text: &str) -> Vec<String> {
 fn native_differences(case: &Case, run: &CliRun, python: Option<&Recorded>) -> Vec<String> {
     let mut out = Vec::new();
     if run.exit != Some(i32::from(case.spec.exit)) {
-        out.push(format!("exit: rust {:?}, python {}; stderr: {}", run.exit, case.spec.exit, run.stderr.trim()));
+        out.push(format!(
+            "exit: rust {:?}, python {}; stderr: {}",
+            run.exit,
+            case.spec.exit,
+            run.stderr.trim()
+        ));
     }
     let stdout = lf(&String::from_utf8_lossy(&run.stdout));
     let recorded = python.cloned().unwrap_or_else(|| case.recorded());
@@ -54,18 +69,35 @@ fn native_differences(case: &Case, run: &CliRun, python: Option<&Recorded>) -> V
             Recorded::Json(value) => value.to_string(),
         };
         if !stdout.is_empty() || !python_stdout.is_empty() {
-            out.push(format!("stdout of an error: rust {stdout:?}, python {python_stdout:?}"));
+            out.push(format!(
+                "stdout of an error: rust {stdout:?}, python {python_stdout:?}"
+            ));
         }
         if run.stderr.trim().is_empty() || case.recorded_stderr().trim().is_empty() {
-            out.push(format!("stderr of an error: rust {:?}, python {:?}", run.stderr, case.recorded_stderr()));
+            out.push(format!(
+                "stderr of an error: rust {:?}, python {:?}",
+                run.stderr,
+                case.recorded_stderr()
+            ));
         }
         return out;
     }
     match &recorded {
-        Recorded::Json(python) => match (serde_json::from_str::<Value>(&stdout), translate_python(&case.command_name(), python)) {
-            (Ok(rust), Ok(python)) => out.extend(json_diff(&rust, &python).into_iter().map(|line| format!("stdout {line}"))),
-            (Err(error), _) => out.push(format!("stdout: rust printed no JSON ({error}): {stdout}")),
-            (_, Err(error)) => out.push(format!("stdout: the table does not cover the prototype's output: {error}")),
+        Recorded::Json(python) => match (
+            serde_json::from_str::<Value>(&stdout),
+            translate_python(&case.command_name(), python),
+        ) {
+            (Ok(rust), Ok(python)) => out.extend(
+                json_diff(&rust, &python)
+                    .into_iter()
+                    .map(|line| format!("stdout {line}")),
+            ),
+            (Err(error), _) => {
+                out.push(format!("stdout: rust printed no JSON ({error}): {stdout}"))
+            }
+            (_, Err(error)) => out.push(format!(
+                "stdout: the table does not cover the prototype's output: {error}"
+            )),
         },
         Recorded::Text(python) => {
             let (rust, python) = (tokens(&stdout), tokens(python));
@@ -75,7 +107,11 @@ fn native_differences(case: &Case, run: &CliRun, python: Option<&Recorded>) -> V
         }
     }
     if run.stderr.trim().is_empty() != case.recorded_stderr().trim().is_empty() {
-        out.push(format!("stderr: rust {:?}, python {:?}", run.stderr, case.recorded_stderr()));
+        out.push(format!(
+            "stderr: rust {:?}, python {:?}",
+            run.stderr,
+            case.recorded_stderr()
+        ));
     }
     out
 }
@@ -83,7 +119,11 @@ fn native_differences(case: &Case, run: &CliRun, python: Option<&Recorded>) -> V
 #[test]
 fn every_read_case_natively_gives_the_prototype_s_output() {
     let cases = read_cases();
-    assert!(cases.len() >= 15, "the read cases are missing: {}", cases.len());
+    assert!(
+        cases.len() >= 15,
+        "the read cases are missing: {}",
+        cases.len()
+    );
     for case in &cases {
         let run = native(&format!("native-{}", case.name), case);
         let diff = native_differences(case, &run, None);
@@ -97,24 +137,41 @@ fn every_read_case_natively_gives_the_prototype_s_output() {
 fn an_altered_recording_is_noticed() {
     let list = Case::named("list-all-graph");
     let run = native("negative-list", &list);
-    let Recorded::Json(python) = list.recorded() else { panic!("list-all-graph is JSON") };
+    let Recorded::Json(python) = list.recorded() else {
+        panic!("list-all-graph is JSON")
+    };
     let mut status = python.clone();
     status[0]["stato"] = json!("Inbox");
     let mut order = python.clone();
     order.as_array_mut().unwrap().swap(0, 1);
     let mut key = python.clone();
     key[0].as_object_mut().unwrap().remove("catena");
-    for (what, altered) in [("a status", status), ("the order", order), ("a missing key", key)] {
-        assert!(!native_differences(&list, &run, Some(&Recorded::Json(altered))).is_empty(), "{what} went unnoticed");
+    for (what, altered) in [
+        ("a status", status),
+        ("the order", order),
+        ("a missing key", key),
+    ] {
+        assert!(
+            !native_differences(&list, &run, Some(&Recorded::Json(altered))).is_empty(),
+            "{what} went unnoticed"
+        );
     }
     let text = Case::named("list-waiting-text");
     let run = native("negative-text", &text);
-    let Recorded::Text(python) = text.recorded() else { panic!("list-waiting-text is text") };
+    let Recorded::Text(python) = text.recorded() else {
+        panic!("list-waiting-text is text")
+    };
     let altered = Recorded::Text(python.replace("#5", "#6"));
-    assert!(!native_differences(&text, &run, Some(&altered)).is_empty(), "an altered number went unnoticed");
+    assert!(
+        !native_differences(&text, &run, Some(&altered)).is_empty(),
+        "an altered number went unnoticed"
+    );
     let mut wrong_exit = text.clone();
     wrong_exit.spec.exit = 1;
-    assert!(!native_differences(&wrong_exit, &run, None).is_empty(), "an altered exit went unnoticed");
+    assert!(
+        !native_differences(&wrong_exit, &run, None).is_empty(),
+        "an altered exit went unnoticed"
+    );
 }
 
 /// A copy of `case` whose responses `change` alters, under the build's folder.
@@ -125,15 +182,24 @@ fn with_responses(case: &Case, label: &str, change: impl FnOnce(&mut Value)) -> 
     let mut responses: Value = read_json(&case.responses_path());
     change(&mut responses);
     fs::write(dir.join("responses.json"), responses.to_string()).unwrap();
-    Case { dir, ..case.clone() }
+    Case {
+        dir,
+        ..case.clone()
+    }
 }
 
 /// `edit` on the body of every Objective in the responses, open lists and lists of every state alike.
 fn edit_objective_bodies(responses: &mut Value, edit: impl Fn(&str) -> String) {
     for key in ["issue_pages", "all_pages"] {
         for page in responses[key].as_array_mut().into_iter().flatten() {
-            for node in page["repository"]["issues"]["nodes"].as_array_mut().into_iter().flatten() {
-                let objective = node["labels"]["nodes"].as_array().is_some_and(|labels| labels.iter().any(|label| label["name"] == "tipo:obiettivo"));
+            for node in page["repository"]["issues"]["nodes"]
+                .as_array_mut()
+                .into_iter()
+                .flatten()
+            {
+                let objective = node["labels"]["nodes"].as_array().is_some_and(|labels| {
+                    labels.iter().any(|label| label["name"] == "tipo:obiettivo")
+                });
                 if objective {
                     node["body"] = json!(edit(node["body"].as_str().unwrap()));
                 }
@@ -151,11 +217,16 @@ fn a_new_line_in_a_registry_does_not_break_projects() {
     let before = native("registry-before", &case);
     assert!(native_differences(&case, &before, None).is_empty());
     let added = with_responses(&case, "registry-line", |responses| {
-        edit_objective_bodies(responses, |body| body.replacen("-->", "a_new_line: by hand, with: colons\n-->", 1));
+        edit_objective_bodies(responses, |body| {
+            body.replacen("-->", "a_new_line: by hand, with: colons\n-->", 1)
+        });
     });
     let after = native("registry-after", &added);
     assert_eq!(after.exit, Some(0), "{}", after.stderr);
-    let (before, after): (Value, Value) = (serde_json::from_slice(&before.stdout).unwrap(), serde_json::from_slice(&after.stdout).unwrap());
+    let (before, after): (Value, Value) = (
+        serde_json::from_slice(&before.stdout).unwrap(),
+        serde_json::from_slice(&after.stdout).unwrap(),
+    );
     let entries = after.as_array().unwrap();
     assert!(!entries.is_empty());
     for (old, new) in before.as_array().unwrap().iter().zip(entries) {
@@ -164,15 +235,27 @@ fn a_new_line_in_a_registry_does_not_break_projects() {
         new.as_object_mut().unwrap().remove("a_new_line");
         assert_eq!(&new, old, "the other keys changed");
     }
-    let Recorded::Json(mut python) = case.recorded() else { panic!("projects-registry is JSON") };
+    let Recorded::Json(mut python) = case.recorded() else {
+        panic!("projects-registry is JSON")
+    };
     python[0]["a_new_line"] = json!("by hand, with: colons");
-    assert_eq!(translate_python("projects", &python).unwrap()[0]["a_new_line"], json!("by hand, with: colons"));
+    assert_eq!(
+        translate_python("projects", &python).unwrap()[0]["a_new_line"],
+        json!("by hand, with: colons")
+    );
     // A hand-written key that lands on a name of the contract is refused on both sides, never merged.
     let clash = with_responses(&case, "registry-clash", |responses| {
-        edit_objective_bodies(responses, |body| body.replacen("-->", "title: by hand\n-->", 1));
+        edit_objective_bodies(responses, |body| {
+            body.replacen("-->", "title: by hand\n-->", 1)
+        });
     });
     let refused = native("registry-clash", &clash);
-    assert_eq!((refused.exit, refused.stdout.is_empty()), (Some(1), true), "{}", refused.stderr);
+    assert_eq!(
+        (refused.exit, refused.stdout.is_empty()),
+        (Some(1), true),
+        "{}",
+        refused.stderr
+    );
     python[0]["title"] = json!("by hand");
     assert!(translate_python("projects", &python).is_err());
 }
@@ -184,27 +267,102 @@ fn the_read_cases_show_what_they_claim() {
     let cases = read_cases();
     let paged = cases.iter().filter(|case| {
         let responses: Value = read_json(&case.responses_path());
-        ["issue_pages", "all_pages"].iter().any(|key| responses[key].as_array().is_some_and(|pages| pages.len() >= 2))
+        ["issue_pages", "all_pages"].iter().any(|key| {
+            responses[key]
+                .as_array()
+                .is_some_and(|pages| pages.len() >= 2)
+        })
     });
     let paged: Vec<&str> = paged.map(|case| case.name.as_str()).collect();
-    assert!(paged.iter().any(|name| name.starts_with("list-")), "no list read in pages: {paged:?}");
-    assert!(paged.iter().any(|name| name.starts_with("show-")), "no show read in pages: {paged:?}");
-    for name in ["list-all-graph", "list-statuses", "show-closed", "show-comments", "show-missing", "projects-registry"] {
-        assert!(cases.iter().any(|case| case.name == name), "{name} is missing");
+    assert!(
+        paged.iter().any(|name| name.starts_with("list-")),
+        "no list read in pages: {paged:?}"
+    );
+    assert!(
+        paged.iter().any(|name| name.starts_with("show-")),
+        "no show read in pages: {paged:?}"
+    );
+    for name in [
+        "list-all-graph",
+        "list-statuses",
+        "show-closed",
+        "show-comments",
+        "show-missing",
+        "projects-registry",
+    ] {
+        assert!(
+            cases.iter().any(|case| case.name == name),
+            "{name} is missing"
+        );
     }
-    let shown = translate_python("task show", &Case::named("show-comments").python_output()).unwrap();
-    let roles: Vec<&str> = shown["comments"].as_array().unwrap().iter().map(|comment| comment["role"].as_str().unwrap()).collect();
+    let shown =
+        translate_python("task show", &Case::named("show-comments").python_output()).unwrap();
+    let roles: Vec<&str> = shown["comments"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|comment| comment["role"].as_str().unwrap())
+        .collect();
     for role in ["titolare", "chat", "worker"] {
-        assert!(roles.contains(&role), "no comment of role {role}: {roles:?}");
+        assert!(
+            roles.contains(&role),
+            "no comment of role {role}: {roles:?}"
+        );
+    }
+    // `task show --since` (#656): the instant of the last edit of the body and whether it is after `--since`,
+    // for a body never edited, edited after it and edited before it.
+    for (name, edited, after) in [
+        ("show-since-json-unedited", Value::Null, false),
+        (
+            "show-since-json-edited-after",
+            json!("2026-01-09T10:00:00Z"),
+            true,
+        ),
+        (
+            "show-since-json-edited-before",
+            json!("2026-01-06T10:00:00Z"),
+            false,
+        ),
+    ] {
+        let shown = translate_python("task show", &Case::named(name).python_output()).unwrap();
+        assert_eq!(shown["body_edited_at"], edited, "{name}");
+        assert_eq!(shown["body_edited_after_since"], json!(after), "{name}");
     }
     // `TestTaskListJson.test_json_espone_createdAt_e_closedAt_e_i_campi_di_prima` of the dossier: both dates,
     // a closed issue's too, and no body in a list.
-    let listed = translate_python("task list", &Case::named("list-all-graph").python_output()).unwrap();
-    let closed = listed.as_array().unwrap().iter().find(|task| task["state"] == "CLOSED").expect("a closed issue");
-    assert!(closed["closed_at"].is_string() && closed["created_at"].is_string(), "{closed}");
-    assert!(listed.as_array().unwrap().iter().all(|task| task.get("body").is_none() && task.get("updated_at").is_some()));
-    let projects = translate_python("projects", &Case::named("projects-registry").python_output()).unwrap();
-    for key in ["folder", "playbook", "priority", "wip", "auto_defaults", "repo", "products"] {
+    let listed =
+        translate_python("task list", &Case::named("list-all-graph").python_output()).unwrap();
+    let closed = listed
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|task| task["state"] == "CLOSED")
+        .expect("a closed issue");
+    assert!(
+        closed["closed_at"].is_string() && closed["created_at"].is_string(),
+        "{closed}"
+    );
+    assert!(
+        listed
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|task| task.get("body").is_none() && task.get("updated_at").is_some())
+    );
+    let projects = translate_python(
+        "projects",
+        &Case::named("projects-registry").python_output(),
+    )
+    .unwrap();
+    for key in [
+        "folder",
+        "playbook",
+        "priority",
+        "wip",
+        "auto_defaults",
+        "repo",
+        "products",
+    ] {
         assert!(projects[0].get(key).is_some(), "the registry has no {key}");
     }
 }

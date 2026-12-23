@@ -12,8 +12,8 @@ memo-already = Hai già deciso { $choice }. Se cambi, scrivo un nuovo commento c
 memo-deferred = L'hai rimandata: resta per i prossimi giornalieri. Puoi decidere anche adesso.
 memo-proof-open = Apri il file
 memo-will-write = Che cosa scriverà
-memo-will-comment = un commento firmato «Decisione: { $choice }»
-memo-will-comment-again = un nuovo commento firmato «Decisione: { $choice }»
+memo-will-comment = Un commento firmato per te, come sarà scritto:
+memo-will-comment-again = Un nuovo commento firmato per te, come sarà scritto:
 memo-will-restart = il task riparte con questa scelta (stato { $state })
 memo-will-close = il task si chiude (stato { $state })
 memo-will-nothing = Niente, finché non scegli.
@@ -36,3 +36,30 @@ proposal-approve = Approva
 proposal-discard = Scarta
 session-road-A = Apri la sessione con me, in una chat
 session-road-B = Rispondi qui alle prime tre lacune
+
+## «Copy for chat» (#477): the pack's first line, with the task as the core writes it: project · #N (state, day).
+memo-pack-head = { -product } · { $task }
+
+## The native confirmation of an irreversible decision (#477, threat model §3.8): the core writes it from the task it read
+## again, never from what the webview sent. { $body } is the comment as it will be written; { $status } a state's name.
+decide-confirm-title = Una decisione irreversibile
+decide-confirm-comment = Scrive il commento firmato: { $body }
+decide-confirm-status = Poi lo stato: { $status }
+decide-confirm-no-status = Lo stato resta com'è.
+decide-confirm-question = La spec dice che non si può annullare. Procedo?
+
+## The memo's pane in the app (#477): its link back, its states, and what a choice writes when the core writes nothing.
+memo-back = Torna al brief
+memo-loading = Leggo il task…
+memo-error = Il task non è stato letto:
+memo-none = Nessun memo: rispondi con parole tue.
+memo-question-many = Questo memo fa più domande: rispondi con parole tue.
+memo-confirm-words = Decidi con le tue parole
+memo-will-chat = Niente qui: la sessione si apre in una chat.
+memo-will-status-same = Lo stato resta com'è.
+memo-blocks = Che cosa sblocca
+memo-copy = Copia per la chat
+memo-copy-failed = Non copiato: gli appunti del sistema non hanno risposto.
+memo-next = Avanti
+memo-discuss-copy = Discutiamone: copia per la chat
+memo-discussed = Copiato per la chat. Resta in coda.

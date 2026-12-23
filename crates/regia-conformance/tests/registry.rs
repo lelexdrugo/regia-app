@@ -10,23 +10,57 @@ use regia_core::{Registry, registry_with};
 const VECTORS: [(&str, &[(&str, &str)]); 11] = [
     ("<!--regia:progetto\nid: a\n-->", &[("id", "a")]),
     ("<!--  regia:progetto  id: inline -->", &[("id", "inline")]),
-    ("<!-- regia:progetto\r\nid: a\r\ncartella: b\r\n-->", &[("id", "a"), ("cartella", "b")]),
-    ("<!-- regia:progetto\u{1c}id: x\u{1d}wip: 2\u{1f} -->", &[("id", "x"), ("wip", "2")]),
-    ("<!-- regia:progetto\nid: a\u{2028}wip: 3\u{85}prodotti: x/y\n-->", &[("id", "a"), ("wip", "3"), ("prodotti", "x/y")]),
+    (
+        "<!-- regia:progetto\r\nid: a\r\ncartella: b\r\n-->",
+        &[("id", "a"), ("cartella", "b")],
+    ),
+    (
+        "<!-- regia:progetto\u{1c}id: x\u{1d}wip: 2\u{1f} -->",
+        &[("id", "x"), ("wip", "2")],
+    ),
+    (
+        "<!-- regia:progetto\nid: a\u{2028}wip: 3\u{85}prodotti: x/y\n-->",
+        &[("id", "a"), ("wip", "3"), ("prodotti", "x/y")],
+    ),
     ("<!-- regia:progettoX\nid: a\n-->", &[("id", "a")]),
-    ("<!-- regia:progetto\n\u{a0}id\u{a0}:\u{a0}v\u{a0}\n: empty key\nno colon\n-->", &[("id", "v"), ("", "empty key")]),
-    ("<!-- other -->\n<!-- regia:progetto\nid: z\n-->\n<!-- regia:progetto\nid: second\n-->", &[("id", "z")]),
-    ("<!-- regia:progetto\nid: a\nid: b\ncartella: c\nid: d\n-->", &[("id", "d"), ("cartella", "c")]),
+    (
+        "<!-- regia:progetto\n\u{a0}id\u{a0}:\u{a0}v\u{a0}\n: empty key\nno colon\n-->",
+        &[("id", "v"), ("", "empty key")],
+    ),
+    (
+        "<!-- other -->\n<!-- regia:progetto\nid: z\n-->\n<!-- regia:progetto\nid: second\n-->",
+        &[("id", "z")],
+    ),
+    (
+        "<!-- regia:progetto\nid: a\nid: b\ncartella: c\nid: d\n-->",
+        &[("id", "d"), ("cartella", "c")],
+    ),
     ("<!-- regia:progetto\nid: never closed\n", &[]),
     ("<!-- regia:progetto\nnota: a --> b\n-->", &[("nota", "a")]),
 ];
 
 /// What `registro_con(body, {key: value})` gave, on the prototype at `9cda78f`.
 const WRITES: [(&str, (&str, &str), &str); 4] = [
-    ("x\n<!-- regia:progetto\nid: a\nwip: 2\n\n-->\ny", ("wip", "3"), "x\n<!-- regia:progetto\nid: a\nwip: 3\n\n-->\ny"),
-    ("x\n<!-- regia:progetto\nid: a\nwip: 2\n\n-->\ny", ("nuova", "v"), "x\n<!-- regia:progetto\nid: a\nwip: 2\nnuova: v\n\n-->\ny"),
-    ("<!-- regia:progetto-->", ("k", "v"), "<!-- regia:progettok: v\n-->"),
-    ("<!-- regia:progetto\nwip: 1\nwip: 2\n-->", ("wip", "9"), "<!-- regia:progetto\nwip: 9\nwip: 2\n-->"),
+    (
+        "x\n<!-- regia:progetto\nid: a\nwip: 2\n\n-->\ny",
+        ("wip", "3"),
+        "x\n<!-- regia:progetto\nid: a\nwip: 3\n\n-->\ny",
+    ),
+    (
+        "x\n<!-- regia:progetto\nid: a\nwip: 2\n\n-->\ny",
+        ("nuova", "v"),
+        "x\n<!-- regia:progetto\nid: a\nwip: 2\nnuova: v\n\n-->\ny",
+    ),
+    (
+        "<!-- regia:progetto-->",
+        ("k", "v"),
+        "<!-- regia:progettok: v\n-->",
+    ),
+    (
+        "<!-- regia:progetto\nwip: 1\nwip: 2\n-->",
+        ("wip", "9"),
+        "<!-- regia:progetto\nwip: 9\nwip: 2\n-->",
+    ),
 ];
 
 fn entries(registry: &Registry) -> Vec<(String, String)> {
@@ -34,7 +68,10 @@ fn entries(registry: &Registry) -> Vec<(String, String)> {
 }
 
 fn owned(pairs: &[(&str, &str)]) -> Vec<(String, String)> {
-    pairs.iter().map(|(key, value)| ((*key).to_owned(), (*value).to_owned())).collect()
+    pairs
+        .iter()
+        .map(|(key, value)| ((*key).to_owned(), (*value).to_owned()))
+        .collect()
 }
 
 #[test]
@@ -43,7 +80,11 @@ fn the_registry_reads_as_the_prototype_s() {
         assert_eq!(entries(&Registry::parse(body)), owned(expected), "{body:?}");
     }
     for (body, (key, value), expected) in WRITES {
-        assert_eq!(registry_with(body, &[(key, value)]).as_deref(), Some(expected), "{body:?}");
+        assert_eq!(
+            registry_with(body, &[(key, value)]).as_deref(),
+            Some(expected),
+            "{body:?}"
+        );
     }
     assert_eq!(registry_with("no block here", &[("k", "v")]), None);
 }
@@ -60,10 +101,13 @@ fn a_key_written_twice_does_not_read_back_what_was_written() {
 /// Whitespace of Python that is not a line break, inside a line.
 const BLANKS: [char; 6] = [' ', '\t', '\u{1f}', '\u{a0}', '\u{2000}', '\u{3000}'];
 /// Line breaks of Python's `splitlines`, `\r\n` as one.
-const BREAKS: [&str; 9] = ["\n", "\r\n", "\r", "\u{0b}", "\u{0c}", "\u{1c}", "\u{1e}", "\u{85}", "\u{2028}"];
+const BREAKS: [&str; 9] = [
+    "\n", "\r\n", "\r", "\u{0b}", "\u{0c}", "\u{1c}", "\u{1e}", "\u{85}", "\u{2028}",
+];
 
 fn blank() -> impl Strategy<Value = String> {
-    prop::collection::vec(prop::sample::select(BLANKS.to_vec()), 0..3).prop_map(|chars| chars.into_iter().collect())
+    prop::collection::vec(prop::sample::select(BLANKS.to_vec()), 0..3)
+        .prop_map(|chars| chars.into_iter().collect())
 }
 
 /// A key: no colon, no blank at its ends, never a line break.
@@ -78,7 +122,13 @@ fn value() -> impl Strategy<Value = String> {
 
 #[derive(Debug, Clone)]
 enum Line {
-    Entry { key: String, value: String, before: String, around: String, after: String },
+    Entry {
+        key: String,
+        value: String,
+        before: String,
+        around: String,
+        after: String,
+    },
     Noise(String),
 }
 
@@ -95,7 +145,13 @@ fn body(lines: &[Line], breaks: &[&str]) -> String {
     let mut block = String::from("<!-- regia:progetto\n");
     for (i, line) in lines.iter().enumerate() {
         match line {
-            Line::Entry { key, value, before, around, after } => block.push_str(&format!("{before}{key}{around}:{around}{value}{after}")),
+            Line::Entry {
+                key,
+                value,
+                before,
+                around,
+                after,
+            } => block.push_str(&format!("{before}{key}{around}:{around}{value}{after}")),
             Line::Noise(text) => block.push_str(text),
         }
         block.push_str(breaks[i % breaks.len()]);

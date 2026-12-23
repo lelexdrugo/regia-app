@@ -1,9 +1,9 @@
 // The brief (#476): what the queue shows of the core's brief, read on the page against harness/brief.json. The order
 // is the fixture's, group by group, as no field sorts it; the due marks and the measures are the core's; each
-// warning of the controller shows its own cause (#439/D16); a section this version does not read says so; every
+// warning of the controller shows its own cause (#439/D16); a section this version does not read is not drawn (#824); every
 // block says its state; `data-brief` marks the first brief on screen; Retry reads again; hostile text stays text.
 // The negative controls: the same fixture sorted by number, as a view that orders would show it; the prototype's
-// stopped line with its one cause; the brief without `not_ported`, as a view that shows an absence; the control
+// stopped line with its one cause; a page that draws the blocks it does not read; the control
 // page, which has no brief at all.
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -41,11 +41,10 @@ const READ = `(() => {
   };
 })()`;
 
-/** The variants of a select message of the brief's catalog, by key: `brief-not-ported` has one per section. */
-function variants(ui, language, id) {
-  const source = readFileSync(join(ui, "../../crates/regia-i18n/locales", language, "brief.ftl"), "utf8");
-  const block = source.split(`${id} = `)[1]?.split(/\n(?=\S)/)[0] ?? "";
-  return Object.fromEntries([...block.matchAll(/\*?\[(\w+)\] (.+)/g)].map((match) => [match[1], match[2].trim()]));
+/** The heading of each block the core may not read, by its name in `not_ported`. */
+function blockHeadings(ui, language) {
+  const words = messages(ui, language);
+  return { controller: words["brief-controller"], dossier: words["brief-dossiers"], outside_tracker: words["brief-offtracker"] };
 }
 
 /** The day of the app's due marks, as lib/brief.ts writes it. */
@@ -84,14 +83,10 @@ function causes(page, brief) {
   return reasons.filter(Boolean).filter((reason) => !page.alerts.some((alert) => alert.includes(reason))).map((reason) => `no line with its cause: ${reason.slice(0, 50)}`);
 }
 
-/** A note in the place of each section the fixture names as not read, and none for the others. */
-function unported(page, brief, notes) {
-  const problems = [];
-  for (const [section, note] of Object.entries(notes)) {
-    const named = brief.not_ported.includes(section === "other" ? "outside_tracker" : section);
-    if (named !== page.all.includes(note)) problems.push(`${section}: ${named ? "not said" : "said, but it is read"}`);
-  }
-  return problems;
+/** No block for a section the fixture names as not read: the app shows what it has, not what it lacks (#824). */
+function unported(page, brief, headings) {
+  const drawn = page.groups.map((group) => group.heading);
+  return brief.not_ported.filter((section) => drawn.includes(headings[section])).map((section) => `${section}: drawn, but it is not read`);
 }
 
 export const brief = {
@@ -139,10 +134,10 @@ export const brief = {
     check("demo: each warning of the controller with its own cause", causes(demoPage, fixtures.demo));
     check("worst: each warning of the controller with its own cause", causes(worstPage, fixtures.worst));
 
-    // Sections this version does not read: said in their place, from not_ported.
-    const notes = variants(ui, "en", "brief-not-ported");
+    // Sections this version does not read: no block, no note (#824).
+    const headings = blockHeadings(ui, "en");
     for (const data of ["one", "empty", "demo"]) {
-      check(`${data}: not_ported said in place`, unported(await read(`#/brief?data=${data}&lang=en`), fixtures[data], notes));
+      check(`${data}: no block for what is not read`, unported(await read(`#/brief?data=${data}&lang=en`), fixtures[data], headings));
     }
 
     // Every block in every state, and the marker of the first brief.
@@ -196,7 +191,7 @@ export const brief = {
     const controls = [
       ["a view that orders by number", order(await read("#/brief?data=worst&lang=en&sort=number"), fixtures.worst)],
       ["the prototype's stopped line, one cause for all", causes(await read("#/stopped?data=worst&lang=en"), fixtures.worst)],
-      ["a view that shows an absence", unported(await read("#/brief?data=one&lang=en&ported=all"), fixtures.one, notes)],
+      ["a page that draws the blocks it does not read", unported({ groups: Object.values(headings).map((heading) => ({ heading })) }, fixtures.one, headings)],
       ["the control page: no marker", (await read("#/control?data=planted&lang=en")).marker === null ? ["no marker"] : []],
     ];
 

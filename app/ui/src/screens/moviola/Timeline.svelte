@@ -5,18 +5,34 @@
   // Titles and directions' ids are text from others: in the DOM they sit in data-raw, on the Canvas they are drawn.
   // Beside the stage, the frame of the moment chosen (Frame.svelte, #487): it follows the stage's selection, and
   // reads the moment's sidecar with `get_snapshot`, keeping only the answer for the moment still chosen.
+  // The overview (#598): the filters under the search, which compose with it into one selection, one count and one
+  // «Clear the filters»; the strip «time window» above the stage, which moves its camera; the project at the
+  // playhead under it; and, while no moment is open, the project's directions in the frame's place.
+  // The level of detail (#489): zoomed out, the stage draws each lane's moments in groups, and a line under it says
+  // how many moments the groups in view hold, so no moment leaves the view without a word.
+  // The list of moments (#490): the canvas is a listbox of every moment the filters keep, a window of it in the page,
+  // the moment chosen named with aria-activedescendant (lib/moviola/listbox.ts), and at the zoom of groups each group
+  // named once (#489/V9). While the stage has the focus the list says the moment chosen, so the status line and the
+  // panel at the playhead stop speaking; a hidden line says when the level of detail changes. Under the panel at the
+  // playhead, the story as text (StoryText.svelte), the prototype's `esporta` in the page.
   import { onMount, tick, untrack } from "svelte";
 
   import type { Catalog } from "../../lib/i18n";
   import type { CanvasText } from "../../lib/moviola/canvas2d";
+  import { type Filters as FilterState, filtering, fromAddress, NO_FILTERS, visible } from "../../lib/moviola/filters";
   import { frame as frameOf, type Notes } from "../../lib/moviola/frame";
-  import { type Model, prepare } from "../../lib/moviola/model";
+  import { type Model, prepare, stateAt } from "../../lib/moviola/model";
   import { isEmpty, type Names, parseQuery, search, stepWithin } from "../../lib/moviola/search";
-  import { Stage } from "../../lib/moviola/stage";
+  import { type GroupsShown, Stage, type ViewRange } from "../../lib/moviola/stage";
+  import { listText, type ListMode } from "../../lib/moviola/listbox";
   import { day, dayKey, KIND_ID, LANE_ID, laneName, timecode } from "../../lib/moviola/text";
   import type { MoviolaSource, Snapshot } from "../../lib/moviola/types";
   import { href } from "../../lib/route";
+  import AtDate, { type Decisions } from "./AtDate.svelte";
+  import Directions from "./Directions.svelte";
+  import Filters from "./Filters.svelte";
   import Frame from "./Frame.svelte";
+  import StoryText from "./StoryText.svelte";
 
   interface Props {
     strings: Catalog;
@@ -26,24 +42,41 @@
     moment?: string | null;
     /** The search the address asks for, if any. */
     query?: string | null;
+    /** The filters' mode, the kinds hidden and the lane chosen, as the address asks for them (#598). */
+    filterMode?: string | null;
+    hide?: string | null;
+    lane?: string | null;
     /** The project's name, when the portfolio was read: otherwise its id. */
     name: string;
     /** Off only for the harness's negative control of the themes. */
     observeTheme?: boolean;
+    /** The list of moments as the product has it, or a negative control of the harness. */
+    listMode?: ListMode;
     onsettled?: () => void;
   }
 
-  let { strings, source, project, moment = null, query = null, name, observeTheme = true, onsettled }: Props = $props();
+  let { strings, source, project, moment = null, query = null, filterMode = null, hide = null, lane = null, name, observeTheme = true, listMode = "window", onsettled }: Props =
+    $props();
 
   type State = { kind: "loading" } | { kind: "ready"; model: Model } | { kind: "failed"; reason: string };
   let view: State = $state({ kind: "loading" });
   let host: HTMLElement | undefined = $state();
   let canvas: HTMLCanvasElement | undefined = $state();
+  let strip: HTMLCanvasElement | undefined = $state();
   let stage: Stage | null = $state.raw(null);
-  // What the DOM shows of the stage: the playhead, its place on the range, and the selection.
+  // What the DOM shows of the stage: the playhead, its place on the range, the selection, the part in view.
   let t = $state(0);
   let range = $state(0);
   let selected = $state(-1);
+  let shown: ViewRange | null = $state(null);
+  let grouped = $state<GroupsShown | null>(null);
+  const groupsSaid = $derived(grouped ? strings.message("moviola-groups", { moments: grouped.moments, groups: grouped.groups }) : "");
+  // The stage holds the focus: the list says the moment chosen, and the live lines keep quiet (#490). The hidden line
+  // says when the stage starts or stops drawing groups, and nothing else.
+  let onStage = $state(false);
+  let levelSaid = $state("");
+  let wasGrouped: boolean | null = null;
+  const listing = $derived(listMode !== "none");
   // The sidecar of the moment chosen: only the answer for the one still chosen counts.
   let notes: Notes = $state({ kind: "loading" });
   let snapshot: Snapshot | null = $state.raw(null);
@@ -79,6 +112,22 @@
 
   const current = $derived.by(() => (view.kind === "ready" && selected >= 0 ? frameOf(view.model, selected, snapshot) : null));
 
+  // The filters (#598) and the lane chosen in the overview, from the address at first.
+  let filters: FilterState = $state(untrack(() => fromAddress(filterMode, hide)));
+  let chosen = $state(-1);
+  const kept = $derived.by(() => (view.kind === "ready" && filtering(filters) ? view.model.nodes.map((node) => visible(node, filters)) : null));
+
+  function laneIndex(model: Model, id: string | null): number {
+    return id === null ? -1 : model.lanes.findIndex((l) => l.id === id);
+  }
+
+  $effect(() => {
+    const made = stage;
+    const mask = kept;
+    const lane = chosen;
+    made?.setEmphasis(mask, lane);
+  });
+
   /** The moment an address names: chosen on the stage, its notes read. */
   async function open(made: Stage, model: Model, id: string | null): Promise<void> {
     const node = id ? model.byId.get(id) : undefined;
@@ -89,15 +138,19 @@
     await tick();
   }
 
-  // Another moment or search in the address, once the stage is drawn: the screen has drawn when its notes are in.
+  // Another moment, search or filter in the address, once the stage is drawn: the screen has drawn when its notes
+  // are in.
   $effect(() => {
     const id = moment;
     const wanted = query;
+    const asking = [filterMode, hide, lane] as const;
     if (drawn && stage && view.kind === "ready") {
       const made = stage;
       const model = view.model;
       untrack(() => {
         text = wanted ?? "";
+        filters = fromAddress(asking[0], asking[1]);
+        chosen = laneIndex(model, asking[2]);
         void open(made, model, id).then(() => onsettled?.());
       });
     }
@@ -109,12 +162,16 @@
   }
 
   // The search (#397/D12): a word or a #number; Esc empties it, Enter opens the first moment found, «Clear the
-  // filters» empties it from the list. It lives with the screen: leaving the project forgets it.
+  // filters» empties it and the filters. It lives with the screen: leaving the project forgets it.
   let text = $state(untrack(() => query ?? ""));
   let field: HTMLInputElement | undefined = $state();
   const parsed = $derived(parseQuery(text));
   const searching = $derived(!isEmpty(parsed));
   const found = $derived.by(() => (view.kind === "ready" ? search(view.model, parsed, names(strings, view.model)) : []));
+  /** The moments the search finds that the filters keep: the one selection the screen counts and walks. */
+  const hits = $derived(kept ? found.filter((node) => kept[node.index]) : found);
+  const narrowing = $derived(searching || filtering(filters));
+  const counted = $derived.by(() => (view.kind !== "ready" ? 0 : searching ? hits.length : kept ? kept.filter(Boolean).length : view.model.nodes.length));
 
   function names(catalog: Catalog, model: Model): Names {
     return {
@@ -123,8 +180,10 @@
     };
   }
 
-  /** Why nothing is found: the one task no moment names, or what the search looks at. */
+  /** Why nothing is found: the filters hide what the search finds, the one task no moment names, or what the search
+   * looks at. */
   function none(): string {
+    if (found.length > 0) return strings.message("moviola-filter-hidden");
     const only = parsed.words.length === 0 && parsed.tasks.length === 1 ? parsed.tasks[0] : undefined;
     return only !== undefined ? strings.message("moviola-search-none-task", { task: String(only) }) : strings.message("moviola-search-none", { query: text.trim() });
   }
@@ -141,7 +200,7 @@
       text = "";
     } else if (event.key === "Enter") {
       event.preventDefault();
-      const first = found[0];
+      const first = hits[0];
       if (first) choose(first.index);
     }
   }
@@ -151,8 +210,16 @@
     field?.focus();
   }
 
-  // `/` finds a moment, `,` and `.` walk the moments, within the search when there is one. Only when no field holds
-  // the focus, no modifier is held and no dialog is open, as the shell's own letters.
+  /** «Clear the filters» (`azzera i filtri` of the prototype, the search's of #487): the search and every filter go,
+   * the mode stays. */
+  function clearAll(): void {
+    text = "";
+    filters = { ...NO_FILTERS, mode: filters.mode };
+    field?.focus();
+  }
+
+  // `/` finds a moment, `,` and `.` walk the moments, within the search and the filters when there are some. Only
+  // when no field holds the focus, no modifier is held and no dialog is open, as the shell's own letters.
   function keys(event: KeyboardEvent): void {
     const target = event.target instanceof HTMLElement ? event.target : null;
     if (event.ctrlKey || event.metaKey || event.altKey || document.querySelector("dialog[open]")) return;
@@ -165,7 +232,7 @@
       event.preventDefault();
       const direction = event.key === "." ? 1 : -1;
       if (searching) {
-        const next = stepWithin(found, stage.selected, direction);
+        const next = stepWithin(hits, stage.selected, direction);
         if (next) stage.select(next.index);
       } else {
         stage.step(direction);
@@ -187,6 +254,7 @@
     try {
       const model = prepare(await source.timeline(project));
       t = model.t1;
+      chosen = laneIndex(model, lane);
       view = { kind: "ready", model };
     } catch (error) {
       view = { kind: "failed", reason: String(error) };
@@ -206,11 +274,23 @@
     const made = new Stage(host, canvas, model, {
       text: untrack(() => words(strings, model)),
       dayKey,
+      ...(strip ? { strip } : {}),
       observeTheme: untrack(() => observeTheme),
+      list: untrack(() => listText(strings, model)),
+      listMode: untrack(() => listMode),
       onchange: (moved) => {
         t = moved.t;
         range = moved.rangeValue();
+        // A moment chosen lets the lane go, as the prototype's address of a moment has no direction.
+        if (moved.selected >= 0 && moved.selected !== selected) chosen = -1;
         selected = moved.selected;
+      },
+      onview: (part) => (shown = part),
+      ongroups: (groups) => {
+        grouped = groups;
+        const now = groups !== null;
+        if (wasGrouped !== null && now !== wasGrouped) levelSaid = strings.message(now ? "moviola-list-level-groups" : "moviola-list-level-detail");
+        wasGrouped = now;
       },
     });
     stage = made;
@@ -231,7 +311,39 @@
     const catalog = strings;
     if (stage && view.kind === "ready") {
       stage.setText(words(catalog, view.model));
+      stage.setListText(listText(catalog, view.model));
     }
+  });
+
+  // The project at the playhead (#598): its last moment's open decisions, read once per moment and kept; an answer
+  // for a moment no longer the last is dropped, and nothing waits for it.
+  const at = $derived.by(() => (view.kind === "ready" ? stateAt(view.model, t) : null));
+  const sidecars = new Map<string, Decisions>();
+  let decisions: Decisions = $state({ kind: "none" });
+  $effect(() => {
+    const last = at?.last ?? null;
+    if (!last) {
+      decisions = { kind: "none" };
+      return;
+    }
+    const id = last.milestone.id;
+    untrack(() => {
+      const known = sidecars.get(id);
+      decisions = known ?? { kind: "loading" };
+      if (known) return;
+      sidecars.set(id, { kind: "loading" });
+      source.snapshot(project, id).then(
+        (answer) => {
+          const got: Decisions = { kind: "ready", list: answer?.open_decisions ?? [] };
+          sidecars.set(id, got);
+          if (at?.last?.milestone.id === id) decisions = got;
+        },
+        () => {
+          sidecars.set(id, { kind: "failed" });
+          if (at?.last?.milestone.id === id) decisions = { kind: "failed" };
+        },
+      );
+    });
   });
 
   function count(model: Model): { n: number; lanes: number } {
@@ -240,6 +352,12 @@
 
   function scrub(event: Event): void {
     stage?.setRange(Number((event.currentTarget as HTMLInputElement).value));
+  }
+
+  /** The window the stage shows, as the prototype's strip writes it: the whole story, or from one instant to another. */
+  function windowText(model: Model, part: ViewRange | null): string {
+    if (!part || part.whole) return strings.message("moviola-window-whole", { from: timecode(strings, model.t0), to: timecode(strings, model.t1) });
+    return strings.message("moviola-window-range", { from: timecode(strings, part.from), to: timecode(strings, part.to) });
   }
 
   onMount(read);
@@ -287,7 +405,7 @@
           autocomplete="off"
           spellcheck="false"
           aria-label={strings.message("moviola-search")}
-          aria-describedby={searching ? "moviola-found" : undefined}
+          aria-describedby={narrowing ? "moviola-found" : undefined}
           placeholder={strings.message("moviola-search-placeholder")}
           onkeydown={searchKeys}
         />
@@ -297,19 +415,21 @@
           </button>
         {/if}
       </span>
-      {#if searching}
-        <span class="faint" id="moviola-found" aria-live="polite">{strings.message("moviola-search-count", { n: found.length, total: model.nodes.length })}</span>
+      {#if narrowing}
+        <span class="faint" id="moviola-found" aria-live="polite" data-count={counted}>{strings.message("moviola-search-count", { n: counted, total: model.nodes.length })}</span>
+        <button type="button" class="btn" id="moviola-clear" onclick={clearAll}>{strings.message("moviola-filter-clear")}</button>
       {/if}
     </div>
+    <Filters {strings} {model} {filters} onchange={(next) => (filters = next)} />
     <div class="moviola-body">
     <div class="moviola-main">
     <!-- The moments found come right after the field: Tab goes from the search to them, then to the stage. -->
     {#if searching}
       <section class="results" aria-labelledby="moviola-results">
         <h2 id="moviola-results">{strings.message("moviola-results")}</h2>
-        {#if found.length}
+        {#if hits.length}
           <ol class="results-list">
-            {#each found as hit (hit.index)}
+            {#each hits as hit (hit.index)}
               <li>
                 <button type="button" class="result" aria-current={hit.index === selected ? "true" : undefined} data-id={hit.milestone.id} onclick={() => choose(hit.index)}>
                   <span class="mono faint">{timecode(strings, hit.t)}</span>
@@ -322,19 +442,33 @@
         {:else}
           <div class="noresult" role="status">
             <p>{none()}</p>
-            <button type="button" class="btn" onclick={clear}>{strings.message("moviola-filter-clear")}</button>
           </div>
         {/if}
       </section>
     {/if}
     <section class="stage-panel" aria-label={strings.message("moviola-lanes-directions")}>
+      <div class="strip-row">
+        <span class="strip-label" id="moviola-window">{strings.message("moviola-window")}</span>
+        <output
+          class="strip-range mono"
+          aria-labelledby="moviola-window"
+          data-whole={!shown || shown.whole ? "true" : "false"}
+          data-from={shown ? shown.from : model.t0}
+          data-to={shown ? shown.to : model.t1}>{windowText(model, shown)}</output
+        >
+        <canvas bind:this={strip} class="strip" aria-hidden="true" title={strings.message("moviola-window-hint")}></canvas>
+      </div>
       <div class="stage" bind:this={host}>
         <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
         <canvas
           bind:this={canvas}
           tabindex="0"
+          role={listing ? "listbox" : undefined}
+          aria-orientation={listing ? "horizontal" : undefined}
           aria-label={strings.message("moviola-stage")}
-          aria-describedby="moviola-status"
+          aria-describedby={grouped ? "moviola-status moviola-groups" : "moviola-status"}
+          onfocus={() => (onStage = true)}
+          onblur={() => (onStage = false)}
         ></canvas>
       </div>
       <div class="transport">
@@ -366,7 +500,7 @@
           <span class="icon icon-fit" aria-hidden="true"></span>
         </button>
       </div>
-      <p class="stage-status" id="moviola-status" aria-live="polite" data-selected={node ? node.milestone.id : ""}>
+      <p class="stage-status" id="moviola-status" aria-live={onStage && listing ? "off" : "polite"} data-selected={node ? node.milestone.id : ""}>
         {#if node}
           <span class="reel-kind">{strings.message(KIND_ID[node.milestone.kind])}</span>
           <span class="stage-title" data-raw title={node.milestone.title}>{node.milestone.title}</span>
@@ -375,15 +509,19 @@
           <span class="faint">{strings.message("moviola-stage-hint")}</span>
         {/if}
       </p>
+      <!-- Always there, empty at the zoom of detail, one line: the stage keeps its size when the zoom crosses into groups. -->
+      <p class="stage-groups" id="moviola-groups" data-groups={grouped ? `${grouped.groups} ${grouped.moments}` : ""} title={groupsSaid || undefined}>{groupsSaid}</p>
+      <p class="sr" id="moviola-level" aria-live="polite" data-said={levelSaid}>{levelSaid}</p>
     </section>
+    {#if at}
+      <AtDate {strings} {model} state={at} {decisions} live={!(onStage && listing)} onselect={(index) => stage?.select(index)} />
+    {/if}
+    <StoryText {strings} {model} />
     </div>
     {#if current}
       <Frame {strings} {model} frame={current} {notes} {snapshot} onselect={(index) => stage?.select(index)} onclose={close} />
     {:else}
-      <aside class="frame frame-empty" aria-labelledby="moviola-frame-none">
-        <h2 id="moviola-frame-none">{strings.message("moviola-nothing-title")}</h2>
-        <p class="faint">{strings.message("moviola-nothing-body")}</p>
-      </aside>
+      <Directions {strings} {model} {chosen} onchoose={(index) => (chosen = index)} onselect={(index) => stage?.select(index)} />
     {/if}
     </div>
   {/if}

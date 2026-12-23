@@ -1,0 +1,2 @@
+avviso: GitHub ha cambiato gli id delle opzioni di «Progetto»: ripasso il riempimento
+avviso: campo «Progetto» non scritto (il campo «Progetto» non ha l'opzione 'gamma'); l'etichetta progetto:gamma resta la fonte, `regia progetto riempi` lo riallinea

@@ -14,7 +14,11 @@ pub enum AppOrigin {
 
 impl AppOrigin {
     pub const fn current() -> Self {
-        if cfg!(any(windows, target_os = "android")) { AppOrigin::Localhost } else { AppOrigin::CustomScheme }
+        if cfg!(any(windows, target_os = "android")) {
+            AppOrigin::Localhost
+        } else {
+            AppOrigin::CustomScheme
+        }
     }
 
     /// The app's own origin and nothing else: another scheme, a port, a user, or a host that only begins
@@ -43,11 +47,20 @@ mod tests {
 
     #[test]
     fn each_system_allows_its_own_origin() {
-        for url in ["tauri://localhost", "tauri://localhost/", "tauri://localhost/index.html", "tauri://localhost/#/brief"] {
+        for url in [
+            "tauri://localhost",
+            "tauri://localhost/",
+            "tauri://localhost/index.html",
+            "tauri://localhost/#/brief",
+        ] {
             assert!(allows(CustomScheme, url), "{url}");
             assert!(!allows(Localhost, url), "{url} on Windows");
         }
-        for url in ["http://tauri.localhost", "http://tauri.localhost/index.html", "http://TAURI.localhost/?q=1"] {
+        for url in [
+            "http://tauri.localhost",
+            "http://tauri.localhost/index.html",
+            "http://TAURI.localhost/?q=1",
+        ] {
             assert!(allows(Localhost, url), "{url}");
             assert!(!allows(CustomScheme, url), "{url} on macOS and Linux");
         }
@@ -87,7 +100,11 @@ mod tests {
 
     #[test]
     fn this_build_picks_the_origin_of_its_system() {
-        let expected = if cfg!(windows) { Localhost } else { CustomScheme };
+        let expected = if cfg!(windows) {
+            Localhost
+        } else {
+            CustomScheme
+        };
         assert_eq!(AppOrigin::current(), expected);
     }
 }

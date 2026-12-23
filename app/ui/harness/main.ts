@@ -9,23 +9,29 @@ import "../src/app.css";
 import { mount, tick, unmount } from "svelte";
 
 import tauri from "../../src-tauri/tauri.conf.json";
-import type { BriefView, Document, Settings, SettingsChange } from "../src/lib/bindings";
-import type { Done } from "../src/lib/brief";
+import type { BriefView, ConsoleFeedView, ControllerAction, ControllerStateView, Document, JournalView, Settings, SettingsChange } from "../src/lib/bindings";
+import type { ConsoleSource } from "../src/lib/console";
 import DocumentView from "../src/lib/content/Document.svelte";
 import { type Catalog, catalog } from "../src/lib/i18n";
 import { DENSITIES, DIRECTIONS, draw } from "../src/lib/look";
+import type { ListMode } from "../src/lib/moviola/listbox";
 import type { MoviolaSource, ProjectSummary, Snapshot, Timeline } from "../src/lib/moviola/types";
-import { bench, type BenchResult } from "./bench";
+import { benchList, type ListBench } from "./bench";
+import { dailyOf } from "./daily";
+import { decisionsOf } from "./decisions";
 import { SECTIONS } from "../src/lib/route";
+import { Updates } from "../src/lib/updates.svelte";
 import { appRenderer, type Check, type CorpusCase, loadFonts, type Renderer, v07 } from "../src/lib/v07";
 import App from "../src/App.svelte";
 import briefs from "./brief.json";
+import consoles from "./console.json";
 import Control from "./Control.svelte";
 import corpusFile from "./corpus.json";
 import documentsFile from "./documents.json";
 import moviolaFile from "./moviola.json";
 import { pseudo } from "./pseudo";
 import Stopped from "./Stopped.svelte";
+import { syntheticTimeline } from "./synthetic";
 
 declare global {
   interface Window {
@@ -33,8 +39,10 @@ declare global {
     harnessChecks?: Check[];
     /** Every change the shell asked to save, in order, for the proofs of the settings. */
     harnessSaved?: SettingsChange[];
-    /** What the moviola's quick check of the time per frame measured, for prove/bench.mjs. */
-    benchResult?: BenchResult;
+    /** What the bench of the list of moments measured (#490), for prove/bench.mjs --list. */
+    benchList?: ListBench;
+    /** Every action the console asked of the controller, in order, for prove/console.js. */
+    harnessActed?: ControllerAction[];
   }
 }
 
@@ -45,7 +53,7 @@ declare global {
 function settingsOf(params: URLSearchParams): { settings: Settings; save: (change: SettingsChange) => Promise<Settings> } {
   const direction = DIRECTIONS.find((name) => name === params.get("dir")) ?? "montaggio";
   const density = DENSITIES.find((name) => name === params.get("density")) ?? "compact";
-  let settings: Settings = { direction, density, language: null };
+  let settings: Settings = { direction, density, language: null, open_at_login: params.get("login") === "on" };
   draw(settings);
   window.harnessSaved = [];
   const save = (change: SettingsChange) => {
@@ -72,7 +80,6 @@ const documents = documentsFile as unknown as (Source & { document: Document })[
 // Written by hand in the shape of ipc.rs's BriefView: JSON widens its enums to strings, so they are typed here, once.
 const fixtures = briefs as unknown as Record<"demo" | "worst" | "empty" | "one", BriefView> & {
   error: string;
-  done: Record<string, Done[]>;
 };
 const BRIEFS: Record<string, BriefView> = { demo: fixtures.demo, worst: fixtures.worst, empty: fixtures.empty, one: fixtures.one };
 
@@ -99,9 +106,28 @@ function fixtureOf(data: string): BriefView {
 }
 
 /**
- * The brief's answer for the address. Two negative controls of prove/brief.js change what the view is given, as a
- * view with the mistake would show it: `sort=number`, each list sorted by number; `ported=all`, no section named
- * as not read.
+ * The app's updates on a fixture (#834): `update=ready` has a release waiting, so the notice shows in the corner and
+ * Settings offers the restart; `update=failed` is an install that failed. None otherwise, as in a smoke build.
+ */
+function updatesOf(params: URLSearchParams): Updates | null {
+  const kind = params.get("update");
+  if (kind !== "ready" && kind !== "failed") {
+    return null;
+  }
+  const updates = new Updates({
+    version: "0.0.6",
+    check: () => Promise.resolve(kind === "ready" ? { kind: "ready", version: "0.0.7" } : { kind: "up_to_date" }),
+    install: () => Promise.reject(new Error("the harness installs nothing")),
+  });
+  if (kind === "failed") {
+    updates.installFailed = true;
+  }
+  return updates;
+}
+
+/**
+ * The brief's answer for the address. A negative control of prove/brief.js changes what the view is given, as a
+ * view with the mistake would show it: `sort=number`, each list sorted by number.
  */
 function brief(data: string, params: URLSearchParams): () => Promise<BriefView> {
   if (data === "loading") {
@@ -111,16 +137,16 @@ function brief(data: string, params: URLSearchParams): () => Promise<BriefView> 
     // The app's command rejects with the core's error, as text.
     return () => Promise.reject(fixtures.error);
   }
-  let view = fixtureOf(data);
-  if (params.get("sort") === "number") {
-    const sorted = (tasks: BriefView["ready"]) => [...tasks].sort((a, b) => a.number - b.number);
-    view = { ...view, waiting_on_owner: sorted(view.waiting_on_owner), session: sorted(view.session), ready: sorted(view.ready), in_progress: sorted(view.in_progress) };
-  }
-  if (params.get("ported") === "all") {
-    view = { ...view, not_ported: [] };
-  }
-  const answer = view;
-  return () => Promise.resolve(answer);
+  // The fixture is looked up when the brief asks for it: the console's own states (paused, blocked…) have no brief,
+  // and the console never asks.
+  return () => {
+    let view = fixtureOf(data);
+    if (params.get("sort") === "number") {
+      const sorted = (tasks: BriefView["ready"]) => [...tasks].sort((a, b) => a.number - b.number);
+      view = { ...view, waiting_on_owner: sorted(view.waiting_on_owner), session: sorted(view.session), ready: sorted(view.ready), in_progress: sorted(view.in_progress) };
+    }
+    return Promise.resolve(view);
+  };
 }
 
 // The moviola's fixtures, recorded by prove/moviola-record.mjs: fixtures/moviola's portfolio and timelines as the
@@ -143,6 +169,8 @@ function moviolaOf(data: string, params: URLSearchParams): MoviolaSource {
   if (alpha) {
     timelines.set("gamma", { ...alpha, project: "gamma", milestones: [], directions: [], aggregates: [] });
   }
+  // #/moviola/dense: x10's synthetic story (harness/synthetic.ts), by address only, for the level of detail (#489).
+  timelines.set("dense", syntheticTimeline(10));
   const pending = () => new Promise<never>(() => {});
   if (data === "loading") {
     return { projects: pending, timeline: pending, snapshot: pending };
@@ -155,7 +183,9 @@ function moviolaOf(data: string, params: URLSearchParams): MoviolaSource {
   return {
     projects: () => Promise.resolve(data === "empty" ? [] : moviolaFixtures.portfolio),
     timeline: (project) => {
-      const found = timelines.get(project);
+      // #/moviola/x100: x100's synthetic story, 2,700 moments, by address only and made only when asked for, for the
+      // list of moments (#490).
+      const found = project === "x100" ? syntheticTimeline(100) : timelines.get(project);
       return found ? Promise.resolve(found) : Promise.reject(`unknown project: ${project}`);
     },
     snapshot: (project, milestone) => {
@@ -164,6 +194,50 @@ function moviolaOf(data: string, params: URLSearchParams): MoviolaSource {
       return Promise.resolve(snapshots.get(project)?.[milestone] ?? null);
     },
   };
+}
+
+// Written by hand in the shape of ipc.rs's ConsoleFeedView, synthetic: JSON widens its enums to strings.
+const consoleFixtures = consoles as unknown as Record<string, ConsoleFeedView>;
+
+/**
+ * The console's answers for the address. The warnings are the brief's fixture's own, so the console and the brief
+ * show the same warnings, with the same causes (#476/V11): `demo` and `worst` take theirs. An action changes the
+ * state as the core would after the system's window: `confirm=yes` says yes, else no, as a smoke run. The negative
+ * control `cause=other` gives the console warnings of another cause than the brief's.
+ */
+function consoleOf(data: string, params: URLSearchParams): ConsoleSource {
+  if (data === "loading") {
+    const pending = () => new Promise<never>(() => {});
+    return { feed: pending, act: pending };
+  }
+  if (data === "error") {
+    const refused = () => Promise.reject(fixtures.error);
+    return { feed: refused, act: refused };
+  }
+  const found = consoleFixtures[data] ?? consoleFixtures["demo"];
+  if (!found) {
+    throw new Error(`no console fixture named ${data}`);
+  }
+  const brief = BRIEFS[data]?.controller ?? null;
+  const warnings =
+    brief && params.get("cause") === "other"
+      ? { ...brief, to_open: brief.to_open.map((open) => ({ ...open, reason: "another cause" })), to_resume: brief.to_resume.map((stop) => ({ ...stop, reason: "another cause" })) }
+      : brief;
+  let feed: ConsoleFeedView = { ...found, warnings };
+  const yes = params.get("confirm") === "yes";
+  window.harnessActed = [];
+  const NEXT: Record<ControllerAction, ControllerStateView | null> = { start: "on", resume: "on", pause: "paused", stop: "off", round: null };
+  const act = (action: ControllerAction) => {
+    window.harnessActed?.push(action);
+    const asked = action === "start" || action === "resume" || action === "round";
+    const done = !asked || yes;
+    const state = done ? (NEXT[action] ?? feed.status.state) : feed.status.state;
+    const entry: JournalView = { t: new Date().toISOString(), action, outcome: done ? "done" : "not_confirmed", detail: null, consent: done && asked && feed.status.consent_at === null };
+    const status = { ...feed.status, state, blocked_by: null, error: null, consent_at: entry.consent ? entry.t : feed.status.consent_at };
+    feed = { ...feed, status, journal: [...feed.journal, entry] };
+    return Promise.resolve(status);
+  };
+  return { feed: () => Promise.resolve(feed), act };
 }
 
 function documentOf(data: string): Document {
@@ -211,7 +285,7 @@ let mounts = 0;
 function parts(route: string) {
   const [path = "", query = ""] = route.replace(/^#\/?/, "").split("?");
   const params = new URLSearchParams(query);
-  const fixture = ["data", "lang", "dir", "density", "save", "help", "quota", "sort", "ported", "theme", "notes"].map((name) => params.get(name)).join("&");
+  const fixture = ["data", "lang", "dir", "density", "save", "help", "quota", "sort", "theme", "notes", "list", "text", "confirm", "cause", "login", "update", "memo", "decide"].map((name) => params.get(name)).join("&");
   return { view: path.split("/")[0] ?? "", query, params, fixture };
 }
 
@@ -251,10 +325,32 @@ async function show(): Promise<void> {
     const catalogFor = (other: string) => (language === "xx" ? pseudo(strings(other)) : strings(other));
     // help=1 opens the help as ? does, once the screen is drawn, for the proofs that read it.
     let helped = params.get("help") !== "1";
+    // text=open opens the moviola's story as text (#490) once the stage is drawn, as a click on its summary does, for
+    // the catalog's and the limits' proofs.
+    let told = params.get("text") !== "open";
+    // close=1 closes the dailies once they are drawn, as a click on their button does, for the proofs of their end.
+    let closed = params.get("close") !== "1";
     const onsettled = async () => {
+      const closer = document.querySelector<HTMLButtonElement>("button[data-close]");
+      if (!closed && closer) {
+        closed = true;
+        closer.click();
+        for (let tries = 0; tries < 100 && !document.querySelector("[data-closed]"); tries++) {
+          await new Promise((resolve) => setTimeout(resolve, 10));
+        }
+        await tick();
+      }
       if (!helped) {
         helped = true;
         dispatchEvent(new KeyboardEvent("keydown", { key: "?" }));
+        await tick();
+      }
+      const story = document.querySelector<HTMLDetailsElement>("details.story-text");
+      if (!told && story) {
+        told = true;
+        const toggled = new Promise((resolve) => story.addEventListener("toggle", resolve, { once: true }));
+        story.open = true;
+        await toggled;
         await tick();
       }
       drawn();
@@ -262,25 +358,38 @@ async function show(): Promise<void> {
     // quota=<used> shows the sidebar's quota on a fixture (#439/D29): the app has no source for it yet.
     const used = params.get("quota");
     const quota = used === null ? null : { service: "claude", used: Number(used) };
-    // What the app decided today: none in the app yet (#477), some in the demo's and the worst case's fixtures.
-    const done = fixtures.done[data] ?? [];
+    // The memo's commands on the brief's fixture (#477); memo=late is the negative control of the memo's first screen:
+    // its fields before its options.
+    const decisionSource = decisionsOf(data === "huge" || BRIEFS[data] ? fixtureOf(data) : null, params);
+    const memoFieldsFirst = params.get("memo") === "late";
+    // The dailies' commands on the same fixture (#479): their queue is the brief's.
+    const dailySource = dailyOf(data === "huge" || BRIEFS[data] ? fixtureOf(data) : null, data, params, String(fixtures.error));
     // theme=fixed: the negative control of the moviola's redraw on a new direction (prove/moviola-canvas.js).
     const observeTheme = params.get("theme") !== "fixed";
+    // list=capped|none: the negative controls of the list of moments (#490, prove/access.js): the renderer spike's
+    // list, stopped at 200 items, and no list at all, as before.
+    const listed = params.get("list");
+    const listMode: ListMode = listed === "capped" || listed === "none" ? listed : "window";
     const props = {
       strings: catalogOf,
       catalogFor,
       product: tauri.productName,
       load: brief(data, params),
-      done,
+      decisionSource,
+      dailySource,
+      memoFieldsFirst,
       ...settingsOf(params),
       quota,
+      updates: updatesOf(params),
       moviola: moviolaOf(data, params),
+      consoleSource: consoleOf(data, params),
       observeTheme,
+      listMode,
       onsettled,
     };
     mounted.push(mount(App, { target: root, props }));
     // A screen whose answer never comes has drawn its waiting state.
-    if ((view === "brief" || view === "moviola") && data === "loading") {
+    if ((view === "brief" || view === "daily" || view === "moviola" || view === "console") && data === "loading") {
       await tick();
       drawn();
     }
@@ -306,9 +415,13 @@ async function show(): Promise<void> {
       mounted.push(mount(Stopped, { target: root, props: { brief: fixtureOf(data) } }));
       break;
     case "bench":
-      // #/bench?scale=1: the moviola's stage on a synthetic timeline, measured (harness/bench.ts).
+      // #/bench?scale=1&list=1: the cost of the moviola's list of moments on a synthetic timeline (#490,
+      // harness/bench.ts). The time per frame is the product's bench's, crates/regia-moviola-bench (#683).
+      if (params.get("list") !== "1") {
+        throw new Error("#/bench measures the list of moments, with list=1: the time per frame is crates/regia-moviola-bench's `npm run bench`");
+      }
       settingsOf(params);
-      window.benchResult = await bench(root, Number(params.get("scale") ?? "1"), catalogOf);
+      window.benchList = await benchList(root, Number(params.get("scale") ?? "1"), catalogOf);
       break;
     case "v07":
       window.harnessChecks = await v07(corpus, params.get("renderer") === "unsafe" ? unsafe : appRenderer(catalogOf));

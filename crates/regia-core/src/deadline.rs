@@ -41,7 +41,10 @@ pub struct Deadline {
 
 impl Deadline {
     pub fn minutes(started: DateTime<Utc>, minutes: u32) -> Deadline {
-        Deadline { started, limit: TimeDelta::minutes(i64::from(minutes)) }
+        Deadline {
+            started,
+            limit: TimeDelta::minutes(i64::from(minutes)),
+        }
     }
 
     pub fn started(&self) -> DateTime<Utc> {
@@ -58,8 +61,12 @@ impl Deadline {
         match state {
             JobState::EndedWithResult => Verdict::Done,
             JobState::EndedWithoutResult => Verdict::FallBack(FallbackReason::NoResult),
-            JobState::Running if now >= self.expires_at() => Verdict::FallBack(FallbackReason::DeadlinePassed),
-            JobState::Running => Verdict::Wait { remaining: self.expires_at() - now },
+            JobState::Running if now >= self.expires_at() => {
+                Verdict::FallBack(FallbackReason::DeadlinePassed)
+            }
+            JobState::Running => Verdict::Wait {
+                remaining: self.expires_at() - now,
+            },
         }
     }
 }
@@ -69,7 +76,10 @@ mod tests {
     use super::*;
 
     fn at(minutes: i64) -> DateTime<Utc> {
-        DateTime::parse_from_rfc3339("2026-11-10T12:00:00Z").unwrap().with_timezone(&Utc) + TimeDelta::minutes(minutes)
+        DateTime::parse_from_rfc3339("2026-11-10T12:00:00Z")
+            .unwrap()
+            .with_timezone(&Utc)
+            + TimeDelta::minutes(minutes)
     }
 
     /// The protocol's rule for a review by another model, with its 20 minutes.
@@ -77,18 +87,47 @@ mod tests {
     fn past_the_deadline_or_without_a_result_the_caller_falls_back() {
         let review = Deadline::minutes(at(0), 20);
         assert_eq!(review.expires_at(), at(20));
-        assert_eq!(review.judge(at(5), JobState::Running), Verdict::Wait { remaining: TimeDelta::minutes(15) });
-        assert_eq!(review.judge(at(20), JobState::Running), Verdict::FallBack(FallbackReason::DeadlinePassed));
-        assert_eq!(review.judge(at(90), JobState::Running), Verdict::FallBack(FallbackReason::DeadlinePassed));
-        assert_eq!(review.judge(at(3), JobState::EndedWithoutResult), Verdict::FallBack(FallbackReason::NoResult));
-        assert_eq!(review.judge(at(3), JobState::EndedWithResult), Verdict::Done);
-        assert_eq!(review.judge(at(25), JobState::EndedWithResult), Verdict::Done, "a late result is still a result");
+        assert_eq!(
+            review.judge(at(5), JobState::Running),
+            Verdict::Wait {
+                remaining: TimeDelta::minutes(15)
+            }
+        );
+        assert_eq!(
+            review.judge(at(20), JobState::Running),
+            Verdict::FallBack(FallbackReason::DeadlinePassed)
+        );
+        assert_eq!(
+            review.judge(at(90), JobState::Running),
+            Verdict::FallBack(FallbackReason::DeadlinePassed)
+        );
+        assert_eq!(
+            review.judge(at(3), JobState::EndedWithoutResult),
+            Verdict::FallBack(FallbackReason::NoResult)
+        );
+        assert_eq!(
+            review.judge(at(3), JobState::EndedWithResult),
+            Verdict::Done
+        );
+        assert_eq!(
+            review.judge(at(25), JobState::EndedWithResult),
+            Verdict::Done,
+            "a late result is still a result"
+        );
     }
 
     #[test]
     fn a_clock_set_back_only_waits_longer() {
         let job = Deadline::minutes(at(0), 20);
-        assert_eq!(job.judge(at(-10), JobState::Running), Verdict::Wait { remaining: TimeDelta::minutes(30) });
-        assert_eq!(Deadline::minutes(at(0), 0).judge(at(0), JobState::Running), Verdict::FallBack(FallbackReason::DeadlinePassed));
+        assert_eq!(
+            job.judge(at(-10), JobState::Running),
+            Verdict::Wait {
+                remaining: TimeDelta::minutes(30)
+            }
+        );
+        assert_eq!(
+            Deadline::minutes(at(0), 0).judge(at(0), JobState::Running),
+            Verdict::FallBack(FallbackReason::DeadlinePassed)
+        );
     }
 }

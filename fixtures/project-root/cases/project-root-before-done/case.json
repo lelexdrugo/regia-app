@@ -1,0 +1,82 @@
+{
+  "_note": "Synthetic. An `AGENTS.md` with no field before the truth's and a `## Definition of done` right after a line of text: the field goes before it, after a blank line, with LF ends; a `### Where the truth lives` of level 3 does not count. A `CLAUDE.md` whose line has blanks around it is left as it is, and not listed.",
+  "scenario": "tracker",
+  "args": [
+    "project",
+    "new",
+    "--id",
+    "delta",
+    "--title",
+    "a scaffolded project",
+    "--folder",
+    "{dossier}",
+    "--objective",
+    "An objective.",
+    "--definition-of-done",
+    "Done when it is done.",
+    "--products",
+    "example/c-app",
+    "--json"
+  ],
+  "python": [
+    "--json",
+    "progetto",
+    "new",
+    "--id",
+    "delta",
+    "--titolo",
+    "a scaffolded project",
+    "--cartella",
+    "{dossier}",
+    "--obiettivo",
+    "An objective.",
+    "--fatto",
+    "Done when it is done.",
+    "--prodotti",
+    "example/c-app"
+  ],
+  "dossier": {
+    "git": false,
+    "files": {
+      "AGENTS.md": "Rules of a synthetic dossier.\n### Where the truth lives\nnot the field\n## Definition of done\n- tests pass\n",
+      "CLAUDE.md": "intro\n  @AGENTS.md\t\nmore\n"
+    }
+  },
+  "gh": {
+    "cli": {
+      "issue create": "https://tracker.invalid/issues/10\n"
+    },
+    "issues": {
+      "10": {
+        "id": "ISSUE_10",
+        "state": "OPEN",
+        "subIssues": {
+          "totalCount": 0
+        }
+      }
+    },
+    "nodes": {
+      "ISSUE_10": {
+        "projectItems": {
+          "nodes": [
+            {
+              "id": "ITEM_10",
+              "project": {
+                "id": "PROJECT_FIXTURE"
+              }
+            }
+          ]
+        }
+      }
+    }
+  },
+  "written": [
+    ".regia/decisioni.md",
+    ".regia/LEGGIMI.md",
+    ".regia/mappa.md",
+    ".regia/stato.md",
+    ".regia/moviola/.gitignore",
+    "AGENTS.md",
+    "CLAUDE.md"
+  ]
+}

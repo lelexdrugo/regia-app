@@ -1,0 +1,1 @@
+task #20 creato (padre #1, stato Approvato, pronto) https://github.com/example/tracker/issues/20

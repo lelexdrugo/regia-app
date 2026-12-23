@@ -43,7 +43,12 @@ export function findChrome() {
 /** The port Chrome writes once it listens. If it never does, its own stderr says why. */
 async function devtoolsPort(file, chrome, stderr) {
   for (let waited = 0; waited < 30_000 && chrome.exitCode === null; waited += 50) {
-    const port = existsSync(file) ? readFileSync(file, "utf8").split("\n")[0].trim() : "";
+    let port = "";
+    try {
+      port = existsSync(file) ? readFileSync(file, "utf8").split("\n")[0].trim() : "";
+    } catch {
+      // On Windows the file is locked while Chrome writes it (EBUSY): the next look finds it written.
+    }
     if (port) {
       return port;
     }
@@ -56,7 +61,7 @@ async function devtoolsPort(file, chrome, stderr) {
 /**
  * A headless browser with one page. `profiles` holds its throwaway profile. `CHROME_FLAGS` adds flags, for a
  * machine that needs one. `headed` opens a window with the GPU instead, at its own size, and `binary` picks the
- * browser: prove/bench.mjs measures time per frame there, never headless.
+ * browser: prove/bench.mjs takes its screenshots in Edge or Chrome that way.
  */
 export async function launch({ width, height, profiles, binary = findChrome(), headed = false }) {
   const profile = join(profiles, `chrome-${process.pid}`);

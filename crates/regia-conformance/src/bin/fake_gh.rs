@@ -3,9 +3,15 @@
 //! its id, and for the checks the recent comments and the closed issues.
 //! The fixture is named by the environment (the prototype's runs) or by a file beside the fake (the
 //! product's, which do not pass those variables on). Without either it refuses to run, so it can
-//! never pass for the real tool by accident. It returns only what the query selects, and refuses a
-//! query that drops the arguments the brief relies on, so a fixture richer than the query cannot
-//! hide a broken query.
+//! never pass for the real tool by accident. It returns only what the query selects, so a fixture richer
+//! than the query cannot hide a field the query forgot.
+//!
+//! It checks the shape of the reads, and no more: that every connection a query pages through has the
+//! `first`, `last` and `after` the prototype's queries have, that each page selects `pageInfo{hasNextPage
+//! endCursor}`, that a fragment is on a type the prototype uses, and that the list of issues has its
+//! `states` and its order (`check_connections` in the library, with its table). It does not run GraphQL: it
+//! does not cut a fixture's list at `first:N`, it does not know the real schema, and a field of another
+//! name that the fixture happens to hold is an answer. The cursor of a request is read as `page-<n>`.
 //!
 //! It takes the request in both forms: `-f`/`-F` pairs, as the prototype sends it, and the whole
 //! request on stdin with `--input=-`, as the product does, where `n` must be a number.
@@ -23,20 +29,35 @@
 //! path, and the Projects of an owner from its `owner`. A method other than GET is a write, logged by
 //! its argv. An answer of the fixture can be a failure, which it prints as `gh` would, with its exit
 //! code; the Projects can also be refused by GraphQL, with `errors`.
+//!
+//! A fixture whose `seen_env` lists names of variables has, for every call, a JSON line appended to
+//! `seen-env.jsonl` beside the calls log: the call's first words and the value of each variable, null
+//! when it is not set. It is what the environment of the program that started the fake let reach `gh`
+//! (V18).
 
 use std::fs::OpenOptions;
 use std::io::{Read, Write};
 use std::path::PathBuf;
 use std::process::ExitCode;
 
-use regia_conformance::{FAKE_GH_SIDECAR, log_var, mutation_call, project_query, read_json, responses_var, writes_var};
+use regia_conformance::{
+    FAKE_GH_SIDECAR, log_var, mutation_call, project_query, read_json, responses_var, writes_var,
+};
 use serde_json::{Map, Value, json};
 
 const REQUIRED_ON_ISSUES: [&str; 2] = ["states:[OPEN]", "orderBy:{field:CREATED_AT,direction:ASC}"];
 
 /// The subcommands that change the tracker, and those that only read it.
-const WRITES: [&str; 8] =
-    ["issue edit", "issue comment", "issue create", "issue close", "issue reopen", "label create", "repo create", "repo edit"];
+const WRITES: [&str; 8] = [
+    "issue edit",
+    "issue comment",
+    "issue create",
+    "issue close",
+    "issue reopen",
+    "label create",
+    "repo create",
+    "repo edit",
+];
 const READS: [&str; 1] = ["issue view"];
 
 struct Fixture {
@@ -73,26 +94,49 @@ fn main() -> ExitCode {
 fn fixture() -> Result<Fixture, String> {
     if let Ok(responses) = std::env::var(responses_var()) {
         let path = |name: String| std::env::var(name).ok().map(PathBuf::from);
-        return Ok(Fixture { responses: responses.into(), log: path(log_var()), writes: path(writes_var()) });
+        return Ok(Fixture {
+            responses: responses.into(),
+            log: path(log_var()),
+            writes: path(writes_var()),
+        });
     }
     let exe = std::env::current_exe().map_err(|error| error.to_string())?;
-    let text = std::fs::read_to_string(exe.with_file_name(FAKE_GH_SIDECAR))
-        .map_err(|_| format!("{} is not set and there is no {FAKE_GH_SIDECAR} beside the fake", responses_var()))?;
+    let text = std::fs::read_to_string(exe.with_file_name(FAKE_GH_SIDECAR)).map_err(|_| {
+        format!(
+            "{} is not set and there is no {FAKE_GH_SIDECAR} beside the fake",
+            responses_var()
+        )
+    })?;
     let sidecar: Value = serde_json::from_str(&text).map_err(|error| error.to_string())?;
-    let responses = sidecar["responses"].as_str().ok_or("the fixture file names no responses")?;
+    let responses = sidecar["responses"]
+        .as_str()
+        .ok_or("the fixture file names no responses")?;
     let path = |key: &str| sidecar[key].as_str().map(PathBuf::from);
-    Ok(Fixture { responses: responses.into(), log: path("log"), writes: path("writes") })
+    Ok(Fixture {
+        responses: responses.into(),
+        log: path("log"),
+        writes: path("writes"),
+    })
 }
 
+/// One line to the log, in one write: the product reads the list with several calls at once (#572), and
+/// two lines written in two writes each (`writeln!` writes the text and then the newline) came out mixed.
 fn append(path: Option<&PathBuf>, line: &str) -> Result<(), String> {
     let Some(path) = path else { return Ok(()) };
-    let mut file = OpenOptions::new().create(true).append(true).open(path).map_err(|error| error.to_string())?;
-    writeln!(file, "{line}").map_err(|error| error.to_string())
+    let mut file = OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(path)
+        .map_err(|error| error.to_string())?;
+    file.write_all(format!("{line}\n").as_bytes())
+        .map_err(|error| error.to_string())
 }
 
 fn read_stdin() -> Result<String, String> {
     let mut body = String::new();
-    std::io::stdin().read_to_string(&mut body).map_err(|error| error.to_string())?;
+    std::io::stdin()
+        .read_to_string(&mut body)
+        .map_err(|error| error.to_string())?;
     Ok(body)
 }
 
@@ -100,9 +144,19 @@ fn read_stdin() -> Result<String, String> {
 fn variables(args: &[String]) -> Result<Vec<(String, String)>, String> {
     if args == ["--input=-"] {
         let body = read_stdin()?;
-        let request: Value = serde_json::from_str(&body).map_err(|error| format!("the request is not JSON: {error}"))?;
-        let mut out = vec![("query".to_owned(), request["query"].as_str().ok_or("the request has no query")?.to_owned())];
-        for (key, value) in request["variables"].as_object().ok_or("the request has no variables")? {
+        let request: Value = serde_json::from_str(&body)
+            .map_err(|error| format!("the request is not JSON: {error}"))?;
+        let mut out = vec![(
+            "query".to_owned(),
+            request["query"]
+                .as_str()
+                .ok_or("the request has no query")?
+                .to_owned(),
+        )];
+        for (key, value) in request["variables"]
+            .as_object()
+            .ok_or("the request has no variables")?
+        {
             let text = match value {
                 Value::Number(number) if key == "n" => number.to_string(),
                 Value::String(text) if key != "n" => text.clone(),
@@ -116,7 +170,9 @@ fn variables(args: &[String]) -> Result<Vec<(String, String)>, String> {
     }
     let mut out = Vec::new();
     for pair in args.chunks(2) {
-        let [flag, value] = pair else { return Err("odd arguments".to_owned()) };
+        let [flag, value] = pair else {
+            return Err("odd arguments".to_owned());
+        };
         if flag != "-f" && flag != "-F" {
             return Err(format!("unexpected flag {flag}"));
         }
@@ -132,7 +188,9 @@ fn normalized(args: &[String]) -> Vec<String> {
     let mut out = Vec::new();
     for arg in args {
         match arg.split_once('=') {
-            Some((name, value)) if name.starts_with("--") => out.extend([name.to_owned(), value.to_owned()]),
+            Some((name, value)) if name.starts_with("--") => {
+                out.extend([name.to_owned(), value.to_owned()])
+            }
             _ if arg == "-R" => out.push("--repo".to_owned()),
             _ => out.push(arg.clone()),
         }
@@ -142,22 +200,38 @@ fn normalized(args: &[String]) -> Vec<String> {
 
 /// A subcommand of `gh` other than `api graphql`: a write is logged with the body it read.
 fn subcommand(args: &[String], responses: &Value, fixture: &Fixture) -> Result<String, String> {
-    let words = args.get(..2).map(|words| words.join(" ")).unwrap_or_default();
+    let words = args
+        .get(..2)
+        .map(|words| words.join(" "))
+        .unwrap_or_default();
     let write = WRITES.contains(&words.as_str());
     if !write && !READS.contains(&words.as_str()) {
         return Err(format!("unexpected call: {:?}", args.first()));
     }
     if write {
         let argv = normalized(args);
-        let from_stdin = argv.windows(2).any(|pair| matches!(pair[0].as_str(), "--body-file" | "--input") && pair[1] == "-");
-        let stdin = if from_stdin { Some(read_stdin()?) } else { None };
-        append(fixture.writes.as_ref(), &json!({"argv": argv, "stdin": stdin}).to_string())?;
+        let from_stdin = argv
+            .windows(2)
+            .any(|pair| matches!(pair[0].as_str(), "--body-file" | "--input") && pair[1] == "-");
+        let stdin = if from_stdin {
+            Some(read_stdin()?)
+        } else {
+            None
+        };
+        append(
+            fixture.writes.as_ref(),
+            &json!({"argv": argv, "stdin": stdin}).to_string(),
+        )?;
     }
     append(fixture.log.as_ref(), &words)?;
     if words == "issue view" {
         // `gh issue view <n> --json labels`: the labels of that issue, as `gh` prints them.
         let view = &responses["views"][args.get(2).map_or("", String::as_str)];
-        return if view.is_null() { Err(format!("no fixture view of {:?}", args.get(2))) } else { Ok(view.to_string()) };
+        return if view.is_null() {
+            Err(format!("no fixture view of {:?}", args.get(2)))
+        } else {
+            Ok(view.to_string())
+        };
     }
     match &responses["cli"][&words] {
         Value::String(text) => Ok(text.clone()),
@@ -169,38 +243,73 @@ fn subcommand(args: &[String], responses: &Value, fixture: &Fixture) -> Result<S
 fn answer(args: &[String]) -> Result<Reply, String> {
     let fixture = fixture()?;
     let responses: Value = read_json(&fixture.responses);
+    if let (Some(names), Some(log)) = (responses["seen_env"].as_array(), fixture.log.as_ref()) {
+        let seen: Map<String, Value> = names
+            .iter()
+            .filter_map(Value::as_str)
+            .map(|name| {
+                let value = std::env::var(name).map_or(Value::Null, Value::String);
+                (name.to_owned(), value)
+            })
+            .collect();
+        let words: Vec<&String> = args.iter().take(4).collect();
+        append(
+            Some(&log.with_file_name("seen-env.jsonl")),
+            &json!({"args": words, "env": seen}).to_string(),
+        )?;
+    }
     // A tracker that does not answer: every call fails, as `gh` does without a network.
     if let Some(error) = responses["fail"]["error"].as_str() {
         append(fixture.log.as_ref(), "api fail")?;
-        let code = responses["fail"]["exit"].as_u64().and_then(|code| u8::try_from(code).ok()).unwrap_or(1);
+        let code = responses["fail"]["exit"]
+            .as_u64()
+            .and_then(|code| u8::try_from(code).ok())
+            .unwrap_or(1);
         return Ok(Reply::Fail(error.to_owned(), code));
     }
-    if args.first().is_some_and(|word| word == "api") && args.get(1).is_none_or(|word| word != "graphql") {
+    if args.first().is_some_and(|word| word == "api")
+        && args.get(1).is_none_or(|word| word != "graphql")
+    {
         return rest(args, &responses, &fixture);
     }
     if args.get(..2) != Some(&["api".to_owned(), "graphql".to_owned()]) {
         return subcommand(args, &responses, &fixture).map(Reply::Out);
     }
     let mut variables = variables(&args[2..])?;
-    let at = variables.iter().position(|(key, _)| key == "query").ok_or("the request has no query")?;
+    let at = variables
+        .iter()
+        .position(|(key, _)| key == "query")
+        .ok_or("the request has no query")?;
     let query = variables.remove(at).1;
     // A mutation's variables are its own, `r` included: all of them are logged, none is checked, and so
     // are the arguments as the query writes them.
     if let Some((name, arguments)) = mutation_call(&query) {
-        let variables: Map<String, Value> = variables.into_iter().map(|(key, value)| (key, Value::String(value))).collect();
+        let variables: Map<String, Value> = variables
+            .into_iter()
+            .map(|(key, value)| (key, Value::String(value)))
+            .collect();
         let line = json!({"mutation": name, "variables": variables, "arguments": arguments});
         append(fixture.writes.as_ref(), &line.to_string())?;
         append(fixture.log.as_ref(), &format!("mutation {name}"))?;
         if let Some(message) = refusal(&responses["mutation_errors"][&name], &variables) {
-            return Ok(Reply::Out(json!({"data": null, "errors": [{"message": message}]}).to_string()));
+            return Ok(Reply::Out(
+                json!({"data": null, "errors": [{"message": message}]}).to_string(),
+            ));
         }
-        let data = responses["mutations"].get(&name).ok_or_else(|| format!("no fixture answer for mutation {name}"))?;
+        let data = responses["mutations"]
+            .get(&name)
+            .ok_or_else(|| format!("no fixture answer for mutation {name}"))?;
         let projected = project_query(&query, data)?;
-        return serde_json::to_string(&json!({ "data": projected })).map(Reply::Out).map_err(|error| error.to_string());
+        return serde_json::to_string(&json!({ "data": projected }))
+            .map(Reply::Out)
+            .map_err(|error| error.to_string());
     }
+    // The pagination of every connection, the cursors and the types of the fragments, as the prototype's.
+    regia_conformance::check_connections(&query)?;
     let mut number = None;
     let mut after = None;
     let mut node = None;
+    let mut label = None;
     for (key, value) in variables {
         match key.as_str() {
             "n" => number = Some(value),
@@ -208,11 +317,17 @@ fn answer(args: &[String]) -> Result<Reply, String> {
             "after" | "c" => after = Some(value),
             // A node read by its id: an issue's items, or the Project's fields and items.
             "id" | "p" => node = Some(value),
-            // The window of the comments the checks read: the fixture holds the comments it answers.
-            "since" => {}
+            // The window of the comments the checks read, and the precheck's (`s`): the fixture holds the comments it
+            // answers.
+            "since" | "s" => {}
+            // The project's label of the precheck's read of the recent comments.
+            "e" => label = Some(value),
             "o" | "r" => {
                 if responses["expect"][&key] != value.as_str() {
-                    return Err(format!("variable {key} is {value}, the fixture expects {}", responses["expect"][&key]));
+                    return Err(format!(
+                        "variable {key} is {value}, the fixture expects {}",
+                        responses["expect"][&key]
+                    ));
                 }
             }
             other => return Err(format!("unexpected variable {other}")),
@@ -224,6 +339,14 @@ fn answer(args: &[String]) -> Result<Reply, String> {
             .strip_prefix("page-")
             .and_then(|n| n.parse::<usize>().ok())
             .ok_or_else(|| format!("unknown cursor {cursor}"))?,
+    };
+    // A list read for where its pages end and nothing else (no `nodes`): the walk of the cursors that lets the
+    // product read the full pages together (#572). It is logged as its own kind (`issues-walk 0`), so that a
+    // test counts the pages and the walk apart (#559/V19).
+    let walk = if query.contains("issues(first:") && !query.contains("nodes") {
+        "-walk"
+    } else {
+        ""
     };
     let (kind, page) = if query.contains("blockedBy(first:100") {
         let number = number.ok_or("blockers query without n")?;
@@ -241,43 +364,78 @@ fn answer(args: &[String]) -> Result<Reply, String> {
         (format!("sub-issues {number} {index}"), pages[index].clone())
     } else if query.contains("filterBy:{since:$since}") {
         // The checks' read of recent comments, on open and closed issues alike.
-        (format!("comments {index}"), responses["comment_pages"][index].clone())
+        (
+            format!("comments {index}"),
+            responses["comment_pages"][index].clone(),
+        )
+    } else if query.contains("filterBy:{since:$s,labels:[$e],states:[OPEN,CLOSED]}") {
+        // The prototype's precheck reads a project's recent comments by its label, one page (#393 of the dossier).
+        let label = label.ok_or("recent comments without a label")?;
+        (
+            format!("recent {label}"),
+            responses["recent_by_label"][&label].clone(),
+        )
     } else if query.contains("states:[CLOSED]") {
-        (format!("closed {index}"), responses["closed_pages"][index].clone())
+        (
+            format!("closed{walk} {index}"),
+            responses["closed_pages"][index].clone(),
+        )
     } else if query.contains("issues(first:") && !query.contains("states:") {
         // The list with no `states`, closed issues too: only a fixture that holds those pages answers it.
         if !query.contains(REQUIRED_ON_ISSUES[1]) {
             return Err(format!("the issues query lost {}", REQUIRED_ON_ISSUES[1]));
         }
-        (format!("issues-all {index}"), responses["all_pages"][index].clone())
+        (
+            format!("issues-all{walk} {index}"),
+            responses["all_pages"][index].clone(),
+        )
     } else if query.contains("issues(first:") {
         for required in REQUIRED_ON_ISSUES {
             if !query.contains(required) {
                 return Err(format!("the issues query lost {required}"));
             }
         }
-        (format!("issues {index}"), responses["issue_pages"][index].clone())
+        (
+            format!("issues{walk} {index}"),
+            responses["issue_pages"][index].clone(),
+        )
     } else if query.contains("issue(number:$n)") {
         // One issue by its number, null if the fixture has none: its id and state, its sub-issues' count,
         // its comments.
+        // The fixture holds all of the comments; they are paged here, a hundred to a page, by the cursor `c`
+        // (the product's `after`), so that an issue with more than a hundred is read as GitHub gives it (#573).
         let number = number.ok_or("issue query without n")?;
-        (format!("issue {number}"), json!({"repository": {"issue": responses["issues"][&number].clone()}}))
+        let issue = page_comments(responses["issues"][&number].clone(), index)?;
+        let kind = if index == 0 {
+            format!("issue {number}")
+        } else {
+            format!("issue {number} {index}")
+        };
+        (kind, json!({"repository": {"issue": issue}}))
     } else if query.contains("repositoryOwner(login:$o)") {
         // The owner's Projects, for `init`: one page, whatever the cursor; or the failure the fixture gives there,
         // of `gh` with its exit code, or of GraphQL with its `errors`.
         let owner = &responses["owner"];
         if let Some(error) = owner["error"].as_str() {
             append(fixture.log.as_ref(), "owner")?;
-            let code = owner["exit"].as_u64().and_then(|code| u8::try_from(code).ok()).unwrap_or(1);
+            let code = owner["exit"]
+                .as_u64()
+                .and_then(|code| u8::try_from(code).ok())
+                .unwrap_or(1);
             return Ok(Reply::Fail(error.to_owned(), code));
         }
         if owner["errors"].is_array() {
             append(fixture.log.as_ref(), "owner")?;
-            return Ok(Reply::Out(json!({"data": null, "errors": owner["errors"]}).to_string()));
+            return Ok(Reply::Out(
+                json!({"data": null, "errors": owner["errors"]}).to_string(),
+            ));
         }
         ("owner".to_owned(), owner.clone())
     } else if let Some(id) = node {
-        (format!("node {id}"), json!({"node": responses["nodes"][&id].clone()}))
+        (
+            format!("node {id}"),
+            json!({"node": responses["nodes"][&id].clone()}),
+        )
     } else {
         return Err("unknown query".to_owned());
     };
@@ -286,15 +444,52 @@ fn answer(args: &[String]) -> Result<Reply, String> {
     }
     let projected = project_query(&query, &page)?;
     append(fixture.log.as_ref(), &kind)?;
-    serde_json::to_string(&json!({ "data": projected })).map(Reply::Out).map_err(|error| error.to_string())
+    serde_json::to_string(&json!({ "data": projected }))
+        .map(Reply::Out)
+        .map_err(|error| error.to_string())
+}
+
+/// The comments of one issue as GitHub pages them: page `index` of a hundred, with the `pageInfo` of that page
+/// and the cursor of the next (`page-<n>`, as the lists'). An issue the fixture gives no more than a hundred
+/// comments, read from the start, is left as the fixture has it.
+fn page_comments(mut issue: Value, index: usize) -> Result<Value, String> {
+    const PAGE: usize = 100;
+    let Some(comments) = issue.pointer("/comments/nodes").and_then(Value::as_array) else {
+        return Ok(issue);
+    };
+    if comments.len() <= PAGE && index == 0 {
+        return Ok(issue);
+    }
+    if index * PAGE >= comments.len() {
+        return Err(format!(
+            "no page {index} of comments: the fixture has {}",
+            comments.len()
+        ));
+    }
+    let end = ((index + 1) * PAGE).min(comments.len());
+    let page: Vec<Value> = comments[index * PAGE..end].to_vec();
+    let more = end < comments.len();
+    issue["comments"] = json!({
+        "pageInfo": {"hasNextPage": more, "endCursor": more.then(|| format!("page-{}", index + 1))},
+        "nodes": page,
+    });
+    Ok(issue)
 }
 
 /// The message of the fixture's refusal of a mutation with these variables: the first entry of its
 /// `mutation_errors` whose `when` they all match. GraphQL answers it with `errors`, as GitHub refuses a write.
 fn refusal(entries: &Value, variables: &Map<String, Value>) -> Option<String> {
     let entries = entries.as_array()?;
-    let matches = |entry: &&Value| entry["when"].as_object().is_some_and(|when| when.iter().all(|(key, value)| variables.get(key) == Some(value)));
-    entries.iter().find(matches).map(|entry| entry["message"].as_str().unwrap_or_default().to_owned())
+    let matches = |entry: &&Value| {
+        entry["when"].as_object().is_some_and(|when| {
+            when.iter()
+                .all(|(key, value)| variables.get(key) == Some(value))
+        })
+    };
+    entries
+        .iter()
+        .find(matches)
+        .map(|entry| entry["message"].as_str().unwrap_or_default().to_owned())
 }
 
 /// `gh api <path>`, REST: a read answered from the fixture's `rest` by method and path, with the status
@@ -313,15 +508,23 @@ fn rest(args: &[String], responses: &Value, fixture: &Fixture) -> Result<Reply, 
         }
     }
     let path = path.ok_or("gh api without a path")?;
-    let method = method.unwrap_or_else(|| if fields { "POST" } else { "GET" }.to_owned()).to_uppercase();
+    let method = method
+        .unwrap_or_else(|| if fields { "POST" } else { "GET" }.to_owned())
+        .to_uppercase();
     let key = format!("{method} {path}");
     if method != "GET" {
-        append(fixture.writes.as_ref(), &json!({"argv": normalized(args), "stdin": null}).to_string())?;
+        append(
+            fixture.writes.as_ref(),
+            &json!({"argv": normalized(args), "stdin": null}).to_string(),
+        )?;
     }
     append(fixture.log.as_ref(), &format!("api {key}"))?;
     let answer = &responses["rest"][&key];
     if let Some(error) = answer["error"].as_str() {
-        let code = answer["exit"].as_u64().and_then(|code| u8::try_from(code).ok()).unwrap_or(1);
+        let code = answer["exit"]
+            .as_u64()
+            .and_then(|code| u8::try_from(code).ok())
+            .unwrap_or(1);
         return Ok(Reply::Fail(error.to_owned(), code));
     }
     if answer.is_null() {
@@ -334,7 +537,12 @@ fn rest(args: &[String], responses: &Value, fixture: &Fixture) -> Result<Reply, 
     let status = answer["status"].as_str().unwrap_or("HTTP/2.0 200 OK");
     let headers: String = answer["headers"]
         .as_object()
-        .map(|headers| headers.iter().map(|(name, value)| format!("{name}: {}\n", value.as_str().unwrap_or_default())).collect())
+        .map(|headers| {
+            headers
+                .iter()
+                .map(|(name, value)| format!("{name}: {}\n", value.as_str().unwrap_or_default()))
+                .collect()
+        })
         .unwrap_or_default();
     Ok(Reply::Out(format!("{status}\n{headers}\n{body}")))
 }

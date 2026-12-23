@@ -7,7 +7,9 @@
 
 use std::process::ExitCode;
 
-use regia_controller::precheck::{Fault, Verdict, diagnostic, evaluate, live_sources, parse_options};
+use regia_controller::precheck::{
+    Fault, Verdict, diagnostic, evaluate, live_sources, parse_options,
+};
 use regia_identity::{env_var, prototype_env_var};
 use regia_store::WallTime;
 
@@ -16,7 +18,9 @@ fn clock() -> Result<Option<WallTime>, String> {
     let name = env_var("NOW");
     match std::env::var(&name).ok().filter(|value| !value.is_empty()) {
         None => Ok(None),
-        Some(value) => WallTime::parse_iso(&value).map(Some).ok_or_else(|| format!("{name} is `{value}`, not an instant")),
+        Some(value) => WallTime::parse_iso(&value)
+            .map(Some)
+            .ok_or_else(|| format!("{name} is `{value}`, not an instant")),
     }
 }
 
@@ -33,14 +37,23 @@ fn run(argv: &[String], fixed: Result<Option<WallTime>, String>, now: WallTime) 
 }
 
 fn main() -> ExitCode {
-    let argv: Vec<String> = std::env::args_os().skip(1).map(|arg| arg.to_string_lossy().into_owned()).collect();
+    let argv: Vec<String> = std::env::args_os()
+        .skip(1)
+        .map(|arg| arg.to_string_lossy().into_owned())
+        .collect();
     let variable = |name: &str| std::env::var(name).unwrap_or_else(|_| "-".to_owned());
-    let cwd = std::env::current_dir().map_or_else(|_| "-".to_owned(), |dir| dir.display().to_string());
+    let cwd =
+        std::env::current_dir().map_or_else(|_| "-".to_owned(), |dir| dir.display().to_string());
     let runtime = prototype_env_var("RUNTIME");
     let gh = env_var("GH");
     println!(
         "{}",
-        diagnostic(&[("rust", env!("CARGO_PKG_VERSION").to_owned()), ("gh", variable(&gh)), (runtime.as_str(), variable(&runtime)), ("cwd", cwd)])
+        diagnostic(&[
+            ("rust", env!("CARGO_PKG_VERSION").to_owned()),
+            ("gh", variable(&gh)),
+            (runtime.as_str(), variable(&runtime)),
+            ("cwd", cwd)
+        ])
     );
     let fixed = clock();
     let now = fixed.clone().ok().flatten().unwrap_or_else(WallTime::now);

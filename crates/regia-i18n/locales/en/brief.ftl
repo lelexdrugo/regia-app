@@ -2,16 +2,16 @@
 
 ## Shared with the CLI, which prints the same brief.
 
-brief-waiting = Waiting on you (proposal, decision)
+brief-waiting = Waiting for you
 brief-session = Needs a working session with you
 brief-ready = Ready to run
 brief-in-progress = In progress
 brief-by-project = By project
 brief-nothing = (nothing)
 brief-loading = Loading the brief…
-brief-error = The brief could not be read: { $reason }
-brief-partial = Not ported yet: controller, dossier and outside-tracker warnings are not shown.
-brief-cycle = Dependencies in a cycle, no graph order: { $reason }
+brief-error = Couldn't read the brief: { $reason }
+brief-partial = Controller, dossier and off-tracker warnings aren't shown here.
+brief-cycle = Tasks that depend on each other in a cycle: { $reason }
 brief-truncated = Dependencies only partly read: { $reason }
 
 ## The app's own.
@@ -19,20 +19,28 @@ brief-truncated = Dependencies only partly read: { $reason }
 brief-title = Brief
 brief-finding = { $n ->
         [0] Nothing is waiting for you. The agents carry on by themselves.
-        [one] { $n } item is waiting for you. Start with #{ $top }: it unblocks { $unlocks } tasks.
-       *[other] { $n } items are waiting for you. Start with #{ $top }: it unblocks { $unlocks } tasks.
+        [one] { $n } item is waiting for you. Start with #{ $top }{ $unlocks ->
+            [0] .
+            [one] : it unblocks one task.
+           *[other] : it unblocks { $unlocks } tasks.
+        }
+       *[other] { $n } items are waiting for you. Start with #{ $top }{ $unlocks ->
+            [0] .
+            [one] : it unblocks one task.
+           *[other] : it unblocks { $unlocks } tasks.
+        }
     }
-brief-updated = Tracker read at { $when }
+brief-updated = Updated at { $when }
 brief-to-daily = Do the dailies
-brief-ready-empty = No task is ready.
-brief-running-empty = No agent at work.
-brief-dossiers = Dossiers to fix
+brief-ready-empty = No tasks are ready.
+brief-running-empty = No agents at work.
+brief-dossiers = Project folders to fix
 brief-offtracker = Off the tracker
 brief-offtracker-more = … and { $n } more
-brief-offtracker-note = Signals with known false positives, not decisions.
+brief-offtracker-note = Hints, not decisions: some may be wrong.
 brief-range = { $from }–{ $to } of { $total }
 brief-more = Show more
-brief-empty = No decision is pending.
+brief-empty = No decisions are pending.
 brief-empty-done = You've answered them all.
 brief-empty-sessions = Only the items asking for a session with you remain.
 brief-done = Done today
@@ -40,10 +48,17 @@ brief-done-choice = { $outcome ->
         [approve] approved
         [discard] discarded
         [defer] deferred
+        [words] answered in your words
        *[option] chose { $choice }
     }
 brief-done-writing = writing
 brief-done-written = written
+brief-done-waiting = waiting
+brief-done-partial = comment written, state not: see the tracker
+brief-done-failed = not written
+brief-done-declined = not confirmed: nothing written
+brief-done-changed = changed meanwhile: nothing written, read it again
+brief-done-deferred = to the next dailies
 brief-stopped-link = See the console
 queue-chain-title = Unblocks { $unlocks } tasks right away; the chain of work waiting is { $chain } long
 brief-empty-title = The queue is empty
@@ -62,24 +77,19 @@ dossier-missing = folder missing
 ## The app's queue, its blocks and their states. What others wrote (titles, projects, reasons, folders) is
 ## shown next to these words, never inside them.
 
-brief-error-lead = The brief could not be read:
-brief-not-read = Not read: the brief could not be read.
+brief-error-lead = Couldn't read the brief:
+brief-not-read = Not available.
 queue-due = due { $day }
 queue-overdue = overdue since { $day }
 queue-unlocks-total = unblocks { $n } ({ $total } with Inbox and Proposals)
 queue-cycle = in a cycle
-brief-due-ignored = #{ $n }: the due date is not a date YYYY-MM-DD, so it is ignored:
-brief-not-ported = { $section ->
-        [controller] This version does not read the controller's warnings yet.
-        [dossier] This version does not check the dossiers yet.
-       *[other] This version does not look for commitments outside the tracker yet.
-    }
+brief-due-ignored = #{ $n }: the due date isn't a valid YYYY-MM-DD date, so it's ignored:
 brief-controller = From the controller
-brief-controller-round = Its last round: { $when }.
-brief-controller-stale = Its last round was { $when }, and it has not gone round since: this may be old.
+brief-controller-round = Last run: { $when }.
+brief-controller-stale = Last run: { $when }. It hasn't run since, so this may be out of date.
 brief-controller-budget = { $rounds ->
-        [one] The budget has been unknown for { $rounds } round: nothing starts by itself until it is read.
-       *[other] The budget has been unknown for { $rounds } rounds: nothing starts by itself until it is read.
+        [one] The quota has been unknown for { $rounds } run: nothing starts on its own until it can be read.
+       *[other] The quota has been unknown for { $rounds } runs: nothing starts on its own until it can be read.
     }
 brief-controller-budget-since = Unknown since { $when }.
 brief-controller-open = To open by hand today:

@@ -46,7 +46,11 @@ impl CursorName {
 
     /// The key of the cursor's row for `project`.
     pub(crate) fn key(&self, project: &ProjectId) -> String {
-        if self.0 == format().cursor.events { project.as_str().to_owned() } else { format!("{project}:{}", self.0) }
+        if self.0 == format().cursor.events {
+            project.as_str().to_owned()
+        } else {
+            format!("{project}:{}", self.0)
+        }
     }
 }
 
@@ -65,7 +69,9 @@ impl Store {
     /// When the database is held beyond the wait at open, or cannot be read.
     pub fn cursor(&self, project: &ProjectId, name: &CursorName) -> Result<Value, StoreError> {
         let doc = self.db.read(&format().kinds.cursor, &name.key(project))?;
-        Ok(doc.and_then(|doc| doc.get(&format().cursor.value).cloned()).unwrap_or(Value::Null))
+        Ok(doc
+            .and_then(|doc| doc.get(&format().cursor.value).cloned())
+            .unwrap_or(Value::Null))
     }
 
     /// Writes the value of a cursor; every name is a row of its own, so writing one leaves the others.
@@ -73,9 +79,21 @@ impl Store {
     /// # Errors
     ///
     /// [`StoreError::InUse`] when the database is held beyond the wait, or when it cannot be written.
-    pub fn write_cursor(&self, project: &ProjectId, name: &CursorName, value: Value) -> Result<(), StoreError> {
+    pub fn write_cursor(
+        &self,
+        project: &ProjectId,
+        name: &CursorName,
+        value: Value,
+    ) -> Result<(), StoreError> {
         let key = name.key(project);
-        let written = self.db.write(|conn| db::upsert(conn, &format().kinds.cursor, &key, &cursor_doc(value, self.clock.now())));
+        let written = self.db.write(|conn| {
+            db::upsert(
+                conn,
+                &format().kinds.cursor,
+                &key,
+                &cursor_doc(value, self.clock.now()),
+            )
+        });
         match written {
             Ok(()) => Ok(()),
             Err(TxError::Busy) => Err(StoreError::InUse),

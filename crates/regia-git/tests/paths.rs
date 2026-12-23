@@ -19,7 +19,9 @@ enum Landing {
 
 /// The folder the paths are relative to: real, with a `.git` and a `docs` inside, so some parts exist.
 fn root() -> PathBuf {
-    let root = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("regia-git-paths").join("work");
+    let root = PathBuf::from(env!("CARGO_TARGET_TMPDIR"))
+        .join("regia-git-paths")
+        .join("work");
     fs::create_dir_all(root.join(".git")).unwrap();
     fs::create_dir_all(root.join("docs")).unwrap();
     fs::canonicalize(&root).unwrap();
@@ -29,9 +31,15 @@ fn root() -> PathBuf {
 /// The model: the folder's own components and the given ones, `.` dropped and `..` taking one back,
 /// never above the top; then where that lands.
 fn model(root: &Path, parts: &[String]) -> Landing {
-    let top: Vec<String> = root.components().map(|part| part.as_os_str().to_string_lossy().into_owned()).collect();
+    let top: Vec<String> = root
+        .components()
+        .map(|part| part.as_os_str().to_string_lossy().into_owned())
+        .collect();
     // The drive and the root of the file system: `..` goes no higher.
-    let floor = root.components().take_while(|part| matches!(part, Component::Prefix(_) | Component::RootDir)).count();
+    let floor = root
+        .components()
+        .take_while(|part| matches!(part, Component::Prefix(_) | Component::RootDir))
+        .count();
     let mut path = top.clone();
     for part in parts {
         match part.as_str() {
@@ -48,23 +56,43 @@ fn model(root: &Path, parts: &[String]) -> Landing {
         return Landing::Leaves;
     }
     let inside = &path[top.len()..];
-    if inside.first().is_none_or(|first| first.to_lowercase() == ".git") {
+    if inside
+        .first()
+        .is_none_or(|first| first.to_lowercase() == ".git")
+    {
         return Landing::WholeOrGit;
     }
     let typed = inside.iter().all(|part| {
         !part.starts_with('-')
             && !part.ends_with('.')
-            && part.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-'))
-            && !matches!(part.split('.').next().unwrap().to_ascii_uppercase().as_str(), "CON" | "PRN" | "AUX" | "NUL")
+            && part
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-'))
+            && !matches!(
+                part.split('.')
+                    .next()
+                    .unwrap()
+                    .to_ascii_uppercase()
+                    .as_str(),
+                "CON" | "PRN" | "AUX" | "NUL"
+            )
     });
-    if typed { Landing::Inside(inside.join("/")) } else { Landing::Untyped }
+    if typed {
+        Landing::Inside(inside.join("/"))
+    } else {
+        Landing::Untyped
+    }
 }
 
 fn landing(root: &Path, given: &str) -> Landing {
     match named_paths(root, &[given.to_owned()]) {
         Ok(paths) => {
             let extra = paths.len() > named_files().len();
-            Landing::Inside(if extra { paths.last().unwrap().as_str().to_owned() } else { "(a named file)".to_owned() })
+            Landing::Inside(if extra {
+                paths.last().unwrap().as_str().to_owned()
+            } else {
+                "(a named file)".to_owned()
+            })
         }
         Err(reason) if reason.ends_with("leaves the project's folder") => Landing::Leaves,
         Err(reason) if reason.ends_with("names the whole folder or .git") => Landing::WholeOrGit,
@@ -118,7 +146,15 @@ proptest! {
 fn a_named_file_given_again_is_kept_once() {
     let root = root();
     let named = named_files();
-    let again = named_paths(&root, &[named[0].as_str().to_owned(), "docs/a.md".to_owned(), "docs/./a.md".to_owned()]).unwrap();
+    let again = named_paths(
+        &root,
+        &[
+            named[0].as_str().to_owned(),
+            "docs/a.md".to_owned(),
+            "docs/./a.md".to_owned(),
+        ],
+    )
+    .unwrap();
     let names: Vec<&str> = again.iter().map(|path| path.as_str()).collect();
     let mut expected: Vec<&str> = named.iter().map(|path| path.as_str()).collect();
     expected.push("docs/a.md");

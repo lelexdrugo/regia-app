@@ -52,7 +52,11 @@
         "more": 0
       }
     },
-    "not_ported": []
+    "not_ported": [],
+    "done_today": [
+      {"at": "2026-12-22T07:30:00Z", "number": 99, "title": "Pick the paper for the catalogue", "decision": "answer", "option": "B", "outcome": "written", "status": "approved", "comment_url": "https://github.com/example/tracker/issues/99#issuecomment-1", "reason": null},
+      {"at": "2026-12-22T07:31:00Z", "number": 98, "title": "Approve the press release", "decision": "approve", "option": null, "outcome": "partial", "status": null, "comment_url": null, "reason": "the tracker did not answer"}
+    ]
   },
   "worst": {
     "waiting_on_owner": [
@@ -205,7 +209,12 @@
         "more": 0
       }
     },
-    "not_ported": []
+    "not_ported": [],
+    "done_today": [
+      {"at": "2026-12-22T07:30:00Z", "number": 2147483647, "title": "Rename_every_variable_of_the_importer_module_so_that_each_name_says_what_its_value_holds_and_nothing_else_including_the_names_the_tests_use_to_build_their_fixtures_and_those_only_scripts_read", "decision": "discard", "option": null, "outcome": "written", "status": "discarded", "comment_url": null, "reason": null},
+      {"at": "2026-12-22T07:31:00Z", "number": 3, "title": "<img src=x onerror=\"window.__pwned=1\"> Review the import <script>window.__pwned=1</script>", "decision": "answer", "option": "D", "outcome": "failed", "status": null, "comment_url": null, "reason": "<b>the tracker</b> said no"},
+      {"at": "2026-12-22T07:32:00Z", "number": 8, "title": "", "decision": "answer", "option": null, "outcome": "declined", "status": null, "comment_url": null, "reason": null}
+    ]
   },
   "empty": {
     "waiting_on_owner": [],
@@ -217,7 +226,8 @@
     "controller": null,
     "dossier": [],
     "outside_tracker": {},
-    "not_ported": ["controller", "dossier", "outside_tracker"]
+    "not_ported": ["controller", "dossier", "outside_tracker"],
+    "done_today": []
   },
   "one": {
     "waiting_on_owner": [
@@ -231,18 +241,8 @@
     "controller": null,
     "dossier": [],
     "outside_tracker": {},
-    "not_ported": ["controller", "dossier", "outside_tracker"]
+    "not_ported": ["controller", "dossier", "outside_tracker"],
+    "done_today": []
   },
-  "error": "gh exited with 1: HTTP 502: the server did not answer in time (https://api.github.example.invalid/graphql), after three tries over forty seconds; the brief shows what it read last",
-  "done": {
-    "demo": [
-      { "number": 99, "title": "Pick the paper for the catalogue", "outcome": "option", "choice": "B", "written": true },
-      { "number": 98, "title": "Approve the press release", "outcome": "approve", "choice": null, "written": false }
-    ],
-    "worst": [
-      { "number": 2147483647, "title": "Rename_every_variable_of_the_importer_module_so_that_each_name_says_what_its_value_holds_and_nothing_else_including_the_names_the_tests_use_to_build_their_fixtures_and_those_only_scripts_read", "outcome": "discard", "choice": null, "written": true },
-      { "number": 3, "title": "<img src=x onerror=\"window.__pwned=1\"> Review the import <script>window.__pwned=1</script>", "outcome": "option", "choice": "D", "written": false },
-      { "number": 8, "title": "", "outcome": "defer", "choice": null, "written": true }
-    ]
-  }
+  "error": "gh exited with 1: HTTP 502: the server did not answer in time (https://api.github.example.invalid/graphql), after three tries over forty seconds; the brief shows what it read last"
 }

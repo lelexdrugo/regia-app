@@ -4,6 +4,7 @@ description = "Machine-local state in SQLite, shared with the Python prototype w
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
+license.workspace = true
 publish.workspace = true
 
 [dependencies]

@@ -29,11 +29,21 @@ pub enum UsageStatus {
 pub enum Window {
     /// Used and remaining percentages to one decimal, and the reset: local time to the minute, and
     /// whole seconds from the reading.
-    Open { used_pct: f64, remaining_pct: f64, reset: String, reset_in_s: i64 },
+    Open {
+        used_pct: f64,
+        remaining_pct: f64,
+        reset: String,
+        reset_in_s: i64,
+    },
     /// After its reset a window stays closed until the first message: the use the provider gives, and
     /// no reset yet (#190 of the dossier).
-    NotOpen { used_pct: f64, remaining_pct: f64 },
-    Unknown { reason: String },
+    NotOpen {
+        used_pct: f64,
+        remaining_pct: f64,
+    },
+    Unknown {
+        reason: String,
+    },
 }
 
 impl Window {
@@ -44,14 +54,24 @@ impl Window {
         let used_pct = round_to_tenth(used);
         let remaining_pct = round_to_tenth((100.0 - used).max(0.0));
         match reset {
-            Some((reset, reset_in_s)) => Window::Open { used_pct, remaining_pct, reset, reset_in_s },
-            None => Window::NotOpen { used_pct, remaining_pct },
+            Some((reset, reset_in_s)) => Window::Open {
+                used_pct,
+                remaining_pct,
+                reset,
+                reset_in_s,
+            },
+            None => Window::NotOpen {
+                used_pct,
+                remaining_pct,
+            },
         }
     }
 
     #[must_use]
     pub fn unknown(reason: impl Into<String>) -> Window {
-        Window::Unknown { reason: reason.into() }
+        Window::Unknown {
+            reason: reason.into(),
+        }
     }
 
     #[must_use]
@@ -77,22 +97,35 @@ impl Window {
 
     /// The fields in order, under the names `names` gives, as both encodings write them.
     fn fields(&self, names: &WindowNames<'_>) -> Vec<(String, Value)> {
-        let mut out = vec![(names.status.to_owned(), Value::from(names.status_value(self.is_ok())))];
+        let mut out = vec![(
+            names.status.to_owned(),
+            Value::from(names.status_value(self.is_ok())),
+        )];
         match self {
-            Window::Open { used_pct, remaining_pct, reset, reset_in_s } => {
+            Window::Open {
+                used_pct,
+                remaining_pct,
+                reset,
+                reset_in_s,
+            } => {
                 out.push((names.used_pct.to_owned(), float(*used_pct)));
                 out.push((names.remaining_pct.to_owned(), float(*remaining_pct)));
                 out.push((names.reset.to_owned(), Value::from(reset.as_str())));
                 out.push((names.reset_in_s.to_owned(), Value::from(*reset_in_s)));
             }
-            Window::NotOpen { used_pct, remaining_pct } => {
+            Window::NotOpen {
+                used_pct,
+                remaining_pct,
+            } => {
                 out.push((names.used_pct.to_owned(), float(*used_pct)));
                 out.push((names.remaining_pct.to_owned(), float(*remaining_pct)));
                 out.push((names.open.to_owned(), Value::Bool(false)));
                 out.push((names.reset.to_owned(), Value::Null));
                 out.push((names.reset_in_s.to_owned(), Value::Null));
             }
-            Window::Unknown { reason } => out.push((names.reason.to_owned(), Value::from(reason.as_str()))),
+            Window::Unknown { reason } => {
+                out.push((names.reason.to_owned(), Value::from(reason.as_str())))
+            }
         }
         out
     }
@@ -100,23 +133,32 @@ impl Window {
     fn from_v1(value: &Value) -> Window {
         let keys = &format().usage_window;
         let field = |name: &str| value.get(name);
-        let ok = field(&keys.status).and_then(Value::as_str) == Some(format().usage_statuses.ok.as_str());
+        let ok = field(&keys.status).and_then(Value::as_str)
+            == Some(format().usage_statuses.ok.as_str());
         let used = field(&keys.used_pct).and_then(Value::as_f64);
         let remaining = field(&keys.remaining_pct).and_then(Value::as_f64);
         match (ok, used, remaining) {
-            (true, Some(used_pct), Some(remaining_pct)) => match field(&keys.reset).and_then(Value::as_str) {
-                Some(reset) if !reset.is_empty() => Window::Open {
-                    used_pct,
-                    remaining_pct,
-                    reset: reset.to_owned(),
-                    reset_in_s: field(&keys.reset_in_s).and_then(Value::as_i64).unwrap_or(0),
-                },
-                _ => Window::NotOpen { used_pct, remaining_pct },
-            },
-            (true, _, _) => Window::unknown("the cache holds a window without its percentages"),
-            (false, _, _) => {
-                Window::unknown(field(&keys.reason).and_then(Value::as_str).unwrap_or_default().to_owned())
+            (true, Some(used_pct), Some(remaining_pct)) => {
+                match field(&keys.reset).and_then(Value::as_str) {
+                    Some(reset) if !reset.is_empty() => Window::Open {
+                        used_pct,
+                        remaining_pct,
+                        reset: reset.to_owned(),
+                        reset_in_s: field(&keys.reset_in_s).and_then(Value::as_i64).unwrap_or(0),
+                    },
+                    _ => Window::NotOpen {
+                        used_pct,
+                        remaining_pct,
+                    },
+                }
             }
+            (true, _, _) => Window::unknown("the cache holds a window without its percentages"),
+            (false, _, _) => Window::unknown(
+                field(&keys.reason)
+                    .and_then(Value::as_str)
+                    .unwrap_or_default()
+                    .to_owned(),
+            ),
         }
     }
 }
@@ -191,8 +233,13 @@ pub enum TokenStatus {
 }
 
 impl TokenStatus {
-    const ALL: [TokenStatus; 5] =
-        [TokenStatus::Valid, TokenStatus::Expiring, TokenStatus::Expired, TokenStatus::Unknown, TokenStatus::Refused];
+    const ALL: [TokenStatus; 5] = [
+        TokenStatus::Valid,
+        TokenStatus::Expiring,
+        TokenStatus::Expired,
+        TokenStatus::Unknown,
+        TokenStatus::Refused,
+    ];
 
     fn v1(self) -> &'static str {
         let names = &format().token_statuses;
@@ -223,7 +270,13 @@ pub struct TokenState {
 impl TokenState {
     fn fields(&self, english: bool) -> Vec<(String, Value)> {
         let keys = &format().usage_token;
-        let name = |english_name: &str, v1_name: &str| if english { english_name.to_owned() } else { v1_name.to_owned() };
+        let name = |english_name: &str, v1_name: &str| {
+            if english {
+                english_name.to_owned()
+            } else {
+                v1_name.to_owned()
+            }
+        };
         let status = if english {
             serde_json::to_value(self.status).unwrap_or(Value::Null)
         } else {
@@ -231,10 +284,16 @@ impl TokenState {
         };
         let mut out = vec![
             (name("status", &keys.status), status),
-            (name("expires_at", &keys.expires_at), self.expires_at.clone().map_or(Value::Null, Value::from)),
+            (
+                name("expires_at", &keys.expires_at),
+                self.expires_at.clone().map_or(Value::Null, Value::from),
+            ),
         ];
         if let Some(seconds) = self.expires_in_s {
-            out.push((name("expires_in_s", &keys.expires_in_s), Value::from(seconds)));
+            out.push((
+                name("expires_in_s", &keys.expires_in_s),
+                Value::from(seconds),
+            ));
         }
         if let Some(reason) = &self.reason {
             out.push((name("reason", &keys.reason), Value::from(reason.as_str())));
@@ -251,11 +310,17 @@ impl TokenState {
         let text = |name: &str| doc.get(name).and_then(Value::as_str).map(str::to_owned);
         let status = doc.get(&keys.status).and_then(Value::as_str);
         Some(TokenState {
-            status: TokenStatus::ALL.into_iter().find(|candidate| Some(candidate.v1()) == status).unwrap_or(TokenStatus::Unknown),
+            status: TokenStatus::ALL
+                .into_iter()
+                .find(|candidate| Some(candidate.v1()) == status)
+                .unwrap_or(TokenStatus::Unknown),
             expires_at: text(&keys.expires_at),
             expires_in_s: doc.get(&keys.expires_in_s).and_then(Value::as_i64),
             reason: text(&keys.reason),
-            http_status: doc.get(&keys.http_status).and_then(Value::as_u64).and_then(|code| u16::try_from(code).ok()),
+            http_status: doc
+                .get(&keys.http_status)
+                .and_then(Value::as_u64)
+                .and_then(|code| u16::try_from(code).ok()),
         })
     }
 }
@@ -310,16 +375,40 @@ impl ProviderUsage {
         let reason = (!ok).then(|| {
             reason
                 .filter(|reason| !reason.is_empty())
-                .or_else(|| windows.iter().find_map(|(_, window)| window.reason().filter(|reason| !reason.is_empty()).map(str::to_owned)))
+                .or_else(|| {
+                    windows.iter().find_map(|(_, window)| {
+                        window
+                            .reason()
+                            .filter(|reason| !reason.is_empty())
+                            .map(str::to_owned)
+                    })
+                })
                 .unwrap_or_else(|| NO_DATA.to_owned())
         });
-        let status = if ok { UsageStatus::Ok } else { UsageStatus::Unknown };
-        ProviderUsage { provider: provider.into(), status, plan, windows, token, reason, served: None }
+        let status = if ok {
+            UsageStatus::Ok
+        } else {
+            UsageStatus::Unknown
+        };
+        ProviderUsage {
+            provider: provider.into(),
+            status,
+            plan,
+            windows,
+            token,
+            reason,
+            served: None,
+        }
     }
 
     /// A provider that could not be read at all.
     #[must_use]
-    pub fn unknown(provider: impl Into<String>, plan: Option<String>, reason: impl Into<String>, token: Option<TokenState>) -> ProviderUsage {
+    pub fn unknown(
+        provider: impl Into<String>,
+        plan: Option<String>,
+        reason: impl Into<String>,
+        token: Option<TokenState>,
+    ) -> ProviderUsage {
         ProviderUsage::new(provider, plan, Vec::new(), token, Some(reason.into()))
     }
 
@@ -339,7 +428,10 @@ impl ProviderUsage {
 
     #[must_use]
     pub fn window(&self, name: &str) -> Option<&Window> {
-        self.windows.iter().find(|(key, _)| key == name).map(|(_, window)| window)
+        self.windows
+            .iter()
+            .find(|(key, _)| key == name)
+            .map(|(_, window)| window)
     }
 
     /// The reading as the cache stores it, in format v1; `None` for [`UsageStatus::ProbeOff`], which is
@@ -354,15 +446,29 @@ impl ProviderUsage {
             UsageStatus::ProbeOff => return None,
         };
         let names = WindowNames::v1();
-        let windows: Map<String, Value> =
-            self.windows.iter().map(|(name, window)| (name.clone(), Value::Object(window.fields(&names).into_iter().collect()))).collect();
+        let windows: Map<String, Value> = self
+            .windows
+            .iter()
+            .map(|(name, window)| {
+                (
+                    name.clone(),
+                    Value::Object(window.fields(&names).into_iter().collect()),
+                )
+            })
+            .collect();
         let mut doc = Map::new();
         doc.insert(keys.provider.clone(), Value::from(self.provider.as_str()));
         doc.insert(keys.status.clone(), Value::from(status.as_str()));
-        doc.insert(keys.plan.clone(), self.plan.clone().map_or(Value::Null, Value::from));
+        doc.insert(
+            keys.plan.clone(),
+            self.plan.clone().map_or(Value::Null, Value::from),
+        );
         doc.insert(keys.windows.clone(), Value::Object(windows));
         if let Some(token) = &self.token {
-            doc.insert(keys.token.clone(), Value::Object(token.fields(false).into_iter().collect()));
+            doc.insert(
+                keys.token.clone(),
+                Value::Object(token.fields(false).into_iter().collect()),
+            );
         }
         if let Some(reason) = &self.reason {
             doc.insert(keys.reason.clone(), Value::from(reason.as_str()));
@@ -377,15 +483,25 @@ impl ProviderUsage {
         let keys = &format().usage;
         let doc = value.as_object().filter(|doc| !doc.is_empty())?;
         let text = |name: &str| doc.get(name).and_then(Value::as_str).map(str::to_owned);
-        let ok = doc.get(&keys.status).and_then(Value::as_str) == Some(format().usage_statuses.ok.as_str());
+        let ok = doc.get(&keys.status).and_then(Value::as_str)
+            == Some(format().usage_statuses.ok.as_str());
         let windows = doc
             .get(&keys.windows)
             .and_then(Value::as_object)
-            .map(|windows| windows.iter().map(|(name, window)| (name.clone(), Window::from_v1(window))).collect())
+            .map(|windows| {
+                windows
+                    .iter()
+                    .map(|(name, window)| (name.clone(), Window::from_v1(window)))
+                    .collect()
+            })
             .unwrap_or_default();
         Some(ProviderUsage {
             provider: text(&keys.provider).unwrap_or_else(|| key.to_owned()),
-            status: if ok { UsageStatus::Ok } else { UsageStatus::Unknown },
+            status: if ok {
+                UsageStatus::Ok
+            } else {
+                UsageStatus::Unknown
+            },
             plan: text(&keys.plan),
             windows,
             token: doc.get(&keys.token).and_then(TokenState::from_v1),
@@ -444,7 +560,10 @@ pub struct Reading {
 impl Reading {
     #[must_use]
     pub fn provider(&self, id: &str) -> Option<&ProviderUsage> {
-        self.providers.iter().find(|(key, _)| key == id).map(|(_, usage)| usage)
+        self.providers
+            .iter()
+            .find(|(key, _)| key == id)
+            .map(|(_, usage)| usage)
     }
 }
 
@@ -484,7 +603,10 @@ impl<T: Serialize> Serialize for Pairs<'_, T> {
     }
 }
 
-fn serialize_pairs<S: Serializer>(serializer: S, pairs: Vec<(String, Value)>) -> Result<S::Ok, S::Error> {
+fn serialize_pairs<S: Serializer>(
+    serializer: S,
+    pairs: Vec<(String, Value)>,
+) -> Result<S::Ok, S::Error> {
     let mut map = serializer.serialize_map(Some(pairs.len()))?;
     for (key, value) in &pairs {
         map.serialize_entry(key, value)?;
@@ -501,7 +623,16 @@ mod tests {
     /// Python's `round(x, 1)` on the values where binary fractions and ties differ, recorded from 3.12.
     #[test]
     fn rounds_to_the_tenth_as_python_rounds() {
-        for (value, python) in [(0.25, 0.2), (0.35, 0.3), (2.675, 2.7), (14.05, 14.1), (99.95, 100.0), (0.05, 0.1), (1.45, 1.4), (85.95, 86.0)] {
+        for (value, python) in [
+            (0.25, 0.2),
+            (0.35, 0.3),
+            (2.675, 2.7),
+            (14.05, 14.1),
+            (99.95, 100.0),
+            (0.05, 0.1),
+            (1.45, 1.4),
+            (85.95, 86.0),
+        ] {
             assert_eq!(round_to_tenth(value), python, "{value}");
         }
     }
@@ -511,12 +642,25 @@ mod tests {
     fn a_reading_writes_the_contract_keys() {
         let windows = vec![
             ("5h".to_owned(), Window::read(0.0, None)),
-            ("7d".to_owned(), Window::read(30.0, Some(("2026-10-28T23:00+01:00".to_owned(), 7200)))),
+            (
+                "7d".to_owned(),
+                Window::read(30.0, Some(("2026-10-28T23:00+01:00".to_owned(), 7200))),
+            ),
         ];
         let claude = ProviderUsage::new("claude", Some("max".to_owned()), windows, None, None);
-        let expired = TokenState { status: TokenStatus::Expired, expires_at: Some("2026-11-11T15:37:02+01:00".to_owned()), expires_in_s: Some(0), reason: None, http_status: None };
+        let expired = TokenState {
+            status: TokenStatus::Expired,
+            expires_at: Some("2026-11-11T15:37:02+01:00".to_owned()),
+            expires_in_s: Some(0),
+            reason: None,
+            http_status: None,
+        };
         let codex = ProviderUsage::unknown("codex", None, "token expired", Some(expired));
-        let reading = Reading { generated: Some("2026-10-23T02:30:00+02:00".to_owned()), providers: vec![("claude".to_owned(), claude), ("codex".to_owned(), codex)], cache: None };
+        let reading = Reading {
+            generated: Some("2026-10-23T02:30:00+02:00".to_owned()),
+            providers: vec![("claude".to_owned(), claude), ("codex".to_owned(), codex)],
+            cache: None,
+        };
         assert_eq!(
             serde_json::to_value(&reading).unwrap(),
             json!({
@@ -532,22 +676,53 @@ mod tests {
         );
         let off = ProviderUsage::probe_off("claude", "off");
         assert_eq!(serde_json::to_value(&off).unwrap()["status"], "probe_off");
-        assert_eq!(off.to_v1(), None, "a reading the user refused is never stored");
+        assert_eq!(
+            off.to_v1(),
+            None,
+            "a reading the user refused is never stored"
+        );
     }
 
     /// What one implementation stores, the other reads back the same.
     #[test]
     fn the_v1_codec_round_trips() {
-        let refused = TokenState { status: TokenStatus::Refused, expires_at: None, expires_in_s: None, reason: Some("exp unreadable".to_owned()), http_status: Some(401) };
-        let windows = vec![("5h".to_owned(), Window::unknown("field missing")), ("7d".to_owned(), Window::read(12.34, Some(("x".to_owned(), 5))))];
+        let refused = TokenState {
+            status: TokenStatus::Refused,
+            expires_at: None,
+            expires_in_s: None,
+            reason: Some("exp unreadable".to_owned()),
+            http_status: Some(401),
+        };
+        let windows = vec![
+            ("5h".to_owned(), Window::unknown("field missing")),
+            (
+                "7d".to_owned(),
+                Window::read(12.34, Some(("x".to_owned(), 5))),
+            ),
+        ];
         for usage in [
-            ProviderUsage::new("codex", Some("plus".to_owned()), windows, Some(refused), None),
+            ProviderUsage::new(
+                "codex",
+                Some("plus".to_owned()),
+                windows,
+                Some(refused),
+                None,
+            ),
             ProviderUsage::unknown("claude", None, "timeout", None),
         ] {
             let stored = usage.to_v1().expect("stored");
             assert_eq!(ProviderUsage::from_v1("ignored", &stored), Some(usage));
         }
-        assert_eq!(ProviderUsage::from_v1("claude", &json!({})), None, "an empty record is no reading");
-        assert_eq!(ProviderUsage::new("claude", None, Vec::new(), None, None).reason.as_deref(), Some(NO_DATA));
+        assert_eq!(
+            ProviderUsage::from_v1("claude", &json!({})),
+            None,
+            "an empty record is no reading"
+        );
+        assert_eq!(
+            ProviderUsage::new("claude", None, Vec::new(), None, None)
+                .reason
+                .as_deref(),
+            Some(NO_DATA)
+        );
     }
 }

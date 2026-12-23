@@ -16,6 +16,8 @@ pub(crate) struct Format {
     pub step: StepKeys,
     pub events: EventsKeys,
     pub declarations: DeclarationKeys,
+    pub compaction: CompactionNames,
+    pub work: WorkNames,
     pub monotonic: MonotonicKeys,
     pub view: View,
     pub budget: BudgetKeys,
@@ -114,6 +116,19 @@ pub(crate) struct DeclarationKeys {
 }
 
 #[derive(Debug, Deserialize)]
+pub(crate) struct CompactionNames {
+    pub month_prefix: String,
+    pub plan: String,
+    pub quiet_hours: i64,
+}
+
+#[derive(Debug, Deserialize)]
+pub(crate) struct WorkNames {
+    pub folder: String,
+    pub after_days: i64,
+}
+
+#[derive(Debug, Deserialize)]
 pub(crate) struct MonotonicKeys {
     pub key: String,
     pub written: String,
@@ -199,9 +214,18 @@ pub(crate) fn format() -> &'static Format {
     CELL.get_or_init(|| {
         let format: Format = toml::from_str(FORMAT).expect("the embedded v1 state format is valid");
         let table = &format.table;
-        for name in [&table.name, &table.kind, &table.key, &table.generation, &table.document] {
+        for name in [
+            &table.name,
+            &table.kind,
+            &table.key,
+            &table.generation,
+            &table.document,
+        ] {
             assert!(
-                !name.is_empty() && name.bytes().all(|byte| byte.is_ascii_lowercase() || byte == b'_'),
+                !name.is_empty()
+                    && name
+                        .bytes()
+                        .all(|byte| byte.is_ascii_lowercase() || byte == b'_'),
                 "{name:?} is not a plain SQL name"
             );
         }
@@ -238,19 +262,28 @@ mod tests {
     fn the_statements_run_and_the_generation_counts_writes() {
         let conn = rusqlite::Connection::open_in_memory().expect("in-memory database");
         conn.execute(&sql().schema, []).expect("schema");
-        conn.execute(&sql().schema, []).expect("the schema statement can run twice");
+        conn.execute(&sql().schema, [])
+            .expect("the schema statement can run twice");
         for text in ["{}", "{\"a\": 1}"] {
-            conn.execute(&sql().upsert, ["k", "x", text]).expect("upsert");
+            conn.execute(&sql().upsert, ["k", "x", text])
+                .expect("upsert");
         }
         let rows: Vec<(String, String, i64, String)> = conn
             .prepare(&sql().rows)
             .expect("rows")
-            .query_map([], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)))
+            .query_map([], |row| {
+                Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?))
+            })
             .expect("query")
             .collect::<Result<_, _>>()
             .expect("read");
-        assert_eq!(rows, [("k".to_owned(), "x".to_owned(), 2, "{\"a\": 1}".to_owned())]);
-        let selected: String = conn.query_row(&sql().select, ["k", "x"], |row| row.get(0)).expect("select");
+        assert_eq!(
+            rows,
+            [("k".to_owned(), "x".to_owned(), 2, "{\"a\": 1}".to_owned())]
+        );
+        let selected: String = conn
+            .query_row(&sql().select, ["k", "x"], |row| row.get(0))
+            .expect("select");
         assert_eq!(selected, "{\"a\": 1}");
         assert_eq!(conn.execute(&sql().delete, ["k", "x"]).expect("delete"), 1);
     }

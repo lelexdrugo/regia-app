@@ -17,7 +17,7 @@ outcome-gate = decision
 outcome-idle = waiting
 outcome-failed = stopped
 console-workers = Agents at work
-console-workers-empty = No agent at work.
+console-workers-empty = No agents at work.
 console-watch = Watch
 console-budget = Quota
 console-budget-five = 5-hour window
@@ -25,7 +25,162 @@ console-budget-week = Week
 console-budget-reset = resets { $when }
 console-policy = Above { $pct } % of the 5-hour window, nothing starts automatically.
 console-locks = Locks
-console-locks-empty = No step open.
+console-locks-empty = No locks held.
 console-locks-until = until { $when }
 console-log = Log
 console-log-empty = Empty log.
+
+## The controller in the app (#481): its native questions and its icon in the notification area.
+
+console-confirm-title = { -product }: the controller
+console-confirm-start = Turn the controller on? Every { $minutes } minutes it looks for work and starts a step for each project that has some, until you pause it or turn it off.
+console-confirm-resume = Resume the controller? The next run starts now, unless another controller holds the lock.
+console-confirm-round = Run the controller once now? If a project has work, a step starts.
+console-permission-mode = The workers start without asking for approvals and without a sandbox: they can read and change every file your user can, run any program and use the network.
+console-permission-flags = In technical terms: { $flags }.
+console-consent-first = This is the controller's first start on this computer: confirming records your consent to this permission mode. If the mode changes, the app asks again.
+console-close-told = The window closes and the controller keeps running in the notification area. To stop it, choose “Quit” from its icon's menu.
+console-tray-open = Open
+console-tray-pause = Pause
+console-tray-resume = Resume
+console-tray-quit = Quit
+
+## The console's screen (#481): the controller's state and its buttons, the quota, the steps, the locks, the projects
+## and the log, in plain words. A word of the controller this catalog does not know is shown as the controller wrote it.
+
+console-state = { $state ->
+    [on] On: it runs every { $minutes } minutes.
+    [paused] Paused: it won't run until you resume it.
+    [blocked] Not started: another controller holds the lock.
+    [failed] Stopped by an error.
+   *[off] Off: it won't run until you turn it on.
+}
+console-state-label = Controller
+console-stopping = Finishing the current run, then stopping.
+console-round-running = A run is in progress.
+console-blocked-by = Lock held by:
+console-error-lead = What happened:
+console-pause = Pause
+console-resume = Resume
+console-round = Run now
+console-acting = Waiting for your answer in the system dialog…
+console-act-failed = The controller didn't respond:
+console-consent-given = You consented to this permission mode on { $when }.
+console-consent-missing = No consent yet: you'll be asked the first time you turn it on.
+console-mode = Workers' permission mode
+console-agent = Steps use:
+console-close-note = While the controller is on or paused, closing the window doesn't stop it: the app stays in the notification area.
+console-loading = Loading the console…
+console-error = Couldn't read the console:
+console-updated = Updated at { $when }
+console-budget-not-measured = not measured
+console-budget-probe-off = Usage tracking is off in the agent settings, so nothing is measured.
+console-budget-left = { $left } % left
+console-budget-reset-in = resets at { $when }, in { $in }
+console-budget-not-open = not started yet: the first message starts it
+console-budget-unknown = unknown:
+console-budget-reading = Loading the quota…
+console-budget-error = Couldn't read the quota:
+console-budget-plan = plan { $plan }
+console-steps-col-agent = Agent
+console-steps-col-state = State
+console-steps-col-started = Started
+console-lock-state = { $state ->
+    [held] held
+    [expired] expired
+    [busy] busy right now
+    [unreadable] unreadable
+   *[free] free
+}
+console-lock-controller = the controller's lock
+console-lock-expires = expires in { $in }
+console-projects = Projects
+console-projects-empty = No projects yet.
+console-projects-reading = Loading projects…
+console-projects-error = Couldn't read the projects:
+console-dossier-ok = all in order
+console-project-last = Last run: { $what }
+dossier-branch-not-pushed = a worker's branch not pushed
+dossier-product-without-clone = a product repository not cloned on this computer
+console-log-filter = Show
+console-log-all = All
+console-log-controller = Controller runs
+console-log-you = Your actions
+console-log-failures = { $n ->
+    [one] 1 failure
+   *[other] { $n } failures
+}
+console-log-failures-only = Failures only
+console-log-everything = Everything
+console-log-more = Older runs
+console-log-details = Details
+console-log-none = Nothing to show with this filter.
+console-log-round = Run { $round }
+console-log-by-controller = controller
+console-log-by-you = you
+console-decision = { $name ->
+    [launch] Started a step.
+    [no_launch] No step started.
+    [precheck_broken] The precheck failed: nothing started.
+    [idle] Nothing to do.
+    [error] The precheck returned an error: nothing started.
+    [unexpected_exit] The precheck stopped unexpectedly: nothing started.
+    [incoherent] The precheck's answer didn't add up: nothing started.
+    [truncated] The precheck's answer was cut off: nothing started.
+    [resumed] Resumed a stopped session.
+    [resume_error] Couldn't resume a session.
+    [suspended] Waiting: a session is suspended until its quota resets.
+    [to_resume] Waiting: a stopped session is yours to resume.
+   *[other] The run ended, in the controller's words:
+}
+console-round-failed = The round failed:
+console-round-wakeup = Run right after the computer woke from sleep.
+console-round-budget = Couldn't read the quota: nothing starts on its own until it can be read.
+console-why = Why:
+console-reason = { $name ->
+    [new_activity-ready] tasks are ready
+    [new_activity-reports] new reports came in
+    [new_activity-answers] you answered a decision
+    [new_activity-inbox] new ideas are in the Inbox
+    [new_activity-leases] some task reservations expired
+    [new_activity-backlog] ideas wait to be formulated
+    [new_activity-silent_workers] a worker went silent
+    [idle-no_event] nothing new since the last run
+    [idle-busy] a step is already running
+    [idle-wip_limit] the projects are at their limit of work in progress
+    [idle-budget] the quota is past the limit for automatic starts
+    [idle-proposals_exhausted] the limit on proposals is reached
+    [idle-waiting_on_owner] everything waits for you
+    [idle-work_in_progress] work is in progress
+    [terminal_state-objective_done] the objective is done
+    [terminal_state-stall] the project is stalled
+    [error-tracker] the tracker didn't respond: the computer may be offline
+    [error-runtime] the runtime failed
+    [error-unreadable] a file couldn't be read
+    [error-internal] an internal error
+   *[other] in the controller's words
+}
+console-row-action = { $name ->
+    [launched] step started
+    [skipped_alive] skipped: its step is still running
+    [skipped_suspended] skipped: suspended
+    [postponed] postponed: the run reached its limit of steps
+    [launch_error] couldn't start
+   *[other] in the controller's words
+}
+console-journal = { $action ->
+    [start] You turned the controller on.
+    [pause] You paused the controller.
+    [resume] You resumed the controller.
+    [stop] You turned the controller off.
+    [round] You asked for a run.
+   *[quit] You quit the app.
+}
+console-journal-outcome = { $outcome ->
+    [not_confirmed] Not confirmed: nothing started.
+    [blocked] Another controller held the lock: nothing started.
+    [not_now] Not possible in that state.
+    [failed] Failed:
+   *[done] Done.
+}
+console-journal-consent = You also gave your consent to the permission mode.

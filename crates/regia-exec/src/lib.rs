@@ -23,7 +23,8 @@ mod values;
 pub use run::{Detached, Launch, Limits, Output, secret_shaped};
 pub use search::{Pin, Search, usual_folders};
 pub use values::{
-    AbsolutePath, ArgValue, DossierPath, Effort, GitRef, InvalidValue, IssueNumber, ModelId, RepoSlug, Text,
+    AbsolutePath, ArgValue, DossierPath, Effort, GitRef, InvalidValue, IssueNumber, ModelId,
+    RepoSlug, Text,
 };
 
 /// The programs regia may start, and nothing else. No shell is on the list.
@@ -38,8 +39,14 @@ pub enum Program {
 }
 
 impl Program {
-    pub const ALL: [Program; 6] =
-        [Program::Gh, Program::Git, Program::Python, Program::Claude, Program::Codex, Program::Orca];
+    pub const ALL: [Program; 6] = [
+        Program::Gh,
+        Program::Git,
+        Program::Python,
+        Program::Claude,
+        Program::Codex,
+        Program::Orca,
+    ];
 
     pub fn name(self) -> &'static str {
         match self {
@@ -138,20 +145,30 @@ pub enum ExecError {
     NotAFile { program: Program, path: PathBuf },
     #[error("{program} at {} changed after it was resolved: it will not start until the new file is confirmed", path.display())]
     Changed { program: Program, path: PathBuf },
-    #[error("{0} is a .cmd or .bat file, and an argument outside [A-Za-z0-9._:/=-] cannot reach it safely")]
+    #[error(
+        "{0} is a .cmd or .bat file, and an argument outside [A-Za-z0-9._:/=-] cannot reach it safely"
+    )]
     UnsafeForBatch(String),
     #[error("cannot start {program}: {source}")]
-    Spawn { program: String, source: std::io::Error },
+    Spawn {
+        program: String,
+        source: std::io::Error,
+    },
     #[error("{program} did not finish within {} s", limit.as_secs())]
     TimedOut { program: String, limit: Duration },
     #[error("{program} wrote more than {limit} bytes to {stream}")]
-    TooMuchOutput { program: String, stream: &'static str, limit: usize },
+    TooMuchOutput {
+        program: String,
+        stream: &'static str,
+        limit: usize,
+    },
 }
 
 /// A folder for a tool whose result does not depend on where it runs (`gh api`): the user's home,
 /// which always exists.
 pub fn neutral_folder() -> PathBuf {
-    directories::BaseDirs::new().map_or_else(std::env::temp_dir, |dirs| dirs.home_dir().to_path_buf())
+    directories::BaseDirs::new()
+        .map_or_else(std::env::temp_dir, |dirs| dirs.home_dir().to_path_buf())
 }
 
 /// `gh`, as the tracker adapter starts it.
@@ -164,6 +181,17 @@ pub mod gh {
     pub fn graphql() -> Args {
         Args::new().word("api").word("graphql").word("--input=-")
     }
+
+    /// `gh auth token --hostname=github.com`: the token of the account signed in to github.com, on
+    /// stdout. The updater reads it into memory for one round of requests to `api.github.com` and
+    /// never writes it anywhere (the dossier's `rilascio.md` §4.4, point 1). The environment gives
+    /// gh no `GH_TOKEN`, so the token is the one gh keeps, not one the caller's shell exported.
+    pub fn auth_token() -> Args {
+        Args::new()
+            .word("auth")
+            .word("token")
+            .word("--hostname=github.com")
+    }
 }
 
 /// Read-only `git`. The environment of a read of [`Program::Git`](crate::Program::Git) adds no prompt, no
@@ -174,18 +202,31 @@ pub mod git {
 
     /// `git rev-parse --verify --end-of-options <rev>`.
     pub fn rev_parse(rev: &GitRef) -> Args {
-        Args::new().word("rev-parse").word("--verify").word("--end-of-options").value(rev)
+        Args::new()
+            .word("rev-parse")
+            .word("--verify")
+            .word("--end-of-options")
+            .value(rev)
     }
 
     /// `git status --porcelain -- <path>`: what the working copy changed under `path`. The
     /// environment keeps it from refreshing the index.
     pub fn status(path: &DossierPath) -> Args {
-        Args::new().word("status").word("--porcelain").word("--").value(path)
+        Args::new()
+            .word("status")
+            .word("--porcelain")
+            .word("--")
+            .value(path)
     }
 
     /// `git log -1` on `rev`, or on the last commit of `rev` that touched `path`.
     pub fn last_commit(field: CommitField, rev: &GitRef, path: Option<&DossierPath>) -> Args {
-        let args = Args::new().word("log").word("-1").word(field.format()).word("--end-of-options").value(rev);
+        let args = Args::new()
+            .word("log")
+            .word("-1")
+            .word(field.format())
+            .word("--end-of-options")
+            .value(rev);
         match path {
             Some(path) => args.word("--").value(path),
             None => args,
@@ -210,7 +251,7 @@ pub mod git {
 
 /// The Python prototype, for the facade and the recorder.
 pub mod python {
-    use crate::{Args, DossierPath, InvalidValue, Text};
+    use crate::{AbsolutePath, Args, DossierPath, InvalidValue, Text};
 
     /// The interpreter's flags for the prototype. `-I` keeps the `PYTHON*` variables, the user's site
     /// packages and the script's folder out (threat model §3.2, T06). The prototype loads its modules
@@ -221,19 +262,68 @@ pub mod python {
 
     /// `python -X utf8 -I <script> <argv…>`, with [`FLAGS`].
     ///
-    /// Each element of `argv` is an option name from the facade table (`--json`) or a value, and a
-    /// value never starts with a dash: the facade passes values untouched, so this is where a
-    /// hostile one stops.
+    /// Each element of `argv` is an option name from the facade table (`--json`), an option with its
+    /// value joined (`--corpo=- a list item`) or a value. A separate value never starts with a dash:
+    /// the facade passes values untouched, so this is where a hostile one stops.
+    ///
+    /// A joined option is the form the threat model asks for (§3.6, rule 2), and the one way a value
+    /// that starts with a dash gets through: the prototype's parser takes what follows the first `=`
+    /// as the value, whatever it starts with, so it never reads it as an option. The name before the
+    /// `=` has the rule of a bare option name. The value after it has the rules of a [`Text`] except
+    /// the leading dash: not empty, no control character but tab and line breaks, 64 KiB at most. An
+    /// empty joined value (`--corpo=`) is refused as an empty separate one is: it would not reach any
+    /// option, but the prototype has no use for it, and a value is refused the same wherever it stands
+    /// (#568/V2).
     pub fn prototype(script: &DossierPath, argv: &[String]) -> Result<Args, InvalidValue> {
-        let mut args = FLAGS.into_iter().fold(Args::new(), Args::word).value(script);
+        with_argv(
+            FLAGS
+                .into_iter()
+                .fold(Args::new(), Args::word)
+                .value(script),
+            argv,
+        )
+    }
+
+    /// [`prototype`] with the script at an absolute path, for a run that does not start in the dossier's root: the
+    /// facade starts `path` with no `--project` in the caller's folder, which is what that command reads (#701).
+    /// The argv has the same rules; only the script, which `-I` keeps off `sys.path` anyway, is named in full.
+    pub fn prototype_at(script: &AbsolutePath, argv: &[String]) -> Result<Args, InvalidValue> {
+        with_argv(
+            FLAGS
+                .into_iter()
+                .fold(Args::new(), Args::word)
+                .value(script),
+            argv,
+        )
+    }
+
+    /// `args`, which end with the script, then the facade's argv: each element judged as [`prototype`] says.
+    fn with_argv(mut args: Args, argv: &[String]) -> Result<Args, InvalidValue> {
         for item in argv {
-            if let Some(name) = item.strip_prefix("--") {
+            if let Some(option) = item.strip_prefix("--") {
+                let (name, joined) = match option.split_once('=') {
+                    Some((name, value)) => (name, Some(value)),
+                    None => (option, None),
+                };
                 let valid = !name.is_empty()
                     && name.len() <= 64
                     && name.starts_with(|c: char| c.is_ascii_lowercase())
-                    && name.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-');
+                    && name
+                        .chars()
+                        .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-');
                 if !valid {
-                    return Err(InvalidValue { kind: "option name", reason: "is not --lowercase-words" });
+                    return Err(InvalidValue {
+                        kind: "option name",
+                        reason: "is not --lowercase-words",
+                    });
+                }
+                if let Some(value) = joined {
+                    // The rules of `Text` with a dash first allowed: that one dash becomes a letter of
+                    // the same length, and `Text` judges the rest.
+                    let probe = value
+                        .strip_prefix('-')
+                        .map_or_else(|| value.to_owned(), |rest| format!("x{rest}"));
+                    Text::parse(&probe)?;
                 }
                 args.0.push(item.into());
             } else {
@@ -246,7 +336,7 @@ pub mod python {
 
 /// `claude` as the Cli surface starts it (ADR 0001 §6): fixed flags, the prompt on stdin.
 pub mod claude {
-    use crate::{Args, Effort, ModelId};
+    use crate::{Args, Effort, ModelId, Text};
 
     /// `claude -p --output-format=stream-json --verbose --dangerously-skip-permissions [--model=…]
     /// [--effort=…]`: a session with nobody at the keyboard, which prints its events on stdout, one
@@ -285,24 +375,56 @@ pub mod claude {
             .word("--max-turns=1")
             .word("--output-format=json")
     }
+
+    /// `claude -p --resume=<session> --output-format=stream-json --verbose --dangerously-skip-permissions [--model=…]
+    /// [--effort=…]`: a session the usage limit stopped, resumed with nobody at the keyboard (the dossier's #132). What
+    /// it is told goes on stdin, as for [`print`]. The session is untrusted (read from a registry or a file name): its
+    /// caller checks its shape before it becomes a [`Text`], and the joined form keeps it from reading as an option.
+    pub fn resume(session: &Text, model: Option<&ModelId>, effort: Option<Effort>) -> Args {
+        let args = Args::new()
+            .word("-p")
+            .opt("--resume", session)
+            .word("--output-format=stream-json")
+            .word("--verbose")
+            .word("--dangerously-skip-permissions");
+        let args = match model {
+            Some(model) => args.opt("--model", model),
+            None => args,
+        };
+        match effort {
+            Some(effort) => args.opt("--effort", &effort),
+            None => args,
+        }
+    }
 }
 
 /// `codex` as the Cli surface starts it (ADR 0001 §6): fixed flags, the prompt on stdin.
 pub mod codex {
-    use crate::{AbsolutePath, Args, Effort, ModelId};
+    use crate::{AbsolutePath, Args, Effort, ModelId, Text};
 
     /// `codex exec --json --dangerously-bypass-approvals-and-sandbox --skip-git-repo-check
-    /// --cd=<folder> --output-last-message=<file> [--model=…] [--config=model_reasoning_effort=…] -`.
+    /// [--cd=<folder>] --output-last-message=<file> [--model=…] [--config=model_reasoning_effort=…] -`.
     /// The last `-` makes it read the prompt from stdin. On Windows codex is `codex.cmd`, so the
     /// paths are written with `/` ([`AbsolutePath`]).
-    pub fn exec(folder: &AbsolutePath, last_message: &AbsolutePath, model: Option<&ModelId>, effort: Option<Effort>) -> Args {
+    ///
+    /// `folder` is `None` when the program is started in that folder and takes no `--cd`: codex works
+    /// in its own current folder when it has none. That is how a folder a `.cmd` cannot receive as an
+    /// argument ([`AbsolutePath::fits_batch`]) still reaches codex, whole.
+    pub fn exec(
+        folder: Option<&AbsolutePath>,
+        last_message: &AbsolutePath,
+        model: Option<&ModelId>,
+        effort: Option<Effort>,
+    ) -> Args {
         let mut args = Args::new()
             .word("exec")
             .word("--json")
             .word("--dangerously-bypass-approvals-and-sandbox")
-            .word("--skip-git-repo-check")
-            .opt("--cd", folder)
-            .opt("--output-last-message", last_message);
+            .word("--skip-git-repo-check");
+        if let Some(folder) = folder {
+            args = args.opt("--cd", folder);
+        }
+        args = args.opt("--output-last-message", last_message);
         if let Some(model) = model {
             args = args.opt("--model", model);
         }
@@ -311,6 +433,26 @@ pub mod codex {
             args = args.push(format!("--config=model_reasoning_effort={}", effort.as_str()).into());
         }
         args.word("-")
+    }
+
+    /// `codex exec resume --json --dangerously-bypass-approvals-and-sandbox --skip-git-repo-check [--model=…]
+    /// [--config=model_reasoning_effort=…] <session> -`: a session the usage limit stopped, resumed (the dossier's
+    /// #132), started in its own folder. The last `-` reads what it is told from stdin. The session is a positional
+    /// that its caller checked: a `.cmd` takes only the narrow alphabet, which an id of codex keeps.
+    pub fn resume(session: &Text, model: Option<&ModelId>, effort: Option<Effort>) -> Args {
+        let mut args = Args::new()
+            .word("exec")
+            .word("resume")
+            .word("--json")
+            .word("--dangerously-bypass-approvals-and-sandbox")
+            .word("--skip-git-repo-check");
+        if let Some(model) = model {
+            args = args.opt("--model", model);
+        }
+        if let Some(effort) = effort {
+            args = args.push(format!("--config=model_reasoning_effort={}", effort.as_str()).into());
+        }
+        args.value(session).word("-")
     }
 }
 
@@ -325,7 +467,11 @@ pub mod orca {
 
     /// `orca worktree show --worktree=path:<folder> --json`: whether a folder is a workspace of Orca.
     pub fn worktree_show(folder: &AbsolutePath) -> Args {
-        Args::new().word("worktree").word("show").push(selector(folder)).word("--json")
+        Args::new()
+            .word("worktree")
+            .word("show")
+            .push(selector(folder))
+            .word("--json")
     }
 
     /// `orca agent launch --agent=<claude|codex> --worktree=path:<folder> --prompt=<text>
@@ -341,9 +487,19 @@ pub mod orca {
         let agent = match agent {
             Program::Claude => "--agent=claude",
             Program::Codex => "--agent=codex",
-            _ => return Err(InvalidValue { kind: "agent", reason: "is not an agent service" }),
+            _ => {
+                return Err(InvalidValue {
+                    kind: "agent",
+                    reason: "is not an agent service",
+                });
+            }
         };
-        let mut args = Args::new().word("agent").word("launch").word(agent).push(selector(folder)).opt("--prompt", prompt);
+        let mut args = Args::new()
+            .word("agent")
+            .word("launch")
+            .word(agent)
+            .push(selector(folder))
+            .opt("--prompt", prompt);
         if let Some(model) = model {
             args = args.opt("--model", model);
         }
@@ -351,6 +507,22 @@ pub mod orca {
             args = args.opt("--effort", &effort);
         }
         Ok(args.word("--json"))
+    }
+
+    /// `orca search --query=<text> --path=<folder> --limit=100 [--cursor=<c>] --json`: a page of the sessions Orca
+    /// indexed under a folder whose text holds `query` (the dossier's #132). The folder is the one the registry names,
+    /// as it is: Orca matches it literally. The cursor is the one the previous page printed.
+    pub fn search(query: &Text, folder: &Text, cursor: Option<&Text>) -> Args {
+        let args = Args::new()
+            .word("search")
+            .opt("--query", query)
+            .opt("--path", folder)
+            .word("--limit=100");
+        let args = match cursor {
+            Some(cursor) => args.opt("--cursor", cursor),
+            None => args,
+        };
+        args.word("--json")
     }
 
     /// `--worktree=path:<folder>`, the folder with `/`, as the prototype's selector.
@@ -406,7 +578,11 @@ pub mod harness {
 
     /// For the probe's `tree` mode: a process with no pipes that stays in the caller's job or
     /// process group, and is left running.
-    pub fn spawn_background(binary: &Path, args: &[&str], env: &[(&str, &OsStr)]) -> io::Result<()> {
+    pub fn spawn_background(
+        binary: &Path,
+        args: &[&str],
+        env: &[(&str, &OsStr)],
+    ) -> io::Result<()> {
         let mut command = crate::run::new_command(binary);
         command
             .args(args)
@@ -423,7 +599,9 @@ mod tests {
     use super::*;
 
     fn tokens(args: &Args) -> Vec<String> {
-        args.tokens().map(|token| token.to_string_lossy().into_owned()).collect()
+        args.tokens()
+            .map(|token| token.to_string_lossy().into_owned())
+            .collect()
     }
 
     fn absolute(text: &str) -> AbsolutePath {
@@ -437,17 +615,39 @@ mod tests {
         let opus = ModelId::parse("opus").unwrap();
         assert_eq!(
             tokens(&claude::print(Some(&opus), Some(Effort::High))),
-            ["-p", "--output-format=stream-json", "--verbose", "--dangerously-skip-permissions", "--model=opus", "--effort=high"]
+            [
+                "-p",
+                "--output-format=stream-json",
+                "--verbose",
+                "--dangerously-skip-permissions",
+                "--model=opus",
+                "--effort=high"
+            ]
         );
-        assert_eq!(tokens(&claude::print(None, None)).len(), 4, "no model, no effort: nothing more");
+        assert_eq!(
+            tokens(&claude::print(None, None)).len(),
+            4,
+            "no model, no effort: nothing more"
+        );
 
         let (folder, last) = if cfg!(windows) {
-            (absolute(r"C:\work\trial"), absolute(r"C:\state\steps\trial\1.last.txt"))
+            (
+                absolute(r"C:\work\trial"),
+                absolute(r"C:\state\steps\trial\1.last.txt"),
+            )
         } else {
-            (absolute("/work/trial"), absolute("/state/steps/trial/1.last.txt"))
+            (
+                absolute("/work/trial"),
+                absolute("/state/steps/trial/1.last.txt"),
+            )
         };
         let model = ModelId::parse("gpt-x").unwrap();
-        let args = tokens(&codex::exec(&folder, &last, Some(&model), Some(Effort::High)));
+        let args = tokens(&codex::exec(
+            Some(&folder),
+            &last,
+            Some(&model),
+            Some(Effort::High),
+        ));
         let root = if cfg!(windows) { "C:/" } else { "/" };
         assert_eq!(
             args,
@@ -463,7 +663,21 @@ mod tests {
                 "-".to_owned(),
             ]
         );
-        assert_eq!(tokens(&codex::exec(&folder, &last, None, None)).last().map(String::as_str), Some("-"));
+        assert_eq!(
+            tokens(&codex::exec(Some(&folder), &last, None, None))
+                .last()
+                .map(String::as_str),
+            Some("-")
+        );
+        // Without a folder: the same argv without `--cd`, which codex does not need when it starts in it.
+        let without = tokens(&codex::exec(None, &last, Some(&model), Some(Effort::High)));
+        let with: Vec<String> = args
+            .iter()
+            .filter(|token| !token.starts_with("--cd="))
+            .cloned()
+            .collect();
+        assert_eq!(without, with);
+        assert_eq!(without.len(), args.len() - 1);
     }
 
     /// The prototype's `SVEGLIA_ARGOMENTI` in the `--name=value` form, without the prompt, which goes
@@ -485,22 +699,137 @@ mod tests {
                 "--output-format=json"
             ]
         );
-        assert!(!args.iter().any(|arg| arg == "--bare"), "--bare does not read the sign-in: the wake-up would renew nothing");
+        assert!(
+            !args.iter().any(|arg| arg == "--bare"),
+            "--bare does not read the sign-in: the wake-up would renew nothing"
+        );
         for arg in &args {
-            let batch = arg.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | ':' | '/' | '=' | '-'));
+            let batch = arg.chars().all(|c| {
+                c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | ':' | '/' | '=' | '-')
+            });
             assert!(batch, "{arg}");
         }
     }
 
+    /// The token's host is fixed in argv as well as in the environment (`GH_HOST`), and no token is
+    /// an argument: the command only prints one.
+    #[test]
+    fn the_token_is_asked_of_github_com_only() {
+        assert_eq!(
+            tokens(&gh::auth_token()),
+            ["auth", "token", "--hostname=github.com"]
+        );
+    }
+
+    /// #568/V2: `--<name>=<value>` is one option of the facade with its value joined, which is how the
+    /// prototype's parser takes a value that starts with a dash (`--corpo=- a list item`). The name
+    /// keeps today's rule and the value is a [`Text`]; a value that is separate and starts with a dash
+    /// stays refused, and so does a name that is not lowercase words, before the `=`.
+    #[test]
+    fn the_prototype_takes_a_joined_option_with_its_value() {
+        let script = DossierPath::parse("tools/regia.py").unwrap();
+        let argv = |items: &[&str]| {
+            items
+                .iter()
+                .map(|item| (*item).to_owned())
+                .collect::<Vec<_>>()
+        };
+        let tokens_of =
+            |items: &[&str]| python::prototype(&script, &argv(items)).map(|args| tokens(&args));
+        let fixed = ["-X", "utf8", "-I", "tools/regia.py"].map(str::to_owned);
+
+        let joined = tokens_of(&["--json", "commento", "12", "--corpo=- a list item"]).unwrap();
+        assert_eq!(joined[..4], fixed);
+        assert_eq!(
+            joined[4..],
+            ["--json", "commento", "12", "--corpo=- a list item"]
+        );
+        let many = tokens_of(&[
+            "--report-elaborati=a.md",
+            "--corpo=line one\nline two",
+            "--n1-x=y=z",
+        ])
+        .unwrap();
+        assert_eq!(
+            many[4..],
+            [
+                "--report-elaborati=a.md",
+                "--corpo=line one\nline two",
+                "--n1-x=y=z"
+            ],
+            "the value keeps what follows its own `=`"
+        );
+
+        // What stays out: the value's own rules, the name's rule before the `=`, a separate value.
+        for hostile in [
+            "--corpo=",            // `Text` takes no empty value, joined or not
+            "--=x",                // no name
+            "--Corpo=x",           // a name of lowercase words
+            "--corpo x=y",         // a space is not in a name
+            "--1corpo=x",          // a name starts with a letter
+            "--corpo=a\u{1b}[31m", // a control character in the value
+            "--corpo-é=x",         // an ASCII name
+            "-x=y",                // one dash is no option name
+        ] {
+            assert!(
+                tokens_of(&["brief", hostile]).is_err(),
+                "the facade passed {hostile:?}"
+            );
+        }
+        let too_long = format!("--corpo={}", "x".repeat(64 * 1024 + 1));
+        assert!(
+            tokens_of(&["brief", &too_long]).is_err(),
+            "a value is at most 64 KiB, joined or not"
+        );
+        let long_name = format!("--{}=x", "a".repeat(65));
+        assert!(
+            tokens_of(&["brief", &long_name]).is_err(),
+            "a name is at most 64 characters"
+        );
+        assert!(
+            tokens_of(&["commento", "12", "--corpo", "-x"]).is_err(),
+            "a separate value that starts with a dash stays refused"
+        );
+        let dashes = tokens_of(&["brief", "--corpo=-", "--corpo=--upload-pack=x"]).unwrap();
+        assert_eq!(
+            dashes[5..],
+            ["--corpo=-", "--corpo=--upload-pack=x"],
+            "a joined value is never read as an option"
+        );
+    }
+
     #[test]
     fn the_orca_builders_ask_for_json_and_take_only_agents() {
-        let folder = absolute(if cfg!(windows) { r"C:\work\trial" } else { "/work/trial" });
-        let path = if cfg!(windows) { "C:/work/trial" } else { "/work/trial" };
+        let folder = absolute(if cfg!(windows) {
+            r"C:\work\trial"
+        } else {
+            "/work/trial"
+        });
+        let path = if cfg!(windows) {
+            "C:/work/trial"
+        } else {
+            "/work/trial"
+        };
         assert_eq!(tokens(&orca::status()), ["status", "--json"]);
-        assert_eq!(tokens(&orca::worktree_show(&folder)), ["worktree", "show", &format!("--worktree=path:{path}"), "--json"]);
+        assert_eq!(
+            tokens(&orca::worktree_show(&folder)),
+            [
+                "worktree",
+                "show",
+                &format!("--worktree=path:{path}"),
+                "--json"
+            ]
+        );
         let prompt = Text::parse("do the step\nline two").unwrap();
         let haiku = ModelId::parse("haiku").unwrap();
-        let args = orca::agent_launch(Program::Claude, &folder, &prompt, Some(&haiku), Some(Effort::Low)).unwrap();
+        let args = orca::agent_launch(
+            Program::Claude,
+            &folder,
+            &prompt,
+            Some(&haiku),
+            Some(Effort::Low),
+        )
+        .unwrap();
         assert_eq!(
             tokens(&args),
             [
@@ -515,5 +844,71 @@ mod tests {
             ]
         );
         assert!(orca::agent_launch(Program::Gh, &folder, &prompt, None, None).is_err());
+        let (query, here, cursor) = (
+            Text::parse("hit your session limit").unwrap(),
+            Text::parse(r"C:\work\trial").unwrap(),
+            Text::parse("c1").unwrap(),
+        );
+        assert_eq!(
+            tokens(&orca::search(&query, &here, Some(&cursor))),
+            [
+                "search",
+                "--query=hit your session limit",
+                r"--path=C:\work\trial",
+                "--limit=100",
+                "--cursor=c1",
+                "--json"
+            ]
+        );
+        assert_eq!(
+            tokens(&orca::search(&query, &here, None)).len(),
+            5,
+            "no cursor on the first page"
+        );
+    }
+
+    /// The prototype's argv of a resume (`sospese.py`) in the `--name=value` form: the session joined to `--resume` for claude, a
+    /// positional before the `-` of stdin for codex, the model and the effort as for a launch.
+    #[test]
+    fn the_resume_builders_spell_the_prototype_argv() {
+        let session = Text::parse("11111111-2222-3333-4444-555555555555").unwrap();
+        let haiku = ModelId::parse("haiku").unwrap();
+        assert_eq!(
+            tokens(&claude::resume(&session, Some(&haiku), Some(Effort::Low))),
+            [
+                "-p",
+                "--resume=11111111-2222-3333-4444-555555555555",
+                "--output-format=stream-json",
+                "--verbose",
+                "--dangerously-skip-permissions",
+                "--model=haiku",
+                "--effort=low"
+            ]
+        );
+        assert_eq!(tokens(&claude::resume(&session, None, None)).len(), 5);
+        let codex = tokens(&codex::resume(&session, Some(&haiku), Some(Effort::High)));
+        assert_eq!(
+            codex[..5],
+            [
+                "exec",
+                "resume",
+                "--json",
+                "--dangerously-bypass-approvals-and-sandbox",
+                "--skip-git-repo-check"
+            ]
+        );
+        assert_eq!(
+            codex[5..],
+            [
+                "--model=haiku",
+                "--config=model_reasoning_effort=high",
+                "11111111-2222-3333-4444-555555555555",
+                "-"
+            ]
+        );
+        assert_eq!(
+            tokens(&codex::resume(&session, None, None))[5..],
+            ["11111111-2222-3333-4444-555555555555", "-"]
+        );
     }
 }

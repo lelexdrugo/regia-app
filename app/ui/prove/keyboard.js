@@ -8,16 +8,18 @@
 // search and moments (#487). The negative control: the same checks on the harness's control page, which has none
 // of it, must fail, and so must the prototype's glossary against #439/D31's words and its "claude 6 %" against
 // #439/D29, and / on the moviola's portfolio, which has no search.
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { format, messages } from "./messages.js";
 import { all, find, focus, focused, named } from "./roles.js";
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 const GO = [
-  ["d", "#/daily", "Dailies"],
   ["m", "#/moviola", "Moviola"],
   ["c", "#/console", "Console"],
   ["s", "#/settings", "Settings: General"],
+  ["d", "#/daily", "Dailies"],
   ["b", "#/brief", "Brief"],
 ];
 
@@ -102,10 +104,10 @@ export const keyboard = {
       const heading = await focused(page);
       check(`g ${letter} opens ${to}, the focus on its heading`, after.hash === to && heading?.role === "heading" && heading.name === title, named(heading));
     }
-    check("Ctrl+g Ctrl+d goes nowhere", (await go(page, "d", 2)).hash === "#/brief");
+    check("Ctrl+g Ctrl+m goes nowhere", (await go(page, "m", 2)).hash === "#/brief");
     await page.press("g");
     await sleep(1_400);
-    await page.press("d");
+    await page.press("m");
     await sleep(150);
     check("g, then a letter after 1.2 s, goes nowhere", (await hash(page)) === "#/brief");
 
@@ -135,12 +137,13 @@ export const keyboard = {
     check("the help has #439/D31's words, in Italian", italianMissing.length === 0, JSON.stringify(italianMissing));
     await page.press("Escape");
 
-    // Tab from the top: the skip link first, then the sidebar in order, a ring on every stop.
+    // Tab from the top: the skip link first, then the sidebar in order, a ring on every stop. The language is chosen
+    // in the settings only (#824), so the sidebar ends with the help.
     await fresh(page, harness, "#/brief?data=demo&lang=en");
-    const stops = await tabs(page, 9);
+    const stops = await tabs(page, 8);
     const order = stops.map(({ node }) => named(node));
-    const expected = ['link "Skip to content"', 'link "regia: go to the brief"', 'link "Brief"', 'link "Dailies"', 'link "Moviola"', 'link "Console"', 'link "Settings"', 'button "Help"', 'radio "English"'];
-    check("Tab: the skip link, the sidebar in order, then the language", expected.every((stop, index) => order[index] === stop), order.join(" · "));
+    const expected = ['link "Skip to content"', 'link "regia: go to the brief"', 'link "Brief"', 'link "Dailies"', 'link "Moviola"', 'link "Console"', 'link "Settings"', 'button "Help"'];
+    check("Tab: the skip link, then the sidebar in order", expected.every((stop, index) => order[index] === stop), order.join(" · "));
     check("Tab: a visible ring on every stop", stops.every((stop) => stop.ring), stops.filter((stop) => !stop.ring).map(({ node }) => named(node)).join(", "));
 
     // The skip link leads to the screen's heading.
@@ -151,9 +154,9 @@ export const keyboard = {
     const skipped = await focused(page);
     check("the skip link puts the focus on the screen's heading", skipped?.role === "heading" && skipped.name === "Brief", named(skipped));
 
-    // The settings, with the arrow keys: Black after Room and Sheet, then the comfortable density, each saved.
+    // The settings, with the arrow keys: Black after Dark and Light, then the comfortable density, each saved.
     await fresh(page, harness, "#/settings?data=demo&lang=en");
-    await focus(page, await find(page, "radio", "Room"));
+    await focus(page, await find(page, "radio", "Dark"));
     await page.press("ArrowRight");
     await page.press("ArrowRight");
     await focus(page, await find(page, "radio", "Compact"));
@@ -215,7 +218,9 @@ export const keyboard = {
     await page.send("Input.insertText", { text: "zzzz" });
     await until(`document.querySelector(".noresult") !== null`);
     const nothing = await page.evaluate(`document.querySelector(".noresult")?.textContent.trim() ?? ""`);
-    check("a search with no moment says why", nothing.includes("«zzzz»") && nothing.includes(moviola["moviola-filter-clear"]), nothing.slice(0, 90));
+    // One «Clear the filters» for the search and the filters (#598), right after the field.
+    const clears = await all(page, "button", moviola["moviola-filter-clear"]);
+    check("a search with no moment says why, and offers one «Clear the filters»", nothing.includes("“zzzz”") && clears.length === 1, `${nothing.slice(0, 70)} · ${clears.length}`);
     await page.press("Tab");
     await page.press("Tab");
     const clearing = await focused(page);
@@ -240,11 +245,288 @@ export const keyboard = {
     await until(`document.querySelector(".timecode").dataset.t !== ${JSON.stringify(t1)}`);
     const t2 = await page.evaluate(`document.querySelector(".timecode").dataset.t`);
     check("← on the range moves the playhead", Number(t2) < Number(t1), `${t1} → ${t2}`);
+
+    // The filters and the project at the playhead (#598), from the keyboard alone: Tab from the search reaches the
+    // kinds, Space hides one, the count says how many are left and `.` walks only those; the arrow keys choose the
+    // advanced mode, a lane is chosen from its select, and back to basic clears it; «Clear the filters» shows every
+    // kind again. Home on the range takes the playhead to the first moment: the panel says what the project was then,
+    // and its last moment is a button that opens it.
+    const gate = moviola["type-gate"];
+    const counted = `document.getElementById("moviola-found")?.dataset.count ?? null`;
+    const status = `document.getElementById("moviola-status").dataset.selected`;
+    const rawKey = async (name, code, keyCode) => {
+      await page.send("Input.dispatchKeyEvent", { type: "rawKeyDown", key: name, code, windowsVirtualKeyCode: keyCode });
+      await page.send("Input.dispatchKeyEvent", { type: "keyUp", key: name, code, windowsVirtualKeyCode: keyCode });
+    };
+    await fresh(page, harness, "#/moviola/alpha?data=demo&lang=en");
+    await page.press("/");
+    await until(`document.activeElement?.id === "search"`);
+    let box = null;
+    for (let i = 0; i < 14 && box?.name !== gate; i++) {
+      await page.press("Tab");
+      box = await focused(page);
+    }
+    check("Tab from the search reaches the kinds, each a checkbox", box?.role === "checkbox" && box.name === gate && box.checked === "true", named(box));
+    await page.press(" ");
+    await until(`(${counted}) === "6"`);
+    const unchecked = await find(page, "checkbox", gate);
+    check("Space hides the kind: its box unchecked, 6 moments of 7 counted", unchecked?.checked === "false" && (await page.evaluate(counted)) === "6", `${unchecked?.checked} · ${await page.evaluate(counted)}`);
+    await page.evaluate(`document.querySelector(".stage canvas").focus(), true`);
+    await rawKey("Home", "Home", 36);
+    await until(`(${status}) === "01JCM100000000000000000000"`);
+    const walked = [await page.evaluate(status)];
+    for (let i = 0; i < 7; i++) {
+      await page.press(".");
+      await sleep(40);
+      walked.push(await page.evaluate(status));
+    }
+    const kept = [...new Set(walked)];
+    check("`.` walks the moments the filters keep, never the hidden gate", kept.length === 6 && !kept.includes("01JCM5A0000000000000000000"), kept.map((id) => id.slice(5, 7)).join(" "));
+    await focus(page, await find(page, "radio", moviola["moviola-filter-basic"]));
+    await page.press("ArrowRight");
+    await until(`document.querySelector(".moviola-filters")?.dataset.mode === "advanced"`);
+    const lanes = (await all(page, "combobox")).find((node) => node.name.startsWith(moviola["moviola-filter-lane"]));
+    if (lanes) await focus(page, lanes);
+    await page.press("ArrowDown");
+    await until(`(${counted}) === "3"`);
+    check("the arrow keys choose the advanced mode, and a lane from its select", (await page.evaluate(counted)) === "3", `${named(lanes)} · ${await page.evaluate(counted)}`);
+    await focus(page, await find(page, "radio", moviola["moviola-filter-advanced"]));
+    await page.press("ArrowLeft");
+    await until(`(${counted}) === "6"`);
+    const selects = (await all(page, "combobox")).filter((node) => node.name.startsWith(moviola["moviola-filter-lane"])).length;
+    check("back to basic by the arrow keys lets the lane go, the kind stays hidden", (await page.evaluate(counted)) === "6" && selects === 0, `${await page.evaluate(counted)} · ${selects} lane selects`);
+    await page.evaluate(`document.getElementById("search").focus(), true`);
+    await page.press("Tab");
+    const clearer = await focused(page);
+    await page.press("Enter");
+    await until(`(${counted}) === null`);
+    check("«Clear the filters» from the keyboard shows every kind again", clearer?.name === moviola["moviola-filter-clear"] && (await find(page, "checkbox", gate))?.checked === "true", named(clearer));
+    await page.evaluate(`document.querySelector(".scrub").focus(), true`);
+    await rawKey("Home", "Home", 36);
+    await until(`document.querySelector(".at-date")?.dataset.before === "1"`);
+    const panel = await find(page, "region", moviola["moviola-at"]);
+    const said = await page.evaluate(`(({ before, after, last }) => [before, after, last])(document.querySelector(".at-date").dataset)`);
+    check("Home on the range: the panel at the playhead, 1 before and 6 after, the first moment the last", panel !== undefined && JSON.stringify(said) === '["1","6","01JCM100000000000000000000"]', `${named(panel)} · ${said}`);
+    let jump = null;
+    for (let i = 0; i < 8 && !jump?.name.includes("First synthetic step"); i++) {
+      await page.press("Tab");
+      jump = await focused(page);
+    }
+    await page.press("Enter");
+    await until(`(${frameMoment}) === "01JCM100000000000000000000"`);
+    check("Tab and Enter on the panel's last moment open it", jump?.role === "button" && (await page.evaluate(frameMoment)) === "01JCM100000000000000000000", named(jump));
     // The portfolio has no search: / finds nothing there.
     await fresh(page, harness, "#/moviola?data=demo&lang=en");
     await page.press("/");
     await sleep(100);
     const nowhere = (await focused(page))?.role !== "searchbox";
+
+    // The decisions (#477), the UX prototype's scenarios 1 to 3 and the cases of #439/D8–D12, D21 and D27, on roles: j
+    // and k walk the memos, and a digit and Enter still decide after them (D12); a digit chooses an option, a radio, and
+    // the arrows move between them; «What it will write» is the core's comment; Enter confirms and goes to the first
+    // memo left; nothing is sent for eight seconds, z undoes and goes back to the memo, z with nothing left says so; z
+    // on a memo reopened at its own address draws it again; another notice leaves the seconds alone; a second decision
+    // is undone alone; Enter alone decides nothing; r defers, keeps the due date and is undone by z; a decided task
+    // offers no deferral.
+    const en = catalogs.en;
+    const decided = `JSON.stringify(window.harnessDecided ?? [])`;
+    const settledAt = (route) => page.waitFor(`document.documentElement.dataset.settled === ${JSON.stringify(route)}`, 5_000).catch(() => {});
+    const checkedRadio = async () => (await all(page, "radio")).find((node) => node.checked === "true")?.name ?? null;
+    const toasts = `[...document.querySelectorAll(".corner-top .toast")].map((t) => t.dataset.number + ":" + t.innerText.replace(/\\s+/g, " ")).join(" | ")`;
+    const doneRow = (number) => `document.querySelector('.qrow-done[data-done="${number}"]')?.innerText.replace(/\\s+/g, " ") ?? null`;
+    await fresh(page, harness, "#/brief/101?data=demo&lang=en");
+    await page.press("j");
+    await settledAt("#/brief/102");
+    check("j goes to the next memo", (await hash(page)) === "#/brief/102", await hash(page));
+    await page.press("k");
+    await settledAt("#/brief/101");
+    check("k goes back to the memo before", (await hash(page)) === "#/brief/101", await hash(page));
+    await page.evaluate("document.activeElement?.blur(), true");
+    const options = (await all(page, "radio")).map((node) => node.name);
+    check("the options are radios in the memo's order, none chosen", options.length === 4 && options[0].startsWith("A)") && options[1].startsWith("B)") && (await checkedRadio()) === null, options.join(" · "));
+    check("the recommended option is marked", options[1].includes(en["memo-recommended"]) && !options[0].includes(en["memo-recommended"]), options[1]);
+    await page.press("1");
+    check("1 chooses the first option, A", (await checkedRadio())?.startsWith("A)") === true, await checkedRadio());
+    await page.press("2");
+    const onB = await focused(page);
+    check("2 chooses the second, B, the focus on its radio", (await checkedRadio())?.startsWith("B)") === true && onB?.role === "radio", named(onB));
+    await page.press("ArrowDown");
+    const down = await checkedRadio();
+    await page.press("ArrowUp");
+    check("the arrows move between the options", down?.startsWith("C)") === true && (await checkedRadio())?.startsWith("B)") === true, `${down} → ${await checkedRadio()}`);
+    const willWrite = await page.evaluate(`document.querySelector(".memo-comment")?.textContent ?? null`);
+    const prefix = JSON.parse(readFileSync(join(ui, "harness/decisions.json"), "utf8")).answer_prefix;
+    check("«What it will write» is the core's comment for B (#439/D27)", willWrite === `${prefix} B) use the second synthetic layout`, willWrite);
+    await page.press("Enter");
+    await settledAt("#/brief/102");
+    const waitingToast = await page.evaluate(toasts);
+    check("Enter confirms and goes to the first memo left; the seconds show", (await hash(page)) === "#/brief/102" && waitingToast.includes("101:") && /\b[78] s\b/.test(waitingToast), waitingToast);
+    check("nothing is sent during the seconds", (await page.evaluate(decided)) === "[]", await page.evaluate(decided));
+    await go(page, "b");
+    await settledAt("#/brief");
+    const waitingRow = (await page.evaluate(doneRow(101))) ?? "";
+    check("the decided task is in «Done today» with its choice and its seconds", /\bB\b/.test(waitingRow) && (await page.evaluate(`document.querySelector('.qrow-done[data-done="101"]')?.dataset.state`)) === "waiting", waitingRow);
+    await page.press("z");
+    await settledAt("#/brief/101");
+    check("z undoes and goes back to the memo, nothing sent", (await hash(page)) === "#/brief/101" && (await page.evaluate(decided)) === "[]", `${await hash(page)} ${await page.evaluate(decided)}`);
+    await page.press("z");
+    await sleep(150);
+    const nothingLeft = await page.evaluate(`document.querySelector(".corner-top")?.innerText ?? ""`);
+    check("z with nothing left to undo says so", nothingLeft.includes(en["toast-undo-none"]), nothingLeft.replace(/\s+/g, " ").slice(0, 120));
+    await go(page, "b");
+    await settledAt("#/brief");
+    check("the undone task is back in the queue", (await all(page, "link")).some((node) => node.name.startsWith("Choose the default colour direction")), "");
+
+    // #439/D11: decided, reopened at once at its own address, and undone there. No navigation happens, and the pane
+    // draws the choice again all the same, because it reads the decisions and not the address.
+    await page.evaluate(`location.hash = "#/brief/101"`);
+    await settledAt("#/brief/101");
+    await page.evaluate("document.activeElement?.blur(), true");
+    await page.press("2");
+    await page.press("Enter");
+    await settledAt("#/brief/102");
+    await page.evaluate(`location.hash = "#/brief/101"`);
+    await settledAt("#/brief/101");
+    const heldThere = await page.evaluate(`document.querySelector(".memo-held") !== null`);
+    await page.press("z");
+    await sleep(200);
+    const drawnAgain = await page.evaluate(`document.querySelector(".memo-held") === null && document.querySelectorAll('input[name="memo-choice"]').length === 4`);
+    check("z on the memo reopened at its own address draws the choice again (#439/D11)", heldThere && drawnAgain && (await hash(page)) === "#/brief/101" && (await page.evaluate(decided)) === "[]", `held ${heldThere} · drawn ${drawnAgain} · ${await hash(page)} · ${await page.evaluate(decided)}`);
+
+    // Acceptance 3 and #439/D8: decided again, then another notice (Copy for chat on the next memo); the seconds go on,
+    // and only after them the decision is sent, once, and «Done today» says it is written.
+    await page.evaluate(`location.hash = "#/brief/101"`);
+    await settledAt("#/brief/101");
+    await page.evaluate("document.activeElement?.blur(), true");
+    await page.press("2");
+    await page.press("Enter");
+    const sentAt = Date.now();
+    await settledAt("#/brief/102");
+    await focus(page, await find(page, "button", en["memo-copy"]));
+    await page.press("Enter");
+    await sleep(1_000);
+    const copied = await page.evaluate(`JSON.stringify(window.harnessCopied ?? [])`);
+    check("«Copy for chat» asks the core for the open task's pack, and says it", copied === "[102]" && (await page.evaluate(`document.querySelector(".corner-top")?.innerText ?? ""`)).includes(en["toast-copied"]), copied);
+    check("another notice leaves the seconds alone: still nothing sent (#439/D8)", (await page.evaluate(decided)) === "[]" && (await page.evaluate(toasts)).includes("101:"), await page.evaluate(toasts));
+    await page.waitFor(`(window.harnessDecided ?? []).length > 0`, 12_000).catch(() => {});
+    const after = (Date.now() - sentAt) / 1000;
+    const sent = JSON.parse(await page.evaluate(decided));
+    const one = sent.length === 1 && sent[0].task_ref === 101 && sent[0].decision === "answer" && sent[0].option === "B" && /^[0-9a-f]{64}$/.test(sent[0].spec_hash);
+    check("after eight seconds the decision is sent once, with the version shown", one && after >= 7.5, `${after.toFixed(1)} s · ${JSON.stringify(sent)}`);
+    await go(page, "b");
+    await settledAt("#/brief");
+    await page.waitFor(`document.querySelector('.qrow-done[data-done="101"]')?.dataset.state === "written"`, 5_000).catch(() => {});
+    check("«Done today» says it is written", ((await page.evaluate(doneRow(101))) ?? "").includes(en["brief-done-written"]), await page.evaluate(doneRow(101)));
+
+    // The dailies say the same thing (#479, the UX prototype's check): the task decided in the brief has its choice in
+    // the dailies' queue, and its question there offers no option and no deferral, with «Next» first (#439/D10, D20);
+    // j past the last question says where the owner is (#439/D20).
+    await go(page, "d");
+    await settledAt("#/daily");
+    const dailyRow = (await page.evaluate(`document.querySelector('[data-daily-item="101"]')?.innerText.replace(/\\s+/g, " ") ?? null`)) ?? "";
+    check("g d: the dailies say the same thing, #101 decided B", /\bB\b/.test(dailyRow) && dailyRow.includes(en["brief-done-written"]), dailyRow);
+    // #439/D22: the dailies' queue, «By project» and the brief count the same tasks waiting.
+    const number = `(node) => Number((node?.textContent ?? "").replace(/\\D/g, "") || "NaN")`;
+    const inDailies = await page.evaluate(`(() => {
+      const number = ${number};
+      const rows = [...document.querySelectorAll(".daily-table tbody tr")].map((row) => number(row.querySelector("td")));
+      return { queue: number(document.querySelector(".daily-queue .count")), table: rows.reduce((sum, n) => sum + n, 0) };
+    })()`);
+    await go(page, "b");
+    await settledAt("#/brief");
+    const inBrief = await page.evaluate(`(() => {
+      const number = ${number};
+      const heads = ${JSON.stringify([en["brief-waiting"], en["brief-session"]])};
+      return [...document.querySelectorAll(".qgroup")]
+        .filter((section) => heads.includes(section.querySelector("h2")?.textContent?.trim()))
+        .reduce((sum, section) => sum + number(section.querySelector(".count")), 0);
+    })()`);
+    check("the brief, the dailies' queue and «By project» count the same tasks waiting (#439/D22)", inBrief > 0 && inDailies.queue === inBrief && inDailies.table === inBrief, `brief ${inBrief} · queue ${inDailies.queue} · by project ${inDailies.table}`);
+    await page.evaluate(`location.hash = "#/daily/101"`);
+    await settledAt("#/daily/101");
+    const onward = (await all(page, "button")).map((node) => node.name);
+    const radios = (await all(page, "radio")).length;
+    check("decided in the brief, not again in the dailies: no option, no deferral, «Next» first", radios === 0 && !onward.includes(en["memo-defer"]) && onward.includes(en["memo-next"]), `${radios} radios · ${onward.join(", ")}`);
+    // #439/D15: the next question opens at its top, its title focused, wherever the last one was scrolled to. A spacer
+    // of the proof's own keeps the screen scrollable across the two questions, so a scroll left as it was would show.
+    const scrolled = await page.evaluate(`(() => {
+      const screen = document.querySelector(".screen");
+      const spacer = document.createElement("div");
+      spacer.dataset.proofSpacer = "";
+      spacer.style.height = "3000px";
+      screen.append(spacer);
+      screen.scrollTop = screen.scrollHeight;
+      return screen.scrollTop;
+    })()`);
+    await focus(page, await find(page, "button", en["memo-next"]));
+    await page.press("Enter");
+    await settledAt("#/daily/102");
+    const nextOpened = await page.evaluate(`({ hash: location.hash, top: document.querySelector(".screen").scrollTop, focus: document.activeElement?.tagName ?? null })`);
+    await page.evaluate(`document.querySelector("[data-proof-spacer]")?.remove(), true`);
+    check("«Next» opens the next question at its top, its title focused (#439/D15)", scrolled > 0 && nextOpened.hash === "#/daily/102" && nextOpened.top === 0 && nextOpened.focus === "H1", `scrolled ${scrolled} · ${JSON.stringify(nextOpened)}`);
+    await page.evaluate(`location.hash = "#/daily/106"`);
+    await settledAt("#/daily/106");
+    await page.press("j");
+    await sleep(200);
+    check("j past the last question says so, and stays", (await hash(page)) === "#/daily/106" && (await page.evaluate(toasts)).includes("That was the last question"), await page.evaluate(toasts));
+
+    // #439/D10: a decided task offers no deferral, and r does nothing there.
+    await page.evaluate(`location.hash = "#/brief/101"`);
+    await settledAt("#/brief/101");
+    await page.press("r");
+    await sleep(150);
+    check("a decided task offers no deferral, and r leaves it (#439/D10)", (await hash(page)) === "#/brief/101" && !(await find(page, "button", en["memo-defer"])), await hash(page));
+
+    // #439/D9: two decisions in their seconds; z undoes the second alone, and the first is sent after its own.
+    await page.evaluate(`location.hash = "#/brief/102"`);
+    await settledAt("#/brief/102");
+    await focus(page, await find(page, "button", en["proposal-approve"]));
+    await page.press("Enter");
+    await settledAt("#/brief/103");
+    await focus(page, await find(page, "button", en["proposal-approve"]));
+    await page.press("Enter");
+    await sleep(200);
+    await page.press("z");
+    await settledAt("#/brief/103");
+    await page.waitFor(`(window.harnessDecided ?? []).length > 1`, 12_000).catch(() => {});
+    await sleep(500);
+    const second = JSON.parse(await page.evaluate(decided)).slice(1).map((request) => `${request.task_ref} ${request.decision}`);
+    check("z undoes the second decision alone; the first is sent after its seconds (#439/D9)", JSON.stringify(second) === '["102 approve"]' && (await hash(page)) === "#/brief/103", JSON.stringify(second));
+
+    // Scenario 2: on an irreversible memo, Enter alone decides nothing. Scenario 3 and #439/D21: r defers and goes on,
+    // the deferral keeps its due date in «Done today», and z undoes it.
+    await page.evaluate(`location.hash = "#/brief/104"`);
+    await settledAt("#/brief/104");
+    await page.evaluate("document.activeElement?.blur(), true");
+    await page.press("Enter");
+    await sleep(150);
+    check("on an irreversible memo Enter alone decides nothing", (await hash(page)) === "#/brief/104" && !(await page.evaluate(toasts)).includes("104:"), await page.evaluate(toasts));
+    await page.press("r");
+    await sleep(300);
+    check("r defers and goes on", (await hash(page)) !== "#/brief/104", await hash(page));
+    await go(page, "b");
+    await settledAt("#/brief");
+    const deferredRow = (await page.evaluate(doneRow(104))) ?? "";
+    const deferredState = await page.evaluate(`document.querySelector('.qrow-done[data-done="104"]')?.dataset.state ?? null`);
+    check("the deferral keeps its due date in «Done today» (#439/D21)", deferredState === "deferred" && /20 Dec|Dec 20/.test(deferredRow), deferredRow);
+    await page.press("z");
+    await sleep(300);
+    check("z undoes the deferral: back in the queue", (await page.evaluate(doneRow(104))) === null && (await all(page, "link")).some((node) => node.name.startsWith("Review the fixture for the empty state")), "");
+
+    // #439/D28: a close that fails says so, and never that the note was written; the close was asked once.
+    await fresh(page, harness, "#/daily?data=demo&lang=en&close=fail");
+    await page.evaluate(`window.harnessClosed = [], document.querySelector("button[data-close]")?.click(), true`);
+    await page.waitFor(`!!document.querySelector(".daily-close .error-box")`, 5_000).catch(() => {});
+    const failedClose = await page.evaluate(`({
+      closed: !!document.querySelector("[data-closed]"),
+      asked: (window.harnessClosed ?? []).length,
+      text: document.querySelector(".daily-close")?.innerText.replace(/\\s+/g, " ") ?? "",
+    })`);
+    check(
+      "a close that fails says so, and never that the note was written (#439/D28)",
+      !failedClose.closed && failedClose.asked === 1 && failedClose.text.includes(en["daily-close-failed"]) && !failedClose.text.includes(en["daily-end-title"]),
+      failedClose.text,
+    );
 
     // The control: a page with none of it.
     await fresh(page, harness, "#/control?data=planted&lang=en");

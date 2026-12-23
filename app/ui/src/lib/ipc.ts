@@ -2,11 +2,35 @@
 // command that is not here is not called: the capability allows exactly these (V02).
 import { invoke } from "@tauri-apps/api/core";
 
-import type { AppInfo, BriefView, Settings, SettingsChange } from "./bindings";
+import type {
+  AppInfo,
+  BriefView,
+  ClosedView,
+  ConsoleFeedView,
+  ControllerAction,
+  ControllerStatusView,
+  DailyView,
+  DoneView,
+  Settings,
+  SettingsChange,
+  TaskDetailView,
+  UpdateCheck,
+} from "./bindings";
+import type { GateRequest } from "./decisions.svelte";
 import type { ProjectSummary, Snapshot, Timeline } from "./moviola/types";
 
 export function getAppInfo(): Promise<AppInfo> {
   return invoke<AppInfo>("get_app_info");
+}
+
+/** Checks for a newer release; the core downloads it and answers whether one is ready (#812, #834). */
+export function checkForUpdate(): Promise<UpdateCheck> {
+  return invoke<UpdateCheck>("check_for_update");
+}
+
+/** «Restart to update»: installs the release the check downloaded; the app closes. Rejects when it couldn't. */
+export function installUpdate(): Promise<void> {
+  return invoke<void>("install_update");
 }
 
 /** Rejects with the core's error, as text. */
@@ -37,4 +61,49 @@ export function getSettings(): Promise<Settings> {
 /** Saves the fields given and answers what is saved; rejects with the reason, as text. */
 export function setSettings(settings: SettingsChange): Promise<Settings> {
   return invoke<Settings>("set_settings", { settings });
+}
+
+/** The controller's state, as the console shows it. */
+export function getControllerStatus(): Promise<ControllerStatusView> {
+  return invoke<ControllerStatusView>("get_controller_status");
+}
+
+/** An action of the owner on the controller. Starting, resuming and one round ask the system's confirmation first;
+ * the answer is the state after it. Rejects with the reason, as text. */
+export function setControllerState(action: ControllerAction): Promise<ControllerStatusView> {
+  return invoke<ControllerStatusView>("set_controller_state", { action });
+}
+
+/** The console: the state, the newest `cursor` rounds of the log (the core's default without one), the owner's
+ * actions, the steps, the locks, the quota, the projects. Rejects with the core's error, as text. */
+export function getConsoleFeed(cursor: number | null = null): Promise<ConsoleFeedView> {
+  return invoke<ConsoleFeedView>("get_console_feed", { cursor });
+}
+
+/** A task and its memo, read now, with what each choice writes (#477). Rejects with the core's error, as text. */
+export function getTask(number: number): Promise<TaskDetailView> {
+  return invoke<TaskDetailView>("get_task", { task_ref: number });
+}
+
+/** The owner's decision, after its eight seconds: the core reads the task again, asks the system's confirmation when
+ * it is irreversible, writes, and answers what it did. Rejects only on arguments of another shape. */
+export function decideGate(request: GateRequest): Promise<DoneView> {
+  return invoke<DoneView>("decide_gate", { ...request });
+}
+
+/** «Copy for chat»: the core composes the pack and writes it to the clipboard; the webview never reads it. */
+export function copyContextPack(number: number): Promise<void> {
+  return invoke<void>("copy_context_pack", { task_ref: number });
+}
+
+/** The dailies (#479): the open ones, or read now, with the story since the last note and the queue. Rejects with the
+ * core's error, as text. */
+export function getDaily(): Promise<DailyView> {
+  return invoke<DailyView>("get_daily");
+}
+
+/** Closes the dailies with their note: the core takes the answers from its journal; the webview names only the tasks
+ * it deferred or took to a chat. Rejects with the core's error, as text: then no note was written. */
+export function closeDaily(deferred: number[], discussed: number[]): Promise<ClosedView> {
+  return invoke<ClosedView>("close_daily", { deferred, discussed });
 }

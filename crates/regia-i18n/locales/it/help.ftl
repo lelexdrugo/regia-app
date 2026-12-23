@@ -1,7 +1,7 @@
 ### The keyboard help and the glossary.
 
 keys-title = Tastiera
-words-title = Le parole
+words-title = Glossario
 words-gate-term = Gate
 words-gate = Una decisione che passa sempre da te: il lavoro si ferma finché non rispondi.
 words-chain-term = Catena
@@ -15,11 +15,11 @@ words-dailies = La rassegna quotidiana: che cosa è successo, poi le domande una
 words-dossier-term = Dossier
 words-dossier = La cartella di un progetto, con il suo repo.
 words-offtracker-term = Fuori dal tracker
-words-offtracker = Impegni che sembrano scritti altrove e non hanno un'issue. Sono segnalazioni, a volte sbagliate.
+words-offtracker = Impegni scritti altrove che sembrano non avere un task nel tracker. Sono indizi, e possono essere sbagliati.
 words-orchestrator-term = Orchestratore
 words-orchestrator = L'agente che ripianifica un progetto e fa partire gli altri.
 words-controller-term = Controller
-words-controller = Il processo che ogni tanto guarda se c'è qualcosa da fare e fa partire l'orchestratore.
+words-controller = La parte che ogni tanto guarda se c'è lavoro da fare e fa partire l'orchestratore.
 words-worker-term = Worker
 words-worker = Un agente al lavoro su un task.
 words-round-term = Round
@@ -38,11 +38,11 @@ keys-discuss = Discutiamone
 keys-undo = Annulla l'ultima decisione, finché c'è il tempo
 keys-search = Trova un momento
 keys-moments = Momento precedente o successivo
-keys-help = Questa finestra
+keys-help = Mostra questo aiuto
 
 ## #475: the Esc key, the words #439/D31 found missing, and the difference between a Decision and a gate.
 
-keys-escape = Chiude questa finestra, o esce da un campo
+keys-escape = Chiudi questa finestra o esci da un campo
 words-decision-term = Decisione
 words-decision = Lo stato di un task che aspetta la tua risposta, nel tracker e nel brief. Un gate è un tipo di Decisione: una scelta che passa sempre da te, perché non si può disfare, esce verso l'esterno o cambia un contratto. Qui arriva anche ogni altra domanda che solo tu puoi chiudere.
 words-memo-term = Memo
@@ -58,4 +58,4 @@ words-precheck = Il controllo rapido con cui il controller guarda un progetto pr
 words-session-term = ctx_…
 words-session = L'identificativo della sessione di un agente, come ctx_8f21c0a7: quella che tiene un lock, o che ha scritto un report.
 words-behalf-term = --on-behalf-of-owner
-words-behalf = Il segno sul commento che porta la tua decisione: lo firma come tuo, e il controller lo prende come tua risposta. Nel prototipo si scrive --per-conto-del-titolare.
+words-behalf = Il segno sul commento che porta la tua decisione: lo firma come tuo, e il controller lo prende come tua risposta.

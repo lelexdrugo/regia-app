@@ -15,6 +15,10 @@ ready = "maturità:pronto"
 # project label (ADR 0021 of the dossier): the label stays the source, and the field's value is reported as it is.
 [fields]
 project = "Progetto"
+# The keys of `tracker.json` that configure the project field: its id and its options by project. The checks
+# compare the field with the label only when both are there (`campo_progetto_configurato`).
+project_field_id_key = "progetto_field_id"
+project_options_key = "progetto_options"
 
 # The first YAML block of an issue's body is its spec. Its optional due line is `<due_key>: YYYY-MM-DD`, and the
 # template's placeholder, copied as it is, means no date (#244 of the dossier).
@@ -80,27 +84,61 @@ summary_max = 240
 
 # The labels `setup` and `init` create on the tracker, in this order, each with a fixed color and description (T6 of
 # the dossier's conformance study). The first three and the last are the labels of `[labels]`.
+#
+# `id` is the label's canonical id, in English (#452): regia recognizes a label by its id or by its v1 `name`. `name`
+# and `description` are format v1, as the prototype writes them and `init` checks them. `setup` takes the name and the
+# description from the catalog of the user's language (`labels.ftl`): in Italian they are the v1 ones, byte for byte,
+# and in English the name is the id itself, so a tracker set up in either language reads the same.
 [[base_labels]]
+id = "type:objective"
 name = "tipo:obiettivo"
 color = "0e8a16"
 description = "Issue Obiettivo di un progetto (contiene il registro)"
 
 [[base_labels]]
+id = "maturity:draft"
 name = "maturità:abbozzo"
 color = "c5def5"
 description = "Segnaposto: spec da scrivere"
 
 [[base_labels]]
+id = "maturity:ready"
 name = "maturità:pronto"
 color = "1d76db"
 description = "Spec completa: eseguibile se Approvato e sbloccato"
 
 [[base_labels]]
+id = "parked"
 name = "parcheggiato"
 color = "fbca04"
 description = "Fuori dall'arretrato da scodare: il motivo sta in un commento"
 
 [[base_labels]]
+id = "session"
 name = "sessione"
 color = "d93f0b"
 description = "Il memo propone una sessione di approfondimento con il titolare"
+
+# The memo of a Decision («Memo di decisione» in the dossier's `skills/regia/references/contratti.md`): the last comment
+# whose body, stripped on the left, starts with `opening` (`memo_da_issue` of the dossier's `tools/matrice.py`). Its
+# words, as `matrice.py` reads them (#477): the question's line, the options, the recommendation and the numbered
+# questions, and the fields the app shows. `answer_prefix` opens the comment of the owner's answer, as the skill writes
+# it with `--per-conto-del-titolare`. `irreversible_key` is a line of the spec's first YAML block, true with one of
+# `irreversible_true` (any case).
+[memo]
+opening = "**Decisione richiesta"
+question = "Decisione richiesta"
+options = "Opzioni"
+recommendation = "Consiglio"
+proposal = "Proposta"
+silence = "Se non rispondi"
+numbered_question = "Domanda"
+first_level = ["Consiglio", "Se non rispondi", "Fuori", "Da sapere", "Prove", "Fatto", "Lacune", "Opzioni", "Domande"]
+context = "Contesto"
+fact = "Fatto"
+gaps = "Lacune"
+proofs = "Prove"
+criterion = "Criterio"
+answer_prefix = "Decisione:"
+irreversible_key = "irreversibile"
+irreversible_true = ["true", "sì", "si", "yes"]

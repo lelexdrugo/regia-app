@@ -4,6 +4,7 @@ description = "The desktop app: a Tauri 2 shell over the same core as the CLI."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
+license.workspace = true
 publish.workspace = true
 
 [features]
@@ -15,21 +16,35 @@ smoke = ["regia-core/corpus"]
 tauri-build.workspace = true
 
 [dependencies]
+# «Copy for chat» (#477, R08): the core writes the context pack to the clipboard, and the webview never touches it
+# (threat model §3.9, #474/V2). Text only: no image support, so no image crates.
+arboard = { version = "3.7", default-features = false }
+# The journal's instants (`controller.rs`).
+chrono.workspace = true
 regia-core.workspace = true
-# The registry of the projects, for the moviola's commands: a composition that belongs to regia-runtime.
-regia-github.workspace = true
 regia-i18n.workspace = true
 regia-identity.workspace = true
 regia-runtime.workspace = true
+# The update channel, shared with the CLI's `self-update`; the plugin installs, from Rust only (threat model
+# §3.9), after rfd's native confirmation (§3.8).
+regia-update.workspace = true
+rfd.workspace = true
 serde.workspace = true
 serde_json.workspace = true
-tauri.workspace = true
+# The icon in the notification area (#481, ADR 0002).
+tauri = { workspace = true, features = ["tray-icon"] }
+# «Open at login» (#481), from Rust only: no capability grants `autostart:*` (threat model V03).
+tauri-plugin-autostart.workspace = true
+tauri-plugin-updater.workspace = true
 toml.workspace = true
 
 # Tests only: ts-rs writes the TypeScript of the IPC types (src/ipc.rs), the core's corpus becomes the
 # frontend proof's fixture, and Tauri's mock runtime runs the webview's calls through this build's ACL
 # (V10). None of them reaches a release build.
 [dev-dependencies]
+# V21 on the plugin: keys and signatures made in the test, as `tauri signer` makes them.
+base64.workspace = true
+minisign.workspace = true
 regia-core = { workspace = true, features = ["corpus", "ts"] }
 tauri = { workspace = true, features = ["test"] }
 ts-rs.workspace = true

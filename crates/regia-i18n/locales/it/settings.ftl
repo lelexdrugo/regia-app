@@ -1,7 +1,7 @@
 ### Settings.
 
 settings-title = Impostazioni: { $area }
-settings-saved = Salvato
+settings-saved = Salvato.
 settings-saved-fallback = Salvato. Il ripiego ora è { $service }, perché un servizio non può fare da ripiego a sé stesso.
 settings-services-quota-line = { $service } ha usato il { $pct } % della finestra di 5 ore: oltre il 75 % nessun avvio automatico, e parte il ripiego.
 settings-services-running = Vale dal prossimo avvio: gli agenti già al lavoro finiscono con il servizio con cui sono partiti.
@@ -39,13 +39,12 @@ settings-jobs-other = un servizio diverso dallo scrittore
 settings-language = Lingua
 settings-language-help = Vale per l'app e per la CLI. Gli agenti rispondono nella tua lingua.
 settings-density = Densità
-settings-density-help = Compatta mostra di più su uno schermo; comoda è più ariosa, per chi la apre di rado.
 settings-density-compact = Compatta
 settings-density-comfortable = Comoda
 settings-look = Aspetto
-settings-look-help = La sala è scura; il foglio serve di giorno, con molta luce.
-dir-montaggio = Sala
-dir-foglio = Foglio
+settings-look-help = Scuro per le stanze in penombra; Chiaro per la luce del giorno.
+dir-montaggio = Scuro
+dir-foglio = Chiaro
 dir-nero = Nero
 settings-github-account = Account
 settings-github-account-help = L'accesso è quello di gh su questa macchina.
@@ -65,6 +64,21 @@ settings-about-network-help = L'app parla solo con GitHub e con i servizi che ha
 
 ## The shell of #475: the three directions, and a save that did not happen.
 
-settings-look-help-three = La sala è scura e calda, ed è quella di serie; il foglio serve di giorno, con molta luce; il nero è nero puro, con tratti bianchi.
-settings-save-failed = Non salvato: { $reason }
-settings-language-help-app = Vale subito per l'app, senza ricaricare. La riga di comando segue ancora la lingua del sistema.
+settings-save-failed = Impossibile salvare: { $reason }
+
+## Apri all'accesso (#481).
+
+settings-login = Apri all'accesso
+settings-login-on = Apri { -product } quando accedo
+
+## Updates, from the settings (#812): the round the app runs at start, run now.
+
+settings-updates = Aggiornamenti
+settings-updates-help = Versione { $version }
+settings-updates-check = Cerca aggiornamenti
+settings-updates-checking = Ricerca di aggiornamenti…
+settings-updates-current = Hai l'ultima versione.
+settings-updates-busy = Ricerca di aggiornamenti già in corso…
+settings-updates-unavailable = Questa copia di { -product } non può cercare aggiornamenti.
+settings-updates-failed = Impossibile cercare aggiornamenti. Riprova più tardi.
+settings-updates-ready = { -product } { $version } è pronta da installare.

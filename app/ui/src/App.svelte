@@ -1,21 +1,28 @@
 <script lang="ts">
   // The app's shell: the skip link, the sidebar and the section the address names (lib/route.ts). The screens come
-  // with their slices; the ones that are not here yet say so (Later.svelte).
+  // with their slices, and a section appears only once its screen exists.
   import { onMount, tick, untrack } from "svelte";
 
   import type { BriefView, LanguageTag, Settings as Saved, SettingsChange } from "./lib/bindings";
-  import type { Done } from "./lib/brief";
+  import type { ConsoleSource } from "./lib/console";
+  import { type DailySource, Discussed } from "./lib/daily.svelte";
+  import { Decisions, type DecisionSource } from "./lib/decisions.svelte";
   import type { Catalog } from "./lib/i18n";
   import { draw, type Look, type Saving } from "./lib/look";
+  import type { ListMode } from "./lib/moviola/listbox";
   import type { MoviolaSource } from "./lib/moviola/types";
-  import { href, parse, type Route, same, type Section } from "./lib/route";
+  import { dailyHref, href, parse, type Route, same, type Section, taskHref } from "./lib/route";
   import Brief from "./screens/Brief.svelte";
-  import Later from "./screens/Later.svelte";
+  import Console from "./screens/Console.svelte";
+  import Daily from "./screens/Daily.svelte";
   import Moviola from "./screens/Moviola.svelte";
+  import type { Updates } from "./lib/updates.svelte";
   import Settings from "./screens/Settings.svelte";
   import Help from "./shell/Help.svelte";
   import type { Quota } from "./shell/Quota.svelte";
   import Sidebar from "./shell/Sidebar.svelte";
+  import Toasts from "./shell/Toasts.svelte";
+  import UpdateNotice from "./shell/UpdateNotice.svelte";
 
   interface Props {
     /** The catalog the app opened in. */
@@ -24,29 +31,59 @@
     catalogFor: (language: LanguageTag) => Catalog;
     product: string;
     load: () => Promise<BriefView>;
-    /** What was decided in the app today, for the brief's group: none in this version (#477, F34). */
-    done?: Done[];
+    /** The memo's commands (#477): the app's, or the harness's fixtures. */
+    decisionSource: DecisionSource;
+    /** The dailies' commands (#479): the app's, or the harness's fixtures. */
+    dailySource: DailySource;
+    /** On only for the harness's negative control: a memo with its fields before its options (prove/limits.js). */
+    memoFieldsFirst?: boolean;
     /** The settings as `get_settings` answered them, before the shell was drawn. */
     settings: Saved;
     /** Saves the fields given, and answers what is saved (`set_settings`). */
     save: (change: SettingsChange) => Promise<Saved>;
     /** The principal service's quota for the sidebar, or none: no command of this version gives it. */
     quota?: Quota | null;
+    /** This build's updates (lib/updates.svelte.ts), checked once at start, or none where nothing updates. */
+    updates?: Updates | null;
     /** The moviola's portfolio and timelines: the app's commands, or the harness's fixtures. */
     moviola: MoviolaSource;
+    /** The console's feed and the controller's actions: the app's commands, or the harness's fixtures. */
+    consoleSource: ConsoleSource;
     /** Off only for the harness's negative control: a moviola that does not redraw on a new direction. */
     observeTheme?: boolean;
+    /** The list of moments as the product has it, or a negative control of the harness (lib/moviola/listbox.ts). */
+    listMode?: ListMode;
     /** Called each time the screen the address names has drawn: the brief once its data or error is in the DOM. */
     onsettled?: () => void;
   }
 
-  let { strings, catalogFor, product, load, done = [], settings, save, quota = null, moviola, observeTheme = true, onsettled }: Props =
+  let { strings, catalogFor, product, load, decisionSource, dailySource, memoFieldsFirst = false, settings, save, quota = null, updates = null, moviola, consoleSource, observeTheme = true, listMode = "window", onsettled }: Props =
     $props();
+
+  // The decisions of this session: they outlive the screens, so a decision keeps its seconds while the owner moves on.
+  const decisions = new Decisions(untrack(() => decisionSource));
+  // The tasks the dailies took to a chat: they outlive the screen too, until the dailies close.
+  const discussed = new Discussed();
+
+  /** `z`: undoes the newest decision or deferral in its seconds, back to its memo; or says there is nothing. */
+  function undo(): void {
+    const undone = decisions.undo();
+    if (undone === null) {
+      decisions.notify(words.message("toast-undo-none"));
+      return;
+    }
+    decisions.notify(words.message("toast-undone", { n: undone.number }));
+    if (undone.decision !== "defer") {
+      location.hash = route.section === "daily" ? dailyHref(undone.number) : taskHref(undone.number);
+    }
+  }
 
   let route: Route = $state(parse(location.hash));
   let main: HTMLElement | undefined = $state();
   let look: Look = $state(untrack(() => ({ direction: settings.direction, density: settings.density })));
   let saving: Saving = $state({ kind: "idle" });
+  // «Open at login», as saved: the core changes the system's list with it, or refuses and says why.
+  let login: boolean = $state(untrack(() => settings.open_at_login));
   // The catalog every screen reads: a new one redraws their text, and nothing else.
   let words: Catalog = $state.raw(untrack(() => strings));
 
@@ -88,10 +125,20 @@
     draw(look);
   }
 
-  const LATER: Record<string, string> = { daily: "nav-daily", console: "nav-console" };
+  /** On at once, then saved; a save the system refuses puts the switch back, and says why. */
+  async function changeLogin(on: boolean): Promise<void> {
+    login = on;
+    try {
+      login = (await save({ open_at_login: on })).open_at_login;
+      saving = { kind: "saved" };
+    } catch (error) {
+      login = !on;
+      saving = { kind: "failed", reason: String(error) };
+    }
+  }
 
   /** The screens that say themselves when they have drawn: their data comes later than the frame. */
-  const SELF_SETTLING: readonly Section[] = ["brief", "moviola"];
+  const SELF_SETTLING: readonly Section[] = ["brief", "daily", "moviola", "console"];
 
   function heading(): HTMLElement | null {
     return main?.querySelector<HTMLElement>("h1") ?? null;
@@ -157,6 +204,9 @@
     }
     if (event.key === "g") {
       going = setTimeout(() => (going = null), 1200);
+    } else if (event.key === "z") {
+      event.preventDefault();
+      undo();
     } else if (event.key === "?") {
       event.preventDefault();
       openHelp();
@@ -171,6 +221,8 @@
 
   onMount(() => {
     addEventListener("hashchange", follow);
+    // Quietly: a failure at start shows nothing; a release ready shows its notice.
+    void updates?.check();
     if (!SELF_SETTLING.includes(route.section)) {
       void tick().then(() => onsettled?.());
     }
@@ -184,25 +236,40 @@
   <a class="skip" href="#main" onclick={skip}>{words.message("nav-skip")}</a>
   <Sidebar
     strings={words}
-    {catalogFor}
     {product}
-    {saving}
     current={route.section}
-    onlanguage={changeLanguage}
     onhelp={openHelp}
     {quota}
   />
   <main id="main" tabindex="-1" bind:this={main}>
     {#if route.section === "brief"}
-      <Brief strings={words} {load} {done} {...onsettled ? { onsettled } : {}} />
+      <Brief strings={words} {load} {decisions} task={route.task} fieldsFirst={memoFieldsFirst} {...onsettled ? { onsettled } : {}} />
+    {:else if route.section === "daily"}
+      <Daily strings={words} source={dailySource} {decisions} {discussed} task={route.task} {...onsettled ? { onsettled } : {}} />
     {:else if route.section === "moviola"}
-      <Moviola strings={words} source={moviola} project={route.project} moment={route.moment} query={route.query} {observeTheme} {...onsettled ? { onsettled } : {}} />
+      <Moviola
+        strings={words}
+        source={moviola}
+        project={route.project}
+        moment={route.moment}
+        query={route.query}
+        filters={route.filters}
+        hide={route.hide}
+        lane={route.lane}
+        {observeTheme}
+        {listMode}
+        {...onsettled ? { onsettled } : {}}
+      />
+    {:else if route.section === "console"}
+      <Console strings={words} source={consoleSource} {...onsettled ? { onsettled } : {}} />
     {:else if route.section === "settings"}
-      <Settings strings={words} {catalogFor} {look} {saving} onlook={changeLook} onlanguage={changeLanguage} />
-    {:else}
-      <Later strings={words} title={LATER[route.section] ?? "nav-brief"} />
+      <Settings strings={words} {catalogFor} {look} {saving} {login} {updates} onlook={changeLook} onlanguage={changeLanguage} onlogin={changeLogin} />
     {/if}
   </main>
+  {#if updates}
+    <UpdateNotice strings={words} {updates} />
+  {/if}
+  <Toasts strings={words} {decisions} />
   {#if help}
     <Help strings={words} onclose={closeHelp} />
   {/if}

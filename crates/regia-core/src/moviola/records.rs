@@ -209,7 +209,11 @@ fn one_of<T: serde::de::DeserializeOwned>(
     list: &std::collections::BTreeMap<String, String>,
 ) -> Result<T, MoviolaError> {
     let word = fields.text(key)?;
-    closed(list, &word).ok_or_else(|| fields.place.invalid(format!("`{key}` is `{word}`, not one of its closed list")))
+    closed(list, &word).ok_or_else(|| {
+        fields
+            .place
+            .invalid(format!("`{key}` is `{word}`, not one of its closed list"))
+    })
 }
 
 pub(crate) fn milestone(fields: &Fields<'_>) -> Result<Milestone, MoviolaError> {
@@ -242,7 +246,10 @@ pub(crate) fn milestone(fields: &Fields<'_>) -> Result<Milestone, MoviolaError> 
         health: one_of(fields, &keys.health, &format.health)?,
         opens_direction: fields.opt_text(&keys.opens_direction)?,
         refs,
-        process: fields.object(&keys.process)?.map(|process| self::process(&process)).transpose()?,
+        process: fields
+            .object(&keys.process)?
+            .map(|process| self::process(&process))
+            .transpose()?,
         author,
     })
 }
@@ -257,7 +264,11 @@ fn process(fields: &Fields<'_>) -> Result<Process, MoviolaError> {
         }),
         None => None,
     };
-    Ok(Process { round: fields.opt_number(&keys.round)?, checks: fields.texts(&keys.checks)?.into_iter().map(title).collect(), defects })
+    Ok(Process {
+        round: fields.opt_number(&keys.round)?,
+        checks: fields.texts(&keys.checks)?.into_iter().map(title).collect(),
+        defects,
+    })
 }
 
 pub(crate) fn direction(fields: &Fields<'_>) -> Result<Direction, MoviolaError> {
@@ -268,7 +279,9 @@ pub(crate) fn direction(fields: &Fields<'_>) -> Result<Direction, MoviolaError> 
         title: title(fields.text(&keys.title)?),
         opened_by: fields.opt_text(&keys.opened_by)?,
         status: one_of(fields, &keys.status, &format.direction_status)?,
-        reason: fields.opt_text(&keys.reason)?.map(|reason| normalize(&reason)),
+        reason: fields
+            .opt_text(&keys.reason)?
+            .map(|reason| normalize(&reason)),
     })
 }
 
@@ -295,7 +308,11 @@ pub(crate) fn aggregate(fields: &Fields<'_>) -> Result<Aggregate, MoviolaError> 
             Ok(Check {
                 kind: line(check.opt_text(&format.check.kind)?),
                 outcome: line(check.opt_text(&format.check.outcome)?),
-                defects: check.texts(&format.check.defects)?.into_iter().map(title).collect(),
+                defects: check
+                    .texts(&format.check.defects)?
+                    .into_iter()
+                    .map(title)
+                    .collect(),
                 model: line(check.opt_text(&format.check.model)?),
             })
         })
@@ -337,7 +354,10 @@ pub(crate) fn snapshot(fields: &Fields<'_>) -> Result<Snapshot, MoviolaError> {
         .objects(&keys.deviations)?
         .iter()
         .map(|row| {
-            let text = |key: &str| row.opt_text(key).map(|text| text.map(|text| normalize(&text)));
+            let text = |key: &str| {
+                row.opt_text(key)
+                    .map(|text| text.map(|text| normalize(&text)))
+            };
             Ok(Deviation {
                 plan: text(&format.deviation.plan)?,
                 deviation: text(&format.deviation.deviation)?,
@@ -346,7 +366,11 @@ pub(crate) fn snapshot(fields: &Fields<'_>) -> Result<Snapshot, MoviolaError> {
             })
         })
         .collect::<Result<_, MoviolaError>>()?;
-    let text = |key: &str| fields.opt_text(key).map(|text| text.map(|text| normalize(&text)));
+    let text = |key: &str| {
+        fields
+            .opt_text(key)
+            .map(|text| text.map(|text| normalize(&text)))
+    };
     Ok(Snapshot {
         id: fields.opt_text(&keys.id)?,
         ts: fields.opt_text(&keys.ts)?,
@@ -358,6 +382,9 @@ pub(crate) fn snapshot(fields: &Fields<'_>) -> Result<Snapshot, MoviolaError> {
         next: text(&keys.next)?,
         changed_claims: texts(fields.texts(&keys.changed_claims)?),
         deviations,
-        process: fields.object(&keys.process)?.map(|process| self::process(&process)).transpose()?,
+        process: fields
+            .object(&keys.process)?
+            .map(|process| self::process(&process))
+            .transpose()?,
     })
 }

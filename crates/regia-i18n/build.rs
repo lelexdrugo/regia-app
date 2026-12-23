@@ -7,8 +7,11 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 fn sorted(dir: &Path, keep: impl Fn(&Path) -> bool) -> Vec<PathBuf> {
-    let mut paths: Vec<PathBuf> =
-        fs::read_dir(dir).expect("locales").map(|entry| entry.expect("an entry").path()).filter(|path| keep(path)).collect();
+    let mut paths: Vec<PathBuf> = fs::read_dir(dir)
+        .expect("locales")
+        .map(|entry| entry.expect("an entry").path())
+        .filter(|path| keep(path))
+        .collect();
     paths.sort();
     paths
 }
@@ -22,11 +25,24 @@ fn main() {
          fn sources(tag: &str) -> &'static [(&'static str, &'static str)] {\n    match tag {\n",
     );
     for language in sorted(&locales, |path| path.is_dir()) {
-        let tag = language.file_name().and_then(|name| name.to_str()).expect("a language tag");
+        let tag = language
+            .file_name()
+            .and_then(|name| name.to_str())
+            .expect("a language tag");
         writeln!(out, "        {tag:?} => &[").unwrap();
-        for file in sorted(&language, |path| path.extension().is_some_and(|ext| ext == "ftl")) {
-            let name = file.file_name().and_then(|name| name.to_str()).expect("a file name");
-            writeln!(out, "            ({name:?}, include_str!({:?})),", file.display().to_string()).unwrap();
+        for file in sorted(&language, |path| {
+            path.extension().is_some_and(|ext| ext == "ftl")
+        }) {
+            let name = file
+                .file_name()
+                .and_then(|name| name.to_str())
+                .expect("a file name");
+            writeln!(
+                out,
+                "            ({name:?}, include_str!({:?})),",
+                file.display().to_string()
+            )
+            .unwrap();
         }
         out.push_str("        ],\n");
     }

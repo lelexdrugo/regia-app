@@ -6,9 +6,15 @@ table in `crates/regia-facade/table/` states them, one file per group of command
 `fixtures/` prove them against the Python prototype. This page explains the table and gives, for every name
 whose English is not obvious, the alternative left out and why.
 
-**Nothing here is decided.** Every name is a proposal for the gate of the names (#223, ✋C), which takes the
-map as a whole. The proposals start from the conformance study of the dossier (`docs/app/architettura/conformita.md`
-§8); the names it marks ⚠ are listed again below with the choice made.
+**Ratified on 14/11.** The owner ratified the map of the names at the gate of the names (#223, ✋C) on 14/11, as
+proposed and with the three answers D3 A, D7 A and D2 B; #625 wrote the names that changed. The names came from the
+conformance study of the dossier (`docs/app/architettura/conformita.md` §8), and those it marked ⚠ are listed again
+below with the choice made: the mark is gone, since they are decided. What changed at the ratification: `launch`
+accepts `--json` and ignores it (D3 A); the brief's `to_resume` says `host_command`, `host_session`, `surface` and
+`service`, where it said `orca_command`, `orca_session`, `adapter` and `agent`, and the receipt of `launch` says
+`host_session` (D2 B, D12, D13); the wake-up's attempt keeps its time in `t` (D8). The names of
+[`moviola consolidate`](#moviola-consolidate) the owner decided on #491 (Decision A, 16/12). The names written after
+14/11, which this page calls **new proposals** or provisional where it gives them, are still proposals for #223.
 
 ## Who fills which section
 
@@ -18,6 +24,8 @@ map as a whole. The proposals start from the conformance study of the dossier (`
 | [Tracker commands](#tracker-commands) | `brief`, `projects`, `project *`, `task *`, `plan`, `comment`, `setup`, `init` | #441 (F6) |
 | [State, dossier and budget](#state-dossier-and-budget) | `lock *`, `lease *`, `step *`, `checkpoint`, `declare`, `check`, `budget` | #442 (F7) |
 | [Names with no Python equivalent](#names-with-no-python-equivalent) | `controller run`, `moviola export`, `agents show`, `launch` | #442 (F7), with the names of #460 (F19) |
+| [`moviola consolidate`](#moviola-consolidate) | `moviola consolidate` | #491, names decided (Decision A, 16/12) |
+| [`moviola due`, `collect`, `record`, `commit`](#moviola-due-moviola-collect-moviola-record-and-moviola-commit) | `moviola due`, `moviola collect`, `moviola record *`, `moviola commit` | #492, names proposed |
 
 Of the two commands of the facade's engine (#440), `lock renew` is in its group here and `task maturity` in
 #441's.
@@ -59,6 +67,8 @@ in Python past v0.1, uses 3 for *nothing to do*. The facade passes every exit co
 | `REGIA_NOW` | the instant the product's clock reads, ISO 8601 with its offset; set by the harness to the fixtures' instant, `2026-01-10T09:00:00Z` | **new** (#440/V3): the harness sets it on every run; a native lock, lease or step must read it, and none does yet |
 | `REGIA_TODAY` | the day the brief counts due dates from | existing |
 | `REGIA_HOME`, `REGIA_RUNTIME`, `REGIA_PYTHON`, `REGIA_CLAUDE_CREDENTIALS`, `REGIA_CODEX_AUTH` | the prototype's, unchanged | prototype |
+| `MOVIOLA_ATTIVITA`, `MOVIOLA_PROGETTI` | the raw activity store's folder and the projects' registry of [`moviola consolidate`](#moviola-consolidate) | prototype, kept by #491 (Decision A) |
+| `MOVIOLA_TASKS`, `MOVIOLA_ORE_STALLO`, `MOVIOLA_TETTO_ROUND` | the issues' file, the hours of a stall and the cap of rounds of [`moviola due` and `collect`](#moviola-due-moviola-collect-moviola-record-and-moviola-commit) | prototype, kept by #492 as a proposal |
 
 The prefix follows the product's name (ADR 0017 §6); the prototype's own variables keep `REGIA_`.
 
@@ -106,7 +116,8 @@ longest chain downstream, itself included), `cycle` (`ciclo`). `brief` adds the 
 `outside_tracker` (`fuori_dal_tracker`). **`controller`**: `last_round` (`ultimo_giro`), `stale` (`vecchio`),
 `budget` (`rounds`, `since`, `reason`, `alarm`), `to_open` (`da_aprire`: `name`, `day`, `outcome`, `folder`,
 `prompt`, `reason`, `attempts`), `to_resume` (`da_riprendere`: `project`, `session`, `resumes`, `how`,
-`orca_command`, `reason`, `folder`, `origin`, `adapter`, `agent`, `orca_session`, `transcript`). **`dossier`**:
+`host_command` (`comando_orca`), `reason`, `folder`, `origin`, `surface` (`adapter`), `service` (`agente`),
+`host_session` (`sessione_orca`), `transcript`). **`dossier`**:
 `project`, `folder`, `problem`, `branch`, `ahead`, `detail`; **problems** `folder_missing`, `not_a_repo`,
 `no_remote`, `no_upstream`, `detached_head`, `git_failed`, `not_pushed`. **`outside_tracker`**: keyed by
 project, `total`, `items`, `more`; an item as a finding of [`check`](#check).
@@ -144,6 +155,19 @@ levers, or null). **`project mirror`**: `dry_run`, `items` (how many issues the 
 label]`), `written` (`scritti`), `unlabeled` (`senza_etichetta`), `unknown_label` (`etichetta_ignota`, pairs
 `[number, label]`), `failed` (`falliti`, pairs `[number, reason]`).
 
+**The field `Progetto`** (ADR 0021 of the dossier, #454): the label `progetto:<id>` is the source, and the
+Project's single-select field is its mirror, for the views that group and slice by fields. Its ids are in
+`tracker.json`, `progetto_field_id` and `progetto_options`; when the tracker has others, they are written back
+into the file the configuration was read from, which keeps its keys in their order. `task new` and `task move`
+give the issue its value after their own work. `project new` adds the new project's option first, creating the
+field with it when the Project has none, then gives its Objective the value; when the tracker answers the new
+option with new ids for the others, a warning says so and the fill runs again. A failure of the field is a
+warning on stderr, with the same exit code and the same work done. `project mirror` brings every issue of the
+Project to its label, closed ones included: it adds the options the registry lacks, leaves alone the issues
+already right, waits `--pause` between two writes (0.4 seconds by default; a number of seconds, 0 or more), and
+waits out the tracker's limits, up to four attempts. A dry run writes nothing, not an option and not
+`tracker.json`. It records no line in the sessions' log.
+
 ### `task`
 
 | Command | Prototype | Arguments | Exit |
@@ -164,7 +188,8 @@ twice, three seconds apart, because the Project's workflows can rewrite it (`con
 `task new`, `task parent` and `task move` count the parent's sub-issues before any write, and refuse a parent
 at GitHub's cap of 100 (#505). `task parent` gives a parent to a task that has none: it does nothing when the
 task is a child of that parent already (#512/V1), and it sends no `replaceParent`, so GitHub refuses a task
-that is the child of another issue. `task move` replaces the parent.
+that is the child of another issue. `task move` replaces the parent. With the field `Progetto` configured,
+`task new` writes its value after the status, and `task move` after the parent (see `project`).
 
 **`task new`**: `task`, `parent`, `url`. **`task unblock`**: `number` (`numero`), `unblocked` (`sbloccati`),
 `not_blocking` (`non_bloccanti`, the numbers that did not block it: a warning, not an error), `comment` (the
@@ -211,6 +236,15 @@ step of the issue's project, then `--role`, then `chat` (M3).
 `init` alone is `init plan` and takes no option. The prototype's `init` exits with 2 on a wrong argument
 (argparse of `inizializza`); through the facade a wrong argument is refused before, with 1.
 
+**`setup`** creates the five base labels, or updates them in place, in the prototype's order and colors. Each
+has a canonical id, in English: `type:objective`, `maturity:draft`, `maturity:ready`, `parked`, `session`
+(`[[base_labels]]` of `formats/tracker_v1.toml`). The name and the description are those of the user's
+language (`labels.ftl`; `REGIA_LANG`, then the system's locale): in Italian the prototype's, byte for byte
+(`tipo:obiettivo`, `maturità:abbozzo`, `maturità:pronto`, `parcheggiato`, `sessione`); in English the name is
+the id. A label is recognized by its id or by its Italian name, by `init plan` and `init apply` too; the other
+writes of the tracker still write the Italian name (#452), and so does `init apply` when it creates a missing
+label. ⚠ The English names and descriptions are provisional, for #223.
+
 **`init plan`**: `owner`, `repo`, `project_title`, `ready` (`pronto`: every item of the environment and of the
 tracker is present), `items` (`voci`), `gh_calls` (`chiamate_gh`, the calls made, as command lines). **An
 item**: `item` (`voce`), `scope` (`ambito`: `environment`, `tracker`, `local`, `manual`), `outcome` (`esito`:
@@ -221,10 +255,19 @@ item**: `item` (`voce`), `scope` (`ambito`: `environment`, `tracker`, `local`, `
 `destination`, `outcome`, also `after_the_writes`), `ready`, `items`, `gh_calls`, `exit_code` (`esito`, an
 integer), and `error` after a failed write.
 
-### The ⚠ names of the tracker commands
+**`init apply`** creates what the plan finds missing, in the prototype's order: the repo, the labels, the Project,
+the options of `Status`, the field `Progetto` (only when the repo has `progetto:*` labels already); then it
+derives as `init derive` does. It exits with 4 and writes nothing while an item blocks every write (`gh` without
+the scope `project`, a public repo, an item to do by hand); a second run on a tracker it completed writes nothing.
+It stops at the first write that fails, exits with 5 and prints the plan computed again, so the next run
+completes the rest. `--dry-run` lists the writes, with placeholders for the ids they would create, and makes
+none. Like `init derive`, it anchors the app to the tracker only without `--destination`, and never in a dry run
+(T08).
+
+### The ratified names of the tracker commands
 
 The names of `conformita.md` §8.1–§8.3 marked ⚠ for these commands, and the five names of `brief` where §8.3
-and ADR 0001 §11 differ. The proposal is what the table holds.
+and ADR 0001 §11 differ. The proposal is what the table holds, and the owner ratified it on 14/11 (#223).
 
 | Prototype | Proposed | Left out | Why |
 |---|---|---|---|
@@ -377,6 +420,30 @@ The prototype's `controlla`: the commitments left outside the tracker, read only
 `open-questions-without-issue`, `remaining-unreconciled`, `comment-after-close`, `decision-without-flag`,
 `inbox-stale`, `approved-never-started`, `in-progress-stalled`, `project-field`.
 
+**Native (#448).** The binary answers `check` itself where the routing says so, with the same keys; the findings'
+`text` and `why` and the `warnings` are the prototype's sentences, as through the facade. Two checks came after #442,
+and their ids are **new proposals** for #223: `absolute-path` (`percorso-assoluto`, #283 of the dossier: an absolute
+path of the machine in `stato.md`, a report or the decisions) and `decisions-over-cap` (`decisioni-oltre-tetto`, #36:
+`decisioni.md` past its cap). The thresholds are the prototype's `policies/controlli.yaml` while a dossier is there,
+else the product's defaults, the same values; a file that does not read gives the defaults and says why on stderr.
+`step finish` runs the same checks, the state file of HEAD against the disk, and its `checks` are no longer
+`unavailable` for want of a port.
+
+### `path`
+
+The prototype's `percorso` (#530 of the dossier): where a reference of the dossier is, for an agent that must not
+join paths by hand. Read only. **New, with names proposed for #223** (#448).
+
+| Command | Prototype | Arguments | Exit |
+|---|---|---|---|
+| `path <reference>` | `percorso` | `--project` (the dossier of its registry; without it the working folder, if it has `.regia/`) | 0; 2 with no `--project` outside a dossier; 1 an unknown project |
+
+**Output**: `reference` (`riferimento`), `kind` (`tipo`), `path` (`percorso`, on this machine, or null), `exists`
+(`esiste`), `is_folder` (`cartella`: whether what exists is a folder; not `folder`, which names a project's folder
+elsewhere), `reason` (`motivo`, the prototype's sentence, or the name of the form of a reference that is no path).
+**Kinds** (`reference_kind`): `relative` (`relativo`), `data` (`dati`), `absolute` (`assoluto`), `outside`
+(`fuori`), `not_a_path` (`non-percorso`, as #593 names it).
+
 ### `budget`
 
 What is left of Claude's and Codex's windows, read only.
@@ -398,8 +465,8 @@ cache**: `from_cache`, `min_interval_s`, `attempt_age_s` (`eta_tentativo_s`), `n
 (`REGIA_ENGINE=rust`, or no prototype), with the same keys. The probes run only if the user said yes at setup:
 `probes = "granted"` in `agents.toml`. Without an answer, or with `probes = "refused"`, every provider has the
 **new state `probe_off`**, with a `reason`, no `windows` and no `plan`; nothing is read, the cache neither, so
-`--cache` adds no `cache` key. Exit 0, as for `unknown`. `probe_off` and the `probes` key are proposals for #223,
-like the rest. Where the native output differs from the prototype's: the `reason` sentences are in English; the
+`--cache` adds no `cache` key. Exit 0, as for `unknown`. `probe_off` and the `probes` key were proposals for #223,
+ratified on 14/11 with the rest. Where the native output differs from the prototype's: the `reason` sentences are in English; the
 credentials follow `CLAUDE_CONFIG_DIR` and `CODEX_HOME` when `REGIA_CLAUDE_CREDENTIALS` and `REGIA_CODEX_AUTH`
 are not set; on macOS Claude reads `unknown` without reading its credentials; and the text form, without
 `--json`, prints the contract's keys as `key: value` lines.
@@ -441,11 +508,98 @@ Arguments: `--project`, `--folder` (`--cartella`), `--from` (`--dal`), `--to` (`
 (`--direzione`), `--output` (`--uscita`). `moviola serve`, the viewer on localhost, is not ported: the app and
 its IPC commands replace it (ADR 0001 §9).
 
+### `moviola consolidate`
+
+**Decided**, not proposed: the owner chose these names on #491 (Decision A, 16/12 of the dossier). The prototype's
+`python -m tools.moviola consolida`: it writes a project's aggregates by task, `.regia/moviola/aggregati.jsonl` of its
+dossier, from the raw activity store and the reports, then applies the store's retention. Like `moviola export`, it
+is a subcommand of the binary with no line in the facade table, which starts only the prototype's `tools/regia.py`.
+
+`moviola consolidate --project <id> [--registry <file>]`
+
+| Name | Prototype | Meaning |
+|---|---|---|
+| `moviola consolidate` | `consolida` | the command |
+| `--project <id>` | `--progetto` | the project, by its id in the registry |
+| `--registry <file>` | `--registro` | the projects' JSON, a list of entries with the prototype's keys `id` and `cartella`, in place of the tracker's registry; without it `MOVIOLA_PROGETTI`, then the tracker |
+
+The JSON is printed always, with no `--json`:
+
+| Key | Prototype | Meaning |
+|---|---|---|
+| `project` | `progetto` | the project |
+| `aggregates` | `aggregati` | the rows of the aggregates' file, one per task, those kept from earlier runs included |
+| `recomputed` | `ricalcolati` | the tasks whose row was computed again from the raw store |
+| `deferred_in_progress` | `rinviati_in_corso` | the tasks left for a later run: a dispatch of theirs is still in progress |
+| `report_only` | `solo_report` | the tasks whose row comes from their reports alone |
+| `without_process_fields` | `senza_campi_di_processo` | the tasks with reports but no process fields in them, and no row |
+| `file` | `file` | the aggregates' file |
+| `pruning` | `potatura` | the store's retention: `removed` (`eliminati`), the records it deleted; `kept_unconsolidated` (`trattenuti_non_consolidati`), the expired ones it kept because no run consolidated them |
+
+Exit: 0 done, also with no raw store, when the rows come from the reports alone and no store is made; 1 an error,
+the catalog's sentence on stderr (an unknown project, a registry that does not read, a store folder inside the
+temporary folder, which Storage Sense empties); 2 a wrong argument, the parser's. The files keep the prototype's
+names (`attivita/AAAA-MM.jsonl`, `consolidati.json`, `aggregati.jsonl`) and so do the variables
+(`MOVIOLA_ATTIVITA`, `MOVIOLA_PROGETTI`): Decision A keeps them. The cases, and what differs from the prototype, are
+in `fixtures/moviola-consolidate/CASES.md`.
+
+### `moviola due`, `moviola collect`, `moviola record` and `moviola commit`
+
+**Proposed**, provisional for the gate of the names (#223, ✋C): the names #492 used to write its code, listed in its
+report («Nomi nuovi»). The prototype's `python -m tools.moviola due`, `raccogli` and `registra milestone|direzione|annulla`,
+and the chronicler's commit of the moviola alone, which the prototype's chronicler makes by hand (phase 7 of
+`skills/regia/references/cronista.md`). Subcommands of the binary with no line in the facade table, as
+[`moviola consolidate`](#moviola-consolidate). Each prints its JSON always, with no `--json`.
+
+| Name | Prototype | Meaning |
+|---|---|---|
+| `moviola due --project <id> [--registry <file>] [--manual] [--tracker <file>]` | `due --progetto … [--manuale]` | whether a snapshot is due, and why |
+| `moviola collect --project <id> [--registry <file>] [--since <id or date>] [--tracker <file>]` | `raccogli --progetto … [--dal …]` | the facts since the last milestone, as pointers |
+| `moviola record milestone --project <id> [--registry <file>] --file <file or -> [--ts <instant>]` | `registra milestone` | records a milestone and its notes, checked against the schema `/v0` |
+| `moviola record direction --project <id> [--registry <file>] --file <file or ->` | `registra direzione` | records a direction, or changes its status and reason |
+| `moviola record undo --project <id> [--registry <file>] <id>` | `registra annulla` | removes a milestone and the files it made |
+| `moviola commit --project <id> [--registry <file>] [--message <text>]` | none: `git add`, `commit` and `push` by hand | commits and pushes the moviola's folder alone |
+| `--tracker <file>` | `--tracker` | the issues' JSON in place of the tracker's, in the keys of `task list`; without it `MOVIOLA_TASKS`, then the tracker |
+| `REGIA_NOW` | `--adesso` | the instant `due` and `collect` ask at, and a milestone's when `--ts` gives none: the product's clock, not an argument |
+
+The answers, in the product's keys (the prototype's in brackets):
+
+- `due`: `due` (`dovuto`), `reason` (`motivo`, the sentence in the catalog's language), `kind` (`tipo`):
+  `manual`, `exception`, `end_of_phase`, `periodic` (`manuale`, `eccezione`, `fine-fase`, `periodico`), or `null`.
+- `collect`: `schema` (the value stays `moviola.fatti/v0`), `project`, `since` (`dal`) with `from` (`da`:
+  `last_milestone`, `milestone`, `date`, `start`), `value` (`valore`) and `ts`; `until` (`fino_a`), `last_milestone`
+  (`ultima_milestone`); `issues` (`issue`) with `closed` and `changed` (`chiuse`, `cambiate`), each issue `number`,
+  `url`, `status`, `updated`, `objective`, `parent` (`numero`, `url`, `stato`, `aggiornata`, `obiettivo`, `padre`);
+  `reports` (`report`), each `path`, `task`, `kind`, `date`, `check_outcomes` (`percorso`, `task`, `tipo`, `data`,
+  `controlli_esito`); `commits` (`commit`) with `list` (`elenco`) of `hash` and `ts`, and `truncated` (`troncati`);
+  `decisions` (`decisioni`), each `file`, `line`, `date` (`riga`, `data`); `aggregates` (`aggregati`), the rows as
+  written.
+- `record milestone`: `id`, `ts`, `file`, `snapshot`, `process` (`processo`, in the format's keys),
+  `opened_direction` (`direzione_aperta`).
+- `record direction`: `id`, `outcome` (`esito`: `created`, `updated`; `creata`, `aggiornata`), `file`.
+- `record undo`: `undone` (`annullata`), `removed` (`rimossi`), `directions_removed` (`direzioni_tolte`).
+- `commit`: `checkpoint`'s: `ok`, `project`, `dossier` with the keys and outcomes of [`checkpoint`](#checkpoint).
+
+The records `record` reads keep the prototype's keys: they are the moviola's format, which the files store as they
+are. The variables stay the prototype's: `MOVIOLA_TASKS` (the issues' file), `MOVIOLA_ORE_STALLO` (the hours of a
+stall, 24) and `MOVIOLA_TETTO_ROUND` (the cap of rounds, 3), with `MOVIOLA_PROGETTI` for the registry.
+
+`moviola commit` takes `.regia/moviola/` alone, with `checkpoint`'s fetch, fast-forward, commit and push, and never
+the named files of `checkpoint` (`stato.md`, `decisioni.md`, `journal/`), which a step of the orchestrator may be
+writing at that moment: the reason the prototype's chronicler never runs `checkpoint`. A writer's lock and its
+temporary files stay out. The message names the project and the last milestone unless `--message` gives one.
+
+Exit: 0 done, `moviola commit` also when its outcome is not a commit, as `checkpoint`; 1 an error, the catalog's
+sentence on stderr (an unknown project, a record that does not read, a refused record with its problems one a line,
+a milestone not found, an undo refused); 2 a wrong argument, the parser's. The writers hold the moviola's write lock,
+`.regia/moviola/.write.lock`, from their read to their write; a second one waits up to 30 seconds, then fails. The
+cases, and what differs from the prototype, are in `fixtures/moviola-write/CASES.md`.
+
 ### `agents show` and `launch`
 
-The names #460 (F19) chose to write its code, provisional, in its report: `.regia/report/2026-11-10-460-servizi-agenti.md`
-of the dossier, section «Nomi nuovi». The table has no line for them: `crates/regia-facade/table/agents.toml`,
-if it comes, is #460's.
+The names #460 (F19) chose to write its code, in its report: `.regia/report/2026-11-10-460-servizi-agenti.md`
+of the dossier, section «Nomi nuovi». Provisional then, ratified on 14/11 (#223) with D3 A and D2 B. The table has
+no line for them: `crates/regia-facade/table/agents.toml`, if it comes, is #460's.
 
 - `agents show --role <role> [--json]`: who serves a role. **Roles**: `replanning`, `scouting_and_reading`,
   `synthesis_and_maps`, `writing`, `code`, `experiments_and_probes`, `chronicler`, `reconnaissance`,
@@ -454,9 +608,14 @@ if it comes, is #460's.
   `met`, `degraded`), `fallback` (`service`, `tier`, `model`, `effort`, `clean_context`).
 - `launch`: starts a session. **Receipt**: `surface` (`cli`, `dry`; the prototype's `adapter`), `service`,
   `model`, `effort`, `session`, `transcript`, `transcript_exists`, `pid`, `log`, `started`, `prompt_file`,
-  `resume`, `warnings`, and `request` on a dry run.
+  `resume`, `warnings`, and `request` on a dry run. A surface with an id of its own for the session adds
+  `host_session` (D2 B: a neutral key, the surface's id stays only in `--surface` and `agents.toml`), `workspace`,
+  `visible` and `marker`. The receipt is always JSON: `--json` is accepted and ignored (D3 A).
 
-## The ⚠ names
+## The ratified names
+
+The names of `conformita.md` §8 marked ⚠ for the commands of the other sections. The proposal is what the table
+holds, and the owner ratified it on 14/11 (#223).
 
 | Prototype | Proposed | Left out | Why |
 |---|---|---|---|
@@ -486,6 +645,7 @@ if it comes, is #460's.
 | `controller --giri` | `--rounds` | `--ticks`, `--cycles` | a round of the controller as its user sees it; `tick` is the engine's method (F25) |
 | `controller --lancio finto` | `--launcher fake` | `--launcher dry` | `dry` is a surface of `launch` (#460) with another meaning: a request not sent |
 | `moviola esporta` | `moviola export` | `moviola dump` | the history as a document |
+| `moviola consolida` | `moviola consolidate`, **decided** (#491, Decision A) | `moviola aggregate`; `--folder <dir>` as in `moviola export` | the prototype word for word, as `esporta` → `export`, and the word of the moviola's contract; the prototype has no `--folder`, which comes when it is needed |
 
 ## Known limits
 

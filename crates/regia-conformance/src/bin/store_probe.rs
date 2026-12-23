@@ -4,7 +4,8 @@
 //!
 //!     store-probe --dir <folder> [--wall-offset-s <s>] [--busy-wait-ms <ms>] <command> ...
 //!
-//! `acquire <project> <holder> <ttl>`, `renew <project> <holder> <ttl>`, `release <project> <holder>`,
+//! `acquire <project> <holder> <ttl>`, `renew <project> <holder> <ttl>`, `release <project> <holder>` (each
+//! takes `--start-at-ms <epoch ms>`: wait for that instant, so that several processes make the call together),
 //! `status <project>`, `hold-tx` (a write transaction held until stdin closes or the process dies), and
 //! `contend <project> <holder> <attempts> --witness <folder> --start-at-ms <epoch ms> --hold-ms <ms>
 //! --done <file> --peer-done <file>`.
@@ -23,8 +24,8 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use regia_identity::PROTOTYPE_NAME;
 use regia_store::{
-    Clock, Holder, LockOutcome, LockState, LockStatus, LockView, ProjectId, Store, SystemClock, Ttl, WallTime,
-    database_name, is_within,
+    Clock, Holder, LockOutcome, LockState, LockStatus, LockView, ProjectId, Store, SystemClock,
+    Ttl, WallTime, database_name, is_within,
 };
 use serde_json::{Value, json};
 
@@ -36,7 +37,10 @@ struct ShiftedClock {
 
 impl Clock for ShiftedClock {
     fn now(&self) -> WallTime {
-        SystemClock.now().checked_add_secs(self.offset_s).expect("the shifted wall clock stays in range")
+        SystemClock
+            .now()
+            .checked_add_secs(self.offset_s)
+            .expect("the shifted wall clock stays in range")
     }
 
     fn monotonic(&self) -> f64 {
@@ -60,7 +64,10 @@ fn main() -> ExitCode {
 }
 
 fn flag<'a>(args: &'a [String], name: &str) -> Option<&'a str> {
-    args.iter().position(|arg| arg == name).and_then(|i| args.get(i + 1)).map(String::as_str)
+    args.iter()
+        .position(|arg| arg == name)
+        .and_then(|i| args.get(i + 1))
+        .map(String::as_str)
 }
 
 /// The arguments that are not flags, nor values of flags.
@@ -81,7 +88,11 @@ fn positional(args: &[String]) -> Vec<&str> {
 
 /// The folders a real installation uses, whatever the environment says: never touched from here.
 fn live_folders() -> Vec<PathBuf> {
-    let var = |name: &str| std::env::var_os(name).filter(|value| !value.is_empty()).map(PathBuf::from);
+    let var = |name: &str| {
+        std::env::var_os(name)
+            .filter(|value| !value.is_empty())
+            .map(PathBuf::from)
+    };
     let mut out = Vec::new();
     if let Some(local) = var("LOCALAPPDATA") {
         out.push(local.join(PROTOTYPE_NAME));
@@ -98,16 +109,27 @@ fn live_folders() -> Vec<PathBuf> {
 
 fn run(args: &[String]) -> Result<u8, String> {
     let dir = PathBuf::from(flag(args, "--dir").ok_or("--dir <folder> is required")?);
-    if let Some(live) = live_folders().into_iter().find(|live| is_within(&dir, live)) {
-        return Err(format!("{} is inside the live state folder {}: refused", dir.display(), live.display()));
+    if let Some(live) = live_folders()
+        .into_iter()
+        .find(|live| is_within(&dir, live))
+    {
+        return Err(format!(
+            "{} is inside the live state folder {}: refused",
+            dir.display(),
+            live.display()
+        ));
     }
     let mut store = Store::at(&dir).map_err(|error| error.to_string())?;
     if let Some(offset) = flag(args, "--wall-offset-s") {
-        let offset_s: f64 = offset.parse().map_err(|_| format!("bad --wall-offset-s {offset}"))?;
+        let offset_s: f64 = offset
+            .parse()
+            .map_err(|_| format!("bad --wall-offset-s {offset}"))?;
         store = store.with_clock(ShiftedClock { offset_s });
     }
     if let Some(wait) = flag(args, "--busy-wait-ms") {
-        let wait: u64 = wait.parse().map_err(|_| format!("bad --busy-wait-ms {wait}"))?;
+        let wait: u64 = wait
+            .parse()
+            .map_err(|_| format!("bad --busy-wait-ms {wait}"))?;
         store = store.with_busy_wait(Duration::from_millis(wait));
     }
     let words = positional(args);
@@ -127,16 +149,46 @@ fn run(args: &[String]) -> Result<u8, String> {
         parsed.map_err(|error| error.to_string())
     };
     let fail = |error: regia_store::StoreError| error.to_string();
+    if matches!(*command, "acquire" | "renew" | "release")
+        && let Some(start) = flag(args, "--start-at-ms")
+    {
+        let start: u128 = start
+            .parse()
+            .map_err(|_| format!("bad --start-at-ms {start}"))?;
+        while epoch_ms() < start {
+            std::hint::spin_loop();
+        }
+    }
     match *command {
-        "acquire" => Ok(print_outcome(&store.acquire_lock(&project(0)?, &holder(1)?, ttl(2)?).map_err(fail)?)),
-        "renew" => Ok(print_outcome(&store.renew_lock(&project(0)?, &holder(1)?, ttl(2)?).map_err(fail)?)),
-        "release" => Ok(print_outcome(&store.release_lock(&project(0)?, &holder(1)?).map_err(fail)?)),
+        "acquire" => Ok(print_outcome(
+            &store
+                .acquire_lock(&project(0)?, &holder(1)?, ttl(2)?)
+                .map_err(fail)?,
+        )),
+        "renew" => Ok(print_outcome(
+            &store
+                .renew_lock(&project(0)?, &holder(1)?, ttl(2)?)
+                .map_err(fail)?,
+        )),
+        "release" => Ok(print_outcome(
+            &store
+                .release_lock(&project(0)?, &holder(1)?)
+                .map_err(fail)?,
+        )),
         "status" => {
-            print_line(&status_json(&store.lock_status(&project(0)?).map_err(fail)?));
+            print_line(&status_json(
+                &store.lock_status(&project(0)?).map_err(fail)?,
+            ));
             Ok(0)
         }
         "hold-tx" => hold_transaction(&store),
-        "contend" => contend(&store, &project(0)?, &holder(1)?, rest.get(2).ok_or("missing attempts")?, args),
+        "contend" => contend(
+            &store,
+            &project(0)?,
+            &holder(1)?,
+            rest.get(2).ok_or("missing attempts")?,
+            args,
+        ),
         other => Err(format!("unknown command {other}")),
     }
 }
@@ -200,10 +252,15 @@ fn status_json(status: &LockStatus) -> Value {
 /// A write transaction on the database, held like a holder stopped halfway through a mutation.
 fn hold_transaction(store: &Store) -> Result<u8, String> {
     // Creates the database and its table first, as the prototype's open does.
-    store.lock_status(&ProjectId::new("probe").expect("a valid id")).map_err(|error| error.to_string())?;
-    let conn = rusqlite::Connection::open(store.folder().join(database_name())).map_err(|error| error.to_string())?;
-    conn.busy_timeout(regia_store::BUSY_WAIT).map_err(|error| error.to_string())?;
-    conn.execute_batch("BEGIN IMMEDIATE").map_err(|error| error.to_string())?;
+    store
+        .lock_status(&ProjectId::new("probe").expect("a valid id"))
+        .map_err(|error| error.to_string())?;
+    let conn = rusqlite::Connection::open(store.folder().join(database_name()))
+        .map_err(|error| error.to_string())?;
+    conn.busy_timeout(regia_store::BUSY_WAIT)
+        .map_err(|error| error.to_string())?;
+    conn.execute_batch("BEGIN IMMEDIATE")
+        .map_err(|error| error.to_string())?;
     print_line(&json!("ready"));
     let _ = io::stdin().read_to_end(&mut Vec::new());
     let _ = conn.execute_batch("ROLLBACK");
@@ -218,7 +275,10 @@ fn random_below(bound: u64) -> u64 {
 }
 
 fn epoch_ms() -> u128 {
-    SystemTime::now().duration_since(UNIX_EPOCH).expect("clock after 1970").as_millis()
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .expect("clock after 1970")
+        .as_millis()
 }
 
 /// Inside the critical section: a folder only the holder of the lock may create, by either language.
@@ -232,7 +292,9 @@ impl Witness {
     fn enter(&self) -> Result<(), String> {
         match fs::create_dir(&self.marker) {
             Ok(()) => Ok(()),
-            Err(error) if error.kind() == io::ErrorKind::AlreadyExists => Err("violation".to_owned()),
+            Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {
+                Err("violation".to_owned())
+            }
             Err(error) => Err(format!("witness error: {error}")),
         }
     }
@@ -247,11 +309,27 @@ impl Witness {
 }
 
 /// Takes and releases the lock in a loop against a peer doing the same, until both made `attempts`.
-fn contend(store: &Store, project: &ProjectId, holder: &Holder, attempts: &str, args: &[String]) -> Result<u8, String> {
-    let attempts: u64 = attempts.parse().map_err(|_| format!("bad attempts {attempts}"))?;
-    let witness = Witness { marker: Path::new(flag(args, "--witness").ok_or("--witness <folder>")?).join("inside") };
-    let start_at: u128 = flag(args, "--start-at-ms").ok_or("--start-at-ms")?.parse().map_err(|_| "bad --start-at-ms")?;
-    let hold_ms: u64 = flag(args, "--hold-ms").unwrap_or("2").parse().map_err(|_| "bad --hold-ms")?;
+fn contend(
+    store: &Store,
+    project: &ProjectId,
+    holder: &Holder,
+    attempts: &str,
+    args: &[String],
+) -> Result<u8, String> {
+    let attempts: u64 = attempts
+        .parse()
+        .map_err(|_| format!("bad attempts {attempts}"))?;
+    let witness = Witness {
+        marker: Path::new(flag(args, "--witness").ok_or("--witness <folder>")?).join("inside"),
+    };
+    let start_at: u128 = flag(args, "--start-at-ms")
+        .ok_or("--start-at-ms")?
+        .parse()
+        .map_err(|_| "bad --start-at-ms")?;
+    let hold_ms: u64 = flag(args, "--hold-ms")
+        .unwrap_or("2")
+        .parse()
+        .map_err(|_| "bad --hold-ms")?;
     let done = PathBuf::from(flag(args, "--done").ok_or("--done <file>")?);
     let peer_done = PathBuf::from(flag(args, "--peer-done").ok_or("--peer-done <file>")?);
     let ttl = Ttl::from_secs(60).expect("a valid ttl");
@@ -259,7 +337,8 @@ fn contend(store: &Store, project: &ProjectId, holder: &Holder, attempts: &str, 
         std::hint::spin_loop();
     }
     let started = Instant::now();
-    let (mut made, mut wins, mut busy, mut contended, mut violations) = (0_u64, 0_u64, 0_u64, 0_u64, 0_u64);
+    let (mut made, mut wins, mut busy, mut contended, mut violations) =
+        (0_u64, 0_u64, 0_u64, 0_u64, 0_u64);
     let mut anomalies: Vec<String> = Vec::new();
     loop {
         made += 1;
@@ -267,11 +346,19 @@ fn contend(store: &Store, project: &ProjectId, holder: &Holder, attempts: &str, 
             Ok(LockOutcome::Taken(_) | LockOutcome::Stolen(_)) => {
                 wins += 1;
                 if let Err(problem) = witness.enter() {
-                    if problem == "violation" { violations += 1 } else { anomalies.push(problem) }
+                    if problem == "violation" {
+                        violations += 1
+                    } else {
+                        anomalies.push(problem)
+                    }
                 }
                 thread::sleep(Duration::from_micros(random_below(hold_ms * 1000 + 1)));
                 if let Err(problem) = witness.leave() {
-                    if problem == "violation" { violations += 1 } else { anomalies.push(problem) }
+                    if problem == "violation" {
+                        violations += 1
+                    } else {
+                        anomalies.push(problem)
+                    }
                 }
                 match store.release_lock(project, holder) {
                     Ok(LockOutcome::Released) => {}

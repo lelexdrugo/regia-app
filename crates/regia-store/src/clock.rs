@@ -31,8 +31,12 @@ pub trait Clock: Send + Sync + fmt::Debug {
 /// The system's time zone at `at`.
 fn system_offset_s(at: WallTime) -> i32 {
     use chrono::{Offset, TimeZone};
-    chrono::DateTime::from_timestamp_micros(at.unix_micros())
-        .map_or(0, |utc| chrono::Local.offset_from_utc_datetime(&utc.naive_utc()).fix().local_minus_utc())
+    chrono::DateTime::from_timestamp_micros(at.unix_micros()).map_or(0, |utc| {
+        chrono::Local
+            .offset_from_utc_datetime(&utc.naive_utc())
+            .fix()
+            .local_minus_utc()
+    })
 }
 
 /// The system's clocks.
@@ -81,8 +85,15 @@ impl ManualClock {
 
     #[must_use]
     pub fn new(wall: WallTime, monotonic: f64, tag: impl Into<String>) -> Self {
-        let state = ManualState { wall, monotonic, tag: tag.into(), offset_s: 0 };
-        Self { state: Arc::new(Mutex::new(state)) }
+        let state = ManualState {
+            wall,
+            monotonic,
+            tag: tag.into(),
+            offset_s: 0,
+        };
+        Self {
+            state: Arc::new(Mutex::new(state)),
+        }
     }
 
     /// The clock of a run at a fixed instant, the product's `REGIA_NOW`: the wall clock at `at` and a
@@ -105,7 +116,10 @@ impl ManualClock {
     /// If the wall clock would leave the range of a `datetime`.
     pub fn advance(&self, secs: f64) {
         self.with(|state| {
-            state.wall = state.wall.checked_add_secs(secs).unwrap_or_else(|| panic!("wall clock out of range after {secs} s"));
+            state.wall = state
+                .wall
+                .checked_add_secs(secs)
+                .unwrap_or_else(|| panic!("wall clock out of range after {secs} s"));
             state.monotonic += secs;
         });
     }
@@ -117,7 +131,10 @@ impl ManualClock {
     /// If the wall clock would leave the range of a `datetime`.
     pub fn jump_wall(&self, secs: f64) {
         self.with(|state| {
-            state.wall = state.wall.checked_add_secs(secs).unwrap_or_else(|| panic!("wall clock out of range after {secs} s"));
+            state.wall = state
+                .wall
+                .checked_add_secs(secs)
+                .unwrap_or_else(|| panic!("wall clock out of range after {secs} s"));
         });
     }
 
@@ -197,7 +214,12 @@ fn clock_gettime(clock: libc::clockid_t) -> f64 {
     let mut value = std::mem::MaybeUninit::<libc::timespec>::uninit();
     // SAFETY: `value` is valid for a write of one `timespec`, and `clock` is a clock id this OS defines.
     let status = unsafe { libc::clock_gettime(clock, value.as_mut_ptr()) };
-    assert_eq!(status, 0, "clock_gettime({clock}) failed: {}", std::io::Error::last_os_error());
+    assert_eq!(
+        status,
+        0,
+        "clock_gettime({clock}) failed: {}",
+        std::io::Error::last_os_error()
+    );
     // SAFETY: `clock_gettime` returned 0, so it wrote the whole struct.
     let value = unsafe { value.assume_init() };
     value.tv_sec as f64 + value.tv_nsec as f64 / 1e9
@@ -221,12 +243,22 @@ mod tests {
         let clock = ManualClock::new(WallTime::from_unix_micros(0).expect("epoch"), 100.0, "fake");
         let shared = clock.clone();
         clock.advance(1.5);
-        assert_eq!((shared.now().unix_micros(), shared.monotonic()), (1_500_000, 101.5));
+        assert_eq!(
+            (shared.now().unix_micros(), shared.monotonic()),
+            (1_500_000, 101.5)
+        );
         clock.jump_wall(-10.0);
-        assert_eq!((shared.now().unix_micros(), shared.monotonic()), (-8_500_000, 101.5));
+        assert_eq!(
+            (shared.now().unix_micros(), shared.monotonic()),
+            (-8_500_000, 101.5)
+        );
         clock.set_tag("other");
         assert_eq!(shared.tag(), "other");
-        assert_eq!(shared.local_offset_s(shared.now()), 0, "UTC until told otherwise");
+        assert_eq!(
+            shared.local_offset_s(shared.now()),
+            0,
+            "UTC until told otherwise"
+        );
         clock.set_local_offset_s(3600);
         assert_eq!(shared.local_offset_s(shared.now()), 3600);
         let offset = SystemClock.local_offset_s(WallTime::now());

@@ -17,7 +17,11 @@ pub const TRUSTED_HOST: &str = "github.com";
 pub enum LinkTarget {
     /// An https URL the core may open. `host` is in ASCII, punycode for an international name, so a
     /// homograph shows as what it is. `confirm` is true for every host but github.com on its own port.
-    External { url: String, host: String, confirm: bool },
+    External {
+        url: String,
+        host: String,
+        confirm: bool,
+    },
     /// Shown as text and never opened.
     Refused { reason: LinkRefusal },
 }
@@ -57,13 +61,19 @@ pub fn check_link(written: &str) -> LinkTarget {
         return refused(LinkRefusal::TooLong);
     }
     let confirm = host != TRUSTED_HOST || url.port().is_some();
-    LinkTarget::External { url: url.as_str().to_owned(), host: host.to_owned(), confirm }
+    LinkTarget::External {
+        url: url.as_str().to_owned(),
+        host: host.to_owned(),
+        confirm,
+    }
 }
 
 /// The host an image would have loaded from, for its placeholder; none for `data:` and the like.
 pub fn image_host(written: &str) -> Option<String> {
     let url = Url::parse(written).ok()?;
-    matches!(url.scheme(), "http" | "https").then(|| url.host_str().map(str::to_owned)).flatten()
+    matches!(url.scheme(), "http" | "https")
+        .then(|| url.host_str().map(str::to_owned))
+        .flatten()
 }
 
 #[cfg(test)]
@@ -105,19 +115,32 @@ mod tests {
     fn the_host_is_ascii_and_only_github_skips_the_confirmation() {
         assert_eq!(
             check_link("https://github.com/owner/repo/issues/1"),
-            LinkTarget::External { url: "https://github.com/owner/repo/issues/1".into(), host: "github.com".into(), confirm: false }
+            LinkTarget::External {
+                url: "https://github.com/owner/repo/issues/1".into(),
+                host: "github.com".into(),
+                confirm: false
+            }
         );
-        assert_eq!(check_link("https://GitHub.com:443/x"), check_link("https://github.com/x"), "default port and case");
+        assert_eq!(
+            check_link("https://GitHub.com:443/x"),
+            check_link("https://github.com/x"),
+            "default port and case"
+        );
         for (written, host) in [
             ("https://github.com:8443/", "github.com"),
             ("https://gist.github.com/", "gist.github.com"),
-            ("https://github.com.example.invalid/", "github.com.example.invalid"),
+            (
+                "https://github.com.example.invalid/",
+                "github.com.example.invalid",
+            ),
             // A Cyrillic і in place of the Latin i.
             ("https://g\u{456}thub.com/", "xn--gthub-n2e.com"),
             ("https://[::1]/", "[::1]"),
         ] {
             match check_link(written) {
-                LinkTarget::External { host: got, confirm, .. } => {
+                LinkTarget::External {
+                    host: got, confirm, ..
+                } => {
                     assert_eq!(got, host, "{written}");
                     assert!(confirm, "{written} must ask first");
                 }
@@ -128,7 +151,10 @@ mod tests {
 
     #[test]
     fn an_image_has_a_host_only_over_http() {
-        assert_eq!(image_host("https://attacker.invalid/?d=1").as_deref(), Some("attacker.invalid"));
+        assert_eq!(
+            image_host("https://attacker.invalid/?d=1").as_deref(),
+            Some("attacker.invalid")
+        );
         assert_eq!(image_host("data:image/png;base64,AAAA"), None);
         assert_eq!(image_host("x.png"), None);
     }

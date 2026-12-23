@@ -16,26 +16,79 @@ use crate::{Args, ExecError, Pin, Program, tree};
 /// Inherited by every program, when the parent has them: what a tool needs to find its own files,
 /// the user's locale and the network's proxies. Compared without case on Windows.
 const BASE: &[&str] = &[
-    "PATH", "HOME", "USER", "LOGNAME", "LANG", "LANGUAGE", "LC_ALL", "LC_CTYPE", "LC_MESSAGES", "TZ", "TMPDIR",
-    "XDG_CONFIG_HOME", "XDG_CACHE_HOME", "XDG_DATA_HOME", "XDG_STATE_HOME", "XDG_RUNTIME_DIR",
-    "DBUS_SESSION_BUS_ADDRESS", "SYSTEMROOT", "SYSTEMDRIVE", "WINDIR", "COMSPEC", "PATHEXT", "TEMP", "TMP",
-    "USERPROFILE", "HOMEDRIVE", "HOMEPATH", "APPDATA", "LOCALAPPDATA", "PROGRAMDATA", "PROGRAMFILES",
-    "PROGRAMFILES(X86)", "PROGRAMW6432", "COMMONPROGRAMFILES", "COMMONPROGRAMFILES(X86)", "COMMONPROGRAMW6432",
-    "OS", "PROCESSOR_ARCHITECTURE", "NUMBER_OF_PROCESSORS", "USERNAME", "USERDOMAIN", "COMPUTERNAME",
-    "HTTPS_PROXY", "HTTP_PROXY", "NO_PROXY", "ALL_PROXY", "https_proxy", "http_proxy", "no_proxy", "all_proxy",
-    "SSL_CERT_FILE", "SSL_CERT_DIR",
+    "PATH",
+    "HOME",
+    "USER",
+    "LOGNAME",
+    "LANG",
+    "LANGUAGE",
+    "LC_ALL",
+    "LC_CTYPE",
+    "LC_MESSAGES",
+    "TZ",
+    "TMPDIR",
+    "XDG_CONFIG_HOME",
+    "XDG_CACHE_HOME",
+    "XDG_DATA_HOME",
+    "XDG_STATE_HOME",
+    "XDG_RUNTIME_DIR",
+    "DBUS_SESSION_BUS_ADDRESS",
+    "SYSTEMROOT",
+    "SYSTEMDRIVE",
+    "WINDIR",
+    "COMSPEC",
+    "PATHEXT",
+    "TEMP",
+    "TMP",
+    "USERPROFILE",
+    "HOMEDRIVE",
+    "HOMEPATH",
+    "APPDATA",
+    "LOCALAPPDATA",
+    "PROGRAMDATA",
+    "PROGRAMFILES",
+    "PROGRAMFILES(X86)",
+    "PROGRAMW6432",
+    "COMMONPROGRAMFILES",
+    "COMMONPROGRAMFILES(X86)",
+    "COMMONPROGRAMW6432",
+    "OS",
+    "PROCESSOR_ARCHITECTURE",
+    "NUMBER_OF_PROCESSORS",
+    "USERNAME",
+    "USERDOMAIN",
+    "COMPUTERNAME",
+    "HTTPS_PROXY",
+    "HTTP_PROXY",
+    "NO_PROXY",
+    "ALL_PROXY",
+    "https_proxy",
+    "http_proxy",
+    "no_proxy",
+    "all_proxy",
+    "SSL_CERT_FILE",
+    "SSL_CERT_DIR",
 ];
 
 /// What the prototype reads besides its own `REGIA_*` and `MOVIOLA_*`: the agents' folders and the
 /// session ids its declarations use.
-const PROTOTYPE: &[&str] =
-    &["CLAUDE_CONFIG_DIR", "CODEX_HOME", "CLAUDE_CODE_SESSION_ID", "ORCA_AGENT_SESSION_ID", "CODEX_THREAD_ID"];
+const PROTOTYPE: &[&str] = &[
+    "CLAUDE_CONFIG_DIR",
+    "CODEX_HOME",
+    "CLAUDE_CODE_SESSION_ID",
+    "ORCA_AGENT_SESSION_ID",
+    "CODEX_THREAD_ID",
+];
 
 /// Set for `gh`, and for the prototype, which calls it (T22): its own host, no prompt, no update
 /// check, no pager. `GH_TOKEN`, `GITHUB_TOKEN`, `GH_DEBUG`, `GH_BROWSER`, `GH_EDITOR` and `GH_PATH`
 /// are simply not on the list.
-const GH: &[(&str, &str)] =
-    &[("GH_HOST", "github.com"), ("GH_PROMPT_DISABLED", "1"), ("GH_NO_UPDATE_NOTIFIER", "1"), ("GH_PAGER", "cat")];
+const GH: &[(&str, &str)] = &[
+    ("GH_HOST", "github.com"),
+    ("GH_PROMPT_DISABLED", "1"),
+    ("GH_NO_UPDATE_NOTIFIER", "1"),
+    ("GH_PAGER", "cat"),
+];
 
 /// Set for every `git` call: no prompt, for the user or for a credential helper.
 const GIT: &[(&str, &str)] = &[("GIT_TERMINAL_PROMPT", "0"), ("GCM_INTERACTIVE", "never")];
@@ -60,11 +113,19 @@ const GIT_USER: &[&str] = &["SSH_AUTH_SOCK", "GNUPGHOME"];
 /// do (rule 4). A caller that forwards variables by prefix leaves these out too.
 pub fn secret_shaped(name: &str) -> bool {
     let name = name.to_ascii_uppercase();
-    ["_TOKEN", "_KEY", "_SECRET", "_PASSWORD"].iter().any(|suffix| name.ends_with(suffix))
+    ["_TOKEN", "_KEY", "_SECRET", "_PASSWORD"]
+        .iter()
+        .any(|suffix| name.ends_with(suffix))
 }
 
 fn key(name: &OsStr) -> Option<String> {
-    name.to_str().map(|name| if cfg!(windows) { name.to_ascii_uppercase() } else { name.to_owned() })
+    name.to_str().map(|name| {
+        if cfg!(windows) {
+            name.to_ascii_uppercase()
+        } else {
+            name.to_owned()
+        }
+    })
 }
 
 fn same(a: &OsStr, b: &OsStr) -> bool {
@@ -81,7 +142,9 @@ fn inherits(program: Program, name: &OsStr) -> bool {
         || match program {
             Program::Gh => name == "GH_CONFIG_DIR",
             Program::Python => {
-                name.starts_with(&prefix) || name.starts_with("MOVIOLA_") || PROTOTYPE.contains(&name.as_str())
+                name.starts_with(&prefix)
+                    || name.starts_with("MOVIOLA_")
+                    || PROTOTYPE.contains(&name.as_str())
             }
             Program::Claude => name == "CLAUDE_CONFIG_DIR",
             Program::Codex => name == "CODEX_HOME",
@@ -110,7 +173,11 @@ pub struct Limits {
 
 impl Default for Limits {
     fn default() -> Self {
-        Limits { timeout: Duration::from_secs(120), stdout: 32 << 20, stderr: 1 << 20 }
+        Limits {
+            timeout: Duration::from_secs(120),
+            stdout: 32 << 20,
+            stderr: 1 << 20,
+        }
     }
 }
 
@@ -159,12 +226,20 @@ impl Launch {
 
     #[cfg(feature = "harness")]
     pub(crate) fn harness(binary: &Path, args: &[String], cwd: &Path) -> Self {
-        Launch::new(Target::Harness(binary.to_path_buf()), args.iter().map(OsString::from).collect(), cwd)
+        Launch::new(
+            Target::Harness(binary.to_path_buf()),
+            args.iter().map(OsString::from).collect(),
+            cwd,
+        )
     }
 
     #[cfg(feature = "harness")]
     pub(crate) fn untyped(pin: Pin, args: &[String], cwd: &Path) -> Self {
-        Launch::new(Target::Program(pin), args.iter().map(OsString::from).collect(), cwd)
+        Launch::new(
+            Target::Program(pin),
+            args.iter().map(OsString::from).collect(),
+            cwd,
+        )
     }
 
     fn new(target: Target, args: Vec<OsString>, cwd: &Path) -> Self {
@@ -208,9 +283,9 @@ impl Launch {
         self
     }
 
-    /// A `git` call that writes: commit, merge, push. It does not get the settings of a read (no optional
-    /// lock, no literal pathspecs, no fsmonitor off), which would reach the user's hooks. Without it a
-    /// call is a read. No other program reads it.
+    /// A `git` call that writes: fetch, merge, add, commit, push (`WRITES` of `regia-git`). It does not
+    /// get the settings of a read (no optional lock, no literal pathspecs, no fsmonitor off), which would
+    /// reach the user's hooks. Without it a call is a read. No other program reads it.
     #[must_use]
     pub fn writing(mut self) -> Self {
         self.writes = true;
@@ -229,15 +304,23 @@ impl Launch {
         match &self.target {
             Target::Program(pin) => pin.program().name().to_owned(),
             #[cfg(feature = "harness")]
-            Target::Harness(path) => path.file_name().map_or_else(String::new, |name| name.to_string_lossy().into_owned()),
+            Target::Harness(path) => path
+                .file_name()
+                .map_or_else(String::new, |name| name.to_string_lossy().into_owned()),
         }
     }
 
     /// The environment of an external program: the allow-list of its kind, then what it must have,
     /// then the caller's removals and additions.
     fn environment(&self, program: Program) -> Vec<(OsString, OsString)> {
-        let parent = self.parent.clone().unwrap_or_else(|| env::vars_os().collect());
-        let mut out: Vec<(OsString, OsString)> = parent.into_iter().filter(|(name, _)| inherits(program, name)).collect();
+        let parent = self
+            .parent
+            .clone()
+            .unwrap_or_else(|| env::vars_os().collect());
+        let mut out: Vec<(OsString, OsString)> = parent
+            .into_iter()
+            .filter(|(name, _)| inherits(program, name))
+            .collect();
         let mut put = |name: &OsStr, value: Option<&OsStr>| {
             out.retain(|(other, _)| !same(other, name));
             if let Some(value) = value {
@@ -295,10 +378,17 @@ impl Launch {
         let mut command = self.command()?;
         tree::prepare(&mut command);
         command
-            .stdin(if self.stdin.is_some() { Stdio::piped() } else { Stdio::null() })
+            .stdin(if self.stdin.is_some() {
+                Stdio::piped()
+            } else {
+                Stdio::null()
+            })
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
-        let child = command.spawn().map_err(|source| ExecError::Spawn { program: label.clone(), source })?;
+        let child = command.spawn().map_err(|source| ExecError::Spawn {
+            program: label.clone(),
+            source,
+        })?;
         supervise(child, self.stdin, self.limits, label)
     }
 
@@ -310,18 +400,30 @@ impl Launch {
     /// program when it ends or when the handle is dropped: [`Detached::kill`] does, on request.
     ///
     /// An error means that no process is running: everything that can fail is checked before the
-    /// start, and a tree that cannot be set up afterwards leaves [`Detached::kill`] with the program
-    /// alone.
+    /// start, and a program that was created but could not be started (on Windows, resumed in its
+    /// tree) is killed before the error returns. A tree that cannot be set up leaves
+    /// [`Detached::kill`] with the program alone.
     pub fn detach(self, input: &Path, log: &Path) -> Result<Detached, ExecError> {
         let label = self.program_name();
-        let failed = |source| ExecError::Spawn { program: label.clone(), source };
+        let failed = |source| ExecError::Spawn {
+            program: label.clone(),
+            source,
+        };
         let mut command = self.command()?;
         let input = File::open(input).map_err(failed)?;
         let output = File::create(log).map_err(failed)?;
         let errors = output.try_clone().map_err(failed)?;
         command.stdin(input).stdout(output).stderr(errors);
-        let child = tree::spawn_detached(&mut command).map_err(failed)?;
-        let tree = tree::Tree::adopt_detached(&child).ok();
+        let mut child = tree::spawn_detached(&mut command).map_err(failed)?;
+        let tree = match tree::Tree::adopt_detached(&child) {
+            Ok(tree) => tree,
+            Err(source) => {
+                // Not started (on Windows it is still suspended): nothing is left running.
+                let _ = child.kill();
+                let _ = child.wait();
+                return Err(failed(source));
+            }
+        };
         Ok(Detached { child, tree, label })
     }
 }
@@ -341,7 +443,10 @@ impl Detached {
 
     /// The exit status once the program has ended, `None` while it runs.
     pub fn try_wait(&mut self) -> Result<Option<ExitStatus>, ExecError> {
-        self.child.try_wait().map_err(|source| ExecError::Spawn { program: self.label.clone(), source })
+        self.child.try_wait().map_err(|source| ExecError::Spawn {
+            program: self.label.clone(),
+            source,
+        })
     }
 
     /// Kills the program and what it started: its job on Windows, its session's group on Unix, or
@@ -353,7 +458,10 @@ impl Detached {
                 let _ = self.child.kill();
             }
         }
-        self.child.wait().map_err(|source| ExecError::Spawn { program: self.label.clone(), source })
+        self.child.wait().map_err(|source| ExecError::Spawn {
+            program: self.label.clone(),
+            source,
+        })
     }
 }
 
@@ -376,7 +484,10 @@ impl fmt::Debug for Launch {
             .field("args", &self.args.len())
             .field("cwd", &self.cwd)
             .field("stdin_bytes", &self.stdin.as_ref().map(Vec::len))
-            .field("env_set", &self.set.iter().map(|(name, _)| name).collect::<Vec<_>>())
+            .field(
+                "env_set",
+                &self.set.iter().map(|(name, _)| name).collect::<Vec<_>>(),
+            )
             .field("env_removed", &self.removed)
             .finish_non_exhaustive()
     }
@@ -389,18 +500,23 @@ pub(crate) fn new_command(path: &Path) -> Command {
 }
 
 /// A `.cmd` or `.bat` runs through `cmd.exe`, which reads its arguments again.
-fn batch(path: &Path) -> bool {
+pub(crate) fn batch(path: &Path) -> bool {
     cfg!(windows)
         && path
             .extension()
             .and_then(OsStr::to_str)
-            .is_some_and(|extension| extension.eq_ignore_ascii_case("cmd") || extension.eq_ignore_ascii_case("bat"))
+            .is_some_and(|extension| {
+                extension.eq_ignore_ascii_case("cmd") || extension.eq_ignore_ascii_case("bat")
+            })
 }
 
 /// The alphabet of threat model §3.6, rule 9. Rust refuses more on its own (CVE-2024-24576).
-fn safe_for_batch(arg: &OsStr) -> bool {
+pub(crate) fn safe_for_batch(arg: &OsStr) -> bool {
     arg.to_str().is_some_and(|arg| {
-        !arg.is_empty() && arg.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | ':' | '/' | '=' | '-'))
+        !arg.is_empty()
+            && arg.chars().all(|c| {
+                c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | ':' | '/' | '=' | '-')
+            })
     })
 }
 
@@ -416,7 +532,11 @@ enum Chunk {
     End,
 }
 
-fn read_into(mut pipe: impl Read + Send + 'static, wrap: fn(Vec<u8>) -> Chunk, sender: Sender<Chunk>) {
+fn read_into(
+    mut pipe: impl Read + Send + 'static,
+    wrap: fn(Vec<u8>) -> Chunk,
+    sender: Sender<Chunk>,
+) {
     thread::spawn(move || {
         let mut buffer = vec![0; 64 * 1024];
         loop {
@@ -438,14 +558,25 @@ fn adopt(child: &mut Child, label: &str) -> Result<tree::Tree, ExecError> {
     tree::Tree::adopt(child).map_err(|source| {
         let _ = child.kill();
         let _ = child.wait();
-        ExecError::Spawn { program: label.to_owned(), source }
+        ExecError::Spawn {
+            program: label.to_owned(),
+            source,
+        }
     })
 }
 
-fn supervise(mut child: Child, input: Option<Vec<u8>>, limits: Limits, label: String) -> Result<Output, ExecError> {
+fn supervise(
+    mut child: Child,
+    input: Option<Vec<u8>>,
+    limits: Limits,
+    label: String,
+) -> Result<Output, ExecError> {
     let tree = adopt(&mut child, &label)?;
     let writer: Option<JoinHandle<()>> = input.map(|bytes| {
-        let mut pipe = child.stdin.take().expect("stdin is piped when there is input");
+        let mut pipe = child
+            .stdin
+            .take()
+            .expect("stdin is piped when there is input");
         thread::spawn(move || {
             // A program that exits without reading closes the pipe: that is its answer, not an error.
             let _ = pipe.write_all(&bytes);
@@ -476,7 +607,11 @@ fn supervise(mut child: Child, input: Option<Vec<u8>>, limits: Limits, label: St
                 return None;
             }
         };
-        (length > limit).then(|| ExecError::TooMuchOutput { program: label.clone(), stream, limit })
+        (length > limit).then(|| ExecError::TooMuchOutput {
+            program: label.clone(),
+            stream,
+            limit,
+        })
     };
     let failure = loop {
         if exited.is_none() {
@@ -487,7 +622,12 @@ fn supervise(mut child: Child, input: Option<Vec<u8>>, limits: Limits, label: St
                     exited = Some((status, Instant::now()));
                 }
                 Ok(None) => {}
-                Err(source) => break Some(ExecError::Spawn { program: label.clone(), source }),
+                Err(source) => {
+                    break Some(ExecError::Spawn {
+                        program: label.clone(),
+                        source,
+                    });
+                }
             }
         }
         if let Some((_, at)) = exited
@@ -496,7 +636,10 @@ fn supervise(mut child: Child, input: Option<Vec<u8>>, limits: Limits, label: St
             break None;
         }
         if started.elapsed() >= limits.timeout {
-            break Some(ExecError::TimedOut { program: label.clone(), limit: limits.timeout });
+            break Some(ExecError::TimedOut {
+                program: label.clone(),
+                limit: limits.timeout,
+            });
         }
         match receiver.recv_timeout(TICK) {
             Ok(chunk) => {
@@ -513,7 +656,10 @@ fn supervise(mut child: Child, input: Option<Vec<u8>>, limits: Limits, label: St
         Some((status, _)) => status,
         None => {
             let _ = child.kill();
-            child.wait().map_err(|source| ExecError::Spawn { program: label.clone(), source })?
+            child.wait().map_err(|source| ExecError::Spawn {
+                program: label.clone(),
+                source,
+            })?
         }
     };
     if failure.is_none() {
@@ -529,7 +675,11 @@ fn supervise(mut child: Child, input: Option<Vec<u8>>, limits: Limits, label: St
     }
     match failure {
         Some(error) => Err(error),
-        None => Ok(Output { status, stdout: out, stderr: err }),
+        None => Ok(Output {
+            status,
+            stdout: out,
+            stderr: err,
+        }),
     }
 }
 
@@ -549,10 +699,16 @@ mod running {
         /// See [`crate::harness::start`].
         pub(crate) fn start(self) -> Result<Running, ExecError> {
             let label = self.program_name();
-            let failed = |source| ExecError::Spawn { program: label.clone(), source };
+            let failed = |source| ExecError::Spawn {
+                program: label.clone(),
+                source,
+            };
             let mut command = self.command()?;
             crate::tree::prepare(&mut command);
-            command.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null());
+            command
+                .stdin(Stdio::piped())
+                .stdout(Stdio::piped())
+                .stderr(Stdio::null());
             let mut child = command.spawn().map_err(failed)?;
             let tree = adopt(&mut child, &label)?;
             let mut stdin = child.stdin.take();
@@ -560,7 +716,13 @@ mod running {
                 pipe.write_all(input).map_err(failed)?;
             }
             let stdout = BufReader::new(child.stdout.take().expect("stdout is piped"));
-            Ok(Running { child, tree, stdin, stdout, label })
+            Ok(Running {
+                child,
+                tree,
+                stdin,
+                stdout,
+                label,
+            })
         }
     }
 
@@ -578,7 +740,9 @@ mod running {
         /// The next line on stdout, without its line break; empty once stdout is closed.
         pub fn read_line(&mut self) -> Result<String, ExecError> {
             let mut line = String::new();
-            self.stdout.read_line(&mut line).map_err(|source| self.failed(source))?;
+            self.stdout
+                .read_line(&mut line)
+                .map_err(|source| self.failed(source))?;
             Ok(line.trim_end_matches(['\n', '\r']).to_owned())
         }
 
@@ -595,7 +759,10 @@ mod running {
         }
 
         fn failed(&self, source: io::Error) -> ExecError {
-            ExecError::Spawn { program: self.label.clone(), source }
+            ExecError::Spawn {
+                program: self.label.clone(),
+                source,
+            }
         }
     }
 
@@ -632,23 +799,42 @@ mod tests {
         .map(|(name, value)| (OsString::from(name), OsString::from(value)))
         .to_vec();
         let pin = Pin::at(Program::Gh, &std::env::current_exe().unwrap()).unwrap();
-        let launch = || Launch::new(Target::Program(pin.clone()), Vec::new(), Path::new(".")).env("EXPLICIT", "1");
+        let launch = || {
+            Launch::new(Target::Program(pin.clone()), Vec::new(), Path::new("."))
+                .env("EXPLICIT", "1")
+        };
         let mut gh = launch();
         gh.parent = Some(parent.clone());
         let env = gh.environment(Program::Gh);
         let gh_names = names(&env);
-        for absent in ["GH_TOKEN", "GITHUB_TOKEN", "GH_DEBUG", "ANTHROPIC_API_KEY", "REGIA_HOME", "MOVIOLA_TASKS"] {
+        for absent in [
+            "GH_TOKEN",
+            "GITHUB_TOKEN",
+            "GH_DEBUG",
+            "ANTHROPIC_API_KEY",
+            "REGIA_HOME",
+            "MOVIOLA_TASKS",
+        ] {
             assert!(!gh_names.contains(&absent.to_owned()), "gh sees {absent}");
         }
-        let host = env.iter().find(|(name, _)| key(name).unwrap() == "GH_HOST").unwrap();
+        let host = env
+            .iter()
+            .find(|(name, _)| key(name).unwrap() == "GH_HOST")
+            .unwrap();
         assert_eq!(host.1, "github.com");
         assert!(gh_names.contains(&"PATH".to_owned()) && gh_names.contains(&"EXPLICIT".to_owned()));
 
         let mut python = launch();
         python.parent = Some(parent);
         let python_names = names(&python.environment(Program::Python));
-        assert!(python_names.contains(&"REGIA_HOME".to_owned()) && python_names.contains(&"MOVIOLA_TASKS".to_owned()));
-        assert!(!python_names.contains(&"REGIA_X_TOKEN".to_owned()), "a secret by name never passes by prefix");
+        assert!(
+            python_names.contains(&"REGIA_HOME".to_owned())
+                && python_names.contains(&"MOVIOLA_TASKS".to_owned())
+        );
+        assert!(
+            !python_names.contains(&"REGIA_X_TOKEN".to_owned()),
+            "a secret by name never passes by prefix"
+        );
     }
 
     /// #571/V4: what `git` sees. A read has the settings of rule 8; a write has none of them, so the user's
@@ -674,14 +860,26 @@ mod tests {
             }
             names(&launch.environment(Program::Git))
         };
-        let settings = ["GIT_OPTIONAL_LOCKS", "GIT_LITERAL_PATHSPECS", "GIT_CONFIG_COUNT", "GIT_CONFIG_KEY_0", "GIT_CONFIG_VALUE_0"];
+        let settings = [
+            "GIT_OPTIONAL_LOCKS",
+            "GIT_LITERAL_PATHSPECS",
+            "GIT_CONFIG_COUNT",
+            "GIT_CONFIG_KEY_0",
+            "GIT_CONFIG_VALUE_0",
+        ];
         let (reads, writes) = (seen(false), seen(true));
         for name in settings {
             assert!(reads.contains(&name.to_owned()), "a read lacks {name}");
             assert!(!writes.contains(&name.to_owned()), "a write has {name}");
         }
         for list in [&reads, &writes] {
-            for name in ["GIT_TERMINAL_PROMPT", "GCM_INTERACTIVE", "SSH_AUTH_SOCK", "GNUPGHOME", "PATH"] {
+            for name in [
+                "GIT_TERMINAL_PROMPT",
+                "GCM_INTERACTIVE",
+                "SSH_AUTH_SOCK",
+                "GNUPGHOME",
+                "PATH",
+            ] {
                 assert!(list.contains(&name.to_owned()), "{name} is missing");
             }
             for name in ["GITHUB_TOKEN", "MY_SIGNING_KEY", "GIT_DIR"] {
@@ -694,7 +892,11 @@ mod tests {
     fn only_git_inherits_the_agent_socket_and_the_gpg_folder() {
         for program in Program::ALL {
             for name in GIT_USER {
-                assert_eq!(inherits(program, OsStr::new(name)), program == Program::Git, "{program} and {name}");
+                assert_eq!(
+                    inherits(program, OsStr::new(name)),
+                    program == Program::Git,
+                    "{program} and {name}"
+                );
             }
         }
     }
@@ -702,10 +904,19 @@ mod tests {
     #[test]
     fn debug_output_shows_no_input_secret_or_output() {
         let pin = Pin::at(Program::Claude, &std::env::current_exe().unwrap()).unwrap();
-        let launch = pin.launch(Args::new(), Path::new(".")).stdin("the secret prompt").env("SOME_TOKEN", "canary");
+        let launch = pin
+            .launch(Args::new(), Path::new("."))
+            .stdin("the secret prompt")
+            .env("SOME_TOKEN", "canary");
         let text = format!("{launch:?}");
-        assert!(!text.contains("secret prompt") && !text.contains("canary"), "{text}");
-        assert!(text.contains("SOME_TOKEN") && text.contains("17"), "names and lengths stay: {text}");
+        assert!(
+            !text.contains("secret prompt") && !text.contains("canary"),
+            "{text}"
+        );
+        assert!(
+            text.contains("SOME_TOKEN") && text.contains("17"),
+            "names and lengths stay: {text}"
+        );
     }
 
     /// A detached start, on this test binary asked for the list of its tests: it returns at once, the
@@ -719,29 +930,47 @@ mod tests {
         let (input, log) = (dir.join("input.txt"), dir.join("out.log"));
         std::fs::write(&input, "unused").unwrap();
         let pin = Pin::at(Program::Claude, &exe).unwrap();
-        let mut detached = pin.launch(Args::new().word("--list"), &dir).detach(&input, &log).unwrap();
+        let mut detached = pin
+            .launch(Args::new().word("--list"), &dir)
+            .detach(&input, &log)
+            .unwrap();
         assert!(detached.pid() > 0 && format!("{detached:?}").contains("pid"));
         let started = std::time::Instant::now();
         let status = loop {
             if let Some(status) = detached.try_wait().unwrap() {
                 break status;
             }
-            assert!(started.elapsed() < Duration::from_secs(60), "the listing did not end");
+            assert!(
+                started.elapsed() < Duration::from_secs(60),
+                "the listing did not end"
+            );
             thread::sleep(TICK);
         };
         assert!(status.success());
         let listed = std::fs::read_to_string(&log).unwrap();
-        assert!(listed.contains("a_detached_program_writes_its_log_and_a_changed_pin_starts_nothing"), "{listed}");
-        assert!(detached.kill().unwrap().success(), "killing an ended program only reaps it");
+        assert!(
+            listed.contains("a_detached_program_writes_its_log_and_a_changed_pin_starts_nothing"),
+            "{listed}"
+        );
+        assert!(
+            detached.kill().unwrap().success(),
+            "killing an ended program only reaps it"
+        );
 
         let copy = dir.join(exe.file_name().unwrap());
         std::fs::copy(&exe, &copy).unwrap();
         let stale = Pin::at(Program::Claude, &copy).unwrap();
         std::fs::write(&copy, b"another file").unwrap();
         let other_log = dir.join("never.log");
-        let refused = stale.launch(Args::new(), &dir).detach(&input, &other_log).unwrap_err();
+        let refused = stale
+            .launch(Args::new(), &dir)
+            .detach(&input, &other_log)
+            .unwrap_err();
         assert!(matches!(refused, ExecError::Changed { .. }), "{refused:?}");
-        assert!(!other_log.exists(), "nothing was started, and nothing written");
+        assert!(
+            !other_log.exists(),
+            "nothing was started, and nothing written"
+        );
     }
 
     #[test]
@@ -749,7 +978,9 @@ mod tests {
         for safe in ["exec", "--json", "--model=gpt-5.4", "a/b:c_d.e"] {
             assert!(safe_for_batch(OsStr::new(safe)), "{safe}");
         }
-        for unsafe_arg in ["", "a b", "%PATH%", "a&b", "a|b", "a^b", "\"", "a\nb", "@x", "é"] {
+        for unsafe_arg in [
+            "", "a b", "%PATH%", "a&b", "a|b", "a^b", "\"", "a\nb", "@x", "é",
+        ] {
             assert!(!safe_for_batch(OsStr::new(unsafe_arg)), "{unsafe_arg:?}");
         }
     }

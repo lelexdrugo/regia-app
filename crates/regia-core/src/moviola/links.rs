@@ -92,6 +92,7 @@ pub enum ReportKind {
     Data,
     Absolute,
     Outside,
+    NotAPath,
 }
 
 impl From<ReferenceKind> for ReportKind {
@@ -101,6 +102,7 @@ impl From<ReferenceKind> for ReportKind {
             ReferenceKind::Data => ReportKind::Data,
             ReferenceKind::Absolute => ReportKind::Absolute,
             ReferenceKind::Outside => ReportKind::Outside,
+            ReferenceKind::NotAPath(_) => ReportKind::NotAPath,
         }
     }
 }
@@ -108,11 +110,22 @@ impl From<ReferenceKind> for ReportKind {
 /// The links of `refs`, for the project whose dossier is `folder`.
 pub fn links(refs: &Refs, folder: &Path, settings: &LinkSettings) -> Links {
     Links {
-        issue: refs.issue.iter().map(|&number| IssueLink { text: format!("#{number}"), url: settings.issue_url(number) }).collect(),
+        issue: refs
+            .issue
+            .iter()
+            .map(|&number| IssueLink {
+                text: format!("#{number}"),
+                url: settings.issue_url(number),
+            })
+            .collect(),
         commit: refs
             .commit
             .iter()
-            .map(|hash| CommitLink { text: hash.chars().take(7).collect(), url: settings.commit_url(hash), hash: hash.clone() })
+            .map(|hash| CommitLink {
+                text: hash.chars().take(7).collect(),
+                url: settings.commit_url(hash),
+                hash: hash.clone(),
+            })
             .collect(),
         report: refs
             .report
@@ -137,10 +150,20 @@ pub fn normalize_remote(url: &str) -> Option<String> {
     static SSH: OnceLock<Regex> = OnceLock::new();
     static WEB: OnceLock<Regex> = OnceLock::new();
     // Python's `$` also matches before one line feed at the end.
-    let ssh = SSH.get_or_init(|| Regex::new(r"^(?:ssh://)?[\w.-]+@([\w.-]+)[:/](?:\d+/)?(.+?)(?:\.git)?/?\n?\z").expect("a valid pattern"));
-    let web = WEB.get_or_init(|| Regex::new(r"^(https?)://(?:[^@/]*@)?([^/]+)/(.+?)(?:\.git)?/?\n?\z").expect("a valid pattern"));
-    if let Some(found) = ssh.captures(url).filter(|_| !url.starts_with("http://") && !url.starts_with("https://")) {
+    let ssh = SSH.get_or_init(|| {
+        Regex::new(r"^(?:ssh://)?[\w.-]+@([\w.-]+)[:/](?:\d+/)?(.+?)(?:\.git)?/?\n?\z")
+            .expect("a valid pattern")
+    });
+    let web = WEB.get_or_init(|| {
+        Regex::new(r"^(https?)://(?:[^@/]*@)?([^/]+)/(.+?)(?:\.git)?/?\n?\z")
+            .expect("a valid pattern")
+    });
+    if let Some(found) = ssh
+        .captures(url)
+        .filter(|_| !url.starts_with("http://") && !url.starts_with("https://"))
+    {
         return Some(format!("https://{}/{}", &found[1], &found[2]));
     }
-    web.captures(url).map(|found| format!("{}://{}/{}", &found[1], &found[2], &found[3]))
+    web.captures(url)
+        .map(|found| format!("{}://{}/{}", &found[1], &found[2], &found[3]))
 }

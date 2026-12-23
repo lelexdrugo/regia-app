@@ -7,7 +7,10 @@
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
-use regia_store::{Holder, LockOutcome, LockState, LockStatus, LockView, ManualClock, ProjectId, Store, Ttl, WallTime};
+use regia_store::{
+    Holder, LockOutcome, LockState, LockStatus, LockView, ManualClock, ProjectId, Store, Ttl,
+    WallTime,
+};
 
 const HOLDERS: [&str; 3] = ["h1", "h2", "h3"];
 const PROJECTS: [&str; 2] = ["p1", "p2"];
@@ -61,7 +64,13 @@ impl Model {
     }
 
     /// The expected state, and the holder a stolen lock replaced.
-    fn acquire(&mut self, project: &str, holder: &str, ttl: u64, now: &Now) -> (LockState, Option<String>) {
+    fn acquire(
+        &mut self,
+        project: &str,
+        holder: &str,
+        ttl: u64,
+        now: &Now,
+    ) -> (LockState, Option<String>) {
         let Some(row) = self.rows.get(project).cloned() else {
             self.write(project, holder, ttl, now);
             return (LockState::Taken, None);
@@ -120,7 +129,9 @@ impl Random {
 }
 
 fn folder(label: &str) -> PathBuf {
-    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join("store-model").join(label);
+    let dir = Path::new(env!("CARGO_TARGET_TMPDIR"))
+        .join("store-model")
+        .join(label);
     if dir.exists() {
         std::fs::remove_dir_all(&dir).expect("clean folder");
     }
@@ -140,9 +151,12 @@ fn run_sequence(seed: u64) -> HashSet<String> {
     let mut random = Random(seed.wrapping_mul(0x9e37_79b9_7f4a_7c15) | 1);
     let start = WallTime::from_unix_micros(1_794_000_000_000_000).expect("a date");
     let clock = ManualClock::new(start, 1000.0, "model-clock-a");
-    let store = Store::at(folder(&format!("seed-{seed}"))).expect("store").with_clock(clock.clone());
+    let store = Store::at(folder(&format!("seed-{seed}")))
+        .expect("store")
+        .with_clock(clock.clone());
     let mut model = Model::default();
-    let (mut wall, mut mono, mut tag) = (start.unix_micros(), 1000.0_f64, "model-clock-a".to_owned());
+    let (mut wall, mut mono, mut tag) =
+        (start.unix_micros(), 1000.0_f64, "model-clock-a".to_owned());
     let mut history: Vec<String> = Vec::new();
     let mut seen = HashSet::new();
     for step in 0..STEPS {
@@ -150,30 +164,54 @@ fn run_sequence(seed: u64) -> HashSet<String> {
         let holder = random.pick(&HOLDERS);
         let ttl = random.pick(&TTLS);
         let op = random.below(10);
-        let now = Now { wall, mono, tag: tag.clone() };
+        let now = Now {
+            wall,
+            mono,
+            tag: tag.clone(),
+        };
         let id = ProjectId::new(project).expect("id");
         let who = Holder::new(holder).expect("holder");
-        let context = |history: &[String]| format!("seed {seed}, step {step}: {}", history.join(" | "));
+        let context =
+            |history: &[String]| format!("seed {seed}, step {step}: {}", history.join(" | "));
         match op {
             0..=2 => {
                 history.push(format!("acquire {project} {holder} {ttl}"));
                 let (want, replaced) = model.acquire(project, holder, ttl, &now);
-                let got = store.acquire_lock(&id, &who, Ttl::from_secs(ttl).expect("ttl")).expect("acquire");
+                let got = store
+                    .acquire_lock(&id, &who, Ttl::from_secs(ttl).expect("ttl"))
+                    .expect("acquire");
                 assert_eq!(got.state(), want, "{}", context(&history));
                 seen.insert(format!("{want:?}"));
                 if let Some(view) = got.lock() {
                     let row = model.rows.get(project).expect("a row in the model");
-                    assert_eq!(view.holder(), Some(row.holder.as_str()), "{}", context(&history));
-                    assert_eq!(left(view), expected_left(row, &now), "{}", context(&history));
+                    assert_eq!(
+                        view.holder(),
+                        Some(row.holder.as_str()),
+                        "{}",
+                        context(&history)
+                    );
+                    assert_eq!(
+                        left(view),
+                        expected_left(row, &now),
+                        "{}",
+                        context(&history)
+                    );
                 }
                 if let LockOutcome::Stolen(view) = &got {
-                    assert_eq!(view.replaced().and_then(|value| value.as_str()), replaced.as_deref(), "{}", context(&history));
+                    assert_eq!(
+                        view.replaced().and_then(|value| value.as_str()),
+                        replaced.as_deref(),
+                        "{}",
+                        context(&history)
+                    );
                 }
             }
             3 | 4 => {
                 history.push(format!("renew {project} {holder} {ttl}"));
                 let want = model.renew(project, holder, ttl, &now);
-                let got = store.renew_lock(&id, &who, Ttl::from_secs(ttl).expect("ttl")).expect("renew");
+                let got = store
+                    .renew_lock(&id, &who, Ttl::from_secs(ttl).expect("ttl"))
+                    .expect("renew");
                 assert_eq!(got.state(), want, "{}", context(&history));
                 seen.insert(format!("{want:?}"));
             }
@@ -191,10 +229,27 @@ fn run_sequence(seed: u64) -> HashSet<String> {
                     None => assert_eq!(got, LockStatus::Free, "{}", context(&history)),
                     Some(row) => {
                         let live = Model::remaining(row, &now) > 0.0;
-                        let view = got.lock().unwrap_or_else(|| panic!("no lock: {got:?}, {}", context(&history)));
-                        assert_eq!(matches!(got, LockStatus::Held(_)), live, "{}", context(&history));
-                        assert_eq!(view.holder(), Some(row.holder.as_str()), "{}", context(&history));
-                        assert_eq!(left(view), expected_left(row, &now), "{}", context(&history));
+                        let view = got
+                            .lock()
+                            .unwrap_or_else(|| panic!("no lock: {got:?}, {}", context(&history)));
+                        assert_eq!(
+                            matches!(got, LockStatus::Held(_)),
+                            live,
+                            "{}",
+                            context(&history)
+                        );
+                        assert_eq!(
+                            view.holder(),
+                            Some(row.holder.as_str()),
+                            "{}",
+                            context(&history)
+                        );
+                        assert_eq!(
+                            left(view),
+                            expected_left(row, &now),
+                            "{}",
+                            context(&history)
+                        );
                     }
                 }
             }
@@ -219,7 +274,11 @@ fn run_sequence(seed: u64) -> HashSet<String> {
                     clock.set_monotonic(mono);
                 }
                 _ => {
-                    tag = if tag == "model-clock-a" { "model-clock-b".to_owned() } else { "model-clock-a".to_owned() };
+                    tag = if tag == "model-clock-a" {
+                        "model-clock-b".to_owned()
+                    } else {
+                        "model-clock-a".to_owned()
+                    };
                     history.push(format!("clock {tag}"));
                     clock.set_tag(tag.clone());
                 }
@@ -232,8 +291,13 @@ fn run_sequence(seed: u64) -> HashSet<String> {
 /// Every outcome of the table shows up, so a sequence generator gone blind cannot pass.
 fn check(seeds: std::ops::Range<u64>) {
     let seen: HashSet<String> = seeds.flat_map(run_sequence).collect();
-    for state in ["Taken", "Renewed", "Stolen", "Released", "Free", "Busy", "Foreign", "Absent"] {
-        assert!(seen.contains(state), "no sequence reached {state}: {seen:?}");
+    for state in [
+        "Taken", "Renewed", "Stolen", "Released", "Free", "Busy", "Foreign", "Absent",
+    ] {
+        assert!(
+            seen.contains(state),
+            "no sequence reached {state}: {seen:?}"
+        );
     }
 }
 

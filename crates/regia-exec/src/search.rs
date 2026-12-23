@@ -24,13 +24,25 @@ impl Search {
         let dossier = env::var_os(regia_identity::prototype_env_var("HOME"))
             .filter(|value| !value.is_empty())
             .map(PathBuf::from);
-        Search::from_parts(env::var_os("PATH").as_deref(), usual_folders(), dossier.as_slice())
+        Search::from_parts(
+            env::var_os("PATH").as_deref(),
+            usual_folders(),
+            dossier.as_slice(),
+        )
     }
 
     pub fn from_parts(path: Option<&OsStr>, usual: Vec<PathBuf>, exclude: &[PathBuf]) -> Search {
         let mut folders: Vec<PathBuf> = Vec::new();
-        for folder in path.map(env::split_paths).into_iter().flatten().chain(usual) {
-            if folder.is_absolute() && !exclude.iter().any(|root| inside(&folder, root)) && !folders.contains(&folder) {
+        for folder in path
+            .map(env::split_paths)
+            .into_iter()
+            .flatten()
+            .chain(usual)
+        {
+            if folder.is_absolute()
+                && !exclude.iter().any(|root| inside(&folder, root))
+                && !folders.contains(&folder)
+            {
                 folders.push(folder);
             }
         }
@@ -42,21 +54,33 @@ impl Search {
     }
 
     pub fn find(&self, program: Program) -> Option<PathBuf> {
-        program.file_names().iter().find_map(|name| self.find_named(name))
+        program
+            .file_names()
+            .iter()
+            .find_map(|name| self.find_named(name))
     }
 
     /// On Windows, `name.exe` in any folder wins over a `.cmd` or `.bat` in an earlier one: a batch
     /// file takes a narrower set of arguments (threat model §3.6, rule 9).
     pub fn find_named(&self, name: &str) -> Option<PathBuf> {
-        let passes: &[&[&str]] = if cfg!(windows) { &[&["exe"], &["cmd", "bat"]] } else { &[&[]] };
+        let passes: &[&[&str]] = if cfg!(windows) {
+            &[&["exe"], &["cmd", "bat"]]
+        } else {
+            &[&[]]
+        };
         for extensions in passes {
             for folder in &self.folders {
-                let mut candidates: Vec<PathBuf> =
-                    extensions.iter().map(|extension| folder.join(name).with_extension(extension)).collect();
+                let mut candidates: Vec<PathBuf> = extensions
+                    .iter()
+                    .map(|extension| folder.join(name).with_extension(extension))
+                    .collect();
                 if extensions.is_empty() {
                     candidates.push(folder.join(name));
                 }
-                if let Some(found) = candidates.into_iter().find(|candidate| executable(candidate)) {
+                if let Some(found) = candidates
+                    .into_iter()
+                    .find(|candidate| executable(candidate))
+                {
                     return Some(found);
                 }
             }
@@ -71,7 +95,11 @@ pub fn usual_folders() -> Vec<PathBuf> {
     let home = directories::BaseDirs::new().map(|dirs| dirs.home_dir().to_path_buf());
     let mut out: Vec<PathBuf> = Vec::new();
     if cfg!(windows) {
-        for (variable, folder) in [("ProgramFiles", "GitHub CLI"), ("ProgramFiles", "Git\\cmd"), ("APPDATA", "npm")] {
+        for (variable, folder) in [
+            ("ProgramFiles", "GitHub CLI"),
+            ("ProgramFiles", "Git\\cmd"),
+            ("APPDATA", "npm"),
+        ] {
             if let Some(base) = env::var_os(variable).filter(|value| !value.is_empty()) {
                 out.push(PathBuf::from(base).join(folder));
             }
@@ -82,7 +110,16 @@ pub fn usual_folders() -> Vec<PathBuf> {
             out.extend(["/opt/homebrew/bin", "/usr/local/bin"].map(PathBuf::from));
         }
         out.extend(home.map(|home| home.join(".local/bin")));
-        out.extend(["/usr/local/bin", "/usr/bin", "/bin", "/home/linuxbrew/.linuxbrew/bin", "/snap/bin"].map(PathBuf::from));
+        out.extend(
+            [
+                "/usr/local/bin",
+                "/usr/bin",
+                "/bin",
+                "/home/linuxbrew/.linuxbrew/bin",
+                "/snap/bin",
+            ]
+            .map(PathBuf::from),
+        );
     }
     out
 }
@@ -121,7 +158,10 @@ struct Fingerprint {
 impl Fingerprint {
     fn of(path: &Path) -> Option<Fingerprint> {
         let meta = fs::metadata(path).ok()?;
-        meta.is_file().then(|| Fingerprint { len: meta.len(), modified: meta.modified().ok() })
+        meta.is_file().then(|| Fingerprint {
+            len: meta.len(),
+            modified: meta.modified().ok(),
+        })
     }
 }
 
@@ -155,15 +195,25 @@ impl Pin {
             return Pin::at(program, value);
         }
         let bare = value.components().count() == 1;
-        let found = value.to_str().filter(|_| bare).and_then(|name| search.find_named(name));
+        let found = value
+            .to_str()
+            .filter(|_| bare)
+            .and_then(|name| search.find_named(name));
         Pin::at(program, &found.ok_or_else(|| not_found(program))?)
     }
 
     /// The file at an absolute path, as the setup will confirm it, or as a test names a fake.
     pub fn at(program: Program, path: &Path) -> Result<Pin, ExecError> {
         let seen = Fingerprint::of(path).filter(|_| path.is_absolute() && executable(path));
-        let seen = seen.ok_or_else(|| ExecError::NotAFile { program, path: path.to_path_buf() })?;
-        Ok(Pin { program, path: path.to_path_buf(), seen })
+        let seen = seen.ok_or_else(|| ExecError::NotAFile {
+            program,
+            path: path.to_path_buf(),
+        })?;
+        Ok(Pin {
+            program,
+            path: path.to_path_buf(),
+            seen,
+        })
     }
 
     pub fn program(&self) -> Program {
@@ -174,12 +224,22 @@ impl Pin {
         &self.path
     }
 
+    /// Whether this program runs through `cmd.exe`, as npm's `codex.cmd` does: it reads its arguments
+    /// again, so it takes only the narrow alphabet of threat model §3.6, rule 9
+    /// ([`AbsolutePath::fits_batch`]). Never on a system other than Windows.
+    pub fn through_batch(&self) -> bool {
+        crate::run::batch(&self.path)
+    }
+
     /// The file is still the one that was resolved.
     pub(crate) fn check(&self) -> Result<(), ExecError> {
         if Fingerprint::of(&self.path) == Some(self.seen) {
             Ok(())
         } else {
-            Err(ExecError::Changed { program: self.program, path: self.path.clone() })
+            Err(ExecError::Changed {
+                program: self.program,
+                path: self.path.clone(),
+            })
         }
     }
 
@@ -190,5 +250,8 @@ impl Pin {
 }
 
 fn not_found(program: Program) -> ExecError {
-    ExecError::NotFound { program, variable: program.env_name() }
+    ExecError::NotFound {
+        program,
+        variable: program.env_name(),
+    }
 }

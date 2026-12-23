@@ -38,21 +38,43 @@ fn numbers(section: &Value) -> Vec<u64> {
 fn check(language: Language, case: &Case, expected: &Value) -> Result<(), String> {
     let state = prepare_state_dir(&format!("smoke-{language}"));
     let out = state.join("smoke.json");
-    let app = bin_dir().join(format!("{}-app{}", regia_identity::PRODUCT_NAME, std::env::consts::EXE_SUFFIX));
-    let (launch, _) = fixture_for_rust(regia_exec::harness::launch(&app, &[], &state), &case.responses_path(), &state);
+    let app = bin_dir().join(format!(
+        "{}-app{}",
+        regia_identity::PRODUCT_NAME,
+        std::env::consts::EXE_SUFFIX
+    ));
+    let (launch, _) = fixture_for_rust(
+        regia_exec::harness::launch(&app, &[], &state),
+        &case.responses_path(),
+        &state,
+    );
     let launch = launch
         .env(&env_var("LANG"), language.tag())
         .env(&env_var("SMOKE_OUT"), &out)
-        .limits(Limits { timeout: TIMEOUT, stdout: 8 << 20, stderr: 8 << 20 });
+        .limits(Limits {
+            timeout: TIMEOUT,
+            stdout: 8 << 20,
+            stderr: 8 << 20,
+        });
 
     let start = Instant::now();
-    let output = launch.run().map_err(|error| format!("{language}: {error}"))?;
+    let output = launch
+        .run()
+        .map_err(|error| format!("{language}: {error}"))?;
     if !output.status.success() {
         let stderr = String::from_utf8_lossy(&output.stderr);
-        return Err(format!("{language}: the app exited with {}: {}", output.status, stderr.trim()));
+        return Err(format!(
+            "{language}: the app exited with {}: {}",
+            output.status,
+            stderr.trim()
+        ));
     }
     let report: Report = read_json(&out);
-    println!("{language}: reported after {:.1}s: {:?}", start.elapsed().as_secs_f32(), report.sections);
+    println!(
+        "{language}: reported after {:.1}s: {:?}",
+        start.elapsed().as_secs_f32(),
+        report.sections
+    );
 
     let mut problems = Vec::new();
     if report.language != language.tag() {
@@ -61,7 +83,10 @@ fn check(language: Language, case: &Case, expected: &Value) -> Result<(), String
     for key in ["waiting_on_owner", "ready", "in_progress"] {
         let wanted = numbers(&expected[key]);
         if report.sections.get(key) != Some(&wanted) {
-            problems.push(format!("{key}: rendered {:?}, CLI says {wanted:?}", report.sections.get(key)));
+            problems.push(format!(
+                "{key}: rendered {:?}, CLI says {wanted:?}",
+                report.sections.get(key)
+            ));
         }
     }
     let catalog = Catalog::new(language);
@@ -80,12 +105,17 @@ fn check(language: Language, case: &Case, expected: &Value) -> Result<(), String
     if !report.text.contains("<img src=x onerror=") {
         problems.push("the hostile title is not shown as plain text".to_owned());
     }
-    if problems.is_empty() { Ok(()) } else { Err(format!("{language}: {}", problems.join("; "))) }
+    if problems.is_empty() {
+        Ok(())
+    } else {
+        Err(format!("{language}: {}", problems.join("; ")))
+    }
 }
 
 fn main() -> ExitCode {
     let case = Case::named("core");
-    let expected = run_rust("smoke-cli", &case.spec.args, &case.responses_path()).expect("the CLI brief");
+    let expected =
+        run_rust("smoke-cli", &case.spec.args, &case.responses_path()).expect("the CLI brief");
     let mut failed = false;
     for language in Language::ALL {
         if let Err(message) = check(language, &case, &expected) {
@@ -96,7 +126,10 @@ fn main() -> ExitCode {
     if failed {
         ExitCode::FAILURE
     } else {
-        println!("the app shows the CLI's brief in {} languages", Language::ALL.len());
+        println!(
+            "the app shows the CLI's brief in {} languages",
+            Language::ALL.len()
+        );
         ExitCode::SUCCESS
     }
 }

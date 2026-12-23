@@ -32,17 +32,26 @@ pub struct WakeOutcome {
 
 impl WakeOutcome {
     pub fn failed(error: impl Into<String>) -> WakeOutcome {
-        WakeOutcome { error: Some(error.into()), ..WakeOutcome::default() }
+        WakeOutcome {
+            error: Some(error.into()),
+            ..WakeOutcome::default()
+        }
     }
 
     pub fn fake() -> WakeOutcome {
-        WakeOutcome { fake: true, ..WakeOutcome::failed("fake wake-up: no session started") }
+        WakeOutcome {
+            fake: true,
+            ..WakeOutcome::failed("fake wake-up: no session started")
+        }
     }
 
     /// `wake`, with the token's expiry read before and after it: renewed when the expiry changed. The
     /// reader gives the expiry only, never the token: the product's is
     /// [`crate::UsageProbes::claude_token_expiry`], which [`crate::UsageProbes::wake`] passes here.
-    pub fn with_expiry(expiry: impl Fn() -> Option<String>, wake: impl FnOnce() -> WakeOutcome) -> WakeOutcome {
+    pub fn with_expiry(
+        expiry: impl Fn() -> Option<String>,
+        wake: impl FnOnce() -> WakeOutcome,
+    ) -> WakeOutcome {
         let before = expiry();
         let mut outcome = wake();
         let after = expiry();
@@ -57,7 +66,7 @@ impl WakeOutcome {
 /// holds across restarts.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct WakeAttempt {
-    pub at: DateTime<Utc>,
+    pub t: DateTime<Utc>,
     #[serde(flatten)]
     pub outcome: WakeOutcome,
 }
@@ -76,7 +85,11 @@ impl WakeUp {
     pub const INTERVAL: TimeDelta = TimeDelta::hours(1);
 
     pub fn new(consent: ProbeConsent) -> WakeUp {
-        WakeUp { consent, off: false, last: None }
+        WakeUp {
+            consent,
+            off: false,
+            last: None,
+        }
     }
 
     /// The user turned the wake-up off.
@@ -105,20 +118,28 @@ impl WakeUp {
             return false;
         }
         self.last.as_ref().is_none_or(|last| {
-            let since = now - last.at;
+            let since = now - last.t;
             since < TimeDelta::zero() || since >= WakeUp::INTERVAL
         })
     }
 
     /// The round's wake-up, when it is due: the attempt is recorded before `wake` runs, so a wake-up
     /// that never returns counts too. The attempt of this round, if any.
-    pub fn round(&mut self, budget_unknown: bool, now: DateTime<Utc>, wake: impl FnOnce() -> WakeOutcome) -> Option<&WakeAttempt> {
+    pub fn round(
+        &mut self,
+        budget_unknown: bool,
+        now: DateTime<Utc>,
+        wake: impl FnOnce() -> WakeOutcome,
+    ) -> Option<&WakeAttempt> {
         if !self.due(budget_unknown, now) {
             return None;
         }
-        self.last = Some(WakeAttempt { at: now, outcome: WakeOutcome::failed("the wake-up did not return") });
+        self.last = Some(WakeAttempt {
+            t: now,
+            outcome: WakeOutcome::failed("the wake-up did not return"),
+        });
         let outcome = wake();
-        self.last = Some(WakeAttempt { at: now, outcome });
+        self.last = Some(WakeAttempt { t: now, outcome });
         self.last.as_ref()
     }
 }
@@ -130,11 +151,19 @@ mod tests {
     use super::*;
 
     fn at(minutes: i64) -> DateTime<Utc> {
-        DateTime::parse_from_rfc3339("2026-10-23T00:30:00Z").unwrap().with_timezone(&Utc) + TimeDelta::minutes(minutes)
+        DateTime::parse_from_rfc3339("2026-10-23T00:30:00Z")
+            .unwrap()
+            .with_timezone(&Utc)
+            + TimeDelta::minutes(minutes)
     }
 
     fn renewed() -> WakeOutcome {
-        WakeOutcome { ok: true, exit: Some(0), token_renewed: true, ..WakeOutcome::default() }
+        WakeOutcome {
+            ok: true,
+            exit: Some(0),
+            token_renewed: true,
+            ..WakeOutcome::default()
+        }
     }
 
     /// Acceptance 2 of #462: with the probes refused, no wake-up in 100 rounds that would each start
@@ -158,10 +187,18 @@ mod tests {
                         },
                     )
                 });
-                assert_eq!(attempt.is_some(), consent == ProbeConsent::Granted, "round {round}");
+                assert_eq!(
+                    attempt.is_some(),
+                    consent == ProbeConsent::Granted,
+                    "round {round}"
+                );
             }
             assert_eq!(wakes.get(), expected, "{consent:?}");
-            assert_eq!(reads.get(), 2 * expected, "{consent:?}: the expiry is read only around a wake-up");
+            assert_eq!(
+                reads.get(),
+                2 * expected,
+                "{consent:?}: the expiry is read only around a wake-up"
+            );
         }
         let refused = WakeUp::new(ProbeConsent::Refused).after(None);
         assert!(!refused.due(true, at(0)), "nothing else turns it on");
@@ -176,14 +213,23 @@ mod tests {
             wakes.set(wakes.get() + 1);
             renewed()
         };
-        let attempt = wake_up.round(true, at(0), wake).cloned().expect("a wake-up");
+        let attempt = wake_up
+            .round(true, at(0), wake)
+            .cloned()
+            .expect("a wake-up");
         assert!(attempt.outcome.ok && attempt.outcome.token_renewed);
-        assert_eq!(attempt.at, at(0));
+        assert_eq!(attempt.t, at(0));
         for minutes in [15, 30, 45] {
-            assert!(wake_up.round(true, at(minutes), wake).is_none(), "{minutes} minutes later");
+            assert!(
+                wake_up.round(true, at(minutes), wake).is_none(),
+                "{minutes} minutes later"
+            );
         }
         assert_eq!(wakes.get(), 1);
-        assert!(wake_up.round(true, at(60), wake).is_some(), "an hour after the first: once more");
+        assert!(
+            wake_up.round(true, at(60), wake).is_some(),
+            "an hour after the first: once more"
+        );
         assert_eq!(wakes.get(), 2);
     }
 
@@ -193,7 +239,7 @@ mod tests {
         let mut first = WakeUp::new(ProbeConsent::Granted);
         first.round(true, at(0), renewed);
         let state = serde_json::to_value(first.last()).unwrap();
-        assert_eq!(state["at"], "2026-10-23T00:30:00Z");
+        assert_eq!(state["t"], "2026-10-23T00:30:00Z");
         let kept: WakeAttempt = serde_json::from_value(state).unwrap();
         let wakes = Cell::new(0);
         let mut second = WakeUp::new(ProbeConsent::Granted).after(Some(kept));
@@ -229,7 +275,10 @@ mod tests {
             wakes.set(wakes.get() + 1);
             WakeOutcome::failed("boom")
         };
-        let attempt = wake_up.round(true, at(0), wake).cloned().expect("an attempt");
+        let attempt = wake_up
+            .round(true, at(0), wake)
+            .cloned()
+            .expect("an attempt");
         assert!(!attempt.outcome.ok);
         assert_eq!(attempt.outcome.error.as_deref(), Some("boom"));
         assert!(wake_up.round(true, at(15), wake).is_none());
@@ -240,7 +289,10 @@ mod tests {
     /// prototype's `0 <= now - last` has it.
     #[test]
     fn a_clock_set_back_does_not_hold_the_wake_up() {
-        let wake_up = WakeUp::new(ProbeConsent::Granted).after(Some(WakeAttempt { at: at(60), outcome: renewed() }));
+        let wake_up = WakeUp::new(ProbeConsent::Granted).after(Some(WakeAttempt {
+            t: at(60),
+            outcome: renewed(),
+        }));
         assert!(wake_up.due(true, at(0)));
         assert!(!wake_up.due(true, at(90)));
     }
@@ -248,12 +300,25 @@ mod tests {
     /// Renewed when the expiry changed; the same expiry, or none, is not a renewal.
     #[test]
     fn the_token_is_renewed_when_its_expiry_changes() {
-        let expiries = std::cell::RefCell::new(vec![Some("2026-10-23T18:31:02+02:00"), Some("2026-10-23T03:05:23+02:00")]);
-        let outcome = WakeOutcome::with_expiry(|| expiries.borrow_mut().pop().flatten().map(str::to_owned), renewed);
+        let expiries = std::cell::RefCell::new(vec![
+            Some("2026-10-23T18:31:02+02:00"),
+            Some("2026-10-23T03:05:23+02:00"),
+        ]);
+        let outcome = WakeOutcome::with_expiry(
+            || expiries.borrow_mut().pop().flatten().map(str::to_owned),
+            renewed,
+        );
         assert!(outcome.token_renewed);
-        assert_eq!(outcome.token_expiry_before.as_deref(), Some("2026-10-23T03:05:23+02:00"));
-        assert_eq!(outcome.token_expiry_after.as_deref(), Some("2026-10-23T18:31:02+02:00"));
-        let same = WakeOutcome::with_expiry(|| Some("2026-10-24T03:05:23+02:00".to_owned()), renewed);
+        assert_eq!(
+            outcome.token_expiry_before.as_deref(),
+            Some("2026-10-23T03:05:23+02:00")
+        );
+        assert_eq!(
+            outcome.token_expiry_after.as_deref(),
+            Some("2026-10-23T18:31:02+02:00")
+        );
+        let same =
+            WakeOutcome::with_expiry(|| Some("2026-10-24T03:05:23+02:00".to_owned()), renewed);
         assert!(!same.token_renewed);
         assert!(!WakeOutcome::with_expiry(|| None, renewed).token_renewed);
         assert!(WakeOutcome::fake().fake && !WakeOutcome::fake().ok);

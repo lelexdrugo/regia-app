@@ -35,7 +35,15 @@ pub enum LockState {
 impl LockState {
     #[must_use]
     pub fn is_ok(self) -> bool {
-        matches!(self, Self::Taken | Self::Renewed | Self::Stolen | Self::Released | Self::Free | Self::Heartbeat)
+        matches!(
+            self,
+            Self::Taken
+                | Self::Renewed
+                | Self::Stolen
+                | Self::Released
+                | Self::Free
+                | Self::Heartbeat
+        )
     }
 }
 
@@ -54,7 +62,9 @@ pub enum LockOutcome {
     Busy(LockView),
     /// The database stayed held by another transaction beyond the wait. `current` is the lock as a
     /// read without the write lock saw it, if it could.
-    Contended { current: Option<LockView> },
+    Contended {
+        current: Option<LockView>,
+    },
     /// Someone else's lock. `None` when the row is not a lock document.
     Foreign(Option<LockView>),
     Absent,
@@ -91,7 +101,11 @@ impl LockOutcome {
     #[must_use]
     pub fn lock(&self) -> Option<&LockView> {
         match self {
-            Self::Taken(view) | Self::Renewed(view) | Self::Stolen(view) | Self::Heartbeat(view) | Self::Busy(view) => Some(view),
+            Self::Taken(view)
+            | Self::Renewed(view)
+            | Self::Stolen(view)
+            | Self::Heartbeat(view)
+            | Self::Busy(view) => Some(view),
             Self::Contended { current } | Self::Foreign(current) => current.as_ref(),
             Self::Released | Self::Free | Self::Absent => None,
         }
@@ -229,7 +243,9 @@ impl LockView {
 
     #[must_use]
     pub fn ttl_s(&self) -> Option<f64> {
-        self.fields.get(&format().lock.ttl_s).and_then(Value::as_f64)
+        self.fields
+            .get(&format().lock.ttl_s)
+            .and_then(Value::as_f64)
     }
 
     /// A field as it was stored, `null` included; `None` when the document lacks it.
@@ -300,7 +316,12 @@ impl Store {
     ///
     /// [`StoreError`] when the database cannot be opened, read or written, or `ttl` runs past the
     /// years a date can hold. Refusals are outcomes, not errors.
-    pub fn acquire_lock(&self, project: &ProjectId, holder: &Holder, ttl: Ttl) -> Result<LockOutcome, StoreError> {
+    pub fn acquire_lock(
+        &self,
+        project: &ProjectId,
+        holder: &Holder,
+        ttl: Ttl,
+    ) -> Result<LockOutcome, StoreError> {
         let transition = self.transition(&format().kinds.lock, project.as_str(), |doc, now| {
             let expires = expiry(now, ttl)?;
             let keys = &format().lock;
@@ -315,7 +336,9 @@ impl Store {
                 doc.insert(keys.stolen_at.clone(), Value::Null);
                 doc
             };
-            let Some(mut doc) = doc else { return Ok(Decision::Write(fresh(), Written::Taken)) };
+            let Some(mut doc) = doc else {
+                return Ok(Decision::Write(fresh(), Written::Taken));
+            };
             let mine = is_holder(&doc, holder);
             if !self.is_expired(&doc, now) {
                 if !mine {
@@ -344,9 +367,16 @@ impl Store {
     /// # Errors
     ///
     /// As [`Store::acquire_lock`].
-    pub fn renew_lock(&self, project: &ProjectId, holder: &Holder, ttl: Ttl) -> Result<LockOutcome, StoreError> {
+    pub fn renew_lock(
+        &self,
+        project: &ProjectId,
+        holder: &Holder,
+        ttl: Ttl,
+    ) -> Result<LockOutcome, StoreError> {
         let transition = self.transition(&format().kinds.lock, project.as_str(), |doc, now| {
-            let Some(mut doc) = doc else { return Ok(Decision::Exit(Exit::Absent)) };
+            let Some(mut doc) = doc else {
+                return Ok(Decision::Exit(Exit::Absent));
+            };
             if !is_holder(&doc, holder) {
                 return Ok(Decision::Exit(Exit::Foreign(doc)));
             }
@@ -365,9 +395,15 @@ impl Store {
     /// # Errors
     ///
     /// When the database cannot be opened, read or written.
-    pub fn release_lock(&self, project: &ProjectId, holder: &Holder) -> Result<LockOutcome, StoreError> {
+    pub fn release_lock(
+        &self,
+        project: &ProjectId,
+        holder: &Holder,
+    ) -> Result<LockOutcome, StoreError> {
         let transition = self.transition(&format().kinds.lock, project.as_str(), |doc, _now| {
-            let Some(doc) = doc else { return Ok(Decision::Exit(Exit::Free)) };
+            let Some(doc) = doc else {
+                return Ok(Decision::Exit(Exit::Free));
+            };
             if !is_holder(&doc, holder) {
                 return Ok(Decision::Exit(Exit::Foreign(doc)));
             }
@@ -383,7 +419,9 @@ impl Store {
     ///
     /// When the database cannot be opened or read.
     pub fn lock_status(&self, project: &ProjectId) -> Result<LockStatus, StoreError> {
-        let read = self.db.write(|conn| db::select(conn, &format().kinds.lock, project.as_str()));
+        let read = self
+            .db
+            .write(|conn| db::select(conn, &format().kinds.lock, project.as_str()));
         let doc = match read {
             Ok(doc) => doc,
             Err(TxError::Busy) => return Ok(LockStatus::Contended),
@@ -395,7 +433,11 @@ impl Store {
             Some(doc) if doc.is_empty() => LockStatus::Unreadable,
             Some(doc) => {
                 let view = self.view(doc, now);
-                if view.expired { LockStatus::Expired(view) } else { LockStatus::Held(view) }
+                if view.expired {
+                    LockStatus::Expired(view)
+                } else {
+                    LockStatus::Held(view)
+                }
             }
         })
     }
@@ -436,7 +478,11 @@ impl Store {
         match transition {
             Transition::Contended => {
                 let current = self.db.read(kind, key).ok().flatten();
-                LockOutcome::Contended { current: current.filter(|doc| !doc.is_empty()).map(|doc| self.view(doc, now)) }
+                LockOutcome::Contended {
+                    current: current
+                        .filter(|doc| !doc.is_empty())
+                        .map(|doc| self.view(doc, now)),
+                }
             }
             Transition::Deleted => LockOutcome::Released,
             Transition::Wrote(doc, written) => {
@@ -462,10 +508,16 @@ impl Store {
     pub(crate) fn stamped(&self, mut doc: Doc, now: WallTime, expires_key: &str) -> Doc {
         let keys = &format().monotonic;
         let monotonic = self.clock.monotonic();
-        let expires = doc.get(expires_key).and_then(parse_instant).expect("a stamped document has an expiry");
+        let expires = doc
+            .get(expires_key)
+            .and_then(parse_instant)
+            .expect("a stamped document has an expiry");
         let mut stamp = Doc::new();
         stamp.insert(keys.written.clone(), number(monotonic));
-        stamp.insert(keys.expires.clone(), number(monotonic + now.seconds_until(expires)));
+        stamp.insert(
+            keys.expires.clone(),
+            number(monotonic + now.seconds_until(expires)),
+        );
         stamp.insert(keys.clock.clone(), self.clock.tag().into_owned().into());
         doc.insert(keys.key.clone(), Value::Object(stamp));
         doc
@@ -479,7 +531,8 @@ impl Store {
         }
         let keys = &format().monotonic;
         if let Some(Value::Object(stamp)) = doc.get(&keys.key) {
-            let same_clock = stamp.get(&keys.clock).and_then(Value::as_str) == Some(&*self.clock.tag());
+            let same_clock =
+                stamp.get(&keys.clock).and_then(Value::as_str) == Some(&*self.clock.tag());
             let written = stamp.get(&keys.written).and_then(Value::as_f64);
             let expires = stamp.get(&keys.expires).and_then(Value::as_f64);
             if let (true, Some(written), Some(expires)) = (same_clock, written, expires) {
@@ -496,7 +549,8 @@ impl Store {
     }
 
     pub(crate) fn is_expired(&self, doc: &Doc, now: WallTime) -> bool {
-        self.remaining(doc, now, &format().lock.expires_at).is_none_or(|left| left <= 0.0)
+        self.remaining(doc, now, &format().lock.expires_at)
+            .is_none_or(|left| left <= 0.0)
     }
 
     pub(crate) fn view(&self, mut doc: Doc, now: WallTime) -> LockView {
@@ -518,14 +572,20 @@ pub(crate) fn is_holder(doc: &Doc, holder: &Holder) -> bool {
 }
 
 pub(crate) fn expiry(now: WallTime, ttl: Ttl) -> Result<String, StoreError> {
-    now.checked_add_secs(ttl.as_secs_f64()).map(WallTime::to_iso).ok_or(StoreError::TtlOutOfRange { ttl: ttl.as_secs_f64() })
+    now.checked_add_secs(ttl.as_secs_f64())
+        .map(WallTime::to_iso)
+        .ok_or(StoreError::TtlOutOfRange {
+            ttl: ttl.as_secs_f64(),
+        })
 }
 
 /// `_parse(str(value))`: a string, or an integer, which Python turns into its digits first.
 pub(crate) fn parse_instant(value: &Value) -> Option<WallTime> {
     match value {
         Value::String(text) => WallTime::parse_iso(text),
-        Value::Number(number) if number.is_i64() || number.is_u64() => WallTime::parse_iso(&number.to_string()),
+        Value::Number(number) if number.is_i64() || number.is_u64() => {
+            WallTime::parse_iso(&number.to_string())
+        }
         _ => None,
     }
 }

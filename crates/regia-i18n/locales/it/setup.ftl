@@ -163,3 +163,33 @@ init-derive-not-ready = niente da ricavare: il tracker non è tutto presente.
 init-derive-same = { $path }: già uguale, non toccato
 init-derive-different = errore: { $path } esiste ed è diverso; usa --overwrite per sostituirlo
 init-derive-written = { $path }: scritto
+init-derive-would-write = { $path }: sarebbe scritto (a secco)
+init-anchor-mismatch = { $file } indica un tracker diverso da quello a cui è ancorata l'app
+init-anchor-file = {" "}({ $anchor })
+init-anchor-found = nel file:  { $tracker }
+init-anchor-anchored = ancorata: { $tracker }
+init-anchor-again = se il tracker è cambiato davvero, rilancia `init derive` per ancorare l'app al nuovo
+init-anchor-status-mismatch = { $file } lega gli stati in modo diverso dall'ancora dell'app
+init-anchor-invalid = l'ancora dell'app non si legge: { $anchor }
+init-anchor-rewrite = rilancia `init derive` per riscriverla
+
+## `init apply`: what stops every write (the items joined by `; `, each `<item>: <detail>`), a write that failed (the
+## code adds `: ` and what gh said), each write made or that a dry run would make (the code adds the command line on
+## the next line), the steps left to the user (the code adds `: ` and the detail). The placeholders are the ids a
+## dry run answers its writes with, inside the command lines it prints; `$name` is an option of the status field of
+## a new Project, as GitHub names it.
+
+init-apply-blocked = niente da scrivere: { $items }
+init-apply-failed = errore: scrittura fallita ({ $item })
+init-apply-replanned = ecco che cosa manca ancora (piano rilanciato):
+init-apply-written = scritto: { $item }
+init-apply-would-write = sarebbe scritto: { $item }
+init-apply-nothing = nessuna scrittura da fare: il tracker è già completo.
+init-apply-by-hand = da fare a mano ({ $item })
+init-apply-no-node-id = node_id di { $repo } non disponibile: il Project non si può collegare al repo
+init-apply-no-project = createProjectV2 non ha restituito il Project
+init-apply-placeholder-repo = <node_id del repo>
+init-apply-placeholder-owner = <node_id dell'owner>
+init-apply-placeholder-project = <id del Project>
+init-apply-placeholder-status-field = <id del campo Status del Project nuovo>
+init-apply-placeholder-option = <id di { $name }>

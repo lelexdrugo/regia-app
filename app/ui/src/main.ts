@@ -8,8 +8,26 @@ import { mount } from "svelte";
 
 import App from "./App.svelte";
 import { catalog } from "./lib/i18n";
-import { getAppInfo, getBrief, getSettings, getSnapshot, getTimeline, listProjects, setSettings } from "./lib/ipc";
+import {
+  checkForUpdate,
+  closeDaily,
+  copyContextPack,
+  decideGate,
+  getAppInfo,
+  getBrief,
+  getConsoleFeed,
+  getDaily,
+  getSettings,
+  getSnapshot,
+  getTask,
+  getTimeline,
+  installUpdate,
+  listProjects,
+  setControllerState,
+  setSettings,
+} from "./lib/ipc";
 import { draw } from "./lib/look";
+import { Updates } from "./lib/updates.svelte";
 
 async function start(): Promise<void> {
   const [info, settings] = await Promise.all([getAppInfo(), getSettings()]);
@@ -33,9 +51,13 @@ async function start(): Promise<void> {
       catalogFor: (language) => catalog(language, info.product_name),
       product: info.product_name,
       load: getBrief,
+      decisionSource: { task: getTask, decide: decideGate, copy: copyContextPack },
+      dailySource: { read: getDaily, close: closeDaily },
       settings,
       save: setSettings,
+      updates: new Updates({ version: info.version, check: checkForUpdate, install: installUpdate }),
       moviola: { projects: listProjects, timeline: (project: string) => getTimeline(project), snapshot: getSnapshot },
+      consoleSource: { feed: getConsoleFeed, act: setControllerState },
       onsettled: () => {
         // The first screen drawn is the brief: what app-smoke compares with the CLI.
         if (info.smoke && !smoked) {

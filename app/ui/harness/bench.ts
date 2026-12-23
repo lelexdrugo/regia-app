@@ -1,130 +1,14 @@
-// The quick check of the time per frame (#486, Acceptance 1; not the T5 milestone, which #488 measures): the
-// renderer spike's harness, commit 84871ea of regia-app's spike/moviola-renderer (src/harness.js:
-// `calibrateVsync`, `runPhase`, `stats`; src/scenario.js: `cameraAt`, its four phases; src/dataset.js: the seeded
-// generator and the shape of the real stores), driving the product's stage on a synthetic timeline. The scales
-// are the product's terms: x1 is the shape the spike measured (27 milestones and 128 aggregates on 8 lanes over
-// 18 days), x10 ten times the milestones and aggregates on 16 lanes over 91 days. Tasks are rings here, not
-// nodes as in the spike, so its numbers do not compare with these. Test only: #488 brings a bench to the product.
+// The bench of the list of moments (#490, `benchList`): its costs on a stage with its list, on a synthetic timeline
+// (harness/synthetic.ts), against the dossier's bound of 1 ms, for prove/bench.mjs --list. Test only. The time per
+// frame is not measured here any more: #486's quick check of it, the renderer spike's harness on this stage, gave
+// way to the product's bench, crates/regia-moviola-bench (`npm run bench` there, in the product's webview; #683).
 import type { Catalog } from "../src/lib/i18n";
-import { HOUR, prepare } from "../src/lib/moviola/model";
-import { type Camera, lowerBound } from "../src/lib/moviola/scene";
+import { fitZoom } from "../src/lib/moviola/camera";
+import { prepare } from "../src/lib/moviola/model";
 import { Stage } from "../src/lib/moviola/stage";
+import { listText } from "../src/lib/moviola/listbox";
 import { day, dayKey, LANE_ID, laneName, timecode } from "../src/lib/moviola/text";
-import type { Aggregate, Direction, LinkedMilestone, MilestoneKind, Timeline } from "../src/lib/moviola/types";
-
-/** src/shape.json of the spike: the numeric shape of the real stores of two dossiers. */
-const SHAPE = {
-  spanDays: 18.2,
-  milestones: 27,
-  aggregates: 128,
-  lanes: 8,
-  kinds: { decision: 5, abandonment: 1, milestone: 10, exploration: 2, exception: 7, rejoin: 1, gate: 1 } as Record<MilestoneKind, number>,
-  parents: [2, 21, 4],
-  laneShare: [0.41, 0.33, 0.15, 0.04, 0.04, 0.04],
-  titleP50: 55,
-  titleMax: 152,
-  twoRounds: 13 / 128,
-};
-const SEED = 20261102;
-const WORDS = (
-  "review adversarial contract moviola snapshot decision gate report round defects closed controller worker dispatch " +
-  "step orchestrator desk benchmark renderer window tracker issue project task state schema aggregate milestone direction " +
-  "exploration return abandon proof cost quota model effort subagents survey queue lease lock cursor events precheck " +
-  "playbook paper experiment hypothesis analysis synthesis draft translation facade catalog languages installer signature release"
-).split(" ");
-
-function mulberry32(seed: number): () => number {
-  let a = seed;
-  return () => {
-    a |= 0;
-    a = (a + 0x6d2b79f5) | 0;
-    let t = Math.imul(a ^ (a >>> 15), 1 | a);
-    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-}
-
-/** The spike's `generate`, in the core's shape: milestones in bursts of working days, lanes as measured, parents
- * mostly in their own lane, and the tasks as aggregates on the milestones that name them. */
-export function syntheticTimeline(scale: number): Timeline {
-  const rnd = mulberry32(SEED ^ (scale * 7919 + 1));
-  const normal = () => Math.sqrt(-2 * Math.log(1 - rnd())) * Math.cos(2 * Math.PI * rnd());
-  const lanes = Math.round(SHAPE.lanes * Math.pow(scale, 0.3));
-  const count = Math.round(SHAPE.milestones * scale);
-  const perLaneDay = SHAPE.milestones / (SHAPE.lanes * SHAPE.spanDays);
-  const days = Math.max(SHAPE.spanDays, count / (lanes * perLaneDay));
-  const weights = Array.from({ length: lanes }, (_, i) => SHAPE.laneShare[i] ?? 0.04 / (1 + (i - SHAPE.laneShare.length) * 0.25));
-  const total = weights.reduce((a, b) => a + b, 0);
-  const pickLane = () => {
-    let r = rnd() * total;
-    for (let i = 0; i < lanes; i++) if ((r -= weights[i] as number) <= 0) return i;
-    return lanes - 1;
-  };
-  const centres = Array.from({ length: Math.max(3, Math.round(days / 4)) }, () => rnd() * days);
-  const pickDay = () => Math.min(days - 0.001, Math.max(0, (centres[Math.floor(rnd() * centres.length)] as number) + normal() * 1.2));
-  const kinds = Object.entries(SHAPE.kinds) as [MilestoneKind, number][];
-  const kindTotal = kinds.reduce((a, [, w]) => a + w, 0);
-  const pickKind = (): MilestoneKind => {
-    let r = rnd() * kindTotal;
-    for (const [kind, w] of kinds) if ((r -= w) <= 0) return kind;
-    return "milestone";
-  };
-  const start = Date.UTC(2026, 6, 1);
-  const raw = Array.from({ length: count }, () => {
-    const length = Math.max(12, Math.min(SHAPE.titleMax, Math.exp(Math.log(SHAPE.titleP50) + 0.55 * normal())));
-    let title = `#${100 + Math.floor(rnd() * 900)}`;
-    while (title.length < length) title += ` ${WORDS[Math.floor(rnd() * WORDS.length)]}`;
-    return { t: start + pickDay() * 24 * HOUR, lane: pickLane(), kind: pickKind(), title: title.slice(0, SHAPE.titleMax) };
-  });
-  raw.sort((a, b) => a.t - b.t);
-  const laneId = (i: number) => (i === 0 ? "main" : `branch-${i}`);
-  const id = (i: number) => `01SYN${String(i).padStart(21, "0")}`;
-  const milestones: LinkedMilestone[] = raw.map((m, i) => {
-    const r = rnd() * (SHAPE.parents[0]! + SHAPE.parents[1]! + SHAPE.parents[2]!);
-    const wanted = r < SHAPE.parents[0]! ? 0 : r < SHAPE.parents[0]! + SHAPE.parents[1]! ? 1 : 2;
-    const parents: string[] = [];
-    for (let p = 0; p < wanted && i > 0; p++) {
-      let candidate = Math.max(0, i - 1 - Math.floor(rnd() * 4));
-      if (p === 0) {
-        for (let b = i - 1; b >= Math.max(0, i - 12); b--) {
-          if (raw[b]?.lane === m.lane) {
-            candidate = b;
-            break;
-          }
-        }
-      }
-      if (!parents.includes(id(candidate))) parents.push(id(candidate));
-    }
-    return {
-      id: id(i),
-      ts: new Date(Math.round(m.t / 60e3) * 60e3).toISOString(),
-      kind: m.kind,
-      title: m.title,
-      direction: laneId(m.lane),
-      parents,
-      health: m.kind === "exception" ? "at_risk" : m.kind === "gate" ? "waiting_on_owner" : "healthy",
-      opens_direction: null,
-      refs: { issue: [], commit: [], report: [] },
-      process: null,
-      author: null,
-      links: { issue: [], commit: [], report: [] },
-    };
-  });
-  const aggregates: Aggregate[] = Array.from({ length: Math.round(SHAPE.aggregates * scale) }, (_, k) => {
-    const task = 1000 + k;
-    milestones[Math.floor(rnd() * milestones.length)]?.refs.issue.push(task);
-    const model = { agent: "claude", model: "claude-opus-5-5", effort: "high", sessions: 1, via: null };
-    return { project: "bench", task, window: [], round: rnd() < SHAPE.twoRounds ? 2 : 1, declared_subagents: 0, models: [model], checks: [], defects: null, tokens: null };
-  });
-  const directions: Direction[] = Array.from({ length: lanes - 1 }, (_, k) => ({
-    id: laneId(k + 1),
-    title: `Branch ${k + 1}`,
-    opened_by: milestones.find((m) => m.direction === laneId(k + 1))?.id ?? null,
-    status: k % 4 === 3 ? "abandoned" : "active",
-    reason: null,
-  }));
-  return { project: `bench-x${scale}`, project_url: null, main_direction: "main", milestones, directions, aggregates };
-}
+import { syntheticTimeline } from "./synthetic";
 
 type Stats = { median: number; p95: number; p99: number; max: number };
 const quantile = (sorted: number[], p: number) => sorted[Math.min(sorted.length - 1, Math.floor(p * sorted.length))] ?? 0;
@@ -135,127 +19,56 @@ function stats(values: number[]): Stats {
 
 const raf = () => new Promise<number>((resolve) => requestAnimationFrame(resolve));
 
-/** The display's interval, measured: the median of a second of empty frames. */
-async function calibrateVsync(ms = 1000): Promise<number> {
-  const dts: number[] = [];
-  let prev = await raf();
-  const end = performance.now() + ms;
-  while (performance.now() < end) {
-    const t = await raf();
-    dts.push(t - prev);
-    prev = t;
-  }
-  return stats(dts).median;
+/** A cost in milliseconds over its samples, with the mean of all of them: the clock of a page that is not isolated
+ * ticks by 0.1 ms in Chromium, so a cost under that shows in the mean, not in a sample. */
+export type Cost = { median: number; p95: number; max: number; mean: number; samples: number };
+
+function cost(values: number[], total = values.reduce((a, b) => a + b, 0), count = values.length): Cost {
+  return { ...stats(values), mean: total / Math.max(1, count), samples: count };
 }
 
-const PHASES = ["pan", "zoom", "playhead", "hover"] as const;
-type Phase = (typeof PHASES)[number];
-const tri = (u: number) => 1 - Math.abs(2 * (u % 1) - 1);
-const clamp = (v: number, a: number, b: number) => Math.min(b, Math.max(a, v));
+/** The list of moments at one level of detail (#490). */
+export type ListLevel = {
+  level: "detail" | "groups";
+  zoom: number;
+  /** The entries of the list, its groups of several moments, and the options in the page. */
+  entries: number;
+  groups: number;
+  options: number;
+  /** A frame at a still view, a moment chosen: the list's sync finds nothing changed. In batches of 50 calls. */
+  still: Cost;
+  /** The same with no moment chosen: the entry at the playhead is known already. */
+  stillNoChoice: Cost;
+  /** An arrow: the next moment chosen, the window of the list rebuilt around it, its options styled. */
+  step: Cost;
+  /** The order rebuilt, as a new filter asks, and the window with it. */
+  order: Cost;
+  /** The playhead moved with no moment chosen: the entry at the playhead found again, the window moved to it. */
+  playhead: Cost;
+  /** Windows rebuilt during the measure. */
+  builds: number;
+};
 
-/** `cameraAt`: pure in the phase's elapsed time, the same for every run. Pan at zoom 0.6 back and forth; zoom
- * from the whole stage to 2.4 and back; the playhead across the story and back, the camera after it; the pointer
- * over the labelled nodes in view. */
-function cameraAt(stage: Stage, phase: Phase, ms: number, duration: number, path: { x: number; y: number }[]): Camera {
-  const { w, h } = stage.extent;
-  const view = stage.stageView;
-  const u = clamp(ms / duration, 0, 1);
-  switch (phase) {
-    case "pan": {
-      const z = 0.6;
-      const half = view.w / 2 / z;
-      const span = Math.max(1, w - 2 * half);
-      const p = span > 1 ? tri((3000 * ms) / 1000 / (2 * span)) : 0.5;
-      return { cx: w <= 2 * half ? w / 2 : half + p * span, cy: h / 2 + Math.sin(u * Math.PI * 2) * Math.min(60, h / 4), z };
-    }
-    case "zoom": {
-      const fit = Math.min(view.w / w, view.h / h);
-      return { cx: w / 2, cy: h / 2, z: fit * Math.pow(2.4 / fit, tri(u)) };
-    }
-    case "playhead": {
-      const px = tri(u) * w;
-      const layout = stage.currentLayout;
-      if (layout) stage.t = layout.tAt(px);
-      return { cx: clamp(px, 300, Math.max(300, w - 300)), cy: h / 2, z: 0.8 };
-    }
-    case "hover": {
-      const cam = { cx: w / 2, cy: h / 2, z: 1.4 };
-      if (path.length >= 2) {
-        const f = tri(u * 3) * (path.length - 1);
-        const k = Math.min(path.length - 2, Math.floor(f));
-        const a = path[k] as { x: number; y: number };
-        const b = path[k + 1] as { x: number; y: number };
-        stage.hoverAt(a.x + (b.x - a.x) * (f - k), a.y + (b.y - a.y) * (f - k), cam);
-      }
-      return cam;
-    }
-  }
-}
-
-/** The labelled nodes the hover phase's pointer visits, on screen, at most forty. */
-function hoverPath(stage: Stage): { x: number; y: number }[] {
-  const scene = stage.currentScene;
-  const { w, h } = stage.extent;
-  const view = stage.stageView;
-  const cam = { cx: w / 2, cy: h / 2, z: 1.4 };
-  if (!scene) return [];
-  const lo = lowerBound(scene.x, cam.cx - view.w / 2 / cam.z);
-  const hi = lowerBound(scene.x, cam.cx + view.w / 2 / cam.z);
-  const points: { x: number; y: number }[] = [];
-  for (const i of scene.labeled) {
-    if (i < lo || i >= hi) continue;
-    const sy = ((scene.y[i] as number) - cam.cy) * cam.z + view.h / 2;
-    if (sy < 30 || sy > view.h - 20) continue;
-    points.push({ x: ((scene.x[i] as number) - cam.cx) * cam.z + view.w / 2, y: sy });
-    if (points.length >= 40) break;
-  }
-  if (points.length < 2) points.push({ x: 200, y: 200 }, { x: view.w - 200, y: view.h - 100 });
-  return points;
-}
-
-function runPhase(stage: Stage, phase: Phase, duration: number, path: { x: number; y: number }[]): Promise<{ dts: number[]; js: number[] }> {
-  return new Promise((resolve) => {
-    const dts: number[] = [];
-    const js: number[] = [];
-    let t0: number | null = null;
-    let prev: number | null = null;
-    let n = 0;
-    const step = (ts: number) => {
-      if (t0 === null) t0 = ts;
-      const ms = ts - t0;
-      if (ms >= duration) {
-        if (prev !== null && n > 1) dts.push(ts - prev);
-        resolve({ dts, js });
-        return;
-      }
-      const a = performance.now();
-      stage.drawNow(cameraAt(stage, phase, ms, duration, path));
-      const b = performance.now();
-      if (prev !== null && ++n > 1) {
-        dts.push(ts - prev);
-        js.push(b - a);
-      }
-      prev = ts;
-      requestAnimationFrame(step);
-    };
-    requestAnimationFrame(step);
-  });
-}
-
-export type BenchResult = {
+export type ListBench = {
   scale: number;
   milestones: number;
-  aggregates: number;
   lanes: number;
   view: [number, number];
   dpr: number;
-  vsync_ms: number;
-  phases: Record<string, { frames: number; dt: Stats; js: Stats; dropped_pct: number }>;
-  all: { frames: number; dt: Stats; js: Stats; dropped_pct: number };
+  /** The conformance's bound (the dossier's docs/app/moviola/criteri.md, V-accessibilità): a rebuild of the list at
+   * a still view under 1 ms. */
+  bound_ms: number;
+  levels: ListLevel[];
 };
 
-/** Mounts a stage on `root` at the window's size, up to the spike's 1280x720 and the tape, and measures it. */
-export async function bench(root: HTMLElement, scale: number, strings: Catalog, phaseMs = 2000, warmupMs = 1000): Promise<BenchResult> {
+/**
+ * The cost of the list of moments (#490, the dossier's V-accessibilità): a stage with its list on a synthetic
+ * timeline, at the zoom of detail and, where the story is wide enough, at the zoom of groups (the whole stage). Each
+ * cost is the stage's own path: `syncList` as a frame calls it, `step` as an arrow does, the order as a filter asks
+ * for it, the playhead as the range moves it. The browser's work after the page's (the accessibility tree sent to the
+ * system) is not in it.
+ */
+export async function benchList(root: HTMLElement, scale: number, strings: Catalog, repeat = 120): Promise<ListBench> {
   const timeline = syntheticTimeline(scale);
   const model = prepare(timeline);
   const host = document.createElement("div");
@@ -263,6 +76,8 @@ export async function bench(root: HTMLElement, scale: number, strings: Catalog, 
   host.style.width = `${Math.min(1280, innerWidth)}px`;
   host.style.height = `${Math.min(720 + 46, innerHeight)}px`;
   const canvas = document.createElement("canvas");
+  canvas.tabIndex = 0;
+  canvas.setAttribute("role", "listbox");
   host.append(canvas);
   root.append(host);
   const stage = new Stage(host, canvas, model, {
@@ -273,33 +88,92 @@ export async function bench(root: HTMLElement, scale: number, strings: Catalog, 
       laneStatus: (lane) => strings.message(LANE_ID[lane.status]),
     },
     dayKey,
+    list: listText(strings, model),
   });
   await stage.ready;
-  const vsync = await calibrateVsync();
-  const path = hoverPath(stage);
-  await runPhase(stage, "pan", warmupMs, path);
-  const phases: BenchResult["phases"] = {};
-  const every = { dts: [] as number[], js: [] as number[] };
-  for (const phase of PHASES) {
-    const { dts, js } = await runPhase(stage, phase, phaseMs, path);
-    every.dts.push(...dts);
-    every.js.push(...js);
-    phases[phase] = { frames: dts.length, dt: stats(dts), js: stats(js), dropped_pct: (100 * dts.filter((x) => x > 1.5 * vsync).length) / Math.max(1, dts.length) };
+  const levels: ListLevel[] = [];
+  for (const level of ["detail", "groups"] as const) {
+    if (level === "detail") stage.home();
+    else stage.drawNow({ cx: stage.extent.w / 2, cy: stage.extent.h / 2, z: fitZoom(stage.extent, stage.stageView) });
+    await raf();
+    await raf();
+    const order = stage.listOrder;
+    if (level === "groups" && !order.groups) break;
+    const entries = order.index.length;
+    const builds = stage.listBuilds;
+    const at = (e: number) => order.index[Math.min(entries - 1, Math.max(0, e))] as number;
+    const batches = (): number[] => {
+      const out: number[] = [];
+      for (let b = 0; b < 20; b++) {
+        const a = performance.now();
+        for (let i = 0; i < 50; i++) stage.syncList();
+        out.push((performance.now() - a) / 50);
+      }
+      return out;
+    };
+    stage.select(at(entries >> 1));
+    stage.syncList();
+    const still = cost(batches());
+    stage.select(-1);
+    stage.syncList();
+    const stillNoChoice = cost(batches());
+
+    // Arrows from the start of the list: each one a new window, styled as the page would style it.
+    stage.select(at(0));
+    const steps: number[] = [];
+    for (let i = 0; i < Math.min(repeat, entries - 1); i++) {
+      const a = performance.now();
+      stage.step(1);
+      const id = canvas.getAttribute("aria-activedescendant");
+      if (id) void getComputedStyle(document.getElementById(id) as HTMLElement).display;
+      steps.push(performance.now() - a);
+    }
+
+    // The order: a new mask of the filters, the same moments, as a filter changed and changed back.
+    const orders: number[] = [];
+    for (let i = 0; i < Math.min(repeat, 60); i++) {
+      stage.setEmphasis(model.nodes.map(() => true), -1);
+      const a = performance.now();
+      void stage.listOrder;
+      stage.syncList();
+      orders.push(performance.now() - a);
+    }
+    stage.setEmphasis(null, -1);
+
+    // The playhead across the story with no moment chosen.
+    stage.select(-1);
+    const playheads: number[] = [];
+    for (let i = 0; i < Math.min(repeat, 60); i++) {
+      const t = model.t0 + ((model.t1 - model.t0) * ((i * 37) % 60)) / 60;
+      const a = performance.now();
+      stage.setPlayhead(t);
+      playheads.push(performance.now() - a);
+    }
+    await raf();
+    levels.push({
+      level,
+      zoom: stage.camera.z,
+      entries,
+      groups: order.several,
+      options: canvas.querySelectorAll("[role=option]").length,
+      still,
+      stillNoChoice,
+      step: cost(steps),
+      order: cost(orders),
+      playhead: cost(playheads),
+      builds: stage.listBuilds - builds,
+    });
   }
-  const all = { frames: every.dts.length, dt: stats(every.dts), js: stats(every.js), dropped_pct: (100 * every.dts.filter((x) => x > 1.5 * vsync).length) / Math.max(1, every.dts.length) };
-  stage.home();
-  stage.setPlayhead(model.t1);
-  await raf();
+  stage.destroy();
+  host.remove();
   return {
     scale,
     milestones: model.nodes.length,
-    aggregates: timeline.aggregates.length,
     lanes: model.lanes.length,
     view: [stage.stageView.w, stage.stageView.h],
     dpr: devicePixelRatio,
-    vsync_ms: vsync,
-    phases,
-    all,
+    bound_ms: 1,
+    levels,
   };
 }
 

@@ -6,8 +6,10 @@
 //! `regia-identity` (#226).
 
 use std::fmt;
+use std::path::Path;
 
 use fluent_bundle::{FluentArgs, FluentBundle, FluentResource};
+use regia_core::V1Error;
 use unic_langid::LanguageIdentifier;
 
 include!(concat!(env!("OUT_DIR"), "/sources.rs"));
@@ -40,7 +42,11 @@ impl Language {
             .filter(|value| !value.is_empty())
             .or_else(sys_locale::get_locale)
             .unwrap_or_default();
-        if requested.to_lowercase().starts_with("it") { Language::It } else { Language::En }
+        if requested.to_lowercase().starts_with("it") {
+            Language::It
+        } else {
+            Language::En
+        }
     }
 }
 
@@ -68,16 +74,22 @@ impl Catalog {
         let mut bundle = FluentBundle::new(vec![tag]);
         bundle.set_use_isolating(false);
         let term = FluentResource::try_new(product_term()).expect("the product term");
-        bundle.add_resource(term).expect("the product term is defined once");
+        bundle
+            .add_resource(term)
+            .expect("the product term is defined once");
         let mut ids = Vec::new();
         for (name, source) in language.sources() {
-            let resource = FluentResource::try_new((*source).to_owned())
-                .unwrap_or_else(|(_, errors)| panic!("invalid catalog {language}/{name}: {errors:?}"));
+            let resource =
+                FluentResource::try_new((*source).to_owned()).unwrap_or_else(|(_, errors)| {
+                    panic!("invalid catalog {language}/{name}: {errors:?}")
+                });
             ids.extend(resource.entries().filter_map(|entry| match entry {
                 fluent_syntax::ast::Entry::Message(message) => Some(message.id.name.to_owned()),
                 _ => None,
             }));
-            bundle.add_resource(resource).unwrap_or_else(|errors| panic!("{language}/{name} repeats an id: {errors:?}"));
+            bundle
+                .add_resource(resource)
+                .unwrap_or_else(|errors| panic!("{language}/{name} repeats an id: {errors:?}"));
         }
         Self { bundle, ids }
     }
@@ -97,11 +109,62 @@ impl Catalog {
             return id.to_owned();
         };
         let mut errors = Vec::new();
-        self.bundle.format_pattern(pattern, args, &mut errors).into_owned()
+        self.bundle
+            .format_pattern(pattern, args, &mut errors)
+            .into_owned()
     }
 
     pub fn ids(&self) -> &[String] {
         &self.ids
+    }
+}
+
+/// An error of the tracker's configuration as the user reads it, in `catalog`'s language (threat model T08, V17): a
+/// `tracker.json` that names another tracker than the app's anchor, or binds the statuses otherwise, with both sides
+/// and what to do; an anchor that does not read, with what to do; any other as it is. It lives here, below the
+/// composition root, so the controller says it as the CLI and the app do (#750); `regia-runtime` re-exports it under
+/// the same name (#685).
+pub fn config_message(error: &V1Error, catalog: &Catalog) -> String {
+    let both = |head: String, anchor: &Path, found: String, anchored: String| {
+        format!(
+            "{head}{}\n  {}\n  {}\n  {}",
+            catalog.message_with("init-anchor-file", "anchor", &anchor.display().to_string()),
+            catalog.message_with("init-anchor-found", "tracker", &found),
+            catalog.message_with("init-anchor-anchored", "tracker", &anchored),
+            catalog.message("init-anchor-again"),
+        )
+    };
+    let head =
+        |id: &str, file: &Path| catalog.message_with(id, "file", &file.display().to_string());
+    match error {
+        V1Error::AnchorMismatch {
+            file,
+            anchor,
+            found,
+            anchored,
+        } => both(
+            head("init-anchor-mismatch", file),
+            anchor,
+            found.to_string(),
+            anchored.to_string(),
+        ),
+        V1Error::StatusMismatch {
+            file,
+            anchor,
+            found,
+            anchored,
+        } => both(
+            head("init-anchor-status-mismatch", file),
+            anchor,
+            found.to_string(),
+            anchored.to_string(),
+        ),
+        V1Error::InvalidAnchor { path, problem } => format!(
+            "{}: {problem}\n  {}",
+            catalog.message_with("init-anchor-invalid", "anchor", &path.display().to_string()),
+            catalog.message("init-anchor-rewrite")
+        ),
+        other => other.to_string(),
     }
 }
 
@@ -134,7 +197,9 @@ mod tests {
             Expression::Inline(inline) => self::inline(inline, shape),
             Expression::Select { selector, variants } => {
                 inline(selector, shape);
-                variants.iter().for_each(|variant| pattern(&variant.value, shape));
+                variants
+                    .iter()
+                    .for_each(|variant| pattern(&variant.value, shape));
             }
         }
     }
@@ -146,11 +211,23 @@ mod tests {
             }
             InlineExpression::FunctionReference { id, arguments } => {
                 shape.functions.insert(id.name.to_owned());
-                arguments.positional.iter().for_each(|argument| self::inline(argument, shape));
-                arguments.named.iter().for_each(|argument| self::inline(&argument.value, shape));
+                arguments
+                    .positional
+                    .iter()
+                    .for_each(|argument| self::inline(argument, shape));
+                arguments
+                    .named
+                    .iter()
+                    .for_each(|argument| self::inline(&argument.value, shape));
             }
-            InlineExpression::TermReference { arguments: Some(arguments), .. } => {
-                arguments.positional.iter().for_each(|argument| self::inline(argument, shape));
+            InlineExpression::TermReference {
+                arguments: Some(arguments),
+                ..
+            } => {
+                arguments
+                    .positional
+                    .iter()
+                    .for_each(|argument| self::inline(argument, shape));
             }
             InlineExpression::Placeable { expression } => self::expression(expression, shape),
             _ => {}
@@ -171,7 +248,11 @@ mod tests {
                         shape.attributes.insert(attribute.id.name.to_owned());
                         pattern(&attribute.value, &mut shape);
                     }
-                    assert!(out.insert(message.id.name.to_owned(), shape).is_none(), "{language}: {} twice", message.id.name);
+                    assert!(
+                        out.insert(message.id.name.to_owned(), shape).is_none(),
+                        "{language}: {} twice",
+                        message.id.name
+                    );
                 }
             }
         }
@@ -181,24 +262,47 @@ mod tests {
     #[test]
     fn every_language_has_the_same_messages_attributes_and_variables() {
         let reference = shapes(Language::En);
-        assert!(reference.len() > 400, "the catalog is read: {}", reference.len());
+        assert!(
+            reference.len() > 400,
+            "the catalog is read: {}",
+            reference.len()
+        );
         for language in Language::ALL {
             let shapes = shapes(language);
-            let missing: Vec<&String> = reference.keys().filter(|id| !shapes.contains_key(*id)).collect();
-            let extra: Vec<&String> = shapes.keys().filter(|id| !reference.contains_key(*id)).collect();
-            assert!(missing.is_empty() && extra.is_empty(), "{language}: missing {missing:?}, extra {extra:?}");
+            let missing: Vec<&String> = reference
+                .keys()
+                .filter(|id| !shapes.contains_key(*id))
+                .collect();
+            let extra: Vec<&String> = shapes
+                .keys()
+                .filter(|id| !reference.contains_key(*id))
+                .collect();
+            assert!(
+                missing.is_empty() && extra.is_empty(),
+                "{language}: missing {missing:?}, extra {extra:?}"
+            );
             for (id, shape) in &shapes {
                 assert_eq!(shape, &reference[id], "{language}: {id}");
             }
             let mut ids = Catalog::new(language).ids().to_vec();
             ids.sort();
-            assert_eq!(ids, reference.keys().cloned().collect::<Vec<_>>(), "{language}: the bundle loads every file");
+            assert_eq!(
+                ids,
+                reference.keys().cloned().collect::<Vec<_>>(),
+                "{language}: the bundle loads every file"
+            );
         }
     }
 
     #[test]
     fn every_area_has_a_file_in_every_language() {
-        let names = |language: Language| language.sources().iter().map(|(name, _)| *name).collect::<Vec<_>>();
+        let names = |language: Language| {
+            language
+                .sources()
+                .iter()
+                .map(|(name, _)| *name)
+                .collect::<Vec<_>>()
+        };
         assert!(names(Language::En).len() >= 12, "{:?}", names(Language::En));
         for language in Language::ALL {
             assert_eq!(names(language), names(Language::En), "{language}");
@@ -217,11 +321,20 @@ mod tests {
                 }
                 let mut args = FluentArgs::new();
                 for variable in &shape.variables {
-                    args.set(variable.clone(), if variable == "n" { "2".into() } else { format!("[{variable}]") });
+                    args.set(
+                        variable.clone(),
+                        if variable == "n" {
+                            "2".into()
+                        } else {
+                            format!("[{variable}]")
+                        },
+                    );
                 }
                 let message = catalog.bundle.get_message(&id).unwrap();
                 let mut errors = Vec::new();
-                catalog.bundle.format_pattern(message.value().unwrap(), Some(&args), &mut errors);
+                catalog
+                    .bundle
+                    .format_pattern(message.value().unwrap(), Some(&args), &mut errors);
                 assert!(errors.is_empty(), "{language}/{id}: {errors:?}");
             }
         }
@@ -230,10 +343,16 @@ mod tests {
     #[test]
     fn the_product_name_comes_from_the_identity_crate() {
         let en = Catalog::new(Language::En);
-        assert_eq!(en.message("setup-welcome-title"), format!("Let's set up {}", regia_identity::PRODUCT_NAME));
+        assert_eq!(
+            en.message("setup-welcome-title"),
+            format!("Let's set up {}", regia_identity::PRODUCT_NAME)
+        );
         for language in Language::ALL {
             for (name, source) in language.sources() {
-                assert!(!source.contains("-product ="), "{language}/{name} defines the product's name");
+                assert!(
+                    !source.contains("-product ="),
+                    "{language}/{name} defines the product's name"
+                );
             }
         }
     }
@@ -243,6 +362,9 @@ mod tests {
         let en = Catalog::new(Language::En);
         let it = Catalog::new(Language::It);
         assert_ne!(en.message("brief-ready"), it.message("brief-ready"));
-        assert!(en.message_with("brief-error", "reason", "boom").contains("boom"));
+        assert!(
+            en.message_with("brief-error", "reason", "boom")
+                .contains("boom")
+        );
     }
 }

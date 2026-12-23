@@ -18,17 +18,27 @@ export interface Route {
   moment: string | null;
   /** Only for a project's moviola: the search the address asks for (`?q=`), or none. */
   query: string | null;
+  /** Only for a project's moviola (#598): the filters' mode (`?filters=`), the kinds hidden (`?hide=`, by the
+   * core's names) and the lane chosen in the overview (`?lane=`), as the address asks; the screen checks them. */
+  filters: string | null;
+  hide: string | null;
+  lane: string | null;
+  /** Only for the brief (#477) and the dailies (#479): the task whose memo is open, by its number. */
+  task: number | null;
 }
 
 /** A project's id, or a milestone's, as the app's commands accept one (app/src-tauri/src/moviola.rs); anything else
  * is none. */
 const PROJECT = /^[A-Za-z0-9._-]{1,64}$/;
 
+/** An issue number, as `get_task` accepts one: from 1, nine digits at most. */
+const TASK = /^[1-9][0-9]{0,8}$/;
+
 function known<T extends string>(list: readonly T[], value: string | undefined): value is T {
   return value !== undefined && (list as readonly string[]).includes(value);
 }
 
-/** `#/settings/general?x=1` is the settings' general area, `#/moviola/alpha` the lanes of the project alpha,
+/** `#/brief/101` is the memo of task 101 in the brief, `#/daily/101` the same question in the dailies, `#/settings/general?x=1` the settings' general area, `#/moviola/alpha` the lanes of the project alpha,
  * `#/moviola/alpha/<id>` the same with that moment open, `#/moviola/alpha?q=probe` with a search. An address the
  * app does not know is the brief. */
 export function parse(hash: string): Route {
@@ -38,12 +48,25 @@ export function parse(hash: string): Route {
   const area = section === "settings" ? (known(SETTINGS_AREAS, second) ? second : SETTINGS_AREAS[0]) : null;
   const project = section === "moviola" && second !== undefined && PROJECT.test(second) ? second : null;
   const moment = project !== null && third !== undefined && PROJECT.test(third) ? third : null;
-  const query = project !== null ? (new URLSearchParams(search).get("q")?.slice(0, 200) ?? null) : null;
-  return { section, area, project, moment, query };
+  const params = new URLSearchParams(search);
+  const only = (name: string): string | null => (project !== null ? (params.get(name)?.slice(0, 200) ?? null) : null);
+  const lane = only("lane");
+  const task = (section === "brief" || section === "daily") && second !== undefined && TASK.test(second) ? Number(second) : null;
+  return { section, area, project, moment, query: only("q"), filters: only("filters"), hide: only("hide"), lane: lane !== null && PROJECT.test(lane) ? lane : null, task };
 }
 
 export function href(section: Section): string {
   return `#/${section}`;
+}
+
+/** The memo of task `number`, in the brief. */
+export function taskHref(number: number): string {
+  return `#/brief/${number}`;
+}
+
+/** The question of task `number`, in the dailies: the same memo, reached from their queue. */
+export function dailyHref(number: number): string {
+  return `#/daily/${number}`;
 }
 
 export function projectHref(project: string): string {
@@ -51,5 +74,15 @@ export function projectHref(project: string): string {
 }
 
 export function same(a: Route, b: Route): boolean {
-  return a.section === b.section && a.area === b.area && a.project === b.project && a.moment === b.moment && a.query === b.query;
+  return (
+    a.section === b.section &&
+    a.area === b.area &&
+    a.project === b.project &&
+    a.moment === b.moment &&
+    a.query === b.query &&
+    a.filters === b.filters &&
+    a.hide === b.hide &&
+    a.lane === b.lane &&
+    a.task === b.task
+  );
 }

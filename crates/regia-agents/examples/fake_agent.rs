@@ -7,7 +7,8 @@
 //! something else, because the allow-list keeps a test's own variables from reaching it:
 //!
 //! - `dies`: print an error and exit with 2 before any session;
-//! - `slow`: sleep 8 s once the session is open, then write `<name>.done` next to itself.
+//! - `slow`: sleep 8 s once the session is open, then write `<name>.done` next to itself;
+//! - `fork`: open another session than the one it was asked to resume, as a resume that forks.
 //!
 //! Asked for `--no-session-persistence`, as the token wake-up asks, the fake `claude` answers with
 //! one `result` line after a note and keeps nothing: no file in its folder, which it does not need.
@@ -18,7 +19,8 @@
 //! agent's session file under the folders named in the files `claude-home` and `codex-home` next to
 //! it, and nowhere without them. The words of `orca-mode` next to it ask for something else: `down`,
 //! `unreachable`, `not-a-workspace`, `launch-fails`, `no-effort` (a model without effort), `naming`
-//! (Orca's short naming session first), `naming-only`, `no-session`.
+//! (Orca's short naming session first), `naming-only`, `no-session`. `search` answers the pages of `orca-search.json`
+//! next to it, a JSON array of results, the first without `--cursor` and the n-th for `--cursor=c<n>`; none without it.
 
 use std::collections::BTreeMap;
 use std::fs;
@@ -30,14 +32,23 @@ use std::time::{Duration, SystemTime};
 /// The session every fake opens.
 const SESSION: &str = "11111111-2222-3333-4444-555555555555";
 
+/// The session a resume opens when it forks.
+const FORK: &str = "bbbbbbbb-1111-2222-3333-444444444444";
+
 /// The session Orca opens first to name the chat.
 const NAMING: &str = "99999999-0000-0000-0000-000000000000";
 
 fn main() -> ExitCode {
     let exe = std::env::current_exe().expect("own path");
     let dir = exe.parent().expect("own folder").to_path_buf();
-    let name = exe.file_stem().map(|stem| stem.to_string_lossy().into_owned()).unwrap_or_default();
-    let mode = fs::read_to_string(dir.join("mode")).unwrap_or_default().trim().to_owned();
+    let name = exe
+        .file_stem()
+        .map(|stem| stem.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    let mode = fs::read_to_string(dir.join("mode"))
+        .unwrap_or_default()
+        .trim()
+        .to_owned();
     let mut stdin = Vec::new();
     let _ = std::io::stdin().read_to_end(&mut stdin);
     let prompt = String::from_utf8_lossy(&stdin).into_owned();
@@ -60,21 +71,36 @@ fn main() -> ExitCode {
     if name == "claude" && std::env::args().any(|arg| arg == "--no-session-persistence") {
         return wake(&mode);
     }
-    let Some(home) = std::env::var_os(folder_variable).filter(|value| !value.is_empty()).map(PathBuf::from) else {
+    let Some(home) = std::env::var_os(folder_variable)
+        .filter(|value| !value.is_empty())
+        .map(PathBuf::from)
+    else {
         eprintln!("the fake {name} needs {folder_variable}: it does not write in a real home");
         return ExitCode::from(65);
     };
+    let session = if mode == "fork" { FORK } else { SESSION };
     if name == "claude" {
-        say(&serde_json::json!({"type": "system", "subtype": "init", "session_id": SESSION}).to_string());
+        say(
+            &serde_json::json!({"type": "system", "subtype": "init", "session_id": session})
+                .to_string(),
+        );
         let cwd = std::env::current_dir().expect("own folder");
-        let slug: String = cwd.to_string_lossy().chars().map(|c| if c.is_ascii_alphanumeric() { c } else { '-' }).collect();
+        let slug: String = cwd
+            .to_string_lossy()
+            .chars()
+            .map(|c| if c.is_ascii_alphanumeric() { c } else { '-' })
+            .collect();
         let folder = home.join("projects").join(slug);
         let line = serde_json::json!({"type": "user", "message": {"content": prompt}});
-        write(&folder, &format!("{SESSION}.jsonl"), &format!("{line}\n"));
+        write(&folder, &format!("{session}.jsonl"), &format!("{line}\n"));
     } else {
         say(&serde_json::json!({"type": "thread.started", "thread_id": SESSION}).to_string());
         let folder = home.join("sessions").join("2026").join("10").join("21");
-        write(&folder, &format!("rollout-2026-10-21T12-00-00-{SESSION}.jsonl"), "{}\n");
+        write(
+            &folder,
+            &format!("rollout-2026-10-21T12-00-00-{SESSION}.jsonl"),
+            "{}\n",
+        );
         say(&serde_json::json!({"type": "turn.completed"}).to_string());
     }
     if mode == "slow" {
@@ -103,22 +129,58 @@ fn orca(dir: &Path) -> ExitCode {
     let modes = fs::read_to_string(dir.join("orca-mode")).unwrap_or_default();
     let mode = |word: &str| modes.split_whitespace().any(|mode| mode == word);
     let args: Vec<String> = std::env::args().skip(1).collect();
-    let value = |name: &str| args.iter().find_map(|arg| arg.strip_prefix(&format!("--{name}="))).map(str::to_owned);
+    let value = |name: &str| {
+        args.iter()
+            .find_map(|arg| arg.strip_prefix(&format!("--{name}=")))
+            .map(str::to_owned)
+    };
     let answer = |result: serde_json::Value| {
         say(&serde_json::json!({"ok": true, "result": result}).to_string());
         ExitCode::SUCCESS
     };
     let refuse = |code: &str, message: &str| {
-        say(&serde_json::json!({"ok": false, "error": {"code": code, "message": message}}).to_string());
+        say(
+            &serde_json::json!({"ok": false, "error": {"code": code, "message": message}})
+                .to_string(),
+        );
         ExitCode::from(1)
     };
     if mode("down") {
         return ExitCode::from(1);
     }
-    match args.iter().take(2).map(String::as_str).collect::<Vec<_>>().as_slice() {
-        ["status", ..] => answer(serde_json::json!({"runtime": {"reachable": !mode("unreachable")}})),
-        ["worktree", "show"] if mode("not-a-workspace") => refuse("selector_not_found", "selector_not_found"),
+    match args
+        .iter()
+        .take(2)
+        .map(String::as_str)
+        .collect::<Vec<_>>()
+        .as_slice()
+    {
+        ["status", ..] => {
+            answer(serde_json::json!({"runtime": {"reachable": !mode("unreachable")}}))
+        }
+        ["worktree", "show"] if mode("not-a-workspace") => {
+            refuse("selector_not_found", "selector_not_found")
+        }
         ["worktree", "show"] => answer(serde_json::json!({"worktree": {}})),
+        ["search", ..] => {
+            let pages: Vec<serde_json::Value> = fs::read_to_string(dir.join("orca-search.json"))
+                .ok()
+                .and_then(|text| serde_json::from_str(&text).ok())
+                .unwrap_or_default();
+            let page = value("cursor")
+                .and_then(|cursor| {
+                    cursor
+                        .strip_prefix('c')
+                        .and_then(|n| n.parse::<usize>().ok())
+                })
+                .unwrap_or(0);
+            answer(
+                pages
+                    .get(page)
+                    .cloned()
+                    .unwrap_or_else(|| serde_json::json!({"hits": [], "page": {"hasMore": false}})),
+            )
+        }
         ["agent", "launch"] => {
             if mode("launch-fails") {
                 return refuse("runtime_error", "launch refused");
@@ -127,14 +189,27 @@ fn orca(dir: &Path) -> ExitCode {
                 return refuse("invalid_argument", "--effort requires --model.");
             }
             if value("effort").is_some() && mode("no-effort") {
-                return refuse("invalid_argument", "Agent claude model haiku does not support effort low.");
+                return refuse(
+                    "invalid_argument",
+                    "Agent claude model haiku does not support effort low.",
+                );
             }
-            let (Some(agent), Some(selector), Some(prompt)) = (value("agent"), value("worktree"), value("prompt")) else {
-                return refuse("invalid_argument", "agent, worktree and prompt are required");
+            let (Some(agent), Some(selector), Some(prompt)) =
+                (value("agent"), value("worktree"), value("prompt"))
+            else {
+                return refuse(
+                    "invalid_argument",
+                    "agent, worktree and prompt are required",
+                );
             };
-            let folder = selector.strip_prefix("path:").unwrap_or_default().to_owned();
-            if !mode("no-session") && !orca_session(dir, &agent, &folder, &prompt, &mode) {
-                eprintln!("the fake orca needs claude-home and codex-home next to it: it does not write in a real home");
+            let folder = selector
+                .strip_prefix("path:")
+                .unwrap_or_default()
+                .to_owned();
+            if !mode("no-session") && !agent_session_files(dir, &agent, &folder, &prompt, &mode) {
+                eprintln!(
+                    "the fake orca needs claude-home and codex-home next to it: it does not write in a real home"
+                );
                 return ExitCode::from(65);
             }
             answer(serde_json::json!({
@@ -148,24 +223,47 @@ fn orca(dir: &Path) -> ExitCode {
 
 /// The agent's session file as the agent that Orca's app starts writes it, and Orca's naming session
 /// before it, older, that quotes the prompt.
-fn orca_session(dir: &Path, agent: &str, folder: &str, prompt: &str, mode: &dyn Fn(&str) -> bool) -> bool {
-    let Ok(home) = fs::read_to_string(dir.join(format!("{agent}-home"))).map(|text| PathBuf::from(text.trim())) else {
+fn agent_session_files(
+    dir: &Path,
+    agent: &str,
+    folder: &str,
+    prompt: &str,
+    mode: &dyn Fn(&str) -> bool,
+) -> bool {
+    let Ok(home) = fs::read_to_string(dir.join(format!("{agent}-home")))
+        .map(|text| PathBuf::from(text.trim()))
+    else {
         return false;
     };
     if agent == "codex" {
         let line = serde_json::json!({"type": "session_meta", "payload": {"instructions": prompt}});
-        write(&home.join("sessions").join("2026").join("10").join("21"), &format!("rollout-2026-10-21T12-00-00-{SESSION}.jsonl"), &format!("{line}\n"));
+        write(
+            &home.join("sessions").join("2026").join("10").join("21"),
+            &format!("rollout-2026-10-21T12-00-00-{SESSION}.jsonl"),
+            &format!("{line}\n"),
+        );
         return true;
     }
-    let slug: String = folder.chars().map(|c| if c.is_ascii_alphanumeric() { c } else { '-' }).collect();
+    let slug: String = folder
+        .chars()
+        .map(|c| if c.is_ascii_alphanumeric() { c } else { '-' })
+        .collect();
     let projects = home.join("projects").join(slug);
     if mode("naming") || mode("naming-only") {
         let naming = serde_json::json!({"type": "user", "message": {"content": [
             {"type": "text", "text": format!("Name this chat from the user's first request.\n\n{prompt}")}
         ]}});
-        write(&projects, &format!("{NAMING}.jsonl"), &format!("{naming}\n"));
-        let file = fs::File::options().write(true).open(projects.join(format!("{NAMING}.jsonl"))).expect("the naming session");
-        file.set_modified(SystemTime::UNIX_EPOCH + Duration::from_secs(1)).expect("an old time");
+        write(
+            &projects,
+            &format!("{NAMING}.jsonl"),
+            &format!("{naming}\n"),
+        );
+        let file = fs::File::options()
+            .write(true)
+            .open(projects.join(format!("{NAMING}.jsonl")))
+            .expect("the naming session");
+        file.set_modified(SystemTime::UNIX_EPOCH + Duration::from_secs(1))
+            .expect("an old time");
         if mode("naming-only") {
             return true;
         }
@@ -199,8 +297,14 @@ fn record(dir: &Path, name: &str, prompt: &str) {
                 .count()
         })
         .unwrap_or(0);
-    let env: BTreeMap<String, String> =
-        std::env::vars_os().map(|(key, value)| (key.to_string_lossy().into_owned(), value.to_string_lossy().into_owned())).collect();
+    let env: BTreeMap<String, String> = std::env::vars_os()
+        .map(|(key, value)| {
+            (
+                key.to_string_lossy().into_owned(),
+                value.to_string_lossy().into_owned(),
+            )
+        })
+        .collect();
     let report = serde_json::json!({
         "args": std::env::args_os().skip(1).map(|arg| arg.to_string_lossy().into_owned()).collect::<Vec<_>>(),
         "cwd": std::env::current_dir().map(|path| path.display().to_string()).unwrap_or_default(),

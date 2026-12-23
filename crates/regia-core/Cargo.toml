@@ -4,6 +4,7 @@ description = "Domain model and rules. No processes, no network: everything exte
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
+license.workspace = true
 publish.workspace = true
 
 [features]
@@ -14,11 +15,14 @@ ts = ["dep:ts-rs"]
 
 [dependencies]
 chrono.workspace = true
+# The checks' patterns are Python's, with lookaround (`conformita.md` §9.3 of the dossier): the `regex` crate has none.
+fancy-regex = "0.19"
 pulldown-cmark.workspace = true
 regex.workspace = true
-regia-identity.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+# The fingerprints of the moviola's raw store, which the prototype takes with `hashlib.sha256`.
+sha2 = "0.10.9"
 thiserror.workspace = true
 toml.workspace = true
 ts-rs = { workspace = true, optional = true }

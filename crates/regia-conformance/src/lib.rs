@@ -30,7 +30,7 @@ use std::sync::OnceLock;
 
 use regia_exec::{Launch, Program};
 use regia_facade::{FacadeError, SCRIPT, Table};
-use regia_identity::{env_var, prototype_env_var};
+use regia_identity::{config_dir_var, env_var, prototype_env_var};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
@@ -58,6 +58,8 @@ pub const FAKE_PYTHON_SIDECAR: &str = "replay.json";
 
 /// The fake interpreter's exit code when it is started with an argv the case does not expect.
 pub const FAKE_PYTHON_WRONG_ARGV: u8 = 99;
+/// What it exits with when it was started in another folder than the one the case expects (#701).
+pub const FAKE_PYTHON_WRONG_CWD: u8 = 98;
 
 /// The day every fixture is recorded and checked on, so due dates mean the same on both sides: the
 /// prototype gets it through `oracle/fixed_now.py`, the product through `REGIA_TODAY`.
@@ -71,7 +73,11 @@ pub const FIXTURE_NOW: &str = "2026-01-10T09:00:00Z";
 /// What the prototype reads to sign and attribute a session (`CLAUDE_CODE_SESSION_ID` and the others
 /// the allow-list of the Python passes), and the role of `REGIA_RUOLO`: a fixture run sees none of the
 /// machine's, unless its case names one in `env`.
-pub const SESSION_VARIABLES: [&str; 3] = ["CLAUDE_CODE_SESSION_ID", "ORCA_AGENT_SESSION_ID", "CODEX_THREAD_ID"];
+pub const SESSION_VARIABLES: [&str; 3] = [
+    "CLAUDE_CODE_SESSION_ID",
+    "ORCA_AGENT_SESSION_ID",
+    "CODEX_THREAD_ID",
+];
 
 /// Folders of `fixtures/` whose cases drive something other than the CLI: the controller's oracle, and
 /// the precheck's, whose cases are in `fixtures/precheck/events/` and run the `precheck` binary.
@@ -79,11 +85,17 @@ const NOT_CLI: [&str; 2] = ["controller", "precheck"];
 
 /// The prototype's driver that runs it at [`FIXTURE_NOW`].
 pub fn fixed_now_driver() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("oracle").join("fixed_now.py")
+    Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("oracle")
+        .join("fixed_now.py")
 }
 
 pub fn workspace_root() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("..").join("..").canonicalize().expect("workspace root")
+    Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("..")
+        .join("..")
+        .canonicalize()
+        .expect("workspace root")
 }
 
 pub fn fixtures_root() -> PathBuf {
@@ -102,8 +114,15 @@ pub fn bin_dir() -> PathBuf {
     exe.ancestors()
         .skip(1)
         // Cargo can leave a copy in `deps`, where the other binaries are not.
-        .find(|dir| dir.file_name().is_some_and(|name| name != "deps") && dir.join(&wanted).is_file())
-        .unwrap_or_else(|| panic!("{wanted} not found above {}: run `cargo build --workspace` first", exe.display()))
+        .find(|dir| {
+            dir.file_name().is_some_and(|name| name != "deps") && dir.join(&wanted).is_file()
+        })
+        .unwrap_or_else(|| {
+            panic!(
+                "{wanted} not found above {}: run `cargo build --workspace` first",
+                exe.display()
+            )
+        })
         .to_path_buf()
 }
 
@@ -149,6 +168,19 @@ pub struct CaseSpec {
     /// stores them in `written.json`, and a native run must leave the same (the `tracker.json` of `init derive`).
     #[serde(default)]
     pub written: Vec<String>,
+    /// Keys of the synthetic `tracker.json` the case's state folder gets, over those of the brief's family: the
+    /// configured project field of the checks (#448).
+    #[serde(default)]
+    pub tracker: serde_json::Map<String, Value>,
+    /// The text of the state folder's `tracker.json` after the run is part of the case: `record` stores it in
+    /// `tracker_after.json`, as a JSON string, and a native run must leave the same bytes (the ids that the mirror of
+    /// the project label writes back, #454).
+    #[serde(default)]
+    pub tracker_after: bool,
+    /// The calls to `gh` of the run, reads included, in order, are part of the case: `record` stores the fake's log of
+    /// them in `gh_calls.json`, and a native run must make the same, its own walk of the cursors aside (#454).
+    #[serde(default)]
+    pub gh_calls: bool,
 }
 
 /// A case's dossier: a folder of files, by default a git repo whose `files` are committed and pushed to
@@ -230,7 +262,10 @@ pub fn git_double_env(state: &Path, double: GitDouble) -> Vec<(String, OsString)
             paths.extend(interpreter.and_then(|pin| pin.path().parent().map(Path::to_path_buf)));
         }
     }
-    vec![(Program::Git.env_name(), git.into()), ("PATH".to_owned(), env::join_paths(paths).expect("PATH"))]
+    vec![
+        (Program::Git.env_name(), git.into()),
+        ("PATH".to_owned(), env::join_paths(paths).expect("PATH")),
+    ]
 }
 
 /// Where a case's arguments, the prototype's argv and what it printed name the dossier's folder,
@@ -268,7 +303,11 @@ fn git(dir: &Path, args: &[&str]) -> String {
         .env("GIT_COMMITTER_DATE", &date)
         .run()
         .expect("git runs");
-    assert!(output.status.success(), "git {args:?}: {}", String::from_utf8_lossy(&output.stderr));
+    assert!(
+        output.status.success(),
+        "git {args:?}: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
     String::from_utf8_lossy(&output.stdout).into_owned()
 }
 
@@ -278,8 +317,12 @@ fn write_files(dir: &Path, files: &BTreeMap<String, String>, epoch: u64) {
         let path = dir.join(name);
         fs::create_dir_all(path.parent().expect("a file's folder")).expect("the file's folder");
         fs::write(&path, text).unwrap_or_else(|error| panic!("{}: {error}", path.display()));
-        let file = fs::File::options().write(true).open(&path).expect("the file, to date it");
-        file.set_modified(time).expect("the file's modification time");
+        let file = fs::File::options()
+            .write(true)
+            .open(&path)
+            .expect("the file, to date it");
+        file.set_modified(time)
+            .expect("the file's modification time");
     }
 }
 
@@ -317,7 +360,10 @@ pub fn prepare_dossier(state: &Path, spec: &DossierSpec) -> PathBuf {
         git(&dir, &["init", "-q", "-b", "main"]);
         configure_repo(&dir, "Fixture");
         git(&dir, &["add", "--all"]);
-        git(&dir, &["commit", "-q", "-m", "fixture: the dossier before the run"]);
+        git(
+            &dir,
+            &["commit", "-q", "-m", "fixture: the dossier before the run"],
+        );
         let remote = remote_dir(state).display().to_string();
         if spec.remote {
             git(state, &["init", "-q", "--bare", "-b", "main", &remote]);
@@ -327,7 +373,16 @@ pub fn prepare_dossier(state: &Path, spec: &DossierSpec) -> PathBuf {
         if !spec.remote_commits.is_empty() {
             let other = state.join("dossier-other-clone");
             // Checked out with no line-break conversion of the machine, or its files would look changed.
-            git(state, &["clone", "-q", "--config=core.autocrlf=false", &remote, &other.display().to_string()]);
+            git(
+                state,
+                &[
+                    "clone",
+                    "-q",
+                    "--config=core.autocrlf=false",
+                    &remote,
+                    &other.display().to_string(),
+                ],
+            );
             configure_repo(&other, "Other");
             for files in &spec.remote_commits {
                 commit_files(&other, files, "fixture: another clone's commit");
@@ -350,11 +405,16 @@ pub fn prepare_dossier(state: &Path, spec: &DossierSpec) -> PathBuf {
         }
         for (name, text) in &spec.hooks {
             let hook = dir.join(".git").join("no-hooks").join(name);
-            write_files(&dir, &BTreeMap::from([(format!(".git/no-hooks/{name}"), text.clone())]), DOSSIER_FILE_EPOCH);
+            write_files(
+                &dir,
+                &BTreeMap::from([(format!(".git/no-hooks/{name}"), text.clone())]),
+                DOSSIER_FILE_EPOCH,
+            );
             #[cfg(unix)]
             {
                 use std::os::unix::fs::PermissionsExt;
-                fs::set_permissions(&hook, fs::Permissions::from_mode(0o755)).expect("the hook runs");
+                fs::set_permissions(&hook, fs::Permissions::from_mode(0o755))
+                    .expect("the hook runs");
             }
             assert!(hook.is_file(), "the hook {name}");
         }
@@ -377,7 +437,9 @@ pub fn prepare_dossier(state: &Path, spec: &DossierSpec) -> PathBuf {
 /// for a repo with other branches, the refs of the remote, which a push must leave alone. `None` for a
 /// dossier that is not a repo.
 pub fn dossier_after(state: &Path, spec: &DossierSpec) -> Option<Value> {
-    let lines = |dir: &Path, args: &[&str]| -> Vec<String> { git(dir, args).lines().map(str::to_owned).collect() };
+    let lines = |dir: &Path, args: &[&str]| -> Vec<String> {
+        git(dir, args).lines().map(str::to_owned).collect()
+    };
     spec.git.then(|| {
         let dir = dossier_dir(state);
         let mut after = json!({
@@ -399,16 +461,25 @@ pub fn dossier_after(state: &Path, spec: &DossierSpec) -> Option<Value> {
 /// changes its line breaks, or null for one that is not there.
 pub fn written_files(dossier: &Path, paths: &[String]) -> Value {
     let text = |path: &String| match fs::read(dossier.join(path)) {
-        Ok(bytes) => Value::String(String::from_utf8(bytes).unwrap_or_else(|_| panic!("{path} is not UTF-8"))),
+        Ok(bytes) => Value::String(
+            String::from_utf8(bytes).unwrap_or_else(|_| panic!("{path} is not UTF-8")),
+        ),
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => Value::Null,
         Err(error) => panic!("{path}: {error}"),
     };
-    Value::Object(paths.iter().map(|path| (path.clone(), text(path))).collect())
+    Value::Object(
+        paths
+            .iter()
+            .map(|path| (path.clone(), text(path)))
+            .collect(),
+    )
 }
 
 /// `args` with the dossier's folder in place of [`DOSSIER_PLACEHOLDER`].
 pub fn place_args(args: &[String], dossier: &Path) -> Vec<String> {
-    args.iter().map(|arg| arg.replace(DOSSIER_PLACEHOLDER, &dossier.display().to_string())).collect()
+    args.iter()
+        .map(|arg| arg.replace(DOSSIER_PLACEHOLDER, &dossier.display().to_string()))
+        .collect()
 }
 
 /// `text` with the placeholder in place of the dossier's folder.
@@ -420,10 +491,18 @@ pub fn unplace_text(text: &str, dossier: &Path) -> String {
 pub fn unplace_json(value: &Value, dossier: &Path) -> Value {
     match value {
         Value::String(text) => Value::String(unplace_text(text, dossier)),
-        Value::Array(items) => Value::Array(items.iter().map(|item| unplace_json(item, dossier)).collect()),
-        Value::Object(object) => {
-            Value::Object(object.iter().map(|(key, inner)| (key.clone(), unplace_json(inner, dossier))).collect())
-        }
+        Value::Array(items) => Value::Array(
+            items
+                .iter()
+                .map(|item| unplace_json(item, dossier))
+                .collect(),
+        ),
+        Value::Object(object) => Value::Object(
+            object
+                .iter()
+                .map(|(key, inner)| (key.clone(), unplace_json(inner, dossier)))
+                .collect(),
+        ),
         other => other.clone(),
     }
 }
@@ -433,8 +512,15 @@ fn place_json(value: &Value, dossier: &Path) -> Value {
     let folder = dossier.display().to_string();
     match value {
         Value::String(text) => Value::String(text.replace(DOSSIER_PLACEHOLDER, &folder)),
-        Value::Array(items) => Value::Array(items.iter().map(|item| place_json(item, dossier)).collect()),
-        Value::Object(object) => Value::Object(object.iter().map(|(key, inner)| (key.clone(), place_json(inner, dossier))).collect()),
+        Value::Array(items) => {
+            Value::Array(items.iter().map(|item| place_json(item, dossier)).collect())
+        }
+        Value::Object(object) => Value::Object(
+            object
+                .iter()
+                .map(|(key, inner)| (key.clone(), place_json(inner, dossier)))
+                .collect(),
+        ),
         other => other.clone(),
     }
 }
@@ -443,9 +529,15 @@ impl CaseSpec {
     /// The variables of `env`, checked: a case never passes anything of the machine's but a session id.
     pub fn session_env(&self) -> Vec<(String, String)> {
         for name in self.env.keys() {
-            assert!(SESSION_VARIABLES.contains(&name.as_str()), "case variable {name} is not a session variable");
+            assert!(
+                SESSION_VARIABLES.contains(&name.as_str()),
+                "case variable {name} is not a session variable"
+            );
         }
-        self.env.iter().map(|(name, value)| (name.clone(), value.clone())).collect()
+        self.env
+            .iter()
+            .map(|(name, value)| (name.clone(), value.clone()))
+            .collect()
     }
 }
 
@@ -480,12 +572,24 @@ impl Case {
             .expect("the fixtures folder")
             .map(|entry| entry.expect("a fixtures entry").path())
             .filter(|path| path.join("cases").is_dir())
-            .map(|path| path.file_name().expect("a family name").to_string_lossy().into_owned())
+            .map(|path| {
+                path.file_name()
+                    .expect("a family name")
+                    .to_string_lossy()
+                    .into_owned()
+            })
             .filter(|family| !NOT_CLI.contains(&family.as_str()))
             .collect();
         families.sort();
-        let out: Vec<Case> = families.iter().flat_map(|family| Case::of_family(family)).collect();
-        assert!(!out.is_empty(), "no fixture cases in {}", fixtures_root().display());
+        let out: Vec<Case> = families
+            .iter()
+            .flat_map(|family| Case::of_family(family))
+            .collect();
+        assert!(
+            !out.is_empty(),
+            "no fixture cases in {}",
+            fixtures_root().display()
+        );
         out
     }
 
@@ -497,7 +601,11 @@ impl Case {
             .filter(|path| path.is_dir())
             .map(|dir| Case {
                 family: family.to_owned(),
-                name: dir.file_name().expect("case name").to_string_lossy().into_owned(),
+                name: dir
+                    .file_name()
+                    .expect("case name")
+                    .to_string_lossy()
+                    .into_owned(),
                 spec: read_json(&dir.join("case.json")),
                 dir,
             })
@@ -508,7 +616,10 @@ impl Case {
 
     /// The case of that name, in whichever family: names are unique across families.
     pub fn named(name: &str) -> Case {
-        let mut found: Vec<Case> = Case::all().into_iter().filter(|case| case.name == name).collect();
+        let mut found: Vec<Case> = Case::all()
+            .into_iter()
+            .filter(|case| case.name == name)
+            .collect();
         assert_eq!(found.len(), 1, "case {name} must exist exactly once");
         found.remove(0)
     }
@@ -529,7 +640,10 @@ impl Case {
     pub fn recorded(&self) -> Recorded {
         let text = self.dir.join("python.it.txt");
         if text.is_file() {
-            Recorded::Text(fs::read_to_string(&text).unwrap_or_else(|error| panic!("{}: {error}", text.display())))
+            Recorded::Text(
+                fs::read_to_string(&text)
+                    .unwrap_or_else(|error| panic!("{}: {error}", text.display())),
+            )
         } else {
             Recorded::Json(self.python_output())
         }
@@ -543,7 +657,11 @@ impl Case {
     /// The writes the prototype made to the tracker, in order; none without `calls.json`.
     pub fn writes(&self) -> Vec<Value> {
         let path = self.dir.join("calls.json");
-        if path.is_file() { read_json(&path) } else { Vec::new() }
+        if path.is_file() {
+            read_json(&path)
+        } else {
+            Vec::new()
+        }
     }
 
     /// The dossier's repo after the prototype's run, from `dossier.json`; `None` without a repo.
@@ -566,14 +684,32 @@ impl Case {
         path.is_file().then(|| read_json(&path))
     }
 
+    /// The text of the state folder's `tracker.json` after the prototype's run, from `tracker_after.json`; `None` for a
+    /// case without [`CaseSpec::tracker_after`].
+    pub fn tracker_after(&self) -> Option<String> {
+        let path = self.dir.join("tracker_after.json");
+        path.is_file().then(|| read_json(&path))
+    }
+
+    /// The prototype's calls to `gh`, reads included, in order, as the fake logged them, from `gh_calls.json`; `None`
+    /// for a case without [`CaseSpec::gh_calls`].
+    pub fn gh_calls(&self) -> Option<Vec<String>> {
+        let path = self.dir.join("gh_calls.json");
+        path.is_file().then(|| read_json(&path))
+    }
+
     /// The command the case runs, by the facade table's longest name.
     pub fn command_name(&self) -> String {
-        Table::embedded().split_command(&self.spec.args).expect("the table knows the case's command").0
+        Table::embedded()
+            .split_command(&self.spec.args)
+            .expect("the table knows the case's command")
+            .0
     }
 }
 
 pub fn read_json<T: for<'de> Deserialize<'de>>(path: &Path) -> T {
-    let text = fs::read_to_string(path).unwrap_or_else(|error| panic!("{}: {error}", path.display()));
+    let text =
+        fs::read_to_string(path).unwrap_or_else(|error| panic!("{}: {error}", path.display()));
     serde_json::from_str(&text).unwrap_or_else(|error| panic!("{}: {error}", path.display()))
 }
 
@@ -585,7 +721,11 @@ pub fn prepare_state_dir(label: &str) -> PathBuf {
         fs::remove_dir_all(&dir).expect("clean state folder");
     }
     fs::create_dir_all(&dir).expect("state folder");
-    fs::copy(fixtures_dir().join("tracker.json"), dir.join("tracker.json")).expect("copy tracker.json");
+    fs::copy(
+        fixtures_dir().join("tracker.json"),
+        dir.join("tracker.json"),
+    )
+    .expect("copy tracker.json");
     dir
 }
 
@@ -594,7 +734,33 @@ pub fn prepare_state_dir(label: &str) -> PathBuf {
 pub fn prepare_case_state(label: &str, case: &Case) -> PathBuf {
     let dir = prepare_state_dir(label);
     write_state(&dir, &case.spec.state);
+    if !case.spec.tracker.is_empty() {
+        let path = dir.join("tracker.json");
+        let mut config: Value = read_json(&path);
+        let object = config.as_object_mut().expect("tracker.json is an object");
+        object.extend(case.spec.tracker.clone());
+        fs::write(&path, serde_json::to_string_pretty(&config).expect("JSON"))
+            .expect("the case's tracker.json");
+    }
     dir
+}
+
+/// The responses at `responses` with the folder of the run's dossier in place of the placeholder, written in `state`:
+/// a registry that names the dossier is answered with the run's own folder (#448). Without a placeholder, the file as
+/// it is.
+pub fn placed_responses(responses: &Path, state: &Path, dossier: &Path) -> PathBuf {
+    let text = fs::read_to_string(responses)
+        .unwrap_or_else(|error| panic!("{}: {error}", responses.display()));
+    if !text.contains(DOSSIER_PLACEHOLDER) {
+        return responses.to_path_buf();
+    }
+    let placed = place_json(
+        &serde_json::from_str(&text).expect("the responses are JSON"),
+        dossier,
+    );
+    let path = state.join("responses-placed.json");
+    fs::write(&path, serde_json::to_string(&placed).expect("JSON")).expect("the placed responses");
+    path
 }
 
 /// `rows` in the state database of `dir`, in format v1: the table and its columns come from
@@ -603,11 +769,23 @@ pub fn write_state(dir: &Path, rows: &[StateRow]) {
     if rows.is_empty() {
         return;
     }
-    let format = workspace_root().join("crates").join("regia-store").join("formats").join("store_v1.toml");
-    let format: toml::Table = toml::from_str(&fs::read_to_string(&format).expect("the v1 state format")).expect("TOML");
-    let column = |name: &str| format["table"][name].as_str().expect("a column of the v1 table").to_owned();
-    let [table, kind, key, generation, document] = ["name", "kind", "key", "generation", "document"].map(column);
-    let connection = rusqlite::Connection::open(dir.join(regia_store::database_name())).expect("the state database");
+    let format = workspace_root()
+        .join("crates")
+        .join("regia-store")
+        .join("formats")
+        .join("store_v1.toml");
+    let format: toml::Table =
+        toml::from_str(&fs::read_to_string(&format).expect("the v1 state format")).expect("TOML");
+    let column = |name: &str| {
+        format["table"][name]
+            .as_str()
+            .expect("a column of the v1 table")
+            .to_owned()
+    };
+    let [table, kind, key, generation, document] =
+        ["name", "kind", "key", "generation", "document"].map(column);
+    let connection = rusqlite::Connection::open(dir.join(regia_store::database_name()))
+        .expect("the state database");
     connection
         .execute_batch(&format!(
             "CREATE TABLE IF NOT EXISTS {table} ({kind} TEXT NOT NULL, {key} TEXT NOT NULL, {generation} INTEGER NOT NULL, \
@@ -628,10 +806,20 @@ pub fn write_state(dir: &Path, rows: &[StateRow]) {
 /// the document parsed when it is JSON and as its text otherwise. The monotonic stamp is taken out of the
 /// document, because its clock and values are each implementation's own; `stamped` says it was there.
 pub fn state_rows(dir: &Path) -> Value {
-    let rows = regia_store::Store::at(dir).and_then(|store| store.rows()).unwrap_or_else(|error| panic!("{}: {error}", dir.display()));
-    let format = workspace_root().join("crates").join("regia-store").join("formats").join("store_v1.toml");
-    let format: toml::Table = toml::from_str(&fs::read_to_string(&format).expect("the v1 state format")).expect("TOML");
-    let stamp = format["monotonic"]["key"].as_str().expect("the key of the monotonic stamp").to_owned();
+    let rows = regia_store::Store::at(dir)
+        .and_then(|store| store.rows())
+        .unwrap_or_else(|error| panic!("{}: {error}", dir.display()));
+    let format = workspace_root()
+        .join("crates")
+        .join("regia-store")
+        .join("formats")
+        .join("store_v1.toml");
+    let format: toml::Table =
+        toml::from_str(&fs::read_to_string(&format).expect("the v1 state format")).expect("TOML");
+    let stamp = format["monotonic"]["key"]
+        .as_str()
+        .expect("the key of the monotonic stamp")
+        .to_owned();
     let rows: Vec<Value> = rows
         .into_iter()
         .map(|row| {
@@ -655,7 +843,10 @@ pub fn generated_holders_as_one(text: &str) -> String {
     while let Some(at) = rest.find(prefix) {
         let after = &rest[at + prefix.len()..];
         out.push_str(&rest[..at + prefix.len()]);
-        let digits = after.bytes().take_while(|byte| byte.is_ascii_hexdigit() && !byte.is_ascii_uppercase()).count();
+        let digits = after
+            .bytes()
+            .take_while(|byte| byte.is_ascii_hexdigit() && !byte.is_ascii_uppercase())
+            .count();
         if digits == 12 {
             out.push_str(GENERATED_HOLDER);
             rest = &after[12..];
@@ -671,8 +862,15 @@ pub fn generated_holders_as_one(text: &str) -> String {
 pub fn generated_holders_as_one_in(value: &Value) -> Value {
     match value {
         Value::String(text) => Value::String(generated_holders_as_one(text)),
-        Value::Array(items) => Value::Array(items.iter().map(generated_holders_as_one_in).collect()),
-        Value::Object(fields) => Value::Object(fields.iter().map(|(key, value)| (key.clone(), generated_holders_as_one_in(value))).collect()),
+        Value::Array(items) => {
+            Value::Array(items.iter().map(generated_holders_as_one_in).collect())
+        }
+        Value::Object(fields) => Value::Object(
+            fields
+                .iter()
+                .map(|(key, value)| (key.clone(), generated_holders_as_one_in(value)))
+                .collect(),
+        ),
         other => other.clone(),
     }
 }
@@ -717,7 +915,8 @@ pub fn writes_of_run(state: &Path) -> Vec<Value> {
     let text = fs::read_to_string(writes_log(state)).unwrap_or_default();
     text.lines()
         .map(|line| {
-            let mut write: Value = serde_json::from_str(line).expect("a JSON line of the writes log");
+            let mut write: Value =
+                serde_json::from_str(line).expect("a JSON line of the writes log");
             if let Some(Value::String(body)) = write.get_mut("stdin") {
                 *body = lf(body);
             }
@@ -726,19 +925,42 @@ pub fn writes_of_run(state: &Path) -> Vec<Value> {
         .collect()
 }
 
-/// What every run against a fixture needs, on either side: its state folder, the fixed day and
-/// instant, and no engine, dossier or session of the machine. The credentials of Claude and Codex
-/// point at files that do not exist: the prototype's brief reads Codex's for a warning, its budget
-/// reads both and would ask the providers with them, and the machine's own must not leak in. The home
-/// is the state folder too: `init` looks for the skills there, and git for its global configuration.
-fn fixture_env(launch: Launch, state: &Path) -> Launch {
-    let launch = SESSION_VARIABLES.iter().fold(launch, |launch, name| launch.without(name));
+/// The app's configuration folder of a run in `state`, where the variable moves it: no run of a test reads or writes
+/// the machine's own, which on Windows no other variable moves (#456, round 2).
+pub fn app_config_dir(state: &Path) -> PathBuf {
+    state.join("app-config")
+}
+
+/// The folders of the machine that a run of the product must not touch, moved into `state`: the home, the state
+/// folder and the app's configuration folder. Every run of the product goes through here, with [`fixture_for_rust`]
+/// or by itself, and a guard of `tests/config.rs` checks it.
+pub fn own_folders(launch: Launch, state: &Path) -> Launch {
     launch
         .env("HOME", state)
         .env("USERPROFILE", state)
         .env(&prototype_env_var("RUNTIME"), state)
-        .env(&prototype_env_var("CODEX_AUTH"), state.join("no-codex-auth.json"))
-        .env(&prototype_env_var("CLAUDE_CREDENTIALS"), state.join("no-claude-credentials.json"))
+        .env(&config_dir_var(), app_config_dir(state))
+}
+
+/// What every run against a fixture needs, on either side: its state folder, the fixed day and
+/// instant, and no engine, dossier or session of the machine. The credentials of Claude and Codex
+/// point at files that do not exist: the prototype's brief reads Codex's for a warning, its budget
+/// reads both and would ask the providers with them, and the machine's own must not leak in. The home
+/// is the state folder too: `init` looks for the skills there, and git for its global configuration; and so is the
+/// app's configuration folder, where `init derive` writes the anchor and every command reads it.
+fn fixture_env(launch: Launch, state: &Path) -> Launch {
+    let launch = SESSION_VARIABLES
+        .iter()
+        .fold(launch, |launch, name| launch.without(name));
+    own_folders(launch, state)
+        .env(
+            &prototype_env_var("CODEX_AUTH"),
+            state.join("no-codex-auth.json"),
+        )
+        .env(
+            &prototype_env_var("CLAUDE_CREDENTIALS"),
+            state.join("no-claude-credentials.json"),
+        )
         .env(&env_var("TODAY"), FIXTURE_TODAY)
         .env(&env_var("NOW"), FIXTURE_NOW)
         .without(&env_var("ENGINE"))
@@ -758,13 +980,15 @@ pub fn fixture_for_python(launch: Launch, responses: &Path, state: &Path) -> Lau
 /// beside that path. On Linux it is a hard link, so the state folders of a test run, some four hundred,
 /// share one file on disk: a copy in each filled the Linux runner's disk (#610). Elsewhere it is a copy,
 /// as before.
-fn place_fake(source: &Path, target: &Path) {
+pub fn place_fake(source: &Path, target: &Path) {
     // A link left by an earlier run in the same folder: a copy over it would empty the file it shares.
     let _ = fs::remove_file(target);
     #[cfg(target_os = "linux")]
     match fs::hard_link(source, target) {
         Ok(()) => return,
-        Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => panic!("{}: {error}", target.display()),
+        Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {
+            panic!("{}: {error}", target.display())
+        }
         // A file system without hard links gets a copy.
         Err(_) => {}
     }
@@ -790,12 +1014,150 @@ pub fn fake_gh_for_run(state: &Path, responses: &Path) -> (PathBuf, PathBuf) {
 /// fake is nowhere on PATH.
 pub fn fixture_for_rust(launch: Launch, responses: &Path, state: &Path) -> (Launch, PathBuf) {
     let (gh, log) = fake_gh_for_run(state, responses);
-    (fixture_env(launch, state).env(&Program::Gh.env_name(), gh), log)
+    (
+        fixture_env(launch, state).env(&Program::Gh.env_name(), gh),
+        log,
+    )
 }
 
 pub fn regia_binary() -> PathBuf {
-    bin_dir().join(format!("{}{}", regia_identity::BIN_NAME, env::consts::EXE_SUFFIX))
+    bin_dir().join(format!(
+        "{}{}",
+        regia_identity::BIN_NAME,
+        env::consts::EXE_SUFFIX
+    ))
 }
+
+/// How `live-check` starts the Rust side, against the real tracker and the real clock. The prototype side
+/// has no way to be told the day, so this one must not be told it either: a `REGIA_TODAY` left in the
+/// environment would make the two sides count the due dates from different days and the diff would show
+/// the clock, not the code (#559, #435/V6); so would a `REGIA_NOW`, which the CLI reads for the instant (D10).
+/// The engine is forced to the native one: with the dossier named the reads would go to the prototype, and
+/// this side has to be the Rust one.
+pub fn live_rust_launch(binary: &Path, args: &[String], dossier: &Path) -> Launch {
+    // The programs are the ones on PATH, as the prototype's: a `REGIA_GH` left in the shell (a fixture's fake)
+    // would make this side read another tracker than the prototype's (D20).
+    let launch = Program::ALL.iter().fold(
+        regia_exec::harness::launch(binary, args, dossier),
+        |launch, program| launch.without(&program.env_name()),
+    );
+    launch
+        .env(&prototype_env_var("HOME"), dossier)
+        .env(&env_var("ENGINE"), "rust")
+        .without(&env_var("TODAY"))
+        .without(&env_var("NOW"))
+}
+
+/// The prototype side of `live-check`: the dossier is the one named, whatever `REGIA_HOME` holds in the
+/// shell, so both sides read the same tracker (D21).
+pub fn live_python_launch(launch: Launch, dossier: &Path) -> Launch {
+    launch.env(&prototype_env_var("HOME"), dossier)
+}
+
+/// Every `scheme://…` in `text` that does not start with one of the `allowed` prefixes. `text` is a whole
+/// file: the scan does not know keys or values, so a URL in a title, a body or a key counts like one in
+/// a field called `url` (#559, #439/D6). A URL ends at a blank, a quote, a bracket or a backslash.
+pub fn foreign_urls(text: &str, allowed: &[&str]) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut rest = text;
+    let mut consumed = 0;
+    while let Some(at) = rest.find("://") {
+        // The scheme starts after the last character that cannot be in one: past that character's whole
+        // encoding, since a multibyte one (an arrow, an accent) before the URL is text like any other (D19).
+        let scheme_start = text[..consumed + at]
+            .char_indices()
+            .rev()
+            .find(|(_, c)| !(c.is_ascii_alphanumeric() || matches!(c, '+' | '-' | '.')))
+            .map_or(0, |(i, c)| i + c.len_utf8());
+        let after = consumed + at + 3;
+        let end = text[after..]
+            .find(|c: char| {
+                c.is_whitespace()
+                    || matches!(
+                        c,
+                        '"' | '\'' | '<' | '>' | ')' | ']' | '}' | '\\' | ',' | '`'
+                    )
+            })
+            .map_or(text.len(), |i| after + i);
+        let url = &text[scheme_start..end];
+        if !allowed.iter().any(|prefix| url.starts_with(prefix)) {
+            out.push(url.to_owned());
+        }
+        // From the end of the scheme, not of the URL: a second URL inside the first (`https://a/?u=https://b`)
+        // is a URL of its own, and the allowed prefix of the first must not hide it (#559, D6).
+        consumed = after;
+        rest = &text[consumed..];
+    }
+    out
+}
+
+/// Every foreign URL of every file under `dir`, at any depth: the cases, the scenarios the fake `gh` answers
+/// from and `RECORDED.json` alike, since what the repo keeps is all of it. A file that cannot be read is
+/// an error, never an empty text: a scan that skips what it cannot open proves nothing (#559, D7).
+pub fn foreign_urls_in_tree(
+    dir: &Path,
+    allowed: &[&str],
+) -> Result<Vec<(PathBuf, Vec<String>)>, String> {
+    let mut found = Vec::new();
+    let mut entries: Vec<PathBuf> = fs::read_dir(dir)
+        .map_err(|error| format!("{}: {error}", dir.display()))?
+        .map(|entry| {
+            entry
+                .map(|entry| entry.path())
+                .map_err(|error| format!("{}: {error}", dir.display()))
+        })
+        .collect::<Result<_, _>>()?;
+    entries.sort();
+    for path in entries {
+        if path.is_dir() {
+            found.extend(foreign_urls_in_tree(&path, allowed)?);
+        } else {
+            let text = fs::read_to_string(&path)
+                .map_err(|error| format!("{}: {error}", path.display()))?;
+            let mut foreign = foreign_urls(&text, allowed);
+            // A JSON file can write a URL in escapes (`https:\/\/host`, `\u003a`): the text above does not
+            // show it, the decoded keys and strings do (D18).
+            if let Ok(json) = serde_json::from_str::<Value>(&text) {
+                let mut decoded = String::new();
+                json_strings(&json, &mut decoded);
+                for url in foreign_urls(&decoded, allowed) {
+                    if !foreign.contains(&url) {
+                        foreign.push(url);
+                    }
+                }
+            }
+            if !foreign.is_empty() {
+                found.push((path, foreign));
+            }
+        }
+    }
+    Ok(found)
+}
+
+const NEWLINE: char = '\n';
+
+/// Every key and every string of `value`, decoded, one per line.
+fn json_strings(value: &Value, out: &mut String) {
+    match value {
+        Value::String(text) => {
+            out.push_str(text);
+            out.push(NEWLINE);
+        }
+        Value::Array(items) => items.iter().for_each(|item| json_strings(item, out)),
+        Value::Object(object) => {
+            for (key, inner) in object {
+                out.push_str(key);
+                out.push(NEWLINE);
+                json_strings(inner, out);
+            }
+        }
+        _ => {}
+    }
+}
+
+/// The synthetic hosts a fixture may name: the invented tracker, and the URLs the prototype builds on
+/// GitHub from the fixture's owner (`task new`, the origin of `project new`).
+pub const SYNTHETIC_URLS: [&str; 2] = ["https://tracker.invalid/", "https://github.com/example/"];
 
 /// Runs the real binary on `responses` and returns its parsed stdout. The fake's log proves that the
 /// copy named by its absolute path answered.
@@ -805,12 +1167,16 @@ pub fn run_rust(label: &str, args: &[String], responses: &Path) -> Result<Value,
     let (launch, log) = fixture_for_rust(launch, responses, &state);
     let output = launch.run().map_err(|error| error.to_string())?;
     if !output.status.success() {
-        return Err(format!("regia failed: {}", String::from_utf8_lossy(&output.stderr)));
+        return Err(format!(
+            "regia failed: {}",
+            String::from_utf8_lossy(&output.stderr)
+        ));
     }
     if fs::read_to_string(&log).unwrap_or_default().is_empty() {
         return Err("the fake gh at its absolute path was not called".to_owned());
     }
-    serde_json::from_slice(&output.stdout).map_err(|error| format!("regia printed invalid JSON: {error}"))
+    serde_json::from_slice(&output.stdout)
+        .map_err(|error| format!("regia printed invalid JSON: {error}"))
 }
 
 /// A run of the binary on a case.
@@ -839,19 +1205,41 @@ pub struct Replay {
     /// The stdout is JSON, with the dossier's placeholder inside its strings.
     #[serde(default)]
     pub json: bool,
+    /// The folder the stand-in must be started in; not checked when absent (#701).
+    #[serde(default)]
+    pub cwd: Option<String>,
 }
 
 impl Replay {
     /// What the prototype did for `case`, started as the facade starts it: the interpreter's flags,
     /// the script, and the argv the case expects.
     pub fn of(case: &Case) -> Replay {
-        let python = case.spec.python.clone().unwrap_or_else(|| panic!("case {} does not go through the facade", case.name));
+        let python = case
+            .spec
+            .python
+            .clone()
+            .unwrap_or_else(|| panic!("case {} does not go through the facade", case.name));
         let (stdout, json) = match case.recorded() {
-            Recorded::Json(value) => (format!("{}\n", serde_json::to_string_pretty(&value).expect("JSON")), true),
+            Recorded::Json(value) => (
+                format!("{}\n", serde_json::to_string_pretty(&value).expect("JSON")),
+                true,
+            ),
             Recorded::Text(text) => (text, false),
         };
-        let argv = regia_exec::python::FLAGS.iter().map(|flag| (*flag).to_owned()).chain([SCRIPT.to_owned()]).chain(python).collect();
-        Replay { argv, stdout, stderr: case.recorded_stderr(), exit: case.spec.exit, json }
+        let argv = regia_exec::python::FLAGS
+            .iter()
+            .map(|flag| (*flag).to_owned())
+            .chain([SCRIPT.to_owned()])
+            .chain(python)
+            .collect();
+        Replay {
+            argv,
+            stdout,
+            stderr: case.recorded_stderr(),
+            exit: case.spec.exit,
+            json,
+            cwd: None,
+        }
     }
 
     /// The replay of a run whose dossier is `dossier`: its folder where the recording has the placeholder.
@@ -859,7 +1247,10 @@ impl Replay {
         let folder = dossier.display().to_string();
         let stdout = if self.json {
             let value: Value = serde_json::from_str(&self.stdout).expect("the replayed JSON");
-            format!("{}\n", serde_json::to_string_pretty(&place_json(&value, dossier)).expect("JSON"))
+            format!(
+                "{}\n",
+                serde_json::to_string_pretty(&place_json(&value, dossier)).expect("JSON")
+            )
         } else {
             self.stdout.replace(DOSSIER_PLACEHOLDER, &folder)
         };
@@ -880,15 +1271,26 @@ pub fn replay_prototype(state: &Path, replay: &Replay) -> Vec<(String, PathBuf)>
     let dossier = state.join("dossier");
     let script = dossier.join(SCRIPT);
     fs::create_dir_all(script.parent().expect("the script's folder")).expect("the dossier");
-    fs::write(&script, "# The stand-in interpreter replays a recording and never reads this file.\n").expect("the script");
+    fs::write(
+        &script,
+        "# The stand-in interpreter replays a recording and never reads this file.\n",
+    )
+    .expect("the script");
     let dir = state.join("fake-python");
     fs::create_dir_all(&dir).expect("fake interpreter folder");
     let suffix = env::consts::EXE_SUFFIX;
     let source = bin_dir().join(format!("fake-python{suffix}"));
     let copy = dir.join(format!("python{suffix}"));
     place_fake(&source, &copy);
-    fs::write(dir.join(FAKE_PYTHON_SIDECAR), serde_json::to_string(replay).expect("JSON")).expect("the replay");
-    vec![(prototype_env_var("HOME"), dossier), (env_var("PYTHON"), copy)]
+    fs::write(
+        dir.join(FAKE_PYTHON_SIDECAR),
+        serde_json::to_string(replay).expect("JSON"),
+    )
+    .expect("the replay");
+    vec![
+        (prototype_env_var("HOME"), dossier),
+        (env_var("PYTHON"), copy),
+    ]
 }
 
 /// A dossier whose entry point is the real prototype of `dossier` at [`FIXTURE_NOW`], for the binary to
@@ -920,17 +1322,48 @@ pub fn prototype_at_fixture_now(state: &Path, dossier: &Path) -> PathBuf {
 /// The real binary on `case`, with the fake `gh` and the case's state, plus the variables in `extra`.
 /// Its arguments name the folder of the case's dossier, which stays empty: a run on the stand-in
 /// interpreter never reads it.
-pub fn run_case(label: &str, case: &Case, extra: impl FnOnce(&Path) -> Vec<(String, OsString)>) -> CliRun {
+pub fn run_case(
+    label: &str,
+    case: &Case,
+    extra: impl FnOnce(&Path) -> Vec<(String, OsString)>,
+) -> CliRun {
     run_case_in(label, case, false, extra)
 }
 
 /// [`run_case`] on the case's dossier, built as the recording built it, for a run that reaches the
 /// prototype; the run carries the dossier's repo after it.
-pub fn run_case_on_dossier(label: &str, case: &Case, extra: impl FnOnce(&Path) -> Vec<(String, OsString)>) -> CliRun {
+pub fn run_case_on_dossier(
+    label: &str,
+    case: &Case,
+    extra: impl FnOnce(&Path) -> Vec<(String, OsString)>,
+) -> CliRun {
     run_case_in(label, case, true, extra)
 }
 
-fn run_case_in(label: &str, case: &Case, build: bool, extra: impl FnOnce(&Path) -> Vec<(String, OsString)>) -> CliRun {
+/// The variables a run of `case` in `state` is given, in the order they are set: the last one of a name wins.
+/// The case's session variables, then `extra`, then the stand-in for git. The stand-in comes after `extra`,
+/// which may set `PATH` itself (a live run puts the fake `gh` first on the machine's `PATH`, git included):
+/// it must have the last word, or the prototype finds the machine's git where the case says there is none (#666).
+fn case_env(case: &Case, state: &Path, extra: Vec<(String, OsString)>) -> Vec<(String, OsString)> {
+    let mut env: Vec<(String, OsString)> = case
+        .spec
+        .session_env()
+        .into_iter()
+        .map(|(name, value)| (name, value.into()))
+        .collect();
+    env.extend(extra);
+    if let Some(double) = case.spec.dossier.as_ref().and_then(|spec| spec.git_double) {
+        env.extend(git_double_env(state, double));
+    }
+    env
+}
+
+fn run_case_in(
+    label: &str,
+    case: &Case,
+    build: bool,
+    extra: impl FnOnce(&Path) -> Vec<(String, OsString)>,
+) -> CliRun {
     let state = prepare_case_state(label, case);
     let responses = if case.responses_path().is_file() {
         case.responses_path()
@@ -939,29 +1372,43 @@ fn run_case_in(label: &str, case: &Case, build: bool, extra: impl FnOnce(&Path) 
         fs::write(&empty, "{}").expect("empty responses");
         empty
     };
-    let dossier = case.spec.dossier.as_ref().map(|spec| if build { prepare_dossier(&state, spec) } else { dossier_dir(&state) });
-    let args = dossier.as_ref().map_or_else(|| case.spec.args.clone(), |dossier| place_args(&case.spec.args, dossier));
+    let dossier = case.spec.dossier.as_ref().map(|spec| {
+        if build {
+            prepare_dossier(&state, spec)
+        } else {
+            dossier_dir(&state)
+        }
+    });
+    let responses = dossier.as_ref().map_or(responses.clone(), |dossier| {
+        placed_responses(&responses, &state, dossier)
+    });
+    let args = dossier.as_ref().map_or_else(
+        || case.spec.args.clone(),
+        |dossier| place_args(&case.spec.args, dossier),
+    );
     let launch = regia_exec::harness::launch(&regia_binary(), &args, &state);
     let (mut launch, _) = fixture_for_rust(launch, &responses, &state);
-    for (name, value) in case.spec.session_env() {
-        launch = launch.env(&name, value);
-    }
-    if let Some(double) = case.spec.dossier.as_ref().and_then(|spec| spec.git_double) {
-        for (name, value) in git_double_env(&state, double) {
-            launch = launch.env(&name, value);
-        }
-    }
-    for (name, value) in extra(&state) {
+    for (name, value) in case_env(case, &state, extra(&state)) {
         launch = launch.env(&name, value);
     }
     let output = launch.run().expect("run regia");
-    let dossier_after = case.spec.dossier.as_ref().filter(|_| build).and_then(|spec| dossier_after(&state, spec));
+    let dossier_after = case
+        .spec
+        .dossier
+        .as_ref()
+        .filter(|_| build)
+        .and_then(|spec| dossier_after(&state, spec));
     let writes = writes_of_run(&state);
     CliRun {
         exit: output.status.code(),
         stdout: output.stdout,
         stderr: String::from_utf8_lossy(&output.stderr).into_owned(),
-        writes: dossier.as_ref().map_or(writes.clone(), |dossier| writes.iter().map(|write| unplace_json(write, dossier)).collect()),
+        writes: dossier.as_ref().map_or(writes.clone(), |dossier| {
+            writes
+                .iter()
+                .map(|write| unplace_json(write, dossier))
+                .collect()
+        }),
         dossier,
         dossier_after,
         state,
@@ -989,19 +1436,34 @@ pub fn lf(text: &str) -> String {
 pub fn differences(case: &Case, run: &CliRun, writes: Writes) -> Vec<String> {
     let mut out = Vec::new();
     if run.exit != Some(i32::from(case.spec.exit)) {
-        out.push(format!("exit: rust {:?}, python {}; stderr: {}", run.exit, case.spec.exit, run.stderr.trim()));
+        out.push(format!(
+            "exit: rust {:?}, python {}; stderr: {}",
+            run.exit,
+            case.spec.exit,
+            run.stderr.trim()
+        ));
     }
-    let text = |text: &str| run.dossier.as_ref().map_or_else(|| text.to_owned(), |dossier| unplace_text(text, dossier));
+    let text = |text: &str| {
+        run.dossier
+            .as_ref()
+            .map_or_else(|| text.to_owned(), |dossier| unplace_text(text, dossier))
+    };
     if case.spec.same_class_only {
         out.extend(class_differences(case, run));
     } else {
         out.extend(output_differences(case, run, &text));
     }
     if writes == Writes::Compare {
-        let diff = json_diff(&Value::Array(run.writes.clone()), &Value::Array(case.writes()));
+        let diff = json_diff(
+            &Value::Array(run.writes.clone()),
+            &Value::Array(case.writes()),
+        );
         out.extend(diff.into_iter().map(|line| format!("writes {line}")));
         let after = |value: Option<Value>| value.unwrap_or(Value::Null);
-        let diff = json_diff(&after(run.dossier_after.clone()), &after(case.dossier_after()));
+        let diff = json_diff(
+            &after(run.dossier_after.clone()),
+            &after(case.dossier_after()),
+        );
         out.extend(diff.into_iter().map(|line| format!("dossier {line}")));
     }
     out
@@ -1011,25 +1473,51 @@ pub fn differences(case: &Case, run: &CliRun, writes: Writes) -> Vec<String> {
 /// exit code is compared by the caller; what an error says is each side's own.
 pub fn class_differences(case: &Case, run: &CliRun) -> Vec<String> {
     let outcome = |value: &Value| value["dossier"]["outcome"].as_str().map(str::to_owned);
-    let rust = serde_json::from_slice::<Value>(&run.stdout).ok().and_then(|value| outcome(&value));
+    let rust = serde_json::from_slice::<Value>(&run.stdout)
+        .ok()
+        .and_then(|value| outcome(&value));
     let python = match case.recorded() {
-        Recorded::Json(python) => translate_python(&case.command_name(), &python).ok().and_then(|value| outcome(&value)),
+        Recorded::Json(python) => translate_python(&case.command_name(), &python)
+            .ok()
+            .and_then(|value| outcome(&value)),
         Recorded::Text(_) => None,
     };
-    if rust == python { Vec::new() } else { vec![format!("outcome: rust {rust:?}, python {python:?}")] }
+    if rust == python {
+        Vec::new()
+    } else {
+        vec![format!("outcome: rust {rust:?}, python {python:?}")]
+    }
 }
 
 fn output_differences(case: &Case, run: &CliRun, text: &dyn Fn(&str) -> String) -> Vec<String> {
     let mut out = Vec::new();
     match case.recorded() {
-        Recorded::Json(python) => match (serde_json::from_slice::<Value>(&run.stdout), translate_python(&case.command_name(), &python)) {
+        Recorded::Json(python) => match (
+            serde_json::from_slice::<Value>(&run.stdout),
+            translate_python(&case.command_name(), &python),
+        ) {
             (Ok(rust), Ok(python)) => {
-                let rust = run.dossier.as_ref().map_or_else(|| rust.clone(), |dossier| unplace_json(&rust, dossier));
-                let (rust, python) = (generated_holders_as_one_in(&rust), generated_holders_as_one_in(&python));
-                out.extend(json_diff(&rust, &python).into_iter().map(|line| format!("stdout {line}")));
+                let rust = run
+                    .dossier
+                    .as_ref()
+                    .map_or_else(|| rust.clone(), |dossier| unplace_json(&rust, dossier));
+                let (rust, python) = (
+                    generated_holders_as_one_in(&rust),
+                    generated_holders_as_one_in(&python),
+                );
+                out.extend(
+                    json_diff(&rust, &python)
+                        .into_iter()
+                        .map(|line| format!("stdout {line}")),
+                );
             }
-            (Err(error), _) => out.push(format!("stdout: rust printed no JSON ({error}): {}", String::from_utf8_lossy(&run.stdout))),
-            (_, Err(error)) => out.push(format!("stdout: the table does not cover the prototype's output: {error}")),
+            (Err(error), _) => out.push(format!(
+                "stdout: rust printed no JSON ({error}): {}",
+                String::from_utf8_lossy(&run.stdout)
+            )),
+            (_, Err(error)) => out.push(format!(
+                "stdout: the table does not cover the prototype's output: {error}"
+            )),
         },
         Recorded::Text(python) => {
             let rust = generated_holders_as_one(&text(&lf(&String::from_utf8_lossy(&run.stdout))));
@@ -1085,7 +1573,11 @@ pub fn mutation_call(query: &str) -> Option<(String, String)> {
     skip_blank(&text, &mut at);
     let name = Some(read_name(&text, &mut at)).filter(|name| !name.is_empty())?;
     skip_blank(&text, &mut at);
-    let arguments = if text.get(at) == Some(&'(') { skip_arguments(&text, &mut at).ok()? } else { String::new() };
+    let arguments = if text.get(at) == Some(&'(') {
+        skip_arguments(&text, &mut at).ok()?
+    } else {
+        String::new()
+    };
     Some((name, compact(&arguments)))
 }
 
@@ -1115,6 +1607,8 @@ struct Selection {
     alias: Option<String>,
     /// A `name: "…"` argument written in the query, for the fields that pick a value by name.
     by_name: Option<String>,
+    /// The field's arguments, without blanks outside strings: `first:100,after:$after`.
+    arguments: String,
     fragment: bool,
     children: Vec<Selection>,
 }
@@ -1124,14 +1618,20 @@ struct Selection {
 const BY_NAME_FIELD: &str = "fieldValueByName";
 
 fn skip_blank(text: &[char], at: &mut usize) {
-    while text.get(*at).is_some_and(|c| c.is_whitespace() || *c == ',') {
+    while text
+        .get(*at)
+        .is_some_and(|c| c.is_whitespace() || *c == ',')
+    {
         *at += 1;
     }
 }
 
 fn read_name(text: &[char], at: &mut usize) -> String {
     let start = *at;
-    while text.get(*at).is_some_and(|c| c.is_alphanumeric() || *c == '_') {
+    while text
+        .get(*at)
+        .is_some_and(|c| c.is_alphanumeric() || *c == '_')
+    {
         *at += 1;
     }
     text[start..*at].iter().collect()
@@ -1162,7 +1662,11 @@ fn skip_arguments(text: &[char], at: &mut usize) -> Result<String, String> {
 /// The value of a `name: "…"` argument, if the arguments have one written as a string.
 fn name_argument(arguments: &str) -> Option<String> {
     arguments.split(',').find_map(|argument| {
-        let value = argument.trim().strip_prefix("name")?.trim_start().strip_prefix(':')?;
+        let value = argument
+            .trim()
+            .strip_prefix("name")?
+            .trim_start()
+            .strip_prefix(':')?;
         let value = value.trim().strip_prefix('"')?.strip_suffix('"')?;
         Some(value.to_owned())
     })
@@ -1193,7 +1697,14 @@ fn parse_selection(text: &[char], at: &mut usize) -> Result<Vec<Selection>, Stri
                 }
                 *at += 1;
                 let children = parse_selection(text, at)?;
-                out.push(Selection { name, alias: None, by_name: None, fragment: true, children });
+                out.push(Selection {
+                    name,
+                    alias: None,
+                    by_name: None,
+                    arguments: String::new(),
+                    fragment: true,
+                    children,
+                });
             }
             Some(_) => {
                 let mut name = read_name(text, at);
@@ -1212,8 +1723,11 @@ fn parse_selection(text: &[char], at: &mut usize) -> Result<Vec<Selection>, Stri
                     skip_blank(text, at);
                 }
                 let mut by_name = None;
+                let mut arguments = String::new();
                 if text.get(*at) == Some(&'(') {
-                    by_name = name_argument(&skip_arguments(text, at)?);
+                    let written = skip_arguments(text, at)?;
+                    by_name = name_argument(&written);
+                    arguments = compact(&written);
                     skip_blank(text, at);
                 }
                 let mut children = Vec::new();
@@ -1221,7 +1735,14 @@ fn parse_selection(text: &[char], at: &mut usize) -> Result<Vec<Selection>, Stri
                     *at += 1;
                     children = parse_selection(text, at)?;
                 }
-                out.push(Selection { name, alias, by_name, fragment: false, children });
+                out.push(Selection {
+                    name,
+                    alias,
+                    by_name,
+                    arguments,
+                    fragment: false,
+                    children,
+                });
             }
         }
     }
@@ -1229,9 +1750,11 @@ fn parse_selection(text: &[char], at: &mut usize) -> Result<Vec<Selection>, Stri
 
 fn project(selections: &[Selection], value: &Value, optional: bool) -> Result<Value, String> {
     match value {
-        Value::Array(items) => {
-            items.iter().map(|item| project(selections, item, optional)).collect::<Result<Vec<_>, _>>().map(Value::Array)
-        }
+        Value::Array(items) => items
+            .iter()
+            .map(|item| project(selections, item, optional))
+            .collect::<Result<Vec<_>, _>>()
+            .map(Value::Array),
         Value::Object(object) => {
             let mut out = serde_json::Map::new();
             for selection in selections {
@@ -1242,7 +1765,10 @@ fn project(selections: &[Selection], value: &Value, optional: bool) -> Result<Va
                     }
                     continue;
                 }
-                let key = selection.alias.clone().unwrap_or_else(|| selection.name.clone());
+                let key = selection
+                    .alias
+                    .clone()
+                    .unwrap_or_else(|| selection.name.clone());
                 let found = match (&selection.by_name, object.get(&selection.name)) {
                     (Some(field), Some(values)) if selection.name == BY_NAME_FIELD => {
                         Some(values.get(field).cloned().unwrap_or(Value::Null))
@@ -1250,14 +1776,31 @@ fn project(selections: &[Selection], value: &Value, optional: bool) -> Result<Va
                     (_, found) => found.cloned(),
                 };
                 match found {
+                    // An object or a list of objects with no selection set: the real API refuses the query, and
+                    // copying the whole fixture value would let it through (D14).
                     Some(inner) if selection.children.is_empty() => {
+                        if inner.is_object()
+                            || inner
+                                .as_array()
+                                .is_some_and(|items| items.iter().any(Value::is_object))
+                        {
+                            return Err(format!(
+                                "`{}` is an object and the query selects nothing in it",
+                                selection.name
+                            ));
+                        }
                         out.insert(key, inner);
                     }
                     Some(inner) => {
                         out.insert(key, project(&selection.children, &inner, false)?);
                     }
                     None if optional => {}
-                    None => return Err(format!("the query selects `{}`, unknown to the fixture", selection.name)),
+                    None => {
+                        return Err(format!(
+                            "the query selects `{}`, unknown to the fixture",
+                            selection.name
+                        ));
+                    }
                 }
             }
             Ok(Value::Object(out))
@@ -1266,9 +1809,8 @@ fn project(selections: &[Selection], value: &Value, optional: bool) -> Result<Va
     }
 }
 
-/// What a GraphQL server would return for `query` on `value`: only the selected fields, and an error
-/// on a field that does not exist.
-pub fn project_query(query: &str, value: &Value) -> Result<Value, String> {
+/// The selection set of a query's root, after its keyword and its variables.
+fn parse_root(query: &str) -> Result<Vec<Selection>, String> {
     let text: Vec<char> = query.chars().collect();
     let mut at = 0;
     skip_blank(&text, &mut at);
@@ -1288,7 +1830,227 @@ pub fn project_query(query: &str, value: &Value) -> Result<Value, String> {
         return Err("the query has no selection set".to_owned());
     }
     at += 1;
-    project(&parse_selection(&text, &mut at)?, value, false)
+    parse_selection(&text, &mut at)
+}
+
+/// What a GraphQL server would return for `query` on `value`: only the selected fields, and an error
+/// on a field that does not exist.
+pub fn project_query(query: &str, value: &Value) -> Result<Value, String> {
+    project(&parse_root(query)?, value, false)
+}
+
+/// The pagination the prototype's queries ask for, by the path of the connection from the root of the
+/// query (the names of the fields, with fragments and aliases left out), and what each path may carry: the
+/// arguments `first`, `last` and `after`, written as the query writes them. A connection with one of those
+/// arguments that is not here is refused, and so is one with other values: a query that reads one
+/// `projectItems` where the prototype reads five would pass a fixture of one item, and so would one that
+/// drops its cursor (#559, #435/V4, #439/D2). Where the prototype and the product ask differently, each
+/// form is here with its reason.
+const CONNECTIONS: &[(&str, &[&str])] = &[
+    // The list of the issues, as the brief reads it, and the history of a label's Status.
+    ("repository.issues", &["first:100,after:$after"]),
+    ("repository.issues.nodes.labels", &["first:20"]),
+    ("repository.issues.nodes.subIssues", &["first:50"]),
+    ("repository.issues.nodes.blockedBy", &["first:20"]),
+    // Both sides read the first five items of an issue: an issue in more Projects than that does not show
+    // its status. The limit is the prototype's, and shared (#439/D2).
+    ("repository.issues.nodes.projectItems", &["first:5"]),
+    // Only the product reads the fields of an item as a list, to find the status by its id; the prototype
+    // asks `fieldValueByName`.
+    (
+        "repository.issues.nodes.projectItems.nodes.fieldValues",
+        &["first:50"],
+    ),
+    ("repository.issues.nodes.timelineItems", &["first:50"]),
+    ("repository.issues.nodes.comments", &["last:20"]),
+    // One issue's connections, read a page at a time. The comments' cursor is `$c` in the prototype's
+    // `commenti_issue`, `$after` in the product's; `subIssues(first:1)` only counts. The prototype's precheck reads
+    // an issue's last hundred comments in one go (`TrackerGh.commenti`).
+    ("repository.issue.blockedBy", &["first:100,after:$after"]),
+    (
+        "repository.issue.subIssues",
+        &["first:100,after:$after", "first:1"],
+    ),
+    (
+        "repository.issue.comments",
+        &["first:100,after:$after", "first:100,after:$c", "last:100"],
+    ),
+    // `init`: the Projects of an owner, with their fields.
+    ("repositoryOwner.projectsV2", &["first:50,after:$after"]),
+    ("repositoryOwner.projectsV2.nodes.fields", &["first:50"]),
+    // A node by its id: an issue's items, or a Project's fields and items.
+    ("node.projectItems", &["first:10"]),
+    ("node.fields", &["first:50"]),
+    ("node.items", &["first:100,after:$after"]),
+    ("node.items.nodes.content.labels", &["first:30"]),
+];
+
+/// The connections the prototype reads as one page with no cursor, each with the filter that marks that read: the
+/// precheck's recent comments of a project, the hundred issues updated last (#393 of the dossier). Any other read
+/// of the same path still needs its cursor.
+const ONE_PAGE: &[(&str, &str, &str)] = &[(
+    "repository.issues",
+    "first:100",
+    "filterBy:{since:$s,labels:[$e],states:[OPEN,CLOSED]}",
+)];
+
+/// The types a fragment may be on, by the path of the field it is inside. A fragment on another type
+/// selects nothing on the real API, and the fake answers its fields anyway: without this a wrong type
+/// would pass.
+const FRAGMENTS: &[(&str, &[&str])] = &[
+    ("node", &["Issue", "ProjectV2"]),
+    ("repositoryOwner", &["User", "Organization"]),
+    (
+        "repositoryOwner.projectsV2.nodes.fields.nodes",
+        &["ProjectV2FieldCommon", "ProjectV2SingleSelectField"],
+    ),
+    (
+        "node.fields.nodes",
+        &["ProjectV2FieldCommon", "ProjectV2SingleSelectField"],
+    ),
+    (
+        "repositoryOwner.projectsV2.nodes.field",
+        &["ProjectV2SingleSelectField"],
+    ),
+    (
+        "repository.issues.nodes.projectItems.nodes.fieldValues.nodes",
+        &["ProjectV2ItemFieldSingleSelectValue"],
+    ),
+    (
+        "repository.issues.nodes.projectItems.nodes.fieldValues.nodes.field",
+        &["ProjectV2SingleSelectField"],
+    ),
+    (
+        "repository.issues.nodes.projectItems.nodes.fieldValueByName",
+        &["ProjectV2ItemFieldSingleSelectValue"],
+    ),
+    (
+        "repository.issues.nodes.timelineItems.nodes",
+        &["ProjectV2ItemStatusChangedEvent"],
+    ),
+    ("node.items.nodes.content", &["Issue"]),
+    (
+        "node.items.nodes.fieldValueByName",
+        &["ProjectV2ItemFieldSingleSelectValue"],
+    ),
+];
+
+/// `first`, `last` and `after` of `arguments`, in the order written, as `first:100,after:$after`. The rest
+/// (`states`, `orderBy`, `filterBy`) is checked where it matters.
+fn pagination_of(arguments: &str) -> String {
+    let (mut parts, mut depth, mut quoted, mut start) = (Vec::new(), 0, false, 0);
+    for (at, c) in arguments.char_indices() {
+        match c {
+            '"' => quoted = !quoted,
+            '{' | '[' | '(' if !quoted => depth += 1,
+            '}' | ']' | ')' if !quoted => depth -= 1,
+            ',' if !quoted && depth == 0 => {
+                parts.push(&arguments[start..at]);
+                start = at + 1;
+            }
+            _ => {}
+        }
+    }
+    parts.push(&arguments[start..]);
+    parts.retain(|part| {
+        ["first:", "last:", "after:", "before:"]
+            .iter()
+            .any(|key| part.starts_with(key))
+    });
+    parts.join(",")
+}
+
+fn check_selections(selections: &[Selection], path: &str) -> Result<(), String> {
+    let join = |name: &str| {
+        if path.is_empty() {
+            name.to_owned()
+        } else {
+            format!("{path}.{name}")
+        }
+    };
+    for selection in selections {
+        if selection.fragment {
+            let allowed = FRAGMENTS
+                .iter()
+                .find(|(at, _)| *at == path)
+                .map(|(_, types)| *types);
+            if !allowed.is_some_and(|types| types.contains(&selection.name.as_str())) {
+                return Err(format!(
+                    "a fragment on {} inside `{path}`, which the prototype never has",
+                    selection.name
+                ));
+            }
+            check_selections(&selection.children, path)?;
+            continue;
+        }
+        let here = join(&selection.name);
+        // The repository and the owner a query reads are the ones its variables name, in that order: with
+        // `owner:$r,name:$o` the fixture would answer for a repo that is not the tracker (D16).
+        let root_arguments = match (path.is_empty(), selection.name.as_str()) {
+            (true, "repository") => Some("owner:$o,name:$r"),
+            (true, "repositoryOwner") => Some("login:$o"),
+            _ => None,
+        };
+        if let Some(wanted) = root_arguments
+            && selection.arguments != wanted
+        {
+            return Err(format!(
+                "`{here}` is read with `{}`, the prototype reads it with `{wanted}`",
+                selection.arguments
+            ));
+        }
+        let pagination = pagination_of(&selection.arguments);
+        let allowed = CONNECTIONS
+            .iter()
+            .find(|(at, _)| *at == here)
+            .map(|(_, forms)| *forms);
+        // A path of the table is a connection, and the prototype never reads one whole: `labels{...}` with no
+        // `first` would pass as a connection the prototype reads, and the real API refuses it (#559, D1).
+        if pagination.is_empty() && allowed.is_some() {
+            return Err(format!(
+                "`{here}` is a connection read with no pagination, the prototype reads it with {:?}",
+                allowed.unwrap_or_default()
+            ));
+        }
+        let one_page = ONE_PAGE.iter().any(|(at, form, filter)| {
+            *at == here && pagination == *form && selection.arguments.contains(filter)
+        });
+        if !pagination.is_empty() && !one_page {
+            let Some(forms) = allowed else {
+                return Err(format!(
+                    "`{here}({pagination})` is a connection the prototype does not read"
+                ));
+            };
+            if !forms.contains(&pagination.as_str()) {
+                return Err(format!(
+                    "`{here}` is read with `{pagination}`, the prototype reads it with {forms:?}"
+                ));
+            }
+            // A page read needs to say whether there is another: without them the loop would stop at the first.
+            if pagination.contains("after:") {
+                let selected = |name: &str| {
+                    selection.children.iter().any(|child| {
+                        child.name == "pageInfo"
+                            && child.children.iter().any(|field| field.name == name)
+                    })
+                };
+                if !selected("hasNextPage") || !selected("endCursor") {
+                    return Err(format!(
+                        "`{here}` has a cursor and does not select pageInfo{{hasNextPage endCursor}}"
+                    ));
+                }
+            }
+        }
+        check_selections(&selection.children, &here)?;
+    }
+    Ok(())
+}
+
+/// Refuses a query that does not read the connections as the prototype does: another `first`, a cursor
+/// dropped, a connection the prototype never reads, a fragment on another type, a page that does not say
+/// whether it has a next one. For the fake `gh`, on every query that is not a mutation.
+pub fn check_connections(query: &str) -> Result<(), String> {
+    check_selections(&parse_root(query)?, "")
 }
 
 /// Differences as JSON paths. Object key order does not count; array order does, because the order
@@ -1314,7 +2076,11 @@ fn diff_at(path: &str, left: &Value, right: &Value, out: &mut Vec<String>) {
         }
         (Value::Array(a), Value::Array(b)) => {
             if a.len() != b.len() {
-                out.push(format!("{path}: rust has {} items, python {}", a.len(), b.len()));
+                out.push(format!(
+                    "{path}: rust has {} items, python {}",
+                    a.len(),
+                    b.len()
+                ));
             }
             for (i, (x, y)) in a.iter().zip(b).enumerate() {
                 diff_at(&format!("{path}[{i}]"), x, y, out);
@@ -1322,5 +2088,92 @@ fn diff_at(path: &str, left: &Value, right: &Value, out: &mut Vec<String>) {
         }
         (a, b) if a != b => out.push(format!("{path}: rust {a}, python {b}")),
         _ => {}
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn case_with(git_double: &str) -> Case {
+        let spec = json!({"args": ["checkpoint"], "dossier": {"git_double": git_double}});
+        Case {
+            family: "checkpoint".to_owned(),
+            name: format!("git-double-{git_double}"),
+            dir: PathBuf::new(),
+            spec: serde_json::from_value(spec).expect("a case with a stand-in for git"),
+        }
+    }
+
+    /// The value the run ends up with: the last entry of `name` wins, as in `Launch::env`.
+    fn last(env: &[(String, OsString)], name: &str) -> OsString {
+        env.iter()
+            .rev()
+            .find(|(key, _)| key == name)
+            .map(|(_, value)| value.clone())
+            .unwrap_or_else(|| panic!("{name} is not set"))
+    }
+
+    /// `extra` setting `PATH`, as the live run of `tests/facade.rs` does, must not take the stand-in for git
+    /// away (#666/V2): the last `PATH` of the run is the one of the stand-in, whichever the double.
+    #[test]
+    fn the_stand_in_for_git_has_the_last_word_over_a_path_set_by_extra() {
+        let marker = PathBuf::from("a-folder-of-extra-only");
+        for (double, label) in [
+            (GitDouble::Missing, "missing"),
+            (GitDouble::Timeout, "timeout"),
+        ] {
+            let case = case_with(label);
+            let state = prepare_case_state(&format!("env-{label}"), &case);
+            let extra = vec![(
+                "PATH".to_owned(),
+                env::join_paths([marker.clone()]).expect("PATH"),
+            )];
+            let env = case_env(&case, &state, extra);
+
+            let path = last(&env, "PATH");
+            let folders: Vec<PathBuf> = env::split_paths(&path).collect();
+            assert!(
+                !folders.contains(&marker),
+                "{label}: the PATH of extra won: {path:?}"
+            );
+            assert!(
+                folders.contains(&fake_gh_dir()),
+                "{label}: the fake gh is not on PATH: {path:?}"
+            );
+            let fake_git_dir = state.join("fake-git");
+            match double {
+                GitDouble::Timeout => assert_eq!(
+                    folders.first(),
+                    Some(&fake_git_dir),
+                    "{label}: the fake git is not first: {path:?}"
+                ),
+                GitDouble::Missing => assert!(
+                    !folders.contains(&fake_git_dir),
+                    "{label}: a git folder where there is none: {path:?}"
+                ),
+            }
+            let git = fake_git_dir.join(format!("git{}", env::consts::EXE_SUFFIX));
+            assert_eq!(
+                last(&env, &Program::Git.env_name()),
+                OsString::from(git),
+                "{label}: REGIA_GIT"
+            );
+        }
+    }
+
+    /// Without a stand-in, `extra` keeps its `PATH`: the order only matters for a case with a double.
+    #[test]
+    fn a_case_without_a_double_keeps_the_path_of_extra() {
+        let case = Case {
+            family: "checkpoint".to_owned(),
+            name: "no-double".to_owned(),
+            dir: PathBuf::new(),
+            spec: serde_json::from_value(json!({"args": ["checkpoint"]})).expect("a case"),
+        };
+        let state = prepare_case_state("env-no-double", &case);
+        let extra = vec![("PATH".to_owned(), OsString::from("only-extra"))];
+        let env = case_env(&case, &state, extra);
+        assert_eq!(last(&env, "PATH"), OsString::from("only-extra"));
     }
 }

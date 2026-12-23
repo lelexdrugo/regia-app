@@ -26,7 +26,12 @@ pub enum SurfaceKind {
 }
 
 impl SurfaceKind {
-    pub const ALL: [SurfaceKind; 4] = [SurfaceKind::Cli, SurfaceKind::Orca, SurfaceKind::Auto, SurfaceKind::Dry];
+    pub const ALL: [SurfaceKind; 4] = [
+        SurfaceKind::Cli,
+        SurfaceKind::Orca,
+        SurfaceKind::Auto,
+        SurfaceKind::Dry,
+    ];
 
     pub fn id(self) -> &'static str {
         match self {
@@ -60,7 +65,9 @@ pub enum LaunchError {
 
 impl LaunchError {
     pub fn before(reason: impl Into<String>) -> LaunchError {
-        LaunchError::BeforeEffect(FailedBeforeEffect { reason: reason.into() })
+        LaunchError::BeforeEffect(FailedBeforeEffect {
+            reason: reason.into(),
+        })
     }
 
     pub fn before_effect(&self) -> bool {
@@ -77,8 +84,16 @@ impl Label {
     pub fn parse(text: &str) -> Result<Label, LaunchError> {
         let valid = text.len() <= 64
             && text.starts_with(|c: char| c.is_ascii_lowercase() || c.is_ascii_digit())
-            && text.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-');
-        if valid { Ok(Label(text.to_owned())) } else { Err(LaunchError::before("invalid project id: lowercase letters, digits and dashes")) }
+            && text
+                .chars()
+                .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-');
+        if valid {
+            Ok(Label(text.to_owned()))
+        } else {
+            Err(LaunchError::before(
+                "invalid project id: lowercase letters, digits and dashes",
+            ))
+        }
     }
 
     pub fn as_str(&self) -> &str {
@@ -92,7 +107,9 @@ pub fn resolved_folder(folder: &Path) -> Result<PathBuf, LaunchError> {
     if !folder.is_dir() {
         return Err(LaunchError::before("the folder does not exist"));
     }
-    let canonical = folder.canonicalize().map_err(|error| LaunchError::before(format!("cannot resolve the folder: {error}")))?;
+    let canonical = folder
+        .canonicalize()
+        .map_err(|error| LaunchError::before(format!("cannot resolve the folder: {error}")))?;
     Ok(plain(canonical))
 }
 
@@ -102,6 +119,22 @@ fn plain(path: PathBuf) -> PathBuf {
         Some(rest) if rest.as_bytes().get(1) == Some(&b':') => PathBuf::from(rest),
         _ => path,
     }
+}
+
+/// The prompt in a file, as the prototype reads it: Python's `Path.read_text(encoding="utf-8")` is a
+/// text-mode read, whose universal newlines turn `\r\n` and a lone `\r` into `\n`. The agent gets the
+/// same prompt on every platform; `--prompt` on the command line is not read this way and stays as
+/// written.
+///
+/// # Errors
+///
+/// The file cannot be read, or is not UTF-8.
+pub fn read_prompt_file(path: &Path) -> std::io::Result<String> {
+    Ok(universal_newlines(&std::fs::read_to_string(path)?))
+}
+
+fn universal_newlines(text: &str) -> String {
+    text.replace("\r\n", "\n").replace('\r', "\n")
 }
 
 /// A launch, described by the service and consumed by a surface. It holds no argv.
@@ -122,7 +155,12 @@ pub struct LaunchRequest {
 
 impl LaunchRequest {
     /// The checks the prototype makes before any effect.
-    pub fn new(service: ServiceId, label: &str, folder: &Path, prompt: &str) -> Result<LaunchRequest, LaunchError> {
+    pub fn new(
+        service: ServiceId,
+        label: &str,
+        folder: &Path,
+        prompt: &str,
+    ) -> Result<LaunchRequest, LaunchError> {
         let label = Label::parse(label)?;
         if prompt.trim().is_empty() {
             return Err(LaunchError::before("empty prompt"));
@@ -202,7 +240,7 @@ pub struct Receipt {
     /// was not found; the workspace; how the session shows in the app; and the marker, the start of
     /// what the agent got, by which its session is found again.
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub orca_session: Option<String>,
+    pub host_session: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub workspace: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -216,7 +254,10 @@ impl Receipt {
         Receipt {
             surface,
             service: request.service,
-            model: request.model.as_ref().map(|model| model.as_str().to_owned()),
+            model: request
+                .model
+                .as_ref()
+                .map(|model| model.as_str().to_owned()),
             effort: request.effort.map(|effort| effort.as_str()),
             session: None,
             transcript: None,
@@ -228,7 +269,7 @@ impl Receipt {
             resume: None,
             warnings: Vec::new(),
             request: None,
-            orca_session: None,
+            host_session: None,
             workspace: None,
             visible: None,
             marker: None,
@@ -265,7 +306,10 @@ impl Dry {
     }
 
     pub fn requests(&self) -> Vec<Value> {
-        self.requests.lock().map(|requests| requests.clone()).unwrap_or_default()
+        self.requests
+            .lock()
+            .map(|requests| requests.clone())
+            .unwrap_or_default()
     }
 }
 
@@ -299,7 +343,11 @@ pub fn launch_with_fallback(
     match first.launch(request) {
         Err(LaunchError::BeforeEffect(failed)) => {
             let mut receipt = then.launch(request)?;
-            receipt.warnings.push(format!("{} unavailable, used {}: {failed}", first.kind().id(), receipt.surface.id()));
+            receipt.warnings.push(format!(
+                "{} unavailable, used {}: {failed}",
+                first.kind().id(),
+                receipt.surface.id()
+            ));
             Ok(receipt)
         }
         other => other,
@@ -328,7 +376,13 @@ mod tests {
     }
 
     fn request() -> LaunchRequest {
-        LaunchRequest::new(ServiceId::Claude, "trial", &std::env::current_dir().unwrap(), "do the step").unwrap()
+        LaunchRequest::new(
+            ServiceId::Claude,
+            "trial",
+            &std::env::current_dir().unwrap(),
+            "do the step",
+        )
+        .unwrap()
     }
 
     #[test]
@@ -341,11 +395,16 @@ mod tests {
             ("trial", here.clone(), "  "),
             ("trial", here.join("does-not-exist"), "p"),
         ] {
-            let refused = LaunchRequest::new(ServiceId::Claude, label, &folder, prompt).unwrap_err();
+            let refused =
+                LaunchRequest::new(ServiceId::Claude, label, &folder, prompt).unwrap_err();
             assert!(refused.before_effect(), "{label:?} {prompt:?}");
         }
         let folder = request().folder;
-        assert!(folder.is_absolute() && !folder.to_string_lossy().starts_with(r"\\?\"), "{}", folder.display());
+        assert!(
+            folder.is_absolute() && !folder.to_string_lossy().starts_with(r"\\?\"),
+            "{}",
+            folder.display()
+        );
     }
 
     /// The prototype's `auto`: a fallback only before any effect, with the reason in the receipt.
@@ -355,19 +414,51 @@ mod tests {
         let before = Failing(LaunchError::before("not reachable"), Mutex::new(0));
         let receipt = launch_with_fallback(&before, &dry, &request()).unwrap();
         assert_eq!(receipt.surface, SurfaceKind::Dry);
-        assert!(receipt.warnings.iter().any(|warning| warning.contains("not reachable")), "{:?}", receipt.warnings);
+        assert!(
+            receipt
+                .warnings
+                .iter()
+                .any(|warning| warning.contains("not reachable")),
+            "{:?}",
+            receipt.warnings
+        );
 
-        let after = Failing(LaunchError::AfterEffect("launch refused".to_owned()), Mutex::new(0));
+        let after = Failing(
+            LaunchError::AfterEffect("launch refused".to_owned()),
+            Mutex::new(0),
+        );
         let error = launch_with_fallback(&after, &dry, &request()).unwrap_err();
         assert_eq!(error, LaunchError::AfterEffect("launch refused".to_owned()));
-        assert_eq!(dry.requests().len(), 1, "the second surface ran only for the first case");
-        assert_eq!((*before.1.lock().unwrap(), *after.1.lock().unwrap()), (1, 1));
+        assert_eq!(
+            dry.requests().len(),
+            1,
+            "the second surface ran only for the first case"
+        );
+        assert_eq!(
+            (*before.1.lock().unwrap(), *after.1.lock().unwrap()),
+            (1, 1)
+        );
+    }
+
+    #[test]
+    fn universal_newlines_turn_crlf_and_a_lone_cr_into_lf() {
+        assert_eq!(
+            universal_newlines("a\r\nb\rc\nd\r\r\ne\r"),
+            "a\nb\nc\nd\n\ne\n"
+        );
+        assert_eq!(universal_newlines("no break"), "no break");
     }
 
     #[test]
     fn plain_drops_only_the_verbatim_prefix_of_a_drive() {
-        assert_eq!(plain(PathBuf::from(r"\\?\C:\Users\x")), PathBuf::from(r"C:\Users\x"));
-        assert_eq!(plain(PathBuf::from(r"\\?\UNC\server\share")), PathBuf::from(r"\\?\UNC\server\share"));
+        assert_eq!(
+            plain(PathBuf::from(r"\\?\C:\Users\x")),
+            PathBuf::from(r"C:\Users\x")
+        );
+        assert_eq!(
+            plain(PathBuf::from(r"\\?\UNC\server\share")),
+            PathBuf::from(r"\\?\UNC\server\share")
+        );
         assert_eq!(plain(PathBuf::from("/home/x")), PathBuf::from("/home/x"));
     }
 }

@@ -5,7 +5,7 @@
 use std::collections::BTreeMap;
 
 use regia_core::{Brief, BriefTask, Status, normalize_title};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 /// What the webview needs before it draws anything: the threat model's `get_app_info` (§3.4).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -21,8 +21,28 @@ pub struct AppInfo {
     pub smoke: bool,
 }
 
+/// What a check for updates found (`check_for_update`, #812, #834). The webview hears no URL, no manifest and no
+/// package: only whether a newer version is ready, and which.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(tag = "kind", rename_all = "snake_case")]
+// A smoke build answers `Unavailable` only: it proves the webview without the network.
+#[cfg_attr(feature = "smoke", allow(dead_code))]
+pub enum UpdateCheck {
+    /// No release newer than this build.
+    UpToDate,
+    /// A newer release is downloaded and waits for «Restart to update» (`install_update`).
+    Ready { version: String },
+    /// A round was running already: the check at start, or an earlier click.
+    Busy,
+    /// This build has no update key, as a development or smoke build.
+    Unavailable,
+    /// The check or the install did not happen, in the core's words.
+    Failed { reason: String },
+}
+
 /// The contract's status ids, as the core names them.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "snake_case")]
 pub enum StatusView {
@@ -101,14 +121,19 @@ pub struct BriefView {
     pub outside_tracker: BTreeMap<String, OutsideTrackerView>,
     /// The sections of the contract this build does not produce: the view says so, instead of an all-clear.
     pub not_ported: Vec<String>,
+    /// The decisions taken in the app today, from the decisions' journal (#477): what was chosen, and what was written.
+    pub done_today: Vec<DoneView>,
 }
 
 pub use sections::*;
 
 /// The three sections the brief reads from this machine, in the contract's shape (`brief.toml` of the facade).
 /// The core produces none of them yet, and names them in `not_ported`; #450 (F15) ports them. The view keeps only
-/// the fields it shows.
-#[expect(dead_code, reason = "nothing builds these until the core reads the sections, #450 (F15)")]
+/// the fields it shows. The console builds the controller's and the dossiers' already, from the same sources (#481).
+#[expect(
+    dead_code,
+    reason = "nothing builds the outside-tracker section until the core reads it, #450 (F15)"
+)]
 mod sections {
     use serde::Serialize;
 
@@ -177,6 +202,10 @@ mod sections {
         DetachedHead,
         GitFailed,
         NotPushed,
+        /// A worker's branch with commits neither the remote nor the main branch has.
+        BranchNotPushed,
+        /// A product the registry names with no clone on this machine.
+        ProductWithoutClone,
     }
 
     /// A project's commitments that seem to be outside the tracker: the first `items`, of `total`.
@@ -201,8 +230,313 @@ mod sections {
     }
 }
 
+/// The console (#481, F38): the controller's state, what it did, and what it left for the owner.
+mod console_views {
+    use serde::{Deserialize, Serialize};
+
+    use super::{ControllerView, DossierView};
+
+    /// The controller as the console shows it: `get_controller_status`, and the head of every `get_console_feed`.
+    #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+    #[cfg_attr(test, derive(ts_rs::TS))]
+    pub struct ControllerStatusView {
+        pub state: ControllerStateView,
+        /// A single round is running.
+        pub round: bool,
+        /// The controller was asked to stop and finishes its round: then it releases the lock.
+        pub stopping: bool,
+        /// When the owner consented to the workers' permission mode; `null` without a consent to the current one.
+        pub consent_at: Option<String>,
+        /// The workers' permission mode: each service and the flag it starts with.
+        pub permissions: Vec<PermissionView>,
+        /// The other controller whose lock stopped the last start.
+        pub blocked_by: Option<String>,
+        /// Why the controller stopped by itself, or what it could not write.
+        pub error: Option<String>,
+        /// Minutes between two rounds.
+        pub minutes: u64,
+        /// The agent of a step, as the policy assigns it; `null` when the settings do not read.
+        pub agent: Option<AgentView>,
+    }
+
+    #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+    #[cfg_attr(test, derive(ts_rs::TS))]
+    #[serde(rename_all = "snake_case")]
+    pub enum ControllerStateView {
+        Off,
+        On,
+        Paused,
+        /// On, but another controller holds the lock: nothing runs here.
+        Blocked,
+        /// On, but it stopped with an error.
+        Failed,
+    }
+
+    #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+    #[cfg_attr(test, derive(ts_rs::TS))]
+    pub struct PermissionView {
+        pub service: String,
+        pub flag: String,
+    }
+
+    #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+    #[cfg_attr(test, derive(ts_rs::TS))]
+    pub struct AgentView {
+        pub service: String,
+        pub model: Option<String>,
+        pub effort: Option<String>,
+    }
+
+    /// What `set_controller_state` asks. Starting, resuming and a round ask the native confirmation first.
+    #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+    #[cfg_attr(test, derive(ts_rs::TS))]
+    #[serde(rename_all = "snake_case")]
+    pub enum ControllerAction {
+        Start,
+        Pause,
+        Resume,
+        Stop,
+        Round,
+    }
+
+    /// A word of the controller's files: the format's English name of it, which the console says through its
+    /// catalog, and the word as written, for the details. A word the format does not know has no name.
+    #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+    #[cfg_attr(test, derive(ts_rs::TS))]
+    pub struct WordView {
+        pub name: Option<String>,
+        pub word: String,
+    }
+
+    #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+    #[cfg_attr(test, derive(ts_rs::TS))]
+    #[serde(rename_all = "snake_case")]
+    pub enum RoundKind {
+        Tick,
+        Failed,
+        Wakeup,
+    }
+
+    /// A line of the controller's log.
+    #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+    #[cfg_attr(test, derive(ts_rs::TS))]
+    pub struct RoundView {
+        pub kind: RoundKind,
+        pub t: Option<String>,
+        pub round: Option<i64>,
+        pub decision: Option<WordView>,
+        pub precheck: Option<PrecheckView>,
+        pub projects: Vec<ProjectRowView>,
+        pub launched: Vec<LaunchView>,
+        pub error: Option<String>,
+        pub budget_alarm: bool,
+        /// A round that failed, or whose precheck or launch did: the failures' badge counts it (N20).
+        pub failure: bool,
+    }
+
+    #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+    #[cfg_attr(test, derive(ts_rs::TS))]
+    pub struct PrecheckView {
+        pub exit: Option<i64>,
+        pub outcome: Option<WordView>,
+        pub reason: Option<WordView>,
+        pub error: Option<String>,
+    }
+
+    /// A project a round looked at, and what it did with it.
+    #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+    #[cfg_attr(test, derive(ts_rs::TS))]
+    pub struct ProjectRowView {
+        pub project: String,
+        pub outcome: Option<WordView>,
+        pub reason: Option<WordView>,
+        pub action: Option<WordView>,
+        pub error: Option<String>,
+    }
+
+    #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+    #[cfg_attr(test, derive(ts_rs::TS))]
+    pub struct LaunchView {
+        pub project: Option<String>,
+        pub adapter: Option<String>,
+        pub agent: Option<String>,
+        pub model: Option<String>,
+        pub effort: Option<String>,
+    }
+
+    /// What the owner did to the controller, as the journal keeps it (#439/D14).
+    #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+    #[cfg_attr(test, derive(ts_rs::TS))]
+    pub struct JournalView {
+        pub t: String,
+        pub action: JournalAction,
+        pub outcome: JournalOutcome,
+        pub detail: Option<String>,
+        /// The consent was given with this action.
+        pub consent: bool,
+    }
+
+    #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+    #[cfg_attr(test, derive(ts_rs::TS))]
+    #[serde(rename_all = "snake_case")]
+    pub enum JournalAction {
+        Start,
+        Pause,
+        Resume,
+        Stop,
+        Round,
+        Quit,
+    }
+
+    #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+    #[cfg_attr(test, derive(ts_rs::TS))]
+    #[serde(rename_all = "snake_case")]
+    pub enum JournalOutcome {
+        Done,
+        NotConfirmed,
+        Blocked,
+        NotNow,
+        Failed,
+    }
+
+    /// A step of the controller's registry, with its agent.
+    #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+    #[cfg_attr(test, derive(ts_rs::TS))]
+    pub struct StepView {
+        pub project: Option<String>,
+        pub agent: Option<String>,
+        pub model: Option<String>,
+        pub effort: Option<String>,
+        pub adapter: Option<String>,
+        pub state: Option<WordView>,
+        pub started: Option<String>,
+        pub updated: Option<String>,
+    }
+
+    #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+    #[cfg_attr(test, derive(ts_rs::TS))]
+    pub struct LockRowView {
+        pub project: String,
+        /// The controller's own lock.
+        pub controller: bool,
+        pub state: LockState,
+        pub holder: Option<String>,
+        pub expires_in_s: Option<i64>,
+    }
+
+    #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+    #[cfg_attr(test, derive(ts_rs::TS))]
+    #[serde(rename_all = "snake_case")]
+    pub enum LockState {
+        Free,
+        Held,
+        Expired,
+        Busy,
+        Unreadable,
+    }
+
+    /// The quota of each service: what is left and when it resets (N11). A probe the owner refused reads
+    /// `probe_off`, and the console says «not measured».
+    #[derive(Debug, Clone, PartialEq, Serialize)]
+    #[cfg_attr(test, derive(ts_rs::TS))]
+    pub struct BudgetView {
+        /// `false` until the first read ends.
+        pub read: bool,
+        pub generated: Option<String>,
+        pub providers: Vec<ProviderBudgetView>,
+        pub error: Option<String>,
+    }
+
+    #[derive(Debug, Clone, PartialEq, Serialize)]
+    #[cfg_attr(test, derive(ts_rs::TS))]
+    pub struct ProviderBudgetView {
+        pub provider: String,
+        pub status: UsageState,
+        pub plan: Option<String>,
+        pub reason: Option<String>,
+        pub windows: Vec<WindowView>,
+    }
+
+    #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+    #[cfg_attr(test, derive(ts_rs::TS))]
+    #[serde(rename_all = "snake_case")]
+    pub enum UsageState {
+        Ok,
+        Unknown,
+        ProbeOff,
+    }
+
+    /// A window of a quota: the five-hour one or the seven-day one.
+    #[derive(Debug, Clone, PartialEq, Serialize)]
+    #[cfg_attr(test, derive(ts_rs::TS))]
+    pub struct WindowView {
+        pub name: String,
+        pub state: WindowState,
+        pub used_pct: Option<f64>,
+        pub remaining_pct: Option<f64>,
+        /// When it resets, local time to the minute, and in how many seconds from the reading.
+        pub reset: Option<String>,
+        pub reset_in_s: Option<i64>,
+        pub reason: Option<String>,
+    }
+
+    #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+    #[cfg_attr(test, derive(ts_rs::TS))]
+    #[serde(rename_all = "snake_case")]
+    pub enum WindowState {
+        Open,
+        /// After its reset, until the first message: no reset yet.
+        NotOpen,
+        Unknown,
+    }
+
+    /// A project's card (N1): its dossier's state, from the same source as the brief's «Dossier da sistemare»,
+    /// and what the last round did with it.
+    #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+    #[cfg_attr(test, derive(ts_rs::TS))]
+    pub struct ProjectCardView {
+        pub project: String,
+        pub dossier: Vec<DossierView>,
+        pub last: Option<ProjectRowView>,
+        pub last_t: Option<String>,
+    }
+
+    #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+    #[cfg_attr(test, derive(ts_rs::TS))]
+    pub struct ProjectsView {
+        /// `false` until the first read of the dossiers ends.
+        pub read: bool,
+        pub error: Option<String>,
+        /// By project, in the order of their names: never by activity (N19).
+        pub cards: Vec<ProjectCardView>,
+    }
+
+    /// `get_console_feed`: everything the console shows, read again at each call.
+    #[derive(Debug, Clone, PartialEq, Serialize)]
+    #[cfg_attr(test, derive(ts_rs::TS))]
+    pub struct ConsoleFeedView {
+        pub status: ControllerStatusView,
+        /// The log's last rounds, oldest first: the order they ran in (N19).
+        pub rounds: Vec<RoundView>,
+        /// Older rounds exist: a larger cursor shows them.
+        pub more: bool,
+        /// The owner's actions, oldest first.
+        pub journal: Vec<JournalView>,
+        pub steps: Vec<StepView>,
+        pub locks: Vec<LockRowView>,
+        pub budget: BudgetView,
+        /// What the controller left for the owner, in the brief's shape: the same warning, the same cause (#476/V11).
+        pub warnings: Option<ControllerView>,
+        pub projects: ProjectsView,
+        /// The tracker's Project, when the configuration names one.
+        pub project_url: Option<String>,
+    }
+}
+
+pub use console_views::*;
+
 /// One line, capped, nothing hidden: titles and labels are written by people and by agents (threat model T19).
-fn line(text: &str) -> String {
+pub(crate) fn line(text: &str) -> String {
     normalize_title(text).text
 }
 
@@ -212,7 +546,12 @@ fn task(entry: &BriefTask) -> TaskView {
         number: entry.task.number,
         title: line(&entry.task.title),
         status: entry.task.status.map(StatusView::from),
-        project: entry.task.project.as_deref().filter(|project| !project.is_empty()).map(line),
+        project: entry
+            .task
+            .project
+            .as_deref()
+            .filter(|project| !project.is_empty())
+            .map(line),
         unblocks: metrics.and_then(|metrics| metrics.unblocks),
         unblocks_total: metrics.and_then(|metrics| metrics.unblocks_total),
         chain: metrics.and_then(|metrics| metrics.chain),
@@ -234,25 +573,547 @@ impl From<&Brief> for BriefView {
             session: tasks(&brief.session),
             ready: tasks(&brief.ready),
             in_progress: tasks(&brief.in_progress),
-            graph: brief
-                .graph
-                .as_ref()
-                .map(|graph| GraphView { cycles: graph.cycles.clone(), truncated: graph.truncated.clone() }),
+            graph: brief.graph.as_ref().map(|graph| GraphView {
+                cycles: graph.cycles.clone(),
+                truncated: graph.truncated.clone(),
+            }),
             due_ignored: brief
                 .due_ignored
                 .iter()
-                .map(|ignored| IgnoredDueView { number: ignored.number, value: line(&ignored.value) })
+                .map(|ignored| IgnoredDueView {
+                    number: ignored.number,
+                    value: line(&ignored.value),
+                })
                 .collect(),
             controller: None,
             dossier: Vec::new(),
             outside_tracker: BTreeMap::new(),
-            not_ported: brief.not_ported.iter().map(|&section| section.to_owned()).collect(),
+            not_ported: brief
+                .not_ported
+                .iter()
+                .map(|&section| section.to_owned())
+                .collect(),
+            done_today: Vec::new(),
+        }
+    }
+}
+
+pub use decisions::*;
+
+/// The memo's pane and the decisions (#477, F033, F059): a task read now, with its memo as the core reads it, and what
+/// each choice writes, as the core plans it. The webview composes no write: it shows these and sends a letter.
+mod decisions {
+    use regia_core::decision::{self, Answer, Plan, Verdict};
+    use regia_core::memo::answer_prefix;
+    use regia_core::{Memo, MemoOption, Task, normalize};
+    use regia_runtime::TaskDetail;
+    use serde::{Deserialize, Serialize};
+
+    use super::{StatusView, line};
+
+    /// A task with its memo (`get_task`). `spec_hash` is the version the owner sees: `decide_gate` writes only while
+    /// the task still has it (threat model T17).
+    #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+    #[cfg_attr(test, derive(ts_rs::TS))]
+    pub struct TaskDetailView {
+        pub number: u64,
+        pub title: String,
+        pub status: Option<StatusView>,
+        pub project: Option<String>,
+        /// The issue's address, from the configuration: `null` without an owner and a repo.
+        pub url: Option<String>,
+        pub memo: Option<MemoView>,
+        /// The open tasks whose dependencies name this one (#397/D20): what a decision unblocks.
+        pub blocks: Vec<TaskRefView>,
+        /// The spec says the decision cannot be undone: the core asks the native confirmation first (§3.8).
+        pub irreversible: bool,
+        /// The memo asks for a working session with the owner.
+        pub session: bool,
+        pub spec_hash: String,
+        /// What approving and discarding write, as the core plans them; `null` where the core refuses: a Decision is
+        /// answered, not approved.
+        pub approve: Option<PlanView>,
+        pub discard: Option<PlanView>,
+        /// The words that open an answer in the owner's own words: format v1's, never translated.
+        pub answer_prefix: String,
+    }
+
+    /// A task named by another, as a list shows it.
+    #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+    #[cfg_attr(test, derive(ts_rs::TS))]
+    pub struct TaskRefView {
+        pub number: u64,
+        pub title: String,
+        pub status: Option<StatusView>,
+    }
+
+    /// A memo as the core reads it: the request's line, the questions with their options, the numbered questions
+    /// left without options, and the template's fields, as written.
+    #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+    #[cfg_attr(test, derive(ts_rs::TS))]
+    pub struct MemoView {
+        pub question: String,
+        pub questions: Vec<QuestionView>,
+        pub skipped: Vec<String>,
+        /// When the memo's comment was written, as the tracker says.
+        pub at: Option<String>,
+        pub context: Option<String>,
+        pub fact: Option<String>,
+        pub gaps: Option<String>,
+        pub proofs: Option<String>,
+        pub criterion: Option<String>,
+        pub advice: Option<String>,
+        pub silence: Option<String>,
+    }
+
+    /// A question and its options, in the memo's order. The recommended one is marked, never chosen in advance.
+    #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+    #[cfg_attr(test, derive(ts_rs::TS))]
+    pub struct QuestionView {
+        pub title: String,
+        pub options: Vec<OptionView>,
+        /// The recommendation's text when it names none of the options.
+        pub advice: Option<String>,
+    }
+
+    #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+    #[cfg_attr(test, derive(ts_rs::TS))]
+    pub struct OptionView {
+        pub letter: String,
+        pub title: String,
+        pub detail: String,
+        pub recommended: bool,
+        /// What choosing it writes; `null` when the core refuses it: a session's first road opens a chat instead.
+        pub writes: Option<PlanView>,
+    }
+
+    /// The writes of a decision, in their order (D27): the comment, signed for the owner, then the status.
+    #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+    #[cfg_attr(test, derive(ts_rs::TS))]
+    pub struct PlanView {
+        pub comment: Option<String>,
+        pub status: Option<StatusView>,
+    }
+
+    /// The decision the webview asks for (`decide_gate`'s `decision`, threat model §3.4).
+    #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+    #[cfg_attr(test, derive(ts_rs::TS))]
+    #[serde(rename_all = "snake_case")]
+    pub enum GateDecision {
+        Approve,
+        Discard,
+        Answer,
+    }
+
+    impl From<GateDecision> for Verdict {
+        fn from(decision: GateDecision) -> Self {
+            match decision {
+                GateDecision::Approve => Verdict::Approve,
+                GateDecision::Discard => Verdict::Discard,
+                GateDecision::Answer => Verdict::Answer,
+            }
+        }
+    }
+
+    /// What `decide_gate` did. Only `written` and `partial` reached the tracker.
+    #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+    #[cfg_attr(test, derive(ts_rs::TS))]
+    #[serde(rename_all = "snake_case")]
+    pub enum DecidedOutcome {
+        /// The comment and the status, as planned.
+        Written,
+        /// The comment is written and the status is not: writing it again would make two comments.
+        Partial,
+        /// The owner said no to the native confirmation.
+        Declined,
+        /// The task changed after the owner read it: read it again.
+        Changed,
+        /// The core refused it, or the tracker did not take it: nothing written.
+        Failed,
+    }
+
+    /// A decision, as `decide_gate` answers it and as «Done today» lists it (the decisions' journal).
+    #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+    #[cfg_attr(test, derive(ts_rs::TS))]
+    pub struct DoneView {
+        /// When, in UTC.
+        pub at: String,
+        pub number: u64,
+        pub title: String,
+        pub decision: GateDecision,
+        pub option: Option<String>,
+        pub outcome: DecidedOutcome,
+        /// The status written; `null` when none was.
+        pub status: Option<StatusView>,
+        /// The address of the comment written.
+        pub comment_url: Option<String>,
+        /// Why it was not written, or not all of it, in the core's words.
+        pub reason: Option<String>,
+    }
+
+    fn task_ref(task: &Task) -> TaskRefView {
+        TaskRefView {
+            number: task.number,
+            title: line(&task.title),
+            status: task.status.map(StatusView::from),
+        }
+    }
+
+    fn text(field: Option<&String>) -> Option<String> {
+        field.map(|text| normalize(text))
+    }
+
+    fn plan_view(plan: Result<Plan, decision::Refusal>) -> Option<PlanView> {
+        plan.ok().map(|plan| PlanView {
+            comment: plan.comment.map(|comment| normalize(&comment)),
+            status: plan.status.map(StatusView::from),
+        })
+    }
+
+    fn plan_of(
+        detail: &TaskDetail,
+        verdict: Verdict,
+        option: Option<&MemoOption>,
+    ) -> Option<PlanView> {
+        let answer = Answer {
+            option,
+            ..Answer::default()
+        };
+        plan_view(decision::plan(
+            detail.task.status,
+            detail.session,
+            verdict,
+            &answer,
+        ))
+    }
+
+    fn memo_view(detail: &TaskDetail, memo: &Memo) -> MemoView {
+        let questions = memo
+            .questions
+            .iter()
+            .map(|question| QuestionView {
+                title: line(&question.title),
+                advice: text(question.advice.as_ref()),
+                options: question
+                    .options
+                    .iter()
+                    .map(|option| OptionView {
+                        letter: option.letter.clone(),
+                        title: line(&option.title),
+                        detail: normalize(&option.detail),
+                        recommended: question.recommended.as_deref()
+                            == Some(option.letter.as_str()),
+                        // Only a memo with one question is answered with a letter: the others in words.
+                        writes: (memo.questions.len() == 1)
+                            .then(|| plan_of(detail, Verdict::Answer, Some(option)))
+                            .flatten(),
+                    })
+                    .collect(),
+            })
+            .collect();
+        let fields = &memo.fields;
+        MemoView {
+            question: normalize(&memo.question),
+            questions,
+            skipped: memo.skipped.iter().map(|skipped| line(skipped)).collect(),
+            at: detail.memo_at.clone(),
+            context: text(fields.context.as_ref()),
+            fact: text(fields.fact.as_ref()),
+            gaps: text(fields.gaps.as_ref()),
+            proofs: text(fields.proofs.as_ref()),
+            criterion: text(fields.criterion.as_ref()),
+            advice: text(fields.advice.as_ref()),
+            silence: text(fields.silence.as_ref()),
+        }
+    }
+
+    impl From<&TaskDetail> for TaskDetailView {
+        fn from(detail: &TaskDetail) -> Self {
+            let task = &detail.task;
+            TaskDetailView {
+                number: task.number,
+                title: line(&task.title),
+                status: task.status.map(StatusView::from),
+                project: task
+                    .project
+                    .as_deref()
+                    .filter(|project| !project.is_empty())
+                    .map(line),
+                url: detail.url.clone(),
+                memo: detail.memo.as_ref().map(|memo| memo_view(detail, memo)),
+                blocks: detail.waiting_on.iter().map(task_ref).collect(),
+                irreversible: detail.irreversible,
+                session: detail.session,
+                spec_hash: detail.spec_hash.clone(),
+                approve: plan_of(detail, Verdict::Approve, None),
+                discard: plan_of(detail, Verdict::Discard, None),
+                answer_prefix: answer_prefix().to_owned(),
+            }
+        }
+    }
+}
+
+pub use daily_views::*;
+
+/// The dailies (#479, F36): the story since the last note, the queue with «what it is about», and what the closing
+/// wrote. Text of the tracker and of the reports reaches the webview as one line, as the brief's (`line`).
+mod daily_views {
+    use regia_core::daily::{ProjectSince, ProjectStory, ReportLine, SinceFrom};
+    use regia_runtime::daily::{About, Closing, DailyRead, DossierSync, Outcome, Unread};
+    use serde::Serialize;
+
+    use super::{BriefView, line};
+
+    /// The dailies as they opened (`get_daily`).
+    #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+    #[cfg_attr(test, derive(ts_rs::TS))]
+    pub struct DailyView {
+        /// The brief read when the dailies opened: their queue is its waiting tasks, in its order.
+        pub brief: BriefView,
+        /// When the dailies opened, in UTC (`YYYY-MM-DDTHH:MM:SSZ`).
+        pub opened: String,
+        /// The note the closing writes, named by the UTC minute the dailies opened: `YYYY-MM-DD-HHMM.md`.
+        pub note: String,
+        /// The newest note there is, by name: the story starts there for the projects it covers.
+        pub last_note: Option<String>,
+        /// Whether the regia's home is known: without it no note can be written.
+        pub home: bool,
+        /// Each project's start, in the registry's order.
+        pub since: Vec<SinceView>,
+        /// The projects with news, in the registry's order.
+        pub stories: Vec<StoryView>,
+        /// The projects without news.
+        pub idle: Vec<String>,
+        /// The projects whose story was not read.
+        pub unread: Vec<UnreadView>,
+        /// «What it is about» of each task of the queue.
+        pub about: Vec<AboutView>,
+    }
+
+    /// Where a project's story starts.
+    #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+    #[cfg_attr(test, derive(ts_rs::TS))]
+    pub struct SinceView {
+        pub project: String,
+        /// An instant of a note (`YYYY-MM-DDTHH:MM:00Z`), or the day seven days ago (`YYYY-MM-DD`).
+        pub at: String,
+        /// The note it comes from; `null` when no note covers the project, and the story starts a week ago.
+        pub note: Option<String>,
+    }
+
+    /// An issue the story cites: its number, and its address when the tracker gave one.
+    #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+    #[cfg_attr(test, derive(ts_rs::TS))]
+    pub struct IssueLinkView {
+        pub number: u64,
+        pub url: Option<String>,
+    }
+
+    /// A report, with the `tipo` and the `riassunto` of its front matter.
+    #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+    #[cfg_attr(test, derive(ts_rs::TS))]
+    pub struct ReportView {
+        /// Its path in the dossier, `.regia/report/<file>`.
+        pub path: String,
+        pub date: String,
+        /// Its task, when the tracker has it.
+        pub task: Option<u64>,
+        pub kind: Option<String>,
+        /// Its summary; empty when it has none.
+        pub summary: String,
+    }
+
+    /// A project's story since its start.
+    #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+    #[cfg_attr(test, derive(ts_rs::TS))]
+    pub struct StoryView {
+        pub project: String,
+        /// Its start, as `SinceView::at`.
+        pub since: String,
+        pub closed: Vec<IssueLinkView>,
+        /// The issues that changed and are still open.
+        pub changed: u64,
+        pub reports: Vec<ReportView>,
+        pub commits: u64,
+        pub decisions: u64,
+        /// The «in brief» of the project's last milestone, when its moviola has one.
+        pub in_brief: Option<String>,
+    }
+
+    /// A project whose story was not read.
+    #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+    #[cfg_attr(test, derive(ts_rs::TS))]
+    pub struct UnreadView {
+        pub project: String,
+        /// Why, in the core's words; `null` when its folder is not on this machine.
+        pub reason: Option<String>,
+    }
+
+    /// «What it is about» of a task of the queue: what its spec wants, and the summary of its newest report.
+    #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+    #[cfg_attr(test, derive(ts_rs::TS))]
+    pub struct AboutView {
+        pub number: u64,
+        /// The issue's address, when the tracker gave one.
+        pub url: Option<String>,
+        pub goal: Option<String>,
+        pub report: Option<ReportView>,
+    }
+
+    /// What the commit of the note did, as `checkpoint` says it.
+    #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+    #[cfg_attr(test, derive(ts_rs::TS))]
+    #[serde(rename_all = "snake_case")]
+    pub enum NoteSync {
+        /// Committed alone, and pushed.
+        Pushed,
+        /// Committed alone; the push did not go.
+        LocalCommit,
+        /// Nothing to commit.
+        Nothing,
+        /// Committed alone, with nowhere to push.
+        NoRemote,
+        /// No commit: the note is written and stays out of git.
+        Unavailable,
+    }
+
+    /// What closing the dailies did (`close_daily`): the note is written; its commit is said as it went.
+    #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+    #[cfg_attr(test, derive(ts_rs::TS))]
+    pub struct ClosedView {
+        /// The note's name.
+        pub note: String,
+        /// The note as it was written.
+        pub text: String,
+        pub sync: NoteSync,
+        /// The commit, pushed or left here.
+        pub sha: Option<String>,
+        /// Why the commit or the push did not go, in git's words.
+        pub reason: Option<String>,
+        /// The decisions of the dailies that reached the tracker.
+        pub applied: u64,
+        /// The tasks still in the queue.
+        pub left: u64,
+    }
+
+    fn count(n: usize) -> u64 {
+        u64::try_from(n).unwrap_or(u64::MAX)
+    }
+
+    fn since(entry: &ProjectSince) -> SinceView {
+        SinceView {
+            project: line(&entry.project),
+            at: entry.text(),
+            note: match &entry.from {
+                SinceFrom::Note(name) => Some(line(name)),
+                SinceFrom::Week => None,
+            },
+        }
+    }
+
+    fn report(report: &ReportLine) -> ReportView {
+        ReportView {
+            path: line(&report.path),
+            date: line(&report.date),
+            task: report.task,
+            kind: report.kind.as_deref().map(line),
+            summary: line(&report.summary),
+        }
+    }
+
+    fn story(story: &ProjectStory) -> StoryView {
+        StoryView {
+            project: line(&story.project),
+            since: story.since.text(),
+            closed: story
+                .closed
+                .iter()
+                .map(|issue| IssueLinkView {
+                    number: issue.number,
+                    url: issue.url.as_deref().map(line),
+                })
+                .collect(),
+            changed: count(story.changed),
+            reports: story.reports.iter().map(report).collect(),
+            commits: count(story.commits),
+            decisions: count(story.decisions),
+            in_brief: story.in_brief.as_ref().map(|brief| line(&brief.text)),
+        }
+    }
+
+    fn about(number: u64, url: Option<&str>, about: &About) -> AboutView {
+        AboutView {
+            number,
+            url: url.map(line),
+            goal: about.goal.as_deref().map(line),
+            report: about.report.as_ref().map(report),
+        }
+    }
+
+    impl From<&DailyRead> for DailyView {
+        fn from(read: &DailyRead) -> Self {
+            DailyView {
+                brief: BriefView::from(&read.brief),
+                opened: read.opened.format("%Y-%m-%dT%H:%M:%SZ").to_string(),
+                note: regia_core::daily::note_name(read.opened),
+                last_note: read.last_note.as_deref().map(line),
+                home: read.home.is_some(),
+                since: read.since.iter().map(since).collect(),
+                stories: read.stories.iter().map(story).collect(),
+                idle: read.idle.iter().map(|project| line(project)).collect(),
+                unread: read
+                    .unread
+                    .iter()
+                    .map(|(project, why)| UnreadView {
+                        project: line(project),
+                        reason: match why {
+                            Unread::NoFolder => None,
+                            Unread::Failed(reason) => Some(line(reason)),
+                        },
+                    })
+                    .collect(),
+                about: read
+                    .about
+                    .iter()
+                    .map(|(number, entry)| {
+                        let url = read.items.get(number).and_then(|item| item.url.as_deref());
+                        about(*number, url, entry)
+                    })
+                    .collect(),
+            }
+        }
+    }
+
+    impl From<Outcome> for NoteSync {
+        fn from(outcome: Outcome) -> Self {
+            match outcome {
+                Outcome::Pushed => NoteSync::Pushed,
+                Outcome::LocalCommit => NoteSync::LocalCommit,
+                Outcome::Nothing => NoteSync::Nothing,
+                Outcome::NoRemote => NoteSync::NoRemote,
+                Outcome::Unavailable => NoteSync::Unavailable,
+            }
+        }
+    }
+
+    impl ClosedView {
+        /// The note of `closing`, written, and its commit as `sync` says it.
+        pub fn of(closing: &Closing, sync: &DossierSync) -> ClosedView {
+            ClosedView {
+                note: closing.name.clone(),
+                text: closing.text.clone(),
+                sync: sync.outcome.into(),
+                sha: sync.sha.clone(),
+                reason: sync.reason.as_deref().map(line),
+                applied: count(closing.applied),
+                left: count(closing.left),
+            }
         }
     }
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use std::path::PathBuf;
 
     use regia_core::markdown::{Block, Document, Inline, corpus};
@@ -276,11 +1137,21 @@ mod tests {
         let config = Config::new().with_large_int("number");
         let declarations = [
             AppInfo::decl(&config),
+            UpdateCheck::decl(&config),
             BriefView::decl(&config),
             TaskView::decl(&config),
             StatusView::decl(&config),
             GraphView::decl(&config),
             IgnoredDueView::decl(&config),
+            DoneView::decl(&config),
+            GateDecision::decl(&config),
+            DecidedOutcome::decl(&config),
+            TaskDetailView::decl(&config),
+            TaskRefView::decl(&config),
+            MemoView::decl(&config),
+            QuestionView::decl(&config),
+            OptionView::decl(&config),
+            PlanView::decl(&config),
             ControllerView::decl(&config),
             ControllerBudgetView::decl(&config),
             ControllerToOpenView::decl(&config),
@@ -289,6 +1160,31 @@ mod tests {
             DossierProblem::decl(&config),
             OutsideTrackerView::decl(&config),
             OutsideTrackerItemView::decl(&config),
+            ControllerStatusView::decl(&config),
+            ControllerStateView::decl(&config),
+            PermissionView::decl(&config),
+            AgentView::decl(&config),
+            ControllerAction::decl(&config),
+            WordView::decl(&config),
+            RoundKind::decl(&config),
+            RoundView::decl(&config),
+            PrecheckView::decl(&config),
+            ProjectRowView::decl(&config),
+            LaunchView::decl(&config),
+            JournalView::decl(&config),
+            JournalAction::decl(&config),
+            JournalOutcome::decl(&config),
+            StepView::decl(&config),
+            LockRowView::decl(&config),
+            LockState::decl(&config),
+            BudgetView::decl(&config),
+            ProviderBudgetView::decl(&config),
+            UsageState::decl(&config),
+            WindowView::decl(&config),
+            WindowState::decl(&config),
+            ProjectCardView::decl(&config),
+            ProjectsView::decl(&config),
+            ConsoleFeedView::decl(&config),
             Document::decl(&config),
             Block::decl(&config),
             Inline::decl(&config),
@@ -299,6 +1195,15 @@ mod tests {
             Direction::decl(&config),
             Density::decl(&config),
             LanguageTag::decl(&config),
+            DailyView::decl(&config),
+            SinceView::decl(&config),
+            IssueLinkView::decl(&config),
+            ReportView::decl(&config),
+            StoryView::decl(&config),
+            UnreadView::decl(&config),
+            AboutView::decl(&config),
+            NoteSync::decl(&config),
+            ClosedView::decl(&config),
         ];
         let mut out = HEADER.to_owned();
         for declaration in declarations {
@@ -311,8 +1216,13 @@ mod tests {
 
     #[test]
     fn the_frontend_has_the_types_of_this_build() {
-        let committed = std::fs::read_to_string(bindings_path()).expect("app/ui/src/lib/bindings.ts");
-        assert_eq!(committed.replace("\r\n", "\n"), bindings(), "stale bindings: run the ignored test write_bindings");
+        let committed =
+            std::fs::read_to_string(bindings_path()).expect("app/ui/src/lib/bindings.ts");
+        assert_eq!(
+            committed.replace("\r\n", "\n"),
+            bindings(),
+            "stale bindings: run the ignored test write_bindings"
+        );
     }
 
     #[test]
@@ -322,11 +1232,15 @@ mod tests {
     }
 
     fn harness_path(name: &str) -> PathBuf {
-        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../ui/harness").join(name)
+        PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("../ui/harness")
+            .join(name)
     }
 
     fn read_harness(name: &str) -> String {
-        std::fs::read_to_string(harness_path(name)).expect("a file of app/ui/harness").replace("\r\n", "\n")
+        std::fs::read_to_string(harness_path(name))
+            .expect("a file of app/ui/harness")
+            .replace("\r\n", "\n")
     }
 
     /// The hostile corpus as the core parses it, for the frontend's DOM proof (threat model V07), with the
@@ -347,9 +1261,13 @@ mod tests {
     /// The documents the views' proofs render (`harness/documents.json`): their markdown is written by hand,
     /// their tree is the core's, so a proof sees what a view would get.
     fn harness_documents(committed: &str) -> String {
-        let mut documents: Vec<serde_json::Value> = serde_json::from_str(committed).expect("harness/documents.json");
+        let mut documents: Vec<serde_json::Value> =
+            serde_json::from_str(committed).expect("harness/documents.json");
         for document in &mut documents {
-            let markdown = document["markdown"].as_str().expect("each document has its markdown").to_owned();
+            let markdown = document["markdown"]
+                .as_str()
+                .expect("each document has its markdown")
+                .to_owned();
             document["document"] = serde_json::to_value(parse_document(&markdown)).unwrap();
         }
         serde_json::to_string_pretty(&documents).unwrap() + "\n"
@@ -409,36 +1327,107 @@ mod tests {
             closed_at: None,
             due: None,
         };
-        BriefTask { task, metrics: None, due: regia_core::DueMark::default() }
+        BriefTask {
+            task,
+            metrics: None,
+            due: regia_core::DueMark::default(),
+        }
     }
 
-    fn measured(mut entry: BriefTask, unblocks: Option<u64>, total: Option<u64>, chain: Option<u64>) -> BriefTask {
-        entry.metrics = Some(regia_core::Metrics { unblocks, unblocks_total: total, chain, cycle: chain.is_none() });
+    fn measured(
+        mut entry: BriefTask,
+        unblocks: Option<u64>,
+        total: Option<u64>,
+        chain: Option<u64>,
+    ) -> BriefTask {
+        entry.metrics = Some(regia_core::Metrics {
+            unblocks,
+            unblocks_total: total,
+            chain,
+            cycle: chain.is_none(),
+        });
         entry
     }
 
     fn due(mut entry: BriefTask, day: &str, soon: bool, overdue: bool) -> BriefTask {
-        entry.due = regia_core::DueMark { due: regia_core::parse_date(day), due_soon: soon, overdue };
+        entry.due = regia_core::DueMark {
+            due: regia_core::parse_date(day),
+            due_soon: soon,
+            overdue,
+        };
         entry
     }
 
     /// The core's brief, with entries in an order no field of theirs gives: by number, by title, by due date.
-    fn brief() -> Brief {
-        let session = measured(entry(50, "needs a session", Status::Decision, Some("beta")), Some(0), Some(0), Some(1));
+    pub(crate) fn brief() -> Brief {
+        let session = measured(
+            entry(50, "needs a session", Status::Decision, Some("beta")),
+            Some(0),
+            Some(0),
+            Some(1),
+        );
         Brief {
             waiting_on_owner: vec![
-                due(measured(entry(60, "b", Status::Decision, Some("alpha")), Some(1), Some(1), Some(2)), "2026-01-12", true, false),
+                due(
+                    measured(
+                        entry(60, "b", Status::Decision, Some("alpha")),
+                        Some(1),
+                        Some(1),
+                        Some(2),
+                    ),
+                    "2026-01-12",
+                    true,
+                    false,
+                ),
                 session.clone(),
-                measured(entry(21, "a", Status::Proposal, Some("")), Some(0), Some(2), Some(2)),
-                due(measured(entry(53, "c", Status::Decision, None), Some(0), Some(0), Some(1)), "2026-01-09", false, true),
-                measured(entry(18, "cycle", Status::Proposal, Some("alpha")), None, None, None),
+                measured(
+                    entry(21, "a", Status::Proposal, Some("")),
+                    Some(0),
+                    Some(2),
+                    Some(2),
+                ),
+                due(
+                    measured(
+                        entry(53, "c", Status::Decision, None),
+                        Some(0),
+                        Some(0),
+                        Some(1),
+                    ),
+                    "2026-01-09",
+                    false,
+                    true,
+                ),
+                measured(
+                    entry(18, "cycle", Status::Proposal, Some("alpha")),
+                    None,
+                    None,
+                    None,
+                ),
             ],
-            ready: vec![due(measured(entry(52, "far", Status::Approved, Some("gamma")), Some(0), Some(0), Some(1)), "2026-01-14", false, false)],
-            in_progress: vec![entry(9, "running", Status::InProgress, Some("alpha\nnext\u{202E}"))],
+            ready: vec![due(
+                measured(
+                    entry(52, "far", Status::Approved, Some("gamma")),
+                    Some(0),
+                    Some(0),
+                    Some(1),
+                ),
+                "2026-01-14",
+                false,
+                false,
+            )],
+            in_progress: vec![entry(
+                9,
+                "running",
+                Status::InProgress,
+                Some("alpha\nnext\u{202E}"),
+            )],
             by_project: BTreeMap::new(),
             session: vec![session],
             graph: None,
-            due_ignored: vec![regia_core::IgnoredDue { number: 56, value: "soon\u{1B}[31m".to_owned() }],
+            due_ignored: vec![regia_core::IgnoredDue {
+                number: 56,
+                value: "soon\u{1B}[31m".to_owned(),
+            }],
             not_ported: regia_core::brief::NOT_PORTED,
         }
     }
@@ -454,32 +1443,87 @@ mod tests {
         assert_eq!(numbers(&view.in_progress), [9]);
 
         let first = &view.waiting_on_owner[0];
-        assert_eq!((first.status, first.project.as_deref()), (Some(StatusView::Decision), Some("alpha")));
-        assert_eq!((first.unblocks, first.unblocks_total, first.chain, first.cycle), (Some(1), Some(1), Some(2), false));
-        assert_eq!((first.due.as_deref(), first.due_soon, first.overdue), (Some("2026-01-12"), true, false));
+        assert_eq!(
+            (first.status, first.project.as_deref()),
+            (Some(StatusView::Decision), Some("alpha"))
+        );
+        assert_eq!(
+            (
+                first.unblocks,
+                first.unblocks_total,
+                first.chain,
+                first.cycle
+            ),
+            (Some(1), Some(1), Some(2), false)
+        );
+        assert_eq!(
+            (first.due.as_deref(), first.due_soon, first.overdue),
+            (Some("2026-01-12"), true, false)
+        );
         let upstream = &view.waiting_on_owner[2];
-        assert_eq!((upstream.unblocks, upstream.unblocks_total), (Some(0), Some(2)), "unblocks next to its total");
-        assert_eq!(upstream.project, None, "an empty project label is no project");
+        assert_eq!(
+            (upstream.unblocks, upstream.unblocks_total),
+            (Some(0), Some(2)),
+            "unblocks next to its total"
+        );
+        assert_eq!(
+            upstream.project, None,
+            "an empty project label is no project"
+        );
         let overdue = &view.waiting_on_owner[3];
-        assert_eq!((overdue.due.as_deref(), overdue.due_soon, overdue.overdue), (Some("2026-01-09"), false, true));
+        assert_eq!(
+            (overdue.due.as_deref(), overdue.due_soon, overdue.overdue),
+            (Some("2026-01-09"), false, true)
+        );
         let cycle = &view.waiting_on_owner[4];
-        assert_eq!((cycle.unblocks, cycle.chain, cycle.cycle), (None, None, true));
-        assert_eq!(view.ready[0].due.as_deref(), Some("2026-01-14"), "a date far away is there, not soon");
+        assert_eq!(
+            (cycle.unblocks, cycle.chain, cycle.cycle),
+            (None, None, true)
+        );
+        assert_eq!(
+            view.ready[0].due.as_deref(),
+            Some("2026-01-14"),
+            "a date far away is there, not soon"
+        );
         assert!(!view.ready[0].due_soon && !view.ready[0].overdue);
         let running = &view.in_progress[0];
-        assert_eq!((running.unblocks, running.chain, running.cycle), (None, None, false), "no graph keys in progress");
-        assert_eq!(running.project.as_deref(), Some("alpha next‹U+202E›"), "a label is one line, nothing hidden");
-        assert_eq!(view.due_ignored, [IgnoredDueView { number: 56, value: "soon".to_owned() }]);
+        assert_eq!(
+            (running.unblocks, running.chain, running.cycle),
+            (None, None, false),
+            "no graph keys in progress"
+        );
+        assert_eq!(
+            running.project.as_deref(),
+            Some("alpha next‹U+202E›"),
+            "a label is one line, nothing hidden"
+        );
+        assert_eq!(
+            view.due_ignored,
+            [IgnoredDueView {
+                number: 56,
+                value: "soon".to_owned()
+            }]
+        );
     }
 
     #[test]
     fn the_sections_the_core_does_not_read_are_named_not_empty() {
         let view = BriefView::from(&brief());
-        assert_eq!(view.not_ported, ["controller", "dossier", "outside_tracker"]);
+        assert_eq!(
+            view.not_ported,
+            ["controller", "dossier", "outside_tracker"]
+        );
         assert_eq!(view.controller, None);
         assert!(view.dossier.is_empty() && view.outside_tracker.is_empty());
         let json = serde_json::to_value(&view).unwrap();
-        for key in ["controller", "dossier", "outside_tracker", "not_ported", "session", "due_ignored"] {
+        for key in [
+            "controller",
+            "dossier",
+            "outside_tracker",
+            "not_ported",
+            "session",
+            "due_ignored",
+        ] {
             assert!(json.get(key).is_some(), "every key is always there: {key}");
         }
         assert_eq!(json["waiting_on_owner"][0]["status"], "decision");

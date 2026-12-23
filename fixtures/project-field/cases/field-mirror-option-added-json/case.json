@@ -1,0 +1,59 @@
+{
+  "_note": "Synthetic. A fill with no pause on the Project with delta: the field gets the option of delta and tracker.json its id; the fake answers the next read with the scenario's field, which has no delta, so tracker.json goes back to the two options, and the write of #9 fails for its missing option. #4, #5 and #8 are written. JSON, exit 1.",
+  "scenario": "delta",
+  "args": [
+    "project",
+    "mirror",
+    "--pause",
+    "0",
+    "--json"
+  ],
+  "python": [
+    "--json",
+    "progetto",
+    "riempi",
+    "--pausa",
+    "0"
+  ],
+  "exit": 1,
+  "gh": {
+    "mutations": {
+      "updateProjectV2Field": {
+        "updateProjectV2Field": {
+          "projectV2Field": {
+            "id": "FIELD_PROJECT_FIXTURE",
+            "options": [
+              {
+                "id": "opt-project-alpha",
+                "name": "alpha",
+                "color": "BLUE",
+                "description": ""
+              },
+              {
+                "id": "opt-project-beta",
+                "name": "beta",
+                "color": "GREEN",
+                "description": ""
+              },
+              {
+                "id": "opt-project-delta",
+                "name": "delta",
+                "color": "ORANGE",
+                "description": ""
+              }
+            ]
+          }
+        }
+      }
+    }
+  },
+  "tracker": {
+    "progetto_field_id": "FIELD_PROJECT_FIXTURE",
+    "progetto_options": {
+      "alpha": "opt-project-alpha",
+      "beta": "opt-project-beta"
+    }
+  },
+  "tracker_after": true,
+  "gh_calls": true
+}

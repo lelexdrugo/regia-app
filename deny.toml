@@ -12,6 +12,7 @@ targets = [
 # Every advisory on the graph fails, unless it is accepted here with its reason.
 ignore = [
     { id = "RUSTSEC-2024-0370", reason = "proc-macro-error is unmaintained: a build-time macro of gtk3-macros, under Tauri's GTK 3 webview on Linux, which has no maintained replacement" },
+    { id = "RUSTSEC-2026-0543", reason = "chrono is unmaintained, not vulnerable, and has no safe upgrade: a direct workspace dependency of the regia crates only (clock, serde, std); the move to jiff or time is regia-tasks#669, which removes this line" },
 ]
 
 [licenses]
@@ -27,8 +28,18 @@ allow = [
     "Zlib",
 ]
 confidence-threshold = 0.93
-# The workspace's own crates are not published and carry no licence yet.
-private = { ignore = true }
+# One crate, not the licence: the icon in the notification area (the owner's Decision of 16/12 on #481,
+# question 1 B) loads libappindicator on Linux through libloading, under ISC, permissive as MIT. The
+# orchestrator's choice, open to review; the attribution in the Linux packages is #499's.
+# Two crates, not the licence: «Copy for chat» (#477, R08) writes the clipboard from Rust through arboard, which on
+# Windows brings clipboard-win and its error-code under BSL-1.0, permissive, OSI-approved and compatible with the repo's
+# MIT OR Apache-2.0. The orchestrator's choice, open to the owner's review.
+exceptions = [
+    { allow = ["ISC"], crate = "libloading" },
+    { allow = ["BSL-1.0"], crate = "clipboard-win" },
+    { allow = ["BSL-1.0"], crate = "error-code" },
+]
+# The workspace's own crates are checked too: MIT OR Apache-2.0, from `[workspace.package]`.
 
 [bans]
 # Tauri's graph has many duplicates, none of them a choice of ours.
@@ -40,7 +51,7 @@ deny = [
     # V03: plugins that would let the webview start processes, touch files or reach the network.
     { crate = "tauri-plugin-shell", reason = "processes start from the core, never from the webview (threat model §3.9, V03)" },
     { crate = "tauri-plugin-fs", reason = "the webview reads no file (threat model §3.9, V03)" },
-    { crate = "tauri-plugin-http", reason = "the network is the core's, through gh (threat model §3.9, V03)" },
+    { crate = "tauri-plugin-http", reason = "the network is the core's: gh and, with consent, the usage probes (threat model §3.9, §3.12, V03)" },
     { crate = "tauri-plugin-opener", reason = "links are opened by the core, with its rules (threat model §3.7, V03)" },
     { crate = "tauri-plugin-process", reason = "the webview has no exit or restart (threat model §3.9, V03)" },
     { crate = "tauri-plugin-clipboard-manager", reason = "an XSS would read the clipboard (threat model §3.9, V03)" },
@@ -48,7 +59,8 @@ deny = [
     { crate = "tauri-plugin-sql", reason = "no secrets in the frontend (threat model §3.9, V03)" },
     { crate = "tauri-plugin-stronghold", reason = "not the system keychain (threat model §3.9, V03)" },
     { crate = "tauri-plugin-deep-link", reason = "no deep links in v0.1 (threat model T09, V03)" },
-    { crate = "tauri-plugin-autostart", reason = "autostart is a gate, outside v0.1 (threat model §3.9, V03)" },
+    # tauri-plugin-autostart is no longer banned: the owner's Decision of 16/12 on #481 (question 1 B) brought
+    # «open at login» into v0.1, from Rust only, with no `autostart:*` capability (threat model V03, ADR 0002).
 ]
 
 [sources]

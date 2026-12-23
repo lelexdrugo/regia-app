@@ -2,9 +2,11 @@
 //! through the facade table, on recorded fixtures. The negative controls prove the test can fail.
 
 use std::fs;
+use std::path::PathBuf;
 
 use regia_conformance::{
-    Case, bin_dir, fake_gh_for_run, fixture_for_rust, json_diff, prepare_state_dir, project_query, read_json, regia_binary,
+    Case, SYNTHETIC_URLS, bin_dir, fake_gh_for_run, fixture_for_rust, foreign_urls,
+    foreign_urls_in_tree, json_diff, prepare_state_dir, project_query, read_json, regia_binary,
     run_rust, take_not_ported, translate_python,
 };
 use regia_identity::env_var;
@@ -20,7 +22,8 @@ fn rust_brief(label: &str, case: &Case, responses: &std::path::Path) -> Value {
 
 fn diff_of(case: &Case) -> Vec<String> {
     let rust = rust_brief(&format!("test-{}", case.name), case, &case.responses_path());
-    let python = translate_python(&case.command_name(), &case.python_output()).expect("the table covers the output");
+    let python = translate_python(&case.command_name(), &case.python_output())
+        .expect("the table covers the output");
     json_diff(&rust, &python)
 }
 
@@ -34,6 +37,10 @@ fn write_responses(name: &str, responses: &Value) -> std::path::PathBuf {
 #[test]
 fn rust_and_python_agree_on_every_recorded_case() {
     for case in Case::of_family("brief") {
+        // The case the product declares a difference on: `tests/brief_rules.rs` asserts both sides.
+        if case.name == "nostatus" {
+            continue;
+        }
         let diff = diff_of(&case);
         assert!(diff.is_empty(), "case {}:\n{}", case.name, diff.join("\n"));
     }
@@ -43,29 +50,68 @@ fn rust_and_python_agree_on_every_recorded_case() {
 fn the_cases_exercise_what_they_claim() {
     let core = translate_python("brief", &Case::named("core").python_output()).unwrap();
     for key in ["waiting_on_owner", "ready", "in_progress", "session"] {
-        assert!(!core[key].as_array().unwrap().is_empty(), "core has no {key}");
+        assert!(
+            !core[key].as_array().unwrap().is_empty(),
+            "core has no {key}"
+        );
     }
-    assert!(!core["graph"]["cycles"].as_array().unwrap().is_empty(), "core has no cycle");
-    assert!(core["by_project"].as_object().unwrap().len() >= 2, "core has one project");
+    assert!(
+        !core["graph"]["cycles"].as_array().unwrap().is_empty(),
+        "core has no cycle"
+    );
+    assert!(
+        core["by_project"].as_object().unwrap().len() >= 2,
+        "core has one project"
+    );
     let counts: Vec<&Value> = core["by_project"].as_object().unwrap().values().collect();
-    assert!(counts.iter().any(|c| c.get("unset").is_some()), "core has no task without a status");
-    assert!(counts.iter().any(|c| c.as_object().unwrap().is_empty()), "core has no objective-only project");
+    assert!(
+        counts.iter().any(|c| c.get("unset").is_some()),
+        "core has no task without a status"
+    );
+    assert!(
+        counts.iter().any(|c| c.as_object().unwrap().is_empty()),
+        "core has no objective-only project"
+    );
     let pages: Value = read_json(&Case::named("core").responses_path());
-    assert!(pages["issue_pages"].as_array().unwrap().len() >= 2, "core is not paginated");
-    assert!(!pages["blocker_pages"].as_object().unwrap().is_empty(), "core does not page blockers");
+    assert!(
+        pages["issue_pages"].as_array().unwrap().len() >= 2,
+        "core is not paginated"
+    );
+    assert!(
+        !pages["blocker_pages"].as_object().unwrap().is_empty(),
+        "core does not page blockers"
+    );
 
     let truncated = translate_python("brief", &Case::named("truncated").python_output()).unwrap();
-    assert!(!truncated["graph"]["truncated"].as_array().unwrap().is_empty());
+    assert!(
+        !truncated["graph"]["truncated"]
+            .as_array()
+            .unwrap()
+            .is_empty()
+    );
     let filtered = translate_python("brief", &Case::named("filtered").python_output()).unwrap();
     assert_eq!(filtered["by_project"].as_object().unwrap().len(), 1);
     // The scope filters the sections, not the graph: #21 of alpha still counts #29 of beta, an Inbox, in
     // its total. Without this the case could not tell a graph computed after the filter.
     let of_21 = |brief: &Value, key: &str| {
-        brief["waiting_on_owner"].as_array().unwrap().iter().find(|t| t["number"] == 21).unwrap()[key].clone()
+        brief["waiting_on_owner"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|t| t["number"] == 21)
+            .unwrap()[key]
+            .clone()
     };
-    assert_eq!(of_21(&filtered, "unblocks_total"), of_21(&core, "unblocks_total"));
+    assert_eq!(
+        of_21(&filtered, "unblocks_total"),
+        of_21(&core, "unblocks_total")
+    );
     assert_eq!(of_21(&filtered, "unblocks_total"), json!(2));
-    assert_eq!(of_21(&filtered, "unblocks"), json!(0), "#22 and #29 are in Inbox: no approved work");
+    assert_eq!(
+        of_21(&filtered, "unblocks"),
+        json!(0),
+        "#22 and #29 are in Inbox: no approved work"
+    );
 }
 
 /// The rules of #244, #407 and #338 of the dossier, and of its #505, each have a case that shows them.
@@ -77,30 +123,65 @@ fn the_cases_exercise_the_graph_due_dates_and_project_field() {
         .flat_map(|key| core[key].as_array().unwrap())
         .collect();
     let has = |test: &dyn Fn(&Value) -> bool| entries.iter().any(|entry| test(entry));
-    assert!(has(&|e| e["unblocks"] != e["unblocks_total"]), "no entry with work in Inbox downstream");
+    assert!(
+        has(&|e| e["unblocks"] != e["unblocks_total"]),
+        "no entry with work in Inbox downstream"
+    );
     assert!(has(&|e| e["project_field"].is_string()) && has(&|e| e["project_field"].is_null()));
-    assert!(has(&|e| e["project_field"].is_string() && e["project_field"] != e["project"]), "no drift from the label");
+    assert!(
+        has(&|e| e["project_field"].is_string() && e["project_field"] != e["project"]),
+        "no drift from the label"
+    );
     assert!(has(&|e| e.get("overdue").is_some()), "no overdue entry");
-    assert!(has(&|e| e.get("due").is_some() && e.get("due_soon").is_none() && e.get("overdue").is_none()));
+    assert!(has(&|e| e.get("due").is_some()
+        && e.get("due_soon").is_none()
+        && e.get("overdue").is_none()));
     for key in ["waiting_on_owner", "ready", "in_progress", "session"] {
         let first = &core[key][0];
-        assert_eq!(first["due_soon"], json!(true), "the first of {key} is not due soon");
+        assert_eq!(
+            first["due_soon"],
+            json!(true),
+            "the first of {key} is not due soon"
+        );
     }
-    let soon: Vec<&Value> = core["waiting_on_owner"].as_array().unwrap().iter().filter(|e| e.get("due_soon").is_some()).collect();
-    assert!(soon.windows(2).any(|pair| pair[0]["due"] == pair[1]["due"]), "no two due the same day");
+    let soon: Vec<&Value> = core["waiting_on_owner"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|e| e.get("due_soon").is_some())
+        .collect();
+    assert!(
+        soon.windows(2).any(|pair| pair[0]["due"] == pair[1]["due"]),
+        "no two due the same day"
+    );
 
     let in_sections: Vec<&Value> = entries.iter().map(|entry| &entry["number"]).collect();
     let ignored = core["due_ignored"].as_array().unwrap();
-    assert!(ignored.iter().any(|i| in_sections.contains(&&i["number"])), "no malformed date in a section");
-    assert!(ignored.iter().any(|i| !in_sections.contains(&&i["number"])), "no malformed date outside them");
+    assert!(
+        ignored.iter().any(|i| in_sections.contains(&&i["number"])),
+        "no malformed date in a section"
+    );
+    assert!(
+        ignored.iter().any(|i| !in_sections.contains(&&i["number"])),
+        "no malformed date outside them"
+    );
     let filtered = translate_python("brief", &Case::named("filtered").python_output()).unwrap();
-    assert!(filtered["due_ignored"].as_array().unwrap().len() < ignored.len(), "the scope does not filter them");
+    assert!(
+        filtered["due_ignored"].as_array().unwrap().len() < ignored.len(),
+        "the scope does not filter them"
+    );
 
     let waiting = core["graph"]["children_waiting"].as_array().unwrap();
-    assert!(waiting.len() >= 4, "the single arc and the three that close a cycle only together");
+    assert!(
+        waiting.len() >= 4,
+        "the single arc and the three that close a cycle only together"
+    );
 
     let pages: Value = read_json(&Case::named("core").responses_path());
-    assert!(!pages["sub_issue_pages"].as_object().unwrap().is_empty(), "core does not page sub-issues");
+    assert!(
+        !pages["sub_issue_pages"].as_object().unwrap().is_empty(),
+        "core does not page sub-issues"
+    );
     let longest = |brief: &Value| {
         ["waiting_on_owner", "ready"]
             .iter()
@@ -109,25 +190,41 @@ fn the_cases_exercise_the_graph_due_dates_and_project_field() {
             .max()
             .unwrap()
     };
-    assert!(longest(&core) > 50, "the rest of the sub-issues is not read");
+    assert!(
+        longest(&core) > 50,
+        "the rest of the sub-issues is not read"
+    );
     let truncated = translate_python("brief", &Case::named("truncated").python_output()).unwrap();
-    assert!(longest(&truncated) > 50, "the open child is not added when the rest cannot be read");
+    assert!(
+        longest(&truncated) > 50,
+        "the open child is not added when the rest cannot be read"
+    );
 }
 
 /// The fake answers like a server: a field the query does not select is not in the answer.
 #[test]
 fn the_fake_gh_returns_only_what_the_query_selects() {
-    let page = json!({"repository": {"a": 1, "b": {"c": 2, "d": 3}, "e": [{"f": 4, "g": 5}], "h": null}});
+    let page =
+        json!({"repository": {"a": 1, "b": {"c": 2, "d": 3}, "e": [{"f": 4, "g": 5}], "h": null}});
     let query = r#"query($o:String!){repository(owner:$o,name:"x{"){ a b(first:1){c} e{g ... on T{f z}} h{i} }}"#;
     let projected = project_query(query, &page).unwrap();
-    assert_eq!(projected, json!({"repository": {"a": 1, "b": {"c": 2}, "e": [{"g": 5, "f": 4}], "h": null}}));
-    assert!(project_query("{repository{nope}}", &page).is_err(), "an unknown field is an error");
+    assert_eq!(
+        projected,
+        json!({"repository": {"a": 1, "b": {"c": 2}, "e": [{"g": 5, "f": 4}], "h": null}})
+    );
+    assert!(
+        project_query("{repository{nope}}", &page).is_err(),
+        "an unknown field is an error"
+    );
 
     // A value by field name answers under its alias, and a field with no value answers null.
     let item = json!({"fieldValueByName": {"Status": {"name": "Inbox", "optionId": "x"}, "Other": {"name": "y"}}});
     let query = r#"{fieldValueByName(name:"Status"){name} other:fieldValueByName(name: "Other"){name} none:fieldValueByName(name:"Nope"){name}}"#;
     let projected = project_query(query, &item).unwrap();
-    assert_eq!(projected, json!({"fieldValueByName": {"name": "Inbox"}, "other": {"name": "y"}, "none": null}));
+    assert_eq!(
+        projected,
+        json!({"fieldValueByName": {"name": "Inbox"}, "other": {"name": "y"}, "none": null})
+    );
 }
 
 /// A state folder gets the build's fake `gh` whole, even when a run puts it there a second time, and the
@@ -139,13 +236,25 @@ fn a_state_folder_has_the_whole_fake_gh_even_placed_twice_and_on_linux_the_build
     let bytes = fs::read(&built).unwrap();
     for _ in 0..2 {
         let (gh, _) = fake_gh_for_run(&state, &state.join("responses.json"));
-        assert_eq!(fs::read(&gh).unwrap(), bytes, "the fake in the state folder is whole");
-        assert_eq!(fs::read(&built).unwrap(), bytes, "the build's fake is whole");
+        assert_eq!(
+            fs::read(&gh).unwrap(),
+            bytes,
+            "the fake in the state folder is whole"
+        );
+        assert_eq!(
+            fs::read(&built).unwrap(),
+            bytes,
+            "the build's fake is whole"
+        );
         #[cfg(target_os = "linux")]
         {
             use std::os::unix::fs::MetadataExt;
             let (placed, built) = (fs::metadata(&gh).unwrap(), fs::metadata(&built).unwrap());
-            assert_eq!((placed.dev(), placed.ino()), (built.dev(), built.ino()), "a link to the build's file, not a copy");
+            assert_eq!(
+                (placed.dev(), placed.ino()),
+                (built.dev(), built.ino()),
+                "a link to the build's file, not a copy"
+            );
         }
     }
     fs::remove_dir_all(&state).unwrap();
@@ -158,7 +267,10 @@ fn a_status_field_nobody_can_find_is_an_error_not_an_empty_brief() {
     let case = Case::named("core");
     let mut responses: Value = read_json(&case.responses_path());
     for page in responses["issue_pages"].as_array_mut().unwrap() {
-        for issue in page["repository"]["issues"]["nodes"].as_array_mut().unwrap() {
+        for issue in page["repository"]["issues"]["nodes"]
+            .as_array_mut()
+            .unwrap()
+        {
             for item in issue["projectItems"]["nodes"].as_array_mut().unwrap() {
                 for value in item["fieldValues"]["nodes"].as_array_mut().unwrap() {
                     if value.get("field").is_some() {
@@ -183,16 +295,28 @@ fn an_altered_expectation_produces_a_diff() {
     let mut changed_number = original.clone();
     changed_number["aspetta_me"][0]["number"] = json!(999_999);
     let mut swapped_order = original.clone();
-    swapped_order["aspetta_me"].as_array_mut().unwrap().swap(0, 1);
+    swapped_order["aspetta_me"]
+        .as_array_mut()
+        .unwrap()
+        .swap(0, 1);
     let mut dropped_key = original.clone();
-    dropped_key["pronti"][0].as_object_mut().unwrap().remove("catena");
+    dropped_key["pronti"][0]
+        .as_object_mut()
+        .unwrap()
+        .remove("catena");
     let mut changed_status = original.clone();
     changed_status["in_corso"][0]["stato"] = json!("Fatto");
     let mut changed_total = original.clone();
-    let total = changed_total["aspetta_me"][0]["sblocca_totale"].as_u64().expect("a measure");
+    let total = changed_total["aspetta_me"][0]["sblocca_totale"]
+        .as_u64()
+        .expect("a measure");
     changed_total["aspetta_me"][0]["sblocca_totale"] = json!(total + 1);
     let mut dropped_due = original.clone();
-    dropped_due["pronti"][0].as_object_mut().unwrap().remove("entro_vicino").expect("the first ready is due soon");
+    dropped_due["pronti"][0]
+        .as_object_mut()
+        .unwrap()
+        .remove("entro_vicino")
+        .expect("the first ready is due soon");
 
     for (name, altered) in [
         ("changed number", changed_number),
@@ -203,12 +327,18 @@ fn an_altered_expectation_produces_a_diff() {
         ("dropped due_soon", dropped_due),
     ] {
         let python = translate_python("brief", &altered).unwrap();
-        assert!(!json_diff(&rust, &python).is_empty(), "the harness did not notice: {name}");
+        assert!(
+            !json_diff(&rust, &python).is_empty(),
+            "the harness did not notice: {name}"
+        );
     }
 
     let mut unknown_key = original.clone();
     unknown_key["chiave_nuova"] = json!(1);
-    assert!(translate_python("brief", &unknown_key).is_err(), "an unknown key must fail closed");
+    assert!(
+        translate_python("brief", &unknown_key).is_err(),
+        "an unknown key must fail closed"
+    );
 }
 
 /// Negative control on the other side: changing what the tracker answers changes the Rust brief.
@@ -218,7 +348,12 @@ fn an_altered_tracker_response_produces_a_diff() {
     let mut responses: Value = read_json(&case.responses_path());
     let node = &mut responses["issue_pages"][0]["repository"]["issues"]["nodes"];
     // Issue 3 is a task in a section; an Objective would be excluded and change nothing.
-    let waiting = node.as_array_mut().unwrap().iter_mut().find(|issue| issue["number"] == 3).unwrap();
+    let waiting = node
+        .as_array_mut()
+        .unwrap()
+        .iter_mut()
+        .find(|issue| issue["number"] == 3)
+        .unwrap();
     waiting["title"] = json!("altered by the negative control");
     let path = write_responses("negative-responses.json", &responses);
 
@@ -243,7 +378,10 @@ fn another_day_produces_a_diff_and_a_bad_day_is_an_error() {
     let mut rust: Value = serde_json::from_slice(&later.stdout).unwrap();
     take_not_ported(&mut rust).unwrap();
     let python = translate_python("brief", &case.python_output()).unwrap();
-    assert!(!json_diff(&rust, &python).is_empty(), "two days later, nothing changed");
+    assert!(
+        !json_diff(&rust, &python).is_empty(),
+        "two days later, nothing changed"
+    );
 
     let bad = run("negative-bad-day", "12/01/2026");
     assert!(!bad.status.success());
@@ -252,21 +390,166 @@ fn another_day_produces_a_diff_and_a_bad_day_is_an_error() {
 
 /// The fixtures go wherever the repo goes: only synthetic hosts and names, in every file of every case
 /// of every family. Two exceptions, both the prototype's own words: the URLs it builds on GitHub from the
-/// fixture's owner (`task new`, the origin of `project new`), as `record` counts them, and the default
-/// name of the tracker's repo, which `init` alone prints.
+/// fixture's owner (`task new`, the origin of `project new`), as `record` counts them, the default
+/// name of the tracker's repo, which `init` alone prints, and the lines of the scaffold's models that a written
+/// file holds as the prototype wrote them (#452), which name its playbook for papers.
 #[test]
 fn fixtures_are_synthetic() {
+    let values = regia_core::ScaffoldValues {
+        id: "x",
+        title: "x",
+        objective: 1,
+        repo: "x/x",
+        date: "x",
+    };
+    let models: Vec<String> = regia_core::scaffold_files(&values)
+        .into_iter()
+        .flat_map(|file| file.text.lines().map(str::to_owned).collect::<Vec<_>>())
+        .collect();
     for case in Case::all() {
         for entry in fs::read_dir(&case.dir).unwrap() {
             let path = entry.unwrap().path();
             let file = path.file_name().unwrap().to_string_lossy().into_owned();
-            let mut text = fs::read_to_string(&path).unwrap().replace("https://github.com/example/", "");
+            let text = fs::read_to_string(&path).unwrap();
+            let mut text = text.replace("https://github.com/example/", "");
             if case.command_name() == "init" && file == "python.it.json" {
                 text = text.replace("\"repo\": \"regia-tasks\"", "");
             }
-            for forbidden in ["github.com", "lelexdrugo", "regia-tasks", "paper", "orca\\\\projects"] {
-                assert!(!text.contains(forbidden), "{}/{file} contains {forbidden}", case.name);
+            if file == "written.json" {
+                for line in models.iter().filter(|line| line.contains("paper")) {
+                    text = text.replace(line.as_str(), "");
+                }
+            }
+            for forbidden in [
+                "github.com",
+                "lelexdrugo",
+                "regia-tasks",
+                "paper",
+                "orca\\\\projects",
+            ] {
+                assert!(
+                    !text.contains(forbidden),
+                    "{}/{file} contains {forbidden}",
+                    case.name
+                );
             }
         }
     }
+}
+
+/// Every URL of every string, whatever its key (a title or a body can hold one as well, #439/D6), in every
+/// file the repo keeps of a family: its cases, the scenarios the fake `gh` answers from, `RECORDED.json` (D7).
+#[test]
+fn every_file_of_every_family_names_synthetic_hosts_only() {
+    let families: std::collections::BTreeSet<PathBuf> =
+        Case::all().iter().map(Case::family_dir).collect();
+    for family in families {
+        let foreign = foreign_urls_in_tree(&family, &SYNTHETIC_URLS)
+            .unwrap_or_else(|error| panic!("{error}"));
+        assert!(
+            foreign.is_empty(),
+            "{} names a host that is not synthetic: {foreign:?}",
+            family.display()
+        );
+    }
+}
+
+/// The scan of the whole family reaches what the one of the cases did not, and a file it cannot read is an
+/// error, not an empty text (#559, D7).
+#[test]
+fn the_tree_scan_reaches_scenarios_and_recorded_and_refuses_what_it_cannot_read() {
+    let allowed = ["https://tracker.invalid/"];
+    let dir = bin_dir().join("conformance-state").join("url-tree");
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(dir.join("cases/one")).unwrap();
+    fs::create_dir_all(dir.join("scenarios")).unwrap();
+    fs::write(
+        dir.join("cases/one/out.json"),
+        r#"{"url": "https://tracker.invalid/issues/1"}"#,
+    )
+    .unwrap();
+    assert!(foreign_urls_in_tree(&dir, &allowed).unwrap().is_empty());
+    fs::write(
+        dir.join("scenarios/s.json"),
+        r#"{"title": "https://private.example/s"}"#,
+    )
+    .unwrap();
+    fs::write(
+        dir.join("RECORDED.json"),
+        r#"{"oracle_repository": "https://private.example/r"}"#,
+    )
+    .unwrap();
+    let found: Vec<String> = foreign_urls_in_tree(&dir, &allowed)
+        .unwrap()
+        .into_iter()
+        .map(|(path, urls)| format!("{}: {urls:?}", path.file_name().unwrap().to_string_lossy()))
+        .collect();
+    assert_eq!(
+        found,
+        [
+            "RECORDED.json: [\"https://private.example/r\"]",
+            "s.json: [\"https://private.example/s\"]"
+        ]
+    );
+    // A URL written in JSON escapes is not in the text as such, and is in the decoded string (D18).
+    fs::write(
+        dir.join("escaped.json"),
+        r#"{"note": "https:\/\/private.example/esc"}"#,
+    )
+    .unwrap();
+    let escaped = foreign_urls_in_tree(&dir, &allowed).unwrap();
+    let escaped: Vec<&String> = escaped
+        .iter()
+        .filter(|(path, _)| path.ends_with("escaped.json"))
+        .flat_map(|(_, urls)| urls)
+        .collect();
+    assert_eq!(escaped, ["https://private.example/esc"]);
+    fs::remove_file(dir.join("escaped.json")).unwrap();
+    fs::write(dir.join("cases/one/binary.bin"), [0xff_u8, 0xfe, 0x00]).unwrap();
+    let error =
+        foreign_urls_in_tree(&dir, &allowed).expect_err("a file that is not text is an error");
+    assert!(error.contains("binary.bin"), "{error}");
+}
+
+/// The scan of the URLs sees one in a title, in a key and with any scheme, as `record` and the test above use
+/// it; the check it replaced looked at the values of the key `url` only (#439/D6).
+#[test]
+fn the_url_scan_sees_a_foreign_host_wherever_it_is() {
+    let allowed = ["https://tracker.invalid/"];
+    let title = r#"{"title": "see https://private.example/document now", "url": "https://tracker.invalid/issues/1"}"#;
+    assert_eq!(
+        foreign_urls(title, &allowed),
+        ["https://private.example/document"]
+    );
+    assert_eq!(
+        foreign_urls(r#"{"https://private.example/k": 1}"#, &allowed),
+        ["https://private.example/k"]
+    );
+    assert_eq!(
+        foreign_urls(
+            "ssh://host.example/repo.git and (ftp://a.example/x)",
+            &allowed
+        ),
+        ["ssh://host.example/repo.git", "ftp://a.example/x"]
+    );
+    assert!(
+        foreign_urls(
+            r#"{"url": "https://tracker.invalid/issues/1#issuecomment-2", "body": "no link"}"#,
+            &allowed
+        )
+        .is_empty()
+    );
+    // A multibyte character right before the scheme is text, and the scan does not stop on it (D19).
+    assert_eq!(
+        foreign_urls("see →https://private.example/x", &allowed),
+        ["https://private.example/x"]
+    );
+    // A second URL inside an allowed one is a URL of its own (D6).
+    assert_eq!(
+        foreign_urls(
+            "https://tracker.invalid/redirect?to=https://private.example/inner",
+            &allowed
+        ),
+        ["https://private.example/inner"]
+    );
 }

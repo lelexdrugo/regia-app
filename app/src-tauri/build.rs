@@ -5,7 +5,14 @@ use tauri_build::{AppManifest, Attributes};
 /// The commands of a release build. Declaring them turns on Tauri's ACL for them: a command no capability
 /// allows cannot be called from the webview. `tests/security.rs` (V02) keeps this list, the handlers in
 /// `main.rs` and `capabilities/main.json` equal.
-const COMMANDS: &[&str] = &["get_app_info", "get_brief", "list_projects", "get_timeline", "get_snapshot", "get_settings", "set_settings"];
+// Kept as written: that test cuts one name out of the text of this list to prove it notices a drift, and rustfmt
+// would put each name on its own line (#649).
+#[rustfmt::skip]
+const COMMANDS: &[&str] = &[
+    "get_app_info", "check_for_update", "install_update", "get_brief", "list_projects", "get_timeline", "get_snapshot", "get_settings",
+    "set_settings", "get_controller_status", "set_controller_state", "get_console_feed", "get_task", "decide_gate",
+    "copy_context_pack", "get_daily", "close_daily",
+];
 
 /// Test only: compiled in with the `smoke` feature, never in a release build (see `main.rs`).
 const SMOKE_COMMANDS: &[&str] = &["smoke_report", "smoke_corpus"];
@@ -27,9 +34,16 @@ fn main() {
     }
 
     let smoke = std::env::var_os("CARGO_FEATURE_SMOKE").is_some();
-    let commands: &'static [&'static str] =
-        if smoke { Vec::leak([COMMANDS, SMOKE_COMMANDS].concat()) } else { COMMANDS };
-    let capabilities = if smoke { "./capabilities/**/*.json" } else { "./capabilities/*.json" };
+    let commands: &'static [&'static str] = if smoke {
+        Vec::leak([COMMANDS, SMOKE_COMMANDS].concat())
+    } else {
+        COMMANDS
+    };
+    let capabilities = if smoke {
+        "./capabilities/**/*.json"
+    } else {
+        "./capabilities/*.json"
+    };
     let attributes = Attributes::new()
         .app_manifest(AppManifest::new().commands(commands))
         .capabilities_path_pattern(capabilities);

@@ -25,7 +25,8 @@ impl GhTracker {
     pub(crate) fn issue_labels(&self, number: u64) -> Result<Vec<String>, TrackerError> {
         let args = self.issue("view", number)?.word("--json=labels");
         let printed = self.run_gh("issue view", args, None)?;
-        let view: View = serde_json::from_str(&printed).map_err(|error| TrackerError::BadResponse(error.to_string()))?;
+        let view: View = serde_json::from_str(&printed)
+            .map_err(|error| TrackerError::BadResponse(error.to_string()))?;
         Ok(view.labels.into_iter().map(|label| label.name).collect())
     }
 
@@ -45,8 +46,17 @@ impl GhTracker {
 
     /// `gh issue create --repo=<owner/repo> --title=<title> --body-file=- --label=<label>…`, with the body on
     /// stdin: what `gh` printed, the issue's URL last (G2).
-    pub(crate) fn issue_create(&self, title: &str, body: &str, labels: &[String]) -> Result<String, TrackerError> {
-        let mut args = Args::new().word("issue").word("create").opt("--repo", &self.repo_slug()?).opt("--title", &text(title)?);
+    pub(crate) fn issue_create(
+        &self,
+        title: &str,
+        body: &str,
+        labels: &[String],
+    ) -> Result<String, TrackerError> {
+        let mut args = Args::new()
+            .word("issue")
+            .word("create")
+            .opt("--repo", &self.repo_slug()?)
+            .opt("--title", &text(title)?);
         args = args.word("--body-file=-");
         for label in labels {
             args = args.opt("--label", &text(label)?);
@@ -55,7 +65,12 @@ impl GhTracker {
     }
 
     /// `gh issue edit <n> --repo=<owner/repo> --add-label=<add> [--remove-label=<remove>]` (G5).
-    pub(crate) fn issue_edit_labels(&self, number: u64, add: &str, remove: Option<&str>) -> Result<(), TrackerError> {
+    pub(crate) fn issue_edit_labels(
+        &self,
+        number: u64,
+        add: &str,
+        remove: Option<&str>,
+    ) -> Result<(), TrackerError> {
         let mut args = self.issue("edit", number)?.opt("--add-label", &text(add)?);
         if let Some(remove) = remove {
             args = args.opt("--remove-label", &text(remove)?);
@@ -66,28 +81,47 @@ impl GhTracker {
     /// `issue <verb> <n> --repo=<owner/repo>`.
     fn issue(&self, verb: &'static str, number: u64) -> Result<Args, TrackerError> {
         let number = IssueNumber::new(number).map_err(invalid)?;
-        Ok(Args::new().word("issue").word(verb).value(&number).opt("--repo", &self.repo_slug()?))
+        Ok(Args::new()
+            .word("issue")
+            .word(verb)
+            .value(&number)
+            .opt("--repo", &self.repo_slug()?))
     }
 
-    fn repo_slug(&self) -> Result<RepoSlug, TrackerError> {
+    pub(crate) fn repo_slug(&self) -> Result<RepoSlug, TrackerError> {
         RepoSlug::parse(&format!("{}/{}", self.owner, self.repo)).map_err(invalid)
     }
 
     /// Runs `gh`; a failure is its stderr, or else its stdout, as the prototype reports it.
-    fn run_gh(&self, name: &str, args: Args, stdin: Option<&str>) -> Result<String, TrackerError> {
-        let gh = self.gh.as_ref().map_err(|error| TrackerError::Unavailable(error.clone()))?;
+    pub(crate) fn run_gh(
+        &self,
+        name: &str,
+        args: Args,
+        stdin: Option<&str>,
+    ) -> Result<String, TrackerError> {
+        let gh = self
+            .gh
+            .as_ref()
+            .map_err(|error| TrackerError::Unavailable(error.clone()))?;
         let mut launch = gh.launch(args, &self.work_dir);
         if let Some(stdin) = stdin {
             launch = launch.stdin(stdin.as_bytes().to_vec());
         }
-        let output = launch.run().map_err(|error| TrackerError::Unavailable(error.to_string()))?;
+        let output = launch
+            .run()
+            .map_err(|error| TrackerError::Unavailable(error.to_string()))?;
         let text = |bytes: &[u8]| String::from_utf8_lossy(bytes).trim().to_owned();
         if !output.status.success() {
             let stderr = text(&output.stderr);
-            let said = if stderr.is_empty() { text(&output.stdout) } else { stderr };
+            let said = if stderr.is_empty() {
+                text(&output.stdout)
+            } else {
+                stderr
+            };
             return Err(TrackerError::Unavailable(format!("gh {name}: {said}")));
         }
-        String::from_utf8(output.stdout).map_err(|error| TrackerError::BadResponse(error.to_string()))
+        String::from_utf8(output.stdout)
+            .map_err(|error| TrackerError::BadResponse(error.to_string()))
     }
 }
 

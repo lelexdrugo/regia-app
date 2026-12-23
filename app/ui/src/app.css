@@ -733,6 +733,63 @@ h1 {
   transform: translateY(1px);
 }
 
+/* Settings › Updates: the button and what the check found, on one line. */
+.update-row {
+  align-items: center;
+}
+
+/* A quiet button: the second action beside a button, with no outline until hovered. */
+.btn.quiet {
+  border-color: transparent;
+  color: var(--muted);
+}
+
+.btn.quiet:hover {
+  color: var(--text);
+}
+
+/* The notices' corner (docs/design/patterns.md, «Notices»): bottom right, above the screen, out of its flow. */
+.corner {
+  position: fixed;
+  right: var(--gap);
+  bottom: var(--gap);
+  z-index: 20;
+  width: min(340px, calc(100vw - 2 * var(--gap)));
+  pointer-events: none;
+}
+
+/* A notice floats, so it has the help's shadow; it appears without an entrance, as everything here. */
+.notice-float {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: var(--card-pad);
+  background: var(--surface);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-card);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.4);
+  pointer-events: auto;
+}
+
+.notice-title {
+  margin: 0;
+  font: 600 var(--fs-body) / var(--lh-body) var(--font);
+  overflow-wrap: anywhere;
+}
+
+.notice-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.notice-actions .btn:disabled {
+  opacity: 0.6;
+  cursor: progress;
+}
+
 /* The help: keys, then words. It floats, so it alone has a shadow. */
 .help {
   max-width: min(640px, 92vw);
@@ -829,6 +886,12 @@ h1 {
   flex-wrap: wrap;
   align-content: flex-start;
   gap: 6px 18px;
+}
+
+/* The check for updates (#812): the button waits while the core asks its own question. */
+.setting .btn:disabled {
+  opacity: 0.6;
+  cursor: progress;
 }
 
 .choice {
@@ -1025,6 +1088,22 @@ a.reel-name:hover {
   min-width: 0;
   max-width: none;
   padding: 2px 10px 8px;
+}
+
+/* The level of detail (#489): zoomed out, what the groups on the stage hold. Its line is kept when empty, so the
+   stage does not change size as the zoom crosses into groups. */
+.screen .stage-groups {
+  max-width: none;
+  min-height: var(--lh-body);
+  margin-top: -4px;
+  padding: 0 10px 8px;
+  box-sizing: content-box;
+  overflow: hidden;
+  font-size: var(--fs-small);
+  line-height: var(--lh-body);
+  color: var(--faint);
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .icon-prev {
@@ -1390,6 +1469,288 @@ a.reel-name:hover {
   gap: 0 6px;
 }
 
+/* The overview of a project (#598): the filters under the search, the strip «time window» above the stage, the
+   project at the playhead under it, and the directions beside it while no moment is open. */
+.moviola-filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 18px;
+  min-width: 0;
+  font-size: var(--fs-small);
+}
+
+.filter-group {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+  min-width: 0;
+}
+
+.filter-name {
+  color: var(--muted);
+  font-weight: 600;
+}
+
+.filter-group label {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  cursor: pointer;
+}
+
+.filter-group input {
+  margin: 0;
+  accent-color: var(--accent);
+}
+
+.filter-select select {
+  min-width: 0;
+  max-width: 240px;
+  padding: 1px 4px;
+  font: inherit;
+  color: var(--text);
+  background: var(--surface);
+  border: 1px solid var(--line-control);
+  border-radius: var(--radius-control);
+}
+
+.strip-row {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  align-items: baseline;
+  gap: 0 10px;
+  min-width: 0;
+  padding: 4px 8px 0;
+  border-bottom: 1px solid var(--border);
+}
+
+.strip-label {
+  font-size: var(--fs-small);
+  color: var(--muted);
+}
+
+.strip-range {
+  justify-self: end;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-size: var(--fs-small);
+  color: var(--accent);
+  text-align: end;
+}
+
+.strip {
+  display: block;
+  grid-column: 1 / -1;
+  width: 100%;
+  height: 30px;
+  cursor: crosshair;
+  touch-action: none;
+}
+
+.at-date {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  padding: 8px 10px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-card);
+}
+
+.at-date h2 {
+  margin: 0;
+  font-size: var(--fs-small);
+  font-weight: 600;
+  color: var(--muted);
+}
+
+.at-kv {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 3px 12px;
+  margin: 0;
+}
+
+.at-kv dt {
+  color: var(--muted);
+}
+
+.at-kv dd {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 8px;
+  min-width: 0;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+/* The story as text (#490), under the panel at the playhead: closed, one line; open, a scrolling panel of its own. */
+.story-text {
+  flex: none;
+  min-width: 0;
+  padding: 8px 10px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-card);
+}
+
+.story-text[open] {
+  max-height: 40vh;
+  overflow: auto;
+}
+
+.story-text > summary {
+  font-size: var(--fs-small);
+  font-weight: 600;
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.story-text h3 {
+  margin: 12px 0 4px;
+  font-size: var(--fs-small);
+  font-weight: 600;
+}
+
+.story-text p {
+  margin: 4px 0;
+  font-size: var(--fs-small);
+}
+
+.story-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  font-size: var(--fs-small);
+  list-style: none;
+}
+
+.story-list li {
+  overflow-wrap: anywhere;
+}
+
+.story-text .sep {
+  color: var(--faint);
+}
+
+.story-kv {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 2px 12px;
+  margin: 0 0 6px;
+  font-size: var(--fs-small);
+}
+
+.story-kv dt {
+  color: var(--muted);
+}
+
+.story-kv dd {
+  min-width: 0;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.at-date .link,
+.lane-toggle {
+  padding: 0;
+  font: inherit;
+  color: inherit;
+  text-align: start;
+  background: none;
+  border: 0;
+  cursor: pointer;
+}
+
+.at-date .link {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 0 6px;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  overflow-wrap: anywhere;
+}
+
+.lane-cards {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.lane-card {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  padding: 6px 8px 8px 10px;
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--rule);
+  border-radius: var(--radius-control);
+}
+
+.lane-card.lane-abandoned {
+  border-left-style: dashed;
+}
+
+.lane-card.lane-rejoined {
+  border-left-style: dotted;
+}
+
+.lane-card.chosen {
+  background: var(--raised);
+  border-left-color: var(--accent);
+}
+
+.lane-toggle {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  width: 100%;
+  min-width: 0;
+  font-weight: 600;
+}
+
+.lane-name {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.lane-toggle .pill {
+  flex: none;
+  margin-left: auto;
+}
+
+.screen .lane-card p {
+  max-width: none;
+  overflow-wrap: anywhere;
+}
+
+.lane-facts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 6px;
+  font-size: var(--fs-small);
+}
+
+.lane-moments {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 0;
+  padding-left: 18px;
+}
+
 @media (max-width: 1180px) {
   .screen > .moviola-body {
     flex: none;
@@ -1464,4 +1825,323 @@ a.reel-name:hover {
     animation: none !important;
     scroll-behavior: auto !important;
   }
+}
+
+/* Forced colours (#490): a contrast theme of the system repaints the page in its own few colours. An icon is a mask
+   over its background, which forced colours would paint Canvas, the colour around it: it takes the system's colour of
+   the text it stands in, named, since an element that keeps its own colours sees the tokens' through currentColor.
+   The stage's canvas is drawn in the system's colours by its palette (lib/moviola/palette.ts), and its focus ring is
+   the system's highlight. Nothing here touches tokens.css, which prove/contrast.js keeps as the dossier's file. */
+@media (forced-colors: active) {
+  .icon,
+  .mark-gate,
+  .mark-head {
+    forced-color-adjust: none;
+    background-color: CanvasText;
+  }
+
+  a .icon {
+    background-color: LinkText;
+  }
+
+  button .icon {
+    background-color: ButtonText;
+  }
+
+  .stage canvas:focus-visible {
+    outline: 2px solid Highlight;
+  }
+
+  /* The direction chosen was a tint of the card, which forced colours drop. */
+  .lane-card.chosen {
+    border-color: Highlight;
+  }
+}
+
+/* The console (#481): the controller's block, its buttons, the quota's windows, the log's tools and details. */
+.console-body {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 6px 8px 10px;
+}
+
+.console-body p {
+  margin: 0;
+}
+
+.console-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.console .btn.primary {
+  background: var(--primary);
+  color: var(--primary-ink);
+  border-color: var(--primary);
+}
+
+.console .btn:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+.console .warning {
+  color: var(--negative);
+}
+
+.console .link {
+  padding: 0;
+  font: inherit;
+  color: inherit;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  background: none;
+  border: 0;
+  cursor: pointer;
+}
+
+.console-mode summary,
+.console-details summary {
+  cursor: pointer;
+  color: var(--muted);
+  font-size: var(--fs-small);
+}
+
+.console-mode .mini li {
+  padding-left: 0;
+}
+
+.console-window {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 10px;
+  min-width: 0;
+  font-size: var(--fs-small);
+  font-variant-numeric: tabular-nums;
+}
+
+.console-window-name {
+  min-width: 9em;
+  color: var(--muted);
+}
+
+.console-window meter {
+  width: 120px;
+  height: 6px;
+}
+
+.console-log-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 16px;
+  padding: 6px 8px;
+}
+
+.console-log-tools .btn {
+  gap: 8px;
+}
+
+.console-details p {
+  margin: 2px 0 0;
+  font-size: var(--fs-small);
+  overflow-wrap: anywhere;
+}
+
+.console-log .mini-detail .project,
+.console-cards .mini-detail time,
+.console-log .mini-head time {
+  margin-right: 6px;
+}
+
+/* The memo of a task (#477): the question, the options first, then the fields. The options are radios: a digit, the
+   arrows and Enter choose and confirm; the recommended one is marked, never chosen. */
+.memo {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  max-width: 880px;
+}
+
+.memo-back {
+  margin: 0 0 4px;
+  font-size: var(--fs-small);
+}
+
+.memo-back a,
+a.qrow-title {
+  color: inherit;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.memo-question {
+  margin: 0;
+  font: 600 var(--fs-section) / var(--lh-body) var(--font);
+  overflow-wrap: anywhere;
+}
+
+.memo-irreversible {
+  margin: 0;
+  padding: 6px 10px;
+  border-left: 3px solid var(--negative);
+  background: var(--pill-negative-bg);
+  color: var(--pill-negative-ink);
+}
+
+.memo-options {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.memo-options legend {
+  margin-bottom: 4px;
+  color: var(--muted);
+  font-size: var(--fs-small);
+}
+
+.memo-option {
+  display: grid;
+  grid-template-columns: auto auto 1fr;
+  align-items: start;
+  gap: 8px;
+  padding: 6px 8px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-control);
+  cursor: pointer;
+}
+
+.memo-option:has(input:checked) {
+  border-color: var(--accent);
+  background: var(--raised);
+}
+
+.memo-option.recommended {
+  border-style: dashed;
+}
+
+.memo-key {
+  min-width: 1.2em;
+  color: var(--faint);
+  font: var(--fs-small) / var(--lh-body) var(--font-mono);
+}
+
+.memo-option-text {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 6px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.memo-option-detail {
+  flex-basis: 100%;
+  color: var(--muted);
+  font-size: var(--fs-small);
+}
+
+.memo-words,
+.memo-why textarea {
+  width: 100%;
+  min-height: 4.5em;
+  box-sizing: border-box;
+  font: inherit;
+  color: inherit;
+  background: var(--surface);
+  border: 1px solid var(--line-control);
+  border-radius: var(--radius-control);
+  padding: 6px 8px;
+}
+
+.memo-why summary {
+  cursor: pointer;
+  color: var(--muted);
+}
+
+.memo-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.memo .btn.primary {
+  background: var(--primary);
+  color: var(--primary-ink);
+  border-color: var(--primary);
+}
+
+.memo .btn:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+.memo-writes,
+.memo-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.memo-writes h3,
+.memo-field h3 {
+  margin: 0;
+  color: var(--muted);
+  font: 600 var(--fs-small) / var(--lh-body) var(--font);
+}
+
+.memo-writes p,
+.memo-text,
+.memo-silence,
+.memo-held {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.memo-text,
+.memo-comment {
+  white-space: pre-wrap;
+}
+
+.memo-comment {
+  margin: 0;
+  padding: 6px 8px;
+  background: var(--raised);
+  border-radius: var(--radius-control);
+  font: var(--fs-small) / var(--lh-body) var(--font-mono);
+  overflow-wrap: anywhere;
+}
+
+.memo-blocks {
+  margin: 0;
+  padding-left: 1.2em;
+}
+
+.memo-held {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+/* The decisions' notices: top right, each decision with its seconds and its own «Undo». */
+.corner.corner-top {
+  top: var(--gap);
+  bottom: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.toast-seconds {
+  margin-right: auto;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
 }
