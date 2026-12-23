@@ -781,14 +781,19 @@ fn orca_instant(value: Option<&Value>) -> Option<WallTime> {
 }
 
 /// The fields of an object; anything else, which the prototype would fail on, fails the read.
-fn object<'a>(value: &'a Value, what: &str) -> Result<&'a serde_json::Map<String, Value>, String> {
+pub(crate) fn object<'a>(
+    value: &'a Value,
+    what: &str,
+) -> Result<&'a serde_json::Map<String, Value>, String> {
     value
         .as_object()
         .ok_or_else(|| format!("orca: {what} is not an object"))
 }
 
 /// The objects of a list, those that are; none when it is no list.
-fn objects(value: Option<&Value>) -> impl Iterator<Item = &serde_json::Map<String, Value>> {
+pub(crate) fn objects(
+    value: Option<&Value>,
+) -> impl Iterator<Item = &serde_json::Map<String, Value>> {
     value
         .and_then(Value::as_array)
         .into_iter()
@@ -796,7 +801,7 @@ fn objects(value: Option<&Value>) -> impl Iterator<Item = &serde_json::Map<Strin
         .filter_map(Value::as_object)
 }
 
-fn text_of<'a>(map: &'a serde_json::Map<String, Value>, key: &str) -> Option<&'a str> {
+pub(crate) fn text_of<'a>(map: &'a serde_json::Map<String, Value>, key: &str) -> Option<&'a str> {
     map.get(key)
         .and_then(Value::as_str)
         .filter(|text| !text.is_empty())
@@ -854,7 +859,7 @@ struct Transcript {
 }
 
 /// One call of the Orca adapter: the `result` of `orca orchestration <words> --json`, or why there is none.
-type OrcaCall<'a> = dyn FnMut(&[&str], Instant) -> Result<Value, String> + 'a;
+pub(crate) type OrcaCall<'a> = dyn FnMut(&[&str], Instant) -> Result<Value, String> + 'a;
 
 /// The prototype's `_leggi_transcript`: page after page, until one is empty or names no next; a line of a person does not
 /// count, of a line the later of `timestamp` and `completedAt`.
@@ -1085,7 +1090,7 @@ pub fn read_workers(
 }
 
 /// The JSON truth of a value, as Python's `bool` reads it.
-fn truthy(value: &Value) -> bool {
+pub(crate) fn truthy(value: &Value) -> bool {
     match value {
         Value::Null => false,
         Value::Bool(flag) => *flag,
@@ -1100,7 +1105,7 @@ fn truthy(value: &Value) -> bool {
 
 /// The pages of `worker-list` the command reads at most, to the end of the list, a hundred dispatches each: a dispatch
 /// forgotten for months is at its bottom. A list that does not end within them is no answer.
-const ALL_PAGES: usize = 30;
+pub(crate) const ALL_PAGES: usize = 30;
 
 /// Orca's activities (`projection.stage.activity`) that mean a person is awaited (#698 of the dossier): `blocked`, seen on
 /// a record, and `needs-input`, the reason of Orca's own notice, taken too. Only the command reads them.
@@ -1213,7 +1218,7 @@ fn all_in_progress(call: &mut OrcaCall<'_>, deadline: Instant) -> Result<Vec<Lis
 }
 
 /// The prototype's `_numeri_dei_task`: the task's number of each of Orca's tasks of `runs`, from its title.
-fn task_numbers(
+pub(crate) fn task_numbers(
     call: &mut OrcaCall<'_>,
     deadline: Instant,
     runs: &BTreeSet<&str>,
@@ -1413,7 +1418,7 @@ impl OrcaWorkers {
         read_dispatches(&mut orca_call(&pin), tasks, thresholds, now, deadline)
     }
 
-    fn pin(&self) -> Result<Pin, String> {
+    pub(crate) fn pin(&self) -> Result<Pin, String> {
         match &self.pin {
             Some(pin) => Ok(pin.clone()),
             None => Pin::resolve(Program::Orca)
@@ -1424,7 +1429,7 @@ impl OrcaWorkers {
 
 /// One call of the adapter on `orca` at `pin`: `orca orchestration <words> --json`, the `result` of its answer, or why
 /// there is none.
-fn orca_call(pin: &Pin) -> impl FnMut(&[&str], Instant) -> Result<Value, String> + '_ {
+pub(crate) fn orca_call(pin: &Pin) -> impl FnMut(&[&str], Instant) -> Result<Value, String> + '_ {
     move |words: &[&str], deadline: Instant| -> Result<Value, String> {
         let left = deadline.saturating_duration_since(Instant::now());
         if left <= Duration::from_secs(1) {
@@ -1539,7 +1544,7 @@ impl OrcaWorkers {
 
 /// `orca orchestration <words> --json`, each flag with its value as one token, the values typed. The reads, and the one
 /// message the product sends: a status (#576), never another type, never an outcome or a payload.
-fn orchestration(words: &[&str]) -> Result<Args, String> {
+pub(crate) fn orchestration(words: &[&str]) -> Result<Args, String> {
     let mut args = Args::new().word("orchestration");
     let mut rest = words.iter();
     while let Some(word) = rest.next() {
@@ -1548,6 +1553,9 @@ fn orchestration(words: &[&str]) -> Result<Args, String> {
             "worker-read" => args.word("worker-read"),
             "worker-show" => args.word("worker-show"),
             "task-list" => args.word("task-list"),
+            // What happens to a regia's worker at the end of its work (#478, R06): kept open, or its tab released.
+            "worker-keep-open" => args.word("worker-keep-open"),
+            "worker-release" => args.word("worker-release"),
             "send" => args.word("send"),
             "--type" => match rest.next() {
                 Some(&"status") => args.word("--type=status"),

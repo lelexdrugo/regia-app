@@ -14,6 +14,8 @@
 //! one `result` line after a note and keeps nothing: no file in its folder, which it does not need.
 //! There `slow` sleeps 8 s before the answer, and `expired` answers as a sign-in that expired.
 //!
+//! Copied as `terminal`, it stands in for the system's terminal (#478): it records what it received, and exits.
+//!
 //! Copied as `orca`, it answers `status`, `worktree show` and `agent launch` in JSON, as Orca does.
 //! Orca's app, not its CLI, starts the agent, with an environment of its own: the fake writes the
 //! agent's session file under the folders named in the files `claude-home` and `codex-home` next to
@@ -55,6 +57,10 @@ fn main() -> ExitCode {
     record(&dir, &name, &prompt);
     if name == "orca" {
         return orca(&dir);
+    }
+    // The system's terminal (#478, R10): what it received is the proof, and it starts nothing.
+    if name == "terminal" {
+        return ExitCode::SUCCESS;
     }
     let folder_variable = match name.as_str() {
         "claude" => "CLAUDE_CONFIG_DIR",

@@ -19,6 +19,8 @@ pub struct AppInfo {
     pub os: String,
     /// True only in a test build that reports what it rendered (`smoke` feature).
     pub smoke: bool,
+    /// The host app of the sessions is on this machine (#478): its sessions and its setting are offered.
+    pub host: bool,
 }
 
 /// What a check for updates found (`check_for_update`, #812, #834). The webview hears no URL, no manifest and no
@@ -1121,7 +1123,11 @@ pub(crate) mod tests {
     use ts_rs::{Config, TS};
 
     use super::*;
-    use crate::settings::{Density, Direction, LanguageTag, Settings, SettingsChange};
+    use crate::session::{
+        IdeaView, SessionEntryView, SessionMode, SessionPage, SessionRecordView, SessionState,
+        SessionView, TranscriptSource,
+    };
+    use crate::settings::{Density, Direction, HostTabs, LanguageTag, Settings, SettingsChange};
 
     const HEADER: &str = "// Generated from app/src-tauri/src/ipc.rs by its tests: do not edit by hand.\n\
                           // After changing a type: cargo test -p regia-app -- --ignored write_bindings\n";
@@ -1195,6 +1201,7 @@ pub(crate) mod tests {
             Direction::decl(&config),
             Density::decl(&config),
             LanguageTag::decl(&config),
+            HostTabs::decl(&config),
             DailyView::decl(&config),
             SinceView::decl(&config),
             IssueLinkView::decl(&config),
@@ -1204,6 +1211,14 @@ pub(crate) mod tests {
             AboutView::decl(&config),
             NoteSync::decl(&config),
             ClosedView::decl(&config),
+            SessionMode::decl(&config),
+            SessionState::decl(&config),
+            TranscriptSource::decl(&config),
+            SessionRecordView::decl(&config),
+            SessionView::decl(&config),
+            SessionEntryView::decl(&config),
+            SessionPage::decl(&config),
+            IdeaView::decl(&config),
         ];
         let mut out = HEADER.to_owned();
         for declaration in declarations {

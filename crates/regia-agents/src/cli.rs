@@ -463,9 +463,33 @@ pub struct Resumed {
 #[derive(Debug)]
 pub struct Held {
     pub outcome: Result<Receipt, LaunchError>,
-    /// The process once it started, also after a failure that came after it: [`Detached::kill`] stops it and what it
-    /// started. `None` when nothing started.
-    pub process: Option<Detached>,
+    /// The process once it started, also after a failure that came after it. `None` when nothing started.
+    pub process: Option<HeldProcess>,
+}
+
+/// The process of a held launch: [`HeldProcess::stop`] ends it and what it started, its job on Windows and its
+/// session's group on Unix, never a process found by its pid or its name.
+#[derive(Debug)]
+pub struct HeldProcess(Detached);
+
+impl HeldProcess {
+    /// It has not ended.
+    pub fn running(&mut self) -> bool {
+        matches!(self.0.try_wait(), Ok(None))
+    }
+
+    /// Ends it and what it started, then reaps it.
+    ///
+    /// # Errors
+    ///
+    /// When the system does not let it be reaped.
+    pub fn stop(&mut self) -> Result<(), String> {
+        self.0.kill().map(drop).map_err(|error| error.to_string())
+    }
+
+    pub fn pid(&self) -> u32 {
+        self.0.pid()
+    }
 }
 
 impl Cli {
@@ -474,7 +498,10 @@ impl Cli {
     pub fn launch_held(&self, request: &LaunchRequest) -> Held {
         let mut process = None;
         let outcome = self.start(request, &mut process);
-        Held { outcome, process }
+        Held {
+            outcome,
+            process: process.map(HeldProcess),
+        }
     }
 
     fn start(

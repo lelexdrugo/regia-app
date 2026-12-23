@@ -20,6 +20,12 @@
     "allow-decide-gate",
     "allow-copy-context-pack",
     "allow-get-daily",
-    "allow-close-daily"
+    "allow-close-daily",
+    "allow-leave-idea",
+    "allow-get-session",
+    "allow-open-session",
+    "allow-get-session-transcript",
+    "allow-stop-session",
+    "allow-list-sessions"
   ]
 }
