@@ -6,6 +6,9 @@
 import type {
   BudgetChange,
   BudgetView,
+  DailiesChange,
+  DailiesStart,
+  DailiesView,
   JobsView,
   LeversView,
   PolicyView,
@@ -98,11 +101,33 @@ const WORST: ProjectLeversView[] = [
   { project: "a-very-long-project-identifier-that-goes-on-and-on-and-on-1234567", objective: 999999, wip: 10, priority: 1000 },
 ];
 
+function dailiesOf(state: string): DailiesView {
+  const schedule = state !== "nohome";
+  return {
+    configured: schedule ? "schedule" : "no_home",
+    reason: null,
+    hour: schedule ? 9 : null,
+    minute: schedule ? 0 : null,
+    days: schedule ? [0, 1, 2, 3, 4] : [],
+    active: schedule ? true : null,
+    last_launched: state === "open" ? "2026-12-22T08:10:21Z" : null,
+    open: state === "open",
+    closing_file: state === "open" ? "2026-12-22-0810.md" : null,
+    host: state !== "nohost",
+    state_error: null,
+  };
+}
+
 export function leversOf(params: URLSearchParams): LeversSource {
   const state = params.get("levers") ?? "off";
   const principal: Service = params.get("principal") === "codex" ? "codex" : "claude";
   const one = state === "one";
   let current = policy(state);
+  // `dailies=` picks the dailies' chat: `on` (the default: weekdays at 9, the host here, no chat open), `open` (the
+  // last chat has no closing file yet), `nohost` (the host is not on this machine), `nohome` (no configuration),
+  // `error` (the state does not read).
+  const dailiesState = params.get("dailies") ?? "on";
+  let dailiesView = dailiesOf(dailiesState);
   const view = (): LeversView => {
     const others: Service[] = one ? [] : [principal === "claude" ? "codex" : "claude"];
     return {
@@ -152,6 +177,19 @@ export function leversOf(params: URLSearchParams): LeversSource {
         local: { state: "active", until: change.until ? "2026-12-24 06:00" : null, note: change.note ?? null, levers: ["automatic_max_pct"], reason: null },
       };
       return Promise.resolve(current);
+    },
+    dailies: () => (dailiesState === "error" ? Promise.reject("the state does not read") : Promise.resolve(dailiesView)),
+    setDailies: (change: DailiesChange): Promise<DailiesView> => {
+      dailiesView = { ...dailiesView, hour: change.hour, minute: change.minute, days: change.days, active: change.active };
+      return Promise.resolve(dailiesView);
+    },
+    startDailies: (): Promise<DailiesStart> => {
+      if (!dailiesView.host) return Promise.resolve({ outcome: "unavailable", reason: "orca: not found" });
+      if (dailiesView.open) {
+        return Promise.resolve({ outcome: "held_by_previous", launched_at: dailiesView.last_launched ?? "", closing_file: dailiesView.closing_file ?? "" });
+      }
+      dailiesView = { ...dailiesView, last_launched: "2026-12-23T09:00:00Z", open: true, closing_file: "2026-12-23-0900.md" };
+      return Promise.resolve({ outcome: "launched", session: "chat-1" });
     },
   };
 }

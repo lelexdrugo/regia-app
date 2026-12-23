@@ -35,8 +35,11 @@ import {
   stopSession,
   setBudgetLevers,
   setControllerState,
+  setDailiesSchedule,
+  startDailies,
   setProjectLevers,
   setSettings,
+  getDailiesSchedule,
 } from "./lib/ipc";
 import { draw } from "./lib/look";
 import { Updates } from "./lib/updates.svelte";
@@ -67,7 +70,15 @@ async function start(): Promise<void> {
       dailySource: { read: getDaily, close: closeDaily },
       settings,
       save: setSettings,
-      levers: { read: getLevers, projects: getProjectLevers, setProject: setProjectLevers, setBudget: setBudgetLevers },
+      levers: {
+        read: getLevers,
+        projects: getProjectLevers,
+        setProject: setProjectLevers,
+        setBudget: setBudgetLevers,
+        dailies: getDailiesSchedule,
+        setDailies: setDailiesSchedule,
+        startDailies,
+      },
       updates: new Updates({ version: info.version, check: checkForUpdate, install: installUpdate }),
       moviola: { projects: listProjects, timeline: (project: string) => getTimeline(project), snapshot: getSnapshot, story: getStory },
       consoleSource: { feed: getConsoleFeed, act: setControllerState },
