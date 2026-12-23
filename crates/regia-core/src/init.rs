@@ -1,11 +1,20 @@
 //! `init`'s plan and the local configuration it derives (F008, F009 and F257 of the dossier's inventory): what the
 //! tracker and this machine have, what is missing and what `apply` would do about it, item by item, in the
-//! prototype's order and with its outcomes (`tools/inizializza.py`). Nothing here writes to the tracker: the reads go
-//! through the port [`InitReads`], one call or one paged read per method, in the order the prototype makes them.
+//! prototype's order and with its outcomes (`tools/inizializza.py`). The plan writes nothing: the reads go through
+//! the port [`InitReads`], one call or one paged read per method, in the order the prototype makes them. The writes
+//! of `apply` (F010) are in [`apply`], through the port [`InitWrites`].
 //!
 //! An item's detail is data, [`Detail`]: the CLI words it in the user's language, and in Italian it is the
 //! prototype's sentence. The names of the items and of the local file's keys are format v1 (`formats/init_v1.toml`),
-//! and so are the labels and the statuses (`formats/tracker_v1.toml`).
+//! and so are the labels and the statuses (`formats/tracker_v1.toml`). A base label is found by its v1 name or by its
+//! canonical id (#452).
+
+mod apply;
+
+pub use apply::{
+    Applied, Applying, CreatedProject, InitWrite, InitWrites, OptionInput, Placeholders,
+    WriteAnswer, WriteFailure, apply, new_project_statuses,
+};
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
@@ -36,6 +45,23 @@ struct Vocabulary {
     defaults: Defaults,
     skills: Skills,
     local_file: LocalFileKeys,
+    apply: ApplyFormat,
+}
+
+/// What `apply` writes to the Project, as the prototype writes it.
+#[derive(Debug, Deserialize)]
+struct ApplyFormat {
+    status_field: String,
+    /// The color of each status's option, in the order of the statuses.
+    status_colors: Vec<String>,
+    /// The colors GitHub allows an option.
+    option_colors: Vec<String>,
+    /// The color of an option whose color is none of `option_colors`.
+    other_color: String,
+    /// The colors of the project field's options, in turn.
+    project_colors: Vec<String>,
+    /// The options GitHub gives the status field of a new Project.
+    new_project_statuses: Vec<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -91,6 +117,18 @@ pub fn default_repo() -> String {
 #[must_use]
 pub fn default_project_title() -> String {
     vocabulary().defaults.project_title
+}
+
+/// The colors of the project field's options, in turn: the first for its first option, the next for the next.
+#[must_use]
+pub fn project_field_colors() -> Vec<String> {
+    vocabulary().apply.project_colors
+}
+
+/// The color an option is written again with when it has none.
+#[must_use]
+pub fn other_option_color() -> String {
+    vocabulary().apply.other_color
 }
 
 /// Where an item belongs: what `ready` counts is the environment and the tracker.
@@ -213,10 +251,14 @@ pub struct FieldNode {
     pub options: Option<Vec<FieldOption>>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+/// An option of a single-select field. Its color and its description, when GitHub gives them, go back as they are
+/// when `apply` rewrites the options.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct FieldOption {
     pub id: String,
     pub name: String,
+    pub color: Option<String>,
+    pub description: Option<String>,
 }
 
 /// What the plan reads of GitHub, through the user's `gh`, and nothing else: no method writes. Each call is logged,
@@ -411,14 +453,22 @@ pub struct PlanOptions {
     pub home: PathBuf,
 }
 
-/// The ids the plan found, as the items that find them fill them in.
+/// The ids the plan found, as the items that find them fill them in, and what `apply` writes from.
 #[derive(Debug, Clone, Default)]
 struct Found {
     repo: Option<(String, String)>,
     repo_node_id: Option<String>,
+    /// The user `gh` is signed in as.
+    login: Option<String>,
+    /// The node id of the repo's owner, as the repo's read gives it.
+    owner_node_id: Option<String>,
     project: Option<(u64, String, String)>,
+    /// The status field of the one Project with the title, as read: the options `apply` keeps.
+    status_field: Option<FieldNode>,
     status: Option<(String, Vec<(String, String)>)>,
     project_field: Option<(String, Vec<(String, String)>)>,
+    /// The projects the repo's labels name, when the project field is to be created with them.
+    project_seeds: Vec<String>,
 }
 
 /// The plan: the items in the prototype's order, and the ids they found.
@@ -571,6 +621,7 @@ impl Plan {
             }
         };
         let login = user.login;
+        self.found.login = Some(login.clone());
         if self.owner.is_none() {
             self.owner = Some(login.clone());
         }
@@ -656,6 +707,7 @@ impl Plan {
             Err(error) => return Err(error),
         };
         self.found.repo_node_id = facts.node_id.filter(|id| !id.is_empty());
+        self.found.owner_node_id = facts.owner_node_id.filter(|id| !id.is_empty());
         if !facts.private {
             self.items.push(repo(
                 Outcome::Different,
@@ -784,6 +836,7 @@ impl Plan {
         }
         let node = found.remove(0);
         self.found.project = Some((node.number, node.id.clone(), node.url.clone()));
+        self.found.status_field.clone_from(&node.status_field);
         self.items.push(tracker(
             &names.project,
             Outcome::Present,
@@ -920,6 +973,7 @@ impl Plan {
                 },
             ));
         }
+        self.found.project_seeds.clone_from(&projects);
         Ok((
             Outcome::Missing,
             Action::Create,
@@ -952,7 +1006,7 @@ impl Plan {
         Ok(projects)
     }
 
-    /// The labels of the format, each present or to create.
+    /// The labels of the format, each present, by its v1 name or by its canonical id (#452), or to create.
     fn labels(
         &mut self,
         names: &ItemNames,
@@ -981,7 +1035,8 @@ impl Plan {
             Some(true) => match reads.label_names(&self.owner(), &self.repo) {
                 Ok(present) => {
                     for label in labels {
-                        let (outcome, action, detail) = if present.contains(&label.name) {
+                        let found = present.contains(&label.name) || present.contains(&label.id);
+                        let (outcome, action, detail) = if found {
                             (
                                 Outcome::Present,
                                 Action::None,
@@ -1441,6 +1496,7 @@ mod tests {
                     .map(|(at, option)| FieldOption {
                         id: format!("o{at}"),
                         name: option.clone(),
+                        ..FieldOption::default()
                     })
                     .collect(),
             ),

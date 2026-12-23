@@ -699,8 +699,11 @@ fn an_altered_exit_output_or_argv_is_noticed() {
 /// in the user's language, from the catalog, and never with a traceback or a panic.
 #[test]
 fn without_the_prototype_the_catalog_says_so() {
-    // A command no slice has ported yet: `task maturity` was the example until #446 ported it.
-    let case = Case::named("mirror-dry-run");
+    // A command no slice has ported yet: `task maturity` was the example until #446 ported it, and `project mirror`
+    // until #454 did. `dailies start` has no case of its own: the brief's case lends its scenario.
+    let mut case = Case::named("core");
+    case.spec.args = ["dailies", "start"].map(str::to_owned).to_vec();
+    case.spec.python = Some(["giornalieri", "avvia"].map(str::to_owned).to_vec());
     for language in Language::ALL {
         let catalog = Catalog::new(language);
         let tag = || (env_var("LANG"), OsString::from(language.tag()));
@@ -716,8 +719,8 @@ fn without_the_prototype_the_catalog_says_so() {
             vec![(env_var("ENGINE"), "python".into()), tag()]
         });
         for (run, id, command) in [
-            (&missing, "facade-not-ported", "project mirror"),
-            (&not_found, "facade-no-python", "project mirror"),
+            (&missing, "facade-not-ported", "dailies start"),
+            (&not_found, "facade-no-python", "dailies start"),
             (&forced, "facade-no-prototype", "brief"),
         ] {
             assert_eq!(run.exit, Some(1), "{language}, {id}: {}", run.stderr);

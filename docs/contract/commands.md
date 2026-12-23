@@ -174,6 +174,19 @@ levers, or null). **`project mirror`**: `dry_run`, `items` (how many issues the 
 label]`), `written` (`scritti`), `unlabeled` (`senza_etichetta`), `unknown_label` (`etichetta_ignota`, pairs
 `[number, label]`), `failed` (`falliti`, pairs `[number, reason]`).
 
+**The field `Progetto`** (ADR 0021 of the dossier, #454): the label `progetto:<id>` is the source, and the
+Project's single-select field is its mirror, for the views that group and slice by fields. Its ids are in
+`tracker.json`, `progetto_field_id` and `progetto_options`; when the tracker has others, they are written back
+into the file the configuration was read from, which keeps its keys in their order. `task new` and `task move`
+give the issue its value after their own work. `project new` adds the new project's option first, creating the
+field with it when the Project has none, then gives its Objective the value; when the tracker answers the new
+option with new ids for the others, a warning says so and the fill runs again. A failure of the field is a
+warning on stderr, with the same exit code and the same work done. `project mirror` brings every issue of the
+Project to its label, closed ones included: it adds the options the registry lacks, leaves alone the issues
+already right, waits `--pause` between two writes (0.4 seconds by default; a number of seconds, 0 or more), and
+waits out the tracker's limits, up to four attempts. A dry run writes nothing, not an option and not
+`tracker.json`. It records no line in the sessions' log.
+
 ### `task`
 
 | Command | Prototype | Arguments | Exit |
@@ -194,7 +207,8 @@ twice, three seconds apart, because the Project's workflows can rewrite it (`con
 `task new`, `task parent` and `task move` count the parent's sub-issues before any write, and refuse a parent
 at GitHub's cap of 100 (#505). `task parent` gives a parent to a task that has none: it does nothing when the
 task is a child of that parent already (#512/V1), and it sends no `replaceParent`, so GitHub refuses a task
-that is the child of another issue. `task move` replaces the parent.
+that is the child of another issue. `task move` replaces the parent. With the field `Progetto` configured,
+`task new` writes its value after the status, and `task move` after the parent (see `project`).
 
 **`task new`**: `task`, `parent`, `url`. **`task unblock`**: `number` (`numero`), `unblocked` (`sbloccati`),
 `not_blocking` (`non_bloccanti`, the numbers that did not block it: a warning, not an error), `comment` (the
@@ -246,8 +260,9 @@ has a canonical id, in English: `type:objective`, `maturity:draft`, `maturity:re
 (`[[base_labels]]` of `formats/tracker_v1.toml`). The name and the description are those of the user's
 language (`labels.ftl`; `REGIA_LANG`, then the system's locale): in Italian the prototype's, byte for byte
 (`tipo:obiettivo`, `maturità:abbozzo`, `maturità:pronto`, `parcheggiato`, `sessione`); in English the name is
-the id. A label is recognized by its id or by its Italian name; the other writes of the tracker still write
-the Italian name (#452). ⚠ The English names and descriptions are provisional, for #223.
+the id. A label is recognized by its id or by its Italian name, by `init plan` and `init apply` too; the other
+writes of the tracker still write the Italian name (#452), and so does `init apply` when it creates a missing
+label. ⚠ The English names and descriptions are provisional, for #223.
 
 **`init plan`**: `owner`, `repo`, `project_title`, `ready` (`pronto`: every item of the environment and of the
 tracker is present), `items` (`voci`), `gh_calls` (`chiamate_gh`, the calls made, as command lines). **An
@@ -258,6 +273,15 @@ item**: `item` (`voce`), `scope` (`ambito`: `environment`, `tracker`, `local`, `
 `project_title`, `dry_run` (`a_secco`), `writes` (`scritture`: `item`, `command`), `config` (`configurazione`:
 `destination`, `outcome`, also `after_the_writes`), `ready`, `items`, `gh_calls`, `exit_code` (`esito`, an
 integer), and `error` after a failed write.
+
+**`init apply`** creates what the plan finds missing, in the prototype's order: the repo, the labels, the Project,
+the options of `Status`, the field `Progetto` (only when the repo has `progetto:*` labels already); then it
+derives as `init derive` does. It exits with 4 and writes nothing while an item blocks every write (`gh` without
+the scope `project`, a public repo, an item to do by hand); a second run on a tracker it completed writes nothing.
+It stops at the first write that fails, exits with 5 and prints the plan computed again, so the next run
+completes the rest. `--dry-run` lists the writes, with placeholders for the ids they would create, and makes
+none. Like `init derive`, it anchors the app to the tracker only without `--destination`, and never in a dry run
+(T08).
 
 ### The ratified names of the tracker commands
 

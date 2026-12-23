@@ -1,0 +1,3 @@
+campo «Progetto»: 8 issue nel Project, 3 già giuste, 3 da scrivere, 2 scritti
+  senza etichetta progetto (restano senza valore): #6
+  etichetta senza progetto nel registro (saltate): #7 (omega)

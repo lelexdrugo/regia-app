@@ -19,6 +19,7 @@ const GO = [
   ["m", "#/moviola", "Moviola"],
   ["c", "#/console", "Console"],
   ["s", "#/settings", "Settings: General"],
+  ["d", "#/daily", "Dailies"],
   ["b", "#/brief", "Brief"],
 ];
 
@@ -139,9 +140,9 @@ export const keyboard = {
     // Tab from the top: the skip link first, then the sidebar in order, a ring on every stop. The language is chosen
     // in the settings only (#824), so the sidebar ends with the help.
     await fresh(page, harness, "#/brief?data=demo&lang=en");
-    const stops = await tabs(page, 7);
+    const stops = await tabs(page, 8);
     const order = stops.map(({ node }) => named(node));
-    const expected = ['link "Skip to content"', 'link "regia: go to the brief"', 'link "Brief"', 'link "Moviola"', 'link "Console"', 'link "Settings"', 'button "Help"'];
+    const expected = ['link "Skip to content"', 'link "regia: go to the brief"', 'link "Brief"', 'link "Dailies"', 'link "Moviola"', 'link "Console"', 'link "Settings"', 'button "Help"'];
     check("Tab: the skip link, then the sidebar in order", expected.every((stop, index) => order[index] === stop), order.join(" · "));
     check("Tab: a visible ring on every stop", stops.every((stop) => stop.ring), stops.filter((stop) => !stop.ring).map(({ node }) => named(node)).join(", "));
 
@@ -417,6 +418,58 @@ export const keyboard = {
     await page.waitFor(`document.querySelector('.qrow-done[data-done="101"]')?.dataset.state === "written"`, 5_000).catch(() => {});
     check("«Done today» says it is written", ((await page.evaluate(doneRow(101))) ?? "").includes(en["brief-done-written"]), await page.evaluate(doneRow(101)));
 
+    // The dailies say the same thing (#479, the UX prototype's check): the task decided in the brief has its choice in
+    // the dailies' queue, and its question there offers no option and no deferral, with «Next» first (#439/D10, D20);
+    // j past the last question says where the owner is (#439/D20).
+    await go(page, "d");
+    await settledAt("#/daily");
+    const dailyRow = (await page.evaluate(`document.querySelector('[data-daily-item="101"]')?.innerText.replace(/\\s+/g, " ") ?? null`)) ?? "";
+    check("g d: the dailies say the same thing, #101 decided B", /\bB\b/.test(dailyRow) && dailyRow.includes(en["brief-done-written"]), dailyRow);
+    // #439/D22: the dailies' queue, «By project» and the brief count the same tasks waiting.
+    const number = `(node) => Number((node?.textContent ?? "").replace(/\\D/g, "") || "NaN")`;
+    const inDailies = await page.evaluate(`(() => {
+      const number = ${number};
+      const rows = [...document.querySelectorAll(".daily-table tbody tr")].map((row) => number(row.querySelector("td")));
+      return { queue: number(document.querySelector(".daily-queue .count")), table: rows.reduce((sum, n) => sum + n, 0) };
+    })()`);
+    await go(page, "b");
+    await settledAt("#/brief");
+    const inBrief = await page.evaluate(`(() => {
+      const number = ${number};
+      const heads = ${JSON.stringify([en["brief-waiting"], en["brief-session"]])};
+      return [...document.querySelectorAll(".qgroup")]
+        .filter((section) => heads.includes(section.querySelector("h2")?.textContent?.trim()))
+        .reduce((sum, section) => sum + number(section.querySelector(".count")), 0);
+    })()`);
+    check("the brief, the dailies' queue and «By project» count the same tasks waiting (#439/D22)", inBrief > 0 && inDailies.queue === inBrief && inDailies.table === inBrief, `brief ${inBrief} · queue ${inDailies.queue} · by project ${inDailies.table}`);
+    await page.evaluate(`location.hash = "#/daily/101"`);
+    await settledAt("#/daily/101");
+    const onward = (await all(page, "button")).map((node) => node.name);
+    const radios = (await all(page, "radio")).length;
+    check("decided in the brief, not again in the dailies: no option, no deferral, «Next» first", radios === 0 && !onward.includes(en["memo-defer"]) && onward.includes(en["memo-next"]), `${radios} radios · ${onward.join(", ")}`);
+    // #439/D15: the next question opens at its top, its title focused, wherever the last one was scrolled to. A spacer
+    // of the proof's own keeps the screen scrollable across the two questions, so a scroll left as it was would show.
+    const scrolled = await page.evaluate(`(() => {
+      const screen = document.querySelector(".screen");
+      const spacer = document.createElement("div");
+      spacer.dataset.proofSpacer = "";
+      spacer.style.height = "3000px";
+      screen.append(spacer);
+      screen.scrollTop = screen.scrollHeight;
+      return screen.scrollTop;
+    })()`);
+    await focus(page, await find(page, "button", en["memo-next"]));
+    await page.press("Enter");
+    await settledAt("#/daily/102");
+    const nextOpened = await page.evaluate(`({ hash: location.hash, top: document.querySelector(".screen").scrollTop, focus: document.activeElement?.tagName ?? null })`);
+    await page.evaluate(`document.querySelector("[data-proof-spacer]")?.remove(), true`);
+    check("«Next» opens the next question at its top, its title focused (#439/D15)", scrolled > 0 && nextOpened.hash === "#/daily/102" && nextOpened.top === 0 && nextOpened.focus === "H1", `scrolled ${scrolled} · ${JSON.stringify(nextOpened)}`);
+    await page.evaluate(`location.hash = "#/daily/106"`);
+    await settledAt("#/daily/106");
+    await page.press("j");
+    await sleep(200);
+    check("j past the last question says so, and stays", (await hash(page)) === "#/daily/106" && (await page.evaluate(toasts)).includes("That was the last question"), await page.evaluate(toasts));
+
     // #439/D10: a decided task offers no deferral, and r does nothing there.
     await page.evaluate(`location.hash = "#/brief/101"`);
     await settledAt("#/brief/101");
@@ -459,6 +512,21 @@ export const keyboard = {
     await page.press("z");
     await sleep(300);
     check("z undoes the deferral: back in the queue", (await page.evaluate(doneRow(104))) === null && (await all(page, "link")).some((node) => node.name.startsWith("Review the fixture for the empty state")), "");
+
+    // #439/D28: a close that fails says so, and never that the note was written; the close was asked once.
+    await fresh(page, harness, "#/daily?data=demo&lang=en&close=fail");
+    await page.evaluate(`window.harnessClosed = [], document.querySelector("button[data-close]")?.click(), true`);
+    await page.waitFor(`!!document.querySelector(".daily-close .error-box")`, 5_000).catch(() => {});
+    const failedClose = await page.evaluate(`({
+      closed: !!document.querySelector("[data-closed]"),
+      asked: (window.harnessClosed ?? []).length,
+      text: document.querySelector(".daily-close")?.innerText.replace(/\\s+/g, " ") ?? "",
+    })`);
+    check(
+      "a close that fails says so, and never that the note was written (#439/D28)",
+      !failedClose.closed && failedClose.asked === 1 && failedClose.text.includes(en["daily-close-failed"]) && !failedClose.text.includes(en["daily-end-title"]),
+      failedClose.text,
+    );
 
     // The control: a page with none of it.
     await fresh(page, harness, "#/control?data=planted&lang=en");

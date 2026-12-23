@@ -1,15 +1,19 @@
 //! What `init` reads of GitHub ([`InitReads`]), as the prototype reads it (`tools/inizializza.py` of the dossier):
 //! the user and the token's scopes from `gh api -i user`, the repo, the owner's Projects page after page, the repo's
-//! labels page after page. Nothing is written. A REST call names its path in argv, built from typed values; the
-//! GraphQL query goes on stdin with its variables, through the adapter's one run of `gh api graphql`, the
-//! tracker's (`graphql_through`, #672). Each call is logged before it is made, failed ones too, in the
-//! words the prototype logs it with (`_descrivi`): for the query, the form `-f query=… -f o=…` it would take in argv.
+//! labels page after page. And what `init apply` writes ([`InitWrites`]), as the prototype writes it: the repo and
+//! the labels with a REST call, `-X POST` and its fields, the Project and its fields with a mutation whose values are
+//! in the query, as literals. A REST call names its path and its fields in argv, built from typed values; a GraphQL
+//! query goes on stdin, through the adapter's one run of `gh api graphql`, the tracker's (`graphql_through`, #672).
+//! Each call is logged before it is made, failed ones too, in the words the prototype logs it with (`_descrivi`): for
+//! the query, the form `-f query=…` it would take in argv, cut at 120 characters; a write is described whole as well,
+//! for the command line `apply` prints.
 
 use std::collections::BTreeSet;
 use std::path::PathBuf;
 
 use regia_core::init::{
-    FieldNode, FieldOption, GhSaid, GhUser, InitError, InitReads, ProjectNode, RepoFacts,
+    CreatedProject, FieldNode, FieldOption, GhSaid, GhUser, InitError, InitReads, InitWrite,
+    InitWrites, OptionInput, ProjectNode, RepoFacts, WriteAnswer,
 };
 use regia_core::pystr;
 use regia_exec::{Args, Pin, Program, RepoSlug, Text};
@@ -27,6 +31,9 @@ const PROJECTS_QUERY: &str = r#"query($o:String!,$after:String){repositoryOwner(
   ... on Organization{projectsV2(first:50,after:$after){pageInfo{hasNextPage endCursor} nodes{number id title url
     field(name:"Status"){__typename ... on ProjectV2SingleSelectField{id name options{id name color description}}}
     fields(first:50){nodes{__typename ... on ProjectV2FieldCommon{id name} ... on ProjectV2SingleSelectField{options{id name color description}}}}}}}}}"#;
+
+/// The status field a created Project answers with, as the prototype asks for it.
+const STATUS_SELECTION: &str = r#"field(name:"Status"){__typename ... on ProjectV2SingleSelectField{id name options{id name color description}}}"#;
 
 /// The labels a page holds; a shorter page is the last.
 const LABELS_PAGE: usize = 100;
@@ -233,6 +240,263 @@ impl InitReads for GhInit {
     }
 }
 
+impl GhInit {
+    /// `write` as the prototype prints it among the writes of `apply`: the command line of `gh`, its query whole.
+    #[must_use]
+    pub fn describe(write: &InitWrite) -> String {
+        call_of(write).described(false)
+    }
+}
+
+impl InitWrites for GhInit {
+    fn write(&mut self, write: &InitWrite) -> Result<WriteAnswer, InitError> {
+        let call = call_of(write);
+        let text = match &call {
+            WriteCall::Rest { path, fields } => {
+                let typed = |text: &str| {
+                    Text::parse(text).map_err(|error| InitError::Unavailable(error.to_string()))
+                };
+                let mut args = Args::new()
+                    .word("api")
+                    .word("-X")
+                    .word("POST")
+                    .value(&typed(path)?);
+                for field in fields {
+                    args = match field {
+                        Field::Raw(name, value) => args.word("-f").opt(name, &typed(value)?),
+                        Field::Typed(token) => args.word("-F").word(token),
+                    };
+                }
+                self.run(call.described(true), args)?
+            }
+            WriteCall::Mutation(query) => {
+                self.calls.push(call.described(true));
+                let (gh, work_dir) = (&self.gh, &self.work_dir);
+                let reply = crate::graphql_through(&self.limit, query, &Map::new(), |body| {
+                    let gh = gh
+                        .as_ref()
+                        .map_err(|error| InitError::Unavailable(error.clone()))?;
+                    crate::graphql_launch(gh, work_dir, body)
+                        .map_err(|error| InitError::Unavailable(error.to_string()))
+                })?;
+                printed(reply)?
+            }
+        };
+        let answer = answer_of(&text)?;
+        Ok(match write {
+            InitWrite::CreateRepo { .. } => created_repo(&answer),
+            InitWrite::CreateProject { .. } => WriteAnswer::Project(created_project(&answer)?),
+            _ => WriteAnswer::Done,
+        })
+    }
+}
+
+/// A write as the call that makes it.
+enum WriteCall {
+    /// `gh api -X POST <path>` and its fields.
+    Rest { path: String, fields: Vec<Field> },
+    /// `gh api graphql` with this query, its values in it.
+    Mutation(String),
+}
+
+/// A field of a REST call.
+enum Field {
+    /// `-f name=value`: the value as text, which `gh` never reads as a file.
+    Raw(&'static str, String),
+    /// `-F name=value`, a literal of the code: `gh` gives it its JSON type.
+    Typed(&'static str),
+}
+
+impl WriteCall {
+    /// The call as `_descrivi` of the prototype describes it: `gh` and its arguments, joined by a space; the query
+    /// with its blanks as one space, and cut at 120 characters when `cut`.
+    fn described(&self, cut: bool) -> String {
+        match self {
+            WriteCall::Rest { path, fields } => {
+                let mut out = format!("gh api -X POST {path}");
+                for field in fields {
+                    match field {
+                        Field::Raw(name, value) => out.push_str(&format!(" -f {name}={value}")),
+                        Field::Typed(token) => out.push_str(&format!(" -F {token}")),
+                    }
+                }
+                out
+            }
+            WriteCall::Mutation(query) => format!("gh api graphql -f {}", query_arg(query, cut)),
+        }
+    }
+}
+
+/// The call of `write`, as the prototype makes it.
+fn call_of(write: &InitWrite) -> WriteCall {
+    match write {
+        InitWrite::CreateRepo {
+            owner,
+            organization,
+            name,
+        } => WriteCall::Rest {
+            path: if *organization {
+                format!("orgs/{owner}/repos")
+            } else {
+                "user/repos".to_owned()
+            },
+            fields: vec![
+                Field::Raw("name", name.clone()),
+                Field::Typed("private=true"),
+            ],
+        },
+        InitWrite::CreateLabel {
+            owner,
+            repo,
+            name,
+            color,
+            description,
+        } => WriteCall::Rest {
+            path: format!("repos/{owner}/{repo}/labels"),
+            fields: vec![
+                Field::Raw("name", name.clone()),
+                Field::Raw("color", color.clone()),
+                Field::Raw("description", description.clone()),
+            ],
+        },
+        InitWrite::CreateProject {
+            owner_id,
+            title,
+            repo_id,
+        } => WriteCall::Mutation(format!(
+            "mutation{{createProjectV2(input:{{ownerId:{},title:{},repositoryId:{}}}){{projectV2{{id number url {STATUS_SELECTION}}}}}}}",
+            literal(owner_id),
+            literal(title),
+            literal(repo_id)
+        )),
+        InitWrite::CreateField {
+            project_id,
+            name,
+            options,
+        } => WriteCall::Mutation(format!(
+            "mutation{{createProjectV2Field(input:{{projectId:{},dataType:SINGLE_SELECT,name:{},singleSelectOptions:[{}]}}){{projectV2Field{{... on ProjectV2SingleSelectField{{id}}}}}}}}",
+            literal(project_id),
+            literal(name),
+            options_literal(options)
+        )),
+        InitWrite::UpdateField { field_id, options } => WriteCall::Mutation(format!(
+            "mutation{{updateProjectV2Field(input:{{fieldId:{},singleSelectOptions:[{}]}}){{projectV2Field{{... on ProjectV2SingleSelectField{{id}}}}}}}}",
+            literal(field_id),
+            options_literal(options)
+        )),
+    }
+}
+
+/// A string literal of GraphQL, as the prototype writes one: the text in JSON, escapes and all, which GraphQL reads as
+/// the same text.
+pub(crate) fn literal(text: &str) -> String {
+    Value::String(text.to_owned()).to_string()
+}
+
+/// The options, each a `ProjectV2SingleSelectFieldOptionInput` literal, joined by commas: its id when it keeps one,
+/// its name, its color, its description. The color is an enum's value, outside quotes: only its capital letters and
+/// underscores reach the query, and the core gives one of GitHub's colors.
+pub(crate) fn options_literal(options: &[OptionInput]) -> String {
+    let each: Vec<String> = options
+        .iter()
+        .map(|option| {
+            let id = option
+                .id
+                .as_deref()
+                .filter(|id| !id.is_empty())
+                .map_or_else(String::new, |id| format!("id:{},", literal(id)));
+            let color: String = option
+                .color
+                .chars()
+                .filter(|c| c.is_ascii_uppercase() || *c == '_')
+                .collect();
+            format!(
+                "{{{id}name:{},color:{color},description:{}}}",
+                literal(&option.name),
+                literal(&option.description)
+            )
+        })
+        .collect();
+    each.join(",")
+}
+
+/// The query as an argument the prototype logs: `query=` and its blanks as one space, and when `cut`, past 120
+/// characters cut at 117 with `…`.
+fn query_arg(query: &str, cut: bool) -> String {
+    let words: Vec<&str> = query
+        .split(pystr::is_space)
+        .filter(|word| !word.is_empty())
+        .collect();
+    let text = format!("query={}", words.join(" "));
+    if cut && text.chars().count() > 120 {
+        format!("{}…", text.chars().take(117).collect::<String>())
+    } else {
+        text
+    }
+}
+
+/// What a write printed, as the prototype reads it: JSON, or nothing; an answer with `errors` is GitHub's refusal,
+/// its messages joined.
+fn answer_of(text: &str) -> Result<Value, InitError> {
+    if pystr::strip(text).is_empty() {
+        return Ok(Value::Object(Map::new()));
+    }
+    let value = parse(text)?;
+    if let Some(errors) = value.get("errors").filter(|errors| truthy(Some(errors))) {
+        let messages: Vec<&str> = errors
+            .as_array()
+            .into_iter()
+            .flatten()
+            .map(|error| {
+                error
+                    .get("message")
+                    .and_then(Value::as_str)
+                    .unwrap_or_default()
+            })
+            .collect();
+        return Err(InitError::Gh {
+            said: GhSaid::Text(messages.join("; ")),
+            not_found: false,
+        });
+    }
+    Ok(value)
+}
+
+/// The repo a REST call created: its node, and its owner's.
+fn created_repo(answer: &Value) -> WriteAnswer {
+    let text_of = |value: Option<&Value>| value.and_then(Value::as_str).map(str::to_owned);
+    WriteAnswer::Repo {
+        node_id: text_of(answer.get("node_id")),
+        owner_node_id: text_of(answer.get("owner").and_then(|owner| owner.get("node_id"))),
+    }
+}
+
+/// The Project `createProjectV2` answered, with its status field; `None` when the answer holds none.
+fn created_project(answer: &Value) -> Result<Option<CreatedProject>, InitError> {
+    let node = answer
+        .get("data")
+        .and_then(|data| data.get("createProjectV2"))
+        .and_then(|created| created.get("projectV2"))
+        .filter(|node| truthy(Some(node)));
+    let Some(node) = node else { return Ok(None) };
+    let id = node
+        .get("id")
+        .and_then(Value::as_str)
+        .ok_or_else(|| InitError::Unreadable("the Project created has no id".to_owned()))?;
+    let status_field = match node.get("field").filter(|field| truthy(Some(field))) {
+        Some(field) => Some(
+            serde_json::from_value::<FieldWire>(field.clone())
+                .map_err(|error| InitError::Unreadable(error.to_string()))?
+                .into_node(),
+        ),
+        None => None,
+    };
+    Ok(Some(CreatedProject {
+        id: id.to_owned(),
+        status_field,
+    }))
+}
+
 #[derive(Deserialize)]
 struct LabelWire {
     name: String,
@@ -251,13 +515,13 @@ struct ProjectWire {
 }
 
 #[derive(Deserialize)]
-struct FieldsWire {
+pub(crate) struct FieldsWire {
     #[serde(default)]
-    nodes: Vec<Option<FieldWire>>,
+    pub(crate) nodes: Vec<Option<FieldWire>>,
 }
 
 #[derive(Deserialize)]
-struct FieldWire {
+pub(crate) struct FieldWire {
     #[serde(rename = "__typename", default)]
     kind: Option<String>,
     #[serde(default)]
@@ -272,6 +536,10 @@ struct FieldWire {
 struct OptionWire {
     id: String,
     name: String,
+    #[serde(default)]
+    color: Option<String>,
+    #[serde(default)]
+    description: Option<String>,
 }
 
 impl ProjectWire {
@@ -299,13 +567,15 @@ impl ProjectWire {
 }
 
 impl FieldWire {
-    fn into_node(self) -> FieldNode {
+    pub(crate) fn into_node(self) -> FieldNode {
         let options = self.options.map(|options| {
             options
                 .into_iter()
                 .map(|option| FieldOption {
                     id: option.id,
                     name: option.name,
+                    color: option.color,
+                    description: option.description,
                 })
                 .collect()
         });
@@ -411,16 +681,7 @@ fn split_head(text: &str) -> (&str, &str) {
 
 /// The query as the prototype logs it: its blanks as one space, and past 120 characters cut at 117 with `…`.
 fn described(query: &str) -> String {
-    let words: Vec<&str> = query
-        .split(pystr::is_space)
-        .filter(|word| !word.is_empty())
-        .collect();
-    let text = format!("query={}", words.join(" "));
-    if text.chars().count() > 120 {
-        format!("{}…", text.chars().take(117).collect::<String>())
-    } else {
-        text
-    }
+    query_arg(query, true)
 }
 
 #[cfg(test)]
@@ -546,6 +807,215 @@ mod tests {
         let expected = "query=query($o:String!,$after:String){repositoryOwner(login:$o){ ... on User{projectsV2(first:50,after:$after){pageIn…";
         assert_eq!(described(PROJECTS_QUERY), expected);
         assert_eq!(described(" a\n\t b "), "query=a b");
+    }
+
+    fn fresh(name: &str, color: &str) -> OptionInput {
+        OptionInput {
+            id: None,
+            name: name.into(),
+            color: color.into(),
+            description: String::new(),
+        }
+    }
+
+    /// The command lines of the writes, whole and as the calls log them, in the form the prototype's own functions
+    /// print them (`esegui_scritture` with `Scrittore(a_secco=True)`, and `_descrivi`), on values made up for the test;
+    /// the prototype's own values, byte for byte, are the recorded case `init-apply-dry-run`.
+    #[test]
+    fn the_writes_are_described_as_the_prototype_describes_them() {
+        let repo = |owner: &str, organization| InitWrite::CreateRepo {
+            owner: owner.into(),
+            organization,
+            name: "tracker".into(),
+        };
+        assert_eq!(
+            GhInit::describe(&repo("example", false)),
+            "gh api -X POST user/repos -f name=tracker -F private=true"
+        );
+        assert_eq!(
+            GhInit::describe(&repo("acme", true)),
+            "gh api -X POST orgs/acme/repos -f name=tracker -F private=true"
+        );
+        let label = InitWrite::CreateLabel {
+            owner: "example".into(),
+            repo: "tracker".into(),
+            name: "kept:aside".into(),
+            color: "fbca04".into(),
+            description: "Out of the queue: the reason's in a comment".into(),
+        };
+        let line = "gh api -X POST repos/example/tracker/labels -f name=kept:aside -f color=fbca04 -f description=Out of the queue: the reason's in a comment";
+        assert_eq!(GhInit::describe(&label), line);
+        assert_eq!(
+            call_of(&label).described(true),
+            line,
+            "a REST call is never cut"
+        );
+
+        let project = InitWrite::CreateProject {
+            owner_id: "<owner's node_id>".into(),
+            title: "Fixture".into(),
+            repo_id: "<repo's node_id>".into(),
+        };
+        assert_eq!(
+            GhInit::describe(&project),
+            r#"gh api graphql -f query=mutation{createProjectV2(input:{ownerId:"<owner's node_id>",title:"Fixture",repositoryId:"<repo's node_id>"}){projectV2{id number url field(name:"Status"){__typename ... on ProjectV2SingleSelectField{id name options{id name color description}}}}}}"#
+        );
+        let mut options = vec![
+            OptionInput {
+                id: Some("<id of Todo>".into()),
+                ..fresh("Inbox", "GRAY")
+            },
+            OptionInput {
+                id: Some("<id of In Progress>".into()),
+                ..fresh("Proposed", "YELLOW")
+            },
+            OptionInput {
+                id: Some("<id of Done>".into()),
+                ..fresh("Approved", "BLUE")
+            },
+        ];
+        options.extend([
+            fresh("In progress", "ORANGE"),
+            fresh("Waiting", "PURPLE"),
+            fresh("Done", "GREEN"),
+            fresh("Dropped", "RED"),
+        ]);
+        let update = InitWrite::UpdateField {
+            field_id: "<id of the new Status field>".into(),
+            options: options.clone(),
+        };
+        assert_eq!(
+            GhInit::describe(&update),
+            r#"gh api graphql -f query=mutation{updateProjectV2Field(input:{fieldId:"<id of the new Status field>",singleSelectOptions:[{id:"<id of Todo>",name:"Inbox",color:GRAY,description:""},{id:"<id of In Progress>",name:"Proposed",color:YELLOW,description:""},{id:"<id of Done>",name:"Approved",color:BLUE,description:""},{name:"In progress",color:ORANGE,description:""},{name:"Waiting",color:PURPLE,description:""},{name:"Done",color:GREEN,description:""},{name:"Dropped",color:RED,description:""}]}){projectV2Field{... on ProjectV2SingleSelectField{id}}}}"#
+        );
+        for option in &mut options {
+            option.id = None;
+        }
+        let status = InitWrite::CreateField {
+            project_id: "PROJECT_X".into(),
+            name: "Status".into(),
+            options,
+        };
+        assert_eq!(
+            GhInit::describe(&status),
+            r#"gh api graphql -f query=mutation{createProjectV2Field(input:{projectId:"PROJECT_X",dataType:SINGLE_SELECT,name:"Status",singleSelectOptions:[{name:"Inbox",color:GRAY,description:""},{name:"Proposed",color:YELLOW,description:""},{name:"Approved",color:BLUE,description:""},{name:"In progress",color:ORANGE,description:""},{name:"Waiting",color:PURPLE,description:""},{name:"Done",color:GREEN,description:""},{name:"Dropped",color:RED,description:""}]}){projectV2Field{... on ProjectV2SingleSelectField{id}}}}"#
+        );
+        let field = InitWrite::CreateField {
+            project_id: "PROJECT_X".into(),
+            name: "Area".into(),
+            options: vec![fresh("alpha", "BLUE"), fresh("beta", "GREEN")],
+        };
+        assert_eq!(
+            GhInit::describe(&field),
+            r#"gh api graphql -f query=mutation{createProjectV2Field(input:{projectId:"PROJECT_X",dataType:SINGLE_SELECT,name:"Area",singleSelectOptions:[{name:"alpha",color:BLUE,description:""},{name:"beta",color:GREEN,description:""}]}){projectV2Field{... on ProjectV2SingleSelectField{id}}}}"#
+        );
+
+        // A title with a quote, a backslash, two blanks and a line break: in the query as JSON writes it; in the line,
+        // its blanks as one, and among the calls cut at 120 characters.
+        let odd = InitWrite::CreateProject {
+            owner_id: "U_1".into(),
+            title: "Ti\"tle\\ two  spaces\nend".into(),
+            repo_id: "R_1".into(),
+        };
+        let WriteCall::Mutation(query) = call_of(&odd) else {
+            panic!("a mutation")
+        };
+        assert!(
+            query.contains(r#"title:"Ti\"tle\\ two  spaces\nend""#),
+            "{query}"
+        );
+        assert_eq!(
+            GhInit::describe(&odd),
+            r#"gh api graphql -f query=mutation{createProjectV2(input:{ownerId:"U_1",title:"Ti\"tle\\ two spaces\nend",repositoryId:"R_1"}){projectV2{id number url field(name:"Status"){__typename ... on ProjectV2SingleSelectField{id name options{id name color description}}}}}}"#
+        );
+        assert_eq!(
+            call_of(&odd).described(true),
+            r#"gh api graphql -f query=mutation{createProjectV2(input:{ownerId:"U_1",title:"Ti\"tle\\ two spaces\nend",repositoryId:"R_1"}){projectV2{…"#
+        );
+    }
+
+    /// `test_letterale_graphql` of the prototype, and its `_opzione_gql` on a line break, a backslash, a control
+    /// character and a letter beyond ASCII; a color is only capitals, whatever reaches it.
+    #[test]
+    fn an_option_is_a_literal_as_the_prototype_writes_it() {
+        let quoted = OptionInput {
+            id: Some("a".into()),
+            ..fresh("Di \"prova\"", "GRAY")
+        };
+        assert_eq!(
+            options_literal(&[quoted]),
+            r#"{id:"a",name:"Di \"prova\"",color:GRAY,description:""}"#
+        );
+        let odd = OptionInput {
+            description: "x\ty".into(),
+            ..fresh("a\nb\\c\u{1}é", "PINK")
+        };
+        assert_eq!(
+            options_literal(&[odd]),
+            r#"{name:"a\nb\\c\u0001é",color:PINK,description:"x\ty"}"#
+        );
+        let hostile = fresh("n", "RED}){x");
+        assert_eq!(
+            options_literal(&[hostile, fresh("m", "BLUE")]),
+            r#"{name:"n",color:RED,description:""},{name:"m",color:BLUE,description:""}"#
+        );
+    }
+
+    /// A write's answer, as `Scrittore.scrivi` reads it: nothing is an empty answer; `errors` is a refusal, its
+    /// messages joined; the repo's nodes; the Project and its status field, or none.
+    #[test]
+    fn a_write_s_answer_reads_as_the_prototype_reads_it() {
+        assert_eq!(answer_of(" \n"), Ok(json!({})));
+        let refused = answer_of(r#"{"data":null,"errors":[{"message":"a"},{"message":"b"}]}"#);
+        assert_eq!(
+            refused,
+            Err(InitError::Gh {
+                said: GhSaid::Text("a; b".into()),
+                not_found: false
+            })
+        );
+        assert!(matches!(
+            answer_of("not json"),
+            Err(InitError::Unreadable(_))
+        ));
+        assert_eq!(
+            created_repo(&json!({"node_id": "R_1", "owner": {"node_id": "U_1"}})),
+            WriteAnswer::Repo {
+                node_id: Some("R_1".into()),
+                owner_node_id: Some("U_1".into())
+            }
+        );
+        assert_eq!(
+            created_repo(&json!({})),
+            WriteAnswer::Repo {
+                node_id: None,
+                owner_node_id: None
+            }
+        );
+        let options = json!([{"id": "o1", "name": "Todo", "color": "GRAY", "description": ""}]);
+        let answer = json!({"data": {"createProjectV2": {"projectV2": {"id": "PVT_1", "number": 3, "url": "u",
+            "field": {"__typename": "ProjectV2SingleSelectField", "id": "F_1", "name": "Status", "options": options}}}}});
+        let created = created_project(&answer).unwrap().unwrap();
+        assert_eq!(created.id, "PVT_1");
+        let field = created.status_field.unwrap();
+        assert_eq!(field.id.as_deref(), Some("F_1"));
+        assert_eq!(
+            field.options.unwrap(),
+            [FieldOption {
+                id: "o1".into(),
+                name: "Todo".into(),
+                color: Some("GRAY".into()),
+                description: Some(String::new())
+            }]
+        );
+        let without =
+            json!({"data": {"createProjectV2": {"projectV2": {"id": "PVT_1", "field": null}}}});
+        assert_eq!(
+            created_project(&without).unwrap().unwrap().status_field,
+            None
+        );
+        let none = json!({"data": {"createProjectV2": {"projectV2": null}}});
+        assert_eq!(created_project(&none), Ok(None));
     }
 
     #[test]

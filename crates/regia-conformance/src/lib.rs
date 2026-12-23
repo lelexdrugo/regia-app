@@ -176,6 +176,15 @@ pub struct CaseSpec {
     /// there, which the brief reads (#450).
     #[serde(default)]
     pub files: BTreeMap<String, String>,
+    /// The text of the state folder's `tracker.json` after the run is part of the case: `record` stores it in
+    /// `tracker_after.json`, as a JSON string, and a native run must leave the same bytes (the ids that the mirror of
+    /// the project label writes back, #454).
+    #[serde(default)]
+    pub tracker_after: bool,
+    /// The calls to `gh` of the run, reads included, in order, are part of the case: `record` stores the fake's log of
+    /// them in `gh_calls.json`, and a native run must make the same, its own walk of the cursors aside (#454).
+    #[serde(default)]
+    pub gh_calls: bool,
 }
 
 /// A case's dossier: a folder of files, by default a git repo whose `files` are committed and pushed to
@@ -676,6 +685,20 @@ impl Case {
     /// [`written_files`] reads them; `None` for a case without such files.
     pub fn written(&self) -> Option<Value> {
         let path = self.dir.join("written.json");
+        path.is_file().then(|| read_json(&path))
+    }
+
+    /// The text of the state folder's `tracker.json` after the prototype's run, from `tracker_after.json`; `None` for a
+    /// case without [`CaseSpec::tracker_after`].
+    pub fn tracker_after(&self) -> Option<String> {
+        let path = self.dir.join("tracker_after.json");
+        path.is_file().then(|| read_json(&path))
+    }
+
+    /// The prototype's calls to `gh`, reads included, in order, as the fake logged them, from `gh_calls.json`; `None`
+    /// for a case without [`CaseSpec::gh_calls`].
+    pub fn gh_calls(&self) -> Option<Vec<String>> {
+        let path = self.dir.join("gh_calls.json");
         path.is_file().then(|| read_json(&path))
     }
 

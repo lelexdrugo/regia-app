@@ -1,0 +1,1 @@
+avviso: campo «Progetto» non aggiornato per il progetto gamma (the field is locked); l'etichetta resta la fonte, `regia progetto riempi` lo riallinea

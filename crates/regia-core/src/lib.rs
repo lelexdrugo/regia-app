@@ -5,6 +5,7 @@
 pub mod brief;
 pub mod checks;
 pub mod comment;
+pub mod daily;
 pub mod deadline;
 pub mod decision;
 pub mod due;
@@ -19,6 +20,7 @@ pub mod pack;
 pub mod plan;
 pub mod policy;
 pub mod project;
+pub mod project_field;
 pub mod pystr;
 pub mod reads;
 pub mod reference;
@@ -61,6 +63,9 @@ pub use project::{
     scaffold_agents, scaffold_claude, scaffold_files, scaffold_folder, scaffold_folders,
     scaffold_root_files,
 };
+pub use project_field::{
+    ConfigFile, DEFAULT_PAUSE, FieldError, FieldIds, FillReport, Mirror, rewrite_config,
+};
 pub use reads::{BodyEdit, ListOptions, ListedTask, ShownTask, task_list};
 pub use reference::{NotAPathForm, Reference, ReferenceKind, Unresolved, data_root, resolve};
 pub use registry::{
@@ -68,11 +73,11 @@ pub use registry::{
 };
 pub use text::{Normalized, normalize, normalize_document, normalize_title};
 pub use tracker::{
-    ClosedIssue, IssueRef, RawComment, RawIssue, RecentComments, StatusHistory, Tracker,
-    TrackerError, add_children_from_parents, created_issue_number,
+    ClosedIssue, IssueRef, ProjectItem, RawComment, RawIssue, RecentComments, StatusHistory,
+    Tracker, TrackerError, add_children_from_parents, created_issue_number,
 };
 pub use v1::{
     ANCHOR_FILE, BaseLabel, TrackerAnchor, TrackerBinding, TrackerConfigV1, TrackerNames, V1Error,
-    anchor_file, base_labels, local_config_file, project_field_name, project_label_prefix,
-    project_of_labels, status_option_names,
+    anchor_file, base_labels, config_file, local_config_file, project_field_keys,
+    project_field_name, project_label_prefix, project_of_labels, status_option_names,
 };

@@ -1,0 +1,38 @@
+{
+  "_note": "Synthetic. A fill with no pause where the tracker refuses the value of #5: the field is read again, nothing changes, and #5 is among the failed with the tracker's words; #4 and #8 are written. Exit 1, the failure on stderr. Text.",
+  "scenario": "tracker",
+  "args": [
+    "project",
+    "mirror",
+    "--pause",
+    "0"
+  ],
+  "python": [
+    "progetto",
+    "riempi",
+    "--pausa",
+    "0"
+  ],
+  "exit": 1,
+  "gh": {
+    "mutation_errors": {
+      "updateProjectV2ItemFieldValue": [
+        {
+          "when": {
+            "i": "ITEM_5"
+          },
+          "message": "the item is archived"
+        }
+      ]
+    }
+  },
+  "tracker": {
+    "progetto_field_id": "FIELD_PROJECT_FIXTURE",
+    "progetto_options": {
+      "alpha": "opt-project-alpha",
+      "beta": "opt-project-beta"
+    }
+  },
+  "tracker_after": true,
+  "gh_calls": true
+}

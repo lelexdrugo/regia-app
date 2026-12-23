@@ -17,6 +17,7 @@ import { DENSITIES, DIRECTIONS, draw } from "../src/lib/look";
 import type { ListMode } from "../src/lib/moviola/listbox";
 import type { MoviolaSource, ProjectSummary, Snapshot, Timeline } from "../src/lib/moviola/types";
 import { benchList, type ListBench } from "./bench";
+import { dailyOf } from "./daily";
 import { decisionsOf } from "./decisions";
 import { SECTIONS } from "../src/lib/route";
 import { Updates } from "../src/lib/updates.svelte";
@@ -327,7 +328,18 @@ async function show(): Promise<void> {
     // text=open opens the moviola's story as text (#490) once the stage is drawn, as a click on its summary does, for
     // the catalog's and the limits' proofs.
     let told = params.get("text") !== "open";
+    // close=1 closes the dailies once they are drawn, as a click on their button does, for the proofs of their end.
+    let closed = params.get("close") !== "1";
     const onsettled = async () => {
+      const closer = document.querySelector<HTMLButtonElement>("button[data-close]");
+      if (!closed && closer) {
+        closed = true;
+        closer.click();
+        for (let tries = 0; tries < 100 && !document.querySelector("[data-closed]"); tries++) {
+          await new Promise((resolve) => setTimeout(resolve, 10));
+        }
+        await tick();
+      }
       if (!helped) {
         helped = true;
         dispatchEvent(new KeyboardEvent("keydown", { key: "?" }));
@@ -350,6 +362,8 @@ async function show(): Promise<void> {
     // its fields before its options.
     const decisionSource = decisionsOf(data === "huge" || BRIEFS[data] ? fixtureOf(data) : null, params);
     const memoFieldsFirst = params.get("memo") === "late";
+    // The dailies' commands on the same fixture (#479): their queue is the brief's.
+    const dailySource = dailyOf(data === "huge" || BRIEFS[data] ? fixtureOf(data) : null, data, params, String(fixtures.error));
     // theme=fixed: the negative control of the moviola's redraw on a new direction (prove/moviola-canvas.js).
     const observeTheme = params.get("theme") !== "fixed";
     // list=capped|none: the negative controls of the list of moments (#490, prove/access.js): the renderer spike's
@@ -362,6 +376,7 @@ async function show(): Promise<void> {
       product: tauri.productName,
       load: brief(data, params),
       decisionSource,
+      dailySource,
       memoFieldsFirst,
       ...settingsOf(params),
       quota,
@@ -374,7 +389,7 @@ async function show(): Promise<void> {
     };
     mounted.push(mount(App, { target: root, props }));
     // A screen whose answer never comes has drawn its waiting state.
-    if ((view === "brief" || view === "moviola" || view === "console") && data === "loading") {
+    if ((view === "brief" || view === "daily" || view === "moviola" || view === "console") && data === "loading") {
       await tick();
       drawn();
     }

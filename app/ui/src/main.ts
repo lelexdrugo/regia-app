@@ -10,11 +10,13 @@ import App from "./App.svelte";
 import { catalog } from "./lib/i18n";
 import {
   checkForUpdate,
+  closeDaily,
   copyContextPack,
   decideGate,
   getAppInfo,
   getBrief,
   getConsoleFeed,
+  getDaily,
   getSettings,
   getSnapshot,
   getTask,
@@ -50,6 +52,7 @@ async function start(): Promise<void> {
       product: info.product_name,
       load: getBrief,
       decisionSource: { task: getTask, decide: decideGate, copy: copyContextPack },
+      dailySource: { read: getDaily, close: closeDaily },
       settings,
       save: setSettings,
       updates: new Updates({ version: info.version, check: checkForUpdate, install: installUpdate }),

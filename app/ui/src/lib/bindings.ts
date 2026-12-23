@@ -304,3 +304,125 @@ export type Direction = "montaggio" | "foglio" | "nero";
 export type Density = "compact" | "comfortable";
 
 export type LanguageTag = "en" | "it";
+
+export type DailyView = { 
+/**
+ * The brief read when the dailies opened: their queue is its waiting tasks, in its order.
+ */
+brief: BriefView, 
+/**
+ * When the dailies opened, in UTC (`YYYY-MM-DDTHH:MM:SSZ`).
+ */
+opened: string, 
+/**
+ * The note the closing writes, named by the UTC minute the dailies opened: `YYYY-MM-DD-HHMM.md`.
+ */
+note: string, 
+/**
+ * The newest note there is, by name: the story starts there for the projects it covers.
+ */
+last_note: string | null, 
+/**
+ * Whether the regia's home is known: without it no note can be written.
+ */
+home: boolean, 
+/**
+ * Each project's start, in the registry's order.
+ */
+since: Array<SinceView>, 
+/**
+ * The projects with news, in the registry's order.
+ */
+stories: Array<StoryView>, 
+/**
+ * The projects without news.
+ */
+idle: Array<string>, 
+/**
+ * The projects whose story was not read.
+ */
+unread: Array<UnreadView>, 
+/**
+ * «What it is about» of each task of the queue.
+ */
+about: Array<AboutView>, };
+
+export type SinceView = { project: string, 
+/**
+ * An instant of a note (`YYYY-MM-DDTHH:MM:00Z`), or the day seven days ago (`YYYY-MM-DD`).
+ */
+at: string, 
+/**
+ * The note it comes from; `null` when no note covers the project, and the story starts a week ago.
+ */
+note: string | null, };
+
+export type IssueLinkView = { number: number, url: string | null, };
+
+export type ReportView = { 
+/**
+ * Its path in the dossier, `.regia/report/<file>`.
+ */
+path: string, date: string, 
+/**
+ * Its task, when the tracker has it.
+ */
+task: number | null, kind: string | null, 
+/**
+ * Its summary; empty when it has none.
+ */
+summary: string, };
+
+export type StoryView = { project: string, 
+/**
+ * Its start, as `SinceView::at`.
+ */
+since: string, closed: Array<IssueLinkView>, 
+/**
+ * The issues that changed and are still open.
+ */
+changed: number, reports: Array<ReportView>, commits: number, decisions: number, 
+/**
+ * The «in brief» of the project's last milestone, when its moviola has one.
+ */
+in_brief: string | null, };
+
+export type UnreadView = { project: string, 
+/**
+ * Why, in the core's words; `null` when its folder is not on this machine.
+ */
+reason: string | null, };
+
+export type AboutView = { number: number, 
+/**
+ * The issue's address, when the tracker gave one.
+ */
+url: string | null, goal: string | null, report: ReportView | null, };
+
+export type NoteSync = "pushed" | "local_commit" | "nothing" | "no_remote" | "unavailable";
+
+export type ClosedView = { 
+/**
+ * The note's name.
+ */
+note: string, 
+/**
+ * The note as it was written.
+ */
+text: string, sync: NoteSync, 
+/**
+ * The commit, pushed or left here.
+ */
+sha: string | null, 
+/**
+ * Why the commit or the push did not go, in git's words.
+ */
+reason: string | null, 
+/**
+ * The decisions of the dailies that reached the tracker.
+ */
+applied: number, 
+/**
+ * The tasks still in the queue.
+ */
+left: number, };

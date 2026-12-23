@@ -527,6 +527,7 @@ pub fn dumps_sorted(value: &Json) -> String {
         Indent {
             sort: true,
             ascii: true,
+            width: 1,
         },
         &mut out,
     );
@@ -543,23 +544,43 @@ pub fn dumps_indented(value: &Json) -> String {
         Indent {
             sort: false,
             ascii: false,
+            width: 1,
         },
         &mut out,
     );
     out
 }
 
-/// How [`write_indented`] writes: the keys sorted or in their order, the characters outside ASCII escaped or not.
+/// `json.dumps(value, ensure_ascii=False, indent=2)`: as [`dumps_indented`], two spaces deeper at each level. The
+/// tracker's configuration, which the mirror of the project label writes back.
+pub fn dumps_indented_two(value: &Json) -> String {
+    let mut out = String::new();
+    write_indented(
+        value,
+        0,
+        Indent {
+            sort: false,
+            ascii: false,
+            width: 2,
+        },
+        &mut out,
+    );
+    out
+}
+
+/// How [`write_indented`] writes: the keys sorted or in their order, the characters outside ASCII escaped or not, and
+/// the spaces of each level.
 #[derive(Clone, Copy)]
 struct Indent {
     sort: bool,
     ascii: bool,
+    width: usize,
 }
 
 fn write_indented(value: &Json, level: usize, how: Indent, out: &mut String) {
     let indent = |level: usize, out: &mut String| {
         out.push('\n');
-        out.push_str(&" ".repeat(level));
+        out.push_str(&" ".repeat(level * how.width));
     };
     match value {
         Json::List(items) if items.is_empty() => out.push_str("[]"),

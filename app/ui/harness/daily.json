@@ -1,0 +1,91 @@
+{
+  "opened": "2026-03-04T09:30:12Z",
+  "note": "2026-03-04-0930.md",
+  "last_note": "2026-03-03-0815.md",
+  "since": [
+    { "project": "atelier", "at": "2026-03-03T08:15:00Z", "note": "2026-03-03-0815.md" },
+    { "project": "notes", "at": "2026-03-03T08:15:00Z", "note": "2026-03-03-0815.md" },
+    { "project": "archive", "at": "2026-02-25", "note": null },
+    { "project": "darkroom", "at": "2026-03-03T08:15:00Z", "note": "2026-03-03-0815.md" }
+  ],
+  "stories": [
+    {
+      "project": "atelier",
+      "since": "2026-03-03T08:15:00Z",
+      "closed": [
+        { "number": 98, "url": "https://github.com/example/tracker/issues/98" },
+        { "number": 99, "url": "https://github.com/example/tracker/issues/99" }
+      ],
+      "changed": 2,
+      "reports": [
+        {
+          "path": ".regia/report/2026-03-03-101-colours.md",
+          "date": "2026-03-03",
+          "task": 101,
+          "kind": "gate",
+          "summary": "Two colour directions are drawn and measured; one choice is left to the owner."
+        },
+        {
+          "path": ".regia/report/2026-03-03-99-empty-state.md",
+          "date": "2026-03-03",
+          "task": 99,
+          "kind": "done",
+          "summary": "The empty state has its fixture and its proof."
+        }
+      ],
+      "commits": 7,
+      "decisions": 1,
+      "in_brief": "The colour direction waits for one choice; the empty state is done."
+    },
+    {
+      "project": "notes",
+      "since": "2026-03-03T08:15:00Z",
+      "closed": [],
+      "changed": 1,
+      "reports": [
+        {
+          "path": ".regia/report/2026-03-03-131-importers.md",
+          "date": "2026-03-03",
+          "task": 131,
+          "kind": "proposal",
+          "summary": "Two importers read the same source: merge them, or keep one per source."
+        }
+      ],
+      "commits": 3,
+      "decisions": 0,
+      "in_brief": null
+    }
+  ],
+  "idle": ["archive"],
+  "unread": [{ "project": "darkroom", "reason": null }],
+  "about": [
+    {
+      "number": 101,
+      "goal": "Pick the colour direction the test build ships with, so the screens stop changing under the reviewers.",
+      "report": {
+        "path": ".regia/report/2026-03-03-101-colours.md",
+        "date": "2026-03-03",
+        "task": 101,
+        "kind": "gate",
+        "summary": "Two colour directions are drawn and measured; one choice is left to the owner."
+      }
+    },
+    { "number": 102, "goal": "Put the test build where the two reviewers can install it, and nowhere else.", "report": null },
+    { "number": 103, "goal": "A weekly summary of what the agents did, written from the moviola's facts.", "report": null },
+    { "number": 104, "goal": null, "report": null },
+    { "number": 105, "goal": "Agree the archive's data model before any import is written.", "report": null },
+    { "number": 106, "goal": "Agree what the second volume covers, and what it leaves out.", "report": null },
+    {
+      "number": 131,
+      "goal": "One importer for the notes, whatever the source.",
+      "report": {
+        "path": ".regia/report/2026-03-03-131-importers.md",
+        "date": "2026-03-03",
+        "task": 131,
+        "kind": "proposal",
+        "summary": "Two importers read the same source: merge them, or keep one per source."
+      }
+    },
+    { "number": 132, "goal": "Keep one importer per source, each with its own tests.", "report": null }
+  ]
+}

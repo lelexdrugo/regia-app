@@ -28,6 +28,7 @@ pub(crate) struct Format {
     pub(crate) to_open: ToOpen,
     pub(crate) closing: Closing,
     pub(crate) reasons: Reasons,
+    pub(crate) chronicler: ChroniclerWords,
 }
 
 #[derive(Debug, Deserialize)]
@@ -90,6 +91,7 @@ pub(crate) struct EntryWords {
     pub(crate) origin: String,
     pub(crate) session: String,
     pub(crate) scheduled: String,
+    pub(crate) projects: String,
 }
 
 #[derive(Debug, Deserialize)]
@@ -101,6 +103,8 @@ pub(crate) struct Outcomes {
     pub(crate) to_open: String,
     pub(crate) error: String,
     pub(crate) previous_open: String,
+    pub(crate) completed: String,
+    pub(crate) retry: String,
 }
 
 #[derive(Debug, Deserialize)]
@@ -119,6 +123,9 @@ pub(crate) struct Voices {
     pub(crate) adapter: String,
     pub(crate) session: String,
     pub(crate) log: String,
+    pub(crate) budget: String,
+    pub(crate) projects: String,
+    pub(crate) summary: String,
     pub(crate) actions: VoiceActions,
 }
 
@@ -133,6 +140,9 @@ pub(crate) struct VoiceActions {
     pub(crate) previous_open: String,
     pub(crate) to_open: String,
     pub(crate) launch_error: String,
+    pub(crate) postponed_budget: String,
+    pub(crate) evaluated: String,
+    pub(crate) registry_error: String,
 }
 
 #[derive(Debug, Deserialize)]
@@ -170,6 +180,55 @@ pub(crate) struct MaintenanceWords {
 pub(crate) struct Reasons {
     pub(crate) no_chat: String,
     pub(crate) previous_open: String,
+    pub(crate) no_folder: String,
+    pub(crate) spec_unreadable: String,
+    pub(crate) budget_unreadable: String,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct ChroniclerWords {
+    pub(crate) spec: String,
+    pub(crate) label: String,
+    pub(crate) collect_max: usize,
+    pub(crate) none: String,
+    pub(crate) joiner: String,
+    pub(crate) row: ChroniclerRow,
+    pub(crate) outcomes: ChroniclerOutcomes,
+    pub(crate) prompt: ChroniclerPrompt,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct ChroniclerRow {
+    pub(crate) project: String,
+    pub(crate) due: String,
+    pub(crate) kind: String,
+    pub(crate) reason: String,
+    pub(crate) action: String,
+    pub(crate) model: String,
+    pub(crate) effort: String,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct ChroniclerOutcomes {
+    pub(crate) launching: String,
+    pub(crate) launched: String,
+    pub(crate) not_due: String,
+    pub(crate) due_error: String,
+    pub(crate) collect_error: String,
+    pub(crate) launch_error: String,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct ChroniclerPrompt {
+    pub(crate) moviola: String,
+    pub(crate) in_brief: String,
+    pub(crate) author_model: String,
+    pub(crate) decisions: String,
+    pub(crate) reports: String,
 }
 
 /// The format, parsed once: it is compiled in, so a word it lacks is a bug its test catches.
@@ -195,5 +254,6 @@ mod tests {
             (format.config_keys.ideas_min, format.config_keys.ideas_max),
             (1, 5)
         );
+        assert_eq!(format.chronicler.collect_max, 60_000);
     }
 }

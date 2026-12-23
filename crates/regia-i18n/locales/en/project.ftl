@@ -35,7 +35,6 @@ project-mandate-to-come = To be defined at the first proposal.
 
 ## Warnings on stderr: the project exists, and what follows did not happen.
 
-project-new-field-not-written = warning: the Project's field «Progetto» is not written by this engine for the project { $project }; the label stays the source, and `regia project mirror` realigns it
 project-new-topic-not-added = warning: topic not added to the repo { $repo }
 
 ## `project set`: `progetto <id> (#<number>): repo=… prodotti=… wip=… priorita=…`, `(dry-run, nulla scritto)` on a
@@ -51,3 +50,40 @@ project-set-dry-run = (dry run, nothing written)
 project-set-levers-changed = levers changed: { $changes }
 project-levers-comment = Levers: { $changes }
 project-levers-comment-failed = warning: levers written, trace comment not published
+
+## The Project's field that mirrors the project label (ADR 0021 of the dossier). On stderr, after `task new`,
+## `task move` and `project new`: the command did its work, and the field was not written. The engine composes
+## `<not-written> (<reason>); <label-source>`, and for `project new` `<not-updated> (<reason>); <label-stays>`. The
+## field's name is the vocabulary's (`tracker_v1.toml`), spelled here as the prototype spells it.
+
+project-field-not-written = warning: the field «Progetto» was not written
+project-field-label-source = the label { $label } stays the source, and `{ -product } project mirror` realigns it
+project-field-not-updated = warning: the field «Progetto» was not updated for the project { $project }
+project-field-label-stays = the label stays the source, and `{ -product } project mirror` realigns it
+project-field-ids-changed = warning: GitHub changed the ids of the options of «Progetto»: filling the field again
+
+## Why the field was not written, when the reason is the mirror's own: a refusal of the tracker is in its own words.
+
+project-field-not-configured = the field «Progetto» is not in tracker.json ({ $keys })
+project-field-no-option = the field «Progetto» has no option '{ $project }'
+project-field-issue-missing = issue #{ $number } not found
+project-field-config-invalid = invalid configuration (missing { $keys }): not written
+
+## `project mirror`, on stdout: `<head>[ <dry-run>]: <items>, <right>, <to-write>[, <written>]`, then each list that
+## is not empty, indented by two spaces; in a dry run, `<to-write-list>` with `#<n> (<value or —> → <project>)` for
+## the first twenty writes, and ` <more>`. On stderr, `  <failed>: <reason>` for each failure, then `  <failures>`.
+
+project-mirror-head = the field «Progetto»
+project-mirror-dry-run = (dry run)
+project-mirror-items = { $count } issues in the Project
+project-mirror-right = { $count } already right
+project-mirror-to-write = { $count } to write
+project-mirror-written = { $count } written
+project-mirror-options-to-add = options to add: { $names }
+project-mirror-options-added = options added: { $names }
+project-mirror-unlabeled = no project label (they stay without a value): { $numbers }
+project-mirror-unknown-label = a label of no project in the registry (skipped): { $items }
+project-mirror-to-write-list = to write: { $items }
+project-mirror-more = … and { $count } more
+project-mirror-failed = failed #{ $number }
+project-mirror-failures = { $count } failed: run `{ -product } project mirror` again

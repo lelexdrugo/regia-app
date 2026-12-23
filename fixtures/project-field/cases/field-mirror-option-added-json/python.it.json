@@ -1,0 +1,46 @@
+{
+  "da_scrivere": [
+    [
+      4,
+      null,
+      "alpha"
+    ],
+    [
+      5,
+      "alpha",
+      "beta"
+    ],
+    [
+      8,
+      null,
+      "alpha"
+    ],
+    [
+      9,
+      null,
+      "delta"
+    ]
+  ],
+  "dry_run": false,
+  "etichetta_ignota": [
+    [
+      7,
+      "omega"
+    ]
+  ],
+  "falliti": [
+    [
+      9,
+      "il campo «Progetto» non ha l'opzione 'delta'"
+    ]
+  ],
+  "gia_giusti": 3,
+  "items": 9,
+  "opzioni_aggiunte": [
+    "delta"
+  ],
+  "scritti": 3,
+  "senza_etichetta": [
+    6
+  ]
+}

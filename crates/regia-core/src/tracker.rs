@@ -2,6 +2,7 @@ use std::collections::{BTreeSet, HashMap};
 
 use chrono::{DateTime, SecondsFormat, Utc};
 
+use crate::init::{FieldNode, OptionInput};
 use crate::model::{CloseReason, IssueState};
 
 /// What an adapter reads from the tracker, before labels and option ids get a meaning.
@@ -56,6 +57,20 @@ pub struct ClosedIssue {
     pub state_reason: Option<String>,
     pub closed_at: Option<String>,
     pub url: Option<String>,
+}
+
+/// An issue's item in the configured Project, as the mirror of the project label reads it: the items that are not
+/// issues (pull requests, drafts) are none of these.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ProjectItem {
+    /// The item's id, which a write of its fields names.
+    pub id: String,
+    /// The issue's number.
+    pub number: u64,
+    /// The issue's labels, in the order read.
+    pub labels: Vec<String>,
+    /// The name of the option the item has in the field read; `None` when it has none.
+    pub value: Option<String>,
 }
 
 /// The changes of an issue's Status in the configured Project, as its timeline records them.
@@ -177,6 +192,53 @@ pub trait Tracker {
     /// Sets the status field of an item of the configured Project to the option `option`.
     fn set_status_option(&self, item: &str, option: &str) -> Result<(), TrackerError> {
         Err(not_written(format!("the status of {item} ({option})")))
+    }
+
+    /// Sets the single-select field `field` of an item of the configured Project to the option `option`: the write of
+    /// the status, for another field.
+    fn set_field_option(&self, item: &str, field: &str, option: &str) -> Result<(), TrackerError> {
+        Err(not_written(format!(
+            "the field {field} of {item} ({option})"
+        )))
+    }
+
+    /// The first fifty fields of the configured Project, in its order, each with its kind, its id and its name, and a
+    /// single-select one with its options. A field is read by its name in this list: asked by name, a field that is
+    /// not there is an error of the tracker, not an answer.
+    fn project_fields(&self) -> Result<Vec<FieldNode>, TrackerError> {
+        Err(TrackerError::Unavailable(
+            "this tracker does not read the Project's fields".to_owned(),
+        ))
+    }
+
+    /// Creates the single-select field `name` of the configured Project with `options`, and returns it as the tracker
+    /// answered: its id and its options.
+    fn create_project_field(
+        &self,
+        name: &str,
+        options: &[OptionInput],
+    ) -> Result<FieldNode, TrackerError> {
+        let _ = options;
+        Err(not_written(format!("the field {name}")))
+    }
+
+    /// Writes the options of the single-select field `field`, all of them, since the tracker keeps only those it is
+    /// sent, and returns the field as the tracker answered: its id and its options.
+    fn update_project_field(
+        &self,
+        field: &str,
+        options: &[OptionInput],
+    ) -> Result<FieldNode, TrackerError> {
+        let _ = options;
+        Err(not_written(format!("the options of the field {field}")))
+    }
+
+    /// The items of the configured Project that are issues, closed ones included, every page of them, in its order,
+    /// each with the value of the single-select field named `field`.
+    fn project_items(&self, field: &str) -> Result<Vec<ProjectItem>, TrackerError> {
+        Err(TrackerError::Unavailable(format!(
+            "this tracker does not read the Project's items and their field {field}"
+        )))
     }
 
     fn close_issue(&self, issue: &str, reason: CloseReason) -> Result<(), TrackerError> {

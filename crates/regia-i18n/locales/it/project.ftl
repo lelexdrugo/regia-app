@@ -35,7 +35,6 @@ project-mandate-to-come = Da definire alla prima proposta.
 
 ## Warnings on stderr: the project exists, and what follows did not happen.
 
-project-new-field-not-written = avviso: campo «Progetto» non scritto da questo motore per il progetto { $project }; l'etichetta resta la fonte, `regia progetto riempi` lo riallinea
 project-new-topic-not-added = avviso: topic non aggiunto al repo { $repo }
 
 ## `project set`: `progetto <id> (#<number>): repo=… prodotti=… wip=… priorita=…`, `(dry-run, nulla scritto)` on a
@@ -51,3 +50,40 @@ project-set-dry-run = (dry-run, nulla scritto)
 project-set-levers-changed = leve cambiate: { $changes }
 project-levers-comment = Leve: { $changes }
 project-levers-comment-failed = avviso: leve scritte, commento di traccia non pubblicato
+
+## The Project's field that mirrors the project label (ADR 0021 of the dossier). On stderr, after `task new`,
+## `task move` and `project new`: the command did its work, and the field was not written. The engine composes
+## `<not-written> (<reason>); <label-source>`, and for `project new` `<not-updated> (<reason>); <label-stays>`. The
+## field's name is the vocabulary's (`tracker_v1.toml`), spelled here as the prototype spells it.
+
+project-field-not-written = avviso: campo «Progetto» non scritto
+project-field-label-source = l'etichetta { $label } resta la fonte, `{ -product } project mirror` lo riallinea
+project-field-not-updated = avviso: campo «Progetto» non aggiornato per il progetto { $project }
+project-field-label-stays = l'etichetta resta la fonte, `{ -product } project mirror` lo riallinea
+project-field-ids-changed = avviso: GitHub ha cambiato gli id delle opzioni di «Progetto»: ripasso il riempimento
+
+## Why the field was not written, when the reason is the mirror's own: a refusal of the tracker is in its own words.
+
+project-field-not-configured = il campo «Progetto» non è in tracker.json ({ $keys })
+project-field-no-option = il campo «Progetto» non ha l'opzione '{ $project }'
+project-field-issue-missing = issue #{ $number } non trovata
+project-field-config-invalid = configurazione non valida (mancano { $keys }): non scritta
+
+## `project mirror`, on stdout: `<head>[ <dry-run>]: <items>, <right>, <to-write>[, <written>]`, then each list that
+## is not empty, indented by two spaces; in a dry run, `<to-write-list>` with `#<n> (<value or —> → <project>)` for
+## the first twenty writes, and ` <more>`. On stderr, `  <failed>: <reason>` for each failure, then `  <failures>`.
+
+project-mirror-head = campo «Progetto»
+project-mirror-dry-run = (dry-run)
+project-mirror-items = { $count } issue nel Project
+project-mirror-right = { $count } già giuste
+project-mirror-to-write = { $count } da scrivere
+project-mirror-written = { $count } scritti
+project-mirror-options-to-add = opzioni da aggiungere: { $names }
+project-mirror-options-added = opzioni aggiunte: { $names }
+project-mirror-unlabeled = senza etichetta progetto (restano senza valore): { $numbers }
+project-mirror-unknown-label = etichetta senza progetto nel registro (saltate): { $items }
+project-mirror-to-write-list = da scrivere: { $items }
+project-mirror-more = … e altre { $count }
+project-mirror-failed = fallito #{ $number }
+project-mirror-failures = { $count } falliti: ripassa `{ -product } project mirror`

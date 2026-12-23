@@ -1,0 +1,96 @@
+{
+  "_note": "Synthetic. Project gamma, and the tracker answers the new option with new ids for the two it had: tracker.json gets them, a warning says the fill runs again, and it does, with its default pause. The fake answers every read with the scenario's field, its old ids: the fill writes them back into tracker.json, gamma with no option, and writes the value of #4, #5 and #8; then #20 gets no value, its option missing, and a second warning says so. JSON, exit 0.",
+  "scenario": "tracker",
+  "args": [
+    "project",
+    "new",
+    "--id",
+    "gamma",
+    "--title",
+    "a new project",
+    "--objective",
+    "An objective.",
+    "--definition-of-done",
+    "Done when it is done.",
+    "--json"
+  ],
+  "python": [
+    "--json",
+    "progetto",
+    "new",
+    "--id",
+    "gamma",
+    "--titolo",
+    "a new project",
+    "--obiettivo",
+    "An objective.",
+    "--fatto",
+    "Done when it is done."
+  ],
+  "gh": {
+    "cli": {
+      "issue create": "https://tracker.invalid/issues/20\n"
+    },
+    "issues": {
+      "20": {
+        "id": "ISSUE_20",
+        "state": "OPEN",
+        "subIssues": {
+          "totalCount": 0
+        }
+      }
+    },
+    "nodes": {
+      "ISSUE_20": {
+        "projectItems": {
+          "nodes": [
+            {
+              "id": "ITEM_20",
+              "project": {
+                "id": "PROJECT_FIXTURE"
+              }
+            }
+          ]
+        }
+      }
+    },
+    "mutations": {
+      "updateProjectV2Field": {
+        "updateProjectV2Field": {
+          "projectV2Field": {
+            "id": "FIELD_PROJECT_FIXTURE",
+            "options": [
+              {
+                "id": "opt-new-alpha",
+                "name": "alpha",
+                "color": "BLUE",
+                "description": ""
+              },
+              {
+                "id": "opt-new-beta",
+                "name": "beta",
+                "color": "GREEN",
+                "description": ""
+              },
+              {
+                "id": "opt-new-gamma",
+                "name": "gamma",
+                "color": "ORANGE",
+                "description": ""
+              }
+            ]
+          }
+        }
+      }
+    }
+  },
+  "tracker": {
+    "progetto_field_id": "FIELD_PROJECT_FIXTURE",
+    "progetto_options": {
+      "alpha": "opt-project-alpha",
+      "beta": "opt-project-beta"
+    }
+  },
+  "tracker_after": true,
+  "gh_calls": true
+}

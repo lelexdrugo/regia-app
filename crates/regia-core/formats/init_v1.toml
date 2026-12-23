@@ -38,3 +38,15 @@ project_field_key = "progetto_field_id"
 project_options_key = "progetto_options"
 generator_key = "generato_da"
 generator = "regia init"
+
+# What `apply` writes to the Project, as the prototype writes it: the name of the status field; the color of each
+# status's option, in the order of the statuses; the colors GitHub allows an option, and the one an option of any
+# other color is written with; the colors the options of the project field take, in turn, as `project new` gives
+# them; and the options GitHub gives the status field of a new Project, which the statuses take the place of.
+[apply]
+status_field = "Status"
+status_colors = ["GRAY", "YELLOW", "BLUE", "ORANGE", "PURPLE", "GREEN", "RED"]
+option_colors = ["BLUE", "GRAY", "GREEN", "ORANGE", "PINK", "PURPLE", "RED", "YELLOW"]
+other_color = "GRAY"
+project_colors = ["BLUE", "GREEN", "ORANGE", "PURPLE", "PINK", "RED", "YELLOW", "GRAY"]
+new_project_statuses = ["Todo", "In Progress", "Done"]

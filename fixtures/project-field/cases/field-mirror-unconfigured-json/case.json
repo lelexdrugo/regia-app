@@ -1,0 +1,20 @@
+{
+  "_note": "Synthetic. A fill with tracker.json without the keys of the field: they are written into it from the field the tracker has, two new keys at the end, before the writes of #4, #5 and #8. JSON.",
+  "scenario": "tracker",
+  "args": [
+    "project",
+    "mirror",
+    "--pause",
+    "0",
+    "--json"
+  ],
+  "python": [
+    "--json",
+    "progetto",
+    "riempi",
+    "--pausa",
+    "0"
+  ],
+  "tracker_after": true,
+  "gh_calls": true
+}

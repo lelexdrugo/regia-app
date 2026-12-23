@@ -291,10 +291,19 @@ fn controller_run(args: &RunArgs, catalog: &Catalog) -> Result<u8, String> {
     } else {
         Maintenance::live(&folder)
     };
+    // The chronicler's sessions start where the steps' do: on nothing, for a run that starts nothing (#493).
+    let chronicler = regia_runtime::chronicler_of(
+        &policy,
+        surface_of(kind, &env),
+        &folder,
+        fixed,
+        args.projects.clone(),
+    );
     let operations = Operations::new(source, state, chat)
         .with_home(home)
         .with_agent(agent)
-        .with_maintenance(maintenance);
+        .with_maintenance(maintenance)
+        .with_chronicler(chronicler);
     let exit = resident.with_before_precheck(Box::new(operations)).run();
     report(&exit, catalog);
     Ok(exit.code())

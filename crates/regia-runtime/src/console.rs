@@ -386,10 +386,13 @@ pub fn resident(spec: ResidentSpec, settings: AgentSettings) -> Result<Resident,
     } else {
         Maintenance::live(&folder)
     };
+    let chronicler =
+        crate::chronicler_of(&policy, surface_of(kind, &env), &folder, None, Vec::new());
     let operations = Operations::new(source, state, chat)
         .with_home(spec.home)
         .with_agent(agent)
-        .with_maintenance(maintenance);
+        .with_maintenance(maintenance)
+        .with_chronicler(chronicler);
     Ok(resident.with_before_precheck(Box::new(operations)))
 }
 

@@ -1,0 +1,23 @@
+{
+  "_note": "Synthetic. A dry run on the Project with delta: the counts, the option of delta it would add, the issue with no label, the one of a project the registry lacks, and the four writes it would make with the value each has. Nothing is written, not even the option, and tracker.json is as it was. Text.",
+  "scenario": "delta",
+  "args": [
+    "project",
+    "mirror",
+    "--dry-run"
+  ],
+  "python": [
+    "progetto",
+    "riempi",
+    "--dry-run"
+  ],
+  "tracker": {
+    "progetto_field_id": "FIELD_PROJECT_FIXTURE",
+    "progetto_options": {
+      "alpha": "opt-project-alpha",
+      "beta": "opt-project-beta"
+    }
+  },
+  "tracker_after": true,
+  "gh_calls": true
+}

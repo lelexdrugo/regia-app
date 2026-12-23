@@ -22,11 +22,6 @@ task-created-status = status { $status }
 maturity-draft = draft
 maturity-ready = ready
 
-## On stderr, for `task new` and `task move`: this engine does not write the Project's field that mirrors the
-## project label (#454 of the dossier). The command does its work all the same.
-
-task-project-field-not-written = warning: the Project's field «Progetto» is not written by this engine; the label { $label } stays the source, and `regia project mirror` realigns it
-
 ## `task maturity`: `#<number> → <label>`. `task block`: `#<number> bloccato da <list as given>`. `task parent`:
 ## `#<number> è già sub-issue di #<parent>` or `#<number> ora è sub-issue di #<parent>`. `task move`:
 ## `#<number>: progetto <from> → <to>, sub-issue di #<parent>`.

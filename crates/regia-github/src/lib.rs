@@ -2,6 +2,7 @@
 //! authentication, so the product never sees a token (ADR 0001, "GitHub").
 
 mod checks;
+mod field;
 mod history;
 mod init;
 mod issue;
@@ -16,6 +17,7 @@ pub use project::repo_url;
 use std::path::{Path, PathBuf};
 
 use chrono::{DateTime, Utc};
+use regia_core::init::{FieldNode, OptionInput};
 use regia_core::{
     CloseReason, ClosedIssue, IssueRef, IssueState, RawComment, RawIssue, RecentComments,
     StatusHistory, Tracker, TrackerConfigV1, TrackerError,
@@ -333,6 +335,34 @@ impl Tracker for GhTracker {
 
     fn set_status_option(&self, item: &str, option: &str) -> Result<(), TrackerError> {
         self.status_option(item, option)
+    }
+
+    fn set_field_option(&self, item: &str, field: &str, option: &str) -> Result<(), TrackerError> {
+        self.field_option(item, field, option)
+    }
+
+    fn project_fields(&self) -> Result<Vec<FieldNode>, TrackerError> {
+        self.fields_of_project()
+    }
+
+    fn create_project_field(
+        &self,
+        name: &str,
+        options: &[OptionInput],
+    ) -> Result<FieldNode, TrackerError> {
+        self.field_create(name, options)
+    }
+
+    fn update_project_field(
+        &self,
+        field: &str,
+        options: &[OptionInput],
+    ) -> Result<FieldNode, TrackerError> {
+        self.field_update(field, options)
+    }
+
+    fn project_items(&self, field: &str) -> Result<Vec<regia_core::ProjectItem>, TrackerError> {
+        self.items_of_project(field)
     }
 
     fn close_issue(&self, issue: &str, reason: CloseReason) -> Result<(), TrackerError> {

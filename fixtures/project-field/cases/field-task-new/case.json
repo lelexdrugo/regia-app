@@ -1,0 +1,71 @@
+{
+  "_note": "Synthetic. A task of alpha with the field configured: after its status, #20, in the Project already as with the Project's auto-add, is read again and gets the value alpha on its item, with the option's id of tracker.json; then it goes under #1. JSON, nothing on stderr, tracker.json as it was.",
+  "scenario": "tracker",
+  "args": [
+    "task",
+    "new",
+    "--project",
+    "alpha",
+    "--title",
+    "a new task",
+    "--body",
+    "A body.",
+    "--maturity",
+    "ready",
+    "--status",
+    "approved",
+    "--json"
+  ],
+  "python": [
+    "--json",
+    "task",
+    "new",
+    "--progetto",
+    "alpha",
+    "--titolo",
+    "a new task",
+    "--corpo",
+    "A body.",
+    "--maturita",
+    "pronto",
+    "--stato",
+    "Approvato"
+  ],
+  "gh": {
+    "cli": {
+      "issue create": "https://tracker.invalid/issues/20\n"
+    },
+    "issues": {
+      "20": {
+        "id": "ISSUE_20",
+        "state": "OPEN",
+        "subIssues": {
+          "totalCount": 0
+        }
+      }
+    },
+    "nodes": {
+      "ISSUE_20": {
+        "projectItems": {
+          "nodes": [
+            {
+              "id": "ITEM_20",
+              "project": {
+                "id": "PROJECT_FIXTURE"
+              }
+            }
+          ]
+        }
+      }
+    }
+  },
+  "tracker": {
+    "progetto_field_id": "FIELD_PROJECT_FIXTURE",
+    "progetto_options": {
+      "alpha": "opt-project-alpha",
+      "beta": "opt-project-beta"
+    }
+  },
+  "tracker_after": true,
+  "gh_calls": true
+}
