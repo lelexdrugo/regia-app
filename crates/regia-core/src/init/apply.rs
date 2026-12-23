@@ -11,13 +11,19 @@
 //! A missing label is created in the language of the base labels the tracker has, with the format's color: with its v1
 //! name and description, the prototype's byte for byte, when one is there by its v1 name; with its English words when
 //! one is there by its id alone; when there is none, in the user's language, as `setup` creates it ([`LabelWords`]).
-//! The plan finds a label by its v1 name or by its canonical id, and its item keeps the v1 name. The items of the
-//! skills stay a step for the user, with the command that installs them.
+//! The plan finds a label by its v1 name or by its canonical id, and its item keeps the v1 name.
+//!
+//! The skills (#224): when the command installs them (`apply` for this machine), each is rendered before the first
+//! write, and one that cannot be rendered blocks every write. After the tracker's writes, if none failed, each skill is
+//! installed in the agents' folders of the home, both copies checked before either is written: a copy the installer
+//! did not write as it is stays, with the whole skill, unless the command replaces it. Then the plan is read again; when
+//! the tracker got no write, only the items of the skills are, so `gh` is not asked twice.
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use super::skill::{self, CopyChange, SkillCheck};
 use super::{
-    Action, ApplyFormat, FieldNode, FieldOption, GhSaid, InitError, InitReads, Item,
+    Action, ApplyFormat, Detail, FieldNode, FieldOption, GhSaid, InitError, InitReads, Item,
     LabelsLanguage, Outcome, Plan, PlanOptions, Scope, label_item, plan, vocabulary,
 };
 use crate::v1::{base_labels, project_field_name, status_option_names};
@@ -135,6 +141,28 @@ pub enum WriteFailure {
     NoProject,
     /// The status field is of another kind than a single select.
     StatusFieldKind { kind: String },
+    /// A file of a skill's copy could not be written or removed.
+    Skill { destination: String, error: String },
+}
+
+/// What the installation did with a skill.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum InstallOutcome {
+    Written,
+    WouldWrite,
+    /// Both copies were the render already.
+    Same,
+    /// A copy the installer did not write as it is stands in the way: nothing was written.
+    Different,
+}
+
+/// A skill's installation: its item, what happened, and what changes in each copy, made, or that a dry run or the
+/// option to replace would make.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SkillInstall {
+    pub item: String,
+    pub outcome: InstallOutcome,
+    pub copies: Vec<CopyChange>,
 }
 
 impl From<InitError> for WriteFailure {
@@ -166,6 +194,8 @@ pub struct Applied {
     pub plan: Plan,
     /// The writes made, the failed one last, or those a dry run would make; each with its item, in order.
     pub writes: Vec<(String, InitWrite)>,
+    /// The skills' installations, when the command installs them and the tracker's writes went through.
+    pub skills: Vec<SkillInstall>,
     pub outcome: Applying,
 }
 
@@ -176,13 +206,12 @@ pub fn new_project_statuses() -> Vec<String> {
 }
 
 /// `apply`: the plan with the scope that writes (`options.writes` does not matter), then its writes, a missing label
-/// with `words` when the tracker has no base label by its v1 name. An error is a plan that cannot be computed, the
-/// first or the one after the writes.
+/// with `options.label_words` when the tracker has no base label by its v1 name, then the skills' installation when
+/// `options.installs`. An error is a plan that cannot be computed, the first or the one after the writes.
 pub fn apply<P: InitReads + InitWrites>(
     options: &PlanOptions,
     dry_run: bool,
     placeholders: &Placeholders,
-    words: &LabelWords,
     port: &mut P,
 ) -> Result<Applied, InitError> {
     let options = PlanOptions {
@@ -193,45 +222,111 @@ pub fn apply<P: InitReads + InitWrites>(
     let blockers: Vec<Item> = first
         .items
         .iter()
-        .filter(|item| blocks(item))
+        .filter(|item| blocks(item, options.installs))
         .cloned()
         .collect();
     if !blockers.is_empty() {
         return Ok(Applied {
             plan: first,
             writes: Vec::new(),
+            skills: Vec::new(),
             outcome: Applying::Blocked(blockers),
         });
     }
     let mut writing = Writing {
         dry_run,
         placeholders,
-        words,
+        words: &options.label_words,
         format: vocabulary().apply,
         writes: Vec::new(),
     };
     let made = writing.all(&first, port);
     let writes = writing.writes;
-    // The skills' installation, which comes from #224, goes here: after the tracker's writes, before the plan is read
-    // again, so the plan after it says what is still to install.
+    // After the tracker's writes, before the plan is read again, so the plan after it says what is still to install.
+    let mut skills = Vec::new();
+    let made = match made {
+        Ok(()) if options.installs => install(&first.found.skills, &options, dry_run, &mut skills),
+        made => made,
+    };
+    let installed = skills
+        .iter()
+        .any(|skill| skill.outcome == InstallOutcome::Written);
     let (plan, outcome) = match made {
-        Ok(()) if dry_run || writes.is_empty() => (first, Applying::Done),
+        Ok(()) if dry_run => (first, Applying::Done),
+        Ok(()) if writes.is_empty() && installed => {
+            (first.with_skills_again(&options)?, Applying::Done)
+        }
+        Ok(()) if writes.is_empty() => (first, Applying::Done),
         Ok(()) => (plan(&options, port)?, Applying::Done),
         Err(failure) => (plan(&options, port)?, Applying::Failed(failure)),
     };
     Ok(Applied {
         plan,
         writes,
+        skills,
         outcome,
     })
 }
 
-/// An item of the environment or of the tracker that a write cannot settle: the user must (a public repo, a scope
-/// missing, two Projects of one title…).
-fn blocks(item: &Item) -> bool {
-    matches!(item.scope, Scope::Environment | Scope::Tracker)
+/// Each skill installed, or what a dry run would write, in the plan's order; the first copy that fails stops them.
+fn install(
+    checks: &[SkillCheck],
+    options: &PlanOptions,
+    dry_run: bool,
+    out: &mut Vec<SkillInstall>,
+) -> Result<(), WriteFailure> {
+    let prefix = vocabulary().items.skill_prefix;
+    for check in checks {
+        let item = format!("{prefix}{}", check.name);
+        if check.rendered.is_err() {
+            continue;
+        }
+        if check.refused(options.overwrite_skills) {
+            out.push(SkillInstall {
+                item,
+                outcome: InstallOutcome::Different,
+                copies: check.changes(true),
+            });
+            continue;
+        }
+        let copies = check.changes(options.overwrite_skills);
+        let outcome = if copies
+            .iter()
+            .all(|copy| copy.write.is_empty() && copy.remove.is_empty())
+        {
+            InstallOutcome::Same
+        } else if dry_run {
+            InstallOutcome::WouldWrite
+        } else {
+            for change in &copies {
+                skill::install_copy(check, change).map_err(|error| WriteFailure::Skill {
+                    destination: change.destination.display().to_string(),
+                    error: error.to_string(),
+                })?;
+            }
+            InstallOutcome::Written
+        };
+        out.push(SkillInstall {
+            item,
+            outcome,
+            copies,
+        });
+    }
+    Ok(())
+}
+
+/// An item that a write cannot settle: of the environment or of the tracker, the user must (a public repo, a scope
+/// missing, two Projects of one title…); when the command installs the skills, a skill it cannot render, or no home.
+fn blocks(item: &Item, installs: bool) -> bool {
+    let tracker = matches!(item.scope, Scope::Environment | Scope::Tracker)
         && item.outcome != Outcome::Present
-        && item.action == Action::Manual
+        && item.action == Action::Manual;
+    let skill = installs
+        && matches!(
+            item.detail,
+            Detail::SkillUnrenderable { .. } | Detail::NoHome
+        );
+    tracker || skill
 }
 
 /// The writes of one run, made or listed.
@@ -496,7 +591,6 @@ impl Writing<'_> {
 #[cfg(test)]
 mod tests {
     use std::collections::BTreeSet;
-    use std::path::Path;
 
     use super::*;
     use crate::init::{GhUser, ProjectNode, RepoFacts};
@@ -747,15 +841,35 @@ mod tests {
         }
     }
 
+    /// No home and no skill: nothing of the machine is read or written.
     fn options(owner: Option<&str>) -> PlanOptions {
         PlanOptions {
             owner: owner.map(str::to_owned),
             repo: "r".into(),
             project_title: "T".into(),
             writes: false,
-            skills: None,
-            home: Path::new("no-home").to_path_buf(),
+            skills: Vec::new(),
+            home: None,
+            values: crate::init::SkillValues::default(),
+            installs: false,
+            overwrite_skills: false,
+            label_words: LabelWords::default(),
         }
+    }
+
+    /// `apply` with the label words `words`, which the CLI takes from the catalog.
+    fn apply<P: InitReads + InitWrites>(
+        options: &PlanOptions,
+        dry_run: bool,
+        placeholders: &Placeholders,
+        words: &LabelWords,
+        port: &mut P,
+    ) -> Result<Applied, InitError> {
+        let options = PlanOptions {
+            label_words: words.clone(),
+            ..options.clone()
+        };
+        super::apply(&options, dry_run, placeholders, port)
     }
 
     /// The placeholders a dry run answers with; the CLI takes them from the catalog.
@@ -1514,5 +1628,138 @@ mod tests {
             })
         );
         assert!(applied.writes.is_empty() && world.0.writes.is_empty());
+    }
+
+    /// A home of its own under `target/`, beside the test's executable: never the user's.
+    fn scratch_home(label: &str) -> std::path::PathBuf {
+        let exe = std::env::current_exe().unwrap();
+        let dir = exe
+            .parent()
+            .unwrap()
+            .join(format!("apply-skill-{label}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    /// The options of `apply` for this machine, with one skill and the home `home`.
+    fn installing(home: &std::path::Path, desk: Option<&str>) -> PlanOptions {
+        let skill = crate::init::Skill {
+            name: "s".into(),
+            files: [(
+                "SKILL.md".to_owned(),
+                b"{{REGIA_HOME}}/x {{TRACKER_REPO}} {{DESK_PROJECT}}\n".to_vec(),
+            )]
+            .into(),
+        };
+        PlanOptions {
+            skills: vec![skill],
+            home: Some(home.to_path_buf()),
+            values: crate::init::SkillValues {
+                regia_home: Some("sys".into()),
+                desk_project: desk.map(str::to_owned),
+                ..Default::default()
+            },
+            installs: true,
+            label_words: words(),
+            ..options(None)
+        }
+    }
+
+    fn copy(home: &std::path::Path, agent: &str) -> std::path::PathBuf {
+        home.join(format!(".{agent}")).join("skills").join("s")
+    }
+
+    /// After the tracker's writes, the skill goes into both agents' folders, its item is present without a second read
+    /// of the tracker, and a second run writes nothing; a dry run lists the files and writes none.
+    #[test]
+    fn apply_installs_the_skill_after_the_tracker_and_a_second_run_writes_nothing() {
+        let home = scratch_home("install");
+        let options = installing(&home, Some("desk"));
+        let mut world = World::complete();
+        let dry = super::apply(&options, true, &placeholders(), &mut world).unwrap();
+        assert_eq!(dry.skills[0].outcome, InstallOutcome::WouldWrite);
+        assert_eq!(dry.skills[0].copies[1].write, ["SKILL.md"]);
+        assert!(!copy(&home, "claude").exists(), "a dry run writes nothing");
+        world.calls.clear();
+        let applied = super::apply(&options, false, &placeholders(), &mut world).unwrap();
+        assert_eq!(
+            (applied.outcome.clone(), applied.skills[0].outcome),
+            (Applying::Done, InstallOutcome::Written)
+        );
+        assert_eq!(
+            std::fs::read(copy(&home, "agents").join("SKILL.md")).unwrap(),
+            format!("sys{}x {LOGIN}/r desk\n", std::path::MAIN_SEPARATOR).into_bytes()
+        );
+        let skill = applied
+            .plan
+            .items
+            .iter()
+            .find(|item| item.name == "skill:s")
+            .unwrap();
+        assert_eq!(skill.outcome, Outcome::Present);
+        assert_eq!(
+            world.calls.len(),
+            4,
+            "the tracker read once: {:?}",
+            world.calls
+        );
+        let again = super::apply(&options, false, &placeholders(), &mut world).unwrap();
+        assert_eq!(again.skills[0].outcome, InstallOutcome::Same);
+        assert!(world.writes.is_empty());
+        std::fs::remove_dir_all(&home).unwrap();
+    }
+
+    /// Without the desk project the skill cannot be rendered: every write is blocked, the tracker's and the skill's.
+    #[test]
+    fn a_skill_that_cannot_be_rendered_blocks_every_write() {
+        let home = scratch_home("blocked");
+        let mut world = World::empty();
+        let applied =
+            super::apply(&installing(&home, None), false, &placeholders(), &mut world).unwrap();
+        let Applying::Blocked(blockers) = &applied.outcome else {
+            panic!("{:?}", applied.outcome)
+        };
+        assert!(matches!(
+            blockers[0].detail,
+            Detail::SkillUnrenderable { .. }
+        ));
+        assert!(world.writes.is_empty() && applied.skills.is_empty());
+        assert_eq!(std::fs::read_dir(&home).unwrap().count(), 0);
+        std::fs::remove_dir_all(&home).unwrap();
+    }
+
+    /// A copy with a file the installer did not write stays as it is, the other copy is not written either, and the
+    /// tracker gets its writes; the option replaces it.
+    #[test]
+    fn a_copy_not_written_by_the_installer_stays_unless_the_option_replaces_it() {
+        let home = scratch_home("foreign");
+        std::fs::create_dir_all(copy(&home, "claude")).unwrap();
+        std::fs::write(copy(&home, "claude").join("notes.md"), b"mine").unwrap();
+        let mut world = World::empty();
+        let applied = super::apply(
+            &installing(&home, Some("desk")),
+            false,
+            &placeholders(),
+            &mut world,
+        )
+        .unwrap();
+        assert_eq!(applied.outcome, Applying::Done);
+        assert!(!world.writes.is_empty(), "the tracker is written");
+        assert_eq!(applied.skills[0].outcome, InstallOutcome::Different);
+        assert_eq!(applied.skills[0].copies[0].remove, ["notes.md"]);
+        assert!(!copy(&home, "agents").exists());
+        assert_eq!(
+            std::fs::read(copy(&home, "claude").join("notes.md")).unwrap(),
+            b"mine"
+        );
+        let options = PlanOptions {
+            overwrite_skills: true,
+            ..installing(&home, Some("desk"))
+        };
+        let replaced = super::apply(&options, false, &placeholders(), &mut world).unwrap();
+        assert_eq!(replaced.skills[0].outcome, InstallOutcome::Written);
+        assert!(!copy(&home, "claude").join("notes.md").exists());
+        std::fs::remove_dir_all(&home).unwrap();
     }
 }

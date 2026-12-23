@@ -18,6 +18,12 @@
 //! folder (threat model T08, V17), when they write this machine's configuration, with no `--destination` and not in a
 //! dry run: from then on every command stops on a `tracker.json` that names another repo or Project, or binds the
 //! statuses otherwise. The prototype has no anchor; nothing it prints changes.
+//!
+//! The binary carries the agents' skill (`skills/` of the workspace, compiled in by `build.rs`, #224). The plan compares
+//! the agents' copies with it, rendered with this machine's values; `apply` installs it when it writes this machine's
+//! configuration, as for the anchor: with no `--destination`. A skill it cannot render (no desk project given, no
+//! `REGIA_HOME`) stops every write, with 4; a copy the installer did not write as it is stays, with the whole skill,
+//! and `apply` exits with 3, unless `--overwrite-skills`; a copy it cannot write exits with 5.
 
 use std::fs;
 use std::io::{self, Write};
@@ -26,15 +32,18 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use clap::Parser;
 use regia_core::init::{
-    Action, Applying, Detail, GhSaid, InitReads, Item, LabelWords, LocalConfig, Outcome,
-    Placeholders, Plan, PlanOptions, Scope, SkillCopy, WriteFailure, apply, default_project_title,
-    default_repo, new_project_statuses, plan, skill_homes,
+    Action, Applying, Detail, GhSaid, InitReads, InstallOutcome, Item, LabelWords, LocalConfig,
+    Outcome, Placeholders, Plan, PlanOptions, RenderError, Scope, Skill, SkillCopy, SkillHint,
+    SkillInstall, SkillValues, WriteFailure, apply, default_project_title, default_repo,
+    new_project_statuses, plan, skill_homes,
 };
 use regia_core::{anchor_file, base_labels, local_config_file, pystr};
 use regia_exec::RepoSlug;
 use regia_github::GhInit;
 use regia_i18n::{Catalog, Language};
-use regia_identity::{config_dir, config_dir_var, prototype_env_var, state_dir};
+use regia_identity::{BIN_NAME, config_dir, config_dir_var, prototype_env_var, state_dir};
+
+include!(concat!(env!("OUT_DIR"), "/skills.rs"));
 use regia_runtime::dossier_dir;
 use serde_json::{Value, json};
 
@@ -66,6 +75,9 @@ struct TrackerArgs {
 struct PlanArgs {
     #[command(flatten)]
     tracker: TrackerArgs,
+    /// The id of the desk project, for the agents' skill. Without it: the one the installed copies were made with.
+    #[arg(long, value_parser = desk_project)]
+    desk_project: Option<String>,
     /// Machine-readable output: this is the contract the agents use.
     #[arg(long)]
     json: bool,
@@ -101,6 +113,13 @@ struct ApplyArgs {
     /// Writes nothing, to the tracker or to a file: lists the writes it would make.
     #[arg(long)]
     dry_run: bool,
+    /// The id of the desk project, for the agents' skill. Without it: the one the installed copies were made with.
+    #[arg(long, value_parser = desk_project)]
+    desk_project: Option<String>,
+    /// Replaces the agents' copies of the skill that the installation did not write as they are: changed by hand, or
+    /// with files it does not know, which it removes.
+    #[arg(long)]
+    overwrite_skills: bool,
     /// Machine-readable output: this is the contract the agents use.
     #[arg(long)]
     json: bool,
@@ -110,9 +129,15 @@ struct ApplyArgs {
 pub(crate) fn run(command: &str, args: &[String], catalog: &Catalog) -> Option<Result<u8, String>> {
     let outcome = match command {
         "init" => parse::<AloneArgs>(command, args)
-            .map(|args| plan_command(&TrackerArgs::default(), args.json, catalog)),
-        "init plan" => parse::<PlanArgs>(command, args)
-            .map(|args| plan_command(&args.tracker, args.json, catalog)),
+            .map(|args| plan_command(&TrackerArgs::default(), None, args.json, catalog)),
+        "init plan" => parse::<PlanArgs>(command, args).map(|args| {
+            plan_command(
+                &args.tracker,
+                args.desk_project.as_deref(),
+                args.json,
+                catalog,
+            )
+        }),
         "init derive" => {
             parse::<DeriveArgs>(command, args).map(|args| derive_command(&args, catalog))
         }
@@ -146,10 +171,27 @@ fn repo(text: &str) -> Result<String, String> {
         .map_err(|error| error.to_string())
 }
 
+/// A project's id, as the skill names the desk: letters, digits, `-`, `_` and `.`, not starting with `-`.
+fn desk_project(text: &str) -> Result<String, String> {
+    let fits = text
+        .chars()
+        .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.'));
+    if fits && !text.is_empty() && !text.starts_with('-') {
+        Ok(text.to_owned())
+    } else {
+        Err(format!("`{text}` is not a project id"))
+    }
+}
+
 /// `init plan`, and `init` alone: the plan, in JSON or in text; exit 0 whatever its items say.
-fn plan_command(tracker: &TrackerArgs, json: bool, catalog: &Catalog) -> Result<u8, String> {
+fn plan_command(
+    tracker: &TrackerArgs,
+    desk: Option<&str>,
+    json: bool,
+    catalog: &Catalog,
+) -> Result<u8, String> {
     let mut gh = GhInit::new();
-    let plan = compute(tracker, &mut gh)?;
+    let plan = compute(&plan_options(tracker, desk, catalog), &mut gh)?;
     if json {
         print_json(&plan_json(&plan, &gh, catalog))?;
     } else {
@@ -162,7 +204,7 @@ fn plan_command(tracker: &TrackerArgs, json: bool, catalog: &Catalog) -> Result<
 /// `init derive`: the plan, then the local configuration if the tracker is ready.
 fn derive_command(args: &DeriveArgs, catalog: &Catalog) -> Result<u8, String> {
     let mut gh = GhInit::new();
-    let plan = compute(&args.tracker, &mut gh)?;
+    let plan = compute(&plan_options(&args.tracker, None, catalog), &mut gh)?;
     // An empty destination is none, as for the prototype.
     let given = args
         .destination
@@ -184,20 +226,20 @@ fn derive_command(args: &DeriveArgs, catalog: &Catalog) -> Result<u8, String> {
 /// what the configuration became and the steps left to the user.
 fn apply_command(args: &ApplyArgs, catalog: &Catalog) -> Result<u8, String> {
     let mut gh = GhInit::new();
-    let applied = apply(
-        &plan_options(&args.tracker),
-        args.dry_run,
-        &placeholders(catalog),
-        &label_words(catalog),
-        &mut gh,
-    )
-    .map_err(|error| format!("the plan cannot be computed: {error}"))?;
-    let plan = &applied.plan;
     // An empty destination is none, as for the prototype.
     let given = args
         .destination
         .as_deref()
         .filter(|destination| !destination.is_empty());
+    let options = PlanOptions {
+        // The skills are this machine's, as the anchor: a file at a `--destination` is another machine's.
+        installs: given.is_none(),
+        overwrite_skills: args.overwrite_skills,
+        ..plan_options(&args.tracker, args.desk_project.as_deref(), catalog)
+    };
+    let applied = apply(&options, args.dry_run, &placeholders(catalog), &mut gh)
+        .map_err(|error| format!("the plan cannot be computed: {error}"))?;
+    let plan = &applied.plan;
     let mut error = None;
     let (code, config) = match &applied.outcome {
         Applying::Blocked(blockers) => {
@@ -213,7 +255,10 @@ fn apply_command(args: &ApplyArgs, catalog: &Catalog) -> Result<u8, String> {
         }
         Applying::Failed(failure) => {
             let said = failure_text(failure, catalog);
-            let item = applied.writes.last().map_or("?", |(item, _)| item.as_str());
+            let item = match failure {
+                WriteFailure::Skill { destination, .. } => destination.as_str(),
+                _ => applied.writes.last().map_or("?", |(item, _)| item.as_str()),
+            };
             eprintln!(
                 "{}: {said}",
                 catalog.message_with("init-apply-failed", "item", item)
@@ -240,6 +285,17 @@ fn apply_command(args: &ApplyArgs, catalog: &Catalog) -> Result<u8, String> {
                 if applied.writes.is_empty() {
                     println!("{}", catalog.message("init-apply-nothing"));
                 }
+                for skill in &applied.skills {
+                    print!("{}", skill_text(skill, catalog));
+                }
+            }
+            for skill in &applied.skills {
+                if skill.outcome == InstallOutcome::Different {
+                    eprintln!(
+                        "{}",
+                        catalog.message_with("init-apply-skill-refused", "item", &skill.item)
+                    );
+                }
             }
             if args.dry_run && !applied.writes.is_empty() {
                 // The tracker is not complete yet: the configuration would come after the writes.
@@ -257,6 +313,12 @@ fn apply_command(args: &ApplyArgs, catalog: &Catalog) -> Result<u8, String> {
             }
         }
     };
+    // A copy of a skill that stayed, as a destination that differs: 3, unless something worse already.
+    let refused = applied
+        .skills
+        .iter()
+        .any(|skill| skill.outcome == InstallOutcome::Different);
+    let code = if code == 0 && refused { 3 } else { code };
     if args.json {
         let config = match config {
             Some(outcome) => {
@@ -275,6 +337,7 @@ fn apply_command(args: &ApplyArgs, catalog: &Catalog) -> Result<u8, String> {
             "project_title": plan.project_title,
             "dry_run": args.dry_run,
             "writes": writes,
+            "skills": applied.skills.iter().map(skill_json).collect::<Vec<Value>>(),
             "config": config,
             "ready": plan.ready(),
             "items": items_json(plan, catalog),
@@ -286,9 +349,11 @@ fn apply_command(args: &ApplyArgs, catalog: &Catalog) -> Result<u8, String> {
         }
         print_json(&value)?;
     } else {
+        // A skill to install is this run's own work when it installs the skills, not a step by hand.
         for item in plan.items.iter().filter(|item| {
-            matches!(item.action, Action::Manual | Action::Install)
-                && item.outcome != Outcome::Present
+            let by_hand = item.action == Action::Manual
+                || (item.action == Action::Install && !options.installs);
+            by_hand && item.outcome != Outcome::Present
         }) {
             println!(
                 "{}: {}",
@@ -350,7 +415,37 @@ fn failure_text(failure: &WriteFailure, catalog: &Catalog) -> String {
         WriteFailure::StatusFieldKind { kind } => {
             catalog.message_with("init-status-field-kind", "kind", kind)
         }
+        WriteFailure::Skill { error, .. } => error.clone(),
     }
+}
+
+/// Why the skill cannot be rendered, in the catalog's words, with what gives the missing value.
+fn render_text(error: &RenderError, catalog: &Catalog) -> String {
+    let braces = |name: &str| format!("{{{{{name}}}}}");
+    let why = match error {
+        RenderError::Unknown { file, name } => format!(
+            "{file}: {}",
+            catalog.message_with("init-skill-unknown", "name", &braces(name))
+        ),
+        RenderError::NoValue { file, name } => {
+            let give = match name.as_str() {
+                "DESK_PROJECT" => catalog.message("init-skill-give-desk"),
+                "TRACKER_REPO" => catalog.message("init-skill-give-owner"),
+                "REGIA_HOME" => {
+                    catalog.message_with("init-skill-give-var", "var", &prototype_env_var("HOME"))
+                }
+                _ => String::new(),
+            };
+            format!(
+                "{file}: {}{give}",
+                catalog.message_with("init-skill-no-value", "name", &braces(name))
+            )
+        }
+        RenderError::Malformed { file } => {
+            format!("{file}: {}", catalog.message("init-skill-malformed"))
+        }
+    };
+    catalog.message_with("init-skill-unrenderable", "error", &why)
 }
 
 /// The destination as the JSON names it: the one given, as given, else the local configuration of the state folder.
@@ -361,14 +456,14 @@ fn destination_named(given: Option<&str>) -> Result<String, String> {
     })
 }
 
-/// The plan of the tracker the arguments name, with the skills of the prototype's dossier and the copies in the home.
-fn compute(tracker: &TrackerArgs, reads: &mut dyn InitReads) -> Result<Plan, String> {
-    plan(&plan_options(tracker), reads)
-        .map_err(|error| format!("the plan cannot be computed: {error}"))
+/// The plan `options` describe, against the tracker and the copies of the skills in the home.
+fn compute(options: &PlanOptions, reads: &mut dyn InitReads) -> Result<Plan, String> {
+    plan(options, reads).map_err(|error| format!("the plan cannot be computed: {error}"))
 }
 
-/// What the plan of the tracker the arguments name looks at, for a command that only reads.
-fn plan_options(tracker: &TrackerArgs) -> PlanOptions {
+/// What the plan of the tracker the arguments name looks at, for a command that only reads: the skills of this binary,
+/// rendered with the folder of the regia system that `REGIA_HOME` names and with the desk project `desk`.
+fn plan_options(tracker: &TrackerArgs, desk: Option<&str>, catalog: &Catalog) -> PlanOptions {
     PlanOptions {
         owner: tracker.owner.clone(),
         repo: tracker.repo.clone().unwrap_or_else(default_repo),
@@ -377,24 +472,104 @@ fn plan_options(tracker: &TrackerArgs) -> PlanOptions {
             .clone()
             .unwrap_or_else(default_project_title),
         writes: false,
-        skills: dossier_dir().map(|dossier| dossier.join("skills")),
+        skills: embedded_skills(),
         home: home(),
+        values: SkillValues {
+            regia_home: dossier_dir().map(|dossier| dossier.to_string_lossy().into_owned()),
+            desk_project: desk.map(str::to_owned),
+            ..SkillValues::default()
+        },
+        installs: false,
+        overwrite_skills: false,
+        label_words: label_words(catalog),
     }
+}
+
+/// The skills this binary carries.
+fn embedded_skills() -> Vec<Skill> {
+    EMBEDDED_SKILLS
+        .iter()
+        .map(|(name, files)| Skill {
+            name: (*name).to_owned(),
+            files: files
+                .iter()
+                .map(|(path, bytes)| ((*path).to_owned(), bytes.to_vec()))
+                .collect(),
+        })
+        .collect()
 }
 
 /// The home that holds the agents' copies of the skills, found as Python's `Path.home()` finds it: `USERPROFILE` on
 /// Windows, else `HOMEDRIVE` and `HOMEPATH`; `HOME` elsewhere. Not the system's known folder, which ignores the
-/// environment a run is given.
-fn home() -> PathBuf {
+/// environment a run is given; none when the environment names none, and then nothing is installed.
+fn home() -> Option<PathBuf> {
     let var = |name: &str| std::env::var_os(name).filter(|value| !value.is_empty());
-    let found = if cfg!(windows) {
+    if cfg!(windows) {
         var("USERPROFILE").map(PathBuf::from).or_else(|| {
             Some(PathBuf::from(var("HOMEDRIVE").unwrap_or_default()).join(var("HOMEPATH")?))
         })
     } else {
         var("HOME").map(PathBuf::from)
+    }
+}
+
+/// A skill's installation in text: what was written, or a dry run would write, in each copy; nothing when both were
+/// the render already or a copy stayed (that goes on stderr).
+fn skill_text(skill: &SkillInstall, catalog: &Catalog) -> String {
+    let id = match skill.outcome {
+        InstallOutcome::Written => "init-apply-skill-written",
+        InstallOutcome::WouldWrite => "init-apply-skill-would-write",
+        InstallOutcome::Same | InstallOutcome::Different => return String::new(),
     };
-    found.unwrap_or_else(regia_exec::neutral_folder)
+    let mut out = format!("{}\n", catalog.message_with(id, "item", &skill.item));
+    for copy in skill
+        .copies
+        .iter()
+        .filter(|copy| !copy.write.is_empty() || !copy.remove.is_empty())
+    {
+        let removed = if copy.remove.is_empty() {
+            String::new()
+        } else {
+            catalog.message_with(
+                "init-apply-skill-removed",
+                "count",
+                &copy.remove.len().to_string(),
+            )
+        };
+        out.push_str(&format!(
+            "    {}: {}{removed}\n",
+            python_path(&copy.destination),
+            catalog.message_with(
+                "init-apply-skill-files",
+                "count",
+                &copy.write.len().to_string()
+            )
+        ));
+    }
+    out
+}
+
+/// A skill's installation in the JSON of `apply`: its item, its outcome, and for each copy its folder, the files
+/// written (or that would be) and those removed.
+fn skill_json(skill: &SkillInstall) -> Value {
+    let outcome = match skill.outcome {
+        InstallOutcome::Written => "written",
+        InstallOutcome::WouldWrite => "would_write",
+        InstallOutcome::Same => "same",
+        InstallOutcome::Different => "different",
+    };
+    let copies: Vec<Value> = skill
+        .copies
+        .iter()
+        .map(|copy| {
+            json!({
+                "destination": python_path(&copy.destination),
+                "write": copy.write,
+                "remove": copy.remove,
+            })
+        })
+        .collect();
+    json!({"item": skill.item, "outcome": outcome, "copies": copies})
 }
 
 /// The local configuration of the state folder, where every command looks for it first.
@@ -755,16 +930,13 @@ fn detail(detail: &Detail, catalog: &Catalog) -> String {
         Detail::LabelMissing { description, color } => {
             format!("{description}{}", with("init-label-color", "color", color))
         }
-        Detail::NoSkills {
-            folder: Some(folder),
-        } => with("init-no-skills", "folder", &folder.display().to_string()),
-        Detail::NoSkills { folder: None } => message("init-no-skills-folder"),
+        Detail::NoHome => message("init-no-home"),
         Detail::SkillCopiesSame => message("init-skill-copies-same"),
         Detail::SkillCopies {
             name,
             claude,
             agents,
-            install,
+            hint,
         } => {
             let copies: Vec<String> = skill_homes()
                 .into_iter()
@@ -773,12 +945,18 @@ fn detail(detail: &Detail, catalog: &Catalog) -> String {
                     format!("~/.{agent}/skills/{name}: {}", message(copy_id(*copy)))
                 })
                 .collect();
-            format!(
-                "{}{}",
-                copies.join(", "),
-                with("init-skill-install", "command", install)
-            )
+            let hint = match hint {
+                SkillHint::Install => with(
+                    "init-skill-install",
+                    "command",
+                    &format!("{BIN_NAME} init apply"),
+                ),
+                SkillHint::Keep => message("init-skill-keep"),
+                SkillHint::Unrenderable(error) => format!(". {}", render_text(error, catalog)),
+            };
+            format!("{}{hint}", copies.join(", "))
         }
+        Detail::SkillUnrenderable { error } => render_text(error, catalog),
         Detail::ProjectViews => message("init-project-views"),
     }
 }
@@ -787,7 +965,10 @@ fn copy_id(copy: SkillCopy) -> &'static str {
     match copy {
         SkillCopy::Missing => "init-copy-missing",
         SkillCopy::Same => "init-copy-same",
-        SkillCopy::Different => "init-copy-different",
+        SkillCopy::Older => "init-copy-older",
+        SkillCopy::OtherValues => "init-copy-other-values",
+        SkillCopy::Changed => "init-copy-changed",
+        SkillCopy::Foreign => "init-copy-foreign",
     }
 }
 
@@ -823,6 +1004,61 @@ mod tests {
             .collect();
         assert_eq!(left, ["config.json"]);
         fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// The binary carries the workspace's skill, file for file, and with all four values it renders whole.
+    #[test]
+    fn the_binary_carries_the_skill_of_its_sources_and_it_renders_whole() {
+        let skills = embedded_skills();
+        assert_eq!(skills.len(), 1);
+        let folder = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("..")
+            .join("..")
+            .join("skills")
+            .join(&skills[0].name);
+        let mut on_disk = Vec::new();
+        fn walk(root: &Path, dir: &Path, out: &mut Vec<String>) {
+            for entry in fs::read_dir(dir).unwrap() {
+                let path = entry.unwrap().path();
+                if path.is_dir() {
+                    walk(root, &path, out);
+                } else {
+                    let relative: Vec<String> = path
+                        .strip_prefix(root)
+                        .unwrap()
+                        .components()
+                        .map(|part| part.as_os_str().to_string_lossy().into_owned())
+                        .collect();
+                    out.push(relative.join("/"));
+                }
+            }
+        }
+        walk(&folder, &folder, &mut on_disk);
+        on_disk.sort();
+        assert_eq!(skills[0].files.keys().cloned().collect::<Vec<_>>(), on_disk);
+        for (path, bytes) in &skills[0].files {
+            assert_eq!(&fs::read(folder.join(path)).unwrap(), bytes, "{path}");
+        }
+        let values = SkillValues {
+            regia_home: Some("sys".into()),
+            home: Some("home".into()),
+            tracker_repo: Some("acme/board".into()),
+            desk_project: Some("desk".into()),
+        };
+        let rendered = regia_core::init::render(&skills[0], &values, '/').unwrap();
+        assert!(
+            rendered
+                .values()
+                .all(|bytes| !bytes.windows(2).any(|pair| pair == b"{{" || pair == b"}}"))
+        );
+    }
+
+    #[test]
+    fn a_desk_project_is_an_id() {
+        assert!(desk_project("desk-1.b_c").is_ok());
+        for bad in ["", "-x", "a b", "a/b", "{{x}}"] {
+            assert!(desk_project(bad).is_err(), "{bad:?}");
+        }
     }
 
     #[test]

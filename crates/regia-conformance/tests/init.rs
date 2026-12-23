@@ -32,12 +32,15 @@ use regia_conformance::{
     prepare_dossier, prepare_state_dir, regia_binary, run_case_on_dossier, translate_python,
     unplace_json, unplace_text, writes_of_run, written_files,
 };
-use regia_core::init::{default_project_title, default_repo};
+use regia_core::init::{
+    SKILL_RECORD, Skill, SkillValues, check_skill, default_project_title, default_repo,
+    install_copy, render,
+};
 use regia_core::v1::StatusAnchor;
 use regia_core::{TrackerAnchor, TrackerConfigV1, anchor_file};
 use regia_exec::{Output, Pin, Program, python};
 use regia_facade::PROTOTYPE_LIMITS;
-use regia_identity::{PROTOTYPE_NAME, env_var, prototype_env_var};
+use regia_identity::{BIN_NAME, PROTOTYPE_NAME, env_var, prototype_env_var};
 use serde_json::{Value, json};
 
 /// The commands of `init` this binary runs natively.
@@ -51,23 +54,26 @@ fn cases() -> Vec<Case> {
         .collect()
 }
 
-/// A folder in place of the prototype's dossier, with one skill named as the prototype's and no prototype: the facade
-/// finds none, so the native engine answers, and the plan has the item of that skill, as the recording has it.
-fn skills_source(state: &Path) -> PathBuf {
-    let root = state.join("skills-source");
-    let skill = root.join("skills").join(PROTOTYPE_NAME);
-    fs::create_dir_all(skill.join("references")).unwrap();
-    fs::write(skill.join("SKILL.md"), "# The skill\n").unwrap();
-    fs::write(skill.join("references").join("a.md"), "a\n").unwrap();
-    root
-}
-
-/// The variables of a native run: Italian, the prototype's language, and the folder of [`skills_source`].
+/// The variables of a native run: Italian, the prototype's language, and a folder of the regia system with no prototype
+/// in it, so the facade finds none and the native engine answers: the value of the skill's `{{REGIA_HOME}}`.
 fn native_env(state: &Path) -> Vec<(String, OsString)> {
     vec![
         (env_var("LANG"), "it".into()),
-        (prototype_env_var("HOME"), skills_source(state).into()),
+        (prototype_env_var("HOME"), state.join("system").into()),
     ]
+}
+
+/// The one declared difference of the recorded cases (#885): the product installs the skill itself, so where the
+/// prototype's item of the skill names its script, the product's names `init apply`. Nothing else is rewritten.
+fn declared(text: &str) -> String {
+    text.replace(
+        "python tools/install_skills.py",
+        &format!("{BIN_NAME} init apply"),
+    )
+}
+
+fn declared_json(value: &Value) -> Value {
+    serde_json::from_str(&declared(&value.to_string())).unwrap()
 }
 
 /// The real binary on `case`, natively.
@@ -84,18 +90,28 @@ fn run_with(
     extra: impl FnOnce(&Path) -> Vec<(String, OsString)>,
 ) -> (Output, PathBuf) {
     let state = prepare_state_dir(label);
+    (run_in(&state, args, responses, extra), state)
+}
+
+/// [`run_with`] in the state folder `state`, as it is: a second run sees what the first left, its home included.
+fn run_in(
+    state: &Path,
+    args: &[&str],
+    responses: &Value,
+    extra: impl FnOnce(&Path) -> Vec<(String, OsString)>,
+) -> Output {
     let file = state.join("responses.json");
     fs::write(&file, responses.to_string()).unwrap();
     let args: Vec<String> = args.iter().map(|arg| (*arg).to_owned()).collect();
     let (mut launch, _) = fixture_for_rust(
-        regia_exec::harness::launch(&regia_binary(), &args, &state),
+        regia_exec::harness::launch(&regia_binary(), &args, state),
         &file,
-        &state,
+        state,
     );
-    for (name, value) in native_env(&state).into_iter().chain(extra(&state)) {
+    for (name, value) in native_env(state).into_iter().chain(extra(state)) {
         launch = launch.env(&name, value);
     }
-    (launch.run().expect("run regia"), state)
+    launch.run().expect("run regia")
 }
 
 /// The calls the fake `gh` answered in a run, by kind, as it logs them.
@@ -161,9 +177,14 @@ fn differences(case: &Case, run: &CliRun, written: Option<&Value>) -> Vec<String
                 native_json(run),
                 translate_python(&case.command_name(), &python),
             ) {
-                (Ok(rust), Ok(translated)) => {
+                (Ok(mut rust), Ok(translated)) => {
+                    // Declared (#885): `apply` says what it did with the skills, which the prototype leaves by hand;
+                    // nothing, in the recorded cases, which write another machine's file.
+                    if rust.get("skills") == Some(&json!([])) {
+                        rust.as_object_mut().unwrap().remove("skills");
+                    }
                     out.extend(
-                        json_diff(&rust, &translated)
+                        json_diff(&rust, &declared_json(&translated))
                             .into_iter()
                             .map(|line| format!("stdout {line}")),
                     );
@@ -190,6 +211,7 @@ fn differences(case: &Case, run: &CliRun, written: Option<&Value>) -> Vec<String
                 .dossier
                 .as_ref()
                 .map_or_else(|| stdout.clone(), |dossier| unplace_text(&stdout, dossier));
+            let python = declared(&python);
             if stdout != python {
                 out.push(format!("stdout: rust {stdout:?}, python {python:?}"));
             }
@@ -439,7 +461,7 @@ fn responses_changed(name: &str, change: impl FnOnce(&mut Value)) -> Value {
 #[test]
 fn apply_anchors_the_app_only_without_a_destination_and_not_in_a_dry_run() {
     let responses = responses_of("init-apply-complete");
-    let args = apply_args(&["--overwrite", "--json"]);
+    let args = apply_args(&["--overwrite", "--json", "--desk-project", "desk"]);
     let (output, state) = run_with("native-apply-anchor", &args, &responses, |_| Vec::new());
     let stderr = String::from_utf8_lossy(&output.stderr);
     let printed: Value = serde_json::from_slice(&output.stdout).unwrap();
@@ -519,7 +541,13 @@ fn apply_anchors_the_app_only_without_a_destination_and_not_in_a_dry_run() {
     );
     let _ = fs::remove_dir_all(&state);
 
-    let args = apply_args(&["--overwrite", "--dry-run", "--json"]);
+    let args = apply_args(&[
+        "--overwrite",
+        "--dry-run",
+        "--json",
+        "--desk-project",
+        "desk",
+    ]);
     let (output, state) = run_with("native-apply-anchor-dry", &args, &responses, |_| Vec::new());
     let printed: Value = serde_json::from_slice(&output.stdout).unwrap();
     assert_eq!(
@@ -913,47 +941,89 @@ fn item<'a>(plan: &'a Value, name: &str) -> &'a Value {
         .unwrap_or_else(|| panic!("no item {name}: {plan}"))
 }
 
-/// The skill of [`skills_source`] copied into the agents' folders of the home, the state folder, by `which`.
-fn copy_skill(state: &Path, which: &[&str]) {
-    let source = skills_source(state).join("skills").join(PROTOTYPE_NAME);
-    for agent in which {
-        let target = state
-            .join(format!(".{agent}"))
-            .join("skills")
-            .join(PROTOTYPE_NAME);
-        fs::create_dir_all(target.join("references")).unwrap();
-        for file in ["SKILL.md", "references/a.md"] {
-            fs::copy(source.join(file), target.join(file)).unwrap();
+/// The agents' copy of the skill in the home of a run, the state folder.
+fn copy_of(state: &Path, agent: &str) -> PathBuf {
+    state
+        .join(format!(".{agent}"))
+        .join("skills")
+        .join(PROTOTYPE_NAME)
+}
+
+/// Every file under `folder`, by its path relative to it with `/`, and its bytes; the installation's record too.
+fn tree(folder: &Path) -> BTreeMap<String, Vec<u8>> {
+    fn walk(root: &Path, dir: &Path, out: &mut BTreeMap<String, Vec<u8>>) {
+        for entry in fs::read_dir(dir).unwrap() {
+            let path = entry.unwrap().path();
+            if path.is_dir() {
+                walk(root, &path, out);
+            } else {
+                let relative: Vec<String> = path
+                    .strip_prefix(root)
+                    .unwrap()
+                    .components()
+                    .map(|part| part.as_os_str().to_string_lossy().into_owned())
+                    .collect();
+                out.insert(relative.join("/"), fs::read(&path).unwrap());
+            }
         }
+    }
+    let mut out = BTreeMap::new();
+    if folder.is_dir() {
+        walk(folder, folder, &mut out);
+    }
+    out
+}
+
+/// The workspace's skill, the source the binary carries, as the core reads a skill.
+fn source_skill() -> Skill {
+    let folder = regia_conformance::workspace_root()
+        .join("skills")
+        .join(PROTOTYPE_NAME);
+    Skill {
+        name: PROTOTYPE_NAME.to_owned(),
+        files: tree(&folder),
     }
 }
 
-/// `test_tutto_presente` and `test_cache_python_non_conta`: copies equal to the skill are present, and Python's cache
-/// in a copy does not count.
-#[test]
-fn a_skill_copied_the_same_in_both_homes_is_present() {
-    let plan = ready_plan("native-skill-same", |state| {
-        copy_skill(state, &["claude", "agents"]);
-        let cache = state
-            .join(".claude")
-            .join("skills")
-            .join(PROTOTYPE_NAME)
-            .join("__pycache__");
-        fs::create_dir_all(&cache).unwrap();
-        fs::write(cache.join("x.pyc"), b"\0").unwrap();
+/// `init plan` on the recorded tracker, with `extra` after its arguments, in `state`; the plan's item of the skill.
+fn skill_item_in(state: &Path, extra: &[&str]) -> Value {
+    let args: Vec<&str> = [
+        "init",
+        "plan",
+        "--owner",
+        "example",
+        "--repo",
+        "tracker",
+        "--project-title",
+        "Fixture",
+        "--json",
+    ]
+    .into_iter()
+    .chain(extra.iter().copied())
+    .collect();
+    let output = run_in(state, &args, &responses_of("init-apply-complete"), |_| {
+        Vec::new()
     });
-    let skill = item(&plan, &format!("skill:{PROTOTYPE_NAME}"));
-    assert_eq!(
-        (&skill["outcome"], &skill["action"]),
-        (&json!("present"), &json!("none"))
-    );
-    assert_eq!(
-        skill["detail"],
-        "copie uguali in ~/.claude/skills e ~/.agents/skills"
-    );
+    assert_eq!(output.status.code(), Some(0));
+    let plan: Value = serde_json::from_slice(&output.stdout).unwrap();
+    item(&plan, &format!("skill:{PROTOTYPE_NAME}")).clone()
 }
 
-/// `test_skill_non_installata`: no copy anywhere is missing, to install with the prototype's command.
+/// `init apply` for this machine on the recorded complete tracker, in `state`: no `--destination`, the state folder's
+/// configuration replaced, and `extra`. Its exit, its JSON and its stderr.
+fn install_in(state: &Path, extra: &[&str]) -> (Option<i32>, Value, String) {
+    let args = apply_args(&[&["--overwrite", "--json"][..], extra].concat());
+    let output = run_in(state, &args, &responses_of("init-apply-complete"), |_| {
+        Vec::new()
+    });
+    let stderr = String::from_utf8_lossy(&output.stderr).into_owned();
+    let printed: Value =
+        serde_json::from_slice(&output.stdout).unwrap_or_else(|error| panic!("{error}: {stderr}"));
+    (output.status.code(), printed, stderr)
+}
+
+/// `test_skill_non_installata`: no copy anywhere is missing, to install, now with `init apply`, and no desk project is
+/// needed to say so.
 #[test]
 fn a_skill_with_no_copy_is_missing_and_to_install() {
     let plan = ready_plan("native-skill-missing", |_| {});
@@ -966,90 +1036,213 @@ fn a_skill_with_no_copy_is_missing_and_to_install() {
         skill["detail"]
             .as_str()
             .unwrap()
-            .contains("python tools/install_skills.py"),
+            .ends_with(&format!("Esegui `{BIN_NAME} init apply`.")),
         "{skill}"
     );
 }
 
-/// `test_skill_diversa` and `test_skill_installata_solo_in_una_cartella_e_diversa`: a copy that differs, or a copy in
-/// one home only, is different.
+/// #885, Acceptance 1: in an empty home, `apply` for this machine installs the skill in both agents' folders, the same
+/// files, no placeholder left, the record last; a second run writes nothing; and the plan, with no desk project, finds
+/// both copies the same, from the record, Python's cache in a copy not counted. A dry run lists the files.
 #[test]
-fn a_skill_whose_copies_differ_is_different() {
-    let plan = ready_plan("native-skill-different", |state| {
-        copy_skill(state, &["claude", "agents"]);
-        fs::write(
-            state
-                .join(".agents")
-                .join("skills")
-                .join(PROTOTYPE_NAME)
-                .join("references")
-                .join("a.md"),
-            "old\n",
+fn apply_installs_the_skill_in_an_empty_home_and_a_second_run_writes_nothing() {
+    let state = prepare_state_dir("native-skill-install");
+    let (exit, dry, _) = install_in(&state, &["--desk-project", "desk", "--dry-run"]);
+    assert_eq!(
+        (exit, &dry["skills"][0]["outcome"]),
+        (Some(0), &json!("would_write"))
+    );
+    let listed = dry["skills"][0]["copies"][0]["write"].as_array().unwrap();
+    assert_eq!(listed.len(), source_skill().files.len());
+    assert!(
+        !copy_of(&state, "claude").exists(),
+        "a dry run writes nothing"
+    );
+    let (exit, printed, stderr) = install_in(&state, &["--desk-project", "desk"]);
+    assert_eq!(exit, Some(0), "{stderr}");
+    assert_eq!(printed["skills"][0]["outcome"], "written");
+    assert_eq!(printed["writes"], json!([]), "a complete tracker");
+    let installed = tree(&copy_of(&state, "claude"));
+    assert_eq!(installed, tree(&copy_of(&state, "agents")));
+    let mut expected: Vec<String> = source_skill().files.into_keys().collect();
+    expected.push(SKILL_RECORD.to_owned());
+    expected.sort();
+    assert_eq!(installed.keys().cloned().collect::<Vec<_>>(), expected);
+    for (path, bytes) in &installed {
+        assert!(
+            !bytes.windows(2).any(|pair| pair == b"{{" || pair == b"}}"),
+            "{path}"
+        );
+    }
+    let text = String::from_utf8(installed["SKILL.md"].clone()).unwrap();
+    assert!(text.contains("example/tracker"), "the tracker's repo");
+    let (exit, again, _) = install_in(&state, &["--desk-project", "desk"]);
+    assert_eq!(
+        (exit, &again["skills"][0]["outcome"]),
+        (Some(0), &json!("same"))
+    );
+    assert_eq!(
+        tree(&copy_of(&state, "claude")),
+        installed,
+        "nothing written"
+    );
+    let cache = copy_of(&state, "claude").join("__pycache__");
+    fs::create_dir_all(&cache).unwrap();
+    fs::write(cache.join("x.pyc"), b"\0").unwrap();
+    let skill = skill_item_in(&state, &[]);
+    assert_eq!(
+        (&skill["outcome"], &skill["detail"]),
+        (
+            &json!("present"),
+            &json!("copie uguali in ~/.claude/skills e ~/.agents/skills")
         )
-        .unwrap();
-    });
-    let skill = item(&plan, &format!("skill:{PROTOTYPE_NAME}"));
+    );
+    let _ = fs::remove_dir_all(&state);
+}
+
+/// #885, Acceptance 1: without a desk project, with no copy to take it from, the skill cannot be rendered, and `apply`
+/// for this machine writes nothing at all, the tracker's writes included: 4, with the option that gives the value.
+#[test]
+fn without_a_desk_project_apply_writes_nothing_at_all() {
+    let args = apply_args(&["--overwrite", "--json"]);
+    let (output, state) = run_with(
+        "native-skill-no-desk",
+        &args,
+        &responses_of("init-apply-dry-run"),
+        |_| Vec::new(),
+    );
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert_eq!(output.status.code(), Some(4), "{stderr}");
+    assert!(
+        stderr.contains("nessun valore per {{DESK_PROJECT}}") && stderr.contains("--desk-project"),
+        "{stderr}"
+    );
+    assert!(writes_of_run(&state).is_empty(), "no write to the tracker");
+    assert!(!state.join(".claude").exists() && !state.join(".agents").exists());
+    assert_eq!(
+        fs::read(state.join("tracker.json")).unwrap(),
+        fs::read(fixtures_dir().join("tracker.json")).unwrap(),
+        "nor the configuration"
+    );
+    let _ = fs::remove_dir_all(&state);
+}
+
+/// #885, Acceptance 3: a copy changed by hand and a file the installation did not write stay byte for byte without
+/// `--overwrite-skills`, and so does the other copy: 3, the refusal on stderr, and the plan says why. With the option
+/// both copies become the render, the file more removed.
+#[test]
+fn a_copy_changed_by_hand_or_a_file_more_stays_without_the_option() {
+    let state = prepare_state_dir("native-skill-kept");
+    assert_eq!(install_in(&state, &["--desk-project", "desk"]).0, Some(0));
+    let (claude, agents) = (copy_of(&state, "claude"), copy_of(&state, "agents"));
+    let render = tree(&claude);
+    fs::write(agents.join("SKILL.md"), "mine\n").unwrap();
+    fs::write(claude.join("notes.md"), "keep\n").unwrap();
+    let before = (tree(&claude), tree(&agents));
+    let (exit, printed, stderr) = install_in(&state, &[]);
+    assert_eq!(exit, Some(3), "{stderr}");
+    assert!(stderr.contains("--overwrite-skills"), "{stderr}");
+    assert_eq!(printed["skills"][0]["outcome"], "different");
+    assert_eq!(
+        printed["skills"][0]["copies"][0]["remove"],
+        json!(["notes.md"])
+    );
+    assert_eq!((tree(&claude), tree(&agents)), before, "nothing written");
+    let skill = skill_item_in(&state, &[]);
+    let detail = skill["detail"].as_str().unwrap();
+    assert_eq!(
+        (&skill["outcome"], &skill["action"]),
+        (&json!("different"), &json!("manual"))
+    );
+    assert!(
+        detail.contains("cambiata dopo l'installazione") && detail.contains("--overwrite-skills"),
+        "{detail}"
+    );
+    let (exit, _, stderr) = install_in(&state, &["--overwrite-skills"]);
+    assert_eq!(exit, Some(0), "{stderr}");
+    assert_eq!((tree(&claude), tree(&agents)), (render.clone(), render));
+    let _ = fs::remove_dir_all(&state);
+}
+
+/// #885, Acceptance 4: a skill an older binary installed, its own and untouched, with a file the new skill no longer
+/// has: the plan says the copies are of another version and to install, and `apply` replaces them without the option,
+/// the desk project taken from their record.
+#[test]
+fn an_older_skill_is_signalled_by_the_plan_and_replaced() {
+    let state = prepare_state_dir("native-skill-older");
+    let mut older = source_skill();
+    older
+        .files
+        .insert("references/retired.md".into(), b"retired\n".to_vec());
+    older
+        .files
+        .insert("SKILL.md".into(), b"an older skill\n".to_vec());
+    let values = SkillValues {
+        regia_home: Some(state.join("system").display().to_string()),
+        home: Some(state.display().to_string()),
+        tracker_repo: Some("example/tracker".into()),
+        desk_project: Some("desk".into()),
+    };
+    let destinations = [copy_of(&state, "claude"), copy_of(&state, "agents")];
+    let check = check_skill(&older, &values, &destinations, std::path::MAIN_SEPARATOR).unwrap();
+    for change in check.changes(false) {
+        install_copy(&check, &change).unwrap();
+    }
+    let skill = skill_item_in(&state, &[]);
     assert_eq!(
         (&skill["outcome"], &skill["action"]),
         (&json!("different"), &json!("install"))
     );
-    let detail = skill["detail"].as_str().unwrap();
     assert!(
-        detail.contains(&format!("~/.agents/skills/{PROTOTYPE_NAME}: diversa"))
-            && detail.contains("~/.claude/skills"),
-        "{detail}"
+        skill["detail"]
+            .as_str()
+            .unwrap()
+            .contains("di un'altra versione"),
+        "{skill}"
     );
-
-    let plan = ready_plan("native-skill-one-home", |state| {
-        copy_skill(state, &["claude"])
-    });
+    let (exit, printed, stderr) = install_in(&state, &[]);
+    assert_eq!(exit, Some(0), "{stderr}");
+    assert_eq!(printed["skills"][0]["outcome"], "written");
     assert_eq!(
-        item(&plan, &format!("skill:{PROTOTYPE_NAME}"))["outcome"],
-        "different"
+        printed["skills"][0]["copies"][1]["remove"],
+        json!(["references/retired.md"])
     );
+    assert!(
+        !destinations[0]
+            .join("references")
+            .join("retired.md")
+            .exists()
+    );
+    assert_eq!(skill_item_in(&state, &[])["outcome"], "present");
+    let _ = fs::remove_dir_all(&state);
 }
 
-/// Without a dossier there is no skill to compare: one item says so, as an error of this machine, and the tracker is
-/// still ready.
+/// #885, Acceptance 5, the cause of #814/V7: the plan compares a copy with the skill rendered with this machine's
+/// values, as the prototype does (`_resa` of `tools/inizializza.py`), not with the source's bytes, as the port did. A
+/// copy of the raw source in both homes, its placeholders unfilled, is not the installed skill, and the copy `apply`
+/// writes is.
 #[test]
-fn without_a_folder_of_skills_one_item_says_so() {
-    let case = Case::named("init-plan-ready");
-    let run = run_case_on_dossier("native-skill-no-folder", &case, |_| {
-        vec![(env_var("LANG"), "it".into())]
-    });
-    let plan = native_json(&run).unwrap();
-    let skill = item(&plan, "skill");
-    assert_eq!(
-        (&skill["scope"], &skill["outcome"], &skill["action"]),
-        (&json!("local"), &json!("error"), &json!("manual"))
+fn a_raw_copy_of_the_source_is_not_the_installed_skill() {
+    let state = prepare_state_dir("native-skill-raw");
+    let source = regia_conformance::workspace_root()
+        .join("skills")
+        .join(PROTOTYPE_NAME);
+    for agent in ["claude", "agents"] {
+        copy_folder(&source, &copy_of(&state, agent));
+    }
+    let skill = skill_item_in(&state, &["--desk-project", "desk"]);
+    assert_eq!(skill["outcome"], "different", "{skill}");
+    assert!(
+        skill["detail"]
+            .as_str()
+            .unwrap()
+            .contains("non installata da"),
+        "{skill}"
     );
-    assert_eq!(plan["ready"], true);
-}
-
-/// The prototype's `nessuna skill in <folder>`: a dossier whose `skills/` holds no folder with a `SKILL.md` gives one
-/// item that names the folder.
-#[test]
-fn a_folder_without_a_skill_is_named_in_its_item() {
-    let case = Case::named("init-plan-ready");
-    let run = run_case_on_dossier("native-skill-empty-folder", &case, |state| {
-        let root = state.join("dossier-without-skills");
-        fs::create_dir_all(root.join("skills").join("not-a-skill")).unwrap();
-        vec![
-            (env_var("LANG"), "it".into()),
-            (prototype_env_var("HOME"), root.into()),
-        ]
-    });
-    let plan = native_json(&run).unwrap();
-    let skill = item(&plan, "skill");
-    let folder = run.state.join("dossier-without-skills").join("skills");
-    assert_eq!(
-        skill["detail"],
-        json!(format!("nessuna skill in {}", folder.display()))
-    );
-    assert_eq!(
-        (&skill["outcome"], &skill["action"]),
-        (&json!("error"), &json!("manual"))
-    );
+    let (exit, _, stderr) = install_in(&state, &["--desk-project", "desk", "--overwrite-skills"]);
+    assert_eq!(exit, Some(0), "{stderr}");
+    assert_eq!(skill_item_in(&state, &[])["outcome"], "present");
+    let _ = fs::remove_dir_all(&state);
 }
 
 /// `test_gh_assente`, of the plan and of `applica`: without `gh` there is no plan: exit 1, nothing on stdout, for
@@ -1386,13 +1579,13 @@ fn the_prototype_calls_gh_and_writes_as_the_product_does_on_each_case() {
                     .map_or_else(|| python.clone(), |dossier| unplace_json(&python, dossier));
                 let diff = json_diff(
                     &native_json(&rust).unwrap(),
-                    &translate_python(&case.command_name(), &python).unwrap(),
+                    &declared_json(&translate_python(&case.command_name(), &python).unwrap()),
                 );
                 assert_eq!(diff, Vec::<String>::new(), "{}: the output", case.name);
             }
             Recorded::Text(_) => assert_eq!(
                 lf(&String::from_utf8_lossy(&rust.stdout)),
-                lf(&stdout),
+                declared(&lf(&stdout)),
                 "{}: the text",
                 case.name
             ),
@@ -1405,59 +1598,284 @@ fn the_prototype_calls_gh_and_writes_as_the_product_does_on_each_case() {
     }
 }
 
-/// The skills: with the agents' copies the same, different, or in one home only, both sides print the same plan of
-/// the copy's own skills.
+/// The prototype's installer, `tools/install_skills.py` of `repo`, on `args`, in `dir`, the home and the state moved
+/// there too. It always gets `--home` or `--destinazione`: without them it would remove and write the user's own
+/// folders.
+fn prototype_installer(repo: &Path, args: &[&str], dir: &Path) {
+    assert!(
+        args.iter()
+            .any(|arg| *arg == "--home" || *arg == "--destinazione"),
+        "the installer needs a home or a destination of the test's: {args:?}"
+    );
+    let interpreter = Pin::resolve(Program::Python).expect("a Python interpreter");
+    let mut full: Vec<String> = python::FLAGS.map(str::to_owned).to_vec();
+    full.push(
+        repo.join("tools")
+            .join("install_skills.py")
+            .display()
+            .to_string(),
+    );
+    full.extend(args.iter().map(|arg| (*arg).to_owned()));
+    let launch = regia_exec::harness::program(&interpreter, &full, dir).limits(PROTOTYPE_LIMITS);
+    let output = regia_conformance::own_folders(launch, dir)
+        .without(&prototype_env_var("HOME"))
+        .run()
+        .expect("run the installer");
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+}
+
+/// A scratch repo for the prototype's installer: its `tools/install_skills.py`, from `prototype`, and the skill
+/// `files` under `skills/<name>`.
+fn installer_repo(prototype: &Path, root: &Path, name: &str, files: &BTreeMap<String, Vec<u8>>) {
+    fs::create_dir_all(root.join("tools")).unwrap();
+    fs::copy(
+        prototype.join("tools").join("install_skills.py"),
+        root.join("tools").join("install_skills.py"),
+    )
+    .unwrap();
+    for (path, bytes) in files {
+        let file = root.join("skills").join(name).join(path);
+        fs::create_dir_all(file.parent().unwrap()).unwrap();
+        fs::write(file, bytes).unwrap();
+    }
+}
+
+fn without_record(mut files: BTreeMap<String, Vec<u8>>) -> BTreeMap<String, Vec<u8>> {
+    files.remove(SKILL_RECORD);
+    files
+}
+
+/// #885, Acceptance 2, the outside judge: on the same source and the same values, the files `init apply` installs are
+/// the prototype installer's, byte for byte, for the two placeholders both have. Its CLI runs on a scratch repo with
+/// the product's skill, the tracker's repo and the desk project written in, the two placeholders it does not know.
+/// Then a skill of the test's with what the product's skill has not (`{{HOME}}`, CRLF, a file that is not markdown, a
+/// part of a path that stops at `<`) goes through its CLI and through the core's render, the binary's code.
+#[test]
+#[ignore = "needs a copy of the prototype in REGIA_HOME"]
+fn the_installed_skill_is_the_prototype_installer_s_byte_for_byte() {
+    let home = prototype();
+    let state = prepare_state_dir("judge-skill");
+    let regia_home = state.join("system").display().to_string();
+    let (exit, _, stderr) = install_in(&state, &["--desk-project", "desk"]);
+    assert_eq!(exit, Some(0), "{stderr}");
+    let filled: BTreeMap<String, Vec<u8>> = source_skill()
+        .files
+        .into_iter()
+        .map(|(path, bytes)| {
+            let text = String::from_utf8(bytes).unwrap();
+            let text = text
+                .replace("{{TRACKER_REPO}}", "example/tracker")
+                .replace("{{DESK_PROJECT}}", "desk");
+            (path, text.into_bytes())
+        })
+        .collect();
+    let scratch = state.join("judge-repo");
+    installer_repo(&home, &scratch, PROTOTYPE_NAME, &filled);
+    let python_home = state.join("python-home").display().to_string();
+    prototype_installer(
+        &scratch,
+        &["--home", &python_home, "--regia-home", &regia_home],
+        &state,
+    );
+    for agent in ["claude", "agents"] {
+        let product = without_record(tree(&copy_of(&state, agent)));
+        let python = tree(&copy_of(Path::new(&python_home), agent));
+        assert_eq!(product.len(), source_skill().files.len());
+        assert!(product == python, "{agent}: the files differ");
+    }
+    let probe: BTreeMap<String, Vec<u8>> = [
+        (
+            "SKILL.md",
+            &b"home {{HOME}}/notes/<X>-<y>`\r\nsystem `{{REGIA_HOME}}\\tools/a.py`\r\n"[..],
+        ),
+        ("refs/b.md", b"({{REGIA_HOME}}) and \"{{HOME}}/q r\"\n"),
+        ("data.bin", b"\0{{HOME}}\xff"),
+    ]
+    .into_iter()
+    .map(|(path, bytes)| (path.to_owned(), bytes.to_vec()))
+    .collect();
+    let probe_repo = state.join("probe-repo");
+    installer_repo(&home, &probe_repo, "probe", &probe);
+    let destination = state.join("probe-out");
+    let probe_home = state.join("probe-home").display().to_string();
+    prototype_installer(
+        &probe_repo,
+        &[
+            "--destinazione",
+            &destination.display().to_string(),
+            "--regia-home",
+            "R:\\sys",
+            "--home",
+            &probe_home,
+        ],
+        &state,
+    );
+    let skill = Skill {
+        name: "probe".into(),
+        files: probe,
+    };
+    let values = SkillValues {
+        regia_home: Some("R:\\sys".into()),
+        home: Some(probe_home),
+        ..SkillValues::default()
+    };
+    let rendered = render(&skill, &values, std::path::MAIN_SEPARATOR).unwrap();
+    assert_eq!(rendered, tree(&destination.join("probe")));
+    let _ = fs::remove_dir_all(&state);
+}
+
+/// #885, Acceptance 3: the way back to the Italian skill. After `init apply`, the prototype's installer, with the test's
+/// home, puts the copy's Italian skill in place of the English one, its record gone with the rest; the product then
+/// finds copies it did not install, keeps them without the option, with 3, and puts its own back with it.
+#[test]
+#[ignore = "needs a copy of the prototype in REGIA_HOME"]
+fn the_italian_skill_comes_back_with_the_prototype_s_installer() {
+    let home = prototype();
+    let state = prepare_state_dir("return-italian");
+    let regia_home = home.display().to_string();
+    let state_text = state.display().to_string();
+    assert_eq!(install_in(&state, &["--desk-project", "desk"]).0, Some(0));
+    prototype_installer(
+        &home,
+        &["--home", &state_text, "--regia-home", &regia_home],
+        &state,
+    );
+    let italian = tree(&copy_of(&state, "claude"));
+    let reference = state.join("italian-reference");
+    prototype_installer(
+        &home,
+        &[
+            "--destinazione",
+            &reference.display().to_string(),
+            "--regia-home",
+            &regia_home,
+            "--home",
+            &state_text,
+        ],
+        &state,
+    );
+    assert!(
+        italian == tree(&reference.join(PROTOTYPE_NAME)),
+        "the prototype's own render"
+    );
+    assert!(!italian.contains_key(SKILL_RECORD));
+    assert_eq!(tree(&copy_of(&state, "agents")), italian);
+    let skill = skill_item_in(&state, &["--desk-project", "desk"]);
+    assert_eq!(
+        (&skill["outcome"], &skill["action"]),
+        (&json!("different"), &json!("manual"))
+    );
+    assert!(
+        skill["detail"]
+            .as_str()
+            .unwrap()
+            .contains("non installata da"),
+        "{skill}"
+    );
+    let (exit, _, stderr) = install_in(&state, &["--desk-project", "desk"]);
+    assert_eq!(exit, Some(3), "{stderr}");
+    assert!(tree(&copy_of(&state, "claude")) == italian, "kept");
+    let (exit, _, stderr) = install_in(&state, &["--desk-project", "desk", "--overwrite-skills"]);
+    assert_eq!(exit, Some(0), "{stderr}");
+    let english = tree(&copy_of(&state, "claude"));
+    assert!(english.contains_key(SKILL_RECORD) && english != italian);
+    let _ = fs::remove_dir_all(&state);
+}
+
+/// The skills (#814/V7, #885): each side compares the agents' copies with its own skill rendered, the prototype the
+/// copy's Italian skill with its installer's rules, the product its own: the copies each side's installer writes are
+/// present, raw copies of the source and a copy in one home only are not, on both sides alike.
 #[test]
 #[ignore = "needs a copy of the prototype in REGIA_HOME"]
 fn both_sides_compare_the_skills_alike() {
     let home = prototype();
+    let regia_home = home.display().to_string();
     let case = Case::named("init-plan-ready");
-    let skills: Vec<PathBuf> = fs::read_dir(home.join("skills"))
-        .unwrap()
-        .map(|entry| entry.unwrap().path())
-        .filter(|path| path.join("SKILL.md").is_file())
-        .collect();
-    let copy = |state: &Path, agents: &[&str], change: bool| {
-        for skill in &skills {
-            for agent in agents {
-                let target = state
-                    .join(format!(".{agent}"))
-                    .join("skills")
-                    .join(skill.file_name().unwrap());
-                copy_folder(skill, &target);
-                if change && *agent == "agents" {
-                    fs::write(target.join("SKILL.md"), "changed\n").unwrap();
-                }
-            }
-        }
-    };
-    for (label, agents, change) in [
-        ("same", &["claude", "agents"][..], false),
-        ("different", &["claude", "agents"], true),
-        ("one", &["claude"], false),
+    let outcome = |plan: &Value| item(plan, &format!("skill:{PROTOTYPE_NAME}"))["outcome"].clone();
+    for (label, raw, one, expected) in [
+        ("installed", false, false, "present"),
+        ("raw", true, false, "different"),
+        ("one", false, true, "different"),
     ] {
         let dir = prepare_case_state(&format!("python-skills-{label}"), &case);
-        copy(&dir, agents, change);
+        if raw {
+            for agent in ["claude", "agents"] {
+                copy_folder(
+                    &home.join("skills").join(PROTOTYPE_NAME),
+                    &copy_of(&dir, agent),
+                );
+            }
+        } else {
+            let dir_text = dir.display().to_string();
+            prototype_installer(
+                &home,
+                &["--home", &dir_text, "--regia-home", &regia_home],
+                &dir,
+            );
+        }
+        if one {
+            fs::remove_dir_all(copy_of(&dir, "agents")).unwrap();
+        }
         let (exit, stdout, stderr) = prototype_run(
             &home,
             case.spec.python.as_ref().unwrap(),
             &case.responses_path(),
             &dir,
-            &[],
+            &[(prototype_env_var("HOME"), home.clone().into())],
         );
         assert_eq!(exit, Some(0), "{label}: {stderr}");
-        let rust = run_case_on_dossier(&format!("native-skills-{label}"), &case, |state| {
-            copy(state, agents, change);
-            on_the_copy(&home)
-        });
         let python = translate_python(
             &case.command_name(),
             &serde_json::from_str(&stdout).unwrap(),
         )
         .unwrap();
+        let rust = run_case_on_dossier(&format!("native-skills-{label}"), &case, |state| {
+            let source = regia_conformance::workspace_root()
+                .join("skills")
+                .join(PROTOTYPE_NAME);
+            if raw {
+                for agent in ["claude", "agents"] {
+                    copy_folder(&source, &copy_of(state, agent));
+                }
+            } else {
+                // The product's installer, the code `init apply` runs, with the values the plan will have.
+                let values = SkillValues {
+                    regia_home: Some(state.join("system").display().to_string()),
+                    home: Some(
+                        state
+                            .components()
+                            .collect::<PathBuf>()
+                            .display()
+                            .to_string(),
+                    ),
+                    tracker_repo: Some("example/tracker".into()),
+                    desk_project: Some("desk".into()),
+                };
+                let destinations = [copy_of(state, "claude"), copy_of(state, "agents")];
+                let check = check_skill(
+                    &source_skill(),
+                    &values,
+                    &destinations,
+                    std::path::MAIN_SEPARATOR,
+                )
+                .unwrap();
+                for change in check.changes(false) {
+                    install_copy(&check, &change).unwrap();
+                }
+            }
+            if one {
+                fs::remove_dir_all(copy_of(state, "agents")).unwrap();
+            }
+            native_env(state)
+        });
+        let rust = native_json(&rust).unwrap();
         assert_eq!(
-            json_diff(&native_json(&rust).unwrap(), &python),
-            Vec::<String>::new(),
+            (outcome(&python), outcome(&rust)),
+            (json!(expected), json!(expected)),
             "{label}"
         );
     }
