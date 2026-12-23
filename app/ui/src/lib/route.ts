@@ -1,8 +1,12 @@
 // Where the app is: the address after #, and nothing else. The sidebar, the keyboard and a reload agree on it,
 // and a query after ? is left to whoever wrote it (the harness's fixtures).
 
-export const SECTIONS = ["brief", "daily", "moviola", "console", "settings"] as const;
+export const SECTIONS = ["brief", "daily", "moviola", "console", "settings", "idea", "session"] as const;
 export type Section = (typeof SECTIONS)[number];
+
+/** Where the session screen was opened from (#439/D24): its back link returns there. A closed set. */
+export const FROMS = ["brief", "daily", "console", "idea"] as const;
+export type From = (typeof FROMS)[number];
 
 /** The areas of the settings this version has. */
 export const SETTINGS_AREAS = ["general"] as const;
@@ -23,8 +27,10 @@ export interface Route {
   filters: string | null;
   hide: string | null;
   lane: string | null;
-  /** Only for the brief (#477) and the dailies (#479): the task whose memo is open, by its number. */
+  /** For the brief (#477), the dailies (#479) and a session (#478): the task, by its number. */
   task: number | null;
+  /** Only for a session (#478): where it was opened from (`?from=`), or none. */
+  from: From | null;
 }
 
 /** A project's id, or a milestone's, as the app's commands accept one (app/src-tauri/src/moviola.rs); anything else
@@ -51,8 +57,9 @@ export function parse(hash: string): Route {
   const params = new URLSearchParams(search);
   const only = (name: string): string | null => (project !== null ? (params.get(name)?.slice(0, 200) ?? null) : null);
   const lane = only("lane");
-  const task = (section === "brief" || section === "daily") && second !== undefined && TASK.test(second) ? Number(second) : null;
-  return { section, area, project, moment, query: only("q"), filters: only("filters"), hide: only("hide"), lane: lane !== null && PROJECT.test(lane) ? lane : null, task };
+  const task = (section === "brief" || section === "daily" || section === "session") && second !== undefined && TASK.test(second) ? Number(second) : null;
+  const from = section === "session" && known(FROMS, params.get("from") ?? undefined) ? (params.get("from") as From) : null;
+  return { section, area, project, moment, query: only("q"), filters: only("filters"), hide: only("hide"), lane: lane !== null && PROJECT.test(lane) ? lane : null, task, from };
 }
 
 export function href(section: Section): string {
@@ -69,6 +76,27 @@ export function dailyHref(number: number): string {
   return `#/daily/${number}`;
 }
 
+/** The session screen of task `number`, opened from `from`: its back link returns there. */
+export function sessionHref(number: number, from: From | null = null): string {
+  return from === null ? `#/session/${number}` : `#/session/${number}?from=${from}`;
+}
+
+/** Where the session screen's back link goes: where it came from, or the task's memo. */
+export function backHref(from: From | null, number: number): string {
+  switch (from) {
+    case "brief":
+      return href("brief");
+    case "daily":
+      return dailyHref(number);
+    case "console":
+      return href("console");
+    case "idea":
+      return href("idea");
+    default:
+      return taskHref(number);
+  }
+}
+
 export function projectHref(project: string): string {
   return `#/moviola/${project}`;
 }
@@ -83,6 +111,7 @@ export function same(a: Route, b: Route): boolean {
     a.filters === b.filters &&
     a.hide === b.hide &&
     a.lane === b.lane &&
-    a.task === b.task
+    a.task === b.task &&
+    a.from === b.from
   );
 }

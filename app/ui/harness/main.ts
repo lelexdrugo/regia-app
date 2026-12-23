@@ -19,6 +19,7 @@ import type { MoviolaSource, ProjectSummary, Snapshot, Timeline } from "../src/l
 import { benchList, type ListBench } from "./bench";
 import { dailyOf } from "./daily";
 import { decisionsOf } from "./decisions";
+import { sessionsOf } from "./session";
 import { SECTIONS } from "../src/lib/route";
 import { Updates } from "../src/lib/updates.svelte";
 import { appRenderer, type Check, type CorpusCase, loadFonts, type Renderer, v07 } from "../src/lib/v07";
@@ -53,7 +54,13 @@ declare global {
 function settingsOf(params: URLSearchParams): { settings: Settings; save: (change: SettingsChange) => Promise<Settings> } {
   const direction = DIRECTIONS.find((name) => name === params.get("dir")) ?? "montaggio";
   const density = DENSITIES.find((name) => name === params.get("density")) ?? "compact";
-  let settings: Settings = { direction, density, language: null, open_at_login: params.get("login") === "on" };
+  let settings: Settings = {
+    direction,
+    density,
+    language: null,
+    open_at_login: params.get("login") === "on",
+    host_tabs: params.get("tabs") === "close" ? "close" : "keep_open",
+  };
   draw(settings);
   window.harnessSaved = [];
   const save = (change: SettingsChange) => {
@@ -285,7 +292,7 @@ let mounts = 0;
 function parts(route: string) {
   const [path = "", query = ""] = route.replace(/^#\/?/, "").split("?");
   const params = new URLSearchParams(query);
-  const fixture = ["data", "lang", "dir", "density", "save", "help", "quota", "sort", "theme", "notes", "list", "text", "confirm", "cause", "login", "update", "memo", "decide"].map((name) => params.get(name)).join("&");
+  const fixture = ["data", "lang", "dir", "density", "save", "help", "quota", "sort", "theme", "notes", "list", "text", "confirm", "cause", "login", "update", "memo", "decide", "host", "busy", "principal", "ideafail", "tabs"].map((name) => params.get(name)).join("&");
   return { view: path.split("/")[0] ?? "", query, params, fixture };
 }
 
@@ -296,7 +303,9 @@ async function show(): Promise<void> {
   const language = params.get("lang") ?? "en";
   const shell = (SECTIONS as readonly string[]).includes(view);
   // The shell's own links and keys write a bare address: the fixture stays the mounted one.
-  if (shell && shellOf !== null && (query === "" || shellOf === fixture)) {
+  // A session's page names only where it came from (`?from=`, #439/D24): the shell keeps its fixture, as for a bare one.
+  const bare = query === "" || [...params.keys()].every((key) => key === "from");
+  if (shell && shellOf !== null && (bare || shellOf === fixture)) {
     return;
   }
 
@@ -383,6 +392,8 @@ async function show(): Promise<void> {
       updates: updatesOf(params),
       moviola: moviolaOf(data, params),
       consoleSource: consoleOf(data, params),
+      sessionSource: sessionsOf(params),
+      host: params.get("host") === "1",
       observeTheme,
       listMode,
       onsettled,

@@ -11,9 +11,15 @@ import type {
   ControllerStatusView,
   DailyView,
   DoneView,
+  IdeaView,
+  SessionMode,
+  SessionPage,
+  SessionRecordView,
+  SessionView,
   Settings,
   SettingsChange,
   TaskDetailView,
+  TranscriptSource,
   UpdateCheck,
 } from "./bindings";
 import type { GateRequest } from "./decisions.svelte";
@@ -106,4 +112,35 @@ export function getDaily(): Promise<DailyView> {
  * it deferred or took to a chat. Rejects with the core's error, as text: then no note was written. */
 export function closeDaily(deferred: number[], discussed: number[]): Promise<ClosedView> {
   return invoke<ClosedView>("close_daily", { deferred, discussed });
+}
+
+/** «Leave an idea» (#478): one issue in the project's Inbox with the owner's words; with `discuss`, the session on it
+ * after the issue. */
+export function leaveIdea(projectId: string, text: string, discuss: boolean): Promise<IdeaView> {
+  return invoke<IdeaView>("leave_idea", { project_id: projectId, text, discuss });
+}
+
+/** The session screen of a task, read now. */
+export function getSession(taskRef: number): Promise<SessionView> {
+  return invoke<SessionView>("get_session", { task_ref: taskRef });
+}
+
+/** A session on a task: in the host app, with no interface (after the system's own confirmation) or in a terminal. */
+export function openSession(taskRef: number, mode: SessionMode): Promise<SessionRecordView> {
+  return invoke<SessionRecordView>("open_session", { task_ref: taskRef, mode });
+}
+
+/** A page of a session's log or transcript, from line `cursor`: normalized text. */
+export function getSessionTranscript(sessionRef: string, source: TranscriptSource, cursor: number): Promise<SessionPage> {
+  return invoke<SessionPage>("get_session_transcript", { session_ref: sessionRef, source, cursor });
+}
+
+/** Stops a session the app holds. */
+export function stopSession(sessionRef: string): Promise<SessionRecordView> {
+  return invoke<SessionRecordView>("stop_session", { session_ref: sessionRef });
+}
+
+/** The sessions the app opened, newest first. */
+export function listSessions(): Promise<SessionRecordView[]> {
+  return invoke<SessionRecordView[]>("list_sessions");
 }

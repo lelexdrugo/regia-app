@@ -140,9 +140,9 @@ export const keyboard = {
     // Tab from the top: the skip link first, then the sidebar in order, a ring on every stop. The language is chosen
     // in the settings only (#824), so the sidebar ends with the help.
     await fresh(page, harness, "#/brief?data=demo&lang=en");
-    const stops = await tabs(page, 8);
+    const stops = await tabs(page, 9);
     const order = stops.map(({ node }) => named(node));
-    const expected = ['link "Skip to content"', 'link "regia: go to the brief"', 'link "Brief"', 'link "Dailies"', 'link "Moviola"', 'link "Console"', 'link "Settings"', 'button "Help"'];
+    const expected = ['link "Skip to content"', 'link "regia: go to the brief"', 'link "Brief"', 'link "Dailies"', 'link "Moviola"', 'link "Console"', 'link "Leave an idea"', 'link "Settings"', 'button "Help"'];
     check("Tab: the skip link, then the sidebar in order", expected.every((stop, index) => order[index] === stop), order.join(" · "));
     check("Tab: a visible ring on every stop", stops.every((stop) => stop.ring), stops.filter((stop) => !stop.ring).map(({ node }) => named(node)).join(", "));
 
@@ -527,6 +527,68 @@ export const keyboard = {
       !failedClose.closed && failedClose.asked === 1 && failedClose.text.includes(en["daily-close-failed"]) && !failedClose.text.includes(en["daily-end-title"]),
       failedClose.text,
     );
+
+    // #478 and #475/V8: the first field of text, «Leave an idea». g and ? typed in it stay words; Esc leaves it.
+    await fresh(page, harness, "#/idea?data=demo&lang=en");
+    const field = await find(page, "textbox", en["idea-text"]);
+    if (field) await focus(page, field);
+    for (const key of ["g", "d", "?"]) await page.press(key);
+    await sleep(200);
+    const typed = await page.evaluate(`document.getElementById("idea-text")?.value ?? null`);
+    check("g and ? typed in the idea's field stay words: no section, no help (#475/V8)", typed === "gd?" && (await hash(page)).startsWith("#/idea") && !(await find(page, "dialog")), JSON.stringify(typed));
+    await page.press("Escape");
+    await sleep(100);
+    const away = await page.evaluate(`document.activeElement?.id ?? ""`);
+    check("Esc leaves the idea's field, and g b goes on from there (#475/V8)", away !== "idea-text" && (await go(page, "b")).hash === "#/brief", away);
+
+    // Acceptance 1 and 2 in the view: without the box one idea and no session; with it the idea, then its session.
+    await fresh(page, harness, "#/idea?data=demo&lang=en");
+    const sessions = `JSON.stringify(window.harnessSessions ?? [])`;
+    const leave = async (discuss) => {
+      const box = await find(page, "textbox", en["idea-text"]);
+      await focus(page, box);
+      for (const key of ["a", "b", "c"]) await page.press(key);
+      if (discuss) {
+        await focus(page, await find(page, "checkbox", en["idea-discuss"]));
+        await page.press(" ");
+      }
+      await focus(page, await find(page, "button", en["idea-submit"]));
+      await page.press("Enter");
+      await page.waitFor(`!!document.getElementById("idea-outcome")`, 5_000).catch(() => {});
+    };
+    await leave(false);
+    const plain = JSON.parse(await page.evaluate(sessions));
+    check("an idea without the box: one idea left, no session (Acceptance 1)", JSON.stringify(plain) === '["leave alpha false"]' && !(await find(page, "link", en["idea-session"])), JSON.stringify(plain));
+    await focus(page, await find(page, "button", en["idea-another"]));
+    await page.press("Enter");
+    await sleep(150);
+    await leave(true);
+    const discussed = JSON.parse(await page.evaluate(sessions));
+    const toSession = await find(page, "link", en["idea-session"]);
+    check("with the box: the idea first, then its session, reached from the outcome (Acceptance 2)", discussed.at(-1) === "leave alpha true" && toSession !== undefined, JSON.stringify(discussed));
+
+    // #439/D24: «Watch» on a session at work shows it and offers no second one; the back link returns to the console.
+    // #439/D17: it shows the service it started with, claude, while the principal is now codex, and says so.
+    await fresh(page, harness, "#/console?data=demo&lang=en&principal=codex");
+    await page.waitFor(`!!document.querySelector('a[href="#/session/12?from=console"]')`, 5_000).catch(() => {});
+    const watch = await find(page, "link", en["console-watch"]);
+    if (watch) await focus(page, watch);
+    await page.press("Enter");
+    await settledAt("#/session/12?from=console");
+    const offers = (await all(page, "button")).map((node) => node.name);
+    const again = [en["session-host-open"], en["session-headless-start"], en["session-terminal-open"]].filter((name) => offers.includes(name));
+    check("«Watch» on a session at work shows it, with its stop, and no second session (#439/D24)", (await hash(page)) === "#/session/12?from=console" && offers.includes(en["session-run-stop"]) && again.length === 0, offers.join(", "));
+    const backLink = await find(page, "link", en["session-back-console"]);
+    const facts = await page.evaluate(`document.querySelector(".session-facts")?.innerText.replace(/\\s+/g, " ") ?? ""`);
+    const keptNote = format(en["session-service-kept"], { service: "codex" });
+    check("the session keeps its service when the principal changes (#439/D17)", facts.includes("claude") && (await page.evaluate(`document.body.innerText.includes(${JSON.stringify(keptNote)})`)), facts);
+    if (backLink) await focus(page, backLink);
+    await page.press("Enter");
+    await settledAt("#/console");
+    check("its back link returns to the console, where it came from (#439/D24)", backLink !== undefined && (await hash(page)) === "#/console", await hash(page));
+    await fresh(page, harness, "#/session/7?data=demo&lang=en&busy=7");
+    const busyOffers = (await all(page, "button")).map((node) => node.name);
+    check("a task a worker is at work on offers no session (#439/D24)", !!(await find(page, "heading", en["session-busy-title"])) && ![en["session-host-open"], en["session-headless-start"], en["session-terminal-open"]].some((name) => busyOffers.includes(name)), busyOffers.join(", "));
 
     // The control: a page with none of it.
     await fresh(page, harness, "#/control?data=planted&lang=en");

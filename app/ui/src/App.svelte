@@ -3,7 +3,7 @@
   // with their slices, and a section appears only once its screen exists.
   import { onMount, tick, untrack } from "svelte";
 
-  import type { BriefView, LanguageTag, Settings as Saved, SettingsChange } from "./lib/bindings";
+  import type { BriefView, HostTabs, LanguageTag, Settings as Saved, SettingsChange } from "./lib/bindings";
   import type { ConsoleSource } from "./lib/console";
   import { type DailySource, Discussed } from "./lib/daily.svelte";
   import { Decisions, type DecisionSource } from "./lib/decisions.svelte";
@@ -15,7 +15,10 @@
   import Brief from "./screens/Brief.svelte";
   import Console from "./screens/Console.svelte";
   import Daily from "./screens/Daily.svelte";
+  import Idea from "./screens/Idea.svelte";
   import Moviola from "./screens/Moviola.svelte";
+  import Session from "./screens/Session.svelte";
+  import type { SessionSource } from "./lib/session";
   import type { Updates } from "./lib/updates.svelte";
   import Settings from "./screens/Settings.svelte";
   import Help from "./shell/Help.svelte";
@@ -49,6 +52,10 @@
     moviola: MoviolaSource;
     /** The console's feed and the controller's actions: the app's commands, or the harness's fixtures. */
     consoleSource: ConsoleSource;
+    /** The ideas and the sessions on a task (#478): the app's commands, or the harness's fixtures. */
+    sessionSource: SessionSource;
+    /** The host app of the sessions is on this machine (`get_app_info`): its tabs' setting shows (R06). */
+    host?: boolean;
     /** Off only for the harness's negative control: a moviola that does not redraw on a new direction. */
     observeTheme?: boolean;
     /** The list of moments as the product has it, or a negative control of the harness (lib/moviola/listbox.ts). */
@@ -57,7 +64,7 @@
     onsettled?: () => void;
   }
 
-  let { strings, catalogFor, product, load, decisionSource, dailySource, memoFieldsFirst = false, settings, save, quota = null, updates = null, moviola, consoleSource, observeTheme = true, listMode = "window", onsettled }: Props =
+  let { strings, catalogFor, product, load, decisionSource, dailySource, memoFieldsFirst = false, settings, save, quota = null, updates = null, moviola, consoleSource, sessionSource, host = false, observeTheme = true, listMode = "window", onsettled }: Props =
     $props();
 
   // The decisions of this session: they outlive the screens, so a decision keeps its seconds while the owner moves on.
@@ -84,6 +91,8 @@
   let saving: Saving = $state({ kind: "idle" });
   // «Open at login», as saved: the core changes the system's list with it, or refuses and says why.
   let login: boolean = $state(untrack(() => settings.open_at_login));
+  // What happens to the host's tabs at the end of work (#478, R06), as saved.
+  let tabs: HostTabs = $state(untrack(() => settings.host_tabs));
   // The catalog every screen reads: a new one redraws their text, and nothing else.
   let words: Catalog = $state.raw(untrack(() => strings));
 
@@ -137,8 +146,21 @@
     }
   }
 
+  /** Chosen at once, then saved; a save that fails puts the choice back, and says why. */
+  async function changeTabs(next: HostTabs): Promise<void> {
+    const before = tabs;
+    tabs = next;
+    try {
+      tabs = (await save({ host_tabs: next })).host_tabs;
+      saving = { kind: "saved" };
+    } catch (error) {
+      tabs = before;
+      saving = { kind: "failed", reason: String(error) };
+    }
+  }
+
   /** The screens that say themselves when they have drawn: their data comes later than the frame. */
-  const SELF_SETTLING: readonly Section[] = ["brief", "daily", "moviola", "console"];
+  const SELF_SETTLING: readonly Section[] = ["brief", "daily", "moviola", "console", "idea", "session"];
 
   function heading(): HTMLElement | null {
     return main?.querySelector<HTMLElement>("h1") ?? null;
@@ -162,7 +184,7 @@
 
   // The keyboard: g and a letter goes to a section within 1.2 s, ? opens the help (its Esc is the dialog's own).
   // A letter acts only when no field holds the focus and no modifier is held; Esc leaves a field.
-  const GO: Record<string, Section> = { b: "brief", d: "daily", m: "moviola", c: "console", s: "settings" };
+  const GO: Record<string, Section> = { b: "brief", d: "daily", m: "moviola", c: "console", s: "settings", i: "idea" };
   let going: ReturnType<typeof setTimeout> | null = null;
   let help = $state(false);
   let opener: HTMLElement | null = null;
@@ -261,9 +283,15 @@
         {...onsettled ? { onsettled } : {}}
       />
     {:else if route.section === "console"}
-      <Console strings={words} source={consoleSource} {...onsettled ? { onsettled } : {}} />
+      <Console strings={words} source={consoleSource} sessions={sessionSource} {...onsettled ? { onsettled } : {}} />
     {:else if route.section === "settings"}
-      <Settings strings={words} {catalogFor} {look} {saving} {login} {updates} onlook={changeLook} onlanguage={changeLanguage} onlogin={changeLogin} />
+      <Settings strings={words} {catalogFor} {look} {saving} {login} {updates} {host} {tabs} onlook={changeLook} onlanguage={changeLanguage} onlogin={changeLogin} ontabs={changeTabs} />
+    {:else if route.section === "idea"}
+      <Idea strings={words} source={sessionSource} {...onsettled ? { onsettled } : {}} />
+    {:else if route.section === "session" && route.task !== null}
+      {#key `${route.task}-${route.from}`}
+        <Session strings={words} source={sessionSource} task={route.task} from={route.from} {...onsettled ? { onsettled } : {}} />
+      {/key}
     {/if}
   </main>
   {#if updates}
