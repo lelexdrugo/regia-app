@@ -523,8 +523,10 @@ Exit: 0; 1 an error; 3 another controller is active (a refusal, as in `regia`).
 ### `moviola export`
 
 The history of a project as deterministic Markdown, read only: the prototype's `python -m tools.moviola esporta`.
-The command and its options are ratified names. Like `moviola consolidate`, it is a subcommand of the binary with no
-line in the facade table. `moviola serve`, the viewer on localhost, is not ported: the app and its IPC commands
+The command and `--from`, `--to`, `--direction` and `--output` are ratified names; `--project`, `--registry` and
+`--folder` are the names the map gives these options elsewhere (`moviola consolidate`, the registry's folder), and the
+keys of the summary are provisional. Like `moviola consolidate`, it is a subcommand of the binary with no line in the
+facade table. `moviola serve`, the viewer on localhost, is not ported: the app and its IPC commands
 replace it (ADR 0001 §9).
 
 `moviola export --project <id> [--registry <file>] [--folder <dir>] [--from <date>] [--to <date>] [--direction <id>] [--output <file>]`

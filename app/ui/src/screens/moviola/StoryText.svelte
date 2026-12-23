@@ -29,11 +29,12 @@
     const id = project;
     void strings;
     void model;
+    // Closing counts as an ask too: an answer still on its way is dropped, and nothing is built in the closed view.
+    const ask = ++asked;
     if (!open) {
       story = { kind: "closed" };
       return;
     }
-    const ask = ++asked;
     story = { kind: "loading" };
     source.story(id).then(
       (text) => {

@@ -74,7 +74,21 @@ English catalog the document has the same lines, none of the prototype's Italian
 long one with its summary shortened and its references counted. The contract changed, and is declared here: the
 prototype cites its local server's page of the snapshot (`location.origin`), the product the sidecar's path in the
 dossier, `.regia/moviola/snapshot/<id>.json`. The test puts the recorded page where the product puts the path, so the
-rest of the text is compared byte for byte.
+rest of the text is compared byte for byte. No code of the core composes a milestone's package yet: the webview's
+`pack.ts` does, and the test assembles the references and the summary as it does.
+
+The prototype's tests of the package, `tools/tests/test_moviola_viewer.py`, and the recorded packages that try the same:
+
+| Prototype's test | Recorded packages |
+|---|---|
+| `test_pacchetto_con_pochi_riferimenti_ha_le_cinque_righe_del_contratto` | every package has the five lines; alpha's first, with two issues and two reports, is the few references' |
+| `test_pacchetto_con_molti_riferimenti_sta_sotto_1500_senza_url_tagliati` | frame's last: thirty issues, 1,499 characters, the summary shortened and the references dropped whole and counted |
+| `test_pacchetto_preferisce_in_breve_e_senza_usa_la_direzione_di_prima` | alpha's first and frame's first, with `in_breve`; alpha's second, third and sixth, with the direction alone |
+| `test_pacchetto_senza_riferimenti` | the viewer's five, alpha's fourth and frame's third |
+| `test_pacchetto_un_report_assente_entra_con_il_testo_non_con_il_percorso` | alpha's first (its second report) and beta's |
+| `test_pacchetto_un_report_presente_entra_con_il_percorso` | alpha's first and third, and frame's first |
+| `test_pacchetto_un_riferimento_senza_percorso_entra_con_il_testo_e_mai_null` | alpha's second: `{dati}`, absolute and outside references, which have no path |
+| `test_pacchetto_un_report_senza_esiste_si_comporta_come_prima` | none, and none can be: the product's link of a report always says whether it exists |
 
 ## The command line
 

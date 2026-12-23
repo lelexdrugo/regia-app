@@ -257,10 +257,18 @@ function moviolaOf(data: string, params: URLSearchParams): MoviolaSource {
       if (notes === "fail") return Promise.reject(fixtures.error);
       return Promise.resolve(snapshots.get(project)?.[milestone] ?? null);
     },
-    // A project with no dossier among the fixtures has no story: refused, as the core refuses a folder it cannot read.
+    // frame has no dossier among the fixtures: its story is its own texts from others, the milestones' titles and the
+    // directions' titles and reasons, one a line, so the limits proof still sees markup in a text in this view. Any
+    // other project with no dossier is refused, as the core refuses a folder it cannot read.
     story: (project) => {
       const text = stories[project]?.[storyLanguage];
-      return text === undefined ? Promise.reject(`no story among the fixtures: ${project}`) : Promise.resolve(text);
+      if (text !== undefined) return Promise.resolve(text);
+      const frame = project === "frame" ? timelines.get(project) : undefined;
+      if (frame) {
+        const texts = [...frame.milestones.map((m) => m.title), ...frame.directions.flatMap((d) => [d.title, d.reason ?? ""])];
+        return Promise.resolve(`${texts.join("\n")}\n`);
+      }
+      return Promise.reject(`no story among the fixtures: ${project}`);
     },
   };
 }
