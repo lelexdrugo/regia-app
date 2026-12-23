@@ -275,11 +275,12 @@ starts the prototype in the caller's folder for it, which changes neither the si
 | Command | Prototype | Arguments | Exit |
 |---|---|---|---|
 | `setup` | `setup` | | 0; 1 |
-| `init`, `init plan` | `init`, `init piano` | `--owner` (GitHub's owner of the tracker, default the user of `gh`), `--repo`, `--project-title` (`--progetto-titolo`) | 0; 1 the plan could not be computed |
+| `init`, `init plan` | `init`, `init piano` | `--owner` (GitHub's owner of the tracker, default the user of `gh`), `--repo`, `--project-title` (`--progetto-titolo`); natively `--desk-project` | 0; 1 the plan could not be computed |
 | `init derive` | `init ricava` | the same, `--destination` (`--destinazione`), `--overwrite` (`--sovrascrivi`) | 0; 1; 3 a different file at the destination; 4 the tracker is not ready |
-| `init apply` | `init applica` | the same, `--dry-run` (`--a-secco`) | 0; 1; 3; 4; 5 a write failed |
+| `init apply` | `init applica` | the same, `--dry-run` (`--a-secco`); natively `--desk-project`, `--overwrite-skills` | 0; 1; 3, also a copy of the skill the installation did not write; 4, also a skill that cannot be rendered; 5 a write failed, a copy of the skill's too |
 
-`init` alone is `init plan` and takes no option. The prototype's `init` exits with 2 on a wrong argument
+`init` alone is `init plan` and takes no option. `--desk-project` and `--overwrite-skills` are the native engine's
+only (#885): the prototype installs no skill, and the facade refuses them on its way. The prototype's `init` exits with 2 on a wrong argument
 (argparse of `inizializza`); through the facade a wrong argument is refused before, with 1. A relative
 `--destination` is the caller's: the facade starts the prototype in the caller's folder for it (#908).
 
@@ -304,7 +305,9 @@ item**: `item` (`voce`), `scope` (`ambito`: `environment`, `tracker`, `local`, `
 `present`, `missing`, `different`, `error`), `action` (`azione`: `none`, `create`, `update`, `manual`,
 `install`), `detail` (`dettaglio`, prose). **`init derive`** adds `outcome` (`written`, `would_write`, `same`,
 `different`, `not_ready`), `exit_code` (`esito_codice`) and `destination`. **`init apply`**: `owner`, `repo`,
-`project_title`, `dry_run` (`a_secco`), `writes` (`scritture`: `item`, `command`), `config` (`configurazione`:
+`project_title`, `dry_run` (`a_secco`), `writes` (`scritture`: `item`, `command`), `skills` (native only: `item`,
+`outcome`: `written`, `would_write`, `same`, `different`; `copies`: `destination`, `write`, `remove`, the files
+written or removed, or that a dry run or `--overwrite-skills` would write or remove), `config` (`configurazione`:
 `destination`, `outcome`, also `after_the_writes`), `ready`, `items`, `gh_calls`, `exit_code` (`esito`, an
 integer), and `error` after a failed write.
 
@@ -316,6 +319,23 @@ It stops at the first write that fails, exits with 5 and prints the plan compute
 completes the rest. `--dry-run` lists the writes, with placeholders for the ids they would create, and makes
 none. Like `init derive`, it anchors the app to the tracker only without `--destination`, and never in a dry run
 (T08).
+
+**The agents' skill** (#885). The binary carries its skill (`skills/` of this repo) and fills its four placeholders:
+`{{REGIA_HOME}}` from `REGIA_HOME`, `{{HOME}}` the home, `{{TRACKER_REPO}}` the tracker the command names,
+`{{DESK_PROJECT}}` from `--desk-project`; a value not given comes from the record of an installed copy. The rules are
+the prototype's installer's (`tools/install_skills.py`): an unknown placeholder, one with no value, or double braces
+left are an error; a part of a path after `{{REGIA_HOME}}` or `{{HOME}}` takes the machine's separators; only `.md`
+files are filled. `init plan` compares the copies in `~/.claude/skills` and `~/.agents/skills` with that render, as
+the prototype compares with its own (a copy of the raw source is different); a missing copy needs no render. Each
+copy is `missing`, the same, of another version, with other values, changed since it was installed, or not installed
+by the product. `init apply` installs the skill when it writes this machine's configuration, as for the anchor: not
+with `--destination`. It renders it before the first write, and a skill it cannot render stops every write, with 4.
+After the tracker's writes, if none failed, it checks both copies before writing either: the files it wrote, or
+would write, are its own, as the record says (`.installed.json`, the last file written in each copy); a copy with a
+file changed or never written by it stays, with the whole skill, exit 3, unless `--overwrite-skills`, which makes
+each copy the render and removes the rest. A copy of another version or other values is replaced without asking. A
+second run writes nothing, and `--dry-run` lists the files. The prototype's installer puts its Italian skill back
+over the product's, record included; the product then keeps it without the option.
 
 ### The ratified names of the tracker commands
 
