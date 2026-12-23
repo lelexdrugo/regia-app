@@ -140,10 +140,11 @@ dossier's map of names on 23/12.
 **The native brief** (#450) reads the controller's files, the dossiers' git, the checks of [`check`](#check) and the
 last standup itself, and adds `not_ported`: what it does not produce. That is `outside_tracker:<id>` for each check
 of the prototype it does not run yet, by the ids of the table's `check_id` (`report-fields`,
-`credential-in-evidence`, `harness-missing`, `harness-claude-md`, `harness-path`, `harness-stale`,
-`dispatch-out-of-scope`), and `codex_token` when the probes have no consent, as its token is read only with it
-(ADR 0001 §6). Its text prints every key in the catalog's words, in the prototype's order; the checks' notes go to
-stderr, with `--json` too.
+`credential-in-evidence`, `harness-missing`, `harness-claude-md`, `harness-path`, `harness-stale`), and
+`codex_token` when the probes have no consent, as its token is read only with it (ADR 0001 §6). The seventh check,
+`dispatch-out-of-scope`, it runs as [`check`](#check) does. Its text prints every key in the catalog's words, in the
+prototype's order; the checks' notes go to stderr, with `--json` too, and so does the warning of
+`dispatch-out-of-scope` when Orca does not answer, which the prototype's brief does not print.
 
 ### `projects`
 
@@ -471,6 +472,16 @@ path of the machine in `stato.md`, a report or the decisions) and `decisions-ove
 else the product's defaults, the same values; a file that does not read gives the defaults and says why on stderr.
 `step finish` runs the same checks, the state file of HEAD against the disk, and its `checks` are no longer
 `unavailable` for want of a port.
+
+**`dispatch-out-of-scope`** (`dispatch-fuori-perimetro`, native): a Dispatch of Orca still `in_progress` for more
+than 7 days, not as many, whose task's title has no `regia #N`, so no step looks at it. Its findings go to the
+project `regia` alone, last, the oldest first: `where` is `orca`, `text` the title (`(senza titolo)` when it is
+empty), `why` the prototype's sentence with the age in whole days. `check` reads Orca once, and only when that project
+is checked: `worker-list` to the end, `task-list` for the runs of the Dispatches in progress, `worker-show --full` for
+the candidates only, within 25 s in all, read only. When Orca does not answer, or the time runs out, the check is
+skipped with the prototype's warning, `dispatch-fuori-perimetro: Orca non letta (…), controllo saltato`, never an
+error. The brief runs it too; `step finish` does not, as it must not depend on Orca. The threshold, the project and
+the sentences are data of `formats/checks_v1.toml`.
 
 ### `path`
 

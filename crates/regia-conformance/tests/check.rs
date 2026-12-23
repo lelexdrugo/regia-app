@@ -11,10 +11,17 @@
 //!   in the contract's words, must be a line of the product's, and there must be as many.
 //! - **stderr** is each side's own words: both are empty, or both are not.
 
+use std::ffi::OsString;
+use std::fs;
+use std::path::Path;
+
+use chrono::{DateTime, Duration};
 use regia_conformance::{
-    Case, CliRun, Recorded, json_diff, lf, run_case_on_dossier, translate_python, unplace_json,
-    unplace_text,
+    Case, CliRun, FIXTURE_NOW, Recorded, bin_dir, json_diff, lf, place_fake, read_json,
+    run_case_on_dossier, translate_python, unplace_json, unplace_text,
 };
+use regia_core::checks;
+use regia_exec::Program;
 use serde_json::{Value, json};
 
 fn cases() -> Vec<Case> {
@@ -165,4 +172,280 @@ fn the_dossier_case_has_a_finding_for_each_check_and_a_difference_shows() {
         !json_diff(&rust, &translated).is_empty(),
         "an altered finding is a difference"
     );
+}
+
+// ---------- the dispatches out of scope, end to end: `check`, `step finish` and the brief ----------
+//
+// The prototype's recordings have no case of the project the check gives its findings to, and none can be recorded:
+// its reader would find this machine's Orca. So a recorded case is renamed here, in a folder of the build's that no
+// other test reads: every `alpha` of its spec, its answers and its recording becomes that project. The product runs on
+// it with the fake `orca` at an absolute path, whose answers are invented, or with no `orca` where it is named.
+
+const FAKE_ORCA: &str = env!("CARGO_BIN_EXE_fake-orca");
+
+/// The case `name` with its project renamed the one the check of the dispatches gives its findings to. With `beta` its
+/// tracker has the objective of a second project, with no folder.
+fn renamed(name: &str, label: &str, beta: bool) -> Case {
+    let case = Case::named(name);
+    let project = checks::out_of_scope_project();
+    let dir = bin_dir()
+        .join("conformance-state")
+        .join(format!("{label}-case"));
+    if dir.exists() {
+        fs::remove_dir_all(&dir).unwrap();
+    }
+    fs::create_dir_all(&dir).unwrap();
+    for entry in fs::read_dir(&case.dir).unwrap() {
+        let path = entry.unwrap().path();
+        let text = fs::read_to_string(&path).unwrap().replace("alpha", project);
+        fs::write(dir.join(path.file_name().unwrap()), text).unwrap();
+    }
+    if beta {
+        let path = dir.join("responses.json");
+        let mut responses: Value = read_json(&path);
+        let nodes = responses["issue_pages"][0]["repository"]["issues"]["nodes"]
+            .as_array_mut()
+            .unwrap();
+        let mut objective = nodes[0].clone();
+        objective["number"] = json!(99);
+        objective["body"] = json!("registry without a folder");
+        objective["labels"]["nodes"] =
+            json!([{"name": "progetto:beta"}, {"name": "tipo:obiettivo"}]);
+        nodes.push(objective);
+        fs::write(&path, responses.to_string()).unwrap();
+    }
+    Case {
+        family: case.family,
+        name: format!("{}-renamed", case.name),
+        spec: read_json(&dir.join("case.json")),
+        dir,
+    }
+}
+
+/// The invented answers of Orca: two pages of the list, a dispatch in progress of a worker's task on the first, on the
+/// second one that no task claims, started twenty days before the fixtures' instant, and one concluded.
+fn orca_answers() -> Value {
+    let record = |dispatch: &str, task: &str, outcome: &str| json!({"dispatchId": dispatch, "taskId": task, "runId": "run_1", "projection": {"outcome": outcome}});
+    let started = (DateTime::parse_from_rfc3339(FIXTURE_NOW).unwrap() - Duration::days(20))
+        .format("%Y-%m-%d %H:%M:%S")
+        .to_string();
+    json!({
+        "worker_list": [
+            {"scope": {"source": "all"}, "workers": [record("ctx_a", "task_a", "in_progress")], "page": {"hasMore": true, "nextCursor": "page-1"}},
+            {"scope": {"source": "all"}, "workers": [record("ctx_b", "task_b", "in_progress"), record("ctx_c", "task_c", "succeeded")], "page": {"hasMore": false}},
+        ],
+        "task_lists": {"run_1": {"tasks": [
+            {"id": "task_a", "title": format!("{} #5 work", regia_identity::PRODUCT_NAME)},
+            {"id": "task_b", "title": "Weekly  digest draft"},
+            {"id": "task_c", "title": "Old notes"},
+        ]}},
+        "shows": {"ctx_b": {"dispatch": {"dispatchedAt": started}}},
+    })
+}
+
+/// The reads the product makes of Orca for those answers, as the fake logs them.
+const READS: [&str; 4] = [
+    "orchestration worker-list --full --limit 100 --json",
+    "orchestration worker-list --full --limit 100 --cursor page-1 --json",
+    "orchestration task-list --run run_1 --json",
+    "orchestration worker-show --dispatch ctx_b --full --json",
+];
+
+/// The variable that names `orca` for a run in `state`: the fake, answering `answers`, or a file that is not there.
+fn orca_env(state: &Path, answers: Option<Value>) -> Vec<(String, OsString)> {
+    let dir = state.join("fake-orca");
+    fs::create_dir_all(&dir).unwrap();
+    let exe = dir.join(format!("orca{}", std::env::consts::EXE_SUFFIX));
+    if let Some(answers) = answers {
+        place_fake(Path::new(FAKE_ORCA), &exe);
+        let responses = dir.join("answers.json");
+        fs::write(&responses, json!({ "orca": answers }).to_string()).unwrap();
+        let sidecar = json!({"responses": responses, "log": dir.join("calls.log")});
+        fs::write(dir.join("fixture.json"), sidecar.to_string()).unwrap();
+    }
+    vec![(Program::Orca.env_name(), exe.into_os_string())]
+}
+
+/// What the fake `orca` of a run was asked, a call a line.
+fn orca_calls(run: &CliRun) -> Vec<String> {
+    fs::read_to_string(run.state.join("fake-orca").join("calls.log"))
+        .unwrap_or_default()
+        .lines()
+        .map(str::to_owned)
+        .collect()
+}
+
+fn output(run: &CliRun) -> Value {
+    assert_eq!(run.exit, Some(0), "{}", run.stderr);
+    let value: Value = serde_json::from_slice(&run.stdout).expect("JSON");
+    unplace_json(&value, run.dossier.as_ref().unwrap())
+}
+
+/// The prototype's recording of a renamed case, through the table.
+fn recorded(case: &Case) -> Value {
+    let Recorded::Json(python) = case.recorded() else {
+        panic!("the case is recorded in JSON")
+    };
+    translate_python("check", &python).unwrap()
+}
+
+fn is_dispatch(finding: &Value) -> bool {
+    finding["check"] == "dispatch-out-of-scope"
+}
+
+/// `check` of the project gives the prototype's findings and then, last, the dispatch no task claims, with its age, after
+/// the reads of the prototype's reader; and so does the brief, in the project's total.
+#[test]
+fn the_project_s_check_and_brief_give_the_unclaimed_dispatch_last() {
+    let project = checks::out_of_scope_project();
+    let case = renamed("check-dossier-commit", "dispatches-check", false);
+    let run = run_case_on_dossier("dispatches-check", &case, |state| {
+        orca_env(state, Some(orca_answers()))
+    });
+    let rust = output(&run);
+    let python = recorded(&case);
+    let (last, before) = rust["findings"].as_array().unwrap().split_last().unwrap();
+    assert_eq!(before, python["findings"].as_array().unwrap().as_slice());
+    assert_eq!(rust["warnings"], python["warnings"]);
+    assert_eq!(
+        (
+            &last["check"],
+            &last["project"],
+            &last["where"],
+            &last["text"]
+        ),
+        (
+            &json!("dispatch-out-of-scope"),
+            &json!(project),
+            &json!("orca"),
+            &json!("Weekly digest draft")
+        )
+    );
+    let why = last["why"].as_str().unwrap();
+    assert!(
+        why.starts_with("Dispatch di Orca in_progress da 20 giorni (soglia 7), senza"),
+        "{why}"
+    );
+    assert_eq!(rust["per_check"]["dispatch-out-of-scope"], json!(1));
+    assert_eq!(orca_calls(&run), READS);
+    let mut brief = renamed("check-dossier-commit", "dispatches-brief", false);
+    brief.spec.args = ["brief", "--project", project, "--json"]
+        .map(str::to_owned)
+        .to_vec();
+    let run = run_case_on_dossier("dispatches-brief", &brief, |state| {
+        orca_env(state, Some(orca_answers()))
+    });
+    let rust = output(&run);
+    let total = python["findings"].as_array().unwrap().len() + 1;
+    assert_eq!(
+        rust["outside_tracker"][project]["total"],
+        json!(total),
+        "{rust}"
+    );
+    assert!(
+        !rust["not_ported"]
+            .as_array()
+            .unwrap()
+            .contains(&json!("outside_tracker:dispatch-out-of-scope"))
+    );
+    assert_eq!(orca_calls(&run), READS);
+}
+
+/// The dispatches are read once, with two projects too, and only when their project is checked: its findings go to it
+/// alone, and `check` of another project asks Orca nothing.
+#[test]
+fn the_dispatches_are_read_once_and_only_for_their_project() {
+    let project = checks::out_of_scope_project();
+    let mut case = renamed("check-dossier-commit", "dispatches-two", true);
+    case.spec.args = ["check", "--json"].map(str::to_owned).to_vec();
+    let run = run_case_on_dossier("dispatches-two", &case, |state| {
+        orca_env(state, Some(orca_answers()))
+    });
+    let rust = output(&run);
+    let found: Vec<&Value> = rust["findings"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|finding| is_dispatch(finding))
+        .collect();
+    assert_eq!(found.len(), 1, "{rust}");
+    assert_eq!(found[0]["project"], json!(project));
+    assert!(
+        rust["findings"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|finding| finding["project"] == "beta"),
+        "the second project is checked: {rust}"
+    );
+    assert_eq!(orca_calls(&run), READS);
+    let other = Case::named("check-dossier-commit");
+    let run = run_case_on_dossier("dispatches-other", &other, |state| {
+        orca_env(state, Some(orca_answers()))
+    });
+    assert!(differences(&other, &run).is_empty());
+    assert!(orca_calls(&run).is_empty(), "{:?}", orca_calls(&run));
+}
+
+/// With no `orca` where it is named, `check` ends as usual with the prototype's findings and the warning that the
+/// check was skipped, after the warnings of the whole run; the brief ends too, and says it on stderr.
+#[test]
+fn without_orca_check_and_the_brief_end_with_the_warning() {
+    let project = checks::out_of_scope_project();
+    let case = renamed("check-dossier-commit", "dispatches-missing", false);
+    let run = run_case_on_dossier("dispatches-missing", &case, |state| orca_env(state, None));
+    let rust = output(&run);
+    let python = recorded(&case);
+    assert_eq!(rust["findings"], python["findings"]);
+    let mut warnings = rust["warnings"].as_array().unwrap().clone();
+    let warning = warnings.remove(1);
+    assert_eq!(Value::Array(warnings), python["warnings"]);
+    let warning = warning.as_str().unwrap();
+    assert!(
+        warning.starts_with("dispatch-fuori-perimetro: Orca non letta (")
+            && warning.ends_with("), controllo saltato"),
+        "{warning}"
+    );
+    let mut brief = renamed("check-dossier-commit", "dispatches-missing-brief", false);
+    brief.spec.args = ["brief", "--project", project, "--json"]
+        .map(str::to_owned)
+        .to_vec();
+    let run = run_case_on_dossier("dispatches-missing-brief", &brief, |state| {
+        orca_env(state, None)
+    });
+    let rust = output(&run);
+    let total = python["findings"].as_array().unwrap().len();
+    assert_eq!(
+        rust["outside_tracker"][project]["total"],
+        json!(total),
+        "{rust}"
+    );
+    assert!(
+        run.stderr
+            .contains("(dispatch-fuori-perimetro: Orca non letta ("),
+        "{}",
+        run.stderr
+    );
+}
+
+/// `step finish` runs its checks with no reader of the dispatches: the fake `orca`, named, is never asked, and the checks
+/// are there, not unavailable.
+#[test]
+fn step_finish_never_asks_orca() {
+    let case = renamed("step-finish-dossier", "dispatches-step", false);
+    let run = run_case_on_dossier("dispatches-step", &case, |state| {
+        orca_env(state, Some(orca_answers()))
+    });
+    let rust = output(&run);
+    let checks = &rust["checks"];
+    assert!(checks.get("unavailable").is_none(), "{rust}");
+    assert_eq!(checks["total"], json!(3), "{rust}");
+    assert!(
+        !checks["findings"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(is_dispatch)
+    );
+    assert!(orca_calls(&run).is_empty(), "{:?}", orca_calls(&run));
 }
