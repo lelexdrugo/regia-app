@@ -356,7 +356,7 @@ moviola-undo-parent = è genitore di { $children }: annulla prima quelle
 moviola-undo-direction-opened = la direzione «{ $direction }» aperta da
 moviola-undo-direction-used = è usata da { $users }
 
-## `moviola export` (#485): la storia di un progetto come documento Markdown, le parole del prototipo (`esporta.py`).
+## `moviola export`: la storia di un progetto come documento Markdown, le parole del prototipo (`esporta.py`).
 ## Ogni messaggio è una riga del documento o un suo pezzo; la struttura (`####`, gli elenchi annidati) la scrive il nucleo.
 moviola-export-title = # Storia del progetto { $project }
 moviola-export-lead = Esportazione dallo store della moviola (`.regia/moviola/`): { $shown } milestone su { $total }, { $directions } direzioni registrate. Generata in modo deterministico, senza modello.
@@ -413,7 +413,7 @@ moviola-export-health-waiting-on-owner = in attesa del titolare
 moviola-export-status-active = attiva
 moviola-export-status-abandoned = abbandonata
 moviola-export-status-rejoined = rientrata
-## Un riferimento che non è un percorso (#593/V2): le cinque forme del risolutore, come le scrive `rendi` del prototipo.
+## Un riferimento che non è un percorso: le cinque forme del risolutore, come le scrive `rendi` del prototipo.
 moviola-export-not-a-path-link = non è un percorso (link)
 moviola-export-not-a-path-command = non è un percorso (comando)
 moviola-export-not-a-path-location = non è un percorso (sede della macchina)

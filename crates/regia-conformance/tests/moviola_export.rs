@@ -1,4 +1,4 @@
-//! `moviola export` (#485 of the dossier) against the prototype's `esporta`: the cases of `fixtures/moviola-export/`,
+//! `moviola export` against the prototype's `esporta`: the cases of `fixtures/moviola-export/`,
 //! recorded on the prototype by `oracle/moviola_export_oracle.py`, replayed on the product step by step. A document
 //! must be the prototype's, byte for byte, in the Italian catalog; an error must be its sentence; a run of the command
 //! line must give its exit, its stdout and stderr, and the file it wrote. Every case is a test of its own, named as the
@@ -51,7 +51,7 @@ const REMOTE: &str = "https://user:segreto@github.com/acme/prova.git";
 const HEAD: &str = "<head>";
 const ROOT: &str = "<root>";
 
-/// The prototype's arguments, in the product's names (#223: `--from`, `--to`, `--direction`, `--output`).
+/// The prototype's arguments, in the product's ratified names (`--from`, `--to`, `--direction`, `--output`).
 const ARGUMENTS: [(&str, &[&str]); 8] = [
     ("esporta", &["moviola", "export"]),
     ("--progetto", &["--project"]),
@@ -466,6 +466,8 @@ cases! {
     cli_an_expected_error_exits_1 => "cli-an-expected-error-exits-1",
     own_references_that_are_not_paths => "own-references-that-are-not-paths",
     own_process_snapshot_and_parents_outside_the_store => "own-process-snapshot-and-parents-outside-the-store",
+    own_indented_entries_and_a_file_with_crlf => "own-indented-entries-and-a-file-with-crlf",
+    own_titles_and_checks_past_two_hundred_characters => "own-titles-and-checks-past-two-hundred-characters",
     cli_own_no_milestone_exits_1 => "cli-own-no-milestone-exits-1",
     cli_own_an_unknown_project => "cli-own-an-unknown-project",
     cli_own_a_folder_that_is_not_there => "cli-own-a-folder-that-is-not-there",

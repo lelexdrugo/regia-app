@@ -33,7 +33,7 @@ GIT_ENV = {"GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1", "GIT_AUT
 FIRST_COMMIT = "2026-10-14T09:00:00Z"
 REMOTE = "https://user:segreto@github.com/acme/prova.git"
 A, B, C, D, E = ("01TEST" + c * 20 for c in "ABCDE")
-REPORT = ".regia/report/2026-10-15-2-sonda.md"
+REPORT = ".regia/report/2026-10-15-2-prova.md"
 LINKS = {"owner": "acme", "repo": "tasks", "remote": "https://github.com/acme/prova"}
 HEAD = "<head>"  # the hash of the first commit, put in the store's records when the case runs
 
@@ -69,16 +69,16 @@ def direzione(id_, titolo, aperta_da, stato="attiva", motivo="un motivo"):
 
 
 BASE_MILESTONES = [
-    ms(B, "2026-10-14T17:00:00Z", "Tracker GitHub al posto di Linear", genitori=[A], tipo="abbandono", issue=[1],
+    ms(B, "2026-10-14T17:00:00Z", "Il registro passa al formato nuovo", genitori=[A], tipo="abbandono", issue=[1],
        commit=[HEAD]),
-    ms(A, "2026-10-14T16:00:00Z", "Architettura v0", direzione="coda-linear", tipo="decisione"),
-    ms(C, "2026-10-15T10:00:00Z", "Sonda di budget", genitori=[B], issue=[2, 3], report=[REPORT], salute="a rischio"),
-    ms(D, "2026-10-15T10:00:00Z", "Esplorazione", direzione="esplo", genitori=[B], tipo="esplorazione"),
-    ms(E, "2026-10-16T10:00:00Z", "Rientro", genitori=[C, D], tipo="rientro"),
+    ms(A, "2026-10-14T16:00:00Z", "Prima stesura dello schema", direzione="coda-vecchia", tipo="decisione"),
+    ms(C, "2026-10-15T10:00:00Z", "Prova di carico", genitori=[B], issue=[2, 3], report=[REPORT], salute="a rischio"),
+    ms(D, "2026-10-15T10:00:00Z", "Strada alternativa", direzione="variante", genitori=[B], tipo="esplorazione"),
+    ms(E, "2026-10-16T10:00:00Z", "Ritorno sulla linea", genitori=[C, D], tipo="rientro"),
 ]
 BASE_DIRECTIONS = [
-    direzione("coda-linear", "Linear come coda", A, "abbandonata", "Il piano gratuito non basta"),
-    direzione("esplo", "Esplorazione harness", B, "rientrata", "Nessun harness da adottare"),
+    direzione("coda-vecchia", "La coda di prima", A, "abbandonata", "Il formato non regge"),
+    direzione("variante", "Variante dello schema", B, "rientrata", "Nessuna variante da tenere"),
     direzione("vuota", "Direzione senza milestone", B),
 ]
 
@@ -137,7 +137,7 @@ def cases():
         [*setup([ms(A, "2026-10-14T10:00:00Z", "Uno", commit=["deadbeef" * 5])], []), export(),
          write(f"project/.regia/moviola/snapshot/{A}.json", "{}"), export()]
     yield "content-in-brief-from-the-sidecar", "TestContenuto.test_in_breve_dal_sidecar_entra_nella_scheda_e_senza_non_c_e", \
-        [*setup(), write(SIDECAR_C, json.dumps({"in_breve": "Il lavoro è andato\nsulla sonda di budget.  Resta un rischio."})),
+        [*setup(), write(SIDECAR_C, json.dumps({"in_breve": "Il lavoro è andato\nsulla prova di carico.  Resta un rischio."})),
          export(), write(SIDECAR_C, json.dumps({"in_breve": ""})), export()]
     yield "content-a-path-outside-the-dossier", "TestContenuto.test_percorso_fuori_dal_dossier_non_si_risolve", \
         [*setup([ms(A, "2026-10-14T10:00:00Z", "Uno", report=["../fuori.md"])], []), export()]
@@ -171,7 +171,7 @@ def cases():
 
     yield "filters-a-period-with-an-inclusive-date", "TestFiltri.test_periodo_con_data_inclusiva", \
         [*setup(), export(dal="2026-10-15", al="2026-10-15")]
-    yield "filters-a-direction", "TestFiltri.test_direzione", [*setup(), export(direzione="esplo")]
+    yield "filters-a-direction", "TestFiltri.test_direzione", [*setup(), export(direzione="variante")]
     yield "filters-the-main-direction-and-an-unknown-one", "TestFiltri.test_direzione_principale_e_sconosciuta", \
         [*setup(), export(direzione="principale"), export(direzione="boh")]
     yield "filters-a-date-not-valid", "TestFiltri.test_data_non_valida", [*setup(), export(dal="ieri")]
@@ -191,7 +191,7 @@ def cases():
         [*setup(), REGISTRY, command("esporta", "--progetto", "prova", "--registro", "<root>/registro.json")]
     yield "cli-output-to-a-file-and-its-summary", "TestCli.test_uscita_su_file_e_riepilogo", \
         [*setup(), REGISTRY, command("esporta", "--progetto", "prova", "--registro", "<root>/registro.json",
-                                     "--direzione", "esplo", "--uscita", "<root>/uscita/storia.md")]
+                                     "--direzione", "variante", "--uscita", "<root>/uscita/storia.md")]
     yield "cli-a-folder-without-the-registry", "TestCli.test_cartella_senza_registro", \
         [*setup(), command("esporta", "--progetto", "prova", "--cartella", "<root>/project", "--dal", "2026-10-16")]
     yield "cli-an-expected-error-exits-1", "TestCli.test_errore_atteso_exit_1", \
@@ -213,6 +213,19 @@ def cases():
     yield "own-process-snapshot-and-parents-outside-the-store", own, \
         [*setup([process, only_closed, found], [direzione("orfana", "Senza apertura", "01TESTNESSUNA" + "0" * 13)]),
          export(), export(direzione="orfana")]
+    yield "own-indented-entries-and-a-file-with-crlf", own, \
+        [*setup(),
+         write("project/.regia/decisioni.md", "# Decisioni\n\n  - 2026-10-14 · rientrata · perché\n\t- 2026-10-15 · col tab · perché\n"
+                                              "-  2026-10-15 · due spazi · non conta\n- 2026-10-16 · piena · perché\n"),
+         write("project/.regia/journal/note.md", "# n\r\n\r\n- 2026-10-15 · con crlf · perché\r\n   - 2026-10-20 · dopo · perché\r\n"),
+         export()]
+    long = "Un titolo molto lungo " * 12
+    titled = ms(A, "2026-10-14T10:00:00Z", long + "\n con a capo\t e   spazi")
+    titled["processo"] = {"round": 1, "controlli": ["controllo " * 22, "breve"], "difetti": {"trovati": None, "chiusi": None}}
+    yield "own-titles-and-checks-past-two-hundred-characters", own, \
+        [*setup([titled, ms(B, "2026-10-15T10:00:00Z", "Due", direzione="lunga", genitori=[A])],
+                [direzione("lunga", "Una direzione dal nome lungo " * 9, A, motivo="Un motivo\nsu due righe")]),
+         export()]
     yield "cli-own-no-milestone-exits-1", own, \
         [*setup([], []), command("esporta", "--progetto", "prova", "--cartella", "<root>/project")]
     yield "cli-own-an-unknown-project", own, \

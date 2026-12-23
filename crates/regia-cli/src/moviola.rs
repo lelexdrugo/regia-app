@@ -521,7 +521,7 @@ mod tests {
         }
     }
 
-    /// The names ratified on #223 for the prototype's `esporta`: `moviola export --project <id> [--registry <file>]
+    /// The ratified names of the prototype's `esporta`: `moviola export --project <id> [--registry <file>]
     /// [--folder <dir>] [--from <date>] [--to <date>] [--direction <id>] [--output <file>]`, each option given twice
     /// keeping its last value; without `--project`, or with the prototype's names, the parser's exit 2.
     #[test]

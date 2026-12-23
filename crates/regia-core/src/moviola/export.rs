@@ -1,4 +1,4 @@
-//! `moviola export` (#485 of the dossier): a project's story as a Markdown document, the prototype's `esporta.py`
+//! `moviola export`: a project's story as a Markdown document, the prototype's `esporta.py`
 //! (`tools/moviola/esporta.py` of the dossier), byte for byte in the prototype's language. It reads the moviola's files
 //! and the decisions' files and writes nothing; no model, no clock, no random value, so two exports of the same store
 //! are the same bytes. The words come from the caller, by the catalog's ids ([`Say`]): the core names the messages and
