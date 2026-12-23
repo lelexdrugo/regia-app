@@ -53,7 +53,8 @@ default = "tutti"
 
 [actions]
 chat = "chat"
-# The chronicler's operation (#59 of the dossier): checked as the prototype checks it; it runs with #493.
+# The chronicler's operation (#59 of the dossier): checked as the prototype checks it, and run (#493) where the hook
+# has a chronicler; see `[chronicler]`.
 chronicler = "cronista"
 # The idea search (#273 of the dossier, ADR 0029): checked as the prototype checks it, and not run; whether the
 # product runs it is to be decided (F315-F317 of the dossier's inventory).
@@ -94,6 +95,8 @@ origin = "origine"
 session = "sessione"
 # Where the chat of `ultima_lanciata` came from: this schedule.
 scheduled = "orario"
+# The chronicler's projects of the day, by id: each one's day, outcome and instant, and how it was launched.
+projects = "progetti"
 
 [outcomes]
 in_progress = "in-corso"
@@ -102,6 +105,9 @@ started = "avviata"
 to_open = "da-aprire"
 error = "errore"
 previous_open = "saltata-precedente-aperta"
+# The chronicler's day: complete once every active project was seen; to retry when the registry did not read.
+completed = "completata"
+retry = "da-ritentare"
 
 # The operations in the line of a tick.
 [voices]
@@ -118,6 +124,11 @@ reason = "motivo"
 adapter = "adapter"
 session = "sessione"
 log = "log"
+# The chronicler's voice: the budget's detail when it held the day back, the row of each project it looked at, and
+# the summary of the rows.
+budget = "budget"
+projects = "progetti"
+summary = "sintesi"
 
 [voices.actions]
 skipped = "saltata"
@@ -128,6 +139,10 @@ postponed_suspended = "rinviata-sospesa"
 previous_open = "saltata-precedente-aperta"
 to_open = "da-aprire"
 launch_error = "errore-lancio"
+# The chronicler's: held back by the budget, the active projects looked at, the registry that did not read.
+postponed_budget = "rinviata-budget"
+evaluated = "valutata"
+registry_error = "errore-registro"
 
 # An entry of `da_aprire` in the state file: a chat of today the owner opens by hand.
 [to_open]
@@ -149,3 +164,48 @@ extension = ".md"
 [reasons]
 no_chat = "the cli launcher opens no chat: an interactive chat opens only on Orca"
 previous_open = "the chat opened at {t} has no closing file in {folder} yet"
+# The chronicler's (#493): `{folder}`, `{file}`, `{error}` and `{reason}` are filled in.
+no_folder = "the project's folder was not found: {folder}"
+spec_unreadable = "the chronicler's spec does not read ({file}): {error}"
+budget_unreadable = "the budget does not read: {reason}"
+
+# The chronicler's operation (#493; F134, F154 and F155 of the dossier's inventory): once a day, for every active
+# project, `moviola due`, and when a snapshot is due `moviola collect` and a session of the chronicler with nobody in
+# front of it. `spec` is its specification relative to the regia's home when the operation names none; `label` the
+# prefix of a session's label, before the project's id; `collect_max` the characters of `collect`'s JSON past which
+# the prompt does not carry it; `none` the summary of a day without a project to look at, and `joiner` what joins the
+# rows of a summary, as the prototype writes them.
+[chronicler]
+spec = "skills/regia/references/cronista.md"
+label = "cronista-"
+collect_max = 60000
+none = "nessun progetto da valutare"
+joiner = ", "
+
+# A project's row in the voice, and its entry in the cursor: the keys of the prototype's.
+[chronicler.row]
+project = "progetto"
+due = "dovuto"
+kind = "tipo"
+reason = "motivo"
+action = "azione"
+model = "modello"
+effort = "effort"
+
+# A project's outcome, which its row has as action. `launching` is written right before the launch: from there on a
+# fall does not repeat the project, before it does.
+[chronicler.outcomes]
+launching = "lanciando"
+launched = "lanciata"
+not_due = "non-dovuto"
+due_error = "errore-due"
+collect_error = "errore-raccogli"
+launch_error = "errore-lancio"
+
+# The words of the dossier and of the moviola's records that the prompt names, which stay the prototype's.
+[chronicler.prompt]
+moviola = ".regia/moviola/"
+in_brief = "in_breve"
+author_model = "autore.modello"
+decisions = ".regia/decisioni.md"
+reports = ".regia/report/"

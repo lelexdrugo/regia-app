@@ -23,11 +23,15 @@
 //!   files ([`Maintenance`]), a dry run the first time and after an error; its entry keeps the outcome and, on an
 //!   error, the reason, which the state file shows.
 //!
-//! The chronicler's operation is checked as the prototype checks it, and left to #493: this hook neither runs it
-//! nor touches its entry. A failure here does not stop the tick (it is recorded in the tick's line); a lost lock
-//! does.
+//! - **The chronicler** (#493) runs where the hook has one ([`Operations::with_chronicler`]): once a day, for every
+//!   active project, a session of the chronicler when a snapshot is due ([`Chronicler`]). Without one, its operation
+//!   is checked and left alone, as before #493. The idea search is checked and never run.
+//!
+//! A failure here does not stop the tick (it is recorded in the tick's line); a lost lock does.
 
+mod chronicler;
 mod config;
+mod live;
 mod maintenance;
 mod words;
 
@@ -40,7 +44,12 @@ use regia_exec::{Effort, ModelId};
 use regia_store::{CursorName, Fenced, Holder, ProjectId, Store, WallTime};
 use serde_json::{Map, Value, json};
 
+pub use chronicler::{
+    ActiveProjects, BudgetGate, Chronicler, Due, Moviola, PromptParts, ascii_json,
+    prompt as chronicler_prompt,
+};
 pub use config::{Action, Operation, load, normalize, parse_days};
+pub use live::{PrecheckBudget, TrackerProjects, active_projects, closed as budget_closed};
 pub use maintenance::{ClosedTasks, Maintenance, MaintenanceRun};
 
 use crate::engine::words::format as engine_words;
@@ -77,7 +86,8 @@ impl Source {
 }
 
 /// The scheduled operations of a tick's line that did something, as name and action: the ones already done today are
-/// left out, as the prototype's summary of a tick leaves them out.
+/// left out, as the prototype's summary of a tick leaves them out. The chronicler's action carries its summary in
+/// brackets, as the prototype prints it.
 #[must_use]
 pub fn line_operations(record: &Value) -> Vec<(String, String)> {
     let v = &words().voices;
@@ -87,10 +97,13 @@ pub fn line_operations(record: &Value) -> Vec<(String, String)> {
         .into_iter()
         .flatten()
         .filter_map(|voice| {
-            Some((
-                voice.get(&v.name)?.as_str()?.to_owned(),
-                voice.get(&v.action)?.as_str()?.to_owned(),
-            ))
+            let action = voice.get(&v.action)?.as_str()?;
+            let action = match text_of(voice.get(&v.summary)).filter(|summary| !summary.is_empty())
+            {
+                Some(summary) => format!("{action} ({summary})"),
+                None => action.to_owned(),
+            };
+            Some((voice.get(&v.name)?.as_str()?.to_owned(), action))
         })
         .filter(|(_, action)| *action != v.actions.already_done)
         .collect()
@@ -310,6 +323,7 @@ pub struct Operations {
     closings: Option<PathBuf>,
     agent: ChatAgent,
     maintenance: Option<Maintenance>,
+    chronicler: Option<Chronicler>,
     to_open: Vec<Value>,
     status: Map<String, Value>,
 }
@@ -374,6 +388,11 @@ fn text_of(value: Option<&Value>) -> Option<&str> {
     value.and_then(Value::as_str)
 }
 
+/// The value of `key` in an object, `null` without one.
+fn field_of(value: &Value, key: &str) -> Value {
+    value.get(key).cloned().unwrap_or(Value::Null)
+}
+
 fn cut(text: &str) -> String {
     text.chars().take(words().reason_chars).collect()
 }
@@ -406,6 +425,7 @@ impl Operations {
             closings: None,
             agent: ChatAgent::default(),
             maintenance: None,
+            chronicler: None,
             to_open: Vec::new(),
             status: Map::new(),
         }
@@ -445,6 +465,13 @@ impl Operations {
     #[must_use]
     pub fn with_maintenance(mut self, maintenance: Maintenance) -> Operations {
         self.maintenance = Some(maintenance);
+        self
+    }
+
+    /// What the chronicler's operation works with; without it, its operation is checked and left alone.
+    #[must_use]
+    pub fn with_chronicler(mut self, chronicler: Chronicler) -> Operations {
+        self.chronicler = Some(chronicler);
         self
     }
 
@@ -521,11 +548,17 @@ impl Operations {
         if !errors.is_empty() {
             record.insert(v.config_errors.clone(), json!(errors));
         }
-        // The chronicler's operation is #493's.
+        // The chronicler's operation runs where there is a chronicler; the idea search never does.
+        let chronicler = self.chronicler.is_some();
         let active: Vec<Operation> = operations
             .into_iter()
             .filter(|operation| {
-                operation.active && matches!(operation.action, Action::Chat | Action::Maintenance)
+                operation.active
+                    && match operation.action {
+                        Action::Chat | Action::Maintenance => true,
+                        Action::Chronicler => chronicler,
+                        Action::IdeaSearch => false,
+                    }
             })
             .collect();
         if active.is_empty() {
@@ -606,6 +639,23 @@ impl Operations {
                 && (local.hour(), local.minute()) >= operation.hour;
             if !due {
                 state.insert(name.to_owned(), Value::Object(entry));
+                continue;
+            }
+            if let (Action::Chronicler, Some(chronicler)) = (&operation.action, &self.chronicler) {
+                let day = chronicler::Day {
+                    operation,
+                    today: &today_text,
+                    home: self.home.as_deref(),
+                    blocked,
+                };
+                let cursors = Arc::clone(&self.state);
+                let mut save = |entry: &Map<String, Value>| {
+                    state.insert(name.to_owned(), Value::Object(entry.clone()));
+                    cursors.write(&state)
+                };
+                let ran = chronicler.run(&day, &mut entry, &mut save, tick, &mut voices);
+                state.insert(name.to_owned(), Value::Object(entry));
+                ran?;
                 continue;
             }
             let is_today = |entry: &Map<String, Value>| {
@@ -864,10 +914,22 @@ impl Operations {
                     // Its error is the reason, which only the state file shows.
                     keys.push(&e.reason);
                 }
-                let fields: Map<String, Value> = keys
+                let mut fields: Map<String, Value> = keys
                     .iter()
                     .map(|key| ((*key).clone(), field(&current, key)))
                     .collect();
+                if operation.action == Action::Chronicler {
+                    // Each project's day and outcome, as the prototype lists them (#469/V12).
+                    let projects: Map<String, Value> = objects(current.get(&e.projects))
+                        .into_iter()
+                        .map(|(project, entry)| {
+                            let pair =
+                                json!([field_of(&entry, &e.day), field_of(&entry, &e.outcome)]);
+                            (project, pair)
+                        })
+                        .collect();
+                    fields.insert(e.projects.clone(), Value::Object(projects));
+                }
                 (operation.name.clone(), Value::Object(fields))
             })
             .collect();
