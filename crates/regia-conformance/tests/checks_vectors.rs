@@ -5,6 +5,10 @@
 //! `\s` with U+001C to U+001F, `\b`, `lower()`, Unicode's digits, BOM, line breaks). `tests/checks/python.json` is
 //! what the prototype answered, recorded by `oracle/checks_oracle.py`; here the port answers the same calls.
 //!
+//! The dispatches out of scope (`dispatch_fuori_perimetro`) have the vectors of the pure part of the prototype's tests,
+//! their titles rewritten by the capture, and some by hand at the end of `unicode.json`: the format's threshold, a
+//! vector without `giorni` taking each side's own, titles empty, blank or long, starts at one instant.
+//!
 //! The findings are compared in the contract's words: the prototype's pass through the facade table, as `check`
 //! passes them, so the table's ids are checked too. The other answers are compared in the prototype's shapes.
 //! A set compares as a set, a dict with keys that are not strings as its sorted pairs.
@@ -18,8 +22,8 @@ use std::path::PathBuf;
 use chrono::{DateTime, Utc};
 use regia_conformance::workspace_root;
 use regia_core::checks::{
-    self, AbsoluteInputs, CommentedIssue, Destination, IssueFacts, ProjectInputs, RemainingInputs,
-    Thresholds, check_project,
+    self, AbsoluteInputs, CommentedIssue, Destination, Dispatch, IssueFacts, ProjectInputs,
+    RemainingInputs, Thresholds, check_project,
 };
 use regia_core::{IssueState, RawComment, Status, Task};
 use regia_exec::{Pin, Program};
@@ -273,6 +277,29 @@ fn findings(findings: &[checks::Finding]) -> Value {
     serde_json::to_value(findings).unwrap()
 }
 
+/// The dispatches as the prototype's check takes them: `{"titolo": …, "inizio": …}`, either of them `None` or missing.
+fn dispatches(value: &Value) -> Vec<Dispatch> {
+    value.as_array().map_or_else(Vec::new, |items| {
+        items
+            .iter()
+            .map(|item| Dispatch {
+                title: text(&item["titolo"]),
+                started: (!item["inizio"].is_null()).then(|| instant(&item["inizio"])),
+            })
+            .collect()
+    })
+}
+
+/// The port of `dispatch_fuori_perimetro` on `args`, at `days`.
+fn dispatch_findings(args: &Value, days: u64) -> Value {
+    findings(&checks::dispatches_out_of_scope(
+        &dispatches(&args["dispatch"]),
+        args["progetto"].as_str().unwrap(),
+        instant(&args["adesso"]),
+        days,
+    ))
+}
+
 /// The port's answer to `call`, in the shape the golden compares with.
 fn port(name: &str, args: &Value, file: &str, index: usize) -> Value {
     let s = |key: &str| text(&args[key]).unwrap_or_default();
@@ -340,6 +367,8 @@ fn port(name: &str, args: &Value, file: &str, index: usize) -> Value {
             findings(&checks::absolute_paths(args["stato"].as_str(), &texts(&args["report"]), decisions.as_deref(), &s("progetto"), args["dal"].as_str()))
         }
         "decisioni_oltre_tetto" => findings(&checks::decisions_over_cap(args["testo"].as_str(), &s("progetto"), n("tetto"), &s("percorso"))),
+        // Without `giorni` the prototype takes its default, and the port the format's.
+        "dispatch_fuori_perimetro" => dispatch_findings(args, args["giorni"].as_u64().unwrap_or_else(checks::out_of_scope_days)),
         "carica_soglie" => {
             let (values, reason) = Thresholds::parse(&s("testo"), &format!("{}-{index}.yaml", file.trim_end_matches(".json")));
             let values: serde_json::Map<String, Value> = values.by_key().into_iter().map(|(key, value)| (key.to_owned(), json!(value))).collect();
@@ -358,6 +387,7 @@ fn port(name: &str, args: &Value, file: &str, index: usize) -> Value {
             let absolute_reports = texts(&absolute["report"]);
             let absolute_decisions = decisions(&absolute["decisioni"]);
             let cap_decisions = decisions(&args["decisioni"]);
+            let dispatch_orca = (!args["dispatch_orca"].is_null()).then(|| dispatches(&args["dispatch_orca"]));
             let inputs = ProjectInputs {
                 project: args["progetto"].as_str().unwrap(),
                 open: open_issues(&args["aperte"]),
@@ -373,6 +403,7 @@ fn port(name: &str, args: &Value, file: &str, index: usize) -> Value {
                 remaining: remaining_issues.as_ref().map(|issues| RemainingInputs { reports: &remaining_reports, decisions: &remaining_decisions, issues }),
                 absolute: (!absolute.is_null()).then(|| AbsoluteInputs { reports: &absolute_reports, decisions: absolute_decisions.as_deref() }),
                 decisions: cap_decisions.as_deref(),
+                dispatches: dispatch_orca.as_deref(),
             };
             findings(&check_project(&inputs, instant(&args["adesso"]), &thresholds(&args["soglie"])))
         }
@@ -396,6 +427,7 @@ fn expected(name: &str, result: &Value) -> Value {
         "resta_non_riconciliato",
         "percorso_assoluto",
         "decisioni_oltre_tetto",
+        "dispatch_fuori_perimetro",
         "controlla_progetto",
     ];
     if finding_lists.contains(&name) {
@@ -548,6 +580,48 @@ fn the_comparison_notices_a_difference() {
     let mut altered = answer(8);
     altered[0]["perche"] = json!("altro");
     assert_ne!(state, expected("stato_senza_issue", &altered));
+}
+
+/// The negative control of the threshold of the dispatches out of scope: with eight days where a vector has the
+/// format's seven, or none, the port gives otherwise on at least one of them, so the vectors would see a threshold
+/// that is not the prototype's. At seven, each of them gives the prototype's answer.
+#[test]
+fn eight_days_in_place_of_seven_is_a_difference() {
+    let golden = read("python.json");
+    let results = golden["results"].as_array().unwrap();
+    let (mut replayed, mut fallen) = (0, Vec::new());
+    for file in ["vectors.json", "unicode.json"] {
+        for (index, vector) in read(file).as_array().unwrap().iter().enumerate() {
+            let args = plain(&vector["args"]);
+            if vector["fn"] != "dispatch_fuori_perimetro"
+                || args["giorni"]
+                    .as_u64()
+                    .is_some_and(|days| days != checks::out_of_scope_days())
+            {
+                continue;
+            }
+            let result = results
+                .iter()
+                .find(|result| result["file"] == file && result["index"] == index)
+                .unwrap();
+            let expected = expected("dispatch_fuori_perimetro", &result["result"]);
+            assert_eq!(
+                dispatch_findings(&args, checks::out_of_scope_days()),
+                expected,
+                "{file}[{index}] at the format's threshold"
+            );
+            replayed += 1;
+            if dispatch_findings(&args, 8) != expected {
+                fallen.push(format!("{file}[{index}]"));
+            }
+        }
+    }
+    assert_eq!(checks::out_of_scope_days(), 7);
+    assert!(replayed >= 10, "the vectors at seven days: {replayed}");
+    assert!(
+        !fallen.is_empty(),
+        "with eight days no vector falls: the threshold is not pinned"
+    );
 }
 
 /// The golden is what the prototype of the dossier answers today: the oracle, rerun, writes the same file.

@@ -58,7 +58,9 @@ use serde_json::{Map, Value, json};
 
 const REQUIRED_ON_ISSUES: [&str; 2] = ["states:[OPEN]", "orderBy:{field:CREATED_AT,direction:ASC}"];
 
-/// The subcommands that change the tracker, and those that only read it.
+/// The subcommands that change the tracker, and those that only read it. A read other than `issue view` is
+/// answered from the fixture's `cli`, as a write is: `label list`, which `task archive-children` reads before it
+/// creates the archive's label (#908).
 const WRITES: [&str; 8] = [
     "issue edit",
     "issue comment",
@@ -69,7 +71,7 @@ const WRITES: [&str; 8] = [
     "repo create",
     "repo edit",
 ];
-const READS: [&str; 1] = ["issue view"];
+const READS: [&str; 2] = ["issue view", "label list"];
 
 struct Fixture {
     responses: PathBuf,

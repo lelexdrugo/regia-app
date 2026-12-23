@@ -1,0 +1,37 @@
+{
+  "_note": "Synthetic. The checkpoint of a dossier named by a relative `--folder`: the facade starts the prototype in the caller's folder, so the repo committed and pushed is the caller's `project-dossier`, whose folder the outcome holds as written; `--file` stays relative to the dossier (#908).",
+  "args": [
+    "checkpoint",
+    "--project",
+    "alpha",
+    "--folder",
+    "project-dossier",
+    "--file",
+    "docs/plan.md",
+    "--json"
+  ],
+  "python": [
+    "--json",
+    "checkpoint",
+    "--progetto",
+    "alpha",
+    "--cartella",
+    "project-dossier",
+    "--file",
+    "docs/plan.md"
+  ],
+  "dossier": {
+    "files": {
+      ".regia/stato.md": "# Alpha\n\nState before.\n",
+      ".regia/decisioni.md": "# Decisions\n",
+      "docs/plan.md": "Plan v1\n",
+      "notes.md": "Notes v1\n"
+    },
+    "changes": {
+      ".regia/stato.md": "# Alpha\n\nState after the step.\n",
+      ".regia/journal/2026-01-10.md": "A line of the journal.\n",
+      "docs/plan.md": "Plan v2\n",
+      "notes.md": "Notes v2, not named\n"
+    }
+  }
+}

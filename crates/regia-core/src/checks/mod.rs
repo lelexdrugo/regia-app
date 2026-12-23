@@ -5,6 +5,7 @@
 //! format v1 in `formats/checks_v1.toml`; the patterns are Python's, run by `fancy-regex` with Python's classes
 //! spelled out, since the `regex` crate's `\w`, `\s` and `\b` are not Python's.
 
+mod dispatches;
 mod paths;
 mod remaining;
 mod state;
@@ -23,6 +24,7 @@ use serde::ser::{Serialize, SerializeMap, Serializer};
 use crate::model::{Status, Task};
 use crate::pystr;
 
+pub use dispatches::{Dispatch, dispatches_out_of_scope, out_of_scope_days, out_of_scope_project};
 pub use paths::{absolute_paths, decisions_over_cap};
 pub use remaining::{
     Destination, IssueFacts, ReconciliationRow, Reconciliations, ReportRemaining,
@@ -43,6 +45,7 @@ const DEFAULTS: &str = include_str!("../../formats/controlli.yaml");
 struct Format {
     files: Files,
     dates: Dates,
+    dispatches: DispatchWords,
     thresholds: ThresholdKeys,
     text: Words,
     patterns: BTreeMap<String, String>,
@@ -69,6 +72,16 @@ pub struct Files {
 struct Dates {
     remaining_from: String,
     absolute_from: String,
+}
+
+/// What the check of the dispatches out of scope reads of the format: the project its findings go to, their place, the
+/// days past which a dispatch is one, and the text of one with no title.
+#[derive(Deserialize)]
+struct DispatchWords {
+    project: String,
+    location: String,
+    days: u64,
+    no_title: String,
 }
 
 #[derive(Deserialize)]
@@ -214,10 +227,11 @@ pub enum CheckId {
     ProjectField,
     AbsolutePath,
     DecisionsOverCap,
+    DispatchOutOfScope,
 }
 
 impl CheckId {
-    pub const ALL: [CheckId; 12] = [
+    pub const ALL: [CheckId; 13] = [
         CheckId::StateWithoutIssue,
         CheckId::StateLinesRemoved,
         CheckId::OpenQuestionsWithoutIssue,
@@ -230,6 +244,7 @@ impl CheckId {
         CheckId::ProjectField,
         CheckId::AbsolutePath,
         CheckId::DecisionsOverCap,
+        CheckId::DispatchOutOfScope,
     ];
 
     /// The contract's id (`docs/contract/commands.md`, `check`).
@@ -247,6 +262,7 @@ impl CheckId {
             CheckId::ProjectField => "project-field",
             CheckId::AbsolutePath => "absolute-path",
             CheckId::DecisionsOverCap => "decisions-over-cap",
+            CheckId::DispatchOutOfScope => "dispatch-out-of-scope",
         }
     }
 
@@ -673,6 +689,9 @@ pub struct ProjectInputs<'a> {
     pub absolute: Option<AbsoluteInputs<'a>>,
     /// The decisions' files for the cap: `None` takes those of `absolute`.
     pub decisions: Option<&'a [(String, Option<String>)]>,
+    /// The dispatches still in progress whose task's title names no worker, for the one project the format gives them
+    /// to: `None` skips the check.
+    pub dispatches: Option<&'a [Dispatch]>,
 }
 
 /// What `remaining-unreconciled` reads: the reports `(name, text)`, the decisions' files `(path, text)`, archives
@@ -793,6 +812,14 @@ pub fn check_project(
                 path,
             ));
         }
+    }
+    if let Some(dispatches) = inputs.dispatches {
+        out.extend(dispatches_out_of_scope(
+            dispatches,
+            project,
+            now,
+            out_of_scope_days(),
+        ));
     }
     // Stable: inside a check, the order read.
     out.sort_by_key(|finding| finding.check);

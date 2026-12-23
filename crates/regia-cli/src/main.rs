@@ -150,6 +150,10 @@ struct BudgetArgs {
     /// Seconds between two real readings, with `--cache`.
     #[arg(long, default_value_t = MIN_INTERVAL_S)]
     min_interval: u64,
+    /// Only the account of this session, its plan and its organization, shortened, with no network: on the
+    /// prototype only, which this binary does not port yet.
+    #[arg(long)]
+    account: bool,
 }
 
 /// The commands of the table this binary implements besides its own subcommands.
@@ -247,6 +251,10 @@ fn run(cli: Cli, catalog: &Catalog) -> Result<ExitCode, String> {
                         "{}",
                         catalog.message_with("check-unavailable", "reason", &reason)
                     ),
+                    BriefNote::CheckSkipped(warning) => eprintln!(
+                        "{}",
+                        catalog.message_with("check-warning", "warning", &warning)
+                    ),
                     BriefNote::CodexToken { expires_at } => {
                         codex = regia_runtime::brief::codex_warning(&expires_at, catalog);
                     }
@@ -283,7 +291,9 @@ fn run(cli: Cli, catalog: &Catalog) -> Result<ExitCode, String> {
             Ok(ExitCode::SUCCESS)
         }
         Commands::Budget(args) => {
-            if let Some(prototype) = route(&table, "budget", true, catalog)? {
+            // `--account` is not ported: without the prototype the binary says so, and never gives the providers'
+            // reading in its place.
+            if let Some(prototype) = route(&table, "budget", !args.account, catalog)? {
                 let mut argv = Vec::new();
                 if args.json {
                     argv.push("--json".to_owned());
@@ -294,6 +304,9 @@ fn run(cli: Cli, catalog: &Catalog) -> Result<ExitCode, String> {
                         "--min-interval".to_owned(),
                         args.min_interval.to_string(),
                     ]);
+                }
+                if args.account {
+                    argv.push("--account".to_owned());
                 }
                 return passthrough(&table, &prototype, "budget", &argv, catalog);
             }

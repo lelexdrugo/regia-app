@@ -51,6 +51,7 @@ pub use orca::{
     Auto, Blocked, DispatchRead, DispatchState, Orca, OrcaWaits, OrcaWorkers, PROMPT_IN_ARGV_MAX,
     SessionCause, StatusMessage, TaskDispatches, WAITING_ACTIVITIES, WorkerBeat, WorkerThresholds,
     read_dispatches, read_workers, running_dispatches, running_workers, session_cause, surface,
+    unclaimed_dispatches,
 };
 pub use policy::{
     Assignment, Diversity, Fallback, Policy, Role, SETTINGS_FILE, Settings, SettingsError, Tier,

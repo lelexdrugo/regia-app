@@ -1,0 +1,3 @@
+{
+  "moves.jsonl": "{\"evento\": \"piano\", \"ts\": \"2026-01-10T09:00:00Z\", \"padre\": 7, \"figli\": 4, \"chiuse_da_spostare\": 2, \"contenitori_esistenti\": [9], \"contenitori_nuovi\": 1, \"prova\": false, \"spostamenti\": [{\"figlio\": 8, \"padre_vecchio\": 7, \"padre_nuovo\": 9}, {\"figlio\": 10, \"padre_vecchio\": 7, \"padre_nuovo\": \"nuovo-1\"}]}\n{\"evento\": \"spostato\", \"figlio\": 8, \"padre_vecchio\": 7, \"padre_nuovo\": 9}\n{\"evento\": \"contenitore\", \"segnaposto\": \"nuovo-1\", \"numero\": 12}\n{\"evento\": \"spostato\", \"figlio\": 10, \"padre_vecchio\": 7, \"padre_nuovo\": 12}\n{\"evento\": \"agganciato\", \"contenitore\": 12, \"padre\": 7}\n{\"evento\": \"fine\", \"spostate\": 2, \"contenitori_creati\": [12]}\n"
+}
