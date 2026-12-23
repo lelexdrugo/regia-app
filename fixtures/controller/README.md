@@ -59,7 +59,7 @@ The other side normalizes its own run the same way before diffing. Object key or
 Some parts are left out by construction:
 
 - resuming suspended sessions, because the runs use `--no-ripresa`;
-- scheduled operations and the chronicler, because no operation is configured;
+- scheduled operations, because no operation is configured here. The chronicler's operation has a case of its own, in `chronicler/` (see its README), which `tests/controller_chronicler_shadow.rs` in `crates/regia-conformance` replays;
 - Orca's workers;
 - the dossier's warnings, which are always empty.
 
