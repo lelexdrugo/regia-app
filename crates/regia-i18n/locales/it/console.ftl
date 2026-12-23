@@ -184,3 +184,8 @@ console-journal-outcome = { $outcome ->
    *[done] Fatto.
 }
 console-journal-consent = Hai dato anche il consenso alla modalità dei permessi.
+
+## The sessions the app opened (#478, #439/D24): «Watch» shows the one at work, and offers no second one.
+
+console-sessions = Sessioni aperte da qui
+console-sessions-empty = Nessuna sessione aperta da qui.

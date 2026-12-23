@@ -123,6 +123,23 @@ impl Orca {
         self
     }
 
+    /// Whether this machine has Orca, without starting it: the program found as setup finds it (#478). The app
+    /// offers a session there, and the setting of what happens to its tabs at the end of work, only then.
+    pub fn installed(&self) -> bool {
+        self.pin().is_ok()
+    }
+
+    /// Whether Orca is installed and its runtime answers now, or why not: the first checks of a launch, `orca status`
+    /// twice a second apart, run in `folder`.
+    ///
+    /// # Errors
+    ///
+    /// Orca missing, or its runtime not reachable: the reason.
+    pub fn reachable_now(&self, folder: &Path) -> Result<(), String> {
+        let pin = self.pin().map_err(|error| error.to_string())?;
+        self.reachable(&pin, folder)
+    }
+
     fn pin(&self) -> Result<Pin, LaunchError> {
         let pinned = match (&self.pin, &self.search) {
             (Some(pin), _) => Ok(pin.clone()),

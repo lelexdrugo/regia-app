@@ -13,7 +13,7 @@ use std::io::Write as _;
 use std::path::{Path, PathBuf};
 
 use regia_core::{
-    ConfigFile, FieldError, Maturity, Mirror, Status, Task, Tracker, TrackerBinding,
+    ConfigFile, FieldError, Maturity, Mirror, Registry, Status, Task, Tracker, TrackerBinding,
     TrackerConfigV1, TrackerError, V1Error, config_file, created_issue_number,
 };
 use regia_github::GhTracker;
@@ -63,6 +63,9 @@ pub struct Left {
     pub url: Option<String>,
     /// The Project's field was not written: the label is, and stays the source.
     pub field_warning: Option<String>,
+    /// The project's folder, as the registry of its Objective writes it: where a session on the idea opens, without
+    /// reading the tracker again right after the issue was created.
+    pub folder: Option<String>,
 }
 
 /// The title of an idea: its first line with words, without the marks of a Markdown list, heading or quote in front
@@ -156,12 +159,17 @@ fn replace(path: &Path, text: &str) -> std::io::Result<()> {
     moved
 }
 
-/// The open issues resolved without their statuses: a write needs their labels and links only.
-fn open_tasks(tracker: &dyn Tracker, binding: &TrackerBinding) -> Result<Vec<Task>, IdeaError> {
+/// The open issues resolved without their statuses, each with its body: a write needs their labels and links only,
+/// and the Objective's body holds the registry.
+fn open_tasks(
+    tracker: &dyn Tracker,
+    binding: &TrackerBinding,
+) -> Result<Vec<(Task, String)>, IdeaError> {
     let mut tasks = Vec::new();
     for mut issue in tracker.open_issues()? {
         issue.status_option_id = None;
-        tasks.push(binding.resolve(issue)?);
+        let body = issue.body.clone();
+        tasks.push((binding.resolve(issue)?, body));
     }
     Ok(tasks)
 }
@@ -187,11 +195,12 @@ pub fn leave_on(
 ) -> Result<Left, IdeaError> {
     let title = checked(text)?;
     // The last Objective of a project wins, as in the prototype's map.
-    let objective = open_tasks(tracker, binding)?
+    let (objective, registry) = open_tasks(tracker, binding)?
         .into_iter()
-        .rfind(|task| task.objective && task.project.as_deref() == Some(project))
+        .rfind(|(task, _)| task.objective && task.project.as_deref() == Some(project))
         .ok_or_else(|| IdeaError::UnknownProject(project.to_owned()))?;
     let parent = objective.number;
+    let folder = Registry::parse(&registry).folder().map(str::to_owned);
     let count = tracker
         .sub_issue_count(parent)?
         .ok_or_else(|| not_found(parent))?;
@@ -231,6 +240,7 @@ pub fn leave_on(
         parent,
         url: tracker.issue_url(number),
         field_warning,
+        folder,
     })
 }
 

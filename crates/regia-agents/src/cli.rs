@@ -459,12 +459,29 @@ pub struct Resumed {
     pub transcript: Option<String>,
 }
 
-impl LaunchSurface for Cli {
-    fn kind(&self) -> SurfaceKind {
-        SurfaceKind::Cli
+/// A launch whose process the caller keeps (#478): the app's session with no interface, which the owner may stop.
+#[derive(Debug)]
+pub struct Held {
+    pub outcome: Result<Receipt, LaunchError>,
+    /// The process once it started, also after a failure that came after it: [`Detached::kill`] stops it and what it
+    /// started. `None` when nothing started.
+    pub process: Option<Detached>,
+}
+
+impl Cli {
+    /// [`LaunchSurface::launch`], with the process handed over instead of left to run on its own: the arguments, the
+    /// files and the waits are the same, so the same prototype's launch.
+    pub fn launch_held(&self, request: &LaunchRequest) -> Held {
+        let mut process = None;
+        let outcome = self.start(request, &mut process);
+        Held { outcome, process }
     }
 
-    fn launch(&self, request: &LaunchRequest) -> Result<Receipt, LaunchError> {
+    fn start(
+        &self,
+        request: &LaunchRequest,
+        held: &mut Option<Detached>,
+    ) -> Result<Receipt, LaunchError> {
         let service = AgentService::known(request.service);
         let pin = self.pin(&service)?;
         let absolute = |path: &Path| {
@@ -498,21 +515,34 @@ impl LaunchSurface for Cli {
             &request.secret_env,
         );
         let mut receipt = Receipt::new(SurfaceKind::Cli, request);
-        let mut detached = launch
-            .detach(&files.prompt, &files.log)
-            .map_err(|error| LaunchError::before(error.to_string()))?;
+        let detached = held.insert(
+            launch
+                .detach(&files.prompt, &files.log)
+                .map_err(|error| LaunchError::before(error.to_string()))?,
+        );
         // From here on something runs: a failure is after an effect.
-        let session = self.wait_for_session(&service, &mut detached, &files.log)?;
+        receipt.log = Some(files.log.display().to_string());
+        receipt.prompt_file = Some(files.prompt.display().to_string());
+        receipt.pid = Some(detached.pid());
+        let session = self.wait_for_session(&service, detached, &files.log)?;
         let (transcript, exists) =
-            self.wait_for_transcript(&service, &mut detached, &request.folder, &session);
+            self.wait_for_transcript(&service, detached, &request.folder, &session);
         receipt.resume = Some(service.resume(&session));
         receipt.session = Some(session);
         receipt.transcript = transcript;
         receipt.transcript_exists = exists;
-        receipt.pid = Some(detached.pid());
-        receipt.log = Some(files.log.display().to_string());
-        receipt.prompt_file = Some(files.prompt.display().to_string());
         Ok(receipt)
+    }
+}
+
+impl LaunchSurface for Cli {
+    fn kind(&self) -> SurfaceKind {
+        SurfaceKind::Cli
+    }
+
+    /// The process is left to run on its own: dropping its handle neither kills nor reaps it.
+    fn launch(&self, request: &LaunchRequest) -> Result<Receipt, LaunchError> {
+        self.launch_held(request).outcome
     }
 
     /// The real wake-up. What fails before the run, such as claude missing, is in the outcome too.
