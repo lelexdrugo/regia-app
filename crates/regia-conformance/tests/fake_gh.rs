@@ -6,23 +6,38 @@ use std::fs;
 use std::path::Path;
 
 use regia_conformance::{
-    Case, bin_dir, check_connections, log_var, project_query, responses_var, workspace_root,
+    Case, IssuesList, bin_dir, check_connections, issues_list, log_var, node_type, project_query,
+    responses_var, schema, workspace_root,
 };
 use serde_json::{Value, json};
 
 const FAKE_GH: &str = env!("CARGO_BIN_EXE_fake-gh");
 
+/// A query of the product, read from its source in `crates/regia-github/src/<file>`, as it sends it: the constant
+/// `name`, a raw string or a plain one, on the line of its name or on the next, with the filter of the open issues
+/// for `{STATES}` and a field's name for `{FIELD}`.
+fn product_query(file: &str, name: &str) -> String {
+    let path = workspace_root().join("crates/regia-github/src").join(file);
+    let source = fs::read_to_string(&path).unwrap().replace("\r\n", "\n");
+    let head = format!("const {name}: &str =");
+    let at = source
+        .find(&head)
+        .unwrap_or_else(|| panic!("no {name} in {file}"))
+        + head.len();
+    let rest = source[at..].trim_start();
+    let text = if let Some(raw) = rest.strip_prefix("r#\"") {
+        &raw[..raw.find("\"#;").expect("the end of a raw string")]
+    } else {
+        let plain = rest.strip_prefix('"').expect("a string");
+        &plain[..plain.find("\";").expect("the end of a string")]
+    };
+    text.replace("{STATES}", "states:[OPEN],")
+        .replace("{FIELD}", "\"Name\"")
+}
+
 /// The product's list-of-issues query, with the filter of the open ones, as `regia-github` sends it.
 fn issues_query() -> String {
-    let source = fs::read_to_string(workspace_root().join("crates/regia-github/src/lib.rs"))
-        .unwrap()
-        .replace("\r\n", "\n");
-    let start = source
-        .find("const ISSUES_QUERY: &str = r#\"")
-        .expect("the query")
-        + "const ISSUES_QUERY: &str = r#\"".len();
-    let end = start + source[start..].find("\"#;").expect("its end");
-    source[start..end].replace("{STATES}", "states:[OPEN],")
+    product_query("lib.rs", "ISSUES_QUERY")
 }
 
 /// The wrong queries: each is the product's with one change, and the word the fake's reason must have.
@@ -392,4 +407,457 @@ fn a_fixture_with_the_repo_s_labels_answers_them_and_refuses_a_label_the_repo_ha
         "a refused write is no write"
     );
     let _ = fs::remove_dir_all(&dir);
+}
+
+/// The reads of the product, each read from its source, and the prototype's forms of the same reads where they
+/// differ (written here as `tools/` has them): each passes the checks of the fake, the types of GitHub's schema
+/// included, so the check refuses no read of either side (#655, Acceptance 3).
+fn every_read() -> Vec<(String, String)> {
+    let mut reads: Vec<(String, String)> = [
+        ("lib.rs", "ISSUES_QUERY"),
+        ("lib.rs", "ENDS_QUERY"),
+        ("lib.rs", "BLOCKERS_QUERY"),
+        ("lib.rs", "COMMENTS_QUERY"),
+        ("lib.rs", "EDITED_QUERY"),
+        ("lib.rs", "SUB_ISSUES_QUERY"),
+        ("checks.rs", "RECENT_COMMENTS_QUERY"),
+        ("checks.rs", "CLOSED_QUERY"),
+        ("checks.rs", "RECENT_OF_LABEL_QUERY"),
+        ("field.rs", "FIELDS_QUERY"),
+        ("field.rs", "ITEMS_QUERY"),
+        ("history.rs", "HISTORIES_QUERY"),
+        ("init.rs", "PROJECTS_QUERY"),
+        ("write.rs", "ISSUE_NODE_QUERY"),
+        ("write.rs", "PROJECT_ITEMS_QUERY"),
+        ("write.rs", "SUB_ISSUE_COUNT_QUERY"),
+    ]
+    .iter()
+    .map(|(file, name)| ((*name).to_owned(), product_query(file, name)))
+    .collect();
+    let prototype = [
+        (
+            "the prototype's list, by the names of the fields",
+            r#"query($o:String!,$r:String!,$after:String){repository(owner:$o,name:$r){
+  issues(first:100,after:$after,states:[OPEN],orderBy:{field:CREATED_AT,direction:ASC}){
+    pageInfo{hasNextPage endCursor}
+    nodes{number title state stateReason body url updatedAt createdAt closedAt
+      labels(first:20){nodes{name}}
+      parent{number}
+      subIssues(first:50){totalCount nodes{number state}}
+      blockedBy(first:20){totalCount nodes{number state}}
+      projectItems(first:5){nodes{project{id} fieldValueByName(name:"Status"){... on ProjectV2ItemFieldSingleSelectValue{name}}
+        campoProgetto:fieldValueByName(name:"Progetto"){... on ProjectV2ItemFieldSingleSelectValue{name}}}}
+    }}}}"#,
+        ),
+        (
+            "the prototype's sub-issues of an archive",
+            r#"query($o:String!,$r:String!,$n:Int!,$after:String){repository(owner:$o,name:$r){issue(number:$n){id
+  subIssues(first:100,after:$after){pageInfo{hasNextPage endCursor}
+    nodes{id number state title labels(first:20){nodes{name}}}}}}}"#,
+        ),
+        (
+            "the prototype's comments of an issue",
+            "query($o:String!,$r:String!,$n:Int!,$c:String){repository(owner:$o,name:$r){issue(number:$n){comments(first:100,after:$c){pageInfo{hasNextPage endCursor} nodes{databaseId createdAt url body}}}}}",
+        ),
+        (
+            "the prototype precheck's last comments",
+            "query($o:String!,$r:String!,$n:Int!){repository(owner:$o,name:$r){issue(number:$n){comments(last:100){nodes{databaseId createdAt body}}}}}",
+        ),
+        (
+            "the prototype's histories, with the label in the query",
+            r#"query($o:String!,$r:String!,$since:DateTime!,$after:String){repository(owner:$o,name:$r){
+  issues(first:100,after:$after,filterBy:{labels:["project:x"]}){
+    pageInfo{hasNextPage endCursor}
+    nodes{number labels(first:20){nodes{name}}
+      timelineItems(first:50,itemTypes:[PROJECT_V2_ITEM_STATUS_CHANGED_EVENT],since:$since){
+        nodes{... on ProjectV2ItemStatusChangedEvent{createdAt status}}}}}}}"#,
+        ),
+        (
+            "the prototype's items, with an alias",
+            r#"query($p:ID!,$after:String){node(id:$p){... on ProjectV2{items(first:100,after:$after){
+  pageInfo{hasNextPage endCursor}
+  nodes{id content{__typename ... on Issue{number labels(first:30){nodes{name}}}}
+    campo:fieldValueByName(name:"Progetto"){... on ProjectV2ItemFieldSingleSelectValue{name}}}}}}}"#,
+        ),
+    ];
+    reads.extend(
+        prototype
+            .iter()
+            .map(|(what, query)| ((*what).to_owned(), (*query).to_owned())),
+    );
+    reads
+}
+
+#[test]
+fn every_read_of_the_product_and_of_the_prototype_passes_the_typed_check() {
+    for (what, query) in every_read() {
+        assert_eq!(check_connections(&query), Ok(()), "{what}: {query}");
+    }
+}
+
+/// The list of the issues a read is comes from the value of its arguments, and the walk of the cursors from its exact
+/// selection; the list with no `states` is the one of every issue (`task list --all`), which the open list with its
+/// filter dropped is too: only the fixture's pages tell them apart (declared in the report of #655).
+#[test]
+fn the_list_of_the_issues_is_read_from_its_arguments() {
+    let open = issues_query();
+    let kinds = [
+        (open.clone(), IssuesList::Open, false),
+        (
+            product_query("lib.rs", "ENDS_QUERY"),
+            IssuesList::Open,
+            true,
+        ),
+        (
+            open.replacen("states:[OPEN],", "", 1),
+            IssuesList::All,
+            false,
+        ),
+        (
+            product_query("checks.rs", "CLOSED_QUERY"),
+            IssuesList::Closed,
+            false,
+        ),
+        (
+            product_query("checks.rs", "RECENT_COMMENTS_QUERY"),
+            IssuesList::Recent,
+            false,
+        ),
+        (
+            product_query("checks.rs", "RECENT_OF_LABEL_QUERY"),
+            IssuesList::RecentOfLabel,
+            false,
+        ),
+        (
+            product_query("history.rs", "HISTORIES_QUERY"),
+            IssuesList::History,
+            false,
+        ),
+    ];
+    for (query, kind, walk) in kinds {
+        assert_eq!(issues_list(&query), Ok(Some((kind, walk))), "{query}");
+    }
+    assert_eq!(
+        issues_list(&product_query("write.rs", "ISSUE_NODE_QUERY")),
+        Ok(None)
+    );
+}
+
+/// A wrong request the fake answered before #655, and the word its refusal must have now.
+struct FalseGreen {
+    what: &'static str,
+    query: String,
+    variables: Value,
+    responses: std::path::PathBuf,
+    word: &'static str,
+}
+
+fn swap(query: &str, from: &str, to: &str) -> String {
+    assert!(query.contains(from), "the query no longer has {from}");
+    query.replacen(from, to, 1)
+}
+
+/// The false greens #655 closes, each a real read of the product with one change, on a recorded fixture that answers
+/// the real read.
+fn false_greens() -> Vec<FalseGreen> {
+    let tracker = Case::named("status-done").responses_path();
+    let owner = Case::named("init-apply-relative-destination").responses_path();
+    let repo = json!({"o": "example", "r": "tracker"});
+    let items = product_query("write.rs", "PROJECT_ITEMS_QUERY");
+    let fields = product_query("field.rs", "FIELDS_QUERY");
+    let project_items = product_query("field.rs", "ITEMS_QUERY");
+    let projects = product_query("init.rs", "PROJECTS_QUERY");
+    let ends = product_query("lib.rs", "ENDS_QUERY");
+    let open = issues_query();
+    let closed = product_query("checks.rs", "CLOSED_QUERY");
+    let green = |what, query, variables: &Value, responses: &std::path::PathBuf, word| FalseGreen {
+        what,
+        query,
+        variables: variables.clone(),
+        responses: responses.clone(),
+        word,
+    };
+    let issue = json!({"id": "ISSUE_3"});
+    let project = json!({"p": "PROJECT_FIXTURE"});
+    vec![
+        green(
+            "an issue's assignees read whole, inside the fragment (PROJECT_ITEMS_QUERY)",
+            swap(
+                &items,
+                "... on Issue{projectItems(first:10)",
+                "... on Issue{assignees{nodes{login}} projectItems(first:10)",
+            ),
+            &issue,
+            &tracker,
+            "assignees",
+        ),
+        green(
+            "`... on ProjectV2` for `... on Issue` (PROJECT_ITEMS_QUERY)",
+            swap(&items, "... on Issue", "... on ProjectV2"),
+            &issue,
+            &tracker,
+            "projectItems",
+        ),
+        green(
+            "`... on Issue` for `... on ProjectV2` (FIELDS_QUERY)",
+            swap(&fields, "... on ProjectV2{", "... on Issue{"),
+            &project,
+            &tracker,
+            "fields",
+        ),
+        green(
+            "`... on Issue` for `... on ProjectV2` (ITEMS_QUERY)",
+            swap(&project_items, "... on ProjectV2{", "... on Issue{"),
+            &project,
+            &tracker,
+            "items",
+        ),
+        green(
+            "a single-select field's options read on the interface of every field (PROJECTS_QUERY)",
+            swap(
+                &projects,
+                "... on ProjectV2FieldCommon{id name}",
+                "... on ProjectV2FieldCommon{id name options{id name}}",
+            ),
+            &json!({"o": "example"}),
+            &owner,
+            "options",
+        ),
+        green(
+            "a list with no `nodes` that reads its count (ENDS_QUERY)",
+            swap(
+                &ends,
+                "pageInfo{hasNextPage endCursor}",
+                "pageInfo{hasNextPage endCursor} totalCount",
+            ),
+            &repo,
+            &tracker,
+            "walk",
+        ),
+        green(
+            "a list with no `nodes` that reads more of the page (ENDS_QUERY)",
+            swap(
+                &ends,
+                "pageInfo{hasNextPage endCursor}",
+                "pageInfo{hasNextPage endCursor hasPreviousPage}",
+            ),
+            &repo,
+            &tracker,
+            "walk",
+        ),
+        green(
+            "the open list with `states:[CLOSED]` (ISSUES_QUERY)",
+            swap(&open, "states:[OPEN],", "states:[CLOSED],"),
+            &repo,
+            &tracker,
+            "states",
+        ),
+        green(
+            "the filter of the open issues moved into `filterBy` (ISSUES_QUERY)",
+            swap(&open, "states:[OPEN],", "filterBy:{states:[OPEN]},"),
+            &repo,
+            &tracker,
+            "states",
+        ),
+        green(
+            "the filter of the open issues moved to the labels (ISSUES_QUERY)",
+            swap(
+                &swap(&open, "states:[OPEN],", ""),
+                "labels(first:20)",
+                "labels(first:20,states:[OPEN])",
+            ),
+            &repo,
+            &tracker,
+            "states",
+        ),
+        green(
+            "the closed list without its `states` (CLOSED_QUERY)",
+            swap(&closed, ",states:[CLOSED]", ""),
+            &repo,
+            &tracker,
+            "states",
+        ),
+    ]
+}
+
+/// One request to a fake `gh`, the request on stdin as the product sends it: whether it answered, and what it said.
+fn ask_fake(
+    fake: &Path,
+    query: &str,
+    variables: &Value,
+    responses: &Path,
+    dir: &Path,
+) -> (bool, String) {
+    let body = json!({"query": query, "variables": variables}).to_string();
+    let output = regia_exec::harness::launch(
+        fake,
+        &[
+            "api".to_owned(),
+            "graphql".to_owned(),
+            "--input=-".to_owned(),
+        ],
+        dir,
+    )
+    .env(&responses_var(), responses)
+    .stdin(body)
+    .run()
+    .expect("the fake runs");
+    let said = if output.status.success() {
+        String::from_utf8_lossy(&output.stdout).into_owned()
+    } else {
+        String::from_utf8_lossy(&output.stderr).into_owned()
+    };
+    (output.status.success(), said.trim().to_owned())
+}
+
+/// Each false green is refused by the fake, with its reason (Acceptance 1 of #655). With `FAKE_GH_BEFORE` naming the
+/// fake of before the change, it also prints what that one answered, the table of the report (`--nocapture`).
+#[test]
+fn the_false_greens_of_the_fake_are_refused() {
+    let dir = bin_dir()
+        .join("conformance-state")
+        .join("fake-gh-false-greens");
+    fs::create_dir_all(&dir).unwrap();
+    let before = std::env::var_os("FAKE_GH_BEFORE").map(std::path::PathBuf::from);
+    for green in false_greens() {
+        let (answered, said) = ask_fake(
+            Path::new(FAKE_GH),
+            &green.query,
+            &green.variables,
+            &green.responses,
+            &dir,
+        );
+        if let Some(before) = &before {
+            let (then, then_said) = ask_fake(
+                before,
+                &green.query,
+                &green.variables,
+                &green.responses,
+                &dir,
+            );
+            let cut = |text: &str| text.chars().take(160).collect::<String>().replace('|', "/");
+            println!(
+                "| {} | {} {} | {} {} |",
+                green.what,
+                if then { "answered" } else { "refused" },
+                cut(&then_said),
+                if answered { "answered" } else { "refused" },
+                cut(&said)
+            );
+        }
+        assert!(!answered, "the fake answered: {}: {said}", green.what);
+        assert!(said.contains(green.word), "{}: {said}", green.what);
+    }
+}
+
+/// The type of a node comes from the fixture: a fragment on the other type selects nothing, as GitHub answers a
+/// `... on ProjectV2` on an issue's id with `{}` (the external judge of #655); a node whose fields fit both types, or
+/// neither, is an error.
+#[test]
+fn a_node_has_the_type_of_its_fixture_fields() {
+    let issue = json!({"node": {"projectItems": {"nodes": []}, "id": "ISSUE_1"}});
+    let on = |fragment: &str| format!("query($id:ID!){{node(id:$id){{... on {fragment}{{id}}}}}}");
+    assert_eq!(
+        project_query(&on("Issue"), &issue),
+        Ok(json!({"node": {"id": "ISSUE_1"}}))
+    );
+    assert_eq!(
+        project_query(&on("ProjectV2"), &issue),
+        Ok(json!({"node": {}})),
+        "a fragment on another type selected the fixture's field"
+    );
+    let fields = product_query("field.rs", "FIELDS_QUERY");
+    assert_eq!(project_query(&fields, &issue), Ok(json!({"node": {}})));
+    let both = json!({"node": {"id": "X", "title": "t"}});
+    let refusal = project_query(&on("Issue"), &both).expect_err("a node of both types");
+    assert!(refusal.contains("not known"), "{refusal}");
+    let neither = json!({"node": {"oddField": 1}});
+    let refusal = project_query(&on("Issue"), &neither).expect_err("a node of no type");
+    assert!(refusal.contains("none of"), "{refusal}");
+    assert_eq!(
+        project_query(&on("Issue"), &json!({"node": null})),
+        Ok(json!({"node": null}))
+    );
+    // Once the type is known, the fragment's fields are the fixture's to hold: an issue without its items is an error.
+    let refusal = project_query(
+        "query($id:ID!){node(id:$id){... on Issue{projectItems(first:10){nodes{id}} number}}}",
+        &issue,
+    )
+    .expect_err("a field of the issue the fixture does not hold");
+    assert!(refusal.contains("number"), "{refusal}");
+}
+
+/// Every node of every recorded fixture has one type: none needs to change for the fake to know it.
+#[test]
+fn every_node_of_the_fixtures_has_one_type() {
+    let mut files = 0;
+    let mut nodes = 0;
+    let mut stack = vec![workspace_root().join("fixtures")];
+    while let Some(dir) = stack.pop() {
+        for entry in fs::read_dir(&dir).unwrap() {
+            let path = entry.unwrap().path();
+            if path.is_dir() {
+                stack.push(path);
+                continue;
+            }
+            if path.file_name().is_none_or(|name| name != "responses.json") {
+                continue;
+            }
+            let text = fs::read_to_string(&path).unwrap();
+            if !text.contains("\"nodes\"") {
+                continue;
+            }
+            let responses: Value = serde_json::from_str(&text).unwrap();
+            let Some(map) = responses["nodes"].as_object() else {
+                continue;
+            };
+            files += 1;
+            for (id, node) in map {
+                nodes += 1;
+                assert!(
+                    node_type(node).is_ok_and(|kind| kind.is_some()),
+                    "{}: node {id}: {:?}",
+                    path.display(),
+                    node_type(node)
+                );
+            }
+        }
+    }
+    assert!(files > 0 && nodes > 0, "no fixture with nodes");
+}
+
+/// The extract of the schema is GitHub's of today: one read of the schema, by introspection, with the `gh` of the
+/// machine, signed in. It rewrites `src/github_schema.txt` and fails if that changed it, so the diff shows what
+/// changed (src/schema.rs).
+#[test]
+#[ignore = "reads GitHub's schema with the gh of the machine"]
+fn the_schema_extract_is_github_s() {
+    let gh = regia_exec::Pin::resolve(regia_exec::Program::Gh).expect("the gh of the machine");
+    let args = [
+        "api".to_owned(),
+        "graphql".to_owned(),
+        "-f".to_owned(),
+        format!("query={}", schema::INTROSPECTION),
+    ];
+    let output = regia_exec::harness::program(&gh, &args, &workspace_root())
+        .run()
+        .expect("gh runs");
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let answer: Value = serde_json::from_slice(&output.stdout).expect("JSON");
+    let extract = schema::extract(&answer).expect("the extract");
+    let path = workspace_root().join("crates/regia-conformance/src/github_schema.txt");
+    let before = fs::read_to_string(&path)
+        .unwrap_or_default()
+        .replace("\r\n", "\n");
+    fs::write(&path, &extract).unwrap();
+    assert_eq!(
+        before,
+        extract,
+        "the schema changed: the diff of {} shows how",
+        path.display()
+    );
 }
