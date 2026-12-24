@@ -6,6 +6,9 @@
 //! defaults and says why; an override that does not read, has expired or does not fit the file is not
 //! applied, and says so.
 //!
+//! Without the prototype, the user's file of the configuration folder (ADR 0003) takes the dossier's place over the
+//! defaults, key by key, and the override goes over it; while the prototype is here the user's file is not applied.
+//!
 //! Nothing here reads a file or a clock: the caller passes what it read, the instant and the time zone.
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -16,6 +19,7 @@ use serde::Deserialize;
 use serde::de::{Deserializer, MapAccess, SeqAccess, Visitor};
 use serde_json::{Map, Value, json};
 
+use crate::checks::ThresholdValues;
 use crate::model::{Status, Task};
 use crate::pystr;
 use crate::tracker::{StatusHistory, TrackerError};
@@ -124,6 +128,11 @@ pub enum PolicyError {
     NotAnObject,
     #[error("`{0}` is not an object")]
     ValuesNotAnObject(String),
+    /// The user's file is not TOML: the line, when the parser gives it, and the parser's message.
+    #[error("{0}")]
+    NotToml(String),
+    #[error("`{0}` is not a section")]
+    NotASection(String),
     #[error("unknown key: `{key}` (allowed: {allowed})")]
     UnknownKey { key: String, allowed: String },
     #[error("expected key=value: '{0}'")]
@@ -369,6 +378,8 @@ pub struct Policy {
     /// Why the file did not read, when the defaults apply in its place.
     pub reason: Option<String>,
     pub local: Option<Local>,
+    /// The user's file, when there is one: what became of it.
+    pub user: Option<User>,
 }
 
 impl Policy {
@@ -393,6 +404,68 @@ impl Policy {
             reason: Some(cut(&error.to_string())),
             ..Policy::defaults()
         })
+    }
+
+    /// The policy files as they were read (ADR 0003): the dossier's, while the prototype is here, and the user's of
+    /// the configuration folder, `Ok(None)` when it is absent. The dossier's file is read as [`Policy::from_file`]
+    /// reads it, and the user's is then only said to be there. Without the prototype the user's file goes over the
+    /// defaults, key by key; one that does not read gives the defaults in full, with the reason. The origin is `file`
+    /// only when the user's file sets a value of the budget.
+    pub fn of_files(
+        dossier: Option<Result<Vec<u8>, std::io::Error>>,
+        user: &Result<Option<Vec<u8>>, std::io::Error>,
+    ) -> Policy {
+        let there = !matches!(user, Ok(None));
+        if let Some(read) = dossier {
+            let mut policy = Policy::from_file(read);
+            if there {
+                policy.user = Some(User {
+                    status: UserStatus::Ignored,
+                    values: None,
+                });
+            }
+            return policy;
+        }
+        let parsed = match user {
+            Ok(None) => return Policy::defaults(),
+            Ok(Some(bytes)) => UserFile::parse(bytes),
+            Err(error) => Err(PolicyError::Unreadable(error.kind().to_string())),
+        };
+        match parsed.and_then(|file| {
+            Policy::defaults()
+                .with_budget(&file.budget)
+                .map(|policy| (policy, file.budget))
+        }) {
+            Ok((policy, values)) => Policy {
+                origin: if values.is_empty() {
+                    Origin::Default
+                } else {
+                    Origin::File
+                },
+                user: Some(User {
+                    status: UserStatus::Active,
+                    values: Some(values),
+                }),
+                ..policy
+            },
+            Err(error) => Policy {
+                reason: Some(cut(&error.to_string())),
+                user: Some(User {
+                    status: UserStatus::Unreadable,
+                    values: None,
+                }),
+                ..Policy::defaults()
+            },
+        }
+    }
+
+    /// The policy with the budget's values of the user's file over it, checked as an override is.
+    fn with_budget(&self, values: &BudgetValues) -> Result<Policy, PolicyError> {
+        let mut policy = self.with(&values.levers())?;
+        if let Some(drain) = values.drain {
+            policy.drain = drain;
+        }
+        Ok(policy)
     }
 
     /// `file` or `default`, with `+local` when an override applies.
@@ -475,12 +548,99 @@ impl Policy {
         if let Some(local) = &self.local {
             out.insert("local".to_owned(), local.to_json());
         }
+        if let Some(user) = &self.user {
+            out.insert("user".to_owned(), user.to_json());
+            if user.status != UserStatus::Ignored {
+                out.insert("origins".to_owned(), self.origins());
+            }
+        }
+        Value::Object(out)
+    }
+
+    /// Where each value comes from, with the user's file there: `local`, `user` or `default`.
+    fn origins(&self) -> Value {
+        let user = self
+            .user
+            .as_ref()
+            .and_then(|user| user.values)
+            .unwrap_or_default();
+        let local = self
+            .local
+            .as_ref()
+            .and_then(|local| local.values.clone())
+            .filter(|_| self.with_local)
+            .unwrap_or_default();
+        let by_local = |lever: Lever| local.get(lever).is_some();
+        let pick = |local: bool, user: bool| {
+            json!(if local {
+                "local"
+            } else if user {
+                "user"
+            } else {
+                "default"
+            })
+        };
+        // A backfill turned off by the override takes the automatic threshold: the override set it.
+        let backfill_off = local.get(Lever::Backfill) == Some(LeverValue::Switch(false));
+        json!({
+            "automatic_max_pct": pick(by_local(Lever::AutomaticMaxPct), user.automatic_max_pct.is_some()),
+            "backfill_max_pct": pick(
+                by_local(Lever::BackfillMaxPct) || backfill_off,
+                user.backfill_max_pct.is_some()
+            ),
+            "open_per_project": pick(by_local(Lever::OpenPerProject), user.open_per_project.is_some()),
+            "new_per_week": pick(by_local(Lever::NewPerWeek), user.new_per_week.is_some()),
+            "proposal_caps": pick(by_local(Lever::ProposalCaps), false),
+            "backfill": pick(by_local(Lever::Backfill), false),
+            "drain": pick(false, user.drain.is_some()),
+        })
+    }
+}
+
+/// The user's file (ADR 0003), as it was found.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum UserStatus {
+    /// Read: its values apply.
+    Active,
+    /// It does not read: the defaults apply in full.
+    Unreadable,
+    /// The prototype is here: its dossier's file applies, not the user's.
+    Ignored,
+}
+
+impl UserStatus {
+    /// The words of the override's status.
+    pub fn id(self) -> &'static str {
+        match self {
+            UserStatus::Active => "active",
+            UserStatus::Unreadable => "unreadable",
+            UserStatus::Ignored => "ignored",
+        }
+    }
+}
+
+/// What is known of the user's file.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct User {
+    pub status: UserStatus,
+    /// With [`UserStatus::Active`], the budget's values it sets.
+    pub values: Option<BudgetValues>,
+}
+
+impl User {
+    /// With the contract's names.
+    pub fn to_json(&self) -> Value {
+        let mut out = Map::new();
+        out.insert("status".to_owned(), json!(self.status.id()));
+        if let Some(values) = &self.values {
+            out.insert("values".to_owned(), values.to_json());
+        }
         Value::Object(out)
     }
 }
 
 /// The prototype's `[:120]`, in characters.
-fn cut(text: &str) -> String {
+pub(crate) fn cut(text: &str) -> String {
     text.chars().take(REASON_CHARS).collect()
 }
 
@@ -643,7 +803,216 @@ fn parse_file(text: &str) -> Result<Policy, PolicyError> {
         with_local: false,
         reason: None,
         local: None,
+        user: None,
     })
+}
+
+// ---------- the user's file (ADR 0003) ----------
+
+/// The sections of the user's file.
+const BUDGET: &str = "budget";
+const CHECKS: &str = "checks";
+/// The budget's switch of the user's file that no override has.
+const DRAIN: &str = "drain";
+
+/// The budget's values the user's file sets: one it leaves out keeps the layer under it.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct BudgetValues {
+    pub automatic_max_pct: Option<f64>,
+    pub backfill_max_pct: Option<f64>,
+    pub open_per_project: Option<u64>,
+    pub new_per_week: Option<u64>,
+    pub drain: Option<bool>,
+}
+
+impl BudgetValues {
+    pub fn is_empty(&self) -> bool {
+        *self == BudgetValues::default()
+    }
+
+    /// The numbers, as an override's values, in the policy's order.
+    pub fn levers(&self) -> Values {
+        let mut values = Values::default();
+        for (lever, value) in [
+            (
+                Lever::AutomaticMaxPct,
+                self.automatic_max_pct.map(LeverValue::Pct),
+            ),
+            (
+                Lever::BackfillMaxPct,
+                self.backfill_max_pct.map(LeverValue::Pct),
+            ),
+            (
+                Lever::OpenPerProject,
+                self.open_per_project.map(LeverValue::Count),
+            ),
+            (Lever::NewPerWeek, self.new_per_week.map(LeverValue::Count)),
+        ] {
+            if let Some(value) = value {
+                values.set(lever, value);
+            }
+        }
+        values
+    }
+
+    /// With the contract's names, only the values set.
+    pub fn to_json(&self) -> Value {
+        let mut out = self.levers().to_json();
+        if let (Value::Object(map), Some(drain)) = (&mut out, self.drain) {
+            map.insert(DRAIN.to_owned(), json!(drain));
+        }
+        out
+    }
+}
+
+/// The user's file read whole: the budget's section and the checks'.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct UserFile {
+    pub budget: BudgetValues,
+    pub checks: ThresholdValues,
+}
+
+impl UserFile {
+    /// The file's bytes, checked whole: UTF-8 and TOML, no section or key the file does not have, each value of its
+    /// type and in the range the dossier's files allow, and a backfill at most the automatic threshold, the file's
+    /// values over the defaults. An empty file reads, and sets nothing.
+    ///
+    /// # Errors
+    ///
+    /// The first thing that does not fit: then nothing of the file applies.
+    pub fn parse(bytes: &[u8]) -> Result<UserFile, PolicyError> {
+        let text = std::str::from_utf8(bytes).map_err(|_| PolicyError::NotUtf8)?;
+        let table = toml::from_str::<toml::Table>(text)
+            .map_err(|error| PolicyError::NotToml(toml_reason(text, &error)))?;
+        let mut file = UserFile::default();
+        for (name, value) in &table {
+            let section = value
+                .as_table()
+                .filter(|_| name == BUDGET || name == CHECKS);
+            match (name.as_str(), section) {
+                (BUDGET, Some(keys)) => file.budget = budget_values(keys)?,
+                (CHECKS, Some(keys)) => file.checks = threshold_values(keys)?,
+                (BUDGET | CHECKS, None) => return Err(PolicyError::NotASection(name.clone())),
+                _ => {
+                    return Err(PolicyError::UnknownKey {
+                        key: name.clone(),
+                        allowed: format!("{BUDGET}, {CHECKS}"),
+                    });
+                }
+            }
+        }
+        Policy::defaults().with_budget(&file.budget)?;
+        Ok(file)
+    }
+}
+
+/// The parser's message, after the line it gives: `line N: message`.
+fn toml_reason(text: &str, error: &toml::de::Error) -> String {
+    let message = error.message().trim();
+    match error.span() {
+        Some(span) => {
+            let before = &text.as_bytes()[..span.start.min(text.len())];
+            let line = before.iter().filter(|byte| **byte == b'\n').count() + 1;
+            format!("line {line}: {message}")
+        }
+        None => message.to_owned(),
+    }
+}
+
+/// A whole number of the user's file, at least 1.
+fn user_count(name: &str, value: &toml::Value) -> Result<u64, PolicyError> {
+    match value {
+        toml::Value::Integer(number) => u64::try_from(*number)
+            .ok()
+            .filter(|number| *number >= 1)
+            .ok_or_else(|| PolicyError::OutOfRange {
+                name: name.to_owned(),
+                value: number.to_string(),
+            }),
+        other => Err(PolicyError::NotWhole {
+            name: name.to_owned(),
+            value: other.to_string(),
+        }),
+    }
+}
+
+/// A percentage of the user's file, a whole number or a decimal, checked as an override's is.
+fn user_pct(lever: Lever, name: &str, value: &toml::Value) -> Result<f64, PolicyError> {
+    // A whole number past 2^53 is out of range whatever its last digits.
+    #[allow(clippy::cast_precision_loss)]
+    let (number, shown) = match value {
+        toml::Value::Integer(number) => (*number as f64, number.to_string()),
+        toml::Value::Float(number) => (*number, number.to_string()),
+        other => {
+            return Err(PolicyError::NotANumber {
+                name: name.to_owned(),
+                value: other.to_string(),
+            });
+        }
+    };
+    match checked(lever, number, name, &shown)? {
+        LeverValue::Pct(pct) => Ok(pct),
+        LeverValue::Count(_) | LeverValue::Switch(_) => Err(PolicyError::OutOfRange {
+            name: name.to_owned(),
+            value: shown,
+        }),
+    }
+}
+
+fn budget_values(keys: &toml::Table) -> Result<BudgetValues, PolicyError> {
+    let mut values = BudgetValues::default();
+    for (key, value) in keys {
+        let name = format!("{BUDGET}.{key}");
+        match Lever::parse(key) {
+            _ if key == DRAIN => {
+                values.drain = Some(value.as_bool().ok_or_else(|| PolicyError::NotASwitch {
+                    name: name.clone(),
+                    value: value.to_string(),
+                })?);
+            }
+            Some(Lever::AutomaticMaxPct) => {
+                values.automatic_max_pct = Some(user_pct(Lever::AutomaticMaxPct, &name, value)?);
+            }
+            Some(Lever::BackfillMaxPct) => {
+                values.backfill_max_pct = Some(user_pct(Lever::BackfillMaxPct, &name, value)?);
+            }
+            Some(Lever::OpenPerProject) => {
+                values.open_per_project = Some(user_count(&name, value)?);
+            }
+            Some(Lever::NewPerWeek) => values.new_per_week = Some(user_count(&name, value)?),
+            // The override's switches stay the override's: the dossier's file has no key for them.
+            Some(Lever::ProposalCaps | Lever::Backfill) | None => {
+                return Err(PolicyError::UnknownKey {
+                    key: name,
+                    allowed: [
+                        Lever::AutomaticMaxPct.id(),
+                        Lever::BackfillMaxPct.id(),
+                        Lever::OpenPerProject.id(),
+                        Lever::NewPerWeek.id(),
+                        DRAIN,
+                    ]
+                    .join(", "),
+                });
+            }
+        }
+    }
+    Ok(values)
+}
+
+fn threshold_values(keys: &toml::Table) -> Result<ThresholdValues, PolicyError> {
+    let mut values = ThresholdValues::default();
+    for (key, value) in keys {
+        let name = format!("{CHECKS}.{key}");
+        let number = user_count(&name, value);
+        let Some(slot) = values.slot(key) else {
+            return Err(PolicyError::UnknownKey {
+                key: name,
+                allowed: ThresholdValues::KEYS.join(", "),
+            });
+        };
+        *slot = Some(number?);
+    }
+    Ok(values)
 }
 
 // ---------- the local override ----------
