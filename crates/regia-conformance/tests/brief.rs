@@ -5,11 +5,11 @@ use std::fs;
 use std::path::PathBuf;
 
 use regia_conformance::{
-    Case, SYNTHETIC_URLS, bin_dir, fake_gh_for_run, fixture_for_rust, foreign_urls,
+    Case, SYNTHETIC_URLS, app_config_dir, bin_dir, fake_gh_for_run, fixture_for_rust, foreign_urls,
     foreign_urls_in_tree, json_diff, prepare_state_dir, project_query, read_json, regia_binary,
-    run_case_on_dossier, run_rust, take_not_ported, translate_python, unplace_json,
+    run_case, run_case_on_dossier, run_rust, take_not_ported, translate_python, unplace_json,
 };
-use regia_identity::env_var;
+use regia_identity::{env_var, prototype_env_var};
 use serde_json::{Value, json};
 
 /// What the Rust brief declares it does not produce on a fixture: the prototype's checks it does not run, and the
@@ -70,6 +70,70 @@ fn rust_and_python_agree_on_every_recorded_case() {
         }
         let diff = diff_of(&case);
         assert!(diff.is_empty(), "case {}:\n{}", case.name, diff.join("\n"));
+    }
+}
+
+/// The consent the guided setup writes when the probes are allowed (`app-smoke` reads it back in the real app) makes the
+/// brief read Codex's file, and warn of a token close to its end; a token with days left gives no warning, and without
+/// the consent the same file is not read (#483, #450).
+#[test]
+fn with_the_probes_granted_the_brief_warns_of_codex_s_token_close_to_its_end() {
+    // The claims of a made-up token, `{"exp":1768053600}`: five hours after the fixtures' instant; then six days.
+    const FIVE_HOURS: &str = "eyJleHAiOjE3NjgwNTM2MDB9";
+    const SIX_DAYS: &str = "eyJleHAiOjE3Njg1NTQwMDB9";
+    let case = Case::named("core");
+    let run = |label: &str, claims: &str, consent: Option<&str>| {
+        let run = run_case(label, &case, |state| {
+            let auth = state.join("codex-auth.json");
+            let token = format!("made-up.{claims}.made-up");
+            fs::write(
+                &auth,
+                json!({"tokens": {"access_token": token}}).to_string(),
+            )
+            .unwrap();
+            if let Some(answer) = consent {
+                let settings = app_config_dir(state);
+                fs::create_dir_all(&settings).unwrap();
+                fs::write(
+                    settings.join("agents.toml"),
+                    format!("probes = \"{answer}\"\n"),
+                )
+                .unwrap();
+            }
+            vec![(prototype_env_var("CODEX_AUTH"), auth.into_os_string())]
+        });
+        assert_eq!(run.exit, Some(0), "{label}: {}", run.stderr);
+        let mut brief: Value = serde_json::from_slice(&run.stdout).expect("the brief is JSON");
+        let not_ported = take_not_ported(&mut brief).expect("the marker");
+        let refused = not_ported.iter().any(|name| name == "codex_token");
+        (brief["codex_token"].clone(), refused)
+    };
+
+    let (warning, refused) = run("codex-token-close", FIVE_HOURS, Some("granted"));
+    let warning = warning.as_str().expect("a warning").to_owned();
+    assert!(
+        warning.starts_with("token scade tra 5") && warning.contains("10/01 14:00"),
+        "{warning}"
+    );
+    assert!(!refused, "the token was read");
+
+    let far = run("codex-token-far", SIX_DAYS, Some("granted"));
+    assert_eq!(
+        far,
+        (Value::Null, false),
+        "no warning, and the token was read"
+    );
+
+    for (label, consent) in [
+        ("codex-token-refused", Some("refused")),
+        ("codex-token-unasked", None),
+    ] {
+        let unread = run(label, FIVE_HOURS, consent);
+        assert_eq!(
+            unread,
+            (Value::Null, true),
+            "{label}: the token is not read"
+        );
     }
 }
 
