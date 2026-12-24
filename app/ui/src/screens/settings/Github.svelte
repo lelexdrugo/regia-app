@@ -57,7 +57,7 @@
   </div>
   <div class="lever-body" data-github={view ? view.account : failed ? "error" : "loading"}>
     {#if failed !== null}
-      <p class="warning" role="alert">{failed}</p>
+      <p class="warning" role="alert">{strings.message("settings-github-error", { reason: failed })}</p>
     {:else if view === null}
       <p class="note" role="status">{strings.message("settings-github-reading")}</p>
     {:else}

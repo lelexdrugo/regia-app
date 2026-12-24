@@ -220,3 +220,4 @@ settings-github-repo = L'app lavora sul tracker { $repo }.
 settings-github-project = Il suo Project, di cui l'app non conosce il titolo: { $url }
 settings-github-not-configured = Su questo computer non c'è un tracker configurato: lo scrive il setup della regia.
 settings-github-unreadable = La configurazione del tracker non si legge: { $reason }
+settings-github-error = L'area GitHub non si legge: { $reason }
