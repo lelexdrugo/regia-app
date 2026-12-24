@@ -235,11 +235,15 @@ fn without_any_of_the_six_checks_the_comparison_fails() {
     }
 }
 
-/// V7 of #894: the time of `check` and of the brief on one synthetic dossier, that of `check-dossier-harness`, by the
-/// binary of the base, which `REGIA_BASE_BINARY` names, and by this one, one after the other, `REGIA_TIMING_ROUNDS`
-/// times (15 without it), after a run of each to warm up: the median and the fastest of each, and the ratio of the
-/// medians. The fake `gh` answers at once, so the time is the product's and git's. Ignored: it needs the base's binary,
-/// built apart, and says what it measured, never whether it is enough.
+/// V7 of #894 and #942: the time of `check` and of the brief on one synthetic dossier, that of `check-dossier-harness`,
+/// by the binary of the base, which `REGIA_BASE_BINARY` names, and by this one, one after the other,
+/// `REGIA_TIMING_ROUNDS` times (15 without it), after a run of each to warm up; `REGIA_TIMING_CASE` names another case.
+/// For each command and binary: the median and the fastest of the time on the clock and, on Windows, the mean of the CPU
+/// time of the process and of every process it starts, with how many processes a run starts and how many of them are the
+/// fake `gh`. The fake `gh` answers at once, so the time is the product's and git's. With `REGIA_BASE_TEST_BINARY`, the
+/// base's build of this test file with [`timing`] in it, the brief's two parts are timed apart too, each in a process of
+/// its own test file. Ignored: it needs the base's binary, built apart, and says what it measured, never whether it is
+/// enough.
 #[test]
 #[ignore = "needs REGIA_BASE_BINARY, the binary of the base"]
 fn timing_of_check_and_the_brief_against_the_base() {
@@ -250,56 +254,101 @@ fn timing_of_check_and_the_brief_against_the_base() {
         .ok()
         .and_then(|n| n.parse().ok())
         .unwrap_or(15);
-    let case = Case::named("check-dossier-harness");
+    let name =
+        std::env::var("REGIA_TIMING_CASE").unwrap_or_else(|_| "check-dossier-harness".to_owned());
+    let case = Case::named(&name);
+    println!("case {name}, {rounds} rounds");
     let state = prepare_case_state("timing", &case);
     let dossier = prepare_dossier(&state, case.spec.dossier.as_ref().expect("a dossier"));
     let responses = placed_responses(&case.responses_path(), &state, &dossier);
+    // Every process this one starts, and what they start, counts in the job from here on.
+    timing::enter_a_job();
     let commands = [
         place_args(&case.spec.args, &dossier),
         vec!["brief".to_owned(), "--json".to_owned()],
     ];
     let binaries = [base, regia_binary()];
-    let run = |binary: &Path, args: &[String]| {
+    let run = |binary: &Path, args: &[String], parts: bool| {
         let launch = regia_exec::harness::launch(binary, args, &state);
-        let (mut launch, _) = fixture_for_rust(launch, &responses, &state);
+        let (mut launch, log) = fixture_for_rust(launch, &responses, &state);
         for (name, value) in case.spec.session_env() {
             launch = launch.env(&name, value);
         }
+        if parts {
+            launch = launch.env(timing::PARTS, "1");
+        }
+        let calls = |log: &Path| fs::read_to_string(log).map_or(0, |text| text.lines().count());
+        let before_calls = calls(&log);
+        let before = timing::Cost::of_children();
         let start = std::time::Instant::now();
         let output = launch.run().expect("the binary runs");
-        let elapsed = start.elapsed();
+        let wall = start.elapsed();
+        let cost = timing::Cost::of_children().since(&before);
         assert!(
             output.status.success(),
             "{} {args:?}: {}",
             binary.display(),
             String::from_utf8_lossy(&output.stderr)
         );
-        elapsed
+        let sample = timing::Sample {
+            wall,
+            cpu: cost.cpu,
+            processes: cost.processes,
+            gh: calls(&log) - before_calls,
+        };
+        (sample, String::from_utf8_lossy(&output.stdout).into_owned())
     };
     for args in &commands {
         for binary in &binaries {
-            run(binary, args);
+            run(binary, args, false);
         }
         let mut times = [Vec::new(), Vec::new()];
         for _ in 0..rounds {
             for (samples, binary) in times.iter_mut().zip(&binaries) {
-                samples.push(run(binary, args));
+                samples.push(run(binary, args, false).0);
             }
         }
-        let [base, this] = times.map(|mut samples| {
-            samples.sort();
-            let ms = |at: usize| samples[at].as_secs_f64() * 1000.0;
-            (ms(samples.len() / 2), ms(0))
-        });
+        for (name, samples) in ["base", "this"].iter().zip(&mut times) {
+            println!("{} {name}: {}", args[0], timing::summary(samples));
+        }
+        let [base_cpu, this_cpu] = [&times[0], &times[1]].map(|samples| timing::mean_cpu(samples));
+        let [base, this] = times.map(|mut samples| timing::median_wall(&mut samples));
         println!(
-            "{}: base median {:.0} ms (fastest {:.0}); this median {:.0} ms (fastest {:.0}); ratio of the medians {:.3}",
+            "{}: ratio of the clock's medians {:.3}; of the CPU's means {:.3}",
             args[0],
-            base.0,
-            base.1,
-            this.0,
-            this.1,
-            this.0 / base.0
+            this / base,
+            this_cpu / base_cpu
         );
+    }
+    let Some(base_test) = std::env::var_os("REGIA_BASE_TEST_BINARY").map(std::path::PathBuf::from)
+    else {
+        return;
+    };
+    let tests = [base_test, std::env::current_exe().expect("this test file")];
+    let args: Vec<String> = [
+        "--exact",
+        "timing::brief_parts_in_this_process",
+        "--ignored",
+        "--nocapture",
+        "--test-threads=1",
+    ]
+    .map(str::to_owned)
+    .to_vec();
+    let parts = |test: &Path| {
+        let (_, stdout) = run(test, &args, true);
+        timing::Parts::read(&stdout).expect("the parts' line")
+    };
+    for test in &tests {
+        parts(test);
+    }
+    let mut times = [Vec::new(), Vec::new()];
+    for _ in 0..rounds {
+        for (samples, test) in times.iter_mut().zip(&tests) {
+            samples.push(parts(test));
+        }
+    }
+    for (name, samples) in ["base", "this"].iter().zip(&mut times) {
+        println!("brief parts {name}: {}", timing::Parts::summary(samples));
     }
 }
 
@@ -577,4 +626,344 @@ fn step_finish_never_asks_orca() {
             .any(is_dispatch)
     );
     assert!(orca_calls(&run).is_empty(), "{:?}", orca_calls(&run));
+}
+
+// ---------- timing (#942): the CPU time of a tree of processes, and the brief's two parts apart ----------
+//
+// Self-contained, so that the same module goes into the base's copy of this file, built apart, for the brief's parts.
+
+mod timing {
+    use std::time::{Duration, Instant};
+
+    /// The variable that makes [`brief_parts_in_this_process`] run: without it, it does nothing.
+    pub const PARTS: &str = "REGIA_TIMING_PARTS";
+
+    /// What the processes of a job cost: the CPU time, user and kernel, in units of 100 ns, and how many processes the job
+    /// has had. `None` where it is not measured: off Windows, or a query that failed.
+    pub struct Cost {
+        pub cpu: Option<u64>,
+        pub processes: Option<u32>,
+    }
+
+    impl Cost {
+        /// The job of this process, less this process's own CPU time: what the processes it started cost.
+        pub fn of_children() -> Cost {
+            let tree = tree();
+            let own = own();
+            Cost {
+                cpu: tree.zip(own).map(|((cpu, _), own)| cpu.saturating_sub(own)),
+                processes: tree.map(|(_, processes)| processes),
+            }
+        }
+
+        /// The job of this process, this process included.
+        pub fn of_tree() -> Cost {
+            let tree = tree();
+            Cost {
+                cpu: tree.map(|(cpu, _)| cpu),
+                processes: tree.map(|(_, processes)| processes),
+            }
+        }
+
+        pub fn since(&self, before: &Cost) -> Cost {
+            Cost {
+                cpu: self.cpu.zip(before.cpu).map(|(a, b)| a.saturating_sub(b)),
+                processes: self
+                    .processes
+                    .zip(before.processes)
+                    .map(|(a, b)| a.saturating_sub(b)),
+            }
+        }
+    }
+
+    /// One run of a binary: its time on the clock, the CPU time of its tree in units of 100 ns, the processes it started,
+    /// itself included, and how many calls the fake `gh` logged.
+    pub struct Sample {
+        pub wall: Duration,
+        pub cpu: Option<u64>,
+        pub processes: Option<u32>,
+        pub gh: usize,
+    }
+
+    fn ms(duration: Duration) -> f64 {
+        duration.as_secs_f64() * 1000.0
+    }
+
+    /// Units of 100 ns in milliseconds.
+    fn ms_of(units: u64) -> f64 {
+        units as f64 / 10_000.0
+    }
+
+    /// The median and the fastest of `values`, sorted in place, or `None` for no value.
+    fn median_fastest<T: Copy + PartialOrd>(values: &mut [T]) -> Option<(T, T)> {
+        values.sort_by(|a, b| a.partial_cmp(b).expect("comparable"));
+        Some((*values.get(values.len() / 2)?, *values.first()?))
+    }
+
+    pub fn median_wall(samples: &mut [Sample]) -> f64 {
+        let mut walls: Vec<f64> = samples.iter().map(|sample| ms(sample.wall)).collect();
+        median_fastest(&mut walls).map_or(f64::NAN, |(median, _)| median)
+    }
+
+    fn range<T: Copy + Ord + std::fmt::Display>(values: impl Iterator<Item = T>) -> String {
+        let values: Vec<T> = values.collect();
+        match (values.iter().min(), values.iter().max()) {
+            (Some(min), Some(max)) if min == max => min.to_string(),
+            (Some(min), Some(max)) => format!("{min}-{max}"),
+            _ => "-".to_owned(),
+        }
+    }
+
+    /// The mean and the standard deviation of `values`, or `None` for no value.
+    fn mean_sd(values: &[f64]) -> Option<(f64, f64)> {
+        if values.is_empty() {
+            return None;
+        }
+        let n = values.len() as f64;
+        let mean = values.iter().sum::<f64>() / n;
+        let variance = values.iter().map(|v| (v - mean).powi(2)).sum::<f64>() / n;
+        Some((mean, variance.sqrt()))
+    }
+
+    /// The CPU time: Windows charges it in ticks of the clock, about 15.6 ms, so its mean says more than its fastest.
+    fn cpu_text(values: &mut [f64]) -> String {
+        let Some((mean, sd)) = mean_sd(values) else {
+            return "cpu not measured".to_owned();
+        };
+        let (median, _) = median_fastest(values).expect("some values");
+        format!("cpu mean {mean:.1} ms (sd {sd:.1}, median {median:.1})")
+    }
+
+    pub fn mean_cpu(samples: &[Sample]) -> f64 {
+        let cpus: Vec<f64> = samples
+            .iter()
+            .filter_map(|sample| sample.cpu.map(ms_of))
+            .collect();
+        mean_sd(&cpus).map_or(f64::NAN, |(mean, _)| mean)
+    }
+
+    /// One line for the samples of a binary: clock and CPU, median and fastest, then processes and calls of `gh` a run.
+    pub fn summary(samples: &mut [Sample]) -> String {
+        let mut walls: Vec<f64> = samples.iter().map(|sample| ms(sample.wall)).collect();
+        let mut cpus: Vec<f64> = samples
+            .iter()
+            .filter_map(|sample| sample.cpu.map(ms_of))
+            .collect();
+        let (median, fastest) = median_fastest(&mut walls).expect("at least one round");
+        format!(
+            "{} rounds; clock median {median:.1} ms (fastest {fastest:.1}); {}; processes a run {}, of which gh {}",
+            samples.len(),
+            cpu_text(&mut cpus),
+            range(samples.iter().filter_map(|sample| sample.processes)),
+            range(samples.iter().map(|sample| sample.gh)),
+        )
+    }
+
+    /// The brief's two parts in one process, as [`brief_parts_in_this_process`] prints them: the queue's time, the
+    /// time of the sections of this machine, their CPU time with that of the processes they start, in units of 100 ns,
+    /// and how many processes they start.
+    pub struct Parts {
+        queue: Duration,
+        machine: Duration,
+        cpu: Option<u64>,
+        processes: Option<u32>,
+    }
+
+    impl Parts {
+        const PREFIX: &str = "brief parts:";
+
+        fn line(&self) -> String {
+            format!(
+                "{} {} {} {} {}",
+                Self::PREFIX,
+                self.queue.as_micros(),
+                self.machine.as_micros(),
+                self.cpu.map_or(-1, |cpu| i64::try_from(cpu).unwrap_or(-1)),
+                self.processes.map_or(-1, i64::from),
+            )
+        }
+
+        pub fn read(stdout: &str) -> Option<Parts> {
+            let line = stdout
+                .lines()
+                .find_map(|line| line.split_once(Self::PREFIX).map(|(_, rest)| rest))?;
+            let numbers: Vec<i64> = line
+                .split_whitespace()
+                .map(|n| n.parse().ok())
+                .collect::<Option<_>>()?;
+            let micros = |n: i64| Duration::from_micros(u64::try_from(n).unwrap_or(0));
+            match numbers[..] {
+                [queue, machine, cpu, processes] => Some(Parts {
+                    queue: micros(queue),
+                    machine: micros(machine),
+                    cpu: u64::try_from(cpu).ok(),
+                    processes: u32::try_from(processes).ok(),
+                }),
+                _ => None,
+            }
+        }
+
+        pub fn summary(parts: &mut [Parts]) -> String {
+            let mut queues: Vec<f64> = parts.iter().map(|part| ms(part.queue)).collect();
+            let mut machines: Vec<f64> = parts.iter().map(|part| ms(part.machine)).collect();
+            let mut cpus: Vec<f64> = parts
+                .iter()
+                .filter_map(|part| part.cpu.map(ms_of))
+                .collect();
+            let (queue, _) = median_fastest(&mut queues).expect("at least one round");
+            let (median, fastest) = median_fastest(&mut machines).expect("at least one round");
+            format!(
+                "{} rounds; queue median {queue:.1} ms; second part clock median {median:.1} ms (fastest {fastest:.1}); \
+                 {}; processes it starts {}",
+                parts.len(),
+                cpu_text(&mut cpus),
+                range(parts.iter().filter_map(|part| part.processes)),
+            )
+        }
+    }
+
+    /// The brief's queue, then the sections of this machine, in this process, with what the test that starts it gave
+    /// it: the second part's time on the clock and, on Windows, the CPU time of the job the harness put this process
+    /// in, which holds the processes the second part starts. Without [`PARTS`] it does nothing: it is run by the
+    /// timing test, in a process of its own, never by hand.
+    #[test]
+    #[ignore = "run by the timing test against the base, in a process of its own"]
+    fn brief_parts_in_this_process() {
+        if std::env::var_os(PARTS).is_none() {
+            return;
+        }
+        let start = Instant::now();
+        let (_, reader) = regia_runtime::load_queue(&regia_core::BriefOptions::default())
+            .expect("the queue reads");
+        let queue = start.elapsed();
+        let before = Cost::of_tree();
+        let start = Instant::now();
+        let sections = reader.read();
+        let machine = start.elapsed();
+        let cost = Cost::of_tree().since(&before);
+        std::hint::black_box(sections);
+        let parts = Parts {
+            queue,
+            machine,
+            cpu: cost.cpu,
+            processes: cost.processes,
+        };
+        println!("{}", parts.line());
+    }
+
+    pub use os::enter_a_job;
+    use os::{own, tree};
+
+    #[cfg(windows)]
+    mod os {
+        use std::ffi::c_void;
+
+        /// `JOBOBJECT_BASIC_ACCOUNTING_INFORMATION`.
+        #[repr(C)]
+        #[derive(Default)]
+        struct Accounting {
+            total_user: i64,
+            total_kernel: i64,
+            this_period_user: i64,
+            this_period_kernel: i64,
+            page_faults: u32,
+            total_processes: u32,
+            active_processes: u32,
+            terminated_processes: u32,
+        }
+
+        #[repr(C)]
+        #[derive(Default, Clone, Copy)]
+        struct FileTime {
+            low: u32,
+            high: u32,
+        }
+
+        impl FileTime {
+            fn units(self) -> u64 {
+                (u64::from(self.high) << 32) | u64::from(self.low)
+            }
+        }
+
+        /// `JobObjectBasicAccountingInformation`.
+        const BASIC_ACCOUNTING: i32 = 1;
+
+        #[link(name = "kernel32")]
+        unsafe extern "system" {
+            fn CreateJobObjectW(attributes: *const c_void, name: *const u16) -> *mut c_void;
+            fn AssignProcessToJobObject(job: *mut c_void, process: *mut c_void) -> i32;
+            fn QueryInformationJobObject(
+                job: *mut c_void,
+                class: i32,
+                info: *mut c_void,
+                length: u32,
+                returned: *mut u32,
+            ) -> i32;
+            fn GetCurrentProcess() -> *mut c_void;
+            fn GetProcessTimes(
+                process: *mut c_void,
+                creation: *mut FileTime,
+                exit: *mut FileTime,
+                kernel: *mut FileTime,
+                user: *mut FileTime,
+            ) -> i32;
+        }
+
+        /// Puts this process in a job of its own, nested in the one it is in, if any. The handle is left open for the
+        /// life of the process.
+        pub fn enter_a_job() {
+            // SAFETY: a job created here, and the pseudo handle of this process, which needs no closing.
+            unsafe {
+                let job = CreateJobObjectW(std::ptr::null(), std::ptr::null());
+                assert!(!job.is_null(), "{}", std::io::Error::last_os_error());
+                assert!(
+                    AssignProcessToJobObject(job, GetCurrentProcess()) != 0,
+                    "{}",
+                    std::io::Error::last_os_error()
+                );
+            }
+        }
+
+        /// The CPU time of every process the job of this process has had, the ended ones too, and how many: with no
+        /// handle the query is on the job this process is in, the innermost one.
+        pub fn tree() -> Option<(u64, u32)> {
+            let mut info = Accounting::default();
+            let size = u32::try_from(size_of::<Accounting>()).expect("a small struct");
+            // SAFETY: a struct of the size given, written by the call.
+            let done = unsafe {
+                QueryInformationJobObject(
+                    std::ptr::null_mut(),
+                    BASIC_ACCOUNTING,
+                    (&raw mut info).cast(),
+                    size,
+                    std::ptr::null_mut(),
+                )
+            };
+            let cpu = u64::try_from(info.total_user.checked_add(info.total_kernel)?).ok()?;
+            (done != 0).then_some((cpu, info.total_processes))
+        }
+
+        /// This process's own CPU time, user and kernel.
+        pub fn own() -> Option<u64> {
+            let mut times = [FileTime::default(); 4];
+            let [creation, exit, kernel, user] = &mut times;
+            // SAFETY: the pseudo handle of this process and four structs written by the call.
+            let done =
+                unsafe { GetProcessTimes(GetCurrentProcess(), creation, exit, kernel, user) };
+            (done != 0).then(|| times[2].units() + times[3].units())
+        }
+    }
+
+    #[cfg(not(windows))]
+    mod os {
+        pub fn enter_a_job() {}
+
+        pub fn tree() -> Option<(u64, u32)> {
+            None
+        }
+
+        pub fn own() -> Option<u64> {
+            None
+        }
+    }
 }

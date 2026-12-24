@@ -15,9 +15,11 @@ mod windows {
     use std::os::windows::process::CommandExt;
     use std::process::{Child, Command};
 
-    use windows_sys::Win32::Foundation::INVALID_HANDLE_VALUE;
-    use windows_sys::Win32::System::Diagnostics::ToolHelp::{
-        CreateToolhelp32Snapshot, TH32CS_SNAPTHREAD, THREADENTRY32, Thread32First, Thread32Next,
+    use windows_sys::Win32::Foundation::{ERROR_NO_MORE_ITEMS, ERROR_SUCCESS};
+    use windows_sys::Win32::System::Diagnostics::ProcessSnapshotting::{
+        HPSS, HPSSWALK, PSS_CAPTURE_THREADS, PSS_THREAD_ENTRY, PSS_THREAD_FLAGS_TERMINATED,
+        PSS_WALK_THREADS, PssCaptureSnapshot, PssFreeSnapshot, PssWalkMarkerCreate,
+        PssWalkMarkerFree, PssWalkSnapshot,
     };
     use windows_sys::Win32::System::JobObjects::{
         AssignProcessToJobObject, CreateJobObjectW, JOB_OBJECT_LIMIT_BREAKAWAY_OK,
@@ -25,8 +27,8 @@ mod windows {
         JobObjectExtendedLimitInformation, SetInformationJobObject, TerminateJobObject,
     };
     use windows_sys::Win32::System::Threading::{
-        GetProcessIdOfThread, OpenThread, ResumeThread, THREAD_QUERY_LIMITED_INFORMATION,
-        THREAD_SUSPEND_RESUME,
+        GetCurrentProcess, GetProcessIdOfThread, OpenThread, ResumeThread,
+        THREAD_QUERY_LIMITED_INFORMATION, THREAD_SUSPEND_RESUME,
     };
 
     /// The release app has no console: without this flag every program would flash a window.
@@ -131,57 +133,118 @@ mod windows {
     }
 
     /// Starts the main thread of a program created suspended. `std` gives no handle to it, so it is
-    /// found by its owner among the threads of the system: a program that never ran has only that
-    /// one, and all of them are resumed.
+    /// found among the threads of the program: one that never ran has only that one, and all of them
+    /// are resumed.
     fn resume(child: &Child) -> io::Result<()> {
-        let pid = child.id();
-        // SAFETY: Win32 calls on handles this function owns from their creation (the snapshot and
-        // each thread, closed on drop), and on a `THREADENTRY32` whose size is set as the API
-        // requires. The program is alive and suspended, so its process id is not reused.
-        unsafe {
-            let raw = CreateToolhelp32Snapshot(TH32CS_SNAPTHREAD, 0);
-            if raw == INVALID_HANDLE_VALUE {
-                return Err(io::Error::last_os_error());
-            }
-            let snapshot = OwnedHandle::from_raw_handle(raw);
-            let mut entry = THREADENTRY32 {
-                dwSize: u32::try_from(size_of::<THREADENTRY32>()).expect("a small struct"),
-                ..THREADENTRY32::default()
-            };
-            let mut resumed = false;
-            let mut more = Thread32First(snapshot.as_raw_handle(), &mut entry) != 0;
-            while more {
-                if entry.th32OwnerProcessID == pid {
-                    let raw = OpenThread(
-                        THREAD_SUSPEND_RESUME | THREAD_QUERY_LIMITED_INFORMATION,
-                        0,
-                        entry.th32ThreadID,
-                    );
-                    if raw.is_null() {
-                        return Err(io::Error::last_os_error());
-                    }
-                    let thread = OwnedHandle::from_raw_handle(raw);
-                    // A thread id can be reused between the snapshot and the open: only a thread
-                    // that still belongs to the program is resumed.
-                    if GetProcessIdOfThread(thread.as_raw_handle()) == pid {
-                        match ResumeThread(thread.as_raw_handle()) {
-                            u32::MAX => return Err(io::Error::last_os_error()),
-                            // Someone else holds it suspended too: it would not run.
-                            0 | 1 => resumed = true,
-                            _ => {
-                                return Err(io::Error::other(
-                                    "the program is still suspended by another",
-                                ));
-                            }
-                        }
-                    }
+        let mut resumed = false;
+        for id in threads_of(child)? {
+            // SAFETY: Win32 calls on a thread handle this block owns from its creation, closed on
+            // drop.
+            let suspended = unsafe {
+                let raw = OpenThread(
+                    THREAD_SUSPEND_RESUME | THREAD_QUERY_LIMITED_INFORMATION,
+                    0,
+                    id,
+                );
+                if raw.is_null() {
+                    return Err(io::Error::last_os_error());
                 }
-                more = Thread32Next(snapshot.as_raw_handle(), &mut entry) != 0;
+                let thread = OwnedHandle::from_raw_handle(raw);
+                // A thread id can be reused between the snapshot and the open: only a thread that
+                // still belongs to the program is resumed.
+                if GetProcessIdOfThread(thread.as_raw_handle()) != child.id() {
+                    continue;
+                }
+                match ResumeThread(thread.as_raw_handle()) {
+                    u32::MAX => return Err(io::Error::last_os_error()),
+                    count => count,
+                }
+            };
+            if suspended > 1 {
+                // Someone else holds it suspended too: it would not run.
+                return Err(io::Error::other(
+                    "the program is still suspended by another",
+                ));
             }
-            if resumed {
-                Ok(())
-            } else {
-                Err(io::Error::other("the program has no thread to start"))
+            resumed = true;
+        }
+        if resumed {
+            Ok(())
+        } else {
+            Err(io::Error::other("the program has no thread to start"))
+        }
+    }
+
+    /// The ids of the program's threads that have not ended, from a snapshot of that process alone.
+    /// `CreateToolhelp32Snapshot` copies every thread of the system, whatever process it is asked
+    /// about: about 100 ms of CPU a start with 11,000 threads (#948).
+    fn threads_of(child: &Child) -> io::Result<Vec<u32>> {
+        /// These functions return their error, and do not set the last one.
+        fn check(code: u32) -> io::Result<()> {
+            match code {
+                ERROR_SUCCESS => Ok(()),
+                code => Err(io::Error::from_raw_os_error(code.cast_signed())),
+            }
+        }
+
+        struct Snapshot(HPSS);
+
+        impl Drop for Snapshot {
+            fn drop(&mut self) {
+                // SAFETY: a snapshot this process captured, freed once. The process it is freed in
+                // is the one that holds it, not the one it was taken of.
+                unsafe {
+                    PssFreeSnapshot(GetCurrentProcess(), self.0);
+                }
+            }
+        }
+
+        struct Marker(HPSSWALK);
+
+        impl Drop for Marker {
+            fn drop(&mut self) {
+                // SAFETY: a marker this process created, freed once.
+                unsafe {
+                    PssWalkMarkerFree(self.0);
+                }
+            }
+        }
+
+        let mut raw: HPSS = std::ptr::null_mut();
+        // SAFETY: the process handle, which `child` keeps open, has every right; the call writes the
+        // snapshot's handle to `raw`. Without `PSS_CAPTURE_THREAD_CONTEXT` it reads no context, so
+        // it takes no context flags.
+        check(unsafe {
+            PssCaptureSnapshot(child.as_raw_handle(), PSS_CAPTURE_THREADS, 0, &mut raw)
+        })?;
+        let snapshot = Snapshot(raw);
+        let mut raw: HPSSWALK = std::ptr::null_mut();
+        // SAFETY: no allocator means the default one; the call writes the marker's handle to `raw`.
+        check(unsafe { PssWalkMarkerCreate(std::ptr::null(), &mut raw) })?;
+        let marker = Marker(raw);
+
+        let size = u32::try_from(size_of::<PSS_THREAD_ENTRY>()).expect("a small struct");
+        let mut threads = Vec::new();
+        loop {
+            let mut entry = PSS_THREAD_ENTRY::default();
+            // SAFETY: the snapshot and the marker are open, and `entry` is the struct this class of
+            // information is written to, with its size.
+            let code = unsafe {
+                PssWalkSnapshot(
+                    snapshot.0,
+                    PSS_WALK_THREADS,
+                    marker.0,
+                    (&raw mut entry).cast(),
+                    size,
+                )
+            };
+            if code == ERROR_NO_MORE_ITEMS {
+                return Ok(threads);
+            }
+            check(code)?;
+            // An ended program keeps its thread in the list, and resuming that one would succeed.
+            if entry.Flags & PSS_THREAD_FLAGS_TERMINATED == 0 {
+                threads.push(entry.ThreadId);
             }
         }
     }
@@ -200,11 +263,12 @@ mod windows {
         use windows_sys::Win32::Foundation::{WAIT_OBJECT_0, WAIT_TIMEOUT};
         use windows_sys::Win32::System::JobObjects::IsProcessInJob;
         use windows_sys::Win32::System::Threading::{
-            OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SYNCHRONIZE, PROCESS_TERMINATE,
-            TerminateProcess, WaitForSingleObject,
+            OpenProcess, OpenThread, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SYNCHRONIZE,
+            PROCESS_TERMINATE, SuspendThread, THREAD_SUSPEND_RESUME, TerminateProcess,
+            WaitForSingleObject,
         };
 
-        use super::{Child, Command, Tree, prepare, spawn_detached};
+        use super::{Child, Command, Tree, prepare, spawn_detached, threads_of};
         use crate::run::new_command;
 
         const ROLE: &str = "REGIA_TREE_TEST_ROLE";
@@ -393,6 +457,57 @@ mod windows {
             child.wait().expect("the program is reaped");
             thread::sleep(PREEMPTED);
             assert!(!marker.exists(), "a killed program ran");
+        }
+
+        /// A program that cannot be started is an error, on both ways to adopt it: one that something
+        /// else holds suspended too, and one that ended before its adoption.
+        #[test]
+        fn a_program_that_cannot_start_is_an_error() {
+            let start = || {
+                let mut command = this_binary("sleeper");
+                prepare(&mut command);
+                command
+                    .stdin(Stdio::null())
+                    .stdout(Stdio::null())
+                    .stderr(Stdio::null());
+                command.spawn().expect("the program starts")
+            };
+            let adoptions: [fn(&Child) -> std::io::Result<()>; 2] = [
+                |child| Tree::adopt(child).map(drop),
+                |child| Tree::adopt_detached(child).map(drop),
+            ];
+            for adopt in adoptions {
+                let mut child = start();
+                // It ends the program if an assertion fails: nothing else ends a suspended one.
+                let _watched = Watched::open(child.id());
+                let threads = threads_of(&child).expect("the threads are read");
+                assert_eq!(threads.len(), 1, "a program that never ran has one thread");
+                // SAFETY: OpenThread takes plain values; the handle it returns is owned from here, and
+                // suspended while it is open.
+                unsafe {
+                    let raw = OpenThread(THREAD_SUSPEND_RESUME, 0, threads[0]);
+                    assert!(!raw.is_null(), "{}", std::io::Error::last_os_error());
+                    let thread = OwnedHandle::from_raw_handle(raw);
+                    assert_eq!(SuspendThread(thread.as_raw_handle()), 1);
+                }
+                let error = adopt(&child).expect_err("the program does not run");
+                assert!(
+                    error.to_string().contains("still suspended by another"),
+                    "{error}"
+                );
+                child.kill().expect("a suspended program can be killed");
+                child.wait().expect("the program is reaped");
+
+                let mut child = start();
+                child.kill().expect("a suspended program can be killed");
+                child.wait().expect("the program is reaped");
+                adopt(&child).expect_err("an ended program does not start");
+                let threads = threads_of(&child).expect("the threads are read");
+                assert!(
+                    threads.is_empty(),
+                    "an ended program has no thread to start"
+                );
+            }
         }
 
         /// #460/V9: a session started with `spawn_detached` by a caller in a job that allows
