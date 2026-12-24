@@ -33,7 +33,7 @@ const SETTLE: Duration = Duration::from_secs(1);
 
 /// What the build for measuring can take from the app on purpose (`app/src-tauri/src/measure.rs`).
 const HANDICAPS: [&str; 3] = [
-    "MEASURE_SLOW_START_MS",
+    "MEASURE_SLOW_PAGE_MS",
     "MEASURE_SLOW_BRIEF_MS",
     "MEASURE_BALLAST_MB",
 ];
@@ -344,28 +344,23 @@ pub fn launch_cli(cli: &Path) -> Result<f64, String> {
         .ok_or(format!("the command line ended with {status}"))
 }
 
-/// What `--sanity` takes from the app: a second at its start, one more before the brief is read, and 100 MB.
-const SLOW_START_MS: u64 = 1000;
-const SLOW_BRIEF_MS: u64 = 1000;
+/// What `--sanity` takes from the app, each from launches of its own: a second and 100 MB before its page, and a second
+/// before its brief.
+const SLOW_MS: u64 = 1000;
 const BALLAST_MB: u64 = 100;
 /// How far from the known amount the difference may fall.
 const TOLERANCE: f64 = 0.25;
 const SANITY_RUNS: usize = 5;
 
-/// The known slowdown: launches of the app as it is and of the same app with the handicaps, one after the other, so a
-/// load that changes falls on both. The medians must differ by about what was taken; if they do not, the numbers of
-/// this tool on this machine do not count.
+/// The known slowdown: launches of the app as it is and of the same app with a handicap, in turn, so a load that
+/// changes falls on all. The medians must differ by about what was taken; if they do not, the numbers of this tool on
+/// this machine do not count.
 pub fn sanity(session: &Session) -> Result<ExitCode, String> {
     let tracker = match &session.options.home {
         Some(home) => Tracker::Real(home.clone()),
         None => Tracker::Fixture,
     };
     let bench = Bench::new(session.app()?, tracker)?;
-    let handicaps = [
-        (HANDICAPS[0], SLOW_START_MS),
-        (HANDICAPS[1], SLOW_BRIEF_MS),
-        (HANDICAPS[2], BALLAST_MB),
-    ];
     let one = |handicaps: &[(&str, u64)]| -> Result<[f64; 3], String> {
         let mut run = bench.start(handicaps)?;
         let page = run.wait("page")?;
@@ -380,36 +375,26 @@ pub fn sanity(session: &Session) -> Result<ExitCode, String> {
     one(&[])?;
     let runs = session.options.runs.unwrap_or(SANITY_RUNS);
     let mut load = Load::start();
-    let (mut plain, mut slowed) = (Vec::new(), Vec::new());
+    let (mut plain, mut page, mut brief) = (Vec::new(), Vec::new(), Vec::new());
     for _ in 0..runs {
         plain.push(one(&[])?);
-        slowed.push(one(&handicaps)?);
+        page.push(one(&[(HANDICAPS[0], SLOW_MS), (HANDICAPS[2], BALLAST_MB)])?);
+        brief.push(one(&[(HANDICAPS[1], SLOW_MS)])?);
         load.look();
     }
-    let load = load.end();
-    println!("load: {load}");
+    println!("load: {}", load.end());
     println!(
         "\n| The app with | Expected | Seen | Medians, n {runs} each | |\n|---|---|---|---|---|"
     );
     let mut passed = true;
-    for (at, what, unit, expected) in [
-        (
-            0,
-            format!("{SLOW_START_MS} ms more at its start, on T1"),
-            "ms",
-            SLOW_START_MS,
-        ),
-        (
-            1,
-            format!("{SLOW_BRIEF_MS} ms more before the brief too, on T2"),
-            "ms",
-            SLOW_START_MS + SLOW_BRIEF_MS,
-        ),
-        (2, format!("{BALLAST_MB} MB more, on T3"), "MB", BALLAST_MB),
+    for (at, what, unit, expected, slowed) in [
+        (0, "its page late, on T1", "ms", SLOW_MS, &page),
+        (1, "its brief late, on T2", "ms", SLOW_MS, &brief),
+        (2, "more memory, on T3", "MB", BALLAST_MB, &page),
     ] {
         let of =
             |series: &[[f64; 3]]| median(&series.iter().map(|run| run[at]).collect::<Vec<_>>());
-        let (before, after) = (of(&plain), of(&slowed));
+        let (before, after) = (of(&plain), of(slowed));
         let ok = about(after - before, expected as f64);
         passed &= ok;
         println!(

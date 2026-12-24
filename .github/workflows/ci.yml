@@ -320,7 +320,7 @@ jobs:
           mkdir -p target/without
           cp target/release/regia-app target/without/
           cargo build --release --locked -p regia-app --features measure
-          cargo build --locked -p regia-conformance --bins
+          cargo build --locked -p regia-cli -p regia-conformance --bins
       - name: The feature's call is in the build for measuring and not in the other
         run: |
           grep -aq measure_mark target/release/regia-app
