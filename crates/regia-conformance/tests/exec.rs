@@ -23,6 +23,9 @@ const PROBE: &str = env!("CARGO_BIN_EXE_probe");
 const FAKE_GH: &str = env!("CARGO_BIN_EXE_fake-gh");
 const STORE_PROBE: &str = env!("CARGO_BIN_EXE_store-probe");
 
+/// How long the probe lives in `tree` mode (`LIFE` in `src/bin/probe.rs`).
+const PROBE_LIFE: Duration = Duration::from_secs(120);
+
 /// The hostile values of V11.
 const HOSTILE: [&str; 16] = [
     "-x",
@@ -758,29 +761,51 @@ fn the_harness_keeps_the_allow_list_and_ends_a_driven_run() {
 
 /// Rule 6: on the deadline the whole tree dies, grandchild included.
 ///
-/// The probe in `tree` mode never ends on its own, so the deadline is the only way out of the run: nothing
-/// races it, and the outcome is `TimedOut` or the run is wrong. Two things in this test did race, on a
-/// machine too busy to start two processes inside the deadline (#648: reproduced by running the test at idle
-/// priority beside busy processes):
+/// The probe in `tree` mode does not end before two minutes, far past any deadline here, so the deadline is the
+/// only way out of the run: nothing races it, and the outcome is `TimedOut` or the run is wrong. A run that
+/// ignored the deadline returns when the probe ends, and fails the test then, instead of hanging it until the
+/// job's own limit (#657). Two things in this test did race, on a machine too busy to start two processes inside
+/// the deadline (#648: reproduced by running the test at idle priority beside busy processes):
 ///
-/// - The grandchild may not have written its first beat when the deadline kills the tree. Then there is
-///   nothing to say about it: the attempt proves nothing, and it is made again with a deadline twice as long.
-///   The deadline grows only when that condition is missing, never otherwise.
+/// - The grandchild may not have started when the deadline kills the tree, and a fixed deadline lost that race
+///   on a starved machine even at 32 s. The probe now says when the grandchild has started: it creates its ready
+///   file after the grandchild's first beat. `regia-exec` counts a deadline from the launch, so the test first
+///   measures, with no deadline to race, how long the signal takes on the machine as it is, and gives the run
+///   twice that, and never less than two seconds. An attempt without the signal has nothing to say about the
+///   grandchild and is made again with a deadline twice as long, up to half the probe's life.
 /// - A bound on the elapsed time (the old `< 10 s`) measures how busy the machine is. What the deadline owes
-///   is not to return early, and that is checked exactly: a run that ignored the deadline would not return
-///   at all, since the probe never ends.
+///   is not to return early, and that is checked exactly.
 #[test]
 fn a_deadline_kills_the_whole_tree() {
     let dir = scratch("tree");
-    let mut deadline = Duration::from_secs(2);
-    let beat = loop {
-        // A beat file for each attempt: nothing an earlier attempt left can pass for this one.
-        let beat = dir.join(format!("beat-{}", deadline.as_secs()));
-        let started = Instant::now();
-        let outcome = probe_as(Program::Orca)
+    let tree = |beat: &Path, ready: &Path| {
+        probe_as(Program::Orca)
             .launch(Args::new(), &dir)
             .env("REGIA_PROBE_MODE", "tree")
-            .env("REGIA_PROBE_BEAT", &beat)
+            .env("REGIA_PROBE_BEAT", beat)
+            .env("REGIA_PROBE_READY", ready)
+    };
+    let ready = dir.join("ready-measure");
+    let started = Instant::now();
+    let measured =
+        harness::start(tree(&dir.join("beat-measure"), &ready)).expect("the probe starts");
+    while !ready.exists() {
+        assert!(
+            started.elapsed() < PROBE_LIFE / 2,
+            "the grandchild never started, in {:?} with no deadline",
+            PROBE_LIFE / 2
+        );
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    let took = started.elapsed();
+    drop(measured);
+    let mut deadline = (took * 2).max(Duration::from_secs(2));
+    let beat = loop {
+        // A beat file and a ready file for each attempt: nothing an earlier attempt left can pass for this one.
+        let beat = dir.join(format!("beat-{}", deadline.as_millis()));
+        let ready = dir.join(format!("ready-{}", deadline.as_millis()));
+        let started = Instant::now();
+        let outcome = tree(&beat, &ready)
             .limits(Limits {
                 timeout: deadline,
                 ..Limits::default()
@@ -794,12 +819,12 @@ fn a_deadline_kills_the_whole_tree() {
             started.elapsed() >= deadline,
             "the run returned before its deadline"
         );
-        if fs::metadata(&beat).is_ok_and(|beat| beat.len() > 0) {
+        if ready.exists() {
             break beat;
         }
         assert!(
-            deadline < Duration::from_secs(32),
-            "the grandchild never started, in a deadline of {deadline:?}"
+            deadline * 2 <= PROBE_LIFE / 2,
+            "the grandchild never started, in a deadline of {deadline:?} (it took {took:?} with none)"
         );
         deadline *= 2;
     };

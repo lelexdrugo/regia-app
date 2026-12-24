@@ -91,7 +91,13 @@ export async function launch({ width, height, profiles, binary = findChrome(), h
     chrome.kill();
     await Promise.race([exited, sleep(10_000)]);
     await sleep(300);
-    rmSync(profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+    // A busy Windows can still deny the deletion after the retries (EPERM). A profile left behind says nothing
+    // about the interface, so it is a warning and the proofs' outcome stays what it was (#657).
+    try {
+      rmSync(profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+    } catch (error) {
+      console.warn(`warning: the browser's profile ${profile} was not deleted: ${error.message}`);
+    }
   };
   const page = await attach(port, { browser: binary, close });
   if (!headed) {

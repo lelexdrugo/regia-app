@@ -20,7 +20,7 @@
 
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::time::{Duration, Instant};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use regia_conformance::{
     Case, CliRun, FIXTURE_NOW, Recorded, fixed_now_driver, fixture_for_python, fixture_for_rust,
@@ -214,36 +214,104 @@ fn every_write_case_natively_gives_the_prototype_s_outcome() {
     }
 }
 
+/// The pause of T11 between the two writes of a closing status.
+const PAUSE: Duration = Duration::from_secs(3);
+
+/// How a write of the status is in the fake `gh`'s calls log.
+const STATUS_WRITE: &str = "mutation updateProjectV2ItemFieldValue";
+
+/// The calls a run made to the fake `gh`, each with the instant it came, as the fake stamps them (#657).
+fn stamps(run: &CliRun) -> Vec<(String, SystemTime)> {
+    let text = fs::read_to_string(run.state.join("fake-gh").join("stamps.jsonl"))
+        .expect("the fake's stamps");
+    text.lines()
+        .map(|line| {
+            let stamp: Value = serde_json::from_str(line).expect("a stamp is JSON");
+            let at = stamp["at_us"].as_u64().expect("its instant");
+            let call = stamp["call"].as_str().expect("its call").to_owned();
+            (call, UNIX_EPOCH + Duration::from_micros(at))
+        })
+        .collect()
+}
+
+fn updates(run: &CliRun) -> usize {
+    run.writes
+        .iter()
+        .filter(|write| write["mutation"] == "updateProjectV2ItemFieldValue")
+        .count()
+}
+
 /// T11: done writes the status, waits three seconds, and writes it again; a status that does not close
 /// writes it once, without the pause.
+///
+/// Both halves read when each call to `gh` came, as the fake stamps it, and not how long the command took with
+/// its fixture: on a busy machine a command without any pause took more than three seconds (#657).
+/// - The pause sits between the two writes of the status, so the second came three seconds or more after the
+///   first. A busy machine only makes that gap longer.
+/// - Without closing, no place in the run has a gap of three seconds: between two calls, or between the last call
+///   and the end of the run, where a pause after the only write would be. A busy machine can stretch a gap past
+///   three seconds without a pause, so each place is judged on its shortest gap in up to five attempts, which
+///   make the same calls. A pause sits at one place and stretches it in every attempt, so the test fails after
+///   the fifth. It still reads a clock: on a machine starved to a ninth of a CPU the gaps between two calls
+///   passed three seconds without any pause (#657).
 #[test]
 fn a_closing_status_is_written_again_after_three_seconds() {
-    let started = Instant::now();
     let done = native("native-t11-done", &Case::named("status-done"));
-    let took = started.elapsed();
     assert_eq!(done.exit, Some(0), "{}", done.stderr);
-    let updates = |run: &CliRun| {
-        run.writes
-            .iter()
-            .filter(|write| write["mutation"] == "updateProjectV2ItemFieldValue")
-            .count()
-    };
     assert_eq!(updates(&done), 2);
+    let writes: Vec<SystemTime> = stamps(&done)
+        .into_iter()
+        .filter(|(call, _)| call == STATUS_WRITE)
+        .map(|(_, at)| at)
+        .collect();
+    let [first, second] = writes[..] else {
+        panic!("two writes of the status in the stamps: {writes:?}");
+    };
+    let gap = second.duration_since(first).unwrap_or_default();
     assert!(
-        took >= Duration::from_secs(3),
-        "the second write came after {took:?}"
+        gap >= PAUSE,
+        "the second write came {gap:?} after the first"
     );
-    let started = Instant::now();
-    let approved = native("native-t11-approved", &Case::named("status-approved-text"));
-    assert_eq!(
-        (approved.exit, updates(&approved)),
-        (Some(0), 1),
-        "{}",
-        approved.stderr
-    );
-    assert!(
-        started.elapsed() < Duration::from_secs(3),
-        "no pause without closing"
+    // For each place in the run (between two calls, or after the last), the shortest gap seen there.
+    let mut shortest: Vec<Duration> = Vec::new();
+    let mut calls: Option<Vec<String>> = None;
+    for attempt in 1..=5 {
+        let approved = native(
+            &format!("native-t11-approved-{attempt}"),
+            &Case::named("status-approved-text"),
+        );
+        let ended = SystemTime::now();
+        assert_eq!(
+            (approved.exit, updates(&approved)),
+            (Some(0), 1),
+            "{}",
+            approved.stderr
+        );
+        let (names, mut instants): (Vec<String>, Vec<SystemTime>) =
+            stamps(&approved).into_iter().unzip();
+        assert!(!instants.is_empty(), "the run called gh");
+        assert_eq!(
+            calls.get_or_insert_with(|| names.clone()),
+            &names,
+            "every attempt makes the same calls"
+        );
+        instants.push(ended);
+        let gaps = instants
+            .windows(2)
+            .map(|pair| pair[1].duration_since(pair[0]).unwrap_or_default());
+        if shortest.is_empty() {
+            shortest = gaps.collect();
+        } else {
+            for (seen, gap) in shortest.iter_mut().zip(gaps) {
+                *seen = (*seen).min(gap);
+            }
+        }
+        if shortest.iter().all(|gap| *gap < PAUSE) {
+            return;
+        }
+    }
+    panic!(
+        "no pause without closing: a place in the run had a gap of three seconds or more in every attempt, the shortest at each place {shortest:?}"
     );
 }
 
