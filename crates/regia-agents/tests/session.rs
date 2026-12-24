@@ -64,7 +64,7 @@ fn a_start_that_fails_before_any_effect_holds_nothing() {
 #[test]
 fn the_terminal_gets_the_agent_and_the_folder_and_no_prompt() {
     let trial = Trial::new("session-terminal");
-    std::fs::copy(common::fake(), trial.bin.join(exe("terminal"))).expect("the fake terminal");
+    common::place_fake(&trial.bin.join(exe("terminal")));
     let agent = trial.pin(Program::Claude, "claude");
     let terminal = trial.pin(Program::Terminal, "terminal");
     for (system, n) in [(System::Windows, 0), (System::Linux, 1), (System::MacOs, 2)] {
