@@ -45,9 +45,37 @@ Of the two commands of the facade's engine (#440), `lock renew` is in its group 
   other fails with a sentence that says so. `REGIA_ENGINE` forces one side ([Variables](#variables)). The commands
   with no line in the table (`agents show`, `launch`, `policy`, `workers`, `controller run`, `moviola`,
   `self-update`) run only in the binary.
-- **Data are never translated.** Project ids, report names, the providers `claude` and `codex`, the windows
-  `5h` and `7d`, and every sentence of the prototype (`reason`, `why`, `text`, `note`) pass as they are, in the
-  prototype's language. The table translates by shape, not by name (`conformita.md` §8.4).
+- **Data are never translated.** Project ids, report names, the providers `claude` and `codex`, the windows `5h` and
+  `7d`, and every sentence of the prototype (`reason`, `why`, `text`, `note`) pass as they are, in the prototype's
+  language. The table translates by shape, not by name (`conformita.md` §8.4). Natively, the `reason` of `lock`,
+  `lease`, `step` and `checkpoint` is the binary's own sentence, in English (see each section), but for what it
+  quotes: git's last line, in git's language, and an error of the app's anchor, in the user's.
+- **Text without `--json`.** Natively, the text holds the contract's keys and ids and the catalog's words, not the
+  prototype's sentences, except where they are data: the text and the reason of a finding (`check`, `step finish`) and
+  the diagram of `plan --mermaid`. `lock`, `lease acquire`, `lease heartbeat`, `lease release`, `step` and
+  `checkpoint` print their JSON as `key: value` lines, one leaf a line, in the keys' alphabetical order: a nested key
+  after its parents and a dot (`current.holder: a`), null or an empty object as `-`, a list as JSON (`dossier.files:
+  [".regia/stato.md"]`). `step finish` prints its checks between the other keys and `dossier.*`: a summary line, then
+  the first three findings, a line each, and how many more there are; one line when there are none or the checks could
+  not run. `projects`, `task list`, `task show` and `lease list` print a line per item, as their sections say. A line
+  of the catalog, such as `(nothing)` for an empty list, is in the user's language (`REGIA_LANG`, then the system's
+  locale).
+- **The activity log.** A native command that touches a project or a task appends a line to the prototype's log of
+  what sessions work on, which the moviola reads to split a session into stretches: `lock acquire`, `renew`,
+  `release`; `lease acquire`, `heartbeat`, `release`; `step start`, `renew`, `finish`; `comment`; `declare`; `project
+  new`; `task new`, `status`, `maturity`, `block`, `unblock`, `parent`, `move`. The reads, `lock status`, `lease
+  list`, `checkpoint`, `project set` and `project mirror` write none. The line is written once the arguments pass the
+  checks of the prototype's parser and, for a tracker command, once `tracker.json` is read, before the command runs: a
+  refusal or a failure after that still leaves it (but `declare` checks the project's id before it writes). It goes to
+  `dichiarazioni/<session>.<pid>.jsonl` in the state folder, one file per session and process, only appended to until
+  the controller's maintenance merges the quiet ones into a file a month (`compattate-YYYY-MM.jsonl`), as a JSON
+  object in the prototype's words: `v` (1), `ts` (to the second), `sessione` and `agente` (the first id set among
+  `CLAUDE_CODE_SESSION_ID`, `ORCA_AGENT_SESSION_ID` and `CODEX_THREAD_ID`, and its key, `claude`, `orca` or `codex`),
+  each id set under its key, `progetto` and `task` when the command names them, `comando` (the prototype's command:
+  `lease prendi`, `commento`), and `ruolo`: `orchestratore` for `step`, else `--role` of `declare` or `REGIA_RUOLO`,
+  when set. Never a body, a title or a spec. Without a session id, or when the line cannot be written, nothing is
+  recorded and the command does not change; with `REGIA_DEBUG` set, a line on stderr says so. Only
+  [`declare`](#declare) fails then.
 - **An unknown key or value fails closed.** A key or an enum value the table does not list is an error,
   exit 1, never a key passed through in Italian.
 - **Values of options** pass as they are unless the table names an enum for them. A value never starts with a
@@ -78,7 +106,7 @@ in Python past v0.1, uses 3 for *nothing to do*. The facade passes every exit co
 | `REGIA_ENGINE` | `python` runs the command on the prototype, `rust` in the binary; another value is an error | #440, new value `rust` |
 | `REGIA_NOW` | the instant the product's clock reads, ISO 8601 with its offset; set by the harness to the fixtures' instant, `2026-01-10T09:00:00Z` | new: the harness sets it on every run of a recorded case (not on the live comparison, which keeps the real clock), and the native `lock`, `lease`, `step`, `checkpoint` (the date of its commit too), `policy`, `brief`, `dailies start`, `controller run` and `moviola` read it |
 | `REGIA_TODAY` | the day the brief counts due dates from | existing |
-| `REGIA_HOME`, `REGIA_RUNTIME`, `REGIA_PYTHON`, `REGIA_CLAUDE_CREDENTIALS`, `REGIA_CODEX_AUTH` | the prototype's, unchanged | prototype |
+| `REGIA_HOME`, `REGIA_RUNTIME`, `REGIA_PYTHON`, `REGIA_CLAUDE_CREDENTIALS`, `REGIA_CODEX_AUTH`, `REGIA_RUOLO`, `REGIA_DEBUG` | the prototype's, unchanged | prototype |
 | `MOVIOLA_ATTIVITA`, `MOVIOLA_PROGETTI` | the raw activity store's folder and the projects' registry of [`moviola consolidate`](#moviola-consolidate) | prototype, kept by #491 (Decision A) |
 | `MOVIOLA_TASKS`, `MOVIOLA_ORE_STALLO`, `MOVIOLA_TETTO_ROUND` | the issues' file, the hours of a stall and the cap of rounds of [`moviola due` and `collect`](#moviola-due-moviola-collect-moviola-record-and-moviola-commit) | prototype, kept by #492 as a proposal |
 
@@ -95,12 +123,25 @@ reads (#440/V9).
 
 - **Statuses** are canonical ids, as values and as arguments: `inbox`, `proposal`, `approved`, `in_progress`,
   `decision`, `done`, `discarded`, and `unset` as the key that counts the tasks with none. The labels of the
-  owner's Project stay in its catalogs. **Maturity**: `draft`, `ready`.
+  owner's Project stay in its catalogs. **Maturity**: `draft`, `ready`. `task list --status` takes `unset` too, as the
+  prototype's filter does: a task with no status passes no filter, so `unset` adds none, and `--status unset` lists
+  nothing. Natively any other value is refused with 1: `` `<value>` is not a status``.
+- **The tracker's configuration.** Natively, `tracker.json` is read by the prototype's rule (`config_tracker`): the
+  state folder's when it is there, else `config/tracker.json` of the dossier. The state folder's is checked as the
+  prototype checks it: a JSON object with `owner`, `repo`, `project_number`, `project_id`, `project_url`,
+  `status_field_id` and `status_options`, which has an option for every status. One that does not hold is an error,
+  exit 1, `invalid local tracker config <file>: <what is wrong>` (`missing the keys …`, `not a JSON object`,
+  `status_options is not an object`, `status_options without …`); `invalid tracker config <file>: …` when it is not
+  JSON or a value has the wrong type; `cannot read <file>: …` when it does not read. The dossier's is never read in
+  its place. With neither file: `no tracker config: looked in <files>`, 1. When `init derive` or `init apply` has
+  anchored the app (T08), the file read must name the anchor's repo and Project and bind the statuses as it does;
+  otherwise the error, 1, names both and what to do.
 - **A value that starts with a dash** is written `--name=value` (`--body=- a list item`), the one form in
   which the prototype's parser takes it (#440/V10). Without `=` such a value is refused.
 - **Text output.** `setup`, `task status`, `task maturity`, `task block` and `task parent` print a line the
   skill does not read: it reads the exit code (checked by #440 against `skills/regia/`). The other commands
-  print text without `--json` too, which passes as it is.
+  print text without `--json` too: through the facade the prototype's, as it is; natively as
+  [Conventions](#conventions) says.
 
 ### The issue, as every command gives it
 
@@ -170,7 +211,9 @@ issue), `title` (`titolo`), `status`, and the keys of the registry that `project
 `products` (`prodotti`, a list). `priority` and `wip` are the registry's strings. **The entry is open**
 (ADR 0001 §11): any other key of the block `<!-- regia:progetto -->`, written by hand, passes as data, with its
 name as it is; two keys that land on one name are an error. `locations` (`sedi`) is the registry's line as it is
-written, `none` included; [`project set`](#project) gives the same key as a map.
+written, `none` included; [`project set`](#project) gives the same key as a map. **Text**, natively: a line per
+entry, the id, `#` and the Objective's number, the title, the status in brackets, then `folder=` (`?` with none),
+`repo=` (`-` with none) and `products=` with how many.
 
 ### `project`
 
@@ -257,6 +300,15 @@ id of the signed comment with the reason, or null). **`task move`**: `task`, `fr
 With `--since`, `task show` adds `body_edited_at` (the instant of the body's last edit, or null) and
 `body_edited_after_since` (whether that edit is after the instant given).
 
+**Text of the reads**, natively. `task list`: a line per issue, `#<number> [<status>] <title>` (`-` for no status),
+then in parentheses its maturity, `blocked_by` and its open blockers, `parent #<n>`; with `--ready` or `--order
+graph`, `· unblocks <n> · chain <n>` (with `(unblocks_total <n>)` when it differs), `· cycle`, or nothing for a task
+that unblocks nothing; `(nothing)` for no issue; the graph's warnings on stderr. `task show`: the same line, then
+`project: <id>  ·  state: open` or `closed`, and the URL; `sub_issues:` and `blocked_by:` with each one's state; the
+body, unless `--short`; `! body edited after <since>: <instant>` when it was; with comments, `comments: <n>`
+(`comments since <since>: <n>`), then each one as `[<created_at> · <role>] <url>` and its body, with `  (…)` after a
+shortened one.
+
 **`task archive-children`** moves the closed sub-issues of `--parent` under closed archive issues, children of the
 same parent with the label `archivio` and no project label, because GitHub counts the closed sub-issues in its cap
 of 100. With `--dry-run` it writes nothing; without it, it saves the plan and each move in `--moves-file`, one JSON
@@ -293,6 +345,13 @@ printed does not end with it), `url`. The comment is signed: a blank line, a vis
 M1). The role is `titolare` with `--on-behalf-of-owner`, then `orchestratore` when this session holds the open
 step of the issue's project, then `--role`, then `chat` (M3). A relative `--body-file` is the caller's: the facade
 starts the prototype in the caller's folder for it, which changes neither the signature nor the project (#908).
+
+Natively, before any call to `gh`, an error exits 1 with a sentence in English: `argument number: invalid int value:
+'<n>'`, before the tracker's configuration is read; after it, `no body: pass --body or --body-file`, `<file>: <the
+system's message>` for a `--body-file` that does not read (the system's part is in the system's language), `<file>:
+not UTF-8 (…)`. The text and the warning come from the catalog: `comment added to #<n>`; on stderr, with exit 0,
+`warning: the id of comment <id> was not recorded in the step (<why>)` when the issue's labels could not be read, or
+the state could not be read or written.
 
 ### `setup` and `init`
 
@@ -399,7 +458,7 @@ and ADR 0001 §11 differ. The proposal is what the table holds, and the owner ra
 | `inbox_fuori` | `inbox_hidden` | `inbox_without_edges` | the Inbox tasks left out of the drawing; the note says why |
 | `annidati` | `nested` | `hidden_edges` | edges between a parent and a child it contains |
 | `comando` (`plan`) | `command`, value as it is | translating the command line | the value is a line of the prototype's CLI, quoted in `mermaid` too: translating it needs a parser of the CLI in the facade; the native plan writes the English one |
-| `voce` (`init`) | `item`, values as they are | an enum of the items | the items carry prefixes and names of labels and skills (`etichetta:maturità:pronto`, `skill:regia`): data the table cannot translate. The native `init` (#456, #458) names them: `gh`, `repo`, `project`, `status`, `project_field` for `progetto`, `label:`, `skill:`, `manual:` |
+| `voce` (`init`) | `item`, values as they are | an enum of the items | the items carry prefixes and names of labels and skills (`etichetta:maturità:pronto`, `skill:regia`): data the table cannot translate. The native `init` (#456, #458) gives the prototype's values, from `formats/init_v1.toml` of `regia-core`: `gh`, `repo`, `project`, `status`, `progetto`, `etichetta:` and the prototype's name of the base label whatever language the tracker's labels are in (`etichetta:parcheggiato`), `skill:` and the skill's folder (`skill` when the home folder is not known), `manuale:` and the step by hand (`manuale:viste-del-project`) |
 | `ambito`, `esito`, `azione` (`init`) | `scope`, `outcome`, `action` | `area`, `status`, `step` | `status` is the tracker's; `outcome` as the dossier's |
 | `esito` (`init apply`), `esito_codice` | `exit_code` | `outcome`, `outcome_code` | in `apply` the key holds the exit code, an integer: the value stays as the prototype gives it (ADR 0001 §11), and the name says what it is |
 | `da-scrivere`, `dopo-le-scritture` | `would_write`, `after_the_writes` | `to_write`, `pending` | a dry run's outcome, and a configuration that comes after the tracker's writes |
@@ -431,9 +490,11 @@ One orchestrator at a time on a project.
 | `lock status <project>` | `lock stato` | | 0 whatever the lock; 1 a wrong argument |
 
 **Outcome** (`acquire`, `renew`, `release`; `step renew` too): `ok`, `status`, `reason` (`motivo`), `current`
-(`attuale`, the lock as it is, on a refusal), `project`, `holder` (`proprietario`), `taken_at` (`preso`),
-`ttl_s`, `expires_at` (`scade`), `replaced` (`al_posto_di`, the expired holder taken over), `stolen_at`
-(`rubato_il`), `renewed_at` (`rinnovato`), `expired` (`scaduto`), `expires_in_s` (`scade_tra_s`).
+(`attuale`, the lock as it is, on a refusal), `project`, `holder` (`proprietario`), `taken_at` (`preso`), `ttl_s`,
+`expires_at` (`scade`), `replaced` (`al_posto_di`, the expired holder taken over), `stolen_at` (`rubato_il`),
+`renewed_at` (`rinnovato`), `expired` (`scaduto`), `expires_in_s` (`scade_tra_s`). Natively, the `reason` of a refusal
+is `lock of <holder>, valid until <instant>` (busy), `lock of <holder>, not yours` (foreign), `no lock` (absent), or
+`lock contended, try again`; a row that is not a lock is refused as `foreign` with neither `reason` nor `current`.
 
 **Status** (`lock status`): `project`, `busy` (`occupato`, a lock that has not expired), `status`, and the view
 of the lock when there is one, with the keys of the outcome.
@@ -451,8 +512,10 @@ of the lock when there is one, with the keys of the outcome.
 | `lease release <task>` | `lease rilascia` | `--holder` | 0; 1 a wrong argument; 3 someone else's |
 | `lease list` | `lease list` | `--expired` (`--scadute`) | 0; 1 a wrong argument |
 
-**Outcome**: the lock's keys, plus `task` and `heartbeat_at` (`battito`). **List**: the views, each with
-`expired` and `expires_in_s`; a row that is not a JSON object lists with `unreadable: true`.
+**Outcome**: the lock's keys, plus `task` and `heartbeat_at` (`battito`); natively the lock's reasons, with `lease`
+for `lock`. **List**: the views, each with `expired` and `expires_in_s`; a row that is not a JSON object lists with
+`unreadable: true`. Its text, natively: `#<task> project=<id> holder=<holder>`, then `expires_in_s=<n>` or `expired`;
+`#<task> unreadable expired` for a row that does not read; `(nothing)` for none.
 
 ### `step`: an orchestrator's step
 
@@ -467,12 +530,17 @@ which tells the precheck what is new.
 
 **`step start`**: `ok`, `project`, `status`, `holder`, `holder_generated` (`proprietario_generato`), `t` (when
 the step began to observe), `resumed` (`ripreso`, the open step of the same holder goes on), `expires_at`,
-`expires_in_s`, `cursor` (`cursore`, the `events` cursor). A refusal has `ok`, `status`, `reason`, `current`.
+`expires_in_s`, `cursor` (`cursore`, the `events` cursor). A refusal has `ok`, `status`, `reason`, `current`. Natively
+its reason is the lock's, or, for a lock that expired between its taking and the step's opening, `lock of <holder>,
+not yours: it expired before the step's cursor was written` (`foreign`) or `no lock: it expired before the step's
+cursor was written` (`absent`), with no `current`.
 
 **`step finish`**: `ok`, `project`, `holder`, `cursor`, `lock` (the state of the release), `checks`
 (`controlli`), `dossier` (the [dossier outcome](#checkpoint)). A refusal has `ok`, `status`, `reason`,
 `current`. `--no-push` leaves out the checks and the dossier. A relative `--folder` is the caller's, as for
-`checkpoint` (#908).
+`checkpoint` (#908). Natively, with your lock and no step open it is an error, exit 1, before the cursor and the
+release: ``no step of <holder> is open for '<project>' (the lock is yours, but not taken with `step start`): cursor
+not written, lock not released``.
 
 **The `events` cursor**: `v`, `t`, `own` (`propri`: what the step wrote or processed itself), with `comments`
 (`commenti`, the ids of the comments it wrote) and **`reports`** (`report`, new with #406: the reports passed
@@ -491,11 +559,15 @@ Commits and pushes the named files of the dossier, with no lock: `.regia/stato.m
 |---|---|---|---|
 | `checkpoint` | `checkpoint` | `--project`, `--file` (repeatable), `--folder` | 0; 1 only when it could not even try |
 
-**Outcome**: `ok`, `project`, `dossier` with `outcome` (`esito`), `folder` (`cartella`), `branch`, `sha`,
-`files` (`file`), `reason` (`motivo`), `ahead` (`avanti`). **Outcomes**: `pushed` (`pushato`), `local_commit`
+**Outcome**: `ok`, `project`, `dossier` with `outcome` (`esito`), `folder` (`cartella`), `branch`, `sha`, `files`
+(`file`), `reason` (`motivo`), `ahead` (`avanti`). **Outcomes**: `pushed` (`pushato`), `local_commit`
 (`commit_locale`, the push did not go), `nothing` (`niente`), `no_remote` (`nessun_remoto`), `unavailable`
-(`non_disponibile`). A relative `--folder` is the caller's: the facade starts the prototype in the caller's folder
-for it, and `folder` holds it as it was written. Each `--file` stays relative to the dossier's folder (#908).
+(`non_disponibile`). A relative `--folder` is the caller's: the facade starts the prototype in the caller's folder for
+it, and `folder` holds it as it was written. Each `--file` stays relative to the dossier's folder (#908). Natively,
+`reason` is the binary's sentence, the same in `step finish`'s `dossier`, such as `no remote configured`, `the branch
+<branch> has no upstream`, `push: <git's last line>`, `fetch failed: …`, `fast-forward failed: …`, `retried: <n>
+commits already made` (`1 commit` for one), `git: <git's last line>`, `the project's folder was not read: <why>`. More
+than one are joined by `; `.
 
 ### `declare`
 
@@ -506,7 +578,12 @@ The prototype's `dichiara`: which project, and task, this session works on. Loca
 | `declare` | `dichiara` | `--project`, `--task`, `--role` | 0; 1 with no session id |
 
 **Output**: `ok`, `session` (`sessione`), `project`, `task`, `ts`. The role passes as it is: the activity log
-stores it, and the moviola reads the log in the prototype's words (`conformita.md` §8.4).
+stores it, and the moviola reads the log in the prototype's words (`conformita.md` §8.4). The line is the activity
+log's ([Conventions](#conventions)), with `comando` `dichiara`. Natively, `declaration not recorded: <why>` exits 1
+when there is no line: `no session id in the environment (CLAUDE_CODE_SESSION_ID, ORCA_AGENT_SESSION_ID,
+CODEX_THREAD_ID)`, `invalid project id "<id>": lowercase letters, digits and hyphens`, or a log that cannot be
+written. A `--task` that `int()` does not read: `argument --task: invalid int value: '<task>'`, 1. The text is the
+catalog's: `declared: <project>`, ` #<task>` with a task, then ` (session <id>)`.
 
 ### `check`
 

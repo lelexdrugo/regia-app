@@ -1,6 +1,6 @@
 # `check` (the prototype's `controlla`): deterministic checks of the commitments left outside the
 # tracker, read only; findings exit with 0. Names from the conformance study, §8 (`conformita.md` of the
-# dossier), not decided: they go to the gate of the names with the rest (`docs/contract/commands.md`).
+# dossier), ratified at the gate of the names (`docs/contract/commands.md`).
 # The reasons and the texts of a finding are the prototype's sentences: data, in its language.
 schema = 1
 
@@ -23,12 +23,11 @@ output = "check_report"
 "approvato-mai-partito" = "approved-never-started"
 "in-corso-fermo" = "in-progress-stalled"
 "progetto-campo" = "project-field"
-# Added after #442 (#283, #36 of the dossier): provisional names, for the gate of the names (#223) with the rest.
+# Added after #442 (#283, #36 of the dossier); the names are ratified with the rest.
 "percorso-assoluto" = "absolute-path"
 "decisioni-oltre-tetto" = "decisions-over-cap"
-# The prototype's checks this engine does not run yet (#450): named so that the brief's section outside the tracker
-# reads through the table, and declared in the brief's `not_ported` as `outside_tracker:<id>`. Provisional names from
-# §10.4 of the names map, for the gate of the names (#223).
+# Added with #450, from §10.4 of the names map, so that the brief's section outside the tracker reads through the
+# table; the native engine runs them all since #894. The names are ratified with the rest.
 "report-campi" = "report-fields"
 "credenziale-in-prove" = "credential-in-evidence"
 "harness-mancante" = "harness-missing"

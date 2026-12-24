@@ -1,5 +1,5 @@
 {
-  "_note": "Synthetic. worker-a closes its step on a dossier repo: the events cursor, the lock released, the checks of the state against HEAD, and the state and journal committed and pushed with the step's t in the message. The dossier has an AGENTS.md and a CLAUDE.md with the line @AGENTS.md on disk, not committed, so the prototype's checks harness-mancante and harness-claude-md, which the product does not run yet, find nothing here (#878).",
+  "_note": "Synthetic. worker-a closes its step on a dossier repo: the events cursor, the lock released, the checks of the state against HEAD, and the state and journal committed and pushed with the step's t in the message. The dossier has an AGENTS.md and a CLAUDE.md with the line @AGENTS.md on disk, not committed, so the checks harness-mancante and harness-claude-md find nothing here (#878).",
   "scenario": "tracker",
   "args": [
     "step",
