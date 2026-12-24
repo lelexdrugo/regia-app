@@ -18,7 +18,7 @@ pub use apply::{
     new_project_statuses,
 };
 pub use skill::{
-    CopyChange, RenderError, SKILL_RECORD, Skill, SkillCheck, SkillCopy, SkillValues,
+    CopyChange, NO_PROTOTYPE, RenderError, SKILL_RECORD, Skill, SkillCheck, SkillCopy, SkillValues,
     check as check_skill, install_copy, render,
 };
 

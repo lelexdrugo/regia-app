@@ -1389,3 +1389,183 @@ fn the_contract_gives_the_exit_codes_of_the_commands() {
         "{workers:?}"
     );
 }
+
+/// The words that go before each command or file of the prototype, as SKILL.md §1 says.
+const MARK: &str = "only with the prototype";
+
+/// What asks for the prototype: its scripts, its controller's configuration, and the `regia` commands only it answers
+/// (`docs/contract/commands.md`, «Where a command runs»).
+const PROTOTYPE_ONLY: [&str; 7] = [
+    "python -m tools.",
+    "python tools/",
+    "config/controller.json",
+    "regia compact-decisions",
+    "regia lighten",
+    "regia task archive-children",
+    "budget --account",
+];
+
+/// The skill's bytes before it learnt to read without the prototype: it may grow 3 % at most.
+const BYTES_BEFORE: usize = 254_830;
+
+/// The skill as `init` renders it, with these values for the prototype's folder.
+fn rendered(files: &[(String, String)], regia_home: Option<&str>) -> Vec<(String, String)> {
+    let skill = regia_core::init::Skill {
+        name: SKILL.rsplit('/').next().unwrap().to_owned(),
+        files: files
+            .iter()
+            .map(|(name, text)| (name.clone(), text.clone().into_bytes()))
+            .collect(),
+    };
+    let values = regia_core::init::SkillValues {
+        regia_home: regia_home.map(str::to_owned),
+        home: Some("H:\\people\\ann".to_owned()),
+        tracker_repo: Some("example/tracker".to_owned()),
+        desk_project: Some("desk".to_owned()),
+    };
+    regia_core::init::render(&skill, &values, '\\')
+        .expect("the skill renders")
+        .into_iter()
+        .map(|(name, bytes)| (name, String::from_utf8(bytes).expect("UTF-8")))
+        .collect()
+}
+
+/// Every line that asks for the prototype without the mark before it: earlier on its line; for a line of a block, in
+/// the last line before the block; or in the file's opening paragraph, which then holds for the whole file.
+fn unmarked(files: &[(String, String)]) -> Vec<String> {
+    let mut out = Vec::new();
+    for (file, text) in files {
+        let lines: Vec<&str> = text.lines().collect();
+        let opening = lines
+            .iter()
+            .find(|line| !line.trim().is_empty() && !line.starts_with('#'))
+            .is_some_and(|line| line.to_lowercase().contains(MARK));
+        let mut fenced = false;
+        let mut before_block = String::new();
+        for (index, line) in lines.iter().enumerate() {
+            if line.trim().starts_with("```") {
+                if !fenced {
+                    before_block = lines[..index]
+                        .iter()
+                        .rev()
+                        .find(|line| !line.trim().is_empty())
+                        .map(|line| line.to_lowercase())
+                        .unwrap_or_default();
+                }
+                fenced = !fenced;
+                continue;
+            }
+            let lower = line.to_lowercase();
+            for wanted in PROTOTYPE_ONLY {
+                let Some(at) = lower.find(wanted) else {
+                    continue;
+                };
+                let marked = opening
+                    || lower[..at].contains(MARK)
+                    || (fenced && before_block.contains(MARK));
+                if !marked {
+                    out.push(format!(
+                        "{file}:{}: `{wanted}` with no «{MARK}» before it",
+                        index + 1
+                    ));
+                }
+            }
+        }
+    }
+    out
+}
+
+/// Rendered without the prototype, the skill has no placeholder left and no empty path, and each
+/// command or file of the prototype comes after the words that say so. The source has the placeholder once, alone, and
+/// the skill grew at most 3 %. A negative control without one mark turns the check red.
+#[test]
+fn without_the_prototype_the_skill_renders_whole_and_says_so_before_each_command() {
+    let files = skill_files();
+    let places: Vec<(String, usize)> = files
+        .iter()
+        .flat_map(|(name, text)| {
+            text.match_indices("{{REGIA_HOME}}")
+                .map(move |(at, _)| (name.clone(), at))
+        })
+        .collect();
+    assert_eq!(
+        places.len(),
+        1,
+        "one place for the prototype's folder: {places:?}"
+    );
+    let (name, at) = &places[0];
+    let text = &files.iter().find(|(file, _)| file == name).unwrap().1;
+    let after = text[at + "{{REGIA_HOME}}".len()..].chars().next();
+    assert!(
+        name == "SKILL.md" && !matches!(after, Some('/' | '\\')),
+        "alone, in SKILL.md, with no path after it: {name}, {after:?}"
+    );
+    let bytes: usize = files.iter().map(|(_, text)| text.len()).sum();
+    assert!(
+        bytes * 100 <= BYTES_BEFORE * 103,
+        "the skill grew past 3 %: {bytes} bytes"
+    );
+
+    let without = rendered(&files, None);
+    for (file, text) in &without {
+        assert!(!text.contains("{{") && !text.contains("}}"), "{file}");
+    }
+    let skill = &without
+        .iter()
+        .find(|(file, _)| file == "SKILL.md")
+        .unwrap()
+        .1;
+    assert!(
+        skill.contains("on this machine: none."),
+        "the line reads `none`"
+    );
+    let missing = unmarked(&without);
+    assert!(missing.is_empty(), "{}", missing.join("\n"));
+
+    let row = "| Only with the prototype (§5). Reconnaissance role";
+    assert!(skill.contains(row));
+    let altered: Vec<(String, String)> = without
+        .iter()
+        .map(|(file, text)| {
+            let text = if file == "SKILL.md" {
+                text.replacen(row, "| Reconnaissance role", 1)
+            } else {
+                text.clone()
+            };
+            (file.clone(), text)
+        })
+        .collect();
+    let found = unmarked(&altered);
+    assert!(
+        found.iter().any(|line| line.contains("python -m tools.")),
+        "{found:?}"
+    );
+}
+
+/// Rendered with the prototype, its folder is in SKILL.md, and each of its policy files is named
+/// where it applies with the words that say it prevails.
+#[test]
+fn with_the_prototype_its_policies_are_named_and_prevail() {
+    let with = rendered(&skill_files(), Some("P:\\regia"));
+    let skill = &with.iter().find(|(file, _)| file == "SKILL.md").unwrap().1;
+    let line = skill
+        .lines()
+        .find(|line| line.contains("on this machine: P:\\regia."))
+        .expect("the prototype's folder");
+    assert!(line.contains("`<prototype>/policies/` prevail"), "{line}");
+    for policy in [
+        "models.yaml",
+        "gates.yaml",
+        "fine-worker.yaml",
+        "worker.yaml",
+        "budget.yaml",
+    ] {
+        let named = format!("`<prototype>/policies/{policy}`");
+        assert!(
+            with.iter().any(|(_, text)| text
+                .lines()
+                .any(|line| line.contains(&named) && line.contains("prevail"))),
+            "{named} prevails somewhere"
+        );
+    }
+}

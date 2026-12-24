@@ -8,6 +8,11 @@
 //! it stays as it is (`https://github.com/{{TRACKER_REPO}}/issues/N`). Only `.md` files are filled: the others are
 //! copied as they are, and Python's caches are left out, of the skill and of a copy.
 //!
+//! One rule is this installer's own: the folder of the regia system, the prototype's, is optional. Without a
+//! value, `{{REGIA_HOME}}` alone is filled with [`NO_PROTOTYPE`], so the skill installs on a machine that has only the
+//! product; followed by a part of a path it is still an error, which no empty path can pass. The prototype's
+//! installer always has a value, its own folder, so the two installers still write the same bytes.
+//!
 //! A copy is the installer's own when each of its files is what this binary would write there, or what the record
 //! says the installer wrote there: such a copy is replaced without asking. A file changed after the installation, or
 //! one the installer never wrote, makes the copy someone else's, kept unless the command is told to replace it. The
@@ -26,6 +31,9 @@ use sha2::{Digest, Sha256};
 
 /// The record of an installation, in the copy it describes.
 pub const SKILL_RECORD: &str = ".installed.json";
+
+/// What `{{REGIA_HOME}}` alone becomes on a machine without the prototype: the skill's sentence reads with it.
+pub const NO_PROTOTYPE: &str = "none";
 
 /// `{{NAME}}`, and the part of a path that may follow it, as the prototype reads them.
 static PLACEHOLDER: LazyLock<Regex> = LazyLock::new(|| {
@@ -99,14 +107,15 @@ impl SkillValues {
         }
     }
 
-    /// The placeholder `name`: its value, if it has one, and whether a part of a path after it takes the machine's
-    /// separators; `None` for a name that is no placeholder.
-    fn lookup(&self, name: &str) -> Option<(Option<&str>, bool)> {
+    /// The placeholder `name`: its value, if it has one, whether a part of a path after it takes the machine's
+    /// separators, and what it becomes alone without a value, if it may have none; `None` for a name that is no
+    /// placeholder.
+    fn lookup(&self, name: &str) -> Option<(Option<&str>, bool, Option<&'static str>)> {
         match name {
-            "REGIA_HOME" => Some((self.regia_home.as_deref(), true)),
-            "HOME" => Some((self.home.as_deref(), true)),
-            "TRACKER_REPO" => Some((self.tracker_repo.as_deref(), false)),
-            "DESK_PROJECT" => Some((self.desk_project.as_deref(), false)),
+            "REGIA_HOME" => Some((self.regia_home.as_deref(), true, Some(NO_PROTOTYPE))),
+            "HOME" => Some((self.home.as_deref(), true, None)),
+            "TRACKER_REPO" => Some((self.tracker_repo.as_deref(), false, None)),
+            "DESK_PROJECT" => Some((self.desk_project.as_deref(), false, None)),
             _ => None,
         }
     }
@@ -162,13 +171,14 @@ fn fill(
         let whole = found.get(0).expect("a match has its whole");
         out.extend_from_slice(&bytes[last..whole.start()]);
         let name = String::from_utf8_lossy(&found[1]).into_owned();
-        let Some((value, path)) = values.lookup(&name) else {
+        let Some((value, path, alone)) = values.lookup(&name) else {
             return Err(RenderError::Unknown {
                 file: file.to_owned(),
                 name,
             });
         };
-        let Some(value) = value else {
+        // Without a value an optional placeholder stands alone, never before a part of a path.
+        let Some(value) = value.or(alone.filter(|_| found.get(2).is_none())) else {
             return Err(RenderError::NoValue {
                 file: file.to_owned(),
                 name,
@@ -578,6 +588,38 @@ mod tests {
                 "{bad}"
             );
         }
+    }
+
+    /// Without the prototype's folder the placeholder alone reads `none`; before a part of a path, which would
+    /// become an empty path, it is still an error. The other placeholders stay required.
+    #[test]
+    fn without_the_prototype_its_folder_alone_reads_none_and_a_path_after_it_is_an_error() {
+        let mut without = values();
+        without.regia_home = None;
+        let fill_without = |text: &str| {
+            fill(text.as_bytes(), &without, '\\', "s/x.md")
+                .map(|bytes| String::from_utf8(bytes).unwrap())
+        };
+        assert_eq!(
+            fill_without("on this machine: {{REGIA_HOME}}. Home {{HOME}}").unwrap(),
+            "on this machine: none. Home Q:\\people\\ann"
+        );
+        for path in ["`{{REGIA_HOME}}/policies/x.yaml`", "{{REGIA_HOME}}\\tools"] {
+            assert_eq!(
+                fill_without(path),
+                Err(RenderError::NoValue {
+                    file: "s/x.md".into(),
+                    name: "REGIA_HOME".into()
+                }),
+                "{path}"
+            );
+        }
+        let mut no_home = values();
+        no_home.home = None;
+        assert!(matches!(
+            fill(b"{{HOME}}", &no_home, '/', "s/x.md"),
+            Err(RenderError::NoValue { .. })
+        ));
     }
 
     #[test]

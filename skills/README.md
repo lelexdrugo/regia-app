@@ -19,7 +19,7 @@ placeholders, which the text uses wherever a value of the machine or of the pers
 
 | Placeholder | Value | From |
 |---|---|---|
-| `{{REGIA_HOME}}` | the folder of the regia system: the prototype's tools, policies and docs | the variable `REGIA_HOME` |
+| `{{REGIA_HOME}}` | the folder of the Python prototype, written once, in `SKILL.md` §1; `none` without it | the variable `REGIA_HOME` |
 | `{{HOME}}` | the user's home folder | the home |
 | `{{TRACKER_REPO}}` | the tracker's repo, `owner/name` | the tracker `init` names |
 | `{{DESK_PROJECT}}` | the id of the desk project, where general chats start and ideas with no project go | `--desk-project` |
@@ -28,7 +28,10 @@ A value not given comes from the record of a copy installed before, so a plain `
 was installed. The rules are the prototype installer's (`tools/install_skills.py`), byte for byte for the two
 placeholders it has: a part of a path right after `{{REGIA_HOME}}` or `{{HOME}}` takes the machine's separators, and
 after the other two stays as it is; an unknown placeholder, one with no value, or double braces left are an error,
-and nothing is written. Write a new placeholder in the installer first.
+and nothing is written. One rule is the product's own: `{{REGIA_HOME}}` alone, with no value, becomes `none`, so the
+skill installs on a machine without the prototype. The text names the prototype's files as `<prototype>/…`, which
+that line defines, and writes «only with the prototype» before each command that needs it; the test `skill.rs`
+holds both. Write a new placeholder in the installer first.
 
 Each copy gets a record, `.installed.json`, written last: the files the installer wrote and the values it used. A
 copy with a file changed since, or with a file the installer did not write, is kept, unless `--overwrite-skills`. The

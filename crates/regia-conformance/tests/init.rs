@@ -1941,3 +1941,101 @@ fn both_sides_exit_1_without_gh_and_2_on_a_wrong_argument() {
         assert_eq!(exit, Some(2), "{wrong:?}: {stderr}");
     }
 }
+
+/// [`run_in`] on a machine with no prototype: no `REGIA_HOME` at all. Its exit, its JSON and its stderr.
+fn apply_without_prototype(
+    state: &Path,
+    extra: &[&str],
+    case: &str,
+) -> (Option<i32>, Value, String) {
+    let file = state.join("responses.json");
+    fs::write(&file, responses_of(case).to_string()).unwrap();
+    let args: Vec<String> = apply_args(&[&["--overwrite", "--json"][..], extra].concat())
+        .into_iter()
+        .map(str::to_owned)
+        .collect();
+    let (launch, _) = fixture_for_rust(
+        regia_exec::harness::launch(&regia_binary(), &args, state),
+        &file,
+        state,
+    );
+    let output = launch
+        .env(&env_var("LANG"), "it")
+        .without(&prototype_env_var("HOME"))
+        .run()
+        .expect("run regia");
+    let stderr = String::from_utf8_lossy(&output.stderr).into_owned();
+    let printed: Value =
+        serde_json::from_slice(&output.stdout).unwrap_or_else(|error| panic!("{error}: {stderr}"));
+    (output.status.code(), printed, stderr)
+}
+
+/// Without `REGIA_HOME`, `apply` for this machine no longer stops. A dry run on a tracker that
+/// lacks things lists its writes and the skill's, with 0. On the complete fake tracker, in an empty home, it writes the
+/// configuration and the skill, whose line of the prototype reads `none`, with 0; a second run changes nothing.
+#[test]
+fn without_regia_home_apply_writes_the_tracker_and_the_skill_and_a_second_run_changes_nothing() {
+    let state = prepare_state_dir("native-skill-no-prototype");
+    let (exit, dry, stderr) = apply_without_prototype(
+        &state,
+        &["--desk-project", "desk", "--dry-run"],
+        "init-apply-dry-run",
+    );
+    assert_eq!(exit, Some(0), "{stderr}");
+    assert!(!dry["writes"].as_array().unwrap().is_empty(), "{dry}");
+    assert_eq!(dry["skills"][0]["outcome"], "would_write", "{dry}");
+    assert!(writes_of_run(&state).is_empty(), "a dry run writes nothing");
+
+    let state = prepare_state_dir("native-skill-no-prototype-apply");
+    let (exit, printed, stderr) =
+        apply_without_prototype(&state, &["--desk-project", "desk"], "init-apply-complete");
+    assert_eq!(exit, Some(0), "{stderr}");
+    assert_eq!(printed["skills"][0]["outcome"], "written", "{printed}");
+    assert_eq!(printed["config"]["outcome"], "written", "{printed}");
+    let installed = tree(&copy_of(&state, "claude"));
+    assert_eq!(installed, tree(&copy_of(&state, "agents")));
+    let text = String::from_utf8(installed["SKILL.md"].clone()).unwrap();
+    assert!(text.contains("on this machine: none."), "no prototype");
+    assert!(!text.contains("{{") && !text.contains("}}"));
+    let config = fs::read(state.join("tracker.json")).unwrap();
+
+    let (exit, again, stderr) =
+        apply_without_prototype(&state, &["--desk-project", "desk"], "init-apply-complete");
+    assert_eq!(exit, Some(0), "{stderr}");
+    assert_eq!(
+        (&again["skills"][0]["outcome"], &again["config"]["outcome"]),
+        (&json!("same"), &json!("same")),
+        "{again}"
+    );
+    assert_eq!(
+        tree(&copy_of(&state, "claude")),
+        installed,
+        "nothing written"
+    );
+    assert_eq!(fs::read(state.join("tracker.json")).unwrap(), config);
+    let _ = fs::remove_dir_all(&state);
+}
+
+/// A copy installed with the prototype keeps its folder when `apply` runs again without `REGIA_HOME`: the value
+/// comes from the record, the copy is the same and nothing is written. The owner's machine, where the variable is often
+/// not set in a shell, does not lose the prototype's folder that way.
+#[test]
+fn a_copy_installed_with_the_prototype_stays_the_same_without_regia_home() {
+    let state = prepare_state_dir("native-skill-prototype-then-none");
+    let (exit, printed, stderr) = install_in(&state, &["--desk-project", "desk"]);
+    assert_eq!(exit, Some(0), "{stderr}");
+    assert_eq!(printed["skills"][0]["outcome"], "written");
+    let installed = tree(&copy_of(&state, "claude"));
+    let system = state.join("system").display().to_string();
+    let text = String::from_utf8(installed["SKILL.md"].clone()).unwrap();
+    assert!(
+        text.contains(&format!("on this machine: {system}.")),
+        "the folder"
+    );
+    let (exit, again, stderr) =
+        apply_without_prototype(&state, &["--desk-project", "desk"], "init-apply-complete");
+    assert_eq!(exit, Some(0), "{stderr}");
+    assert_eq!(again["skills"][0]["outcome"], "same", "{again}");
+    assert_eq!(tree(&copy_of(&state, "claude")), installed);
+    let _ = fs::remove_dir_all(&state);
+}

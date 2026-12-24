@@ -21,9 +21,10 @@
 //!
 //! The binary carries the agents' skill (`skills/` of the workspace, compiled in by `build.rs`, #224). The plan compares
 //! the agents' copies with it, rendered with this machine's values; `apply` installs it when it writes this machine's
-//! configuration, as for the anchor: with no `--destination`. A skill it cannot render (no desk project given, no
-//! `REGIA_HOME`) stops every write, with 4; a copy the installer did not write as it is stays, with the whole skill,
-//! and `apply` exits with 3, unless `--overwrite-skills`; a copy it cannot write exits with 5.
+//! configuration, as for the anchor: with no `--destination`. A skill it cannot render (no desk project given)
+//! stops every write, with 4; without `REGIA_HOME` it renders with no prototype; a copy the installer did not write as
+//! it is stays, with the whole skill, and `apply` exits with 3, unless `--overwrite-skills`; a copy it cannot write
+//! exits with 5.
 
 use std::fs;
 use std::io::{self, Write};
@@ -94,6 +95,9 @@ struct DeriveArgs {
     /// Replaces a destination that says something else.
     #[arg(long)]
     overwrite: bool,
+    /// The id of the desk project, for the agents' skill. Without it: the one the installed copies were made with.
+    #[arg(long, value_parser = desk_project)]
+    desk_project: Option<String>,
     /// Machine-readable output: this is the contract the agents use.
     #[arg(long)]
     json: bool,
@@ -204,7 +208,10 @@ fn plan_command(
 /// `init derive`: the plan, then the local configuration if the tracker is ready.
 fn derive_command(args: &DeriveArgs, catalog: &Catalog) -> Result<u8, String> {
     let mut gh = GhInit::new();
-    let plan = compute(&plan_options(&args.tracker, None, catalog), &mut gh)?;
+    let plan = compute(
+        &plan_options(&args.tracker, args.desk_project.as_deref(), catalog),
+        &mut gh,
+    )?;
     // An empty destination is none, as for the prototype.
     let given = args
         .destination

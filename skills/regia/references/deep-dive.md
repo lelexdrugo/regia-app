@@ -40,7 +40,7 @@ For each question: what to write, and which field of the spec ([contracts.md](co
 
 **Challenge the assumptions.** Mark every load-bearing claim of the idea as **source** (verified, with the reference) or **ASSUMPTION**. For the load-bearing assumptions, look for the contrary evidence: where the idea could be wrong.
 
-**Before the advice** of a Proposal or a Decision, reread `{{REGIA_HOME}}/docs/preferenze-titolare.md`: if the advice goes against an entry, say so and explain why.
+**Before the advice** of a Proposal or a Decision, reread the owner's preferences, if there are any (`<prototype>/docs/preferenze-titolare.md`, the corrections the owner made more than once): if the advice goes against an entry, say so and explain why.
 
 **Triage** (Inbox → Proposal only). It is **advice** to the owner, because approving and discarding belong to the owner:
 - **go ahead:** Proposal with the spec;
@@ -55,7 +55,7 @@ On **the desk** (`{{DESK_PROJECT}}`) the outcome also says where the idea goes: 
 
 - **Divergent alternatives** (angles, hypotheses, architectures): k independent options, one criterion, the choice, and the losers recorded in `decisioni.md` with the reason.
 - **The team.** For an important choice, list the trades that would be needed (analyst, journalist, red team…) and have each one do **what it does**: rebuild the data, look for the weak point, try to take the thesis apart. Do not write "in the style of".
-- **The adversarial review** is done by a model different from the one that wrote (`{{REGIA_HOME}}/policies/models.yaml`, entry `revisione_avversaria`).
+- **The adversarial review** is done by a model different from the one that wrote (`regia agents show --role adversarial_review`; `<prototype>/policies/models.yaml`, entry `revisione_avversaria`, prevails where it is).
 
 ## 4. Ask only what only the owner knows
 
@@ -72,7 +72,7 @@ Search first: repo, dossier, local folders, transcripts (`orca search`), tracker
 
 **On an idea just left** («nuova idea per X, parliamone» / "new idea for X, let's talk about it", SKILL §2) the issue is born **before** the first question: in Inbox, with the owner's raw text. The session starts from that issue, applies §1–3 to the raw text and closes as below, with the idea in Proposal or Approved (an existing status, no new one). If the chat breaks off halfway, the idea is not lost: it stays in Inbox and the orchestrator formulates it.
 
-The session is held only with the owner present, and follows this file interactively (§1–3, then the questions one at a time). For the project's context: `regia moviola export --project <project> [--from YYYY-MM-DD]` writes its history to stdout, which you read (or into a file with `--output` under `runtime/` of `{{REGIA_HOME}}`, ignored by git: never in `%TEMP%`, never committed); without milestones it exits with 1 and «no milestone and no direction» («nessuna milestone né direzione» in Italian): carry on without it. It closes like this:
+The session is held only with the owner present, and follows this file interactively (§1–3, then the questions one at a time). For the project's context: `regia moviola export --project <project> [--from YYYY-MM-DD]` writes its history to stdout, which you read (or into a file with `--output` under `<runtime>` or `runtime/` of `<prototype>`, outside git: never in `%TEMP%`, never committed); without milestones it exits with 1 and «no milestone and no direction» («nessuna milestone né direzione» in Italian): carry on without it. It closes like this:
 1. **Take the lock** of the project: `regia lock acquire <project> --holder <session id> --ttl 900`. If it exits with 3, an orchestrator is active: wait for it to finish, then try again. Do not use `step start`, because `step finish` would advance the cursor over events the session has not processed.
 2. Reread the issue: it may have changed during the session.
 3. Rewrite the spec in the issue, with the «Approfondimento» (Deep dive) section, and add the choices to the project's `decisioni.md`.

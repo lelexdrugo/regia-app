@@ -32,10 +32,11 @@ impl Tier {
     }
 }
 
-/// The kinds of work the product assigns a service to.
+/// The kinds of work the product assigns a service to. `Default` is work of no other kind.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Role {
+    Default,
     Replanning,
     ScoutingAndReading,
     SynthesisAndMaps,
@@ -44,12 +45,14 @@ pub enum Role {
     ExperimentsAndProbes,
     Chronicler,
     Reconnaissance,
+    IdeaSearch,
     AdversarialReview,
     SecondImplementation,
 }
 
 impl Role {
-    pub const ALL: [Role; 10] = [
+    pub const ALL: [Role; 12] = [
+        Role::Default,
         Role::Replanning,
         Role::ScoutingAndReading,
         Role::SynthesisAndMaps,
@@ -58,12 +61,14 @@ impl Role {
         Role::ExperimentsAndProbes,
         Role::Chronicler,
         Role::Reconnaissance,
+        Role::IdeaSearch,
         Role::AdversarialReview,
         Role::SecondImplementation,
     ];
 
     pub fn id(self) -> &'static str {
         match self {
+            Role::Default => "default",
             Role::Replanning => "replanning",
             Role::ScoutingAndReading => "scouting_and_reading",
             Role::SynthesisAndMaps => "synthesis_and_maps",
@@ -72,6 +77,7 @@ impl Role {
             Role::ExperimentsAndProbes => "experiments_and_probes",
             Role::Chronicler => "chronicler",
             Role::Reconnaissance => "reconnaissance",
+            Role::IdeaSearch => "idea_search",
             Role::AdversarialReview => "adversarial_review",
             Role::SecondImplementation => "second_implementation",
         }
@@ -122,11 +128,16 @@ struct RoleDefault {
     effort: String,
     deadline_minutes: Option<u32>,
     fallback: Option<FallbackRule>,
+    /// What the role's caller must keep in mind, in English.
+    note: Option<String>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Defaults {
+    /// What holds for every role, in English.
+    #[serde(default)]
+    rules: Vec<String>,
     default: RoleDefault,
     roles: BTreeMap<Role, RoleDefault>,
 }
@@ -262,6 +273,8 @@ pub struct Assignment {
     pub clean_context: bool,
     pub diversity: Diversity,
     pub fallback: Option<Fallback>,
+    /// The product's note on the role, or none.
+    pub note: Option<String>,
 }
 
 impl Assignment {
@@ -368,6 +381,11 @@ impl Policy {
         &self.settings
     }
 
+    /// The rules that hold for every role.
+    pub fn rules(&self) -> &[String] {
+        &self.defaults.rules
+    }
+
     fn model(&self, service: ServiceId, tier: Tier) -> Option<String> {
         let user = self
             .settings
@@ -442,6 +460,7 @@ impl Policy {
             clean_context: diversity == Diversity::Degraded,
             diversity,
             fallback,
+            note: base.note.clone(),
         }
     }
 }
@@ -484,6 +503,41 @@ mod tests {
             assert_eq!(Role::parse(role.id()), Some(role));
             assert!(Effort::parse(assignment.effort).is_ok(), "{role:?}");
         }
+    }
+
+    /// What the prototype's `models.yaml` has beyond the ten roles: its `default` entry, the idea search, the
+    /// notes of four roles and the two rules.
+    #[test]
+    fn the_default_the_idea_search_the_notes_and_the_rules_are_the_prototype_s() {
+        let both = policy("");
+        let default = both.assign(Role::Default, None);
+        assert_eq!(
+            (
+                default.service,
+                default.tier,
+                default.model.as_deref(),
+                default.effort
+            ),
+            (ServiceId::Claude, Tier::Standard, Some("sonnet"), "medium")
+        );
+        let ideas = both.assign(Role::IdeaSearch, None);
+        assert_eq!(
+            (ideas.service, ideas.model.as_deref(), ideas.effort),
+            (ServiceId::Claude, Some("sonnet"), "high")
+        );
+        for role in [
+            Role::Chronicler,
+            Role::Reconnaissance,
+            Role::IdeaSearch,
+            Role::AdversarialReview,
+        ] {
+            assert!(both.assign(role, None).note.is_some(), "{role:?}");
+        }
+        assert!(both.assign(Role::Code, None).note.is_none());
+        assert_eq!(both.rules().len(), 2);
+        assert!(both.rules()[1].contains("except for replanning"));
+        assert_eq!(Role::parse("default"), Some(Role::Default));
+        assert_eq!(Role::parse("idea_search"), Some(Role::IdeaSearch));
     }
 
     #[test]

@@ -100,10 +100,11 @@ enum Commands {
 
 #[derive(Subcommand)]
 enum AgentsCommand {
-    /// What a role gets: service, tier, model, effort, surface, deadline and fallback.
+    /// What a role gets: service, tier, model, effort, surface, deadline, fallback and note. Without a role: every
+    /// role, `default` first, and the rules that hold for all of them.
     Show {
         #[arg(long, value_parser = PossibleValuesParser::new(Role::ALL.map(Role::id)))]
-        role: String,
+        role: Option<String>,
         /// The service that wrote the work under review. Without it: the principal.
         #[arg(long, value_parser = PossibleValuesParser::new(ServiceId::ALL.map(ServiceId::id)))]
         writer: Option<String>,
@@ -274,12 +275,24 @@ fn run(cli: Cli, catalog: &Catalog) -> Result<ExitCode, String> {
         Commands::Agents {
             command: AgentsCommand::Show { role, writer, json },
         } => {
-            let assignment =
-                agents_show(&role, writer.as_deref(), regia_runtime::agent_settings()?)?;
-            if json {
-                print_json(&serde_json::to_value(&assignment).map_err(|error| error.to_string())?)?;
+            let settings = regia_runtime::agent_settings()?;
+            if let Some(role) = role {
+                let assignment = agents_show(&role, writer.as_deref(), settings)?;
+                if json {
+                    print_json(
+                        &serde_json::to_value(&assignment).map_err(|error| error.to_string())?,
+                    )?;
+                } else {
+                    print_assignment(&assignment, catalog);
+                }
             } else {
-                print_assignment(&assignment, catalog);
+                let (roles, rules) = agents_table(writer.as_deref(), settings)?;
+                if json {
+                    let value = serde_json::json!({"roles": roles, "rules": rules});
+                    print_json(&value)?;
+                } else {
+                    print_table(&roles, &rules);
+                }
             }
             Ok(ExitCode::SUCCESS)
         }
@@ -479,6 +492,23 @@ fn agents_show(role: &str, writer: Option<&str>, settings: Settings) -> Result<A
         .assign(role, writer))
 }
 
+/// `agents show` without a role: what every role gets under `settings`, in the order of [`Role::ALL`], and the rules
+/// that hold for every role.
+fn agents_table(
+    writer: Option<&str>,
+    settings: Settings,
+) -> Result<(Vec<Assignment>, Vec<String>), String> {
+    let writer = writer
+        .map(|writer| ServiceId::parse(writer).ok_or_else(|| format!("unknown service `{writer}`")))
+        .transpose()?;
+    let policy = Policy::new(settings).map_err(|error| error.to_string())?;
+    let roles = Role::ALL
+        .into_iter()
+        .map(|role| policy.assign(role, writer))
+        .collect();
+    Ok((roles, policy.rules().to_vec()))
+}
+
 /// `launch`, before any effect: the surface the arguments or the settings name, and the request,
 /// checked as the prototype checks it.
 fn launch_request(
@@ -591,6 +621,7 @@ fn print_assignment(assignment: &Assignment, catalog: &Catalog) {
         "deadline_minutes",
         "clean_context",
         "diversity",
+        "note",
     ] {
         println!("{key}: {}", text(&value[key]));
     }
@@ -603,6 +634,37 @@ fn print_assignment(assignment: &Assignment, catalog: &Catalog) {
     }
     if assignment.diversity == Diversity::Degraded {
         println!("{}", catalog.message("agents-degraded"));
+    }
+}
+
+/// `agents show` without a role, in text: a line for each role with its service, tier, model and effort, its deadline
+/// and fallback and its note under it; then the rules.
+fn print_table(roles: &[Assignment], rules: &[String]) {
+    for assignment in roles {
+        println!(
+            "{}: {} {} {} {}",
+            assignment.role.id(),
+            assignment.service.id(),
+            assignment.tier.id(),
+            assignment.model.as_deref().unwrap_or("-"),
+            assignment.effort
+        );
+        if let (Some(minutes), Some(fallback)) = (assignment.deadline_minutes, &assignment.fallback)
+        {
+            println!(
+                "    deadline {minutes} min, then {} {} {} {}",
+                fallback.service.id(),
+                fallback.tier.id(),
+                fallback.model.as_deref().unwrap_or("-"),
+                fallback.effort
+            );
+        }
+        if let Some(note) = &assignment.note {
+            println!("    {note}");
+        }
+    }
+    for rule in rules {
+        println!("rule: {rule}");
     }
 }
 

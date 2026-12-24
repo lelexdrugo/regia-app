@@ -295,7 +295,7 @@ starts the prototype in the caller's folder for it, which changes neither the si
 | `setup` | `setup` | | 0; 1 |
 | `init` | `init` | none | 0; 1 the plan could not be computed; 2 natively, any argument |
 | `init plan` | `init piano` | `--owner` (GitHub's owner of the tracker, default the user of `gh`), `--repo`, `--project-title` (`--progetto-titolo`); natively `--desk-project` | 0; 1 the plan could not be computed; 2 natively, a wrong argument |
-| `init derive` | `init ricava` | the same, `--destination` (`--destinazione`), `--overwrite` (`--sovrascrivi`) | 0; 1; 2 natively, a wrong argument; 3 a different file at the destination; 4 the tracker is not ready |
+| `init derive` | `init ricava` | the same, `--destination` (`--destinazione`), `--overwrite` (`--sovrascrivi`); natively `--desk-project` | 0; 1; 2 natively, a wrong argument; 3 a different file at the destination; 4 the tracker is not ready |
 | `init apply` | `init applica` | the same, `--dry-run` (`--a-secco`); natively `--desk-project`, `--overwrite-skills` | 0; 1; 2 natively, a wrong argument; 3, also a copy of the skill the installation did not write; 4, also a skill that cannot be rendered; 5 a write failed, a copy of the skill's too |
 
 `init` alone is `init plan` and takes no option. `--desk-project` and `--overwrite-skills` are the native engine's
@@ -343,7 +343,9 @@ none. Like `init derive`, it anchors the app to the tracker only without `--dest
 `{{REGIA_HOME}}` from `REGIA_HOME`, `{{HOME}}` the home, `{{TRACKER_REPO}}` the tracker the command names,
 `{{DESK_PROJECT}}` from `--desk-project`; a value not given comes from the record of an installed copy. The rules are
 the prototype's installer's (`tools/install_skills.py`): an unknown placeholder, one with no value, or double braces
-left are an error; a part of a path after `{{REGIA_HOME}}` or `{{HOME}}` takes the machine's separators; only `.md`
+left are an error, except `{{REGIA_HOME}}` alone with no value, which becomes `none` (the skill installs on a
+machine with no prototype; before a part of a path it is still an error); a part of a path after `{{REGIA_HOME}}` or
+`{{HOME}}` takes the machine's separators; only `.md`
 files are filled. `init plan` compares the copies in `~/.claude/skills` and `~/.agents/skills` with that render, as
 the prototype compares with its own (a copy of the raw source is different); a missing copy needs no render. Each
 copy is `missing`, the same, of another version, with other values, changed since it was installed, or not installed
@@ -863,12 +865,17 @@ The names #460 (F19) chose to write its code, in its report: `.regia/report/2026
 of the dossier, section «Nomi nuovi». Provisional then, ratified on 14/11 (#223) with D3 A and D2 B. The table has
 no line for them: `crates/regia-facade/table/agents.toml`, if it comes, is #460's.
 
-- `agents show --role <role> [--writer <service>] [--json]`: who serves a role. `--writer` names the service that
-  wrote the work under review (`claude`, `codex`), the principal without it. **Roles**: `replanning`, `scouting_and_reading`,
-  `synthesis_and_maps`, `writing`, `code`, `experiments_and_probes`, `chronicler`, `reconnaissance`,
-  `adversarial_review`, `second_implementation`. **Output**: `role`, `service`, `tier` (`light`, `standard`,
-  `deep`), `model`, `effort`, `surface`, `deadline_minutes`, `clean_context`, `diversity` (`not_required`,
-  `met`, `degraded`), `fallback` (`service`, `tier`, `model`, `effort`, `clean_context`).
+- `agents show [--role <role>] [--writer <service>] [--json]`: who serves a role. `--writer` names the service that
+  wrote the work under review (`claude`, `codex`), the principal without it. **Roles**: `default` (work of no other
+  kind), `replanning`, `scouting_and_reading`, `synthesis_and_maps`, `writing`, `code`, `experiments_and_probes`,
+  `chronicler`, `reconnaissance`, `idea_search`, `adversarial_review`, `second_implementation`. **Output**: `role`,
+  `service`, `tier` (`light`, `standard`, `deep`), `model`, `effort`, `surface`, `deadline_minutes`, `clean_context`,
+  `diversity` (`not_required`, `met`, `degraded`), `fallback` (`service`, `tier`, `model`, `effort`, `clean_context`),
+  `note` (the product's note on the role, in English, or null). **Without `--role`**: `roles`, one such object
+  per role in the order above, and `rules`, what holds for every role, in English; in text a line per role and per
+  rule. `default`, `idea_search`, `note`, `roles`, `rules` and `--role` left out are **provisional** names: with them
+  `agents show` gives everything the prototype's `policies/models.yaml` gives (its `default` entry, `cerca_idee`, the
+  notes and the two rules).
 - `launch --project <id> --folder <dir> --prompt-file <file> | --prompt <text> [--surface <surface>] [--service <service>] [--model <model>] [--effort <effort>] [--json]`:
   starts a session and returns once it is open, with one of the two prompts, never both. `--surface` is `cli`,
   `orca`, `auto` or `dry`, the settings' surface without it, else `cli`; `--service`, `--model` and `--effort` default

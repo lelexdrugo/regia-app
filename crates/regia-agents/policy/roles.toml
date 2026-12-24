@@ -4,8 +4,15 @@
 # a single service that rule degrades to the same service in a clean context.
 #
 # Ported from the prototype's `policies/models.yaml`. Its codex entries name no model, so the tier
-# they get maps to none in codex's file: codex runs with its own default, as there.
+# they get maps to none in codex's file: codex runs with its own default, as there. Its notes and its
+# two rules are here too, so that `agents show` gives everything the file gives: a note is what a
+# role's caller must keep in mind, a rule holds for every role.
+rules = [
+    "Write in the report the model and the effort used.",
+    "With a low budget (`regia budget`), go one step down (tier deep to standard, effort high to medium), except for replanning.",
+]
 
+# The role `default`: work of no other kind.
 [default]
 tier = "standard"
 effort = "medium"
@@ -38,11 +45,19 @@ effort = "medium"
 [roles.chronicler]
 tier = "standard"
 effort = "medium"
+note = "At most one snapshot a day per project."
 
 # The weekly reconnaissance of lost commitments, per active project.
 [roles.reconnaissance]
 tier = "deep"
 effort = "high"
+note = "One round a week per active project."
+
+# The search for what a project is missing, once a week per watched project.
+[roles.idea_search]
+tier = "standard"
+effort = "high"
+note = "One unattended session a week per watched project; the cap of ideas comes from its scheduled entry."
 
 # A model other than the writer's. Past the deadline, or when that service does not answer, the
 # caller does not wait or launch again: it falls back to the principal, deep, in a clean context.
@@ -52,6 +67,7 @@ tier = "standard"
 effort = "high"
 deadline_minutes = 20
 fallback = { service = "principal", tier = "deep" }
+note = "A reviewer in Codex's sandbox (codex:codex-rescue, codex exec -s) cannot run Python: it reads and judges, and whoever orchestrates runs the tests; to run something, `regia launch` or a worker without a sandbox."
 
 [roles.second_implementation]
 service = "other_than:writer"

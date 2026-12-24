@@ -39,7 +39,7 @@ The titles are structure of the regia, and the regia's structure is in English: 
 
 - The origin is mandatory in fields 3, 4 and 5: without it, the line cannot be verified (§4, question 3).
 - A command of field 2 was actually run by whoever writes the line, in the repo, on the date written. A command nobody has run does not go in.
-- In the file of a product into which lines of a playbook template were copied, the origin of the copy is a line `<!-- template: <playbook>@<sha> -->`, where `<sha>` is the commit of the regia repo (`{{REGIA_HOME}}`) from which `templates/<playbook>/AGENTS.md` was copied. It sits right before the regia's first field: in a file the regia creates it is the first line of the file.
+- In the file of a product into which lines of a playbook template were copied, the origin of the copy is a line `<!-- template: <playbook>@<sha> -->`, where `<sha>` is the commit of the prototype's repo from which `<prototype>/templates/<playbook>/AGENTS.md` was copied. It sits right before the regia's first field: in a file the regia creates it is the first line of the file.
 
 **The rest of the harness.** The file can have other sections, and the repo other instruction files (rules, references, the repo's skills): they follow the repo's rules and practices. The regia does not restructure the harness: to make room for its fields it does not rewrite, reorder or move the repo's sections and files. The lines the regia writes on its own, at birth (§6) and for the events of §7, sit in the fields' sections. A task that has a harness file in its Ownership changes it the way it changes the repo's code, with the repo's rules and practices, even outside the fields (for example a line of the repo that the material has made false).
 
@@ -89,7 +89,7 @@ Whoever writes a line can answer the three questions. If they cannot answer one,
 - A project without products has its work in the dossier: the same file grows with the same fields.
 
 ### Product
-- It is born with the **first task that works on it**. The orchestrator that writes that spec puts `AGENTS.md` and `CLAUDE.md` in the task's Ownership (protocol §1.2 point 8). The worker writes them from the fields and, if it exists, from the playbook template (`{{REGIA_HOME}}/templates/<playbook>/AGENTS.md`), with the origin line (§3). If the template does not exist, the file is born from the fields alone.
+- It is born with the **first task that works on it**. The orchestrator that writes that spec puts `AGENTS.md` and `CLAUDE.md` in the task's Ownership (protocol §1.2 point 8). The worker writes them from the fields and, if it exists, from the playbook template (`<prototype>/templates/<playbook>/AGENTS.md`), with the origin line (§3). If the template does not exist, the file is born from the fields alone.
 - If the product already has a harness of its own, the same task does not restructure it: it adds, as «Repo with its own harness» below says.
 - The lines that the dossier keeps for that product (below, «Rules of a product without a file») the worker copies into the new file. The orchestrator removes them from the dossier, in the step that reads the report, and only when the file is in the product: pushed, integrated if the task was isolated, approved if the push was a gate. Until then they stay where they are.
 - The task creates the file only if its absence is not intended. If the dossier's section for that product says that the file does not go into the repo, with the #N that decides it, the file is not created and the rules stay in the dossier.

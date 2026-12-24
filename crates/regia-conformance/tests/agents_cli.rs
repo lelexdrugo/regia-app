@@ -305,3 +305,56 @@ fn agents_show_refuses_an_unknown_service_or_role() {
         );
     }
 }
+
+/// `agents show` without a role gives what the prototype's `models.yaml` gives: every role, `default` first and
+/// the idea search among them, the notes of four roles and the two rules; in text, a line per role and per rule. With a
+/// role, the object carries the role's note.
+#[test]
+fn agents_show_without_a_role_lists_every_role_its_notes_and_the_rules() {
+    let (code, stdout, stderr) = run("agents-show-all", &["agents", "show", "--json"]);
+    assert_eq!(code, Some(0), "{stderr}");
+    let all: Value =
+        serde_json::from_str(&stdout).unwrap_or_else(|error| panic!("{error}: {stdout}"));
+    let roles = all["roles"].as_array().expect("the roles");
+    let ids: Vec<&str> = roles
+        .iter()
+        .filter_map(|role| role["role"].as_str())
+        .collect();
+    assert_eq!(ids.len(), 12, "{ids:?}");
+    assert_eq!(ids[0], "default");
+    assert!(ids.contains(&"idea_search"), "{ids:?}");
+    let noted: Vec<&str> = roles
+        .iter()
+        .filter(|role| role["note"].is_string())
+        .filter_map(|role| role["role"].as_str())
+        .collect();
+    assert_eq!(
+        noted,
+        [
+            "chronicler",
+            "reconnaissance",
+            "idea_search",
+            "adversarial_review"
+        ]
+    );
+    assert_eq!(all["rules"].as_array().map(Vec::len), Some(2), "{all}");
+
+    let (code, stdout, stderr) = run("agents-show-all-text", &["agents", "show"]);
+    assert_eq!(code, Some(0), "{stderr}");
+    assert!(stdout.starts_with("default: "), "{stdout}");
+    assert_eq!(
+        stdout
+            .lines()
+            .filter(|line| line.starts_with("rule: "))
+            .count(),
+        2
+    );
+
+    let (code, stdout, stderr) = run(
+        "agents-show-note",
+        &["agents", "show", "--role", "chronicler", "--json"],
+    );
+    assert_eq!(code, Some(0), "{stderr}");
+    let chronicler: Value = serde_json::from_str(&stdout).unwrap();
+    assert!(chronicler["note"].is_string(), "{chronicler}");
+}
