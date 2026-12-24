@@ -13,8 +13,9 @@ output = "plan"
 "--mermaid" = { to = "--mermaid", flag = true }
 "--max-nodes" = "--max-nodi"
 
-# `comando` is the command line that drew the plan and `mermaid` its diagram, which quotes it: data. Through
-# the facade they are the prototype's, in its words; natively the binary's. Edges are `[blocker, blocked]` pairs.
+# `comando` is the command line that drew the plan and `mermaid` its diagram, which quotes it: data. The command
+# line is the prototype's through the facade and the binary's natively; the rest of the diagram is in the prototype's
+# words either way. Edges are `[blocker, blocked]` pairs.
 [shapes.plan.fields]
 comando = { to = "command" }
 data = { to = "date" }
