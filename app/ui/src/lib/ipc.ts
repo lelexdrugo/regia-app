@@ -1,6 +1,6 @@
 // The app's commands, one wrapper each, written by hand over the types ts-rs generates (bindings.ts). A
 // command that is not here is not called: the capability allows exactly these (V02).
-import { invoke } from "@tauri-apps/api/core";
+import { invoke as ask, type InvokeArgs, type InvokeOptions } from "@tauri-apps/api/core";
 
 import type {
   AppInfo,
@@ -40,6 +40,21 @@ import type {
 } from "./bindings";
 import type { GateRequest } from "./decisions.svelte";
 import type { ProjectSummary, Snapshot, Timeline } from "./moviola/types";
+
+/** The commands this page has asked the core for, each with how many times: bounded by the commands there are. */
+const asked = new Map<string, number>();
+
+/** A copy of the counts so far. app-smoke compares two of them to see that the guided demo asks for nothing (#845):
+ * Tauri's own `invoke` cannot be wrapped in the webview, and every command of the app goes through here. */
+export function commandsAsked(): Map<string, number> {
+  return new Map(asked);
+}
+
+/** Tauri's `invoke`, counted. */
+function invoke<T>(command: string, args?: InvokeArgs, options?: InvokeOptions): Promise<T> {
+  asked.set(command, (asked.get(command) ?? 0) + 1);
+  return ask<T>(command, args, options);
+}
 
 export function getAppInfo(): Promise<AppInfo> {
   return invoke<AppInfo>("get_app_info");

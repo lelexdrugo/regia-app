@@ -2762,3 +2762,60 @@ a.qrow-title {
     white-space: normal;
   }
 }
+
+/* The guided demo (#845): its bar above the shell while the demo is open, in the accent's ground so the sample is
+   never taken for the person's own data. It wraps to more lines in a narrow window rather than cutting its words. */
+.demo-room {
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+}
+
+/* The shell holds the corners' notices (a decision's seconds), so they sit under the bar, never over its buttons. */
+.demo-room > .shell {
+  flex: 1 1 auto;
+  min-height: 0;
+  height: auto;
+  contain: layout;
+}
+
+.demo-bar {
+  flex: none;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 16px;
+  padding: 8px var(--pad);
+  background: var(--raised);
+  border-bottom: 2px solid var(--accent);
+}
+
+.demo-words {
+  flex: 1 1 32ch;
+  min-width: 0;
+}
+
+.demo-step {
+  margin: 0;
+  font-size: var(--fs-body);
+  font-weight: 600;
+}
+
+.demo-text {
+  margin: 2px 0 0;
+  color: var(--muted);
+  max-width: 90ch;
+}
+
+.demo-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.demo-bar .btn.primary {
+  background: var(--primary);
+  color: var(--primary-ink);
+  border-color: var(--primary);
+}

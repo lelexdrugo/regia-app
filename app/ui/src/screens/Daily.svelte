@@ -10,6 +10,7 @@
   import type { AboutView, ClosedView, DailyView, ReportView, SinceView, TaskView } from "../lib/bindings";
   import { byProject, type DailySource, type Discussed, deferred, pending, queue } from "../lib/daily.svelte";
   import type { Decisions, Done } from "../lib/decisions.svelte";
+  import { isUnavailable } from "../lib/demo/unavailable";
   import type { Catalog } from "../lib/i18n";
   import { dailyHref, href } from "../lib/route";
   import Memo from "./brief/Memo.svelte";
@@ -148,7 +149,8 @@
       discussed.clear();
       closing = { kind: "closed", closed };
     } catch (error) {
-      closing = { kind: "failed", reason: String(error) };
+      // The guided demo writes no note (#845): it says so in the catalog's words.
+      closing = { kind: "failed", reason: isUnavailable(error) ? strings.message("demo-unavailable") : String(error) };
     }
     await tick();
     screen?.scrollTo({ top: 0 });

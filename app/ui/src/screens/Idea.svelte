@@ -39,7 +39,7 @@
   let empty = $derived(text.trim() === "");
 
   function keep(): void {
-    saveDraft({ project, text, discuss });
+    saveDraft({ project, text, discuss }, source.drafts);
   }
 
   async function submit(): Promise<void> {
@@ -50,7 +50,7 @@
     refused = null;
     try {
       left = await source.leave(project, text, discuss);
-      forgetDraft();
+      forgetDraft(source.drafts);
     } catch (error) {
       refused = String(error);
     }
@@ -67,7 +67,7 @@
   }
 
   onMount(() => {
-    const draft = loadDraft();
+    const draft = loadDraft(source.drafts);
     void source
       .projects()
       .then((found) => {

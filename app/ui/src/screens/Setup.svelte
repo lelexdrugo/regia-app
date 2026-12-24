@@ -29,12 +29,14 @@
     save: (change: SettingsChange) => Promise<Saved>;
     /** This machine had a tracker's configuration at start: the setup may be left before its end, back to the app. */
     configured?: boolean;
+    /** Opens the guided demo on a sample project (#845), from the last step, beside the way to the control room. */
+    ondemo?: (() => void) | null;
     /** The setup's main element, for the shell's focus and skip link. */
     main?: HTMLElement | undefined;
     onsettled?: (() => void) | undefined;
   }
 
-  let { strings, catalogFor, product, step, look, onlook, onlanguage, source, levers, save, configured = true, main = $bindable(), onsettled }: Props = $props();
+  let { strings, catalogFor, product, step, look, onlook, onlanguage, source, levers, save, configured = true, ondemo = null, main = $bindable(), onsettled }: Props = $props();
 
   const READS: readonly SetupStepId[] = ["github", "tracker", "services", "finish"];
   const SCOPES: readonly SetupItemView["scope"][] = ["environment", "tracker", "local", "manual"];
@@ -568,6 +570,11 @@
             <footer class="setup-foot">
               <a class="btn" href={setupHref("services")}>{strings.message("setup-back")}</a>
               <span class="setup-note">{busyNote ?? ""}</span>
+              {#if ondemo}
+                {@const openDemo = ondemo}
+                <!-- Not the primary: the way on stays the control room (data-primary), and the demo is a side trip. -->
+                <button type="button" class="btn" data-demo-open onclick={() => openDemo()}>{strings.message("demo-open")}</button>
+              {/if}
               {#if current?.done}
                 <a class="btn primary" data-primary href="#/brief">{strings.message("setup-finish-go")}</a>
               {:else}

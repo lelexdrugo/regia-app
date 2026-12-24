@@ -1,0 +1,31 @@
+### The guided demo on a sample project (#845): where it opens, its bar, its tour, and what it leaves out.
+
+demo-open = See a sample project
+demo-setting = Sample project
+demo-setting-help = A guided tour of the app on a sample project with invented data. Nothing is written, and no agent starts.
+demo-bar = Demo
+demo-sample = Sample data
+demo-step = Step { $n } of { $total }: { $title }
+demo-back = Back
+demo-next = Next
+demo-skip = Skip the tour
+demo-resume = Resume the tour
+demo-exploring = You're exploring a sample project with invented data.
+demo-exit = Exit the demo
+demo-unavailable = Not available in the demo.
+demo-aside-title = Not part of the demo
+demo-aside-text = This screen works on your own data, so the demo leaves it out. Exit the demo to use it.
+demo-step-brief = The brief
+demo-text-brief = The brief lists what waits for you, ordered by how much work your answer unblocks. The app opens here.
+demo-step-proposal = A proposal
+demo-text-proposal = A proposal is new work that an agent suggests, with its reasons. Nothing starts until you approve it: try it, nothing leaves the demo.
+demo-step-decision = A decision
+demo-text-decision = A decision is a question only you can answer, and the work waits for it. Choose an option and confirm: for eight seconds you can undo it.
+demo-step-daily = The dailies
+demo-text-daily = Once a day, the dailies tell you what happened since last time, then ask the questions that wait for you, one at a time.
+demo-step-moviola = The moviola
+demo-text-moviola = The moviola replays the project's story on a timeline. Choose a moment to read what happened and why.
+demo-step-console = The console
+demo-text-console = The console shows what runs on its own: the controller that starts the agents' work, its runs, and the quota left.
+demo-step-idea = An idea
+demo-text-idea = Write an idea in your own words: it goes to the Inbox, and an agent turns it into a proposal for you. That's the tour: explore freely, or exit the demo.

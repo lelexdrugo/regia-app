@@ -1,12 +1,19 @@
 <script lang="ts">
   // The app's shell: the skip link, the sidebar and the section the address names (lib/route.ts). The screens come
   // with their slices, and a section appears only once its screen exists.
+  //
+  // The guided demo (#845) is a state of the same shell, never a second app: opened by a click (Settings › General,
+  // the setup's last step), it gives the same screens one opening's sources of the sample project (lib/demo/), with
+  // decisions and dailies of their own, and the bar above them. The addresses stay the app's; the screens that work on
+  // the person's own data say they are not part of the demo. Leaving it puts back the address it was opened from.
   import { onMount, tick, untrack } from "svelte";
 
   import type { BriefView, HostTabs, LanguageTag, MachineSectionsView, Settings as Saved, SettingsChange } from "./lib/bindings";
   import type { ConsoleSource } from "./lib/console";
   import { type DailySource, Discussed } from "./lib/daily.svelte";
   import { Decisions, type DecisionSource } from "./lib/decisions.svelte";
+  import type { DemoFactory, DemoSources } from "./lib/demo/sources";
+  import { STEPS, stepIndex, Tour } from "./lib/demo/tour.svelte";
   import type { Catalog } from "./lib/i18n";
   import { type LeversSource, quotaOf } from "./lib/levers";
   import { draw, type Look, type Saving } from "./lib/look";
@@ -16,6 +23,7 @@
   import Brief from "./screens/Brief.svelte";
   import Console from "./screens/Console.svelte";
   import Daily from "./screens/Daily.svelte";
+  import DemoAside from "./screens/DemoAside.svelte";
   import Idea from "./screens/Idea.svelte";
   import Moviola from "./screens/Moviola.svelte";
   import Session from "./screens/Session.svelte";
@@ -24,6 +32,7 @@
   import Settings from "./screens/Settings.svelte";
   import Setup from "./screens/Setup.svelte";
   import type { SetupSource } from "./lib/setup";
+  import DemoBar from "./shell/DemoBar.svelte";
   import Help from "./shell/Help.svelte";
   import type { Quota } from "./shell/Quota.svelte";
   import Sidebar from "./shell/Sidebar.svelte";
@@ -67,6 +76,13 @@
     setupSource?: SetupSource | null;
     /** This machine had a tracker's configuration at start (`get_app_info`): the setup may be left before its end. */
     configured?: boolean;
+    /** The guided demo's sources (#845): the sample project's (lib/demo/sources.ts), or a harness's control. None
+     * offers no demo. */
+    demo?: DemoFactory | null;
+    /** Only for the harness's views of the demo: the demo open at this step from the start, on the address given. */
+    tour?: string | null;
+    /** Off only for the harness's negative control: a tour whose moves leave the focus where it was. */
+    tourFocus?: boolean;
     /** Off only for the harness's negative control: a moviola that does not redraw on a new direction. */
     observeTheme?: boolean;
     /** The list of moments as the product has it, or a negative control of the harness (lib/moviola/listbox.ts). */
@@ -76,14 +92,15 @@
     onsettled?: () => void;
   }
 
-  let { strings, catalogFor, product, load, loadMachine, decisionSource, dailySource, memoFieldsFirst = false, settings, save, quota = null, levers = null, updates = null, moviola, consoleSource, sessionSource, host = false, setupSource = null, configured = true, observeTheme = true, listMode = "window", onsettled }: Props =
+  let { strings, catalogFor, product, load, loadMachine, decisionSource, dailySource, memoFieldsFirst = false, settings, save, quota = null, levers = null, updates = null, moviola, consoleSource, sessionSource, host = false, setupSource = null, configured = true, demo = null, tour = null, tourFocus = true, observeTheme = true, listMode = "window", onsettled }: Props =
     $props();
 
   // The principal's quota, from the levers' read: only with the owner's consent to the probes, read at start,
-  // every five minutes (the probes' own cache), and after a change of principal or policy.
+  // every five minutes (the probes' own cache), and after a change of principal or policy. Not while the demo is
+  // open: its sidebar shows the sample's quota.
   let leversQuota: Quota | null = $state(null);
   async function readQuota(): Promise<void> {
-    if (!levers) return;
+    if (!levers || open !== null) return;
     try {
       leversQuota = quotaOf(await levers.read());
     } catch {
@@ -92,9 +109,9 @@
   }
 
   // The decisions of this session: they outlive the screens, so a decision keeps its seconds while the owner moves on.
-  const decisions = new Decisions(untrack(() => decisionSource));
+  const ownDecisions = new Decisions(untrack(() => decisionSource));
   // The tasks the dailies took to a chat: they outlive the screen too, until the dailies close.
-  const discussed = new Discussed();
+  const ownDiscussed = new Discussed();
 
   /** `z`: undoes the newest decision or deferral in its seconds, back to its memo; or says there is nothing. */
   function undo(): void {
@@ -119,6 +136,33 @@
   let tabs: HostTabs = $state(untrack(() => settings.host_tabs));
   // The catalog every screen reads: a new one redraws their text, and nothing else.
   let words: Catalog = $state.raw(untrack(() => strings));
+
+  /** The demo while it is open: one opening's sources, its own decisions and dailies, its tour, and the address it was
+   * opened from. */
+  interface Open {
+    sources: DemoSources;
+    decisions: Decisions;
+    discussed: Discussed;
+    tour: Tour;
+    back: string;
+  }
+
+  function opening(factory: DemoFactory, index: number, back: string): Open {
+    const sources = factory(() => words.language);
+    return { sources, decisions: new Decisions(sources.decisionSource), discussed: new Discussed(), tour: new Tour(index), back };
+  }
+
+  // The harness's views of the demo open it at a step from the start; the app never does (#845: never by itself).
+  let open: Open | null = $state.raw(
+    untrack(() => {
+      const index = stepIndex(tour);
+      return demo && index !== null ? opening(demo, index, href("brief")) : null;
+    }),
+  );
+  let decisions: Decisions = $derived(open ? open.decisions : ownDecisions);
+  let discussed: Discussed = $derived(open ? open.discussed : ownDiscussed);
+  /** What the screens read: the app's own sources, or the demo's while it is open. */
+  let sources = $derived(open ? open.sources : { load, loadMachine, moviola, consoleSource, sessionSource, dailySource });
 
   function speak(next: Catalog): void {
     words = next;
@@ -190,19 +234,98 @@
     return main?.querySelector<HTMLElement>("h1") ?? null;
   }
 
+  // The demo's tour: a move of it sends the next navigation's focus to the step's words in the bar, not to the
+  // screen's heading; and leaving the demo sends it back to the control that opened it, once that screen has drawn.
+  let stepping = false;
+  let reopen = false;
+
+  function focusStep(): void {
+    if (tourFocus) {
+      document.getElementById("demo-step")?.focus({ preventScroll: true });
+    }
+  }
+
+  /** A screen has drawn: the control that opened the demo takes the focus back, once it is there, then the caller. */
+  function drawn(): void {
+    if (reopen) {
+      const opener = document.querySelector<HTMLElement>("[data-demo-open]");
+      if (opener) {
+        reopen = false;
+        opener.focus();
+      }
+    }
+    onsettled?.();
+  }
+
+  /** Opens the demo at its first step. The sources and the address change in one step, so no screen of the person's
+   * own data mounts on the way, and none asks the core. */
+  function openDemo(): void {
+    if (!demo || open !== null) return;
+    const back = location.hash === "" ? href("brief") : location.hash;
+    open = opening(demo, 0, back);
+    const first = STEPS[0]?.address ?? href("brief");
+    route = parse(first);
+    stepping = false;
+    location.hash = first;
+    void tick().then(focusStep);
+  }
+
+  async function moveTour(index: number): Promise<void> {
+    if (open === null) return;
+    open.tour.index = Math.min(Math.max(0, index), STEPS.length - 1);
+    open.tour.skipped = false;
+    const address = open.tour.step.address;
+    if (location.hash === address) {
+      await tick();
+      focusStep();
+      return;
+    }
+    stepping = true;
+    location.hash = address;
+  }
+
+  async function skipTour(): Promise<void> {
+    if (open === null) return;
+    open.tour.skipped = true;
+    await tick();
+    focusStep();
+  }
+
+  /** Leaves the demo for the address it was opened from: the person's own screen, with its own sources, at once. */
+  function exitDemo(): void {
+    if (open === null) return;
+    const back = open.back;
+    open = null;
+    stepping = false;
+    route = parse(back);
+    reopen = true;
+    location.hash = back;
+    void readQuota();
+  }
+
   async function follow(): Promise<void> {
     const next = parse(location.hash);
     if (same(next, route)) {
       await tick();
-      onsettled?.();
+      if (stepping) {
+        stepping = false;
+        focusStep();
+      }
+      drawn();
       return;
     }
     route = next;
     await tick();
-    // Focus follows navigation, and only navigation: the keyboard and a screen reader land on the new screen.
-    heading()?.focus({ preventScroll: true });
+    // Focus follows navigation, and only navigation: the keyboard and a screen reader land on the new screen, or on the
+    // tour's new step when the tour moved.
+    if (stepping) {
+      stepping = false;
+      focusStep();
+    } else {
+      heading()?.focus({ preventScroll: true });
+    }
     if (!SELF_SETTLING.includes(route.section)) {
-      onsettled?.();
+      drawn();
     }
   }
 
@@ -228,7 +351,7 @@
 
   function keydown(event: KeyboardEvent): void {
     // The setup is a room of its own: no section to go to, no help to open yet.
-    if (event.ctrlKey || event.metaKey || event.altKey || help || route.section === "setup") {
+    if (event.ctrlKey || event.metaKey || event.altKey || help || (route.section === "setup" && open === null)) {
       return;
     }
     const target = event.target instanceof HTMLElement ? event.target : null;
@@ -273,7 +396,7 @@
     // Quietly: a failure at start shows nothing; a release ready shows its notice.
     void updates?.check();
     if (!SELF_SETTLING.includes(route.section)) {
-      void tick().then(() => onsettled?.());
+      void tick().then(drawn);
     }
     return () => {
       clearInterval(quotaTimer);
@@ -284,7 +407,60 @@
 
 <svelte:window onkeydown={keydown} />
 
-{#if route.section === "setup" && setupSource}
+{#snippet shell()}
+<div class="shell">
+  <a class="skip" href="#main" onclick={skip}>{words.message("nav-skip")}</a>
+  <Sidebar
+    strings={words}
+    {product}
+    current={route.section}
+    onhelp={openHelp}
+    quota={open ? open.sources.quota : (quota ?? leversQuota)}
+  />
+  <main id="main" tabindex="-1" bind:this={main}>
+    {#if open && (route.section === "settings" || route.section === "setup" || route.section === "session")}
+      <DemoAside strings={words} onexit={exitDemo} onsettled={drawn} />
+    {:else if route.section === "brief"}
+      <Brief strings={words} load={sources.load} loadMachine={sources.loadMachine} {decisions} task={route.task} fieldsFirst={memoFieldsFirst} onsettled={drawn} />
+    {:else if route.section === "daily"}
+      <Daily strings={words} source={sources.dailySource} {decisions} {discussed} task={route.task} onsettled={drawn} />
+    {:else if route.section === "moviola"}
+      <Moviola
+        strings={words}
+        source={sources.moviola}
+        project={route.project}
+        moment={route.moment}
+        query={route.query}
+        filters={route.filters}
+        hide={route.hide}
+        lane={route.lane}
+        {observeTheme}
+        {listMode}
+        onsettled={drawn}
+      />
+    {:else if route.section === "console"}
+      <Console strings={words} source={sources.consoleSource} sessions={sources.sessionSource} onsettled={drawn} />
+    {:else if route.section === "settings"}
+      <Settings strings={words} {catalogFor} {look} {saving} {login} {updates} {host} {tabs} onlook={changeLook} onlanguage={changeLanguage} onlogin={changeLogin} ontabs={changeTabs} area={route.area ?? "general"} setup={setupSource !== null} {levers} {save} onlevers={readQuota} ondemo={demo ? openDemo : null} onsettled={drawn} />
+    {:else if route.section === "idea"}
+      <Idea strings={words} source={sources.sessionSource} onsettled={drawn} />
+    {:else if route.section === "session" && route.task !== null}
+      {#key `${route.task}-${route.from}`}
+        <Session strings={words} source={sources.sessionSource} task={route.task} from={route.from} onsettled={drawn} />
+      {/key}
+    {/if}
+  </main>
+  {#if updates && open === null}
+    <UpdateNotice strings={words} {updates} />
+  {/if}
+  <Toasts strings={words} {decisions} />
+  {#if help}
+    <Help strings={words} onclose={closeHelp} />
+  {/if}
+</div>
+{/snippet}
+
+{#if route.section === "setup" && setupSource && open === null}
   <div class="setup-room">
     <a class="skip" href="#main" onclick={skip}>{words.message("nav-skip")}</a>
     <Setup
@@ -299,57 +475,16 @@
       {levers}
       {save}
       {configured}
+      ondemo={demo ? openDemo : null}
       bind:main
-      {...onsettled ? { onsettled } : {}}
+      onsettled={drawn}
     />
   </div>
+{:else if open}
+  <div class="demo-room">
+    <DemoBar strings={words} tour={open.tour} onmove={moveTour} onskip={skipTour} onexit={exitDemo} />
+    {@render shell()}
+  </div>
 {:else}
-<div class="shell">
-  <a class="skip" href="#main" onclick={skip}>{words.message("nav-skip")}</a>
-  <Sidebar
-    strings={words}
-    {product}
-    current={route.section}
-    onhelp={openHelp}
-    quota={quota ?? leversQuota}
-  />
-  <main id="main" tabindex="-1" bind:this={main}>
-    {#if route.section === "brief"}
-      <Brief strings={words} {load} {loadMachine} {decisions} task={route.task} fieldsFirst={memoFieldsFirst} {...onsettled ? { onsettled } : {}} />
-    {:else if route.section === "daily"}
-      <Daily strings={words} source={dailySource} {decisions} {discussed} task={route.task} {...onsettled ? { onsettled } : {}} />
-    {:else if route.section === "moviola"}
-      <Moviola
-        strings={words}
-        source={moviola}
-        project={route.project}
-        moment={route.moment}
-        query={route.query}
-        filters={route.filters}
-        hide={route.hide}
-        lane={route.lane}
-        {observeTheme}
-        {listMode}
-        {...onsettled ? { onsettled } : {}}
-      />
-    {:else if route.section === "console"}
-      <Console strings={words} source={consoleSource} sessions={sessionSource} {...onsettled ? { onsettled } : {}} />
-    {:else if route.section === "settings"}
-      <Settings strings={words} {catalogFor} {look} {saving} {login} {updates} {host} {tabs} onlook={changeLook} onlanguage={changeLanguage} onlogin={changeLogin} ontabs={changeTabs} area={route.area ?? "general"} setup={setupSource !== null} {levers} {save} onlevers={readQuota} {...onsettled ? { onsettled } : {}} />
-    {:else if route.section === "idea"}
-      <Idea strings={words} source={sessionSource} {...onsettled ? { onsettled } : {}} />
-    {:else if route.section === "session" && route.task !== null}
-      {#key `${route.task}-${route.from}`}
-        <Session strings={words} source={sessionSource} task={route.task} from={route.from} {...onsettled ? { onsettled } : {}} />
-      {/key}
-    {/if}
-  </main>
-  {#if updates}
-    <UpdateNotice strings={words} {updates} />
-  {/if}
-  <Toasts strings={words} {decisions} />
-  {#if help}
-    <Help strings={words} onclose={closeHelp} />
-  {/if}
-</div>
+  {@render shell()}
 {/if}

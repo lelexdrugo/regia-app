@@ -74,7 +74,7 @@ The full method, with all ten principles, is on the [website](https://regia.gsca
 
 ### Coming soon
 
-- **Guided setup.** Sign in to GitHub and to your agents from the app. regia creates your private tracker and lets you pick your main agent, with no terminal.
+- **Guided setup.** On its first start the app checks what it needs, creates your private tracker once you say yes, and lets you pick your main agent. Signing in to GitHub takes one command in a terminal, which the setup shows. At its end, a guided tour of the app on a sample project with invented data, which you can take again from **Settings › General**.
 - **Decisions in the app.** The question, the options and a recommendation. Answer with two keys, and take it back within eight seconds.
 - **The dailies.** What moved since last time, then the questions that wait for you, one at a time. Each answer is applied on the spot and signed as yours. Schedule them for when you sit down.
 - **The control room.** Turn the controller on and off from the app, see what moves tonight, and set each project's pace and the usage limit.
@@ -87,7 +87,7 @@ The full method, with all ten principles, is on the [website](https://regia.gsca
 - **The sweep.** On request, an agent rereads a period's chats and brings back the commitments that never reached the plan.
 - **Ideas on spare quota.** At times you choose, regia looks for new ideas for your projects and leaves them in the inbox, waiting for your direction.
 - **More agents.** GitHub Copilot, Antigravity and other tools you pay for, by subscription or API key, next to Claude Code and Codex.
-- **A first run with a sample project.** An interactive demo on an example project, repeatable from the settings, and your first project set up through a guided conversation.
+- **A guided first project.** Your first project set up through a short conversation with your agent, instead of from scratch.
 - **Feedback from inside the app**, with guided issue templates.
 
 ### Ideas we are exploring

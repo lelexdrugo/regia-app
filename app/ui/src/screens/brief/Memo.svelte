@@ -11,6 +11,7 @@
 
   import type { OptionView, PlanView, TaskDetailView } from "../../lib/bindings";
   import type { Decisions, Done, GateRequest } from "../../lib/decisions.svelte";
+  import { isUnavailable } from "../../lib/demo/unavailable";
   import type { Catalog } from "../../lib/i18n";
   import { href, taskHref } from "../../lib/route";
 
@@ -151,8 +152,9 @@
     try {
       await decisions.source.copy(number);
       decisions.notify(strings.message("toast-copied"));
-    } catch {
-      decisions.notify(strings.message("memo-copy-failed"));
+    } catch (error) {
+      // The guided demo copies nothing (#845): it says so, and blames no clipboard.
+      decisions.notify(strings.message(isUnavailable(error) ? "demo-unavailable" : "memo-copy-failed"));
     }
   }
 
@@ -160,8 +162,8 @@
   async function discuss(): Promise<void> {
     try {
       await decisions.source.copy(number);
-    } catch {
-      decisions.notify(strings.message("memo-copy-failed"));
+    } catch (error) {
+      decisions.notify(strings.message(isUnavailable(error) ? "demo-unavailable" : "memo-copy-failed"));
       return;
     }
     ondiscuss?.(number);

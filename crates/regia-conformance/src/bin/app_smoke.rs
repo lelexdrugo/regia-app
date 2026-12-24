@@ -13,7 +13,9 @@
 //! Then the guided setup (#483), four runs at alternate languages on a computer with no configuration and an empty
 //! home, which the app opens in the setup and the webview walks by its screens (`setupSmoke` in
 //! `app/ui/src/lib/smoke.ts`): the plan's items, by id and outcome, are `regia init plan`'s on the same fake `gh`;
-//! then what each run writes, and what it must not.
+//! then what each run writes, and what it must not. Each run also opens the guided demo on a sample project from
+//! the setup's last step (#845), walks its tour and leaves it: the webview counts the commands the app asked the
+//! core for in between, which must be none, so the demo neither writes nor calls `gh`.
 //!
 //!     cargo run -p regia-conformance --bin app-smoke
 
@@ -633,6 +635,17 @@ fn setup_run(name: &str, language: Language) -> Result<String, String> {
         ));
     }
     let word = |key: &str| setup[key].as_str().unwrap_or_default().to_owned();
+    // The guided demo (#845): the tour's seven steps (app/ui/src/lib/demo/tour.svelte.ts), each on its screen, no
+    // command of the app asked between its opening and its exit, and back at the last step.
+    let demo = &setup["demo"];
+    let walked = demo["steps"].as_array().map_or(0, Vec::len);
+    let demo_asked = demo["asked"].as_array().map_or(usize::MAX, Vec::len);
+    if walked != 7 || demo_asked != 0 || demo["back"] != "#/setup/finish" {
+        problems.push(format!(
+            "the demo walked {walked} steps, asked {} and came back to {}",
+            demo["asked"], demo["back"]
+        ));
+    }
     if word("controller") != "off" {
         problems.push(format!("the controller is {}", word("controller")));
     }
@@ -699,7 +712,7 @@ fn setup_run(name: &str, language: Language) -> Result<String, String> {
     }
     if problems.is_empty() {
         Ok(format!(
-            "{} items as init plan's, applied {}, probes {}, {writes} writes, controller {}, after {:.1}s",
+            "{} items as init plan's, applied {}, probes {}, {writes} writes, controller {}, the demo's {walked} steps with no command, after {:.1}s",
             shown.len(),
             word("applied"),
             word("probes"),
