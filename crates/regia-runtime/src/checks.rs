@@ -374,7 +374,8 @@ impl<'a> Folder<'a> {
         std::thread::scope(|scope| {
             // The harness files and the evidence are read in threads of their own, beside the state file and its
             // history: each asks git in series, and none needs another's answer (#894/V8).
-            let harness = scope.spawn(|| read_harness(path, self.project, git, owner));
+            let harness =
+                scope.spawn(|| read_harness(path, self.project, &self.decisions, git, owner));
             let evidence = scope.spawn(|| read_evidence(path, git, &self.project.id));
             let state = read_text(path, &files.state, false);
             let questions = read_text(path, &files.questions, false);
@@ -441,8 +442,15 @@ struct ProductRead {
 /// The prototype's `harness_di`: the dossier's `AGENTS.md` and `CLAUDE.md` and, for each product of the registry whose
 /// clone's folder is there (the rule of the dossiers' warnings, without their checks of the repo), its `AGENTS.md` and
 /// the day of the last commit that touched it, local git only. A product whose clone is not there is a warning, not a
-/// finding. Without git, no day: the check of staleness is skipped.
-fn read_harness(folder: &Path, project: &Project, git: Option<&Git>, owner: &str) -> HarnessRead {
+/// finding. Without git, no day: the check of staleness is skipped. Nor is there a day, and git is not asked, for a
+/// product that no entry of `decisions` can make stale (#948).
+fn read_harness(
+    folder: &Path,
+    project: &Project,
+    decisions: &Texts,
+    git: Option<&Git>,
+    owner: &str,
+) -> HarnessRead {
     let (agents_file, claude_file) = (checks::agents_file(), checks::claude_file());
     let agents = read_text(folder, agents_file, false);
     let mut read = HarnessRead {
@@ -458,13 +466,28 @@ fn read_harness(folder: &Path, project: &Project, git: Option<&Git>, owner: &str
         ..regia_git::DossierProject::default()
     };
     let canonical = |path: &Path| std::fs::canonicalize(path).ok();
-    for (repo, place) in regia_git::product_clones(&dossier, Some(owner)) {
+    let clones: Vec<_> = regia_git::product_clones(&dossier, Some(owner))
+        .into_iter()
+        .map(|(repo, place)| {
+            let place = place.and_then(|clone| {
+                if clone.is_dir() {
+                    Ok(clone)
+                } else {
+                    Err(checks::warning("harness_clone_missing", &[]))
+                }
+            });
+            (repo, place)
+        })
+        .collect();
+    let found = clones.iter().filter(|(_, place)| place.is_ok()).count();
+    let decisions: Vec<(String, Option<String>)> = decisions
+        .iter()
+        .map(|(path, text)| (path.clone(), Some(text.clone())))
+        .collect();
+    for (repo, place) in clones {
         let clone = match place {
-            Ok(clone) if clone.is_dir() => clone,
-            other => {
-                let reason = other
-                    .err()
-                    .unwrap_or_else(|| checks::warning("harness_clone_missing", &[]));
+            Ok(clone) => clone,
+            Err(reason) => {
                 read.warnings.push(checks::warning(
                     "harness_unchecked",
                     &[
@@ -479,10 +502,15 @@ fn read_harness(folder: &Path, project: &Project, git: Option<&Git>, owner: &str
         let same_folder = canonical(&clone).is_some_and(|clone| Some(clone) == canonical(folder));
         let agents = read_text(&clone, agents_file, false);
         let last_commit = match (git, DossierPath::parse(agents_file)) {
-            (Some(git), Ok(file)) if agents.is_some() && !same_folder => git
-                .last_commit_instant(&clone, &file)
-                .and_then(|instant| checks::rome_date(Some(&instant)))
-                .map(|day| day.format("%Y-%m-%d").to_string()),
+            (Some(git), Ok(file))
+                if agents.is_some()
+                    && !same_folder
+                    && checks::harness_can_be_stale(&repo, &decisions, found) =>
+            {
+                git.last_commit_instant(&clone, &file)
+                    .and_then(|instant| checks::rome_date(Some(&instant)))
+                    .map(|day| day.format("%Y-%m-%d").to_string())
+            }
             _ => None,
         };
         read.products.push(ProductRead {

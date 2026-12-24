@@ -32,7 +32,7 @@ pub use dispatches::{Dispatch, dispatches_out_of_scope, out_of_scope_days, out_o
 pub use evidence::{Evidence, credential_in_evidence, evidence_folder, evidence_read_limit};
 pub use harness_files::{
     DossierHarness, Exists, HarnessInputs, ProductHarness, agents_file, cited_paths, claude_file,
-    harness_dossier, harness_product, harness_skipped_folders,
+    harness_can_be_stale, harness_dossier, harness_product, harness_skipped_folders,
 };
 pub use paths::{absolute_paths, decisions_over_cap};
 pub use remaining::{
