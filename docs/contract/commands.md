@@ -76,7 +76,7 @@ in Python past v0.1, uses 3 for *nothing to do*. The facade passes every exit co
 | Variable | Meaning | Status |
 |---|---|---|
 | `REGIA_ENGINE` | `python` runs the command on the prototype, `rust` in the binary; another value is an error | #440, new value `rust` |
-| `REGIA_NOW` | the instant the product's clock reads, ISO 8601 with its offset; set by the harness to the fixtures' instant, `2026-01-10T09:00:00Z` | new: the harness sets it on every run, and the native `lock`, `lease`, `step`, `checkpoint` (the date of its commit too), `policy`, `brief`, `dailies start`, `controller run` and `moviola` read it |
+| `REGIA_NOW` | the instant the product's clock reads, ISO 8601 with its offset; set by the harness to the fixtures' instant, `2026-01-10T09:00:00Z` | new: the harness sets it on every run of a recorded case (not on the live comparison, which keeps the real clock), and the native `lock`, `lease`, `step`, `checkpoint` (the date of its commit too), `policy`, `brief`, `dailies start`, `controller run` and `moviola` read it |
 | `REGIA_TODAY` | the day the brief counts due dates from | existing |
 | `REGIA_HOME`, `REGIA_RUNTIME`, `REGIA_PYTHON`, `REGIA_CLAUDE_CREDENTIALS`, `REGIA_CODEX_AUTH` | the prototype's, unchanged | prototype |
 | `MOVIOLA_ATTIVITA`, `MOVIOLA_PROGETTI` | the raw activity store's folder and the projects' registry of [`moviola consolidate`](#moviola-consolidate) | prototype, kept by #491 (Decision A) |
@@ -598,7 +598,7 @@ for it.
 | `policy show` | `politica_budget.py politica` | | 0; 1 an error; 2 a wrong argument |
 | `policy set <key=value>…` | `politica_budget.py imposta` | `--until`, `--note` | 0; 1 an error; 2 an override it does not write, or a wrong argument |
 | `policy reset` | `politica_budget.py azzera` | | 0, also with no override; 1 an error; 2 a wrong argument |
-| `policy proposals` | `politica_budget.py proposte` | `--project` (required) | 0; 1 an error of the tracker or of its configuration; 2 an unknown project, or a wrong argument |
+| `policy proposals` | `politica_budget.py proposte` | `--project` (required) | 0, also when the history of the last 7 days does not read (a warning on stderr); 1 another error of the tracker, or of its configuration; 2 an unknown project, or a wrong argument |
 
 The policy comes from the dossier's policy file while there is a dossier (`REGIA_HOME`), else from the product's
 defaults, the same values, and the local override from the state folder, where the prototype's precheck reads it too.
