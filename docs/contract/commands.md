@@ -530,7 +530,11 @@ lists them in `not_ported`.
 their ids were ratified on 23 December 2026: `absolute-path` (`percorso-assoluto`: an absolute path of the machine in
 `stato.md`, a report or the decisions) and `decisions-over-cap` (`decisioni-oltre-tetto`: `decisioni.md` past its
 cap). The thresholds are the prototype's `policies/controlli.yaml` while a dossier is there,
-else the product's defaults, the same values; a file that does not read gives the defaults and says why on stderr.
+else the `[checks]` section of the user's `thresholds.toml` over the product's defaults (ADR 0003, #902; the file is
+described under `policy`); a file that does not read gives the defaults and says why on stderr. The section's keys,
+each a whole number of at least 1: `inbox_days`, `approved_days`, `in_progress_stalled_days`,
+`comment_window_days`, `brief_max_findings`, `decisions_cap_chars`. A user's file that does not read, its `[budget]`
+section included, gives all the defaults, and the reason is `thresholds.toml does not read (…): the defaults apply`.
 `step finish` runs the same checks, the state file of HEAD against the disk, and its `checks` are no longer
 `unavailable` for want of a port.
 
@@ -613,15 +617,33 @@ for it.
 | `policy reset` | `politica_budget.py azzera` | | 0, also with no override; 1 an error; 2 a wrong argument |
 | `policy proposals` | `politica_budget.py proposte` | `--project` (required) | 0, also when the history of the last 7 days does not read (a warning on stderr); 1 another error of the tracker, or of its configuration; 2 an unknown project, or a wrong argument |
 
-The policy comes from the dossier's policy file while there is a dossier (`REGIA_HOME`), else from the product's
-defaults, the same values, and the local override from the state folder, where the prototype's precheck reads it too.
-The clock is `REGIA_NOW`'s. `--json` is for `show` and `proposals`; `set` and `reset` print the policy in use as text.
+The policy comes from the dossier's policy file while there is a dossier (`REGIA_HOME`), else from the user's file
+over the product's defaults, and the local override from the state folder, where the prototype's precheck reads it
+too. The clock is `REGIA_NOW`'s. `--json` is for `show` and `proposals`; `set` and `reset` print the policy in use as
+text.
+
+**The user's file** (ADR 0003, #902) is `thresholds.toml` in the configuration folder, beside `agents.toml`, which
+`REGIA_CONFIG_DIR` moves. The user writes it by hand; no command writes it. Its `[budget]` section takes
+`automatic_max_pct` and `backfill_max_pct` (above 0, at most 100, a whole number or a decimal), `open_per_project`
+and `new_per_week` (whole numbers, at least 1) and `drain` (`true` or `false`); its `[checks]` section is the checks'
+(see `check`). A key it leaves out keeps the default. The layers, from the bottom: the defaults; the dossier's file
+while the prototype is here, which replaces them whole, or else the user's file, key by key; the override, until it
+expires. While the prototype is here the user's file is not applied. The file is refused whole, and the defaults
+apply in full, when it is not UTF-8 or not TOML, has a section or key it does not have, a value of the wrong type or
+out of range, a backfill above the automatic threshold (its values over the defaults: `automatic_max_pct = 40`
+alone is refused, the default backfill being 50), or when the system does not let it be read; then `reason` says why,
+naming no folder. No command stops for it, and an absent file changes no output.
 
 **`policy show`**: `automatic_max_pct` (the automatic work starts below this share of Claude's 5-hour window),
 `backfill_max_pct` (the same for the steps started only by new ideas in Inbox), `open_per_project` and
 `new_per_week` (the caps of Proposals), the switches `proposal_caps`, `backfill` and `drain`, `source` (`file`,
-`default`, `file+local`, `default+local`), `reason` (why the policy file could not be used, or null), and with an
-override `local`: `status` (`active`, `expired`, `unreadable`, `ignored`), `until`, `values`, `note`, `set_at`.
+`default`, `file+local`, `default+local`; `file` is the dossier's file, or the user's when it sets a value of the
+budget), `reason` (why the policy file could not be used, or null), and with an override `local`: `status`
+(`active`, `expired`, `unreadable`, `ignored`), `until`, `values`, `note`, `set_at`. With the user's file there, and
+only then, two more keys: `user`, with `status` (`active`; `unreadable`; `ignored`, the prototype being here) and,
+when active, the budget's `values` it sets; and, unless the prototype is here, `origins`, the layer each value of the
+policy comes from (`default`, `user`, `local`). The text adds a line with the user's file and the values it sets, or
+the line that says it is not applied; a file that does not read keeps the warning, with its path.
 
 **`policy set`** takes `key=value` pairs with the keys of the JSON (`automatic_max_pct=80`, `backfill=off`) and
 writes the override whole, over the values in use. `--until` takes `12h`, `3d`, a date `YYYY-MM-DD` (to the end of
