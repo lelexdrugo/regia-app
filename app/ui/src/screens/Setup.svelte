@@ -447,7 +447,7 @@
                       <tbody>
                         {#each rows as row (row.item)}
                           <tr data-item={row.item} data-scope={row.scope} data-outcome={row.outcome} data-action={row.action}>
-                            <th scope="row" data-raw>{row.item}</th>
+                            <th scope="row" data-raw>{row.name}</th>
                             <td class="plan-detail" data-raw>{row.detail}</td>
                             <td class="plan-state">
                               <span class="pill {pill(row.outcome)}">{strings.message(`plan-outcome-${row.outcome}`)}</span>
@@ -562,7 +562,7 @@
               {#if viewsItem}
                 <li class="check">
                   <span class="check-mark todo" aria-hidden="true">!</span>
-                  <span class="check-body"><b>{strings.message("setup-finish-views")}</b><span class="faint" data-raw>{viewsItem.detail}</span></span>
+                  <span class="check-body"><b data-raw>{viewsItem.name}</b><span class="faint" data-raw>{viewsItem.detail}</span></span>
                 </li>
               {/if}
             </ul>

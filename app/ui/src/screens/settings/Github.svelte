@@ -8,6 +8,7 @@
   import type { GithubView } from "../../lib/bindings";
   import type { Catalog } from "../../lib/i18n";
   import type { LeversSource } from "../../lib/levers";
+  import { setupHref } from "../../lib/route";
 
   interface Props {
     strings: Catalog;
@@ -80,6 +81,7 @@
           <p class="warning">{strings.message("settings-github-unreadable", { reason: view.reason ?? "" })}</p>
         {:else}
           <p class="note">{strings.message("settings-github-not-configured")}</p>
+          <p><a href={setupHref("finish")}>{strings.message("settings-setup-open")}</a></p>
         {/if}
       </div>
     {/if}

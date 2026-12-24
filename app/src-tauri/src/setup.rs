@@ -17,7 +17,7 @@ use std::path::Path;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
-use regia_core::init::{Detail, Item, RenderError, SkillHint};
+use regia_core::init::{Detail, Item, RenderError, Scope, SkillHint, WriteFailure};
 use regia_core::{TrackerConfigV1, V1Error};
 #[cfg(not(test))]
 use regia_exec::confirmed;
@@ -95,12 +95,14 @@ pub enum ItemAction {
     Install,
 }
 
-/// An item of the plan: its name, scope, outcome and action as `init plan --json` has them, and its detail in the
-/// catalog's words, the ones `init plan` prints.
+/// An item of the plan: its id, scope, outcome and action as `init plan --json` has them, and in the catalog's words the
+/// name the screens show for it and its detail, the one `init plan` prints but where that speaks of the command line
+/// (#944).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[cfg_attr(test, derive(ts_rs::TS))]
 pub struct SetupItemView {
     pub item: String,
+    pub name: String,
     pub scope: ItemScope,
     pub outcome: ItemOutcome,
     pub action: ItemAction,
@@ -451,10 +453,7 @@ impl Setup {
             Err(ActError::Changed) => (SetupOutcome::Changed, None),
             Err(ActError::Blocked) => (SetupOutcome::Blocked, None),
             Err(ActError::Write { failure, writes }) => {
-                let item = writes
-                    .last()
-                    .map(|(item, _)| item.clone())
-                    .unwrap_or_default();
+                let item = failed_item(&failure, writes.last().map(|(item, _)| item), &words);
                 let said = engine::write_failure(&failure, &read_in);
                 (
                     SetupOutcome::Failed,
@@ -476,6 +475,22 @@ impl Setup {
             reason,
             view,
         })
+    }
+}
+
+/// What a failed write was making, by the name the screens show: the skill, with the copy that could not be written, or
+/// the item of the tracker's write that failed, the last one.
+fn failed_item(failure: &WriteFailure, last: Option<&String>, words: &Catalog) -> String {
+    match failure {
+        WriteFailure::Skill { destination, .. } => {
+            format!(
+                "{}, {destination}",
+                engine::item_name(Scope::Local, "", words)
+            )
+        }
+        _ => last.map_or_else(String::new, |item| {
+            engine::item_name(Scope::Tracker, item, words)
+        }),
     }
 }
 
@@ -523,6 +538,7 @@ fn item_view(item: &Item, catalog: &Catalog) -> SetupItemView {
     use regia_core::init::{Action as A, Outcome as O, Scope as S};
     SetupItemView {
         item: crate::ipc::line(&item.name),
+        name: crate::ipc::line(&engine::item_name(item.scope, &item.name, catalog)),
         scope: match item.scope {
             S::Environment => ItemScope::Environment,
             S::Tracker => ItemScope::Tracker,
@@ -542,7 +558,7 @@ fn item_view(item: &Item, catalog: &Catalog) -> SetupItemView {
             A::Manual => ItemAction::Manual,
             A::Install => ItemAction::Install,
         },
-        detail: regia_core::text::normalize(&engine::item_detail(&item.detail, catalog)),
+        detail: regia_core::text::normalize(&engine::app_detail(&item.detail, catalog)),
     }
 }
 

@@ -776,7 +776,7 @@ export type ItemOutcome = "present" | "missing" | "different" | "error";
 
 export type ItemAction = "none" | "create" | "update" | "manual" | "install";
 
-export type SetupItemView = { item: string, scope: ItemScope, outcome: ItemOutcome, action: ItemAction, detail: string, };
+export type SetupItemView = { item: string, name: string, scope: ItemScope, outcome: ItemOutcome, action: ItemAction, detail: string, };
 
 export type SetupMissing = { "kind": "unchecked", step: SetupStepName, } | { "kind": "program", program: string, why: string, } | { "kind": "unconfirmed", change: ProgramChange, } | { "kind": "plan", why: string, } | { "kind": "item", item: SetupItemView, } | { "kind": "login", login: string, owner: string, } | { "kind": "configuration", why: string, } | { "kind": "local_different", path: string, } | { "kind": "local_to_write" } | { "kind": "settings", why: string, } | { "kind": "probes" } | { "kind": "other_tracker", configured: string, };
 

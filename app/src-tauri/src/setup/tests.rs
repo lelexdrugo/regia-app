@@ -178,6 +178,15 @@ fn a_window_that_says_no_writes_nothing() {
         "the details are the plan's words: {:?}",
         view.items
     );
+    let named = |item: &str| view.items.iter().find(|row| row.item == item);
+    assert_eq!(named("repo").unwrap().name, "Repository");
+    assert!(
+        view.items
+            .iter()
+            .all(|row| row.name != row.item && !row.detail.contains("init")),
+        "names and details for a window, not for a terminal: {:?}",
+        view.items
+    );
     assert!(matches!(
         view.places.first(),
         Some(SetupPlaceView::Tracker { writes, .. }) if *writes > 0
@@ -217,6 +226,23 @@ fn a_window_that_says_no_writes_nothing() {
             "nothing written in {dir:?}"
         );
     }
+}
+
+/// A write that failed is said by the name of what it was making: an item of the tracker, or the skill with its copy.
+#[test]
+fn a_failed_write_is_said_by_its_name() {
+    let words = Catalog::new(Language::En);
+    let gh = WriteFailure::Gh(regia_core::init::GhSaid::Exit(1));
+    let last = "repo".to_owned();
+    assert_eq!(failed_item(&gh, Some(&last), &words), "Repository");
+    let copy = WriteFailure::Skill {
+        destination: "/x/skills/s".into(),
+        error: "denied".into(),
+    };
+    assert_eq!(
+        failed_item(&copy, Some(&last), &words),
+        "Skill for the agents, /x/skills/s"
+    );
 }
 
 /// The answer to the probes, from the step: the window lists the settings' file, a yes writes the answer there and

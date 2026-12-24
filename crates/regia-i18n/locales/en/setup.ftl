@@ -111,9 +111,27 @@ setup-finish-lead-pending = A step before this one is not done yet.
 setup-finish-step-done = done
 setup-finish-step-open = not done yet
 setup-finish-step-go = Go to the step
-setup-finish-views = Project views
 setup-finish-controller = The controller is off. You turn it on in the Console.
 setup-finish-go = Open the control room
+# The items of the plan as the app names them (#944): each stands in a row of the list, and in setup-missing-item and
+# setup-run-write-failed.
+setup-item-github = GitHub access
+setup-item-repo = Repository
+setup-item-project = GitHub Project
+setup-item-status = Status field
+setup-item-project-field = Project field
+setup-item-label = Label { $name }
+setup-item-skill = Skill for the agents
+setup-item-views = Project views
+# The details of the plan the app says its own way, where the terminal's name a command or an option.
+setup-detail-repo-public = { $repo } exists but is public, and the setup does not make it private by itself. To go on, make it private on GitHub (Settings → Danger Zone → Change visibility), then check again.
+setup-detail-skill-install = The setup installs it with the rest of the list.
+setup-detail-skill-keep = The setup does not replace a copy it did not write as it is. To get the app's own, move that folder elsewhere, then check again.
+setup-detail-skill-desk = The skill names your desk project: write it in the field above the list.
+setup-detail-skill-tracker = The skill names the tracker, which is known once gh is signed in.
+setup-detail-skill-var = The skill needs the folder { $var } names: set that environment variable, then open the app again.
+setup-detail-skill-broken = The skill this app carries has a mistake, and cannot be installed: { $why }. A newer version of the app may fix it.
+setup-detail-views = The app cannot create the Project's views. Open the Project on GitHub and create the ones you use, for example a table grouped by Status and a board.
 setup-missing-unchecked = Checked after the step «{ $step }».
 setup-missing-program = { $program } is not found on this computer.
 setup-missing-unconfirmed = gh is not confirmed yet, so the app does not start it. Go back to Tools and confirm it.

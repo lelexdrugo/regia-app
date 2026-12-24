@@ -6,7 +6,8 @@
 // names another tracker), `unconfirmed` (gh not confirmed), `desk` (no installed copy gives the desk project), `error`
 // (the read fails), `worst` (long names and reasons everywhere). The system's window says no unless `confirm=yes`, as
 // the console's fixture does. `delay=<ms>` makes each read and each step take that long, so a proof can look at the
-// screen while the core is still at work. The plan's items, with their v1 names, are in setup.json.
+// screen while the core is still at work. The plan's items, with their v1 ids and the names and
+// details the core words in English, are in setup.json.
 import type { ProbesAnswer, SetupAnswer, SetupItemView, SetupMissing, SetupPlaceView, SetupStep, SetupStepName, SetupStepView, SetupView } from "../src/lib/bindings";
 import type { SetupSource } from "../src/lib/setup";
 import file from "./setup.json";

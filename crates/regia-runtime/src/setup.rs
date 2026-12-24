@@ -24,7 +24,7 @@ pub use guide::{
     ActError, Acted, Action, DeskProject, Missing, Place, SetupState, Step, StepId, act, act_with,
     read_state, read_state_with,
 };
-pub use words::{item_detail, render_error, write_failure};
+pub use words::{app_detail, item_detail, item_name, render_error, write_failure};
 // The parameters of two actions, so a caller needs no other crate to name them.
 pub use regia_agents::{ProbeConsent, ServiceId};
 

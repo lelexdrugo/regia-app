@@ -31,7 +31,7 @@ use serde::Serialize;
 
 use super::replay::{Recording, Replaying};
 use super::{Derived, Machine, consent, derive_on, placeholders, plan_options_on};
-use crate::{agents, config_message};
+use crate::config_message;
 
 /// The id of the desk project, which the agents' skill names: letters, digits, `-`, `_` and `.`, not starting with `-`.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -168,8 +168,6 @@ pub struct SetupState {
     pub probes: Option<ProbeConsent>,
     /// The service the orchestrator starts.
     pub principal: ServiceId,
-    /// The principal the settings name: `None` when they name none and the default holds.
-    principal_set: Option<ServiceId>,
     /// Something only the user can settle stops every write of the plan: `apply`'s own blockers, another login, a
     /// configuration that does not read or a local configuration that says something else.
     blocked: bool,
@@ -220,7 +218,8 @@ pub enum Place {
     File(PathBuf),
 }
 
-/// The setup's writes: a closed list, with fixed parameters.
+/// The setup's writes: a closed list, with fixed parameters. The service the orchestrator starts is the settings' to
+/// change, so there is one way to change it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Action {
     /// The writes of the plan the state showed: the tracker's, the agents' skill, then the local configuration and the
@@ -228,8 +227,6 @@ pub enum Action {
     ApplyPlan,
     /// The user's answer to the usage probes, in the agents' settings.
     SetProbes(ProbeConsent),
-    /// The service the orchestrator starts, in the agents' settings.
-    SetPrincipal(ServiceId),
 }
 
 impl Action {
@@ -277,8 +274,7 @@ impl Action {
                 places
             }
             Action::SetProbes(consent) if state.probes != Some(*consent) => settings(),
-            Action::SetPrincipal(service) if state.principal_set != Some(*service) => settings(),
-            Action::SetProbes(_) | Action::SetPrincipal(_) => Vec::new(),
+            Action::SetProbes(_) => Vec::new(),
         }
     }
 }
@@ -369,10 +365,6 @@ pub fn read_state_with<P: InitReads + InitWrites>(
             .ok()
             .and_then(|settings| settings.principal)
             .unwrap_or(ServiceId::Claude),
-        principal_set: settings
-            .as_ref()
-            .ok()
-            .and_then(|settings| settings.principal),
         blocked: true,
         shown: None,
     };
@@ -677,9 +669,6 @@ pub fn act_with<P: InitReads + InitWrites>(
         Action::SetProbes(consent) => consent::set_probes(&settings_dir()?, *consent)
             .map(|changed| Acted::Settings { changed })
             .map_err(ActError::Other),
-        Action::SetPrincipal(service) => agents::set_principal_in(&settings_dir()?, *service)
-            .map(|(_, changed)| Acted::Settings { changed })
-            .map_err(|error| ActError::Other(error.to_string())),
     }
 }
 

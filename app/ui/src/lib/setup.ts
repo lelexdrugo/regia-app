@@ -48,7 +48,7 @@ export function missingText(missing: SetupMissing, strings: Catalog): { text: st
     case "plan":
       return { text: strings.message("setup-missing-plan"), raw: missing.why };
     case "item":
-      return { text: strings.message("setup-missing-item", { item: missing.item.item }), raw: missing.item.detail };
+      return { text: strings.message("setup-missing-item", { item: missing.item.name }), raw: missing.item.detail };
     case "login":
       return { text: strings.message("setup-missing-login", { login: missing.login, owner: missing.owner }), raw: null };
     case "configuration":

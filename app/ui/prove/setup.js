@@ -158,6 +158,24 @@ export const setup = {
     const onward = await control(page, "link", en["setup-next"]);
     check("a tracker that has everything: nothing on GitHub, the configuration written, then Continue", allPresent && writeConfig !== undefined && onward !== undefined, `${named(writeConfig)} · ${named(onward)}`);
 
+    // The words of the app (#944): the list names each item for a person, with its v1 id only in the row's data, and
+    // speaks of no command, option or document of the command line; the last step says the views the same way. The
+    // control: the same reading of the row's id, in place of its name, finds the ids.
+    const ofTheTerminal = (said) => /\binit\b|--|\bADR\b/.test(said);
+    await fresh(page, harness, "#/setup/tracker?data=demo&lang=en");
+    const rows = JSON.parse(await page.evaluate(`JSON.stringify([...document.querySelectorAll("tr[data-item]")].map((row) => ({ id: row.dataset.item, name: row.querySelector("th").textContent })))`));
+    const rawIds = (key) => rows.filter((row) => row[key] === row.id || row[key].includes(row.id));
+    const list = await text(page);
+    await fresh(page, harness, "#/setup/tracker?data=demo&lang=en&case=desk");
+    const deskList = await text(page);
+    await fresh(page, harness, "#/setup/finish?data=demo&lang=en");
+    const last = await text(page);
+    check("the list and the last step speak the app's words: a name for each item, no command, option or document", rows.length > 0 && rawIds("name").length === 0 && last.includes(en["setup-item-views"]) && ![list, deskList, last].some(ofTheTerminal), rows.map((row) => row.name).join(", "));
+    await fresh(page, harness, "#/setup/github?data=demo&lang=en&case=signedout");
+    const missing = await text(page);
+    check("what a step misses is said by the item's name", missing.includes(en["setup-item-github"]) && !missing.includes("Missing: gh."), missing);
+    const wordsCaught = rawIds("id").length === rows.length && ofTheTerminal("Run `regia init apply`.");
+
     // What the guided setup leaves to the command line: another login, another tracker, another configuration.
     for (const [kind, step, command] of [
       ["login", "github", "regia init apply --owner example-org --repo tracker"],
@@ -228,6 +246,15 @@ export const setup = {
     if (leave) await click(page, leave);
     await page.waitFor(`location.hash === "#/brief"`, 3000).catch(() => {});
     check("Settings › General opens the setup again at its last step, which lists the open steps, and the setup can be left", reopen !== undefined && openSteps > 0 && leave !== undefined && (await hash(page)) === "#/brief", `${named(reopen)} · ${openSteps} open · ${named(leave)} · ${await hash(page)}`);
+    // From the GitHub area too, where no tracker is configured (#483/V16); with one, the area has no such link.
+    await fresh(page, harness, "#/settings/github?data=demo&lang=en&github=untracked");
+    const fromGithub = await control(page, "link", en["settings-setup-open"]);
+    if (fromGithub) await click(page, fromGithub);
+    await page.waitFor(`location.hash === "#/setup/finish"`, 3000).catch(() => {});
+    const opened = await hash(page);
+    await fresh(page, harness, "#/settings/github?data=demo&lang=en");
+    const linkWithTracker = (await find(page, "link", en["settings-setup-open"])) !== undefined;
+    check("the GitHub area opens the setup where no tracker is configured, and only there", fromGithub !== undefined && opened === "#/setup/finish" && !linkWithTracker, `${named(fromGithub)} · ${opened} · with a tracker ${linkWithTracker}`);
     await fresh(page, harness, "#/setup/tracker?data=demo&lang=en&configured=no&confirm=yes");
     const before = (await find(page, "link", en["setup-leave"])) !== undefined;
     const firstApply = await applyButton(page);
@@ -235,11 +262,11 @@ export const setup = {
     const after = await control(page, "link", en["setup-leave"]);
     check("a first start offers no way out until the tracker's step has written the configuration", !before && after !== undefined, `before ${before} · after ${named(after)}`);
 
-    const caught = control8.end !== "#/brief" && cleanTools;
+    const caught = control8.end !== "#/brief" && cleanTools && wordsCaught;
     for (const [name, ok, detail] of results) console.log(`${ok ? "ok " : "NO "} ${name}${detail ? `  → ${detail}` : ""}`);
     const failed = results.filter(([, ok]) => !ok).length;
     console.log(`setup checks: ${results.length}; failed: ${failed}`);
-    console.log(`negative control, the eight clicks with the window saying no, and the clean tools: ${caught ? "caught" : "NOT CAUGHT"} (ended at ${control8.end} after ${control8.clicked.length} clicks; clean Continue ${cleanTools ? "enabled" : "disabled"})`);
+    console.log(`negative control, the eight clicks with the window saying no, the clean tools, and the ids in place of the names: ${caught ? "caught" : "NOT CAUGHT"} (ended at ${control8.end} after ${control8.clicked.length} clicks; clean Continue ${cleanTools ? "enabled" : "disabled"})`);
     const newErrors = page.consoleErrors.slice(errors);
     console.log(`errors in the console: ${newErrors.length}`);
     for (const error of [...new Set(newErrors)].slice(0, 10)) console.log(`  ${error}`);

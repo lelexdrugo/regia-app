@@ -111,9 +111,27 @@ setup-finish-lead-pending = Un passo prima di questo non è ancora fatto.
 setup-finish-step-done = fatto
 setup-finish-step-open = non ancora fatto
 setup-finish-step-go = Vai al passo
-setup-finish-views = Viste del Project
 setup-finish-controller = Il controller è spento. Lo accendi dalla Console.
 setup-finish-go = Apri la sala di regia
+# Le voci del piano come le nomina l'app (#944): ognuna sta in una riga dell'elenco, e in setup-missing-item e
+# setup-run-write-failed.
+setup-item-github = Accesso a GitHub
+setup-item-repo = Repo
+setup-item-project = Project di GitHub
+setup-item-status = Campo Status
+setup-item-project-field = Campo del progetto
+setup-item-label = Etichetta { $name }
+setup-item-skill = Skill per gli agenti
+setup-item-views = Viste del Project
+# I dettagli del piano che l'app dice a modo suo, dove quelli del terminale nominano un comando o un'opzione.
+setup-detail-repo-public = { $repo } esiste ma è pubblico, e il setup non lo rende privato da solo. Per proseguire rendilo privato su GitHub (Settings → Danger Zone → Change visibility), poi ricontrolla.
+setup-detail-skill-install = Il setup la installa insieme al resto dell'elenco.
+setup-detail-skill-keep = Il setup non sostituisce una copia che non è come l'ha scritta lui. Per avere quella dell'app, sposta altrove quella cartella, poi ricontrolla.
+setup-detail-skill-desk = La skill nomina il tuo progetto scrivania: scrivilo nel campo sopra l'elenco.
+setup-detail-skill-tracker = La skill nomina il tracker, che si conosce quando gh ha fatto l'accesso.
+setup-detail-skill-var = Alla skill serve la cartella indicata da { $var }: imposta quella variabile d'ambiente, poi riapri l'app.
+setup-detail-skill-broken = La skill contenuta nell'app ha un errore e non si può installare: { $why }. Una versione più recente dell'app può correggerlo.
+setup-detail-views = L'app non può creare le viste del Project. Apri il Project su GitHub e crea quelle che usi, per esempio una tabella raggruppata per Status e una bacheca.
 setup-missing-unchecked = Si controlla dopo il passo «{ $step }».
 setup-missing-program = { $program } non si trova su questo computer.
 setup-missing-unconfirmed = gh non è ancora confermato, quindi l'app non lo avvia. Torna a Strumenti e confermalo.
