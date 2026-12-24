@@ -442,6 +442,19 @@ fn responses_with_comments(dir: &Path, comments: &[(u64, &str)]) -> PathBuf {
         })
         .collect();
     responses["issues"]["5"]["comments"]["nodes"] = Value::Array(nodes);
+    // A comment moves its issue's `updatedAt`, as on GitHub: the prototype's precheck does not read the comments of an
+    // issue in Decision left as it was since the cursor.
+    let mut touched = false;
+    for page in responses["issue_pages"].as_array_mut().expect("the pages") {
+        let issues = page["repository"]["issues"]["nodes"].as_array_mut();
+        for issue in issues.expect("the issues of a page") {
+            if issue["number"] == 5 {
+                issue["updatedAt"] = json!("2026-01-10T09:01:00Z");
+                touched = true;
+            }
+        }
+    }
+    assert!(touched, "the list holds #5");
     let path = dir.join("responses-with-comments.json");
     fs::write(&path, serde_json::to_string(&responses).expect("JSON")).expect("the responses");
     path
