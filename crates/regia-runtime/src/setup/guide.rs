@@ -113,6 +113,10 @@ pub enum Missing {
     Settings(String),
     /// The user has not answered the usage probes yet.
     Probes,
+    /// The tracker the plan finds is not the one this machine is configured with or anchored to: not its Project
+    /// `configured` (another, or none under the title the setup plans), or its statuses bound otherwise. The setup does
+    /// not move the anchor and creates no second Project: `init derive` and `init apply --project-title` do.
+    OtherTracker { configured: String },
 }
 
 impl Missing {
@@ -132,6 +136,7 @@ impl Missing {
 struct Expected {
     owner: String,
     repo: String,
+    project_id: String,
 }
 
 /// What applying the plan starts from: the plan's options and the configuration it was computed against.
@@ -402,7 +407,7 @@ pub fn read_state_with<P: InitReads + InitWrites>(
                     vec![Missing::Unchecked(StepId::Github)]
                 } else {
                     let (missing, stops) =
-                        tracker_missing(machine, &applied, expected.as_ref().err(), &mut state);
+                        tracker_missing(machine, &applied, &expected, &mut state);
                     blocked |= stops;
                     missing
                 };
@@ -494,6 +499,7 @@ fn expected(machine: &Machine, catalog: &Catalog) -> Result<Option<Expected>, St
         Ok(config) => Ok(Some(Expected {
             owner: config.owner,
             repo: config.repo,
+            project_id: config.project_id,
         })),
         Err(V1Error::Missing(_)) => {
             let Ok(path) = machine.anchor() else {
@@ -503,6 +509,7 @@ fn expected(machine: &Machine, catalog: &Catalog) -> Result<Option<Expected>, St
                 Ok(anchor) => Ok(anchor.map(|anchor| Expected {
                     owner: anchor.owner,
                     repo: anchor.repo,
+                    project_id: anchor.project_id,
                 })),
                 Err(error) => Err(config_message(&error, catalog)),
             }
@@ -539,19 +546,57 @@ fn github_missing(plan: &Plan, expected: Option<&Expected>) -> Vec<Missing> {
 }
 
 /// What the step `tracker` misses, and whether something in it stops every write: the configuration that does not
-/// read, the items of the tracker and of the skills that are not present, and the local configuration and the anchor.
-/// Fills in the state's `local` and `anchored`.
+/// read, a tracker that is not the configured one, the items of the tracker and of the skills that are not present, and
+/// the local configuration and the anchor. Fills in the state's `local` and `anchored`.
 fn tracker_missing(
     machine: &Machine,
     applied: &init::Applied,
-    configuration: Option<&String>,
+    expected: &Result<Option<Expected>, String>,
     state: &mut SetupState,
 ) -> (Vec<Missing>, bool) {
-    let mut missing: Vec<Missing> = configuration
+    let mut missing: Vec<Missing> = expected
+        .as_ref()
+        .err()
         .map(|error| Missing::Configuration(error.clone()))
         .into_iter()
         .collect();
-    let mut stops = configuration.is_some();
+    let mut stops = expected.is_err();
+    let anchor = machine
+        .anchor()
+        .ok()
+        .and_then(|path| TrackerAnchor::read(&path).ok().flatten());
+    let config = applied.plan.local_config();
+    // The configured Project, found under the title the setup plans; and an anchor the configuration would not move,
+    // statuses included when the anchor has them (one written before #685 gets them from the next derive).
+    let found = applied
+        .plan
+        .items
+        .iter()
+        .find_map(|item| match &item.detail {
+            Detail::ProjectFound { id, .. } => Some(id.as_str()),
+            _ => None,
+        });
+    let moved = match (&anchor, &config) {
+        (Some(anchor), Some(config)) => {
+            let new = config.anchor();
+            (
+                &anchor.owner,
+                &anchor.repo,
+                anchor.project_number,
+                &anchor.project_id,
+            ) != (&new.owner, &new.repo, new.project_number, &new.project_id)
+                || (anchor.statuses.is_some() && anchor.statuses != new.statuses)
+        }
+        _ => false,
+    };
+    if let Ok(Some(expected)) = expected
+        && (found != Some(expected.project_id.as_str()) || moved)
+    {
+        missing.push(Missing::OtherTracker {
+            configured: expected.project_id.clone(),
+        });
+        stops = true;
+    }
     missing.extend(
         applied
             .plan
@@ -564,11 +609,8 @@ fn tracker_missing(
             .cloned()
             .map(Missing::Item),
     );
-    let config = applied.plan.local_config();
-    state.anchored = match (machine.anchor(), &config) {
-        (Ok(path), Some(config)) => {
-            TrackerAnchor::read(&path).ok().flatten() == Some(config.anchor())
-        }
+    state.anchored = match (&anchor, &config) {
+        (Some(anchor), Some(config)) => *anchor == config.anchor(),
         _ => false,
     };
     if !applied.writes.is_empty() {
@@ -673,7 +715,8 @@ fn apply_shown<P: InitReads + InitWrites>(
     let same = again.plan.owner == plan.owner
         && again.plan.repo == plan.repo
         && again.plan.project_title == plan.project_title
-        && again.plan.items == plan.items;
+        && again.plan.items == plan.items
+        && again.writes == shown.writes;
     if !same {
         return Err(ActError::Changed);
     }

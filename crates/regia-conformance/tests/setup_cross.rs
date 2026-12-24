@@ -29,7 +29,7 @@ use regia_core::init::{default_project_title, default_repo};
 use regia_core::{TrackerAnchor, anchor_file, base_labels};
 use regia_exec::{Output, Program};
 use regia_i18n::{Catalog, Language};
-use regia_identity::env_var;
+use regia_identity::{env_var, prototype_env_var};
 use regia_runtime::setup::{
     ActError, Acted, Action, DeskProject, Machine, Missing, Place, ProbeConsent, SetupState,
     StepId, act, read_state,
@@ -121,8 +121,10 @@ fn cli_with_gh(state: &Path, args: &[&str], responses: &Value, gh: Option<&Path>
     if let Some(gh) = gh {
         launch = launch.env(&Program::Gh.env_name(), gh);
     }
+    // The folders of other accounts are the run's own, never the shell's: only the fake credentials are read.
     launch
         .env(&env_var("LANG"), "en")
+        .without(&prototype_env_var("CLAUDE_CARTELLE"))
         .run()
         .expect("regia runs")
 }
@@ -444,25 +446,41 @@ fn refused_probes_never_read_the_credentials() {
 }
 
 fn another_login_than_the_anchored_owner_writes_nothing() {
+    // The anchored tracker is complete but for two labels, and answers under its owner: only the login stops the apply.
+    let owner = "another-owner";
+    let tracker = serde_json::to_string(&two_labels_missing())
+        .unwrap()
+        .replace("repos/example/", &format!("repos/{owner}/"));
+    let mut responses: Value = serde_json::from_str(&tracker).unwrap();
+    responses["expect"]["o"] = json!(owner);
     let state = clean("setup-login");
     let anchor = TrackerAnchor {
-        owner: "another-owner".into(),
+        owner: owner.into(),
         repo: default_repo(),
         project_number: 1,
-        project_id: "PROJECT_ELSEWHERE".into(),
+        project_id: "PROJECT_FIXTURE".into(),
         statuses: None,
     };
     let dir = app_config_dir(&state);
     fs::create_dir_all(&dir).unwrap();
     fs::write(anchor_file(&dir), anchor.file_text()).unwrap();
-    as_the_app(&state, &responses("init-apply-complete", |_| {}));
+    as_the_app(&state, &responses);
     let shown = state_of(&state);
+    assert_eq!(shown.plan.as_ref().unwrap().owner.as_deref(), Some(owner));
+    assert_eq!(
+        shown.writes.len(),
+        2,
+        "the tracker reads, two labels to create"
+    );
     let github = shown.step(StepId::Github);
     assert!(!github.done);
-    assert!(github.missing.contains(&Missing::Login {
-        login: "example".into(),
-        owner: "another-owner".into(),
-    }));
+    assert_eq!(
+        github.missing,
+        [Missing::Login {
+            login: "example".into(),
+            owner: owner.into(),
+        }]
+    );
     assert!(!shown.can_apply());
     assert!(
         Action::ApplyPlan
@@ -479,6 +497,66 @@ fn another_login_than_the_anchored_owner_writes_nothing() {
     );
 }
 
+/// The tracker is not the configured one: nothing is written, the anchor does not move and no second Project is born.
+fn a_tracker_that_is_not_the_configured_one_writes_nothing() {
+    // The anchor names another Project of the same repo than the one under the title.
+    let state = clean("setup-other-project");
+    let anchor = TrackerAnchor {
+        owner: "example".into(),
+        repo: default_repo(),
+        project_number: 1,
+        project_id: "PROJECT_ELSEWHERE".into(),
+        statuses: None,
+    };
+    let dir = app_config_dir(&state);
+    fs::create_dir_all(&dir).unwrap();
+    fs::write(anchor_file(&dir), anchor.file_text()).unwrap();
+    as_the_app(&state, &responses("init-apply-complete", |_| {}));
+    let shown = state_of(&state);
+    let other = Missing::OtherTracker {
+        configured: "PROJECT_ELSEWHERE".into(),
+    };
+    assert!(shown.step(StepId::Tracker).missing.contains(&other));
+    assert!(!shown.can_apply());
+    assert_eq!(apply(&shown, &state).unwrap_err(), ActError::Blocked);
+    assert!(writes_of_run(&state).is_empty());
+    assert_eq!(
+        tree(&state).len(),
+        1,
+        "the anchor alone: {:?}",
+        tree(&state).keys()
+    );
+    // The configuration names a Project with another title than the one the setup plans: the plan would create one.
+    let state = prepare_state_dir("setup-other-title");
+    let before = tree(&state);
+    as_the_app(
+        &state,
+        &serde_json::from_str::<Value>(
+            &fs::read_to_string(Case::named("init-apply-complete").responses_path()).unwrap(),
+        )
+        .unwrap(),
+    );
+    let shown = state_of(&state);
+    assert!(
+        shown
+            .writes
+            .iter()
+            .any(|(item, _)| item == &shown.plan.as_ref().unwrap().items[2].name)
+    );
+    assert!(
+        shown
+            .step(StepId::Tracker)
+            .missing
+            .contains(&Missing::OtherTracker {
+                configured: "PROJECT_FIXTURE".into(),
+            })
+    );
+    assert!(!shown.can_apply());
+    assert_eq!(apply(&shown, &state).unwrap_err(), ActError::Blocked);
+    assert!(writes_of_run(&state).is_empty());
+    assert_eq!(tree(&state), before, "nothing written");
+}
+
 /// The cases in turn: each sets the module's `gh`, which the next one sets again.
 #[test]
 fn the_setup_s_engine_does_what_init_does() {
@@ -487,4 +565,5 @@ fn the_setup_s_engine_does_what_init_does() {
     a_tracker_that_changed_stops_the_apply();
     refused_probes_never_read_the_credentials();
     another_login_than_the_anchored_owner_writes_nothing();
+    a_tracker_that_is_not_the_configured_one_writes_nothing();
 }
