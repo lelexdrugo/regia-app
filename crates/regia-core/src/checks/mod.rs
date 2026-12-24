@@ -6,6 +6,7 @@
 //! spelled out, since the `regex` crate's `\w`, `\s` and `\b` are not Python's.
 
 mod dispatches;
+mod evidence;
 mod paths;
 mod remaining;
 mod reports;
@@ -27,6 +28,7 @@ use crate::policy::UserFile;
 use crate::pystr;
 
 pub use dispatches::{Dispatch, dispatches_out_of_scope, out_of_scope_days, out_of_scope_project};
+pub use evidence::{Evidence, credential_in_evidence, evidence_folder, evidence_read_limit};
 pub use paths::{absolute_paths, decisions_over_cap};
 pub use remaining::{
     Destination, IssueFacts, ReconciliationRow, Reconciliations, ReportRemaining,
@@ -56,6 +58,7 @@ struct Format {
     thresholds_reasons: BTreeMap<String, String>,
     warnings: BTreeMap<String, String>,
     report_fields: reports::ReportFields,
+    evidence: evidence::EvidenceWords,
 }
 
 /// The files a check reads, relative to a project's folder; the thresholds' file, to the prototype's.
@@ -231,12 +234,13 @@ pub enum CheckId {
     ProjectField,
     AbsolutePath,
     ReportFields,
+    CredentialInEvidence,
     DecisionsOverCap,
     DispatchOutOfScope,
 }
 
 impl CheckId {
-    pub const ALL: [CheckId; 14] = [
+    pub const ALL: [CheckId; 15] = [
         CheckId::StateWithoutIssue,
         CheckId::StateLinesRemoved,
         CheckId::OpenQuestionsWithoutIssue,
@@ -249,6 +253,7 @@ impl CheckId {
         CheckId::ProjectField,
         CheckId::AbsolutePath,
         CheckId::ReportFields,
+        CheckId::CredentialInEvidence,
         CheckId::DecisionsOverCap,
         CheckId::DispatchOutOfScope,
     ];
@@ -268,6 +273,7 @@ impl CheckId {
             CheckId::ProjectField => "project-field",
             CheckId::AbsolutePath => "absolute-path",
             CheckId::ReportFields => "report-fields",
+            CheckId::CredentialInEvidence => "credential-in-evidence",
             CheckId::DecisionsOverCap => "decisions-over-cap",
             CheckId::DispatchOutOfScope => "dispatch-out-of-scope",
         }
@@ -778,6 +784,8 @@ pub struct ProjectInputs<'a> {
     /// The dispatches still in progress whose task's title names no worker, for the one project the format gives them
     /// to: `None` skips the check.
     pub dispatches: Option<&'a [Dispatch]>,
+    /// The files under the evidence new or changed since the last push, read: `None` skips the check.
+    pub evidence: Option<&'a [Evidence]>,
 }
 
 /// What `remaining-unreconciled` reads: the reports `(name, text)`, the decisions' files `(path, text)`, archives
@@ -888,6 +896,9 @@ pub fn check_project(
         if inputs.project_field {
             out.extend(project_field(issues, project));
         }
+    }
+    if let Some(evidence) = inputs.evidence {
+        out.extend(credential_in_evidence(evidence, project));
     }
     for (path, text) in decisions.unwrap_or_default() {
         if path == &files().decisions

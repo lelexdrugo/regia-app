@@ -14,7 +14,7 @@ use std::path::Path;
 
 use chrono::{DateTime, Duration, Utc};
 use regia_core::checks::{
-    self, AbsoluteInputs, CommentedIssue, Dispatch, Finding, IssueFacts, ProjectInputs,
+    self, AbsoluteInputs, CommentedIssue, Dispatch, Evidence, Finding, IssueFacts, ProjectInputs,
     RemainingInputs, Thresholds,
 };
 use regia_core::{
@@ -22,7 +22,7 @@ use regia_core::{
     V1Error, project_field_name, project_of_labels,
 };
 use regia_exec::{DossierPath, GitRef};
-use regia_git::Git;
+use regia_git::{Git, Unlisted};
 use regia_github::GhTracker;
 use regia_store::{LeaseEntry, USER_THRESHOLDS_FILE, ViewField, user_thresholds};
 use serde_json::Value;
@@ -362,11 +362,14 @@ impl<'a> Folder<'a> {
         } else {
             (None, None)
         };
+        let (evidence, evidence_warning) = read_evidence(path, git, &self.project.id);
         StateFiles {
             state,
             questions,
             previous,
             warning,
+            evidence,
+            evidence_warning,
         }
     }
 }
@@ -377,6 +380,48 @@ struct StateFiles {
     questions: Option<String>,
     previous: Option<String>,
     warning: Option<String>,
+    /// The files of the evidence to look at, and why they could not be listed.
+    evidence: Option<Vec<Evidence>>,
+    evidence_warning: Option<String>,
+}
+
+/// The files under the evidence of the dossier in `folder` new or changed since the last push, each with its bytes up
+/// to the format's limit, as the prototype's `prove_da_controllare` reads them: a symbolic link or what is not a file is
+/// left out, a file that does not read has no bytes. With no git, or when git does not list them, the warning that
+/// skips the check.
+fn read_evidence(
+    folder: &Path,
+    git: Option<&Git>,
+    project: &str,
+) -> (Option<Vec<Evidence>>, Option<String>) {
+    let skipped = |key: &str| (None, Some(checks::warning(key, &[("project", project)])));
+    let (Some(git), Ok(under)) = (git, DossierPath::parse(checks::evidence_folder())) else {
+        return skipped("evidence_no_repo");
+    };
+    let names = match git.changed_since_pushed(folder, &under) {
+        Ok(names) => names,
+        Err(Unlisted::NoRepo) => return skipped("evidence_no_repo"),
+        Err(Unlisted::NotListed) => return skipped("evidence_unlisted"),
+    };
+    let limit = u64::try_from(checks::evidence_read_limit()).unwrap_or(u64::MAX);
+    let files = names
+        .into_iter()
+        .filter_map(|name| {
+            let path = folder.join(&name);
+            let meta = std::fs::symlink_metadata(&path).ok()?;
+            if meta.file_type().is_symlink() || !meta.is_file() {
+                return None;
+            }
+            let bytes = std::fs::File::open(&path).ok().and_then(|file| {
+                let mut bytes = Vec::new();
+                std::io::Read::read_to_end(&mut std::io::Read::take(file, limit), &mut bytes)
+                    .ok()
+                    .map(|_| bytes)
+            });
+            Some(Evidence { path: name, bytes })
+        })
+        .collect();
+    (Some(files), None)
 }
 
 /// Every issue, open and closed, for the destinations of `resta`.
@@ -565,6 +610,7 @@ fn compute_with(
             continue;
         }
         warnings.extend(state.warning.clone());
+        warnings.extend(state.evidence_warning.clone());
         if needed_at == Some(index) {
             warnings.extend(closed_warning.take());
         }
@@ -580,6 +626,7 @@ fn compute_with(
         inputs.previous_state = state.previous.as_deref();
         inputs.questions = state.questions.as_deref();
         inputs.with_report = Some(&folder.with_report);
+        inputs.evidence = state.evidence.as_deref();
         inputs.remaining = known.map(|issues| RemainingInputs {
             reports: &folder.reports,
             decisions: &folder.decisions,

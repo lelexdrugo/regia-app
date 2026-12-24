@@ -14,6 +14,17 @@ pub const TIMEOUT: Duration = Duration::from_secs(120);
 /// the remote-tracking refs.
 const WRITES: [&str; 5] = ["fetch", "merge", "add", "commit", "push"];
 
+/// The deadline of the reads of the checks of a dossier's files, the prototype's in `tools/prove_git.py`.
+pub const LOCAL_TIMEOUT: Duration = Duration::from_secs(30);
+
+/// Why the files under a folder of a repo were not listed: the folder is no repo, or git did not answer; or git did
+/// not list them.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Unlisted {
+    NoRepo,
+    NotListed,
+}
+
 /// The exit codes the prototype gives a call past its deadline, and a git that could not start.
 pub(crate) const TIMED_OUT: i32 = 124;
 pub(crate) const NOT_RUN: i32 = 127;
@@ -131,6 +142,62 @@ impl Git {
         let spec = Text::parse(&format!("{name}^{{commit}}")).ok()?;
         let run = self.run(folder, call::verify(&spec), None);
         Some(run.stdout.trim().to_owned()).filter(|hash| run.ok() && !hash.is_empty())
+    }
+
+    /// The files under `under` of the repo in `folder` that are new or changed since the last commit pushed, as the
+    /// prototype's `prove_da_controllare` lists them: those of the commits since the branch left its upstream, as the
+    /// remote-tracking ref already fetched has it, the changed ones and the untracked ones git does not ignore; a file
+    /// deleted is none. Without an upstream, every file tracked or untracked. Sorted, each once, relative to `folder`.
+    /// Local git only, each call within [`LOCAL_TIMEOUT`].
+    ///
+    /// # Errors
+    ///
+    /// [`Unlisted`]: the folder is no repo or git did not answer, or git did not list the files.
+    pub fn changed_since_pushed(
+        &self,
+        folder: &Path,
+        under: &DossierPath,
+    ) -> Result<Vec<String>, Unlisted> {
+        let run = |args: Args| self.run_within(folder, args, None, LOCAL_TIMEOUT);
+        if !run(call::git_dir()).ok() {
+            return Err(Unlisted::NoRepo);
+        }
+        let mut base = None;
+        if run(call::verify_upstream()).ok() {
+            let merge_base = run(call::merge_base_upstream());
+            if merge_base.ok() {
+                base = Some(merge_base.stdout.trim().to_owned()).filter(|base| !base.is_empty());
+            }
+        }
+        let tracked = match base.as_deref().map(Text::parse) {
+            Some(Ok(base)) => run(call::changed_since(&base, under)),
+            Some(Err(error)) => Run {
+                code: NOT_RUN,
+                stdout: String::new(),
+                stderr: error.to_string(),
+            },
+            None => run(call::tracked(under)),
+        };
+        let untracked = run(call::untracked(under));
+        if !tracked.ok() || !untracked.ok() {
+            return Err(Unlisted::NotListed);
+        }
+        let names: std::collections::BTreeSet<String> = tracked
+            .stdout
+            .split('\0')
+            .chain(untracked.stdout.split('\0'))
+            .filter(|name| !name.is_empty())
+            .map(str::to_owned)
+            .collect();
+        Ok(names.into_iter().collect())
+    }
+
+    /// The day of the last commit that touched `path` in the repo in `folder`, as its committer's instant
+    /// (`git log -1 --format=%cI -- <path>`); `None` when no commit did, or git did not answer. Within
+    /// [`LOCAL_TIMEOUT`].
+    pub fn last_commit_instant(&self, folder: &Path, path: &DossierPath) -> Option<String> {
+        let run = self.run_within(folder, call::last_commit_of(path), None, LOCAL_TIMEOUT);
+        Some(run.stdout.trim().to_owned()).filter(|instant| run.ok() && !instant.is_empty())
     }
 
     /// Runs `args` in `folder`. `date`, when given, is the date of the commit the call makes.
@@ -355,6 +422,68 @@ pub(crate) mod call {
     pub fn last_two_commits_of(path: &DossierPath) -> Args {
         with_paths(
             Args::new().word("log").word("-2").word("--format=%H"),
+            std::slice::from_ref(path),
+        )
+    }
+
+    /// Whether the folder is in a repo: a read.
+    pub fn git_dir() -> Args {
+        Args::new().word("rev-parse").word("--git-dir")
+    }
+
+    /// The branch's upstream, checked, quiet when there is none: a read.
+    pub fn verify_upstream() -> Args {
+        Args::new()
+            .word("rev-parse")
+            .word("--verify")
+            .word("-q")
+            .word("@{u}")
+    }
+
+    /// Where the branch left its upstream: a read.
+    pub fn merge_base_upstream() -> Args {
+        Args::new().word("merge-base").word("@{u}").word("HEAD")
+    }
+
+    /// The files under `path` changed since `base`, the deleted ones left out, relative to the folder: a read.
+    pub fn changed_since(base: &Text, path: &DossierPath) -> Args {
+        with_paths(
+            Args::new()
+                .word("diff")
+                .word("--name-only")
+                .word("-z")
+                .word("--no-renames")
+                .word("--diff-filter=d")
+                .word("--relative")
+                .value(base),
+            std::slice::from_ref(path),
+        )
+    }
+
+    /// The files under `path` git tracks: a read.
+    pub fn tracked(path: &DossierPath) -> Args {
+        with_paths(
+            Args::new().word("ls-files").word("-z"),
+            std::slice::from_ref(path),
+        )
+    }
+
+    /// The files under `path` git does not track nor ignore: a read.
+    pub fn untracked(path: &DossierPath) -> Args {
+        with_paths(
+            Args::new()
+                .word("ls-files")
+                .word("-z")
+                .word("--others")
+                .word("--exclude-standard"),
+            std::slice::from_ref(path),
+        )
+    }
+
+    /// The instant of the last commit that touched `path`: a read.
+    pub fn last_commit_of(path: &DossierPath) -> Args {
+        with_paths(
+            Args::new().word("log").word("-1").word("--format=%cI"),
             std::slice::from_ref(path),
         )
     }

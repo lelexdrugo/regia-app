@@ -281,8 +281,7 @@ fn thresholds(value: &Value) -> Thresholds {
 
 /// The checks of #894 not yet ported, by the contract's id: their findings are left out of the prototype's answers
 /// until each is ported, one at a time, and this list is empty.
-const PENDING: [&str; 5] = [
-    "credential-in-evidence",
+const PENDING: [&str; 4] = [
     "harness-missing",
     "harness-claude-md",
     "harness-path",
@@ -314,6 +313,37 @@ fn dispatch_findings(args: &Value, days: u64) -> Value {
         instant(&args["adesso"]),
         days,
     ))
+}
+
+/// Bytes in pieces, `{"$bytes": [[latin-1 text, count], ...]}`, or none.
+fn bytes(value: &Value) -> Option<Vec<u8>> {
+    let pieces = value.get("$bytes")?.as_array().unwrap();
+    let mut out = Vec::new();
+    for piece in pieces {
+        let unit: Vec<u8> = piece[0]
+            .as_str()
+            .unwrap()
+            .chars()
+            .map(|c| u8::try_from(u32::from(c)).expect("a latin-1 character"))
+            .collect();
+        for _ in 0..piece[1].as_u64().unwrap() {
+            out.extend_from_slice(&unit);
+        }
+    }
+    Some(out)
+}
+
+/// The files of the evidence, `[[path, bytes or null], ...]`.
+fn evidence(value: &Value) -> Vec<checks::Evidence> {
+    value.as_array().map_or_else(Vec::new, |items| {
+        items
+            .iter()
+            .map(|item| checks::Evidence {
+                path: text(&item[0]).unwrap(),
+                bytes: bytes(&item[1]),
+            })
+            .collect()
+    })
 }
 
 /// The port's answer to `call`, in the shape the golden compares with.
@@ -392,7 +422,8 @@ fn port(name: &str, args: &Value, file: &str, index: usize) -> Value {
         }
         "data_roma" => checks::rome_date(args["s"].as_str()).map_or(Value::Null, |date| json!({"$date": date.format("%Y-%m-%d").to_string()})),
         // Not yet ported (`PENDING`).
-        "credenziale_in_prove" | "harness_dossier" | "harness_prodotto" => json!([]),
+        "harness_dossier" | "harness_prodotto" => json!([]),
+        "credenziale_in_prove" => findings(&checks::credential_in_evidence(&evidence(&args["prove"]), &s("progetto"))),
         "report_campi" => findings(&checks::report_fields(&texts(&args["report"]), &s("progetto"), args["dal"].as_str())),
         "controlla_progetto" => {
             let issues: Option<Vec<Task>> = args["issues"].as_array().map(|items| items.iter().map(task).collect());
@@ -407,6 +438,7 @@ fn port(name: &str, args: &Value, file: &str, index: usize) -> Value {
             let absolute_decisions = decisions(&absolute["decisioni"]);
             let cap_decisions = decisions(&args["decisioni"]);
             let dispatch_orca = (!args["dispatch_orca"].is_null()).then(|| dispatches(&args["dispatch_orca"]));
+            let evidence_files = (!args["prove"].is_null()).then(|| evidence(&args["prove"]));
             let inputs = ProjectInputs {
                 project: args["progetto"].as_str().unwrap(),
                 open: open_issues(&args["aperte"]),
@@ -423,6 +455,7 @@ fn port(name: &str, args: &Value, file: &str, index: usize) -> Value {
                 absolute: (!absolute.is_null()).then(|| AbsoluteInputs { reports: &absolute_reports, decisions: absolute_decisions.as_deref() }),
                 decisions: cap_decisions.as_deref(),
                 dispatches: dispatch_orca.as_deref(),
+                evidence: evidence_files.as_deref(),
             };
             findings(&check_project(&inputs, instant(&args["adesso"]), &thresholds(&args["soglie"])))
         }

@@ -33,8 +33,7 @@ pub const CODEX_TOKEN: &str = "codex_token";
 /// section of the commitments outside the tracker lacks their findings, so the brief names each in
 /// [`Brief::not_ported`] as `outside_tracker:<id>`. The ids are ratified, in section 10.4 of the dossier's map of
 /// names.
-pub const CHECKS_NOT_PORTED: [&str; 5] = [
-    "credential-in-evidence",
+pub const CHECKS_NOT_PORTED: [&str; 4] = [
     "harness-missing",
     "harness-claude-md",
     "harness-path",

@@ -168,6 +168,10 @@ allowed = "ammessi: {values}"
 of_type = "campo obbligatorio di un report `{kind}`"
 remaining_hint = " (con `resta: nessuno` se non resta nulla)"
 stop_reason_not_allowed_text = "«stop_reason: {value}» non ammesso"
+evidence_text = "sembra una credenziale"
+evidence_name = "nome {name}"
+evidence_content = "contenuto {label}"
+evidence = "{reasons}: le prove delicate restano fuori da git (protocollo §2 punto 3 bis); può essere un falso positivo"
 dispatch_out_of_scope = "Dispatch di Orca in_progress da {age} giorni (soglia {days}), senza «regia #N» nel titolo: lo chiude il titolare, o il passo solo su sua conferma"
 
 # `report-campi`: the fields of the worker's report (contratti.md, «Report del worker»), in the reports whose name is
@@ -192,6 +196,45 @@ gate = ["stop_reason", "domanda", "opzioni", "consiglio", "se_silenzio"]
 failed = ["stop_reason", "causa", "ripresa"]
 proposal = ["relazione", "bozza_spec"]
 
+# `credenziale-in-prove`: a file under `folder`, new or changed since the last push, that looks like a credential. By its
+# name, its own in lowercase, against `names` (`*` their only wildcard); by its content, read up to `read_limit` bytes,
+# unless a NUL in its first `binary_probe` bytes makes it binary, against each scheme, in this order. A scheme is written
+# for the `regex` crate on bytes (`(?-u)`): what the prototype's pattern looks behind or ahead it consumes, or it is the
+# start or the end of the text.
+[evidence]
+folder = ".regia/prove"
+names = ["*.pem", "*.key", "id_rsa*", "*.pfx", "credentials*", ".netrc", "token*"]
+read_limit = 1000000
+binary_probe = 8192
+
+[[evidence.schemes]]
+label = "-----BEGIN … PRIVATE KEY-----"
+pattern = '(?-u)-----BEGIN (?:[A-Z0-9]+ )*PRIVATE KEY-----'
+
+[[evidence.schemes]]
+label = "ghp_"
+pattern = '(?-u)(?:^|[^A-Za-z0-9_])ghp_[A-Za-z0-9]{20,}'
+
+[[evidence.schemes]]
+label = "gho_"
+pattern = '(?-u)(?:^|[^A-Za-z0-9_])gho_[A-Za-z0-9]{20,}'
+
+[[evidence.schemes]]
+label = "github_pat_"
+pattern = '(?-u)(?:^|[^A-Za-z0-9_])github_pat_[A-Za-z0-9_]{20,}'
+
+[[evidence.schemes]]
+label = "sk-"
+pattern = '(?-u)(?:^|[^A-Za-z0-9_-])sk-[A-Za-z0-9_-]{20,}'
+
+[[evidence.schemes]]
+label = "xox[bp]-"
+pattern = '(?-u)(?:^|[^A-Za-z0-9])xox[bp]-[A-Za-z0-9-]{10,}'
+
+[[evidence.schemes]]
+label = "AKIA"
+pattern = '(?-u)(?:^|[^A-Za-z0-9])AKIA[0-9A-Z]{16}(?:[^A-Za-z0-9]|$)'
+
 # The thresholds' file, when its values do not apply.
 [thresholds_reasons]
 unreadable = "{file} non si legge ({error}): valgono i default"
@@ -208,3 +251,5 @@ previous_state_unread = "{project}: stato.md precedente non letto: {error}"
 closed_unread = "resta-non-riconciliato: issue chiuse non lette ({error}), controllo saltato"
 dispatches_unread = "dispatch-fuori-perimetro: Orca non letta ({error}), controllo saltato"
 unknown_project = "progetto '{project}' sconosciuto"
+evidence_no_repo = "{project}: credenziale-in-prove: la cartella non è un repo git o git non risponde, controllo saltato"
+evidence_unlisted = "{project}: credenziale-in-prove: git non ha elencato i file di .regia/prove, controllo saltato"
