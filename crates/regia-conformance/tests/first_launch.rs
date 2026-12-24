@@ -11,7 +11,7 @@
 //!   `policies/`, `config/`, `skills/` and `templates/`), whose tracker the test replaces with the synthetic one: the
 //!   same commands with the engine left to the table and forced to each side, and the tools the skill asks for.
 //!
-//!       REGIA_HOME=<copy> cargo test -p regia-conformance --test first_launch -- --ignored --nocapture
+//!       REGIA_HOME=<copy> cargo test -p regia-conformance --test first_launch -- --ignored on_both_engines --nocapture
 //!
 //!   With `REGIA_FIRST_LAUNCH=claude` (or `codex`), once the fake session has reached the fake `gh`, the test starts
 //!   the real agent the same way, in the user's home, which holds its sign-in, and gives it the path of the skill it
