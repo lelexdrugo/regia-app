@@ -31,19 +31,19 @@ Dependencies point inwards. `regia-core` starts no process and opens no socket; 
 | Crate | Role | Status |
 |---|---|---|
 | `regia-identity` | The product name, and what derives from it | built |
-| `regia-core` | Domain rules and ports; reader of the v1 formats | built for the brief |
-| `regia-github` | Tracker port, through the user's `gh` | built for reads |
+| `regia-core` | Domain rules and ports; reader of the v1 formats | built |
+| `regia-github` | Tracker port, through the user's `gh` | built |
 | `regia-i18n` | Language catalogs | built |
-| `regia-facade` | The disposable table, and the passthrough to the prototype | built for `brief` |
+| `regia-facade` | The disposable table, and the passthrough to the prototype | built |
 | `regia-runtime` | Composition root shared by CLI and app | built |
 | `regia-cli` | The `regia` binary | built |
 | `app/src-tauri` | The Tauri shell: commands, capabilities | built |
 | `regia-conformance` | Dev only: harness, fake `gh`, recorder | built |
-| `regia-exec` | The only module that starts a process, as the threat model requires: a closed list of programs, typed arguments, an environment allow-list | planned |
-| `regia-store` | SQLite state (section 8) | planned |
-| `regia-git` | Git port, through the `git` CLI (section 4) | planned |
-| `regia-agents` | `AgentService` and `LaunchSurface` (section 6) | planned |
-| `regia-controller` | The controller engine (section 7) | planned |
+| `regia-exec` | The only module that starts a process, as the threat model requires: a closed list of programs, typed arguments, an environment allow-list | built |
+| `regia-store` | SQLite state (section 8) | built |
+| `regia-git` | Git port, through the `git` CLI (section 4) | built |
+| `regia-agents` | `AgentService` and `LaunchSurface` (section 6) | built |
+| `regia-controller` | The controller engine (section 7) | built |
 
 The app and the CLI share `regia-runtime`, so they cannot wire adapters differently. Orca, GitHub and provider specifics live only in adapters.
 
@@ -94,7 +94,7 @@ With only one service, the diversity rule degrades to the same service in a clea
 
 **The skill becomes neutral.** It names no product and asks the CLI: `regia agents show --role <role> --json` answers with service, tier, model, effort, surface, deadline and fallback. That command is a new name in the contract, so it passes the gate with the facade. Regenerating the skill's text from the principal was rejected, because it leaves a second copy to keep aligned in two folders.
 
-*Not built:* this whole section. The design comes from reading `tools/lancio.py` and `tools/usage.py` in the prototype.
+*Built* since (see "Implementation status" at the end). The design comes from reading `tools/lancio.py` and `tools/usage.py` in the prototype.
 
 ### 7. Controller in Rust, in the first version
 
@@ -115,7 +115,7 @@ Closing the window stops the app's controller. A tray comes later, in its own sl
 - **Keys.** The database documents and the JSON of `lock`, `lease` and `step` share their Italian keys. The table cannot apply inside the core, so `regia-store` needs a v1 codec with those keys as data, or the Python stops reading the rows.
 - **Not only the database.** The state also has `controller-stato.json`, `da-riprendere.json` and `politica-locale.json`, which the Python brief and controller read. The transition contract covers them, by the inventory in the dossier.
 
-*Not proven, and the largest risk of the transition:* Python and Rust on the same `regia.db` holding that lock. It is the first thing the runtime slice must test. **Plan B if it fails:** `lock`, `lease` and `step` stay a Python subprocess for as long as the Python controller exists. The risk and plan B concern only the owner's machine: a colleague's machine has no Python, so nothing there shares the lock and `regia-store` works alone.
+*Proven since (see "Implementation status"); it was the largest risk of the transition:* Python and Rust on the same `regia.db` holding that lock. It is the first thing the runtime slice must test. **Plan B if it fails:** `lock`, `lease` and `step` stay a Python subprocess for as long as the Python controller exists. The risk and plan B concern only the owner's machine: a colleague's machine has no Python, so nothing there shares the lock and `regia-store` works alone.
 
 **Three defects the Rust controller does not inherit.** A review of the prototype's controller (`0001-review-codex.md`, round 2) found them, as static counterexamples that were not executed. The dossier fixes the Python separately; the fix is not a condition of this section.
 
@@ -131,7 +131,7 @@ The engine's tests cover all three with an injected clock, and the prototype's o
 - `--lancio finto` does not cover everything: resuming suspended sessions needs `--no-ripresa`, and the moviola calls need a stub.
 - The CLI has no clock option, so a small driver outside `tools/` calls the prototype's hooks with a fixed clock and recorded tracker answers.
 
-Then the Rust controller runs live, read-only, against each fresh copy. The owner sets how many cycles without an unexplained logic divergence are enough. *Not built, not proven.*
+Then the Rust controller runs live, read-only, against each fresh copy. The owner sets how many cycles without an unexplained logic divergence are enough. *Built; not proven.*
 
 **Does this change #103? In part.**
 
@@ -163,7 +163,7 @@ In-process Tauri commands. There is no sidecar and no local server.
 - **Types.** `ts-rs` generates TypeScript from the Rust types, with hand-written command wrappers, from the first UI slice. `tauri-specta` was rejected because it has been in release candidate for years.
 - **CSP.** `default-src 'none'`, with `script-src`, `style-src`, `img-src` and `font-src` set to `'self'`, and `connect-src` limited to the IPC; a test requires this exact string. Everything from the tracker reaches the DOM as text. Markdown written by agents becomes a tree built in the core, with no HTML passthrough. The skeleton renders a hostile title on all three systems and checks that no element comes out of it.
 
-*Not built:* `ts-rs` (the skeleton has one small hand-read shape) and the markdown tree.
+*Built* since the first UI slice: `ts-rs` and the markdown tree.
 
 ### 10. Languages
 
@@ -186,7 +186,7 @@ The table has three properties that a key-for-key rename would not.
 - **It fails closed on keys and listed enums.** An unknown key or value there is an error, so a new key in the prototype's JSON is noticed. Other values pass as they are: tracker labels (`maturità:pronto`) and the prototype's prose stay in its language, as data. A key that goes missing is caught by the conformance diff, not by the table.
 - **Its code is shared.** The passthrough and the harness call the same `translate_output`.
 
-The skeleton carries `brief` only. *Not built:* the remaining commands, their arguments and output shapes; that is #223. `REGIA_ENGINE=python` routes `brief` through the facade today, for checks. Translating the machine-local brief sections is tested on hand-written samples only. `projects` needs a design of its own: its registry is a free block in the Objective's body, so one new line there would break a closed shape for every project.
+The skeleton carried `brief` only. *Built since:* the remaining commands, their arguments and output shapes; that is #223. `REGIA_ENGINE=python` routes `brief` through the facade today, for checks. Translating the machine-local brief sections is tested on hand-written samples only. `projects` needs a design of its own: its registry is a free block in the Objective's body, so one new line there would break a closed shape for every project.
 
 Until a section is ported and its slice has passed the gate, the agents' `brief` goes through the facade. The native brief says what it lacks with a `not_ported` key, because absence means "nothing to report" in this contract and would read as an all-clear when the controller has an alarm.
 
@@ -230,7 +230,7 @@ The fake behaves like a server: it returns only the fields the query selects, er
 
 Svelte 5, Vite and TypeScript, as a single-page app without SvelteKit, with `bits-ui` for accessible components. It costs the least to write and review, has an accessibility check at compile time, and ships a small bundle (12.7 kB gzipped, against 68.7 kB for React 19, on the same small app, one measurement). React 19 is the fallback, and wins if React Aria's accessible collections turn out to be needed. That agents write Svelte as easily is an assumption, not a measurement. The moviola's renderer is a separate choice, made by its own benchmark, and any of these frameworks can host it. That benchmark (task #398 of the dossier, `docs/app/moviola/scelta-renderer.md`) chose hand-written Canvas 2D with no library, and a level of detail still to design. It holds in all three engines and with no GPU, where WebGL2 is twice as slow. Hand-written WebGL2 is the next step if crowded views or effects demand it, with Canvas 2D as its required fallback. A physical Mac and native Linux with a GPU are *not measured*.
 
-The skeleton stays static, without npm, to keep CI cheap. The choice applies from the first UI slice and is reversible: changing framework rewrites components, not the IPC contract. *Not built.*
+The skeleton stays static, without npm, to keep CI cheap. The choice applies from the first UI slice and is reversible: changing framework rewrites components, not the IPC contract. *Built* with the first UI slice.
 
 ### 14. Security
 
@@ -238,7 +238,7 @@ The threat model is in the dossier's study, with countermeasures mapped to Tauri
 
 **The app cannot fix the most serious threat, because it sits outside the app.** Workers run unattended with their permission prompts disabled, so an injected prompt in an issue or a web page can reach whatever the user's shell can. No capability limits that. **By the owner's decision, the controller is off by default on every installation, and starts only after explicit consent.** Usage probes likewise run only with consent at setup (section 6).
 
-*Not built,* and required by the threat model for the first UI slice: `withGlobalTauri` off (the skeleton needs it on because it has no npm), the window built from Rust with navigation handlers, the isolation pattern (to evaluate there), `cargo audit` and `cargo deny` in CI. Actions are already pinned to commits.
+*Built,* as the threat model required for the first UI slice, except the isolation pattern, evaluated and not adopted (see "Implementation status"): `withGlobalTauri` off (the skeleton needs it on because it has no npm), the window built from Rust with navigation handlers, the isolation pattern (to evaluate there), `cargo audit` and `cargo deny` in CI. Actions are already pinned to commits.
 
 ### 15. Release
 
@@ -249,7 +249,7 @@ The release study is in the dossier. In short:
 - **Signing:** none in v0.1, so colleagues pass SmartScreen and Gatekeeper by hand, with written steps. Later spending goes through a gate: Apple is 99 USD a year; a standard certificate is about 150–300 USD a year (indicative); Microsoft's Artifact Signing is not available to an individual in Italy.
 - **Updates:** `tauri-plugin-updater`. Private assets need authentication and the package holds no token, so the app reads one at runtime with `gh auth token` and passes it as a header. *Not proven end to end.*
 - **Keys and access:** collaborators on a personal private repo always have write access, so any colleague could read the update-signing key from the repo's secrets. The owner must decide this before the first invitation.
-- **CI quota:** the Free plan's allowance is 12 USD a month, at 0.006 USD a minute on Linux, 0.010 on Windows and 0.062 on macOS. Pushes to `main` that touch the build run Linux and Windows; the full matrix runs by hand and, once it exists, at a tag. The MSRV (1.90) and the release profile are not built by CI yet, and neither are pull requests, which nobody opens so far.
+- **CI quota:** the Free plan's allowance is 12 USD a month, at 0.006 USD a minute on Linux, 0.010 on Windows and 0.062 on macOS. Pushes to `main` that touch the build run Linux and Windows; the full matrix runs by hand and, once it exists, at a tag. The MSRV (1.90) and the release profile are built by CI, on Linux; pull requests are not, since nobody opens them so far.
 
 ### Answers to "Open for #155" in the dossier's ADR 0017
 
@@ -311,3 +311,65 @@ Run by the skeleton on 2026-11-02. CI run links and logs are in the worker's rep
 - **The prototype can move under us.** A slice freezes its contract and re-records. `RECORDED.json` names the oracle's commit.
 - **Corrections for the epic:** its text cites Tauri 2.11.5, which is out of date; the current minimum Rust is 1.90. Its grep needs the exception in section 12. Its mention of Windows Sandbox does not apply to Windows 11 Home.
 - **Gates that stay:** command names and JSON, each slice going to production, the skill's move to English together with the facade, the public name, spending, public releases, installing services.
+
+## Implementation status, 2026-12-24
+
+What the code on `main` has, section by section, against the decisions above. The decisions do not change here;
+where the code differs from one, the note says so.
+
+- **Section 1.** The conformance test covers much more than the brief's tracker sections: 29 families of recorded
+  cases in `fixtures/`, for the tracker commands, the state and dossier commands, the budget, the controller, the
+  precheck and the moviola, and the brief's machine-local sections, which are native now.
+- **Section 2.** Every crate of the table is built, and two more exist: `regia-update`, the update channel the app
+  and the CLI share, with its signature check, and `regia-moviola-bench`, a development tool, the window the
+  benchmark of the moviola's renderer runs in. `regia-exec` also starts detached processes (`Launch::detach`, for
+  the `Cli` surface), and gives the tests one module, `harness`, with `harness::program`, `harness::start` and
+  `Running`; a guard in `crates/regia-conformance/tests/exec.rs` fails if a crate other than `regia-exec` and the
+  conformance crate reaches it. The app and the CLI share `regia-runtime`, but `REGIA_ENGINE=python` sends the CLI through the prototype
+  while the app always calls the native engine: the last sentence of the section holds on the native path.
+- **Section 5.** On macOS the search for a program adds `/opt/homebrew/bin` and `/usr/local/bin` to a minimal
+  `PATH` (`crates/regia-exec/src/search.rs`). An app started from the Finder on a real Mac has not been tried.
+- **Section 6.** `regia-agents` has `AgentService`, the `LaunchSurface` port with the `Cli`, `Orca` and `Dry`
+  surfaces, and `FailedBeforeEffect`; a TOML file per service (`crates/regia-agents/services/`); the user's settings in
+  `agents.toml` of the configuration folder, the consent included (`probes = "granted"` or `"refused"`);
+  `regia agents show` and `regia launch`; and the native `budget`, whose probes run only with the consent and which
+  otherwise answers `probe_off` for every provider. On macOS the probe does not read Claude's credentials and
+  answers `unknown`, as CI's macOS job checks.
+- **Section 7.** `regia-controller` is the engine, and `regia controller run` its host in the CLI, with `--once`,
+  `--shadow` and `--launcher fake`. The shared lock was proven on 2026-11-10 by the cross tests of
+  `crates/regia-conformance/tests/store_cross.rs`, which need the prototype and run only locally: on Windows and on
+  Linux, eight runs of at least 1,000 attempts per language with no double holder, reads across the languages, an
+  expired lock taken over both ways, and the Python controller refused with 3 while Rust holds the lock, and the
+  reverse. Plan B is not needed. D1 has engine tests with an injected clock in `controller_engine.rs`,
+  `controller_chronicler.rs` and `controller_schedule.rs` of the same folder (for example
+  `a_lock_lost_before_the_tick_runs_no_precheck`); D2 is the engine's registry, read once the lock is taken and saved
+  record by record with a version check (`crates/regia-controller/src/engine/native.rs`); D3 is the store's: the
+  cursor is read and written in one transaction that first checks the lock (`crates/regia-store/src/held.rs`). The
+  comparison of the shadow with the live controller has no verdict yet. The line on closing the window and the tray
+  no longer holds: ADR 0002 replaces it.
+- **Section 9.** The webview calls exactly the commands `app/src-tauri/build.rs` lists, and `get_app_info` replaced
+  `bootstrap`. The CSP is stricter than the string above: 13 directives, with `object-src`, `base-uri`,
+  `form-action`, `frame-src`, `worker-src`, `media-src` and `manifest-src` set to `'none'`. `ts-rs` writes the
+  TypeScript of the IPC types from the tests, and the markdown tree is `crates/regia-core/src/markdown.rs`.
+- **Section 10.** The webview renders the same `.ftl` files with `@fluent/bundle`, so the shortcut of resolved
+  strings is gone. Many errors of the CLI are still English sentences in every language: with `REGIA_LANG=it`, a
+  missing tracker configuration still says `no tracker config: looked in …`.
+- **Section 11.** The table is a folder, `crates/regia-facade/table/`, one file per group of commands, which
+  `build.rs` embeds. It has 41 commands, and the binary answers 38 of them natively too; routing groups
+  (`groups.toml`) send each to the prototype or to the binary. Their names are in `docs/contract/commands.md`,
+  ratified by the owner on 14 November and 23 December 2026. `projects` has its design: an open shape, which lets the
+  registry's keys it does not list pass as data. The brief's machine-local sections are native.
+- **Section 12.** The harness gives each run its own state folder, with a synthetic `regia.db`, the home (`HOME`,
+  `USERPROFILE`) and the configuration folder; the fake `gh` also answers REST calls and records the writes with their
+  arguments; bodies are compared with LF line ends; and every case runs at one fixed instant, which the product reads
+  from `REGIA_NOW`. Besides the brief's negative controls, the controller's oracle has eight negative cases. In
+  `RECORDED.json`, `recorded_at` is the date of the prototype's last commit, not of the recording.
+- **Section 13.** The frontend is built in `app/ui`, with Svelte 5, Vite and TypeScript, and every build of the app
+  embeds it, so a checkout builds it first. It does not use `bits-ui`.
+- **Section 14.** `withGlobalTauri` is off; the window is built from Rust with a navigation handler; CI runs
+  `cargo deny`, `cargo audit` and `npm audit`. The isolation pattern was evaluated with the first UI slice and not
+  adopted; it is to be evaluated again with the first command that takes arguments from the webview. The workspace is
+  on Tauri 2.12.5.
+- **Section 15.** The repo and its releases are public. The update channel reads the latest public release with no
+  token and no `gh`, which differs from this section's runtime token; the packages include an `.rpm` too; GitHub's
+  standard runners do not bill a public repo, so the CI quota no longer limits the jobs.
