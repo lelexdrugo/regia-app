@@ -38,7 +38,7 @@
   function technical(round: RoundView): { exit: number | null; words: string; error: string | null; launches: string[] } | null {
     const precheck = round.precheck;
     const words = [precheck?.outcome?.word, precheck?.reason?.word, round.decision?.word].filter(Boolean).join(" · ");
-    const launches = round.launched.map((launch) => [launch.project, launch.agent, launch.model, launch.effort, launch.adapter].filter(Boolean).join(" · "));
+    const launches = round.launched.map((launch) => [launch.project, launch.service, launch.model, launch.effort, launch.surface].filter(Boolean).join(" · "));
     const exit = precheck?.exit ?? null;
     const error = precheck?.error ?? null;
     return exit === null && words === "" && error === null && launches.length === 0 ? null : { exit, words, error, launches };

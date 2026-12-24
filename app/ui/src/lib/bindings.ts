@@ -212,7 +212,15 @@ export type PrecheckView = { exit: number | null, outcome: WordView | null, reas
 
 export type ProjectRowView = { project: string, outcome: WordView | null, reason: WordView | null, action: WordView | null, error: string | null, };
 
-export type LaunchView = { project: string | null, adapter: string | null, agent: string | null, model: string | null, effort: string | null, };
+export type LaunchView = { project: string | null, 
+/**
+ * How the step was started.
+ */
+surface: string | null, 
+/**
+ * Who runs it.
+ */
+service: string | null, model: string | null, effort: string | null, };
 
 export type JournalView = { t: string, action: JournalAction, outcome: JournalOutcome, detail: string | null, 
 /**
@@ -224,7 +232,15 @@ export type JournalAction = "start" | "pause" | "resume" | "stop" | "round" | "q
 
 export type JournalOutcome = "done" | "not_confirmed" | "blocked" | "not_now" | "failed";
 
-export type StepView = { project: string | null, agent: string | null, model: string | null, effort: string | null, adapter: string | null, state: WordView | null, started: string | null, updated: string | null, };
+export type StepView = { project: string | null, 
+/**
+ * Who runs it.
+ */
+service: string | null, model: string | null, effort: string | null, 
+/**
+ * How the step was started.
+ */
+surface: string | null, state: WordView | null, started: string | null, updated: string | null, };
 
 export type LockRowView = { project: string, 
 /**

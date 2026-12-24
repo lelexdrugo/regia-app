@@ -471,3 +471,96 @@ fn a_refused_start_reaches_the_feed() {
             .is_empty()
     );
 }
+
+/// Where a value names the old words: `adapter` anywhere, `agent` anywhere but the controller's own agent, the
+/// object that pairs a service with its model and effort (`status.agent`).
+fn old_names(value: &Value, path: &str, found: &mut Vec<String>) {
+    match value {
+        Value::Object(map) => {
+            for (key, inner) in map {
+                let at = format!("{path}.{key}");
+                let own_agent = key == "agent"
+                    && path.ends_with(".status")
+                    && (inner.is_null() || inner.get("service").is_some());
+                if key == "adapter" || (key == "agent" && !own_agent) {
+                    found.push(at.clone());
+                }
+                old_names(inner, &at, found);
+            }
+        }
+        Value::Array(items) => {
+            for (index, item) in items.iter().enumerate() {
+                old_names(item, &format!("{path}[{index}]"), found);
+            }
+        }
+        _ => {}
+    }
+}
+
+/// D12, D13: the console's views say `surface` for how a step was started and `service` for who runs it, as the
+/// rest of the contract does, though the controller's log and registry keep their older names; the harness's
+/// fixture, which stands for the app before the screens, says the same.
+#[test]
+fn the_views_say_surface_and_service() {
+    let text = |found: &str| Some(found.to_owned());
+    let round = rt::Round {
+        kind: rt::RoundKind::Tick,
+        t: text("2026-12-16T10:04:00Z"),
+        round: Some(4),
+        decision: None,
+        precheck: None,
+        projects: Vec::new(),
+        launched: vec![rt::LaunchSeen {
+            project: text("alpha"),
+            adapter: text("surface-a"),
+            agent: text("service-a"),
+            model: text("opus"),
+            effort: text("high"),
+        }],
+        error: None,
+        budget_alarm: false,
+        line: String::new(),
+    };
+    let step = rt::Step {
+        project: text("alpha"),
+        agent: text("service-b"),
+        model: text("gpt"),
+        effort: text("medium"),
+        adapter: text("surface-b"),
+        state: None,
+        started: None,
+        updated: None,
+    };
+    let round = serde_json::to_value(round_view(&round)).unwrap();
+    let step = serde_json::to_value(step_view(&step)).unwrap();
+    let launch = &round["launched"][0];
+    assert_eq!(
+        (&launch["surface"], &launch["service"]),
+        (&json!("surface-a"), &json!("service-a"))
+    );
+    assert_eq!(
+        (&step["surface"], &step["service"]),
+        (&json!("surface-b"), &json!("service-b"))
+    );
+    let mut found = Vec::new();
+    old_names(&round, "round", &mut found);
+    old_names(&step, "step", &mut found);
+    assert!(found.is_empty(), "the old names are back: {found:?}");
+
+    let fixture = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../ui/harness/console.json");
+    let consoles: Value = serde_json::from_str(&fs::read_to_string(&fixture).unwrap()).unwrap();
+    let mut found = Vec::new();
+    old_names(&consoles, "console", &mut found);
+    assert!(
+        found.is_empty(),
+        "the harness's console says the old names: {found:?}"
+    );
+    assert!(
+        consoles["demo"]["rounds"]
+            .as_array()
+            .is_some_and(|rounds| rounds
+                .iter()
+                .any(|round| round["launched"][0]["surface"].is_string())),
+        "the fixture still has launches to look at"
+    );
+}

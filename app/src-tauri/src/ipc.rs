@@ -365,12 +365,16 @@ mod console_views {
         pub error: Option<String>,
     }
 
+    /// A step a round launched. The controller's log keeps the surface and the service under older names: the view
+    /// says them as the rest of the contract does (D12, D13), the files stay as they are.
     #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
     #[cfg_attr(test, derive(ts_rs::TS))]
     pub struct LaunchView {
         pub project: Option<String>,
-        pub adapter: Option<String>,
-        pub agent: Option<String>,
+        /// How the step was started.
+        pub surface: Option<String>,
+        /// Who runs it.
+        pub service: Option<String>,
         pub model: Option<String>,
         pub effort: Option<String>,
     }
@@ -410,15 +414,17 @@ mod console_views {
         Failed,
     }
 
-    /// A step of the controller's registry, with its agent.
+    /// A step of the controller's registry, with its service and its surface, named as in [`LaunchView`].
     #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
     #[cfg_attr(test, derive(ts_rs::TS))]
     pub struct StepView {
         pub project: Option<String>,
-        pub agent: Option<String>,
+        /// Who runs it.
+        pub service: Option<String>,
         pub model: Option<String>,
         pub effort: Option<String>,
-        pub adapter: Option<String>,
+        /// How the step was started.
+        pub surface: Option<String>,
         pub state: Option<WordView>,
         pub started: Option<String>,
         pub updated: Option<String>,
