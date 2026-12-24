@@ -22,6 +22,8 @@ pub(crate) struct Format {
     pub view: View,
     pub budget: BudgetKeys,
     pub usage: UsageKeys,
+    pub usage_account: AccountKeys,
+    pub usage_account_statuses: AccountStatuses,
     pub usage_window: WindowKeys,
     pub usage_token: TokenKeys,
     pub usage_statuses: UsageStatuses,
@@ -161,6 +163,37 @@ pub(crate) struct UsageKeys {
     pub windows: String,
     pub reason: String,
     pub token: String,
+    pub accounts: String,
+    pub worst: String,
+    pub worst_7d: String,
+    pub note: String,
+}
+
+#[derive(Debug, Deserialize)]
+pub(crate) struct AccountKeys {
+    pub organization: String,
+    pub plan: String,
+    pub origin: String,
+    pub status: String,
+    pub extra_usage_local: String,
+    pub extra_usage: String,
+    pub windows: String,
+    pub reason: String,
+    pub origins: AccountOrigins,
+}
+
+#[derive(Debug, Deserialize)]
+pub(crate) struct AccountOrigins {
+    pub default: String,
+    pub environment: String,
+    pub profile: String,
+}
+
+#[derive(Debug, Deserialize)]
+pub(crate) struct AccountStatuses {
+    pub ok: String,
+    pub unknown: String,
+    pub not_in_use: String,
 }
 
 #[derive(Debug, Deserialize)]

@@ -331,6 +331,261 @@ impl Serialize for TokenState {
     }
 }
 
+/// Where an account's credentials were found, as the probes name it in a reading.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AccountOrigin {
+    /// The default folder: the one whose expired token the token wake-up renews, so its failure keeps the
+    /// aggregate unknown.
+    Default,
+    /// The folder the service's own variable names.
+    Environment,
+    /// A profile of the launch surface.
+    Profile,
+}
+
+impl AccountOrigin {
+    /// The origin as a reading writes it, in both encodings: the probes' value, which is data.
+    #[must_use]
+    pub fn value(self) -> &'static str {
+        let origins = &format().usage_account.origins;
+        match self {
+            AccountOrigin::Default => &origins.default,
+            AccountOrigin::Environment => &origins.environment,
+            AccountOrigin::Profile => &origins.profile,
+        }
+    }
+}
+
+/// An account: its organization, shortened to its first characters, its plan and the origin of its credentials.
+/// Never a token, a path or the whole organization.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AccountId {
+    pub organization: Option<String>,
+    pub plan: Option<String>,
+    /// [`AccountOrigin::value`] for a reading of the probes; whatever a cache holds, as data.
+    pub origin: Option<String>,
+}
+
+impl AccountId {
+    fn fields(&self, english: bool) -> Vec<(String, Value)> {
+        let keys = &format().usage_account;
+        let name = |english_name: &str, v1_name: &str| {
+            if english { english_name } else { v1_name }.to_owned()
+        };
+        let text = |value: &Option<String>| value.clone().map_or(Value::Null, Value::from);
+        vec![
+            (
+                name("organization", &keys.organization),
+                text(&self.organization),
+            ),
+            (name("plan", &keys.plan), text(&self.plan)),
+            (name("origin", &keys.origin), text(&self.origin)),
+        ]
+    }
+
+    fn from_v1(doc: &Map<String, Value>) -> AccountId {
+        let keys = &format().usage_account;
+        let text = |name: &str| doc.get(name).and_then(Value::as_str).map(str::to_owned);
+        AccountId {
+            organization: text(&keys.organization),
+            plan: text(&keys.plan),
+            origin: text(&keys.origin),
+        }
+    }
+
+    /// Whether this is the default folder's account.
+    #[must_use]
+    pub fn is_default(&self) -> bool {
+        self.origin.as_deref() == Some(AccountOrigin::Default.value())
+    }
+}
+
+impl Serialize for AccountId {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serialize_pairs(serializer, self.fields(true))
+    }
+}
+
+/// An account's state in a reading.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AccountStatus {
+    /// Its windows were read.
+    Ok,
+    /// It is in use and could not be read: the aggregate's windows are unknown, and the reason names it.
+    Unknown,
+    /// Its token expired, and it is not the default folder's: nobody works on it now, so it is left out of the
+    /// worst.
+    NotInUse,
+}
+
+impl AccountStatus {
+    fn v1(self) -> &'static str {
+        let names = &format().usage_account_statuses;
+        match self {
+            AccountStatus::Ok => &names.ok,
+            AccountStatus::Unknown => &names.unknown,
+            AccountStatus::NotInUse => &names.not_in_use,
+        }
+    }
+
+    fn from_v1(value: Option<&str>) -> AccountStatus {
+        [AccountStatus::Ok, AccountStatus::NotInUse]
+            .into_iter()
+            .find(|status| Some(status.v1()) == value)
+            .unwrap_or(AccountStatus::Unknown)
+    }
+}
+
+/// An account of Claude's as a reading holds it.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Account {
+    pub id: AccountId,
+    pub status: AccountStatus,
+    /// Whether extra usage is on, as the local file of the account says.
+    pub extra_usage_local: Option<bool>,
+    /// Whether extra usage is on, as the endpoint says: an account read always writes it, null when the answer did
+    /// not say.
+    pub extra_usage: Option<bool>,
+    /// The windows of an account read, in the order they were read; none otherwise.
+    pub windows: Vec<(String, Window)>,
+    /// Why it was not read, or why it is not in use.
+    pub reason: Option<String>,
+}
+
+impl Account {
+    #[must_use]
+    pub fn window(&self, name: &str) -> Option<&Window> {
+        self.windows
+            .iter()
+            .find(|(key, _)| key == name)
+            .map(|(_, window)| window)
+    }
+
+    fn fields(&self, english: bool) -> Vec<(String, Value)> {
+        let keys = &format().usage_account;
+        let name = |english_name: &str, v1_name: &str| {
+            if english { english_name } else { v1_name }.to_owned()
+        };
+        let flag = |value: Option<bool>| value.map_or(Value::Null, Value::Bool);
+        let status = if english {
+            serde_json::to_value(self.status).unwrap_or(Value::Null)
+        } else {
+            Value::from(self.status.v1())
+        };
+        let mut out = self.id.fields(english);
+        out.push((name("status", &keys.status), status));
+        out.push((
+            name("extra_usage_local", &keys.extra_usage_local),
+            flag(self.extra_usage_local),
+        ));
+        if self.status == AccountStatus::Ok {
+            let names = if english {
+                WindowNames::ENGLISH
+            } else {
+                WindowNames::v1()
+            };
+            let windows: Map<String, Value> = self
+                .windows
+                .iter()
+                .map(|(key, window)| {
+                    (
+                        key.clone(),
+                        Value::Object(window.fields(&names).into_iter().collect()),
+                    )
+                })
+                .collect();
+            out.push((name("windows", &keys.windows), Value::Object(windows)));
+        }
+        if let Some(reason) = self.reason.as_deref().filter(|reason| !reason.is_empty()) {
+            out.push((name("reason", &keys.reason), Value::from(reason)));
+        }
+        if self.status == AccountStatus::Ok {
+            out.push((
+                name("extra_usage", &keys.extra_usage),
+                flag(self.extra_usage),
+            ));
+        }
+        out
+    }
+
+    fn from_v1(value: &Value) -> Option<Account> {
+        let keys = &format().usage_account;
+        let doc = value.as_object()?;
+        let windows = doc
+            .get(&keys.windows)
+            .and_then(Value::as_object)
+            .map(|windows| {
+                windows
+                    .iter()
+                    .map(|(name, window)| (name.clone(), Window::from_v1(window)))
+                    .collect()
+            })
+            .unwrap_or_default();
+        Some(Account {
+            id: AccountId::from_v1(doc),
+            status: AccountStatus::from_v1(doc.get(&keys.status).and_then(Value::as_str)),
+            extra_usage_local: doc.get(&keys.extra_usage_local).and_then(Value::as_bool),
+            extra_usage: doc.get(&keys.extra_usage).and_then(Value::as_bool),
+            windows,
+            reason: doc
+                .get(&keys.reason)
+                .and_then(Value::as_str)
+                .map(str::to_owned),
+        })
+    }
+}
+
+impl Serialize for Account {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serialize_pairs(serializer, self.fields(true))
+    }
+}
+
+/// Claude's accounts in a reading (#804 of the dossier): a record per account read, the account each window of
+/// the aggregate comes from (the worst: the one used most), and a note on the accounts left out of the worst.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct Accounts {
+    pub accounts: Vec<Account>,
+    /// The account the 5-hour window comes from, when it is known.
+    pub worst: Option<AccountId>,
+    /// The account the 7-day window comes from, when it is known.
+    pub worst_7d: Option<AccountId>,
+    pub note: Option<String>,
+}
+
+impl Accounts {
+    /// The organizations, shortened, of the accounts read.
+    fn read_organizations(&self) -> Vec<&str> {
+        self.accounts
+            .iter()
+            .filter(|account| account.status == AccountStatus::Ok)
+            .filter_map(|account| account.id.organization.as_deref())
+            .filter(|organization| !organization.is_empty())
+            .collect()
+    }
+
+    /// The prototype's `_account_non_coperti` (#804, D1): whether this reading, which is not ok, has an account that
+    /// is not the default folder's and could not be read, and that `valid` did not read: absent there, or not in use.
+    /// A valid reading that ignored that account's use must not stand for it, so the cache drops it and the gate sees
+    /// the budget unknown instead of an old worst without that account. The default folder's failure is tolerated,
+    /// as before.
+    #[must_use]
+    pub fn not_covered_by(&self, valid: Option<&Accounts>) -> bool {
+        let read = valid.map(Accounts::read_organizations).unwrap_or_default();
+        self.accounts.iter().any(|account| {
+            account.status == AccountStatus::Unknown
+                && !account.id.is_default()
+                && account
+                    .id
+                    .organization
+                    .as_deref()
+                    .filter(|organization| !organization.is_empty())
+                    .is_none_or(|organization| !read.contains(&organization))
+        })
+    }
+}
+
 /// What a provider's reading says, and when it came from the cache, how the cache served it.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ProviderUsage {
@@ -344,6 +599,8 @@ pub struct ProviderUsage {
     pub token: Option<TokenState>,
     /// Why nothing could be read. Only when the status is not ok.
     pub reason: Option<String>,
+    /// Claude's accounts, in a reading of them: its windows are then those of the worst account.
+    pub accounts: Option<Accounts>,
     pub served: Option<Served>,
 }
 
@@ -397,6 +654,7 @@ impl ProviderUsage {
             windows,
             token,
             reason,
+            accounts: None,
             served: None,
         }
     }
@@ -422,6 +680,7 @@ impl ProviderUsage {
             windows: Vec::new(),
             token: None,
             reason: Some(reason.into()),
+            accounts: None,
             served: None,
         }
     }
@@ -473,7 +732,68 @@ impl ProviderUsage {
         if let Some(reason) = &self.reason {
             doc.insert(keys.reason.clone(), Value::from(reason.as_str()));
         }
+        for (key, value) in self.account_fields(false) {
+            doc.insert(key, value);
+        }
         Some(Value::Object(doc))
+    }
+
+    /// The accounts' fields, under the names of one of the two encodings: the worst of each window when it is known,
+    /// the accounts, and the note when there is one.
+    fn account_fields(&self, english: bool) -> Vec<(String, Value)> {
+        let Some(accounts) = &self.accounts else {
+            return Vec::new();
+        };
+        let keys = &format().usage;
+        let name = |english_name: &str, v1_name: &str| {
+            if english { english_name } else { v1_name }.to_owned()
+        };
+        let mut out = Vec::new();
+        for (english_name, v1_name, worst) in [
+            ("worst", &keys.worst, &accounts.worst),
+            ("worst_7d", &keys.worst_7d, &accounts.worst_7d),
+        ] {
+            if let Some(worst) = worst {
+                out.push((
+                    name(english_name, v1_name),
+                    Value::Object(worst.fields(english).into_iter().collect()),
+                ));
+            }
+        }
+        out.push((
+            name("accounts", &keys.accounts),
+            Value::Array(
+                accounts
+                    .accounts
+                    .iter()
+                    .map(|account| Value::Object(account.fields(english).into_iter().collect()))
+                    .collect(),
+            ),
+        ));
+        if let Some(note) = &accounts.note {
+            out.push((name("note", &keys.note), Value::from(note.as_str())));
+        }
+        out
+    }
+
+    /// The seconds to each reset of an open window counted again at `now`, the accounts' too: a reading from the cache
+    /// keeps its resets, and only the distance to them changes.
+    pub fn count_resets_from(&mut self, now: crate::WallTime) {
+        let windows = self.windows.iter_mut().chain(
+            self.accounts
+                .iter_mut()
+                .flat_map(|accounts| accounts.accounts.iter_mut())
+                .flat_map(|account| account.windows.iter_mut()),
+        );
+        for (_, window) in windows {
+            if let Window::Open {
+                reset, reset_in_s, ..
+            } = window
+                && let Some(at) = crate::WallTime::parse_iso(reset)
+            {
+                *reset_in_s = (now.seconds_until(at).trunc() as i64).max(0);
+            }
+        }
     }
 
     /// A reading as the cache holds it under `key`, written by either implementation; `None` unless it
@@ -506,6 +826,7 @@ impl ProviderUsage {
             windows,
             token: doc.get(&keys.token).and_then(TokenState::from_v1),
             reason: text(&keys.reason),
+            accounts: accounts_from_v1(doc),
             served: None,
         })
     }
@@ -524,6 +845,9 @@ impl Serialize for ProviderUsage {
         if let Some(reason) = &self.reason {
             map.serialize_entry("reason", reason)?;
         }
+        for (key, value) in self.account_fields(true) {
+            map.serialize_entry(&key, &value)?;
+        }
         if let Some(served) = &self.served {
             map.serialize_entry("age_s", &served.age_s)?;
             map.serialize_entry("from_cache", &served.from_cache)?;
@@ -533,6 +857,36 @@ impl Serialize for ProviderUsage {
         }
         map.end()
     }
+}
+
+/// Claude's accounts as a reading in format v1 holds them, `None` for a reading without them: a reading of another
+/// provider, or one written before the accounts (#804 of the dossier). Whoever wrote it, nothing of it is lost.
+fn accounts_from_v1(doc: &Map<String, Value>) -> Option<Accounts> {
+    let keys = &format().usage;
+    let worst = |key: &str| {
+        doc.get(key)
+            .and_then(Value::as_object)
+            .map(AccountId::from_v1)
+    };
+    let list = doc.get(&keys.accounts).and_then(Value::as_array);
+    let accounts = Accounts {
+        accounts: list
+            .into_iter()
+            .flatten()
+            .filter_map(Account::from_v1)
+            .collect(),
+        worst: worst(&keys.worst),
+        worst_7d: worst(&keys.worst_7d),
+        note: doc
+            .get(&keys.note)
+            .and_then(Value::as_str)
+            .map(str::to_owned),
+    };
+    let any = list.is_some()
+        || accounts.worst.is_some()
+        || accounts.worst_7d.is_some()
+        || accounts.note.is_some();
+    any.then_some(accounts)
 }
 
 /// What the cache did for a reading.
@@ -724,5 +1078,117 @@ mod tests {
                 .as_deref(),
             Some(NO_DATA)
         );
+    }
+
+    /// An aggregate of Claude's in format v1 as the prototype writes it (#804 of the dossier): three accounts, the
+    /// worst of each window and the note. Organizations and plans are invented.
+    fn prototype_aggregate() -> Value {
+        json!({
+            "provider": "claude", "stato": "ok", "piano": "pro",
+            "finestre": {
+                "5h": {"stato": "ok", "usato_pct": 95.0, "residuo_pct": 5.0, "reset": "2026-01-10T13:40+00:00", "reset_tra_s": 16800},
+                "7d": {"stato": "ok", "usato_pct": 60.0, "residuo_pct": 40.0, "reset": "2026-01-15T09:00+00:00", "reset_tra_s": 432000}},
+            "peggiore": {"organizzazione": "0000000b", "piano": "pro", "origine": "orca"},
+            "peggiore_7d": {"organizzazione": "0000000a", "piano": "enterprise", "origine": "default"},
+            "account": [
+                {"organizzazione": "0000000a", "piano": "enterprise", "origine": "default", "stato": "ok", "uso_extra_locale": true,
+                 "finestre": {"5h": {"stato": "ok", "usato_pct": 10.0, "residuo_pct": 90.0, "aperta": false, "reset": null, "reset_tra_s": null},
+                              "7d": {"stato": "ok", "usato_pct": 60.0, "residuo_pct": 40.0, "reset": "2026-01-15T09:00+00:00", "reset_tra_s": 432000}},
+                 "uso_extra": null},
+                {"organizzazione": "0000000b", "piano": "pro", "origine": "orca", "stato": "ok", "uso_extra_locale": null,
+                 "finestre": {"5h": {"stato": "ok", "usato_pct": 95.0, "residuo_pct": 5.0, "reset": "2026-01-10T13:40+00:00", "reset_tra_s": 16800},
+                              "7d": {"stato": "sconosciuto", "motivo": "campo assente nella risposta"}},
+                 "uso_extra": false},
+                {"organizzazione": null, "piano": null, "origine": "ambiente", "stato": "non_in_uso", "uso_extra_locale": null,
+                 "motivo": "non in uso (token scaduto)"}],
+            "nota": "account ? (?) non in uso (token scaduto), escluso dal massimo"
+        })
+    }
+
+    /// #898, Acceptance 2: what the prototype stores, the product reads whole and stores back the same, accounts,
+    /// worst and note included; and its JSON has the contract's names.
+    #[test]
+    fn the_accounts_of_a_prototype_s_reading_round_trip() {
+        let stored = prototype_aggregate();
+        let usage = ProviderUsage::from_v1("claude", &stored).expect("a reading");
+        let accounts = usage.accounts.as_ref().expect("its accounts");
+        assert_eq!(accounts.accounts.len(), 3);
+        assert_eq!(
+            accounts
+                .worst
+                .as_ref()
+                .and_then(|worst| worst.organization.as_deref()),
+            Some("0000000b")
+        );
+        assert_eq!(accounts.accounts[2].status, AccountStatus::NotInUse);
+        assert!(accounts.accounts[0].id.is_default());
+        assert_eq!(usage.to_v1(), Some(stored), "nothing lost, nothing added");
+        let english = serde_json::to_value(&usage).unwrap();
+        assert_eq!(english["worst"]["origin"], "orca");
+        assert_eq!(english["worst_7d"]["organization"], "0000000a");
+        assert_eq!(english["accounts"][1]["windows"]["7d"]["status"], "unknown");
+        assert_eq!(english["accounts"][2]["status"], "not_in_use");
+        assert_eq!(english["accounts"][1]["extra_usage"], false);
+        assert!(english["accounts"][2].get("extra_usage").is_none());
+        assert!(english["accounts"][2].get("windows").is_none());
+        assert_eq!(
+            english["note"],
+            "account ? (?) non in uso (token scaduto), escluso dal massimo"
+        );
+        // A reading of before the accounts has none, and stores none.
+        let old = ProviderUsage::unknown("claude", None, "timeout", None);
+        assert_eq!(old.accounts, None);
+        assert!(old.to_v1().unwrap().get("account").is_none());
+    }
+
+    /// The prototype's `_componi`: from the cache each open window's distance to its reset is counted again, the
+    /// accounts' too.
+    #[test]
+    fn the_resets_are_counted_again_for_every_account() {
+        let mut usage = ProviderUsage::from_v1("claude", &prototype_aggregate()).unwrap();
+        usage.count_resets_from(crate::WallTime::parse_iso("2026-01-10T13:00:00Z").unwrap());
+        let worst = &usage.accounts.as_ref().unwrap().accounts[1];
+        assert!(matches!(
+            worst.window("5h"),
+            Some(Window::Open {
+                reset_in_s: 2400,
+                ..
+            })
+        ));
+        assert!(matches!(
+            usage.window("7d"),
+            Some(Window::Open {
+                reset_in_s: 417_600,
+                ..
+            })
+        ));
+    }
+
+    /// D1 of #804: a reading that could not read an account which the valid one did not read (absent, or not in
+    /// use) is not covered by it; the default folder's failure and an account the valid one read are.
+    #[test]
+    fn an_account_the_valid_reading_did_not_read_is_not_covered() {
+        let valid = ProviderUsage::from_v1("claude", &prototype_aggregate()).unwrap();
+        let valid = valid.accounts.as_ref();
+        let failed = |organization: Option<&str>, origin: AccountOrigin| Accounts {
+            accounts: vec![Account {
+                id: AccountId {
+                    organization: organization.map(str::to_owned),
+                    plan: None,
+                    origin: Some(origin.value().to_owned()),
+                },
+                status: AccountStatus::Unknown,
+                extra_usage_local: None,
+                extra_usage: None,
+                windows: Vec::new(),
+                reason: Some("too many requests (HTTP 429)".to_owned()),
+            }],
+            ..Accounts::default()
+        };
+        assert!(failed(Some("0000000c"), AccountOrigin::Profile).not_covered_by(valid));
+        assert!(failed(None, AccountOrigin::Environment).not_covered_by(valid));
+        assert!(failed(Some("0000000b"), AccountOrigin::Profile).not_covered_by(None));
+        assert!(!failed(Some("0000000b"), AccountOrigin::Profile).not_covered_by(valid));
+        assert!(!failed(Some("0000000c"), AccountOrigin::Default).not_covered_by(valid));
     }
 }
