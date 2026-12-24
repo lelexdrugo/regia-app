@@ -1,0 +1,4707 @@
+[
+ {
+  "fn": "report_campi",
+  "args": {
+   "report": [
+    [
+     "2026-12-01-40-caso.md",
+     "---\ntipo: done\ntask: 42\nriassunto: \"Ho scritto il modulo, ho visto due casi, resta il terzo.\"\nround: 1\nsottoagenti: 0\nresta: nessuno\n---\n\n# Un titolo\n\nIl corpo.\n"
+    ],
+    [
+     "2026-12-02-41-caso.md",
+     "---\ntipo: gate\ntask: 42\nriassunto: \"Ho scritto il modulo, ho visto due casi, resta il terzo.\"\nround: 1\nsottoagenti: 0\nstop_reason: decision_needed\ndomanda: \"Prima X o Y?\"\nopzioni: [\"X: subito\", \"Y: dopo\"]\nconsiglio: \"X, costa meno\"\nse_silenzio: fermo\n---\n\n# Un titolo\n\nIl corpo.\n"
+    ],
+    [
+     "2026-12-03-42-caso.md",
+     "---\ntipo: failed\ntask: 42\nriassunto: \"Ho scritto il modulo, ho visto due casi, resta il terzo.\"\nround: 1\nsottoagenti: 0\nstop_reason: runtime_error\ncausa: \"la build si ferma\"\nripresa: \"rilanciare la build\"\n---\n\n# Un titolo\n\nIl corpo.\n"
+    ],
+    [
+     "2026-12-04-43-caso.md",
+     "---\ntipo: proposal\ntask: 42\nriassunto: \"Ho scritto il modulo, ho visto due casi, resta il terzo.\"\nround: 1\nsottoagenti: 0\nrelazione: consecutiva\nbozza_spec: \"una spec breve\"\n---\n\n# Un titolo\n\nIl corpo.\n"
+    ]
+   ],
+   "progetto": "p",
+   "dal": null
+  }
+ },
+ {
+  "fn": "report_campi",
+  "args": {
+   "report": [
+    [
+     "2026-12-01-42-prova.md",
+     "---\ntask: 42\nriassunto: \"Ho scritto il modulo, ho visto due casi, resta il terzo.\"\nround: 1\nsottoagenti: 0\nresta: nessuno\n---\n\n# Un titolo\n\nIl corpo.\n"
+    ]
+   ],
+   "progetto": "p",
+   "dal": null
+  }
+ },
+ {
+  "fn": "report_campi",
+  "args": {
+   "report": [
+    [
+     "2026-12-01-42-prova.md",
+     "---\ntipo: done\nriassunto: \"Ho scritto il modulo, ho visto due casi, resta il terzo.\"\nround: 1\nsottoagenti: 0\nresta: nessuno\n---\n\n# Un titolo\n\nIl corpo.\n"
+    ]
+   ],
+   "progetto": "p",
+   "dal": null
+  }
+ },
+ {
+  "fn": "report_campi",
+  "args": {
+   "report": [
+    [
+     "2026-12-01-42-prova.md",
+     "---\ntipo: done\ntask: 42\nround: 1\nsottoagenti: 0\nresta: nessuno\n---\n\n# Un titolo\n\nIl corpo.\n"
+    ]
+   ],
+   "progetto": "p",
+   "dal": null
+  }
+ },
+ {
+  "fn": "report_campi",
+  "args": {
+   "report": [
+    [
+     "2026-12-01-42-prova.md",
+     "---\ntipo: done\ntask: 42\nriassunto: \"Ho scritto il modulo, ho visto due casi, resta il terzo.\"\nsottoagenti: 0\nresta: nessuno\n---\n\n# Un titolo\n\nIl corpo.\n"
+    ]
+   ],
+   "progetto": "p",
+   "dal": null
+  }
+ },
+ {
+  "fn": "report_campi",
+  "args": {
+   "report": [
+    [
+     "2026-12-01-42-prova.md",
+     "---\ntipo: done\ntask: 42\nriassunto: \"Ho scritto il modulo, ho visto due casi, resta il terzo.\"\nround: 1\nresta: nessuno\n---\n\n# Un titolo\n\nIl corpo.\n"
+    ]
+   ],
+   "progetto": "p",
+   "dal": null
+  }
+ },
+ {
+  "fn": "report_campi",
+  "args": {
+   "report": [
+    [
+     "2026-12-01-42-prova.md",
+     "---\ntipo: done\ntask: 42\nriassunto: \"Ho scritto il modulo, ho visto due casi, resta il terzo.\"\nround: 1\nsottoagenti: 0\n---\n\n# Un titolo\n\nIl corpo.\n"
+    ]
+   ],
+   "progetto": "p",
+   "dal": null
+  }
+ },
+ {
+  "fn": "report_campi",
+  "args": {
+   "report": [
+    [
+     "2026-12-01-42-prova.md",
+     "---\ntipo: gate\ntask: 42\nriassunto: \"Ho scritto il modulo, ho visto due casi, resta il terzo.\"\nround: 1\nsottoagenti: 0\ndomanda: \"Prima X o Y?\"\nopzioni: [\"X: subito\", \"Y: dopo\"]\nconsiglio: \"X, costa meno\"\nse_silenzio: fermo\n---\n\n# Un titolo\n\nIl corpo.\n"
+    ]
+   ],
+   "progetto": "p",
+   "dal": null
+  }
+ },
+ {
+  "fn": "report_campi",
+  "args": {
+   "report": [
+    [
+     "2026-12-01-42-prova.md",
+     "---\ntipo: gate\ntask: 42\nriassunto: \"Ho scritto il modulo, ho visto due casi, resta il terzo.\"\nround: 1\nsottoagenti: 0\nstop_reason: decision_needed\nopzioni: [\"X: subito\", \"Y: dopo\"]\nconsiglio: \"X, costa meno\"\nse_silenzio: fermo\n---\n\n# Un titolo\n\nIl corpo.\n"
+    ]
+   ],
+   "progetto": "p",
+   "dal": null
+  }
+ },
+ {
+  "fn": "report_campi",
+  "args": {
+   "report": [
+    [
+     "2026-12-01-42-prova.md",
+     "---\ntipo: gate\ntask: 42\nriassunto: \"Ho scritto il modulo, ho visto due casi, resta il terzo.\"\nround: 1\nsottoagenti: 0\nstop_reason: decision_needed\ndomanda: \"Prima X o Y?\"\nconsiglio: \"X, costa meno\"\nse_silenzio: fermo\n---\n\n# Un titolo\n\nIl corpo.\n"
+    ]
+   ],
+   "progetto": "p",
+   "dal": null
+  }
+ },
+ {
+  "fn": "report_campi",
+  "args": {
+   "report": [
+    [
+     "2026-12-01-42-prova.md",
+     "---\ntipo: gate\ntask: 42\nriassunto: \"Ho scritto il modulo, ho visto due casi, resta il terzo.\"\nround: 1\nsottoagenti: 0\nstop_reason: decision_needed\ndomanda: \"Prima X o Y?\"\nopzioni: [\"X: subito\", \"Y: dopo\"]\nse_silenzio: fermo\n---\n\n# Un titolo\n\nIl corpo.\n"
+    ]
+   ],
+   "progetto": "p",
+   "dal": null
+  }
+ },
+ {
+  "fn": "report_campi",
+  "args": {
+   "report": [
+    [
+     "2026-12-01-42-prova.md",
+     "---\ntipo: gate\ntask: 42\nriassunto: \"Ho scritto il modulo, ho visto due casi, resta il terzo.\"\nround: 1\nsottoagenti: 0\nstop_reason: decision_needed\ndomanda: \"Prima X o Y?\"\nopzioni: [\"X: subito\", \"Y: dopo\"]\nconsiglio: \"X, costa meno\"\n---\n\n# Un titolo\n\nIl corpo.\n"
+    ]
+   ],
+   "progetto": "p",
+   "dal": null
+  }
+ },
+ {
+  "fn": "report_campi",
+  "args": {
+   "report": [
+    [
+     "2026-12-01-42-prova.md",
+     "---\ntipo: failed\ntask: 42\nriassunto: \"Ho scritto il modulo, ho visto due casi, resta il terzo.\"\nround: 1\nsottoagenti: 0\ncausa: \"la build si ferma\"\nripresa: \"rilanciare la build\"\n---\n\n# Un titolo\n\nIl corpo.\n"
+    ]
+   ],
+   "progetto": "p",
+   "dal": null
+  }
+ },
+ {
+  "fn": "report_campi",
+  "args": {
+   "report": [
+    [
+     "2026-12-01-42-prova.md",
+     "---\ntipo: failed\ntask: 42\nriassunto: \"Ho scritto il modulo, ho visto due casi, resta il terzo.\"\nround: 1\nsottoagenti: 0\nstop_reason: runtime_error\nripresa: \"rilanciare la build\"\n---\n\n# Un titolo\n\nIl corpo.\n"
+    ]
+   ],
+   "progetto": "p",
+   "dal": null
+  }
+ },
+ {
+  "fn": "report_campi",
+  "args": {
+   "report": [
+    [
+     "2026-12-01-42-prova.md",
+     "---\ntipo: failed\ntask: 42\nriassunto: \"Ho scritto il modulo, ho visto due casi, resta il terzo.\"\nround: 1\nsottoagenti: 0\nstop_reason: runtime_error\ncausa: \"la build si ferma\"\n---\n\n# Un titolo\n\nIl corpo.\n"
+    ]
+   ],
+   "progetto": "p",
+   "dal": null
+  }
+ },
+ {
+  "fn": "report_campi",
+  "args": {
+   "report": [
+    [
+     "2026-12-01-42-prova.md",
+     "---\ntipo: proposal\ntask: 42\nriassunto: \"Ho scritto il modulo, ho visto due casi, resta il terzo.\"\nround: 1\nsottoagenti: 0\nbozza_spec: \"una spec breve\"\n---\n\n# Un titolo\n\nIl corpo.\n"
+    ]
+   ],
+   "progetto": "p",
+   "dal": null
+  }
+ },
+ {
+  "fn": "report_campi",
+  "args": {
+   "report": [
+    [
+     "2026-12-01-42-prova.md",
+     "---\ntipo: proposal\ntask: 42\nriassunto: \"Ho scritto il modulo, ho visto due casi, resta il terzo.\"\nround: 1\nsottoagenti: 0\nrelazione: consecutiva\n---\n\n# Un titolo\n\nIl corpo.\n"
+    ]
+   ],
+   "progetto": "p",
+   "dal": null
+  }
+ },
+ {
+  "fn": "report_campi",
+  "args": {
+   "report": [
+    [
+     "2026-12-01-42-prova.md",
+     "---\ntipo: done\ntask: 42\nriassunto: \"Ho scritto il modulo, ho visto due casi, resta il terzo.\"\nround: 1\nsottoagenti: 0\nresta:\n  - \"V1: rileggere il terzo caso → ?\"\n---\n\n# Un titolo\n\nIl corpo.\n"
+    ]
+   ],
+   "progetto": "p",
+   "dal": null
+  }
+ },
+ {
+  "fn": "report_campi",
+  "args": {
+   "report": [
+    [
+     "2026-12-01-42-prova.md",
+     "---\ntipo: done\ntask: 42\nriassunto: \"Ho scritto il modulo, ho visto due casi, resta il terzo.\"\nround: 1\nsottoagenti: 0\nresta: nessuno\n---\n\n# Un titolo\n\nIl corpo.\n"
+    ]
+   ],
+   "progetto": "p",
+   "dal": null
+  }
+ },
+ {
+  "fn": "report_campi",
+  "args": {
+   "report": [
+    [
+     "2026-12-01-42-prova.md",
+     "---\ntipo: gate\ntask: 42\nriassunto: \"Ho scritto il modulo, ho visto due casi, resta il terzo.\"\nround: 1\nsottoagenti: 0\ndomanda: \"Prima X o Y?\"\nopzioni: [\"X: subito\", \"Y: dopo\"]\nconsiglio: \"X, costa meno\"\nse_silenzio: fermo\n---\n\n# Un titolo\n\nIl corpo.\n"
+    ]
+   ],
+   "progetto": "p",
+   "dal": null
+  }
+ },
+ {
+  "fn": "report_campi",
+  "args": {
+   "report": [
+    [
+     "2026-12-01-42-prova.md",
+     "---\ntipo: failed\ntask: 42\nriassunto: \"Ho scritto il modulo, ho visto due casi, resta il terzo.\"\nround: 1\nsottoagenti: 0\ncausa: \"la build si ferma\"\nripresa: \"rilanciare la build\"\n---\n\n# Un titolo\n\nIl corpo.\n"
+    ]
+   ],
+   "progetto": "p",
+   "dal": null
+  }
+ },
+ {
+  "fn": "report_campi",
+  "args": {
+   "report": [
+    [
+     "2026-12-01-42-prova.md",
+     "---\ntipo: proposal\ntask: 42\nriassunto: \"Ho scritto il modulo, ho visto due casi, resta il terzo.\"\nround: 1\nsottoagenti: 0\nrelazione: consecutiva\nbozza_spec: \"una spec breve\"\n---\n\n# Un titolo\n\nIl corpo.\n"
+    ]
+   ],
+   "progetto": "p",
+   "dal": null
+  }
+ },
+ {
+  "fn": "report_campi",
+  "args": {
+   "report": [
+    [
+     "2026-12-01-42-prova.md",
+     "---\ntipo: gate\ntask: 42\nriassunto: \"Ho scritto il modulo, ho visto due casi, resta il terzo.\"\nround: 1\nsottoagenti: 0\nstop_reason: boh\ndomanda: \"Prima X o Y?\"\nopzioni: [\"X: subito\", \"Y: dopo\"]\nconsiglio: \"X, costa meno\"\nse_silenzio: fermo\n---\n\n# Un titolo\n\nIl corpo.\n"
+    ]
+   ],
+   "progetto": "p",
+   "dal": null
+  }
+ },
+ {
+  "fn": "report_campi",
+  "args": {
+   "report": [
+    [
+     "2026-12-01-42-prova.md",
+     "---\ntipo: gate\ntask: 42\nriassunto: \"Ho scritto il modulo, ho visto due casi, resta il terzo.\"\nround: 1\nsottoagenti: 0\nstop_reason: un motivo che non sta nella lista dei valori del contratto\ndomanda: \"Prima X o Y?\"\nopzioni: [\"X: subito\", \"Y: dopo\"]\nconsiglio: \"X, costa meno\"\nse_silenzio: fermo\n---\n\n# Un titolo\n\nIl corpo.\n"
+    ]
+   ],
+   "progetto": "p",
+   "dal": null
+  }
+ },
+ {
+  "fn": "report_campi",
+  "args": {
+   "report": [
+    [
+     "2026-12-01-42-prova.md",
+     "---\ntipo: gate\ntask: 42\nriassunto: \"Ho scritto il modulo, ho visto due casi, resta il terzo.\"\nround: 1\nsottoagenti: 0\nstop_reason: \"Blocked\"\ndomanda: \"Prima X o Y?\"\nopzioni: [\"X: subito\", \"Y: dopo\"]\nconsiglio: \"X, costa meno\"\nse_silenzio: fermo\n---\n\n# Un titolo\n\nIl corpo.\n"
+    ]
+   ],
+   "progetto": "p",
+   "dal": null
+  }
+ },
+ {
+  "fn": "report_campi",
+  "args": {
+   "report": [
+    [
+     "2026-12-01-42-prova.md",
+     "---\ntipo: failed\ntask: 42\nriassunto: \"Ho scritto il modulo, ho visto due casi, resta il terzo.\"\nround: 1\nsottoagenti: 0\nstop_reason: boh\ncausa: \"la build si ferma\"\nripresa: \"rilanciare la build\"\n---\n\n# Un titolo\n\nIl corpo.\n"
+    ]
+   ],
+   "progetto": "p",
+   "dal": null
+  }
+ },
+ {
+  "fn": "report_campi",
+  "args": {
+   "report": [
+    [
+     "2026-12-01-42-prova.md",
+     "---\ntipo: failed\ntask: 42\nriassunto: \"Ho scritto il modulo, ho visto due casi, resta il terzo.\"\nround: 1\nsottoagenti: 0\nstop_reason: un motivo che non sta nella lista dei valori del contratto\ncausa: \"la build si ferma\"\nripresa: \"rilanciare la build\"\n---\n\n# Un titolo\n\nIl corpo.\n"
+    ]
+   ],
+   "progetto": "p",
+   "dal": null
+  }
+ },
+ {
+  "fn": "report_campi",
+  "args": {
+   "report": [
+    [
+     "2026-12-01-42-prova.md",
+     "---\ntipo: failed\ntask: 42\nriassunto: \"Ho scritto il modulo, ho visto due casi, resta il terzo.\"\nround: 1\nsottoagenti: 0\nstop_reason: \"Blocked\"\ncausa: \"la build si ferma\"\nripresa: \"rilanciare la build\"\n---\n\n# Un titolo\n\nIl corpo.\n"
+    ]
+   ],
+   "progetto": "p",
+   "dal": null
+  }
+ },
+ {
+  "fn": "report_campi",
+  "args": {
+   "report": [
+    [
+     "2026-12-01-40-caso.md",
+     "---\ntipo: gate\ntask: 42\nriassunto: \"Ho scritto il modulo, ho visto due casi, resta il terzo.\"\nround: 1\nsottoagenti: 0\nstop_reason: runtime_error\ndomanda: \"Prima X o Y?\"\nopzioni: [\"X: subito\", \"Y: dopo\"]\nconsiglio: \"X, costa meno\"\nse_silenzio: fermo\n---\n\n# Un titolo\n\nIl corpo.\n"
+    ],
+    [
+     "2026-12-02-41-caso.md",
+     "---\ntipo: gate\ntask: 42\nriassunto: \"Ho scritto il modulo, ho visto due casi, resta il terzo.\"\nround: 1\nsottoagenti: 0\nstop_reason: blocked\ndomanda: \"Prima X o Y?\"\nopzioni: [\"X: subito\", \"Y: dopo\"]\nconsiglio: \"X, costa meno\"\nse_silenzio: fermo\n---\n\n# Un titolo\n\nIl corpo.\n"
+    ],
+    [
+     "2026-12-03-42-caso.md",
+     "---\ntipo: gate\ntask: 42\nriassunto: \"Ho scritto il modulo, ho visto due casi, resta il terzo.\"\nround: 1\nsottoagenti: 0\nstop_reason: budget_exhausted\ndomanda: \"Prima X o Y?\"\nopzioni: [\"X: subito\", \"Y: dopo\"]\nconsiglio: \"X, costa meno\"\nse_silenzio: fermo\n---\n\n# Un titolo\n\nIl corpo.\n"
+    ],
+    [
+     "2026-12-04-43-caso.md",
+     "---\ntipo: gate\ntask: 42\nriassunto: \"Ho scritto il modulo, ho visto due casi, resta il terzo.\"\nround: 1\nsottoagenti: 0\nstop_reason: falsified\ndomanda: \"Prima X o Y?\"\nopzioni: [\"X: subito\", \"Y: dopo\"]\nconsiglio: \"X, costa meno\"\nse_silenzio: fermo\n---\n\n# Un titolo\n\nIl corpo.\n"
+    ],
+    [
+     "2026-12-05-44-caso.md",
+     "---\ntipo: gate\ntask: 42\nriassunto: \"Ho scritto il modulo, ho visto due casi, resta il terzo.\"\nround: 1\nsottoagenti: 0\nstop_reason: stop_rule\ndomanda: \"Prima X o Y?\"\nopzioni: [\"X: subito\", \"Y: dopo\"]\nconsiglio: \"X, costa meno\"\nse_silenzio: fermo\n---\n\n# Un titolo\n\nIl corpo.\n"
+    ],
+    [
+     "2026-12-06-45-caso.md",
+     "---\ntipo: gate\ntask: 42\nriassunto: \"Ho scritto il modulo, ho visto due casi, resta il terzo.\"\nround: 1\nsottoagenti: 0\nstop_reason: no_viable_branch\ndomanda: \"Prima X o Y?\"\nopzioni: [\"X: subito\", \"Y: dopo\"]\nconsiglio: \"X, costa meno\"\nse_silenzio: fermo\n---\n\n# Un titolo\n\nIl corpo.\n"
+    ],
+    [
+     "2026-12-07-46-caso.md",
+     "---\ntipo: gate\ntask: 42\nriassunto: \"Ho scritto il modulo, ho visto due casi, resta il terzo.\"\nround: 1\nsottoagenti: 0\nstop_reason: decision_needed\ndomanda: \"Prima X o Y?\"\nopzioni: [\"X: subito\", \"Y: dopo\"]\nconsiglio: \"X, costa meno\"\nse_silenzio: fermo\n---\n\n# Un titolo\n\nIl corpo.\n"
+    ],
+    [
+     "2026-12-08-47-caso.md",
+     "---\ntipo: gate\ntask: 42\nriassunto: \"Ho scritto il modulo, ho visto due casi, resta il terzo.\"\nround: 1\nsottoagenti: 0\nstop_reason: objective_met\ndomanda: \"Prima X o Y?\"\nopzioni: [\"X: subito\", \"Y: dopo\"]\nconsiglio: \"X, costa meno\"\nse_silenzio: fermo\n---\n\n# Un titolo\n\nIl corpo.\n"
+    ],
+    [
+     "2026-12-09-48-caso.md",
+     "---\ntipo: gate\ntask: 42\nriassunto: \"Ho scritto il modulo, ho visto due casi, resta il terzo.\"\nround: 1\nsottoagenti: 0\nstop_reason: other\ndomanda: \"Prima X o Y?\"\nopzioni: [\"X: subito\", \"Y: dopo\"]\nconsiglio: \"X, costa meno\"\nse_silenzio: fermo\n---\n\n# Un titolo\n\nIl corpo.\n"
+    ]
+   ],
+   "progetto": "p",
+   "dal": null
+  }
+ },
+ {
+  "fn": "report_campi",
+  "args": {
+   "report": [
+    [
+     "2026-12-01-40-caso.md",
+     "---\ntipo: failed\ntask: 42\nriassunto: \"Ho scritto il modulo, ho visto due casi, resta il terzo.\"\nround: 1\nsottoagenti: 0\nstop_reason: \"blocked\"\ncausa: \"la build si ferma\"\nripresa: \"rilanciare la build\"\n---\n\n# Un titolo\n\nIl corpo.\n"
+    ],
+    [
+     "2026-12-02-41-caso.md",
+     "---\ntipo: gate\ntask: 42\nriassunto: \"Ho scritto il modulo, ho visto due casi, resta il terzo.\"\nround: 1\nsottoagenti: 0\nstop_reason: 'falsified'\ndomanda: \"Prima X o Y?\"\nopzioni: [\"X: subito\", \"Y: dopo\"]\nconsiglio: \"X, costa meno\"\nse_silenzio: fermo\n---\n\n# Un titolo\n\nIl corpo.\n"
+    ]
+   ],
+   "progetto": "p",
+   "dal": null
+  }
+ },
+ {
+  "fn": "report_campi",
+  "args": {
+   "report": [
+    [
+     "2026-12-01-42-prova.md",
+     "---\ntipo: gate\ntask: 42\nriassunto: \"Ho scritto il modulo, ho visto due casi, resta il terzo.\"\nround: 1\nsottoagenti: 0\nstop_reason: decision_needed\n---\n\n# Un titolo\n\nIl corpo.\n"
+    ]
+   ],
+   "progetto": "p",
+   "dal": null
+  }
+ },
+ {
+  "fn": "report_campi",
+  "args": {
+   "report": [
+    [
+     "2026-12-01-40-caso.md",
+     "---\ntipo: done\ntask: 42\nriassunto: \"Ho scritto il modulo, ho visto due casi, resta il terzo.\"\nround: 1\nsottoagenti: 0\nresta: nessuno\n---\n\n# Un titolo\n\nIl corpo.\n"
+    ],
+    [
+     "2026-12-02-41-caso.md",
+     "---\ntipo: proposal\ntask: 42\nriassunto: \"Ho scritto il modulo, ho visto due casi, resta il terzo.\"\nround: 1\nsottoagenti: 0\nrelazione: consecutiva\nbozza_spec: \"una spec breve\"\n---\n\n# Un titolo\n\nIl corpo.\n"
+    ]
+   ],
+   "progetto": "p",
+   "dal": null
+  }
+ },
+ {
+  "fn": "report_campi",
+  "args": {
+   "report": [
+    [
+     "2026-12-01-42-prova.md",
+     "---\ntipo: done\ntask: 42\nriassunto: \"Ho scritto il modulo, ho visto due casi, resta il terzo.\"\nround: 1\nsottoagenti: 0\nresta: nessuno\nsessione:\nbranch: null\nworktree: ~\ncontrolli: []\nprove: {}\nmodello:\n---\n\n# Un titolo\n\nIl corpo.\n"
+    ]
+   ],
+   "progetto": "p",
+   "dal": null
+  }
+ },
+ {
+  "fn": "report_campi",
+  "args": {
+   "report": [
+    [
+     "2026-12-01-42-prova.md",
+     "---\ntipo: done\ntask: 42\nriassunto: \"Ho scritto il modulo, ho visto due casi, resta il terzo.\"\nround: 1\nsottoagenti: 0\nresta:\n  - una riga in prosa senza forma\n  - V2 senza virgolette\n---\n\n# Un titolo\n\nIl corpo.\n"
+    ]
+   ],
+   "progetto": "p",
+   "dal": null
+  }
+ },
+ {
+  "fn": "report_campi",
+  "args": {
+   "report": [
+    [
+     "2026-12-01-42-prova.md",
+     "---\ntipo: done\ntask: 42\nriassunto:\nround: 1\nsottoagenti: 0\nresta: nessuno\n---\n\n# Un titolo\n\nIl corpo.\n"
+    ]
+   ],
+   "progetto": "p",
+   "dal": null
+  }
+ },
+ {
+  "fn": "report_campi",
+  "args": {
+   "report": [
+    [
+     "2026-12-01-42-prova.md",
+     "---\ntipo: done\ntask: 42\nriassunto: null\nround: 1\nsottoagenti: 0\nresta: nessuno\n---\n\n# Un titolo\n\nIl corpo.\n"
+    ]
+   ],
+   "progetto": "p",
+   "dal": null
+  }
+ },
+ {
+  "fn": "report_campi",
+  "args": {
+   "report": [
+    [
+     "2026-12-01-42-prova.md",
+     "---\ntipo: done\ntask: 42\nriassunto: ~\nround: 1\nsottoagenti: 0\nresta: nessuno\n---\n\n# Un titolo\n\nIl corpo.\n"
+    ]
+   ],
+   "progetto": "p",
+   "dal": null
+  }
+ },
+ {
+  "fn": "report_campi",
+  "args": {
+   "report": [
+    [
+     "2026-12-01-42-prova.md",
+     "---\ntipo: done\ntask: 42\nriassunto: []\nround: 1\nsottoagenti: 0\nresta: nessuno\n---\n\n# Un titolo\n\nIl corpo.\n"
+    ]
+   ],
+   "progetto": "p",
+   "dal": null
+  }
+ },
+ {
+  "fn": "report_campi",
+  "args": {
+   "report": [
+    [
+     "2026-12-01-42-prova.md",
+     "---\ntipo: done\ntask: 42\nriassunto: {}\nround: 1\nsottoagenti: 0\nresta: nessuno\n---\n\n# Un titolo\n\nIl corpo.\n"
+    ]
+   ],
+   "progetto": "p",
+   "dal": null
+  }
+ },
+ {
+  "fn": "report_campi",
+  "args": {
+   "report": [
+    [
+     "2026-12-01-42-prova.md",
+     "---\ntipo: done\ntask: 42\nriassunto: \"\"\nround: 1\nsottoagenti: 0\nresta: nessuno\n---\n\n# Un titolo\n\nIl corpo.\n"
+    ]
+   ],
+   "progetto": "p",
+   "dal": null
+  }
+ },
+ {
+  "fn": "report_campi",
+  "args": {
+   "report": [
+    [
+     "2026-12-01-42-prova.md",
+     "---\ntipo: done\ntask: 42\nriassunto: \"Ho scritto il modulo, ho visto due casi, resta il terzo.\"\nround: 0\nsottoagenti: 0\nresta: nessuno\n---\n\n# Un titolo\n\nIl corpo.\n"
+    ]
+   ],
+   "progetto": "p",
+   "dal": null
+  }
+ },
+ {
+  "fn": "report_campi",
+  "args": {
+   "report": [
+    [
+     "2026-12-01-42-prova.md",
+     "---\ntipo: gate\ntask: 42\nriassunto: \"Ho scritto il modulo, ho visto due casi, resta il terzo.\"\nround: 1\nsottoagenti: 0\nstop_reason: blocked # un commento\ndomanda: \"Prima X o Y?\"\nopzioni: [\"X: subito\", \"Y: dopo\"]\nconsiglio: \"X, costa meno\"\nse_silenzio: fermo\n---\n\n# Un titolo\n\nIl corpo.\n"
+    ]
+   ],
+   "progetto": "p",
+   "dal": null
+  }
+ },
+ {
+  "fn": "report_campi",
+  "args": {
+   "report": [
+    [
+     "2026-12-01-42-prova.md",
+     "---\ntipo: done # una nota\ntask: 42\nriassunto: \"Ho scritto il modulo, ho visto due casi, resta il terzo.\"\nround: 1\nsottoagenti: 0\nresta: nessuno # davvero\n---\n\n# Un titolo\n\nIl corpo.\n"
+    ]
+   ],
+   "progetto": "p",
+   "dal": null
+  }
+ },
+ {
+  "fn": "report_campi",
+  "args": {
+   "report": [
+    [
+     "2026-12-01-42-prova.md",
+     "---\nesito: done\ntask: 42\nriassunto: \"Ho scritto il modulo, ho visto due casi, resta il terzo.\"\nround: 1\nsottoagenti: 0\nresta: nessuno\n---\n\n# Un titolo\n\nIl corpo.\n"
+    ]
+   ],
+   "progetto": "p",
+   "dal": null
+  }
+ },
+ {
+  "fn": "report_campi",
+  "args": {
+   "report": [
+    [
+     "2026-12-01-42-prova.md",
+     "---\ntask: 42\nriassunto: \"Ho scritto il modulo, ho visto due casi, resta il terzo.\"\nsottoagenti: 0\ndomanda: \"Prima X o Y?\"\nopzioni: [\"X: subito\", \"Y: dopo\"]\nconsiglio: \"X, costa meno\"\nse_silenzio: fermo\n---\n\n# Un titolo\n\nIl corpo.\n"
+    ]
+   ],
+   "progetto": "p",
+   "dal": null
+  }
+ },
+ {
+  "fn": "report_campi",
+  "args": {
+   "report": [
+    [
+     "2026-12-01-42-prova.md",
+     "---\ntipo: concluso\ntask: 42\nriassunto: \"Ho scritto il modulo, ho visto due casi, resta il terzo.\"\nround: 1\nsottoagenti: 0\nresta: nessuno\n---\n\n# Un titolo\n\nIl corpo.\n"
+    ]
+   ],
+   "progetto": "p",
+   "dal": null
+  }
+ },
+ {
+  "fn": "report_campi",
+  "args": {
+   "report": [
+    [
+     "2026-12-01-42-prova.md",
+     "---\ntipo: una parola una parola una parola una parola una parola una parola una parola una parola una parola una parola una parola una parola una parola una parola una parola una parola una parola una parola una parola una parola una parola una parola una parola una parola una parola una parola una parola una parola una parola una parola \ntask: 42\nriassunto: \"Ho scritto il modulo, ho visto due casi, resta il terzo.\"\nround: 1\nsottoagenti: 0\nresta: nessuno\n---\n\n# Un titolo\n\nIl corpo.\n"
+    ]
+   ],
+   "progetto": "p",
+   "dal": null
+  }
+ },
+ {
+  "fn": "report_campi",
+  "args": {
+   "report": [
+    [
+     "2026-12-01-42-prova.md",
+     "---\ntipo:\n  - done\ntask: 42\nriassunto: \"Ho scritto il modulo, ho visto due casi, resta il terzo.\"\nround: 1\nsottoagenti: 0\nresta: nessuno\n---\n\n# Un titolo\n\nIl corpo.\n"
+    ]
+   ],
+   "progetto": "p",
+   "dal": null
+  }
+ },
+ {
+  "fn": "report_campi",
+  "args": {
+   "report": [
+    [
+     "2026-12-01-42-prova.md",
+     "---\r\ntipo: done\r\ntask: 42\r\nriassunto: \"Ho scritto il modulo, ho visto due casi, resta il terzo.\"\r\nround: 1\r\nsottoagenti: 0\r\nresta: nessuno\r\n---\r\n\r\n# Un titolo\r\n\r\nIl corpo.\r\n"
+    ]
+   ],
+   "progetto": "p",
+   "dal": null
+  }
+ },
+ {
+  "fn": "report_campi",
+  "args": {
+   "report": [
+    [
+     "2026-12-01-42-prova.md",
+     "﻿---\r\ntipo: gate\r\ntask: 42\r\nriassunto: \"Ho scritto il modulo, ho visto due casi, resta il terzo.\"\r\nround: 1\r\nsottoagenti: 0\r\nstop_reason: decision_needed\r\ndomanda: \"Prima X o Y?\"\r\nopzioni: [\"X: subito\", \"Y: dopo\"]\r\nconsiglio: \"X, costa meno\"\r\nse_silenzio: fermo\r\n---\r\n\r\n# Un titolo\r\n\r\nIl corpo.\r\n"
+    ]
+   ],
+   "progetto": "p",
+   "dal": null
+  }
+ },
+ {
+  "fn": "report_campi",
+  "args": {
+   "report": [
+    [
+     "2026-12-01-40-caso.md",
+     "---\ntipo: done\ntask: 42\nriassunto: \"Fatto: due cose; resta: una.\"\nround: 1\nsottoagenti: 0\nresta: nessuno\n---\n\n# Un titolo\n\nIl corpo.\n"
+    ],
+    [
+     "2026-12-02-41-caso.md",
+     "---\ntipo: done\ntask: 42\nriassunto: 'Fatto: due cose'\nround: 1\nsottoagenti: 0\nresta: nessuno\n---\n\n# Un titolo\n\nIl corpo.\n"
+    ]
+   ],
+   "progetto": "p",
+   "dal": null
+  }
+ },
+ {
+  "fn": "report_campi",
+  "args": {
+   "report": [
+    [
+     "2026-12-01-42-prova.md",
+     "---\ntipo: done\ntask: 42\nriassunto: \"una frase\n  che va a capo\"\nround: 1\nsottoagenti: 0\nresta: nessuno\n---\n\n# Un titolo\n\nIl corpo.\n"
+    ]
+   ],
+   "progetto": "p",
+   "dal": null
+  }
+ },
+ {
+  "fn": "report_campi",
+  "args": {
+   "report": [
+    [
+     "2026-12-01-42-prova.md",
+     "---\ntipo: done\ntask: 42\nriassunto: una frase\n  che va a capo senza virgolette\nround: 1\nsottoagenti: 0\nresta: nessuno\n---\n\n# Un titolo\n\nIl corpo.\n"
+    ]
+   ],
+   "progetto": "p",
+   "dal": null
+  }
+ },
+ {
+  "fn": "report_campi",
+  "args": {
+   "report": [
+    [
+     "2026-12-01-42-prova.md",
+     "---\ntipo: done\ntask: 42\nriassunto: prima\n  poi: dopo\nround: 1\nsottoagenti: 0\nresta: nessuno\n---\n\n# Un titolo\n\nIl corpo.\n"
+    ]
+   ],
+   "progetto": "p",
+   "dal": null
+  }
+ },
+ {
+  "fn": "report_campi",
+  "args": {
+   "report": [
+    [
+     "2026-12-01-42-prova.md",
+     "# Un titolo\n\nSolo corpo.\n"
+    ]
+   ],
+   "progetto": "p",
+   "dal": null
+  }
+ },
+ {
+  "fn": "report_campi",
+  "args": {
+   "report": [
+    [
+     "2026-12-01-42-prova.md",
+     "- esito: done\n- task: 42\n\n## Corpo\n"
+    ]
+   ],
+   "progetto": "p",
+   "dal": null
+  }
+ },
+ {
+  "fn": "report_campi",
+  "args": {
+   "report": [
+    [
+     "2026-12-01-42-prova.md",
+     ""
+    ]
+   ],
+   "progetto": "p",
+   "dal": null
+  }
+ },
+ {
+  "fn": "report_campi",
+  "args": {
+   "report": [
+    [
+     "2026-12-01-42-prova.md",
+     "\n---\ntipo: done\n---\n"
+    ]
+   ],
+   "progetto": "p",
+   "dal": null
+  }
+ },
+ {
+  "fn": "report_campi",
+  "args": {
+   "report": [
+    [
+     "2026-12-01-42-prova.md",
+     "---\ntipo: done\ntask: 42\n\nUn corpo senza chiusura.\n"
+    ]
+   ],
+   "progetto": "p",
+   "dal": null
+  }
+ },
+ {
+  "fn": "report_campi",
+  "args": {
+   "report": [
+    [
+     "2026-12-01-42-prova.md",
+     "---\ntipo: done\ntask: 42\nround: 1\nsottoagenti: 0\nresta: nessuno\nriassunto: Ho scritto: tre righe\n---\n\n# Un titolo\n\nIl corpo.\n"
+    ]
+   ],
+   "progetto": "p",
+   "dal": null
+  }
+ },
+ {
+  "fn": "report_campi",
+  "args": {
+   "report": [
+    [
+     "2026-12-01-42-prova.md",
+     "---\ntipo: done\ntask: 42\nround: 1\nsottoagenti: 0\nresta: nessuno\nriassunto: \"mai chiuse\n---\n\n# Un titolo\n\nIl corpo.\n"
+    ]
+   ],
+   "progetto": "p",
+   "dal": null
+  }
+ },
+ {
+  "fn": "report_campi",
+  "args": {
+   "report": [
+    [
+     "2026-12-01-42-prova.md",
+     "---\ntipo: done\ntask: 42\nround: 1\nsottoagenti: 0\nresta: nessuno\nriassunto: \"ha \"virgolette\" dentro\"\n---\n\n# Un titolo\n\nIl corpo.\n"
+    ]
+   ],
+   "progetto": "p",
+   "dal": null
+  }
+ },
+ {
+  "fn": "report_campi",
+  "args": {
+   "report": [
+    [
+     "2026-12-01-42-prova.md",
+     "---\ntipo: done\ntask: 42\nriassunto: \"Ho scritto il modulo, ho visto due casi, resta il terzo.\"\nround: 1\nsottoagenti: 0\nresta: nessuno\nopzioni: [\"A\", \"B\"\n---\n\n# Un titolo\n\nIl corpo.\n"
+    ]
+   ],
+   "progetto": "p",
+   "dal": null
+  }
+ },
+ {
+  "fn": "report_campi",
+  "args": {
+   "report": [
+    [
+     "2026-12-01-42-prova.md",
+     "---\ntipo: done\ntask: 42\nriassunto: \"Ho scritto il modulo, ho visto due casi, resta il terzo.\"\nround: 1\nsottoagenti: 0\nresta: nessuno\nworktree: \"C:\\Utenti\\x\\y\"\n---\n\n# Un titolo\n\nIl corpo.\n"
+    ]
+   ],
+   "progetto": "p",
+   "dal": null
+  }
+ },
+ {
+  "fn": "report_campi",
+  "args": {
+   "report": [
+    [
+     "2026-12-01-42-prova.md",
+     "---\ntipo: done\ntask: 42\nriassunto: \"Ho scritto il modulo, ho visto due casi, resta il terzo.\"\nround: 1\nsottoagenti: 0\nresta: nessuno\nuna riga qualunque\n---\n\n# Un titolo\n\nIl corpo.\n"
+    ]
+   ],
+   "progetto": "p",
+   "dal": null
+  }
+ },
+ {
+  "fn": "report_campi",
+  "args": {
+   "report": [
+    [
+     "2026-12-01-42-prova.md",
+     "---\ntipo: done\ntask: 42\nriassunto: \"Ho scritto il modulo, ho visto due casi, resta il terzo.\"\nround: 1\nsottoagenti: 0\nresta: nessuno\nround: 2\n---\n\n# Un titolo\n\nIl corpo.\n"
+    ]
+   ],
+   "progetto": "p",
+   "dal": null
+  }
+ },
+ {
+  "fn": "report_campi",
+  "args": {
+   "report": [
+    [
+     "2026-12-01-42-prova.md",
+     "---\ntipo: done\ntask: 42\nriassunto: \"Ho scritto il modulo, ho visto due casi, resta il terzo.\"\nround: 1\nsottoagenti: 0\nresta: nessuno\nmodello: `uno`\n---\n\n# Un titolo\n\nIl corpo.\n"
+    ]
+   ],
+   "progetto": "p",
+   "dal": null
+  }
+ },
+ {
+  "fn": "report_campi",
+  "args": {
+   "report": [
+    [
+     "2026-12-01-42-prova.md",
+     "---\ntipo: done\ntask: 42\nriassunto: \"Ho scritto il modulo, ho visto due casi, resta il terzo.\"\nround: 1\nsottoagenti: 0\nresta: nessuno\nmodello: @uno\n---\n\n# Un titolo\n\nIl corpo.\n"
+    ]
+   ],
+   "progetto": "p",
+   "dal": null
+  }
+ },
+ {
+  "fn": "report_campi",
+  "args": {
+   "report": [
+    [
+     "2026-12-01-42-prova.md",
+     "---\ntipo: done\ntask: 42\nround: 1\nsottoagenti: 0\nresta: nessuno\nriassunto: \"finisce con \\\"\n---\n\n# Un titolo\n\nIl corpo.\n"
+    ]
+   ],
+   "progetto": "p",
+   "dal": null
+  }
+ },
+ {
+  "fn": "report_campi",
+  "args": {
+   "report": [
+    [
+     "2026-12-01-42-prova.md",
+     "---\ntipo: done\ntask: 42\nround: 1\nsottoagenti: 0\nresta: nessuno\nriassunto: \"finisce\\\n---\n\n# Un titolo\n\nIl corpo.\n"
+    ]
+   ],
+   "progetto": "p",
+   "dal": null
+  }
+ },
+ {
+  "fn": "report_campi",
+  "args": {
+   "report": [
+    [
+     "2026-12-01-42-prova.md",
+     "---\ntipo: done\ntask: 42\nround: 1\nsottoagenti: 0\nresta: nessuno\nriassunto: \"un \\x4 corto\"\n---\n\n# Un titolo\n\nIl corpo.\n"
+    ]
+   ],
+   "progetto": "p",
+   "dal": null
+  }
+ },
+ {
+  "fn": "report_campi",
+  "args": {
+   "report": [
+    [
+     "2026-12-01-42-prova.md",
+     "---\ntipo: done\ntask: 42\nround: 1\nsottoagenti: 0\nresta: nessuno\nriassunto: \"un \\u00e8 giusto\"\n---\n\n# Un titolo\n\nIl corpo.\n"
+    ]
+   ],
+   "progetto": "p",
+   "dal": null
+  }
+ },
+ {
+  "fn": "report_campi",
+  "args": {
+   "report": [
+    [
+     "2026-12-01-42-prova.md",
+     "---\ntipo: done\ntask: 42\nround: 1\nsottoagenti: 0\nresta: nessuno\nriassunto: 'l''apice doppio'\n---\n\n# Un titolo\n\nIl corpo.\n"
+    ]
+   ],
+   "progetto": "p",
+   "dal": null
+  }
+ },
+ {
+  "fn": "report_campi",
+  "args": {
+   "report": [
+    [
+     "2026-12-01-42-prova.md",
+     "---\ntipo: done\ntask: 42\nriassunto: \"Ho scritto il modulo, ho visto due casi, resta il terzo.\"\nround: 1\nsottoagenti: 0\nresta: nessuno\nopzioni: [A, B]\n---\n\n# Un titolo\n\nIl corpo.\n"
+    ]
+   ],
+   "progetto": "p",
+   "dal": null
+  }
+ },
+ {
+  "fn": "report_campi",
+  "args": {
+   "report": [
+    [
+     "2026-12-01-42-prova.md",
+     "---\ntipo: done\ntask: 42\nriassunto: \"Ho scritto il modulo, ho visto due casi, resta il terzo.\"\nround: 1\nsottoagenti: 0\nresta: nessuno\nopzioni: {a: 1\n---\n\n# Un titolo\n\nIl corpo.\n"
+    ]
+   ],
+   "progetto": "p",
+   "dal": null
+  }
+ },
+ {
+  "fn": "report_campi",
+  "args": {
+   "report": [
+    [
+     "2026-12-01-42-prova.md",
+     "---\ntask: 42\nriassunto: \"Ho scritto il modulo, ho visto due casi, resta il terzo.\"\nround: 1\nsottoagenti: 0\nresta: nessuno\ntipo:done\n---\n\n# Un titolo\n\nIl corpo.\n"
+    ]
+   ],
+   "progetto": "p",
+   "dal": null
+  }
+ },
+ {
+  "fn": "report_campi",
+  "args": {
+   "report": [
+    [
+     "2026-12-01-42-prova.md",
+     "---\ntipo: done\ntask: 42\nround: 1\nsottoagenti: 0\nresta: nessuno\nriassunto: '\n---\n\n# Un titolo\n\nIl corpo.\n"
+    ]
+   ],
+   "progetto": "p",
+   "dal": null
+  }
+ },
+ {
+  "fn": "report_campi",
+  "args": {
+   "report": [
+    [
+     "2026-12-01-42-prova.md",
+     "---\ntipo: done\ntask: 42\nround: 1\nsottoagenti: 0\nresta: nessuno\nriassunto: \"a\" # nota\n---\n\n# Un titolo\n\nIl corpo.\n"
+    ]
+   ],
+   "progetto": "p",
+   "dal": null
+  }
+ },
+ {
+  "fn": "report_campi",
+  "args": {
+   "report": [
+    [
+     "2026-12-01-42-prova.md",
+     "---\ntipo: done\ntask: 42\nround: 1\nsottoagenti: 0\nresta: nessuno\nriassunto: |\n---\n\n# Un titolo\n\nIl corpo.\n"
+    ]
+   ],
+   "progetto": "p",
+   "dal": null
+  }
+ },
+ {
+  "fn": "report_campi",
+  "args": {
+   "report": [
+    [
+     "2026-12-01-42-prova.md",
+     "---\ntipo: done\ntask: 42\nround: 1\nsottoagenti: 0\nresta: nessuno\nriassunto: >\n  testo piegato\n---\n\n# Un titolo\n\nIl corpo.\n"
+    ]
+   ],
+   "progetto": "p",
+   "dal": null
+  }
+ },
+ {
+  "fn": "report_campi",
+  "args": {
+   "report": [
+    [
+     "2026-12-01-42-prova.md",
+     "---\n  rientro\ntipo: done\n---\n"
+    ]
+   ],
+   "progetto": "p",
+   "dal": null
+  }
+ },
+ {
+  "fn": "report_campi",
+  "args": {
+   "report": [
+    [
+     "2026-12-01-42-prova.md",
+     "---\n- tipo: done\ntask: 42\n---\n"
+    ]
+   ],
+   "progetto": "p",
+   "dal": null
+  }
+ },
+ {
+  "fn": "report_campi",
+  "args": {
+   "report": [
+    [
+     "2026-12-01-42-prova.md",
+     "---\ntipo: done\ntask: 42\nriassunto: \"Ho scritto il modulo, ho visto due casi, resta il terzo.\"\nround: 1\nsottoagenti: 0\nresta: nessuno\ncontrolli:\n  - tipo: test\n    esito: ok\n  - nota: va bene\n---\n\n# Un titolo\n\nIl corpo.\n"
+    ]
+   ],
+   "progetto": "p",
+   "dal": null
+  }
+ },
+ {
+  "fn": "report_campi",
+  "args": {
+   "report": [
+    [
+     "2026-12-01-42-prova.md",
+     "---\ntipo: done\ntask: 42\nriassunto: \"Ho scritto il modulo, ho visto due casi, resta il terzo.\"\nround: 1\nsottoagenti: 0\nresta: nessuno\ncontrolli:\n  - tipo: \"x\" y\n---\n\n# Un titolo\n\nIl corpo.\n"
+    ]
+   ],
+   "progetto": "p",
+   "dal": null
+  }
+ },
+ {
+  "fn": "report_campi",
+  "args": {
+   "report": [
+    [
+     "2026-12-01-42-prova.md",
+     "---\ntipo: done\ntask: 42\nriassunto: \"Ho scritto il modulo, ho visto due casi, resta il terzo.\"\nround: 1\nsottoagenti: 0\nresta: nessuno\ncontrolli:\n  - \"chiuso\" dopo\n---\n\n# Un titolo\n\nIl corpo.\n"
+    ]
+   ],
+   "progetto": "p",
+   "dal": null
+  }
+ },
+ {
+  "fn": "report_campi",
+  "args": {
+   "report": [
+    [
+     "2026-12-01-42-prova.md",
+     "---\ntipo: done\ntask: 42\nriassunto: \"Ho scritto il modulo, ho visto due casi, resta il terzo.\"\nround: 1\nsottoagenti: 0\nresta: nessuno\ncontrolli:\n  - [a, b\n---\n\n# Un titolo\n\nIl corpo.\n"
+    ]
+   ],
+   "progetto": "p",
+   "dal": null
+  }
+ },
+ {
+  "fn": "report_campi",
+  "args": {
+   "report": [
+    [
+     "2026-12-01-42-prova.md",
+     "---\ntipo: done\ntask: 42\nriassunto: \"Ho scritto il modulo, ho visto due casi, resta il terzo.\"\nround: 1\nsottoagenti: 0\nresta: nessuno\nworktree: \"C:/Utenti/x/y\"\n---\n\n# Un titolo\n\nIl corpo.\n"
+    ]
+   ],
+   "progetto": "p",
+   "dal": null
+  }
+ },
+ {
+  "fn": "report_campi",
+  "args": {
+   "report": [
+    [
+     "2026-12-01-42-prova.md",
+     "---\ntipo: done\ntask: 42\nriassunto: \"Ho scritto il modulo, ho visto due casi, resta il terzo.\"\nround: 1\nsottoagenti: 0\nresta: nessuno\nworktree: 'C:\\Utenti\\x\\y'\n---\n\n# Un titolo\n\nIl corpo.\n"
+    ]
+   ],
+   "progetto": "p",
+   "dal": null
+  }
+ },
+ {
+  "fn": "report_campi",
+  "args": {
+   "report": [
+    [
+     "2026-12-01-42-prova.md",
+     "---\ntipo: done\ntask: 42\nriassunto: \"Ho scritto il modulo, ho visto due casi, resta il terzo.\"\nround: 1\nsottoagenti: 0\nresta: nessuno\nworktree: ~/lavoro/x\n---\n\n# Un titolo\n\nIl corpo.\n"
+    ]
+   ],
+   "progetto": "p",
+   "dal": null
+  }
+ },
+ {
+  "fn": "report_campi",
+  "args": {
+   "report": [
+    [
+     "2026-11-25-41-vecchio.md",
+     "---\ntipo: done\n"
+    ]
+   ],
+   "progetto": "p",
+   "dal": null
+  }
+ },
+ {
+  "fn": "report_campi",
+  "args": {
+   "report": [
+    [
+     "2026-11-26-41-primo.md",
+     "---\ntipo: done\n"
+    ]
+   ],
+   "progetto": "p",
+   "dal": null
+  }
+ },
+ {
+  "fn": "report_campi",
+  "args": {
+   "report": [
+    [
+     "2026-11-27-41-dopo.md",
+     "---\ntipo: done\n"
+    ]
+   ],
+   "progetto": "p",
+   "dal": "2026-11-28"
+  }
+ },
+ {
+  "fn": "report_campi",
+  "args": {
+   "report": [
+    [
+     "2026-11-20-41-prima.md",
+     "---\ntipo: done\n"
+    ]
+   ],
+   "progetto": "p",
+   "dal": "2026-11-20"
+  }
+ },
+ {
+  "fn": "report_campi",
+  "args": {
+   "report": [
+    [
+     "nota-senza-data.md",
+     "---\ntipo: done\n"
+    ],
+    [
+     "2026-12-xx-41-strano.md",
+     "---\ntipo: done\n"
+    ]
+   ],
+   "progetto": "p",
+   "dal": null
+  }
+ },
+ {
+  "fn": "report_campi",
+  "args": {
+   "report": [
+    [
+     "2026-12-03-45-c.md",
+     "---\ntipo: done\n"
+    ],
+    [
+     "2026-12-01-43-a.md",
+     "---\ntipo: done\ntask: 42\nriassunto: \"Ho scritto il modulo, ho visto due casi, resta il terzo.\"\nsottoagenti: 0\nresta: nessuno\n---\n\n# Un titolo\n\nIl corpo.\n"
+    ],
+    [
+     "2026-10-01-40-vecchio.md",
+     "---\ntipo: done\n"
+    ],
+    [
+     "2026-12-02-44-b.md",
+     "---\ntipo: gate\ntask: 42\nriassunto: \"Ho scritto il modulo, ho visto due casi, resta il terzo.\"\nround: 1\nsottoagenti: 0\nstop_reason: decision_needed\ndomanda: \"Prima X o Y?\"\nopzioni: [\"X: subito\", \"Y: dopo\"]\nconsiglio: \"X, costa meno\"\nse_silenzio: fermo\n---\n\n# Un titolo\n\nIl corpo.\n"
+    ]
+   ],
+   "progetto": "p",
+   "dal": null
+  }
+ },
+ {
+  "fn": "report_campi",
+  "args": {
+   "report": [],
+   "progetto": "p",
+   "dal": null
+  }
+ },
+ {
+  "fn": "credenziale_in_prove",
+  "args": {
+   "prove": [
+    [
+     ".regia/prove/7/chiave.pem",
+     {
+      "$bytes": [
+       [
+        "un testo qualunque\n",
+        1
+       ]
+      ]
+     }
+    ]
+   ],
+   "progetto": "p"
+  }
+ },
+ {
+  "fn": "credenziale_in_prove",
+  "args": {
+   "prove": [
+    [
+     ".regia/prove/7/server.key",
+     {
+      "$bytes": [
+       [
+        "un testo qualunque\n",
+        1
+       ]
+      ]
+     }
+    ]
+   ],
+   "progetto": "p"
+  }
+ },
+ {
+  "fn": "credenziale_in_prove",
+  "args": {
+   "prove": [
+    [
+     ".regia/prove/7/id_rsa",
+     {
+      "$bytes": [
+       [
+        "un testo qualunque\n",
+        1
+       ]
+      ]
+     }
+    ]
+   ],
+   "progetto": "p"
+  }
+ },
+ {
+  "fn": "credenziale_in_prove",
+  "args": {
+   "prove": [
+    [
+     ".regia/prove/7/id_rsa.pub",
+     {
+      "$bytes": [
+       [
+        "un testo qualunque\n",
+        1
+       ]
+      ]
+     }
+    ]
+   ],
+   "progetto": "p"
+  }
+ },
+ {
+  "fn": "credenziale_in_prove",
+  "args": {
+   "prove": [
+    [
+     ".regia/prove/7/cert.pfx",
+     {
+      "$bytes": [
+       [
+        "un testo qualunque\n",
+        1
+       ]
+      ]
+     }
+    ]
+   ],
+   "progetto": "p"
+  }
+ },
+ {
+  "fn": "credenziale_in_prove",
+  "args": {
+   "prove": [
+    [
+     ".regia/prove/7/credentials",
+     {
+      "$bytes": [
+       [
+        "un testo qualunque\n",
+        1
+       ]
+      ]
+     }
+    ]
+   ],
+   "progetto": "p"
+  }
+ },
+ {
+  "fn": "credenziale_in_prove",
+  "args": {
+   "prove": [
+    [
+     ".regia/prove/7/credentials.json",
+     {
+      "$bytes": [
+       [
+        "un testo qualunque\n",
+        1
+       ]
+      ]
+     }
+    ]
+   ],
+   "progetto": "p"
+  }
+ },
+ {
+  "fn": "credenziale_in_prove",
+  "args": {
+   "prove": [
+    [
+     ".regia/prove/7/.netrc",
+     {
+      "$bytes": [
+       [
+        "un testo qualunque\n",
+        1
+       ]
+      ]
+     }
+    ]
+   ],
+   "progetto": "p"
+  }
+ },
+ {
+  "fn": "credenziale_in_prove",
+  "args": {
+   "prove": [
+    [
+     ".regia/prove/7/token",
+     {
+      "$bytes": [
+       [
+        "un testo qualunque\n",
+        1
+       ]
+      ]
+     }
+    ]
+   ],
+   "progetto": "p"
+  }
+ },
+ {
+  "fn": "credenziale_in_prove",
+  "args": {
+   "prove": [
+    [
+     ".regia/prove/7/token.txt",
+     {
+      "$bytes": [
+       [
+        "un testo qualunque\n",
+        1
+       ]
+      ]
+     }
+    ]
+   ],
+   "progetto": "p"
+  }
+ },
+ {
+  "fn": "credenziale_in_prove",
+  "args": {
+   "prove": [
+    [
+     ".regia/prove/7/tokens.json",
+     {
+      "$bytes": [
+       [
+        "un testo qualunque\n",
+        1
+       ]
+      ]
+     }
+    ]
+   ],
+   "progetto": "p"
+  }
+ },
+ {
+  "fn": "credenziale_in_prove",
+  "args": {
+   "prove": [
+    [
+     ".regia/prove/7/tokenizer.py",
+     {
+      "$bytes": [
+       [
+        "un testo qualunque\n",
+        1
+       ]
+      ]
+     }
+    ]
+   ],
+   "progetto": "p"
+  }
+ },
+ {
+  "fn": "credenziale_in_prove",
+  "args": {
+   "prove": [
+    [
+     ".regia/prove/7/CHIAVE.PEM",
+     {
+      "$bytes": [
+       [
+        "un testo qualunque\n",
+        1
+       ]
+      ]
+     }
+    ],
+    [
+     ".regia/prove/7/Token.TXT",
+     {
+      "$bytes": [
+       [
+        "un testo qualunque\n",
+        1
+       ]
+      ]
+     }
+    ],
+    [
+     ".regia/prove/7/ID_RSA",
+     {
+      "$bytes": [
+       [
+        "un testo qualunque\n",
+        1
+       ]
+      ]
+     }
+    ],
+    [
+     ".regia\\prove\\7\\token.txt",
+     {
+      "$bytes": [
+       [
+        "un testo qualunque\n",
+        1
+       ]
+      ]
+     }
+    ]
+   ],
+   "progetto": "p"
+  }
+ },
+ {
+  "fn": "credenziale_in_prove",
+  "args": {
+   "prove": [
+    [
+     ".regia/prove/7/token/nota.txt",
+     {
+      "$bytes": [
+       [
+        "un testo qualunque\n",
+        1
+       ]
+      ]
+     }
+    ],
+    [
+     ".regia/prove/7/x.pem.d/a.txt",
+     {
+      "$bytes": [
+       [
+        "un testo qualunque\n",
+        1
+       ]
+      ]
+     }
+    ],
+    [
+     ".regia/prove/7/credentials/b.md",
+     {
+      "$bytes": [
+       [
+        "un testo qualunque\n",
+        1
+       ]
+      ]
+     }
+    ]
+   ],
+   "progetto": "p"
+  }
+ },
+ {
+  "fn": "credenziale_in_prove",
+  "args": {
+   "prove": [
+    [
+     ".regia/prove/7/mio-token.txt",
+     {
+      "$bytes": [
+       [
+        "un testo qualunque\n",
+        1
+       ]
+      ]
+     }
+    ],
+    [
+     ".regia/prove/7/notoken.txt",
+     {
+      "$bytes": [
+       [
+        "un testo qualunque\n",
+        1
+       ]
+      ]
+     }
+    ],
+    [
+     ".regia/prove/7/il_token.md",
+     {
+      "$bytes": [
+       [
+        "un testo qualunque\n",
+        1
+       ]
+      ]
+     }
+    ]
+   ],
+   "progetto": "p"
+  }
+ },
+ {
+  "fn": "credenziale_in_prove",
+  "args": {
+   "prove": [
+    [
+     ".regia/prove/7/nota.md",
+     {
+      "$bytes": [
+       [
+        "un testo qualunque\n",
+        1
+       ]
+      ]
+     }
+    ],
+    [
+     ".regia/prove/7/pem.txt",
+     {
+      "$bytes": [
+       [
+        "un testo qualunque\n",
+        1
+       ]
+      ]
+     }
+    ],
+    [
+     ".regia/prove/7/key.md",
+     {
+      "$bytes": [
+       [
+        "un testo qualunque\n",
+        1
+       ]
+      ]
+     }
+    ],
+    [
+     ".regia/prove/7/chiave.pem.txt",
+     {
+      "$bytes": [
+       [
+        "un testo qualunque\n",
+        1
+       ]
+      ]
+     }
+    ],
+    [
+     ".regia/prove/7/credential.txt",
+     {
+      "$bytes": [
+       [
+        "un testo qualunque\n",
+        1
+       ]
+      ]
+     }
+    ],
+    [
+     ".regia/prove/7/netrc",
+     {
+      "$bytes": [
+       [
+        "un testo qualunque\n",
+        1
+       ]
+      ]
+     }
+    ],
+    [
+     ".regia/prove/7/a.keys",
+     {
+      "$bytes": [
+       [
+        "un testo qualunque\n",
+        1
+       ]
+      ]
+     }
+    ]
+   ],
+   "progetto": "p"
+  }
+ },
+ {
+  "fn": "credenziale_in_prove",
+  "args": {
+   "prove": [
+    [
+     ".regia/prove/7/nota.txt",
+     {
+      "$bytes": [
+       [
+        "-----BEGIN RSA ",
+        1
+       ],
+       [
+        "PRIVATE KEY-----\nMIIB\n",
+        1
+       ]
+      ]
+     }
+    ]
+   ],
+   "progetto": "p"
+  }
+ },
+ {
+  "fn": "credenziale_in_prove",
+  "args": {
+   "prove": [
+    [
+     ".regia/prove/7/nota.txt",
+     {
+      "$bytes": [
+       [
+        "-----BEGIN ",
+        1
+       ],
+       [
+        "PRIVATE KEY-----",
+        1
+       ]
+      ]
+     }
+    ]
+   ],
+   "progetto": "p"
+  }
+ },
+ {
+  "fn": "credenziale_in_prove",
+  "args": {
+   "prove": [
+    [
+     ".regia/prove/7/nota.txt",
+     {
+      "$bytes": [
+       [
+        "-----BEGIN OPENSSH ",
+        1
+       ],
+       [
+        "PRIVATE KEY-----",
+        1
+       ]
+      ]
+     }
+    ]
+   ],
+   "progetto": "p"
+  }
+ },
+ {
+  "fn": "credenziale_in_prove",
+  "args": {
+   "prove": [
+    [
+     ".regia/prove/7/nota.txt",
+     {
+      "$bytes": [
+       [
+        "-----BEGIN ENCRYPTED ",
+        1
+       ],
+       [
+        "PRIVATE KEY-----",
+        1
+       ]
+      ]
+     }
+    ]
+   ],
+   "progetto": "p"
+  }
+ },
+ {
+  "fn": "credenziale_in_prove",
+  "args": {
+   "prove": [
+    [
+     ".regia/prove/7/nota.txt",
+     {
+      "$bytes": [
+       [
+        "valore: ",
+        1
+       ],
+       [
+        "gh",
+        1
+       ],
+       [
+        "p_",
+        1
+       ],
+       [
+        "A",
+        20
+       ],
+       [
+        "\n",
+        1
+       ]
+      ]
+     }
+    ]
+   ],
+   "progetto": "p"
+  }
+ },
+ {
+  "fn": "credenziale_in_prove",
+  "args": {
+   "prove": [
+    [
+     ".regia/prove/7/nota.txt",
+     {
+      "$bytes": [
+       [
+        "gh",
+        1
+       ],
+       [
+        "o_",
+        1
+       ],
+       [
+        "b",
+        30
+       ]
+      ]
+     }
+    ]
+   ],
+   "progetto": "p"
+  }
+ },
+ {
+  "fn": "credenziale_in_prove",
+  "args": {
+   "prove": [
+    [
+     ".regia/prove/7/nota.txt",
+     {
+      "$bytes": [
+       [
+        "github",
+        1
+       ],
+       [
+        "_pat_",
+        1
+       ],
+       [
+        "C1_",
+        10
+       ]
+      ]
+     }
+    ]
+   ],
+   "progetto": "p"
+  }
+ },
+ {
+  "fn": "credenziale_in_prove",
+  "args": {
+   "prove": [
+    [
+     ".regia/prove/7/nota.txt",
+     {
+      "$bytes": [
+       [
+        "s",
+        1
+       ],
+       [
+        "k-",
+        1
+       ],
+       [
+        "d",
+        20
+       ]
+      ]
+     }
+    ]
+   ],
+   "progetto": "p"
+  }
+ },
+ {
+  "fn": "credenziale_in_prove",
+  "args": {
+   "prove": [
+    [
+     ".regia/prove/7/nota.txt",
+     {
+      "$bytes": [
+       [
+        "s",
+        1
+       ],
+       [
+        "k-proj-",
+        1
+       ],
+       [
+        "E9",
+        12
+       ]
+      ]
+     }
+    ]
+   ],
+   "progetto": "p"
+  }
+ },
+ {
+  "fn": "credenziale_in_prove",
+  "args": {
+   "prove": [
+    [
+     ".regia/prove/7/nota.txt",
+     {
+      "$bytes": [
+       [
+        "xo",
+        1
+       ],
+       [
+        "xb-",
+        1
+       ],
+       [
+        "1",
+        10
+       ]
+      ]
+     }
+    ]
+   ],
+   "progetto": "p"
+  }
+ },
+ {
+  "fn": "credenziale_in_prove",
+  "args": {
+   "prove": [
+    [
+     ".regia/prove/7/nota.txt",
+     {
+      "$bytes": [
+       [
+        "xo",
+        1
+       ],
+       [
+        "xp-",
+        1
+       ],
+       [
+        "f-",
+        6
+       ]
+      ]
+     }
+    ]
+   ],
+   "progetto": "p"
+  }
+ },
+ {
+  "fn": "credenziale_in_prove",
+  "args": {
+   "prove": [
+    [
+     ".regia/prove/7/nota.txt",
+     {
+      "$bytes": [
+       [
+        "AK",
+        1
+       ],
+       [
+        "IA",
+        1
+       ],
+       [
+        "Q7",
+        8
+       ]
+      ]
+     }
+    ]
+   ],
+   "progetto": "p"
+  }
+ },
+ {
+  "fn": "credenziale_in_prove",
+  "args": {
+   "prove": [
+    [
+     ".regia/prove/7/nota.txt",
+     {
+      "$bytes": [
+       [
+        "AK",
+        1
+       ],
+       [
+        "IA",
+        1
+       ],
+       [
+        "Q7",
+        8
+       ],
+       [
+        "_coda",
+        1
+       ]
+      ]
+     }
+    ]
+   ],
+   "progetto": "p"
+  }
+ },
+ {
+  "fn": "credenziale_in_prove",
+  "args": {
+   "prove": [
+    [
+     ".regia/prove/7/nota.txt",
+     {
+      "$bytes": [
+       [
+        "chiave=AK",
+        1
+       ],
+       [
+        "IA",
+        1
+       ],
+       [
+        "Z",
+        16
+       ],
+       [
+        " fine",
+        1
+       ]
+      ]
+     }
+    ]
+   ],
+   "progetto": "p"
+  }
+ },
+ {
+  "fn": "credenziale_in_prove",
+  "args": {
+   "prove": [
+    [
+     ".regia/prove/7/nota.txt",
+     {
+      "$bytes": [
+       [
+        "in mezzo alla riga ",
+        1
+       ],
+       [
+        "gh",
+        1
+       ],
+       [
+        "p_",
+        1
+       ],
+       [
+        "x",
+        25
+       ],
+       [
+        " e poi altro",
+        1
+       ]
+      ]
+     }
+    ],
+    [
+     ".regia/prove/7/altra.txt",
+     {
+      "$bytes": [
+       [
+        "gh",
+        1
+       ],
+       [
+        "p_",
+        1
+       ],
+       [
+        "Y",
+        21
+       ]
+      ]
+     }
+    ]
+   ],
+   "progetto": "p"
+  }
+ },
+ {
+  "fn": "credenziale_in_prove",
+  "args": {
+   "prove": [
+    [
+     ".regia/prove/7/nota.txt",
+     {
+      "$bytes": [
+       [
+        "task-force e disk-usage\n",
+        1
+       ]
+      ]
+     }
+    ]
+   ],
+   "progetto": "p"
+  }
+ },
+ {
+  "fn": "credenziale_in_prove",
+  "args": {
+   "prove": [
+    [
+     ".regia/prove/7/nota.txt",
+     {
+      "$bytes": [
+       [
+        "s",
+        1
+       ],
+       [
+        "k-learn",
+        1
+       ]
+      ]
+     }
+    ]
+   ],
+   "progetto": "p"
+  }
+ },
+ {
+  "fn": "credenziale_in_prove",
+  "args": {
+   "prove": [
+    [
+     ".regia/prove/7/nota.txt",
+     {
+      "$bytes": [
+       [
+        "AK",
+        1
+       ],
+       [
+        "IA",
+        1
+       ]
+      ]
+     }
+    ]
+   ],
+   "progetto": "p"
+  }
+ },
+ {
+  "fn": "credenziale_in_prove",
+  "args": {
+   "prove": [
+    [
+     ".regia/prove/7/nota.txt",
+     {
+      "$bytes": [
+       [
+        "gh",
+        1
+       ],
+       [
+        "p_",
+        1
+       ],
+       [
+        "A",
+        19
+       ]
+      ]
+     }
+    ]
+   ],
+   "progetto": "p"
+  }
+ },
+ {
+  "fn": "credenziale_in_prove",
+  "args": {
+   "prove": [
+    [
+     ".regia/prove/7/nota.txt",
+     {
+      "$bytes": [
+       [
+        "xo",
+        1
+       ],
+       [
+        "xb-",
+        1
+       ],
+       [
+        "1",
+        9
+       ]
+      ]
+     }
+    ]
+   ],
+   "progetto": "p"
+  }
+ },
+ {
+  "fn": "credenziale_in_prove",
+  "args": {
+   "prove": [
+    [
+     ".regia/prove/7/nota.txt",
+     {
+      "$bytes": [
+       [
+        "-----BEGIN PUBLIC KEY-----",
+        1
+       ]
+      ]
+     }
+    ]
+   ],
+   "progetto": "p"
+  }
+ },
+ {
+  "fn": "credenziale_in_prove",
+  "args": {
+   "prove": [
+    [
+     ".regia/prove/7/nota.txt",
+     {
+      "$bytes": [
+       [
+        "-----BEGIN  ",
+        1
+       ],
+       [
+        "PRIVATE KEY-----",
+        1
+       ]
+      ]
+     }
+    ]
+   ],
+   "progetto": "p"
+  }
+ },
+ {
+  "fn": "credenziale_in_prove",
+  "args": {
+   "prove": [
+    [
+     ".regia/prove/7/nota.txt",
+     {
+      "$bytes": [
+       [
+        "-----begin ",
+        1
+       ],
+       [
+        "private key-----",
+        1
+       ]
+      ]
+     }
+    ]
+   ],
+   "progetto": "p"
+  }
+ },
+ {
+  "fn": "credenziale_in_prove",
+  "args": {
+   "prove": [
+    [
+     ".regia/prove/7/nota.txt",
+     {
+      "$bytes": [
+       [
+        "github",
+        1
+       ],
+       [
+        "_pat_",
+        1
+       ],
+       [
+        "a",
+        19
+       ]
+      ]
+     }
+    ]
+   ],
+   "progetto": "p"
+  }
+ },
+ {
+  "fn": "credenziale_in_prove",
+  "args": {
+   "prove": [
+    [
+     ".regia/prove/7/nota.txt",
+     {
+      "$bytes": [
+       [
+        "AK",
+        1
+       ],
+       [
+        "IA",
+        1
+       ],
+       [
+        "Q",
+        15
+       ]
+      ]
+     }
+    ]
+   ],
+   "progetto": "p"
+  }
+ },
+ {
+  "fn": "credenziale_in_prove",
+  "args": {
+   "prove": [
+    [
+     ".regia/prove/7/nota.txt",
+     {
+      "$bytes": [
+       [
+        "gh",
+        1
+       ],
+       [
+        "o_",
+        1
+       ],
+       [
+        "b",
+        19
+       ]
+      ]
+     }
+    ]
+   ],
+   "progetto": "p"
+  }
+ },
+ {
+  "fn": "credenziale_in_prove",
+  "args": {
+   "prove": [
+    [
+     ".regia/prove/7/nota.txt",
+     {
+      "$bytes": [
+       [
+        "x",
+        1
+       ],
+       [
+        "gh",
+        1
+       ],
+       [
+        "p_",
+        1
+       ],
+       [
+        "A",
+        22
+       ]
+      ]
+     }
+    ]
+   ],
+   "progetto": "p"
+  }
+ },
+ {
+  "fn": "credenziale_in_prove",
+  "args": {
+   "prove": [
+    [
+     ".regia/prove/7/nota.txt",
+     {
+      "$bytes": [
+       [
+        "_",
+        1
+       ],
+       [
+        "gh",
+        1
+       ],
+       [
+        "p_",
+        1
+       ],
+       [
+        "A",
+        22
+       ]
+      ]
+     }
+    ]
+   ],
+   "progetto": "p"
+  }
+ },
+ {
+  "fn": "credenziale_in_prove",
+  "args": {
+   "prove": [
+    [
+     ".regia/prove/7/nota.txt",
+     {
+      "$bytes": [
+       [
+        "9",
+        1
+       ],
+       [
+        "gh",
+        1
+       ],
+       [
+        "p_",
+        1
+       ],
+       [
+        "A",
+        22
+       ]
+      ]
+     }
+    ]
+   ],
+   "progetto": "p"
+  }
+ },
+ {
+  "fn": "credenziale_in_prove",
+  "args": {
+   "prove": [
+    [
+     ".regia/prove/7/nota.txt",
+     {
+      "$bytes": [
+       [
+        "-",
+        1
+       ],
+       [
+        "gh",
+        1
+       ],
+       [
+        "p_",
+        1
+       ],
+       [
+        "A",
+        22
+       ]
+      ]
+     }
+    ]
+   ],
+   "progetto": "p"
+  }
+ },
+ {
+  "fn": "credenziale_in_prove",
+  "args": {
+   "prove": [
+    [
+     ".regia/prove/7/nota.txt",
+     {
+      "$bytes": [
+       [
+        "1AK",
+        1
+       ],
+       [
+        "IA",
+        1
+       ],
+       [
+        "Q",
+        16
+       ]
+      ]
+     }
+    ]
+   ],
+   "progetto": "p"
+  }
+ },
+ {
+  "fn": "credenziale_in_prove",
+  "args": {
+   "prove": [
+    [
+     ".regia/prove/7/nota.txt",
+     {
+      "$bytes": [
+       [
+        "AK",
+        1
+       ],
+       [
+        "IA",
+        1
+       ],
+       [
+        "Q",
+        17
+       ]
+      ]
+     }
+    ]
+   ],
+   "progetto": "p"
+  }
+ },
+ {
+  "fn": "credenziale_in_prove",
+  "args": {
+   "prove": [
+    [
+     ".regia/prove/7/nota.txt",
+     {
+      "$bytes": [
+       [
+        "AK",
+        1
+       ],
+       [
+        "IA",
+        1
+       ],
+       [
+        "Q",
+        16
+       ],
+       [
+        "a",
+        1
+       ]
+      ]
+     }
+    ]
+   ],
+   "progetto": "p"
+  }
+ },
+ {
+  "fn": "credenziale_in_prove",
+  "args": {
+   "prove": [
+    [
+     ".regia/prove/7/nota.txt",
+     {
+      "$bytes": [
+       [
+        "my-s",
+        1
+       ],
+       [
+        "k-",
+        1
+       ],
+       [
+        "d",
+        22
+       ]
+      ]
+     }
+    ]
+   ],
+   "progetto": "p"
+  }
+ },
+ {
+  "fn": "credenziale_in_prove",
+  "args": {
+   "prove": [
+    [
+     ".regia/prove/7/nota.txt",
+     {
+      "$bytes": [
+       [
+        "a_s",
+        1
+       ],
+       [
+        "k-",
+        1
+       ],
+       [
+        "d",
+        22
+       ]
+      ]
+     }
+    ]
+   ],
+   "progetto": "p"
+  }
+ },
+ {
+  "fn": "credenziale_in_prove",
+  "args": {
+   "prove": [
+    [
+     ".regia/prove/7/nota.txt",
+     {
+      "$bytes": [
+       [
+        "axo",
+        1
+       ],
+       [
+        "xb-",
+        1
+       ],
+       [
+        "1",
+        12
+       ]
+      ]
+     }
+    ]
+   ],
+   "progetto": "p"
+  }
+ },
+ {
+  "fn": "credenziale_in_prove",
+  "args": {
+   "prove": [
+    [
+     ".regia/prove/7/nota.txt",
+     {
+      "$bytes": [
+       [
+        "_xo",
+        1
+       ],
+       [
+        "xb-",
+        1
+       ],
+       [
+        "1",
+        12
+       ]
+      ]
+     }
+    ]
+   ],
+   "progetto": "p"
+  }
+ },
+ {
+  "fn": "credenziale_in_prove",
+  "args": {
+   "prove": [
+    [
+     ".regia/prove/7/nota.txt",
+     {
+      "$bytes": [
+       [
+        "_AK",
+        1
+       ],
+       [
+        "IA",
+        1
+       ],
+       [
+        "Q",
+        16
+       ]
+      ]
+     }
+    ]
+   ],
+   "progetto": "p"
+  }
+ },
+ {
+  "fn": "credenziale_in_prove",
+  "args": {
+   "prove": [
+    [
+     ".regia/prove/7/nota.txt",
+     {
+      "$bytes": [
+       [
+        ".s",
+        1
+       ],
+       [
+        "k-",
+        1
+       ],
+       [
+        "d",
+        22
+       ]
+      ]
+     }
+    ]
+   ],
+   "progetto": "p"
+  }
+ },
+ {
+  "fn": "credenziale_in_prove",
+  "args": {
+   "prove": [
+    [
+     ".regia/prove/7/nota.txt",
+     {
+      "$bytes": [
+       [
+        "é",
+        1
+       ],
+       [
+        "gh",
+        1
+       ],
+       [
+        "p_",
+        1
+       ],
+       [
+        "A",
+        22
+       ]
+      ]
+     }
+    ]
+   ],
+   "progetto": "p"
+  }
+ },
+ {
+  "fn": "credenziale_in_prove",
+  "args": {
+   "prove": [
+    [
+     ".regia/prove/7/nota.txt",
+     {
+      "$bytes": [
+       [
+        "Ã©",
+        1
+       ],
+       [
+        "gh",
+        1
+       ],
+       [
+        "p_",
+        1
+       ],
+       [
+        "A",
+        22
+       ]
+      ]
+     }
+    ]
+   ],
+   "progetto": "p"
+  }
+ },
+ {
+  "fn": "credenziale_in_prove",
+  "args": {
+   "prove": [
+    [
+     ".regia/prove/7/token.txt",
+     {
+      "$bytes": [
+       [
+        "s",
+        1
+       ],
+       [
+        "k-",
+        1
+       ],
+       [
+        "d",
+        24
+       ]
+      ]
+     }
+    ]
+   ],
+   "progetto": "p"
+  }
+ },
+ {
+  "fn": "credenziale_in_prove",
+  "args": {
+   "prove": [
+    [
+     ".regia/prove/7/nota.txt",
+     {
+      "$bytes": [
+       [
+        "s",
+        1
+       ],
+       [
+        "k-",
+        1
+       ],
+       [
+        "d",
+        24
+       ],
+       [
+        " poi ",
+        1
+       ],
+       [
+        "gh",
+        1
+       ],
+       [
+        "p_",
+        1
+       ],
+       [
+        "A",
+        24
+       ],
+       [
+        " poi -----BEGIN ",
+        1
+       ],
+       [
+        "PRIVATE KEY-----",
+        1
+       ]
+      ]
+     }
+    ]
+   ],
+   "progetto": "p"
+  }
+ },
+ {
+  "fn": "credenziale_in_prove",
+  "args": {
+   "prove": [
+    [
+     ".regia/prove/7/b.txt",
+     {
+      "$bytes": [
+       [
+        "s",
+        1
+       ],
+       [
+        "k-",
+        1
+       ],
+       [
+        "d",
+        24
+       ]
+      ]
+     }
+    ],
+    [
+     ".regia/prove/7/a.pem",
+     {
+      "$bytes": [
+       [
+        "un testo qualunque\n",
+        1
+       ]
+      ]
+     }
+    ],
+    [
+     ".regia/prove/7/c.txt",
+     {
+      "$bytes": [
+       [
+        "un testo qualunque\n",
+        1
+       ]
+      ]
+     }
+    ]
+   ],
+   "progetto": "p"
+  }
+ },
+ {
+  "fn": "credenziale_in_prove",
+  "args": {
+   "prove": [],
+   "progetto": "p"
+  }
+ },
+ {
+  "fn": "credenziale_in_prove",
+  "args": {
+   "prove": [
+    [
+     ".regia/prove/7/dati.bin",
+     {
+      "$bytes": [
+       [
+        "\u0000\u0001",
+        1
+       ],
+       [
+        "gh",
+        1
+       ],
+       [
+        "p_",
+        1
+       ],
+       [
+        "A",
+        24
+       ]
+      ]
+     }
+    ]
+   ],
+   "progetto": "p"
+  }
+ },
+ {
+  "fn": "credenziale_in_prove",
+  "args": {
+   "prove": [
+    [
+     ".regia/prove/7/cert.pfx",
+     {
+      "$bytes": [
+       [
+        "\u0000\u0001binario",
+        1
+       ]
+      ]
+     }
+    ]
+   ],
+   "progetto": "p"
+  }
+ },
+ {
+  "fn": "credenziale_in_prove",
+  "args": {
+   "prove": [
+    [
+     ".regia/prove/7/nota.txt",
+     {
+      "$bytes": [
+       [
+        "a",
+        8192
+       ],
+       [
+        "\u0000",
+        1
+       ],
+       [
+        "gh",
+        1
+       ],
+       [
+        "p_",
+        1
+       ],
+       [
+        "A",
+        24
+       ]
+      ]
+     }
+    ]
+   ],
+   "progetto": "p"
+  }
+ },
+ {
+  "fn": "credenziale_in_prove",
+  "args": {
+   "prove": [
+    [
+     ".regia/prove/7/nota.txt",
+     {
+      "$bytes": [
+       [
+        "a",
+        8191
+       ],
+       [
+        "\u0000",
+        1
+       ],
+       [
+        "gh",
+        1
+       ],
+       [
+        "p_",
+        1
+       ],
+       [
+        "A",
+        24
+       ]
+      ]
+     }
+    ]
+   ],
+   "progetto": "p"
+  }
+ },
+ {
+  "fn": "credenziale_in_prove",
+  "args": {
+   "prove": [
+    [
+     ".regia/prove/7/nota.txt",
+     {
+      "$bytes": [
+       [
+        "a",
+        999969
+       ],
+       [
+        "\n",
+        1
+       ],
+       [
+        "gh",
+        1
+       ],
+       [
+        "p_",
+        1
+       ],
+       [
+        "B",
+        24
+       ]
+      ]
+     }
+    ]
+   ],
+   "progetto": "p"
+  }
+ },
+ {
+  "fn": "credenziale_in_prove",
+  "args": {
+   "prove": [
+    [
+     ".regia/prove/7/nota.txt",
+     {
+      "$bytes": [
+       [
+        "a",
+        999999
+       ],
+       [
+        "\n",
+        1
+       ],
+       [
+        "gh",
+        1
+       ],
+       [
+        "p_",
+        1
+       ],
+       [
+        "B",
+        24
+       ]
+      ]
+     }
+    ]
+   ],
+   "progetto": "p"
+  }
+ },
+ {
+  "fn": "credenziale_in_prove",
+  "args": {
+   "prove": [
+    [
+     ".regia/prove/7/nota.txt",
+     {
+      "$bytes": [
+       [
+        "a",
+        999989
+       ],
+       [
+        "\n",
+        1
+       ],
+       [
+        "gh",
+        1
+       ],
+       [
+        "p_",
+        1
+       ],
+       [
+        "B",
+        24
+       ]
+      ]
+     }
+    ]
+   ],
+   "progetto": "p"
+  }
+ },
+ {
+  "fn": "credenziale_in_prove",
+  "args": {
+   "prove": [
+    [
+     ".regia/prove/7/token.txt",
+     null
+    ],
+    [
+     ".regia/prove/7/nota.txt",
+     null
+    ]
+   ],
+   "progetto": "p"
+  }
+ },
+ {
+  "fn": "credenziale_in_prove",
+  "args": {
+   "prove": [
+    [
+     ".regia/prove/7/nota.txt",
+     {
+      "$bytes": [
+       [
+        "ÿþ ",
+        1
+       ],
+       [
+        "gh",
+        1
+       ],
+       [
+        "p_",
+        1
+       ],
+       [
+        "A",
+        24
+       ]
+      ]
+     }
+    ],
+    [
+     ".regia/prove/7/altra.txt",
+     {
+      "$bytes": [
+       [
+        "ÿþ",
+        1
+       ]
+      ]
+     }
+    ]
+   ],
+   "progetto": "p"
+  }
+ },
+ {
+  "fn": "harness_dossier",
+  "args": {
+   "agents": null,
+   "claude": "@AGENTS.md\n",
+   "esiste": {
+    "$exists": [
+     ".regia/stato.md"
+    ]
+   },
+   "progetto": "p"
+  }
+ },
+ {
+  "fn": "harness_dossier",
+  "args": {
+   "agents": "# Il dossier di prova\n\nIl piano sta nel tracker; lo stato in `.regia/stato.md`.\n",
+   "claude": null,
+   "esiste": {
+    "$exists": [
+     ".regia/stato.md"
+    ]
+   },
+   "progetto": "p"
+  }
+ },
+ {
+  "fn": "harness_dossier",
+  "args": {
+   "agents": null,
+   "claude": null,
+   "esiste": {
+    "$exists": [
+     ".regia/stato.md"
+    ]
+   },
+   "progetto": "p"
+  }
+ },
+ {
+  "fn": "harness_dossier",
+  "args": {
+   "agents": "# Il dossier di prova\n\nIl piano sta nel tracker; lo stato in `.regia/stato.md`.\n",
+   "claude": "# Istruzioni\n@AGENTS.md\n",
+   "esiste": {
+    "$exists": [
+     ".regia/stato.md"
+    ]
+   },
+   "progetto": "p"
+  }
+ },
+ {
+  "fn": "harness_dossier",
+  "args": {
+   "agents": "# Il dossier di prova\n\nIl piano sta nel tracker; lo stato in `.regia/stato.md`.\n",
+   "claude": "@AGENTS.md\nAltre righe\n",
+   "esiste": {
+    "$exists": [
+     ".regia/stato.md"
+    ]
+   },
+   "progetto": "p"
+  }
+ },
+ {
+  "fn": "harness_dossier",
+  "args": {
+   "agents": "# Il dossier di prova\n\nIl piano sta nel tracker; lo stato in `.regia/stato.md`.\n",
+   "claude": "@agents.md\n",
+   "esiste": {
+    "$exists": [
+     ".regia/stato.md"
+    ]
+   },
+   "progetto": "p"
+  }
+ },
+ {
+  "fn": "harness_dossier",
+  "args": {
+   "agents": "# Il dossier di prova\n\nIl piano sta nel tracker; lo stato in `.regia/stato.md`.\n",
+   "claude": "",
+   "esiste": {
+    "$exists": [
+     ".regia/stato.md"
+    ]
+   },
+   "progetto": "p"
+  }
+ },
+ {
+  "fn": "harness_dossier",
+  "args": {
+   "agents": "# Il dossier di prova\n\nIl piano sta nel tracker; lo stato in `.regia/stato.md`.\n",
+   "claude": "   \n",
+   "esiste": {
+    "$exists": [
+     ".regia/stato.md"
+    ]
+   },
+   "progetto": "p"
+  }
+ },
+ {
+  "fn": "harness_dossier",
+  "args": {
+   "agents": "# Il dossier di prova\n\nIl piano sta nel tracker; lo stato in `.regia/stato.md`.\n",
+   "claude": "@AGENTS.md altro",
+   "esiste": {
+    "$exists": [
+     ".regia/stato.md"
+    ]
+   },
+   "progetto": "p"
+  }
+ },
+ {
+  "fn": "harness_dossier",
+  "args": {
+   "agents": "# Il dossier di prova\n\nIl piano sta nel tracker; lo stato in `.regia/stato.md`.\n",
+   "claude": "Leggi molte parole molte parole molte parole molte parole molte parole molte parole molte parole molte parole molte parole molte parole molte parole molte parole molte parole molte parole molte parole molte parole molte parole molte parole molte parole molte parole \n",
+   "esiste": {
+    "$exists": [
+     ".regia/stato.md"
+    ]
+   },
+   "progetto": "p"
+  }
+ },
+ {
+  "fn": "harness_dossier",
+  "args": {
+   "agents": "# Il dossier di prova\n\nIl piano sta nel tracker; lo stato in `.regia/stato.md`.\n",
+   "claude": "@AGENTS.md  \r\n\n",
+   "esiste": {
+    "$exists": [
+     ".regia/stato.md"
+    ]
+   },
+   "progetto": "p"
+  }
+ },
+ {
+  "fn": "harness_dossier",
+  "args": {
+   "agents": "# Il dossier di prova\n\nIl piano sta nel tracker; lo stato in `.regia/stato.md`.\n",
+   "claude": "﻿@AGENTS.md\n",
+   "esiste": {
+    "$exists": [
+     ".regia/stato.md"
+    ]
+   },
+   "progetto": "p"
+  }
+ },
+ {
+  "fn": "harness_dossier",
+  "args": {
+   "agents": "# Il dossier di prova\n\nIl piano sta nel tracker; lo stato in `.regia/stato.md`.\n",
+   "claude": "  @AGENTS.md",
+   "esiste": {
+    "$exists": [
+     ".regia/stato.md"
+    ]
+   },
+   "progetto": "p"
+  }
+ },
+ {
+  "fn": "harness_dossier",
+  "args": {
+   "agents": "# Il dossier di prova\n\nIl piano sta nel tracker; lo stato in `.regia/stato.md`.\n",
+   "claude": "@AGENTS.md\r",
+   "esiste": {
+    "$exists": [
+     ".regia/stato.md"
+    ]
+   },
+   "progetto": "p"
+  }
+ },
+ {
+  "fn": "harness_dossier",
+  "args": {
+   "agents": "# Il dossier di prova\n\nIl piano sta nel tracker; lo stato in `.regia/stato.md`.\n",
+   "claude": "@AGENTS.md️",
+   "esiste": {
+    "$exists": [
+     ".regia/stato.md"
+    ]
+   },
+   "progetto": "p"
+  }
+ },
+ {
+  "fn": "harness_dossier",
+  "args": {
+   "agents": "# Il dossier di prova\n\nIl piano sta nel tracker; lo stato in `.regia/stato.md`.\n",
+   "claude": "\n\n@AGENTS.md\n\n",
+   "esiste": {
+    "$exists": [
+     ".regia/stato.md"
+    ]
+   },
+   "progetto": "p"
+  }
+ },
+ {
+  "fn": "harness_dossier",
+  "args": {
+   "agents": "# Regole\n\n- Il piano: `docs/piano.md` e `docs/piano.md:12`.\n- Gli strumenti: `tools/`, `src/main.rs:3-9`.\n- Due volte `a/b.md` e `a/b.md` nella stessa riga.\n- Ancora `a/b.md` qui.\n",
+   "claude": "@AGENTS.md\n",
+   "esiste": {
+    "$exists": [
+     "docs/piano.md"
+    ]
+   },
+   "progetto": "p"
+  }
+ },
+ {
+  "fn": "harness_dossier",
+  "args": {
+   "agents": "# Regole\n\n- Il piano: `docs/piano.md` e `docs/piano.md:12`.\n- Gli strumenti: `tools/`, `src/main.rs:3-9`.\n- Due volte `a/b.md` e `a/b.md` nella stessa riga.\n- Ancora `a/b.md` qui.\n",
+   "claude": "@AGENTS.md\n",
+   "esiste": {
+    "$exists": [
+     "docs/piano.md",
+     "tools",
+     "src/main.rs",
+     "a/b.md"
+    ]
+   },
+   "progetto": "p"
+  }
+ },
+ {
+  "fn": "harness_dossier",
+  "args": {
+   "agents": null,
+   "claude": "@AGENTS.md\n",
+   "esiste": {
+    "$exists": []
+   },
+   "progetto": "p"
+  }
+ },
+ {
+  "fn": "harness_dossier",
+  "args": {
+   "agents": "Veri: `AGENTS.md` `docs/a.md` `src/` `x/y.rs:12` `./a/b.py` `a//c.md` `a/./d.md` `a/../e.md` `.github/workflows/ci.yml` `Cargo.lock` `file.PY` `x.tex` `x.ipynb` `x.sha256` `docs/città.md` `cartella/` ``f/g.md``\n",
+   "claude": "@AGENTS.md\n",
+   "esiste": {
+    "$exists": []
+   },
+   "progetto": "p"
+  }
+ },
+ {
+  "fn": "harness_dossier",
+  "args": {
+   "agents": "Non percorsi: `npm ci` `{{X}}/a.md` `<N>.md` `*.md` `a=b.md` `chiave:valore.md` `/abs/a.md` `-flag.md` `https://x.y/a.md` `../out.md` `..` `.` `node_modules` `owner/repo` `C:\\x\\a.md` `~/a.md` `$HOME/a.md` `a,b.md` `a;b.md` `#1.md` `!x.md` `a'b.md` `(a).md` `[a].md` `@a.md` `a|b.md` `a?.md` `a b.md` `.env` `.gitignore` `x.ignota` `x.tar.gz` `Makefile` `a/Makefile` `a/b.` ` ` `\"q\".md`\n",
+   "claude": "@AGENTS.md\n",
+   "esiste": {
+    "$exists": []
+   },
+   "progetto": "p"
+  }
+ },
+ {
+  "fn": "harness_dossier",
+  "args": {
+   "agents": "Prima `a/uno.md`\n```\n`a/due.md`\n```\n> citata `a/tre.md`\n~~~~\n`a/quattro.md`\n~~~\n`a/cinque.md`\n~~~~\n`a/sei.md`\n",
+   "claude": "@AGENTS.md\n",
+   "esiste": {
+    "$exists": []
+   },
+   "progetto": "p"
+  }
+ },
+ {
+  "fn": "harness_dossier",
+  "args": {
+   "agents": "Prima `a/uno.md`\n```\n`a/due.md`\nmai chiusa `a/tre.md`\n",
+   "claude": "@AGENTS.md\n",
+   "esiste": {
+    "$exists": []
+   },
+   "progetto": "p"
+  }
+ },
+ {
+  "fn": "harness_dossier",
+  "args": {
+   "agents": "  ```\n`a/dentro.md`\n  ```\nfuori `a/fuori.md`\n",
+   "claude": "@AGENTS.md\n",
+   "esiste": {
+    "$exists": []
+   },
+   "progetto": "p"
+  }
+ },
+ {
+  "fn": "harness_prodotto",
+  "args": {
+   "prodotto": {
+    "repo": "esempio/motore",
+    "agents": null,
+    "esiste": {
+     "$exists": []
+    },
+    "ultimo_commit": null,
+    "coincide": false
+   },
+   "progetto": "p",
+   "decisioni": null,
+   "n_prodotti": 1
+  }
+ },
+ {
+  "fn": "harness_prodotto",
+  "args": {
+   "prodotto": {
+    "repo": "esempio/motore",
+    "agents": null,
+    "esiste": {
+     "$exists": []
+    },
+    "ultimo_commit": "2026-11-10",
+    "coincide": false
+   },
+   "progetto": "p",
+   "decisioni": [
+    [
+     ".regia/decisioni.md",
+     "# Decisioni\n\n- 2026-10-02 · una scelta vecchia sul piano\n- 2026-11-20 · Decisione DEC-007: si riconferma la riga di `AGENTS.md:12` sui test lenti; resta com'è.\n"
+    ]
+   ],
+   "n_prodotti": 1
+  }
+ },
+ {
+  "fn": "harness_prodotto",
+  "args": {
+   "prodotto": {
+    "repo": "esempio/motore",
+    "agents": "# Il prodotto\n\nLe regole: `src/lib.rs`, `docs/regole.md`.\n",
+    "esiste": {
+     "$exists": [
+      "src/lib.rs"
+     ]
+    },
+    "ultimo_commit": null,
+    "coincide": false
+   },
+   "progetto": "p",
+   "decisioni": null,
+   "n_prodotti": 1
+  }
+ },
+ {
+  "fn": "harness_prodotto",
+  "args": {
+   "prodotto": {
+    "repo": "esempio/motore",
+    "agents": "# Il prodotto\n\nLe regole: `src/lib.rs`, `docs/regole.md`.\n",
+    "esiste": {
+     "$exists": [
+      "src/lib.rs",
+      "docs/regole.md"
+     ]
+    },
+    "ultimo_commit": "2026-11-10",
+    "coincide": false
+   },
+   "progetto": "p",
+   "decisioni": [
+    [
+     ".regia/decisioni.md",
+     "# Decisioni\n\n- 2026-10-02 · una scelta vecchia sul piano\n- 2026-11-20 · Decisione DEC-007: si riconferma la riga di `AGENTS.md:12` sui test lenti; resta com'è.\n"
+    ]
+   ],
+   "n_prodotti": 1
+  }
+ },
+ {
+  "fn": "harness_prodotto",
+  "args": {
+   "prodotto": {
+    "repo": "esempio/motore",
+    "agents": "# Il prodotto\n\nLe regole: `src/lib.rs`, `docs/regole.md`.\n",
+    "esiste": {
+     "$exists": [
+      "src/lib.rs",
+      "docs/regole.md"
+     ]
+    },
+    "ultimo_commit": "2026-11-21",
+    "coincide": false
+   },
+   "progetto": "p",
+   "decisioni": [
+    [
+     ".regia/decisioni.md",
+     "# Decisioni\n\n- 2026-10-02 · una scelta vecchia sul piano\n- 2026-11-20 · Decisione DEC-007: si riconferma la riga di `AGENTS.md:12` sui test lenti; resta com'è.\n"
+    ]
+   ],
+   "n_prodotti": 1
+  }
+ },
+ {
+  "fn": "harness_prodotto",
+  "args": {
+   "prodotto": {
+    "repo": "esempio/motore",
+    "agents": "# Il prodotto\n\nLe regole: `src/lib.rs`, `docs/regole.md`.\n",
+    "esiste": {
+     "$exists": [
+      "src/lib.rs",
+      "docs/regole.md"
+     ]
+    },
+    "ultimo_commit": "2026-11-20",
+    "coincide": false
+   },
+   "progetto": "p",
+   "decisioni": [
+    [
+     ".regia/decisioni.md",
+     "# Decisioni\n\n- 2026-10-02 · una scelta vecchia sul piano\n- 2026-11-20 · Decisione DEC-007: si riconferma la riga di `AGENTS.md:12` sui test lenti; resta com'è.\n"
+    ]
+   ],
+   "n_prodotti": 1
+  }
+ },
+ {
+  "fn": "harness_prodotto",
+  "args": {
+   "prodotto": {
+    "repo": "esempio/motore",
+    "agents": "# Il prodotto\n\nLe regole: `src/lib.rs`, `docs/regole.md`.\n",
+    "esiste": {
+     "$exists": [
+      "src/lib.rs",
+      "docs/regole.md"
+     ]
+    },
+    "ultimo_commit": "2026-11-10",
+    "coincide": false
+   },
+   "progetto": "p",
+   "decisioni": [
+    [
+     ".regia/decisioni.md",
+     "# Decisioni\n\n- 2026-10-02 · una scelta vecchia sul piano\n- 2026-11-20 · Decisione DEC-007: si riconferma la riga di `AGENTS.md:12` sui test lenti; resta com'è.\n"
+    ]
+   ],
+   "n_prodotti": 2
+  }
+ },
+ {
+  "fn": "harness_prodotto",
+  "args": {
+   "prodotto": {
+    "repo": "esempio/motore",
+    "agents": "# Il prodotto\n\nLe regole: `src/lib.rs`, `docs/regole.md`.\n",
+    "esiste": {
+     "$exists": [
+      "src/lib.rs",
+      "docs/regole.md"
+     ]
+    },
+    "ultimo_commit": "2026-11-01",
+    "coincide": false
+   },
+   "progetto": "p",
+   "decisioni": [
+    [
+     ".regia/decisioni.md",
+     "- 2026-11-20 · Per motore vale una regola nuova: niente rete nei test.\n- 2026-11-21 · Per MOTORE il divieto di scrivere in tmp.\n- 2026-11-22 · Il motore-2 cambia la policy dei log.\n- 2026-11-23 · Su motore niente di nuovo, solo un appunto.\n"
+    ]
+   ],
+   "n_prodotti": 1
+  }
+ },
+ {
+  "fn": "harness_prodotto",
+  "args": {
+   "prodotto": {
+    "repo": "esempio/motore",
+    "agents": "# Il prodotto\n\nLe regole: `src/lib.rs`, `docs/regole.md`.\n",
+    "esiste": {
+     "$exists": [
+      "src/lib.rs",
+      "docs/regole.md"
+     ]
+    },
+    "ultimo_commit": "2026-11-01",
+    "coincide": false
+   },
+   "progetto": "p",
+   "decisioni": [
+    [
+     ".regia/decisioni.md",
+     "- 2026-11-20 · Per motore vale una regola nuova: niente rete nei test.\n- 2026-11-21 · Per MOTORE il divieto di scrivere in tmp.\n- 2026-11-22 · Il motore-2 cambia la policy dei log.\n- 2026-11-23 · Su motore niente di nuovo, solo un appunto.\n"
+    ]
+   ],
+   "n_prodotti": 2
+  }
+ },
+ {
+  "fn": "harness_prodotto",
+  "args": {
+   "prodotto": {
+    "repo": "esempio/motore-2",
+    "agents": "# Il prodotto\n\nLe regole: `src/lib.rs`, `docs/regole.md`.\n",
+    "esiste": {
+     "$exists": [
+      "src/lib.rs",
+      "docs/regole.md"
+     ]
+    },
+    "ultimo_commit": "2026-11-01",
+    "coincide": false
+   },
+   "progetto": "p",
+   "decisioni": [
+    [
+     ".regia/decisioni.md",
+     "- 2026-11-20 · Per motore vale una regola nuova: niente rete nei test.\n- 2026-11-21 · Per MOTORE il divieto di scrivere in tmp.\n- 2026-11-22 · Il motore-2 cambia la policy dei log.\n- 2026-11-23 · Su motore niente di nuovo, solo un appunto.\n"
+    ]
+   ],
+   "n_prodotti": 2
+  }
+ },
+ {
+  "fn": "harness_prodotto",
+  "args": {
+   "prodotto": {
+    "repo": "esempio/motore",
+    "agents": "# Il prodotto\n\nLe regole: `src/lib.rs`, `docs/regole.md`.\n",
+    "esiste": {
+     "$exists": [
+      "src/lib.rs",
+      "docs/regole.md"
+     ]
+    },
+    "ultimo_commit": "2026-11-10",
+    "coincide": false
+   },
+   "progetto": "p",
+   "decisioni": [
+    [
+     ".regia/decisioni.md",
+     "- 2026-11-12 · motore: d’ora in poi i test girano in parallelo.\n- 2026-11-15 · motore: vietato il push forzato.\n- 2026-11-15 · motore: gli INVARIANTI del formato restano.\n- 2026-11-14 · motore: non più la vecchia cartella.\n- 2026-11-09 · motore: una regola prima del commit.\n"
+    ]
+   ],
+   "n_prodotti": 3
+  }
+ },
+ {
+  "fn": "harness_prodotto",
+  "args": {
+   "prodotto": {
+    "repo": "esempio/motore",
+    "agents": "# Il prodotto\n\nLe regole: `src/lib.rs`, `docs/regole.md`.\n",
+    "esiste": {
+     "$exists": [
+      "src/lib.rs",
+      "docs/regole.md"
+     ]
+    },
+    "ultimo_commit": null,
+    "coincide": false
+   },
+   "progetto": "p",
+   "decisioni": [
+    [
+     ".regia/decisioni.md",
+     "- 2026-11-12 · motore: d’ora in poi i test girano in parallelo.\n- 2026-11-15 · motore: vietato il push forzato.\n- 2026-11-15 · motore: gli INVARIANTI del formato restano.\n- 2026-11-14 · motore: non più la vecchia cartella.\n- 2026-11-09 · motore: una regola prima del commit.\n"
+    ]
+   ],
+   "n_prodotti": 3
+  }
+ },
+ {
+  "fn": "harness_prodotto",
+  "args": {
+   "prodotto": {
+    "repo": "esempio/motore",
+    "agents": "# Il prodotto\n\nLe regole: `src/lib.rs`, `docs/regole.md`.\n",
+    "esiste": {
+     "$exists": [
+      "src/lib.rs",
+      "docs/regole.md"
+     ]
+    },
+    "ultimo_commit": "2026-11-10",
+    "coincide": false
+   },
+   "progetto": "p",
+   "decisioni": null,
+   "n_prodotti": 3
+  }
+ },
+ {
+  "fn": "harness_prodotto",
+  "args": {
+   "prodotto": {
+    "repo": "esempio/motore",
+    "agents": "# Il prodotto\n\nLe regole: `src/lib.rs`, `docs/regole.md`.\n",
+    "esiste": {
+     "$exists": [
+      "src/lib.rs",
+      "docs/regole.md"
+     ]
+    },
+    "ultimo_commit": "2026-10-20",
+    "coincide": false
+   },
+   "progetto": "p",
+   "decisioni": [
+    [
+     ".regia/decisioni-2026-10.md",
+     "- 2026-10-30 · motore: una regola che sostituisce la vecchia.\n"
+    ],
+    [
+     ".regia/decisioni.md",
+     "# Riassunto\n\nmotore: una regola senza data.\n\n- 2026-11-02 · un appunto senza parole di regola\n"
+    ]
+   ],
+   "n_prodotti": 2
+  }
+ },
+ {
+  "fn": "harness_prodotto",
+  "args": {
+   "prodotto": {
+    "repo": "esempio/motore",
+    "agents": "# Il prodotto\n\nLe regole: `src/lib.rs`, `docs/regole.md`.\n",
+    "esiste": {
+     "$exists": [
+      "src/lib.rs",
+      "docs/regole.md"
+     ]
+    },
+    "ultimo_commit": "2026-11-01",
+    "coincide": false
+   },
+   "progetto": "p",
+   "decisioni": [
+    [
+     ".regia/decisioni.md",
+     "- 2026-11-20 · motore: una voce che va a capo\n  e sulla seconda riga dice regola nuova.\n* un altro punto che chiude la voce, con la policy\n- 2026-11-21 · motore: un'altra voce\n# Un titolo con la regola\n- 2026-11-22 · motore senza una parola\n  - un figlio con un vincolo\n- 2026-11-23 senza punto: motore e regola\n"
+    ]
+   ],
+   "n_prodotti": 2
+  }
+ },
+ {
+  "fn": "harness_prodotto",
+  "args": {
+   "prodotto": {
+    "repo": "esempio/motore",
+    "agents": null,
+    "esiste": {
+     "$exists": []
+    },
+    "ultimo_commit": "2026-11-01",
+    "coincide": true
+   },
+   "progetto": "p",
+   "decisioni": [
+    [
+     ".regia/decisioni.md",
+     "# Decisioni\n\n- 2026-10-02 · una scelta vecchia sul piano\n- 2026-11-20 · Decisione DEC-007: si riconferma la riga di `AGENTS.md:12` sui test lenti; resta com'è.\n"
+    ]
+   ],
+   "n_prodotti": 1
+  }
+ },
+ {
+  "fn": "harness_prodotto",
+  "args": {
+   "prodotto": {
+    "repo": "esempio/motore",
+    "agents": "# Il prodotto\n\nLe regole: `src/lib.rs`, `docs/regole.md`.\n",
+    "esiste": {
+     "$exists": []
+    },
+    "ultimo_commit": null,
+    "coincide": true
+   },
+   "progetto": "p",
+   "decisioni": null,
+   "n_prodotti": 1
+  }
+ },
+ {
+  "fn": "harness_prodotto",
+  "args": {
+   "prodotto": {
+    "repo": "esempio/motore",
+    "agents": "# Il prodotto\n\nLe regole: `src/lib.rs`, `docs/regole.md`.\n",
+    "esiste": {
+     "$exists": [
+      "src/lib.rs",
+      "docs/regole.md"
+     ]
+    },
+    "ultimo_commit": "2026-11-01",
+    "coincide": false
+   },
+   "progetto": "p",
+   "decisioni": [
+    [
+     ".regia/decisioni.md",
+     "- 2026-11-20 · motore: le regole cambiano\n"
+    ]
+   ],
+   "n_prodotti": 2
+  }
+ },
+ {
+  "fn": "harness_prodotto",
+  "args": {
+   "prodotto": {
+    "repo": "esempio/motore",
+    "agents": "# Il prodotto\n\nLe regole: `src/lib.rs`, `docs/regole.md`.\n",
+    "esiste": {
+     "$exists": [
+      "src/lib.rs",
+      "docs/regole.md"
+     ]
+    },
+    "ultimo_commit": "2026-11-01",
+    "coincide": false
+   },
+   "progetto": "p",
+   "decisioni": [
+    [
+     ".regia/decisioni.md",
+     "- 2026-11-20 · motore: un regolare appunto\n"
+    ]
+   ],
+   "n_prodotti": 2
+  }
+ },
+ {
+  "fn": "harness_prodotto",
+  "args": {
+   "prodotto": {
+    "repo": "esempio/motore",
+    "agents": "# Il prodotto\n\nLe regole: `src/lib.rs`, `docs/regole.md`.\n",
+    "esiste": {
+     "$exists": [
+      "src/lib.rs",
+      "docs/regole.md"
+     ]
+    },
+    "ultimo_commit": "2026-11-01",
+    "coincide": false
+   },
+   "progetto": "p",
+   "decisioni": [
+    [
+     ".regia/decisioni.md",
+     "- 2026-11-20 · motore: ignoriamo il vecchio\n"
+    ]
+   ],
+   "n_prodotti": 2
+  }
+ },
+ {
+  "fn": "harness_prodotto",
+  "args": {
+   "prodotto": {
+    "repo": "esempio/motore",
+    "agents": "# Il prodotto\n\nLe regole: `src/lib.rs`, `docs/regole.md`.\n",
+    "esiste": {
+     "$exists": [
+      "src/lib.rs",
+      "docs/regole.md"
+     ]
+    },
+    "ultimo_commit": "2026-11-01",
+    "coincide": false
+   },
+   "progetto": "p",
+   "decisioni": [
+    [
+     ".regia/decisioni.md",
+     "- 2026-11-20 · motore: da ora così\n"
+    ]
+   ],
+   "n_prodotti": 2
+  }
+ },
+ {
+  "fn": "harness_prodotto",
+  "args": {
+   "prodotto": {
+    "repo": "esempio/motore",
+    "agents": "# Il prodotto\n\nLe regole: `src/lib.rs`, `docs/regole.md`.\n",
+    "esiste": {
+     "$exists": [
+      "src/lib.rs",
+      "docs/regole.md"
+     ]
+    },
+    "ultimo_commit": "2026-11-01",
+    "coincide": false
+   },
+   "progetto": "p",
+   "decisioni": [
+    [
+     ".regia/decisioni.md",
+     "- 2026-11-20 · motore: il vincolo dei tempi\n"
+    ]
+   ],
+   "n_prodotti": 2
+  }
+ },
+ {
+  "fn": "harness_prodotto",
+  "args": {
+   "prodotto": {
+    "repo": "esempio/motore",
+    "agents": "# Il prodotto\n\nLe regole: `src/lib.rs`, `docs/regole.md`.\n",
+    "esiste": {
+     "$exists": [
+      "src/lib.rs",
+      "docs/regole.md"
+     ]
+    },
+    "ultimo_commit": "2026-11-01",
+    "coincide": false
+   },
+   "progetto": "p",
+   "decisioni": [
+    [
+     ".regia/decisioni.md",
+     "- 2026-11-20 · motore: una decisione presa\n"
+    ]
+   ],
+   "n_prodotti": 2
+  }
+ },
+ {
+  "fn": "harness_prodotto",
+  "args": {
+   "prodotto": {
+    "repo": "esempio/motore",
+    "agents": "# Il prodotto\n\nLe regole: `src/lib.rs`, `docs/regole.md`.\n",
+    "esiste": {
+     "$exists": [
+      "src/lib.rs",
+      "docs/regole.md"
+     ]
+    },
+    "ultimo_commit": "2026-11-01",
+    "coincide": false
+   },
+   "progetto": "p",
+   "decisioni": [
+    [
+     ".regia/decisioni.md",
+     "- 2026-11-20 · motore: le decisioni prese\n"
+    ]
+   ],
+   "n_prodotti": 2
+  }
+ },
+ {
+  "fn": "harness_prodotto",
+  "args": {
+   "prodotto": {
+    "repo": "esempio/motore",
+    "agents": "# Il prodotto\n\nLe regole: `src/lib.rs`, `docs/regole.md`.\n",
+    "esiste": {
+     "$exists": [
+      "src/lib.rs",
+      "docs/regole.md"
+     ]
+    },
+    "ultimo_commit": "2026-11-01",
+    "coincide": false
+   },
+   "progetto": "p",
+   "decisioni": [
+    [
+     ".regia/decisioni.md",
+     "- 2026-11-20 · motore: la Decisione: sì\n"
+    ]
+   ],
+   "n_prodotti": 2
+  }
+ },
+ {
+  "fn": "harness_prodotto",
+  "args": {
+   "prodotto": {
+    "repo": "esempio/motore",
+    "agents": "# Il prodotto\n\nLe regole: `src/lib.rs`, `docs/regole.md`.\n",
+    "esiste": {
+     "$exists": [
+      "src/lib.rs",
+      "docs/regole.md"
+     ]
+    },
+    "ultimo_commit": "2026-11-01",
+    "coincide": false
+   },
+   "progetto": "p",
+   "decisioni": [
+    [
+     ".regia/decisioni.md",
+     "- 2026-11-20 · motore: un invariante\n"
+    ]
+   ],
+   "n_prodotti": 2
+  }
+ },
+ {
+  "fn": "harness_prodotto",
+  "args": {
+   "prodotto": {
+    "repo": "esempio/motore",
+    "agents": "# Il prodotto\n\nLe regole: `src/lib.rs`, `docs/regole.md`.\n",
+    "esiste": {
+     "$exists": [
+      "src/lib.rs",
+      "docs/regole.md"
+     ]
+    },
+    "ultimo_commit": "2026-11-01",
+    "coincide": false
+   },
+   "progetto": "p",
+   "decisioni": [
+    [
+     ".regia/decisioni.md",
+     "- 2026-11-20 · motore: DEC-12 conferma\n"
+    ]
+   ],
+   "n_prodotti": 2
+  }
+ },
+ {
+  "fn": "harness_prodotto",
+  "args": {
+   "prodotto": {
+    "repo": "esempio/motore",
+    "agents": "# Il prodotto\n\nLe regole: `src/lib.rs`, `docs/regole.md`.\n",
+    "esiste": {
+     "$exists": [
+      "src/lib.rs",
+      "docs/regole.md"
+     ]
+    },
+    "ultimo_commit": "2026-11-01",
+    "coincide": false
+   },
+   "progetto": "p",
+   "decisioni": [
+    [
+     ".regia/decisioni.md",
+     "- 2026-11-20 · motore: la policy\n"
+    ]
+   ],
+   "n_prodotti": 2
+  }
+ },
+ {
+  "fn": "harness_prodotto",
+  "args": {
+   "prodotto": {
+    "repo": "esempio/motore",
+    "agents": "# Il prodotto\n\nLe regole: `src/lib.rs`, `docs/regole.md`.\n",
+    "esiste": {
+     "$exists": [
+      "src/lib.rs",
+      "docs/regole.md"
+     ]
+    },
+    "ultimo_commit": "2026-11-01",
+    "coincide": false
+   },
+   "progetto": "p",
+   "decisioni": [
+    [
+     ".regia/decisioni.md",
+     "- 2026-11-20 · motore: sostituisce\n"
+    ]
+   ],
+   "n_prodotti": 2
+  }
+ },
+ {
+  "fn": "harness_prodotto",
+  "args": {
+   "prodotto": {
+    "repo": "esempio/motore",
+    "agents": "# Il prodotto\n\nLe regole: `src/lib.rs`, `docs/regole.md`.\n",
+    "esiste": {
+     "$exists": [
+      "src/lib.rs",
+      "docs/regole.md"
+     ]
+    },
+    "ultimo_commit": "2026-11-01",
+    "coincide": false
+   },
+   "progetto": "p",
+   "decisioni": [
+    [
+     ".regia/decisioni.md",
+     "- 2026-11-20 · motore: riconfermato\n"
+    ]
+   ],
+   "n_prodotti": 2
+  }
+ },
+ {
+  "fn": "harness_prodotto",
+  "args": {
+   "prodotto": {
+    "repo": "esempio/motore",
+    "agents": "# Il prodotto\n\nLe regole: `src/lib.rs`, `docs/regole.md`.\n",
+    "esiste": {
+     "$exists": [
+      "src/lib.rs",
+      "docs/regole.md"
+     ]
+    },
+    "ultimo_commit": "2026-11-01",
+    "coincide": false
+   },
+   "progetto": "p",
+   "decisioni": [
+    [
+     ".regia/decisioni.md",
+     "- 2026-11-20 · motore: vietano\n"
+    ]
+   ],
+   "n_prodotti": 2
+  }
+ },
+ {
+  "fn": "harness_prodotto",
+  "args": {
+   "prodotto": {
+    "repo": "esempio/motore",
+    "agents": "# Il prodotto\n\nLe regole: `src/lib.rs`, `docs/regole.md`.\n",
+    "esiste": {
+     "$exists": [
+      "src/lib.rs",
+      "docs/regole.md"
+     ]
+    },
+    "ultimo_commit": "2026-11-01",
+    "coincide": false
+   },
+   "progetto": "p",
+   "decisioni": [
+    [
+     ".regia/decisioni.md",
+     "- 2026-11-20 · motore: un appunto\n"
+    ]
+   ],
+   "n_prodotti": 2
+  }
+ },
+ {
+  "fn": "harness_prodotto",
+  "args": {
+   "prodotto": {
+    "repo": "esempio/motore",
+    "agents": "# Il prodotto\n\nLe regole: `src/lib.rs`, `docs/regole.md`.\n",
+    "esiste": {
+     "$exists": [
+      "src/lib.rs",
+      "docs/regole.md"
+     ]
+    },
+    "ultimo_commit": "2026-11-01",
+    "coincide": false
+   },
+   "progetto": "p",
+   "decisioni": [
+    [
+     ".regia/decisioni.md",
+     "- 2026-11-20 · motore: regola\n"
+    ]
+   ],
+   "n_prodotti": 2
+  }
+ },
+ {
+  "fn": "harness_prodotto",
+  "args": {
+   "prodotto": {
+    "repo": "esempio/motore",
+    "agents": "# Il prodotto\n\nLe regole: `src/lib.rs`, `docs/regole.md`.\n",
+    "esiste": {
+     "$exists": [
+      "src/lib.rs",
+      "docs/regole.md"
+     ]
+    },
+    "ultimo_commit": "2026-11-01",
+    "coincide": false
+   },
+   "progetto": "p",
+   "decisioni": [
+    [
+     ".regia/decisioni.md",
+     "- 2026-11-20 · motore: una regolamentazione\n"
+    ]
+   ],
+   "n_prodotti": 2
+  }
+ },
+ {
+  "fn": "controlla_progetto",
+  "args": {
+   "progetto": "p",
+   "adesso": {
+    "$datetime": "2026-12-10T12:00:00+00:00"
+   },
+   "soglie": {
+    "inbox_giorni": 7,
+    "approvato_giorni": 21,
+    "in_corso_fermo_giorni": 3,
+    "finestra_commenti_giorni": 14,
+    "max_voci_brief": 10,
+    "decisioni_tetto_caratteri": 30000
+   },
+   "aperte": {},
+   "stato": null,
+   "solo_aperte_tolte": false,
+   "campo_progetto": false,
+   "prove": [
+    [
+     ".regia/prove/7/token.txt",
+     {
+      "$bytes": [
+       [
+        "un testo qualunque\n",
+        1
+       ]
+      ]
+     }
+    ]
+   ],
+   "harness": {
+    "dossier": {
+     "agents": "Vedi `manca/qui.md`.\n",
+     "claude": "altro\n",
+     "esiste": {
+      "$exists": []
+     }
+    },
+    "prodotti": [
+     {
+      "repo": "esempio/motore",
+      "agents": "# Il prodotto\n\nLe regole: `src/lib.rs`, `docs/regole.md`.\n",
+      "esiste": {
+       "$exists": []
+      },
+      "ultimo_commit": "2026-11-01",
+      "coincide": false
+     },
+     {
+      "repo": "esempio/vuoto",
+      "agents": null,
+      "esiste": {
+       "$exists": []
+      },
+      "ultimo_commit": null,
+      "coincide": false
+     }
+    ]
+   },
+   "decisioni": [
+    [
+     ".regia/decisioni.md",
+     {
+      "$runs": [
+       [
+        "- 2026-11-20 · motore: una regola nuova\n",
+        1
+       ],
+       [
+        "parola ",
+        4300
+       ]
+      ]
+     }
+    ]
+   ],
+   "dispatch_orca": [],
+   "assoluto": {
+    "report": [
+     [
+      "2026-12-01-42-x.md",
+      "---\ntipo: done\n---\nVedi C:\\Utenti\\x\\a.md\n"
+     ]
+    ],
+    "decisioni": null
+   }
+  }
+ },
+ {
+  "fn": "controlla_progetto",
+  "args": {
+   "progetto": "p",
+   "adesso": {
+    "$datetime": "2026-12-10T12:00:00+00:00"
+   },
+   "soglie": {
+    "inbox_giorni": 7,
+    "approvato_giorni": 21,
+    "in_corso_fermo_giorni": 3,
+    "finestra_commenti_giorni": 14,
+    "max_voci_brief": 10,
+    "decisioni_tetto_caratteri": 30000
+   },
+   "aperte": {},
+   "stato": null,
+   "solo_aperte_tolte": false,
+   "campo_progetto": false,
+   "harness": {
+    "dossier": {
+     "agents": "Vedi `manca/qui.md`.\n",
+     "claude": "altro\n",
+     "esiste": {
+      "$exists": []
+     }
+    },
+    "prodotti": [
+     {
+      "repo": "esempio/motore",
+      "agents": "# Il prodotto\n\nLe regole: `src/lib.rs`, `docs/regole.md`.\n",
+      "esiste": {
+       "$exists": []
+      },
+      "ultimo_commit": "2026-11-01",
+      "coincide": false
+     },
+     {
+      "repo": "esempio/vuoto",
+      "agents": null,
+      "esiste": {
+       "$exists": []
+      },
+      "ultimo_commit": null,
+      "coincide": false
+     }
+    ]
+   },
+   "assoluto": {
+    "report": [],
+    "decisioni": [
+     [
+      ".regia/decisioni.md",
+      {
+       "$runs": [
+        [
+         "- 2026-11-20 · motore: una regola nuova\n",
+         1
+        ],
+        [
+         "parola ",
+         4300
+        ]
+       ]
+      }
+     ]
+    ]
+   }
+  }
+ },
+ {
+  "fn": "controlla_progetto",
+  "args": {
+   "progetto": "p",
+   "adesso": {
+    "$datetime": "2026-12-10T12:00:00+00:00"
+   },
+   "soglie": {
+    "inbox_giorni": 7,
+    "approvato_giorni": 21,
+    "in_corso_fermo_giorni": 3,
+    "finestra_commenti_giorni": 14,
+    "max_voci_brief": 10,
+    "decisioni_tetto_caratteri": 30000
+   },
+   "aperte": {},
+   "stato": null,
+   "solo_aperte_tolte": false,
+   "campo_progetto": false,
+   "harness": {
+    "dossier": null,
+    "prodotti": [
+     {
+      "repo": "esempio/motore",
+      "agents": "# Il prodotto\n\nLe regole: `src/lib.rs`, `docs/regole.md`.\n",
+      "esiste": {
+       "$exists": []
+      },
+      "ultimo_commit": "2026-11-01",
+      "coincide": false
+     },
+     {
+      "repo": "esempio/vuoto",
+      "agents": null,
+      "esiste": {
+       "$exists": []
+      },
+      "ultimo_commit": null,
+      "coincide": false
+     }
+    ]
+   }
+  }
+ },
+ {
+  "fn": "controlla_progetto",
+  "args": {
+   "progetto": "p",
+   "adesso": {
+    "$datetime": "2026-12-10T12:00:00+00:00"
+   },
+   "soglie": {
+    "inbox_giorni": 7,
+    "approvato_giorni": 21,
+    "in_corso_fermo_giorni": 3,
+    "finestra_commenti_giorni": 14,
+    "max_voci_brief": 10,
+    "decisioni_tetto_caratteri": 30000
+   },
+   "aperte": {},
+   "stato": null,
+   "solo_aperte_tolte": false,
+   "campo_progetto": false,
+   "harness": {
+    "dossier": {
+     "agents": "Vedi `manca/qui.md`.\n",
+     "claude": "altro\n",
+     "esiste": {
+      "$exists": []
+     }
+    },
+    "prodotti": []
+   },
+   "prove": []
+  }
+ },
+ {
+  "fn": "controlla_progetto",
+  "args": {
+   "progetto": "p",
+   "adesso": {
+    "$datetime": "2026-12-10T12:00:00+00:00"
+   },
+   "soglie": {
+    "inbox_giorni": 7,
+    "approvato_giorni": 21,
+    "in_corso_fermo_giorni": 3,
+    "finestra_commenti_giorni": 14,
+    "max_voci_brief": 10,
+    "decisioni_tetto_caratteri": 30000
+   },
+   "aperte": {},
+   "stato": null,
+   "solo_aperte_tolte": false,
+   "campo_progetto": false,
+   "prove": [
+    [
+     ".regia/prove/7/a.pem",
+     {
+      "$bytes": [
+       [
+        "un testo qualunque\n",
+        1
+       ]
+      ]
+     }
+    ]
+   ],
+   "harness": null,
+   "assoluto": null
+  }
+ }
+]

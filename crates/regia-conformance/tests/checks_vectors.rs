@@ -13,6 +13,12 @@
 //! passes them, so the table's ids are checked too. The other answers are compared in the prototype's shapes.
 //! A set compares as a set, a dict with keys that are not strings as its sorted pairs.
 //!
+//! The six checks on a dossier's and a product's files (#894: the report's fields, a credential among the evidence, the
+//! four of the harness files) have the vectors of `tests/checks/dossier_files.json`, written by
+//! `oracle/checks_files_vectors.py` with invented texts for the cases of the prototype's tests of those checks. Bytes
+//! that look like a credential are written there in pieces (`$bytes`), and the callable that says whether a cited path
+//! exists as the paths that do (`$exists`).
+//!
 //! The test that reruns the oracle, and so shows the golden is the prototype's of today, needs the dossier: it is
 //! ignored, and runs with `REGIA_HOME` naming it.
 
@@ -273,6 +279,17 @@ fn thresholds(value: &Value) -> Thresholds {
     }
 }
 
+/// The checks of #894 not yet ported, by the contract's id: their findings are left out of the prototype's answers
+/// until each is ported, one at a time, and this list is empty.
+const PENDING: [&str; 6] = [
+    "report-fields",
+    "credential-in-evidence",
+    "harness-missing",
+    "harness-claude-md",
+    "harness-path",
+    "harness-stale",
+];
+
 fn findings(findings: &[checks::Finding]) -> Value {
     serde_json::to_value(findings).unwrap()
 }
@@ -375,6 +392,8 @@ fn port(name: &str, args: &Value, file: &str, index: usize) -> Value {
             json!([values, reason])
         }
         "data_roma" => checks::rome_date(args["s"].as_str()).map_or(Value::Null, |date| json!({"$date": date.format("%Y-%m-%d").to_string()})),
+        // Not yet ported (`PENDING`).
+        "report_campi" | "credenziale_in_prove" | "harness_dossier" | "harness_prodotto" => json!([]),
         "controlla_progetto" => {
             let issues: Option<Vec<Task>> = args["issues"].as_array().map(|items| items.iter().map(task).collect());
             let comments = (!args["commenti"].is_null()).then(|| commented(&args["commenti"]));
@@ -429,13 +448,24 @@ fn expected(name: &str, result: &Value) -> Value {
         "decisioni_oltre_tetto",
         "dispatch_fuori_perimetro",
         "controlla_progetto",
+        "report_campi",
+        "credenziale_in_prove",
+        "harness_dossier",
+        "harness_prodotto",
     ];
     if finding_lists.contains(&name) {
         let report = json!({"voci": result, "per_controllo": {}, "avvisi": []});
         let translated = Table::embedded()
             .translate_output("check", &report)
             .unwrap_or_else(|error| panic!("{name}: the table: {error}"));
-        return translated["findings"].clone();
+        let kept: Vec<Value> = translated["findings"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|finding| !PENDING.contains(&finding["check"].as_str().unwrap()))
+            .cloned()
+            .collect();
+        return Value::Array(kept);
     }
     sorted(&plain(result))
 }
@@ -494,18 +524,19 @@ fn sorted_port(name: &str, value: Value) -> Value {
 fn every_vector_gives_on_the_port_what_it_gives_on_the_prototype() {
     let golden = read("python.json");
     let results = golden["results"].as_array().unwrap();
-    let vectors: Vec<(String, usize, Value)> = ["vectors.json", "unicode.json"]
-        .iter()
-        .flat_map(|file| {
-            read(file)
-                .as_array()
-                .unwrap()
-                .iter()
-                .enumerate()
-                .map(|(i, vector)| ((*file).to_owned(), i, vector.clone()))
-                .collect::<Vec<_>>()
-        })
-        .collect();
+    let vectors: Vec<(String, usize, Value)> =
+        ["vectors.json", "unicode.json", "dossier_files.json"]
+            .iter()
+            .flat_map(|file| {
+                read(file)
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .enumerate()
+                    .map(|(i, vector)| ((*file).to_owned(), i, vector.clone()))
+                    .collect::<Vec<_>>()
+            })
+            .collect();
     assert_eq!(
         vectors.len(),
         results.len(),
