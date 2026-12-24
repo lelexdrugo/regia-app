@@ -33,12 +33,13 @@ use std::time::Duration;
 
 use regia_conformance::{
     Case, CliRun, Recorded, StateRow, fixture_for_rust, generated_holders_as_one as generated_text,
-    generated_holders_as_one_in as generated, json_diff, lf, prepare_state_dir, regia_binary,
-    run_case_on_dossier, state_rows, translate_python, unplace_json, unplace_text, write_state,
+    generated_holders_as_one_in as generated, json_diff, lf, prepare_state_dir,
+    prototype_at_fixture_now, regia_binary, run_case_on_dossier, state_rows, translate_python,
+    unplace_json, unplace_text, write_state,
 };
 use regia_exec::harness;
 use regia_i18n::{Catalog, Language};
-use regia_identity::env_var;
+use regia_identity::{env_var, prototype_env_var};
 use serde_json::{Value, json};
 use words::{in_the_product_s_words, outcome_of_line, state_reason_in_the_product_s_words};
 
@@ -790,6 +791,31 @@ fn a_transaction_held_beyond_the_wait_is_waited_out() {
             run.took
         );
     }
+}
+
+/// The wait on the prototype's side: the real prototype through the binary waits out the same hold. What it
+/// answers is the recorded case. Local only:
+///
+///     REGIA_HOME=<dossier> cargo test -p regia-conformance --test state -- --ignored
+#[test]
+#[ignore = "needs the prototype's dossier in REGIA_HOME"]
+fn the_prototype_waits_out_a_held_transaction_too() {
+    let dossier = PathBuf::from(
+        std::env::var_os(prototype_env_var("HOME")).expect("REGIA_HOME names the dossier"),
+    );
+    let case = Case::named("acquire-contended");
+    let run = run_case_on_dossier("live-wait-acquire-contended", &case, |state| {
+        vec![(
+            prototype_env_var("HOME"),
+            prototype_at_fixture_now(state, &dossier).into_os_string(),
+        )]
+    });
+    assert_eq!(run.exit, Some(3), "{}", run.stderr);
+    assert!(
+        run.took >= Duration::from_millis(2900),
+        "the busy wait was not waited out: {:?}",
+        run.took
+    );
 }
 
 /// Negative control: with the database free, every case of a database in use is a difference.
