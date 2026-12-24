@@ -10,7 +10,8 @@ use std::time::Duration;
 
 use common::{PROMPT, SESSION, Trial, args, env_of};
 use regia_agents::{
-    Cli, LaunchError, LaunchRequest, LaunchSurface, ServiceId, SurfaceKind, claude_slug,
+    Cli, LaunchError, LaunchRequest, LaunchSurface, ResumeRequest, ServiceId, SurfaceKind,
+    claude_slug,
 };
 #[cfg(windows)]
 use regia_exec::Program;
@@ -259,7 +260,17 @@ fn codex_gets_the_prototype_argv_and_the_prompt_on_stdin() {
     .map(slashes)
     .to_vec();
     let ours: Vec<String> = argv.iter().map(|arg| slashes(arg)).collect();
-    assert_eq!(options(&ours), options(&prototype), "{argv:?}");
+    // One difference, on purpose: the prototype gives the effort as the key `-c model_reasoning_effort=…`, which
+    // codex 0.180.0 calls deprecated, and the launch gives `--effort=…`; the key goes only to an older codex
+    // (`an_older_codex_gets_its_effort_as_the_configuration_key`).
+    let (mut theirs, positionals) = options(&prototype);
+    for pair in &mut theirs {
+        if pair.0 == "--config" && pair.1.as_deref() == Some("model_reasoning_effort=high") {
+            *pair = ("--effort".to_owned(), Some("high".to_owned()));
+        }
+    }
+    theirs.sort();
+    assert_eq!(options(&ours), (theirs, positionals), "{argv:?}");
     assert_eq!(argv.first().map(String::as_str), Some("exec"));
     assert_eq!(
         argv.last().map(String::as_str),
@@ -304,6 +315,154 @@ fn a_process_that_dies_at_once_did_not_start() {
             "the tail of the log is in the error: {text}"
         );
     }
+}
+
+/// A codex older than 0.180.0 has no `--effort` and refuses it as clap refuses an unknown option, with code 2
+/// before it reads stdin or opens a session. The launch starts it again, once, with the prototype's form, the
+/// effort as the configuration key, and the receipt is that second process's; without an effort nothing differs.
+#[test]
+fn an_older_codex_gets_its_effort_as_the_configuration_key() {
+    let trial = Trial::new("old-codex");
+    trial.mode("old-codex");
+    let request = trial
+        .request(ServiceId::Codex)
+        .model(model("gpt-x"))
+        .effort(Some(Effort::High));
+    let receipt = trial
+        .launch(&request)
+        .expect("the launch on an older codex");
+    assert_eq!(receipt.session.as_deref(), Some(SESSION));
+    assert!(receipt.transcript_exists);
+    let (refused, again) = (
+        args(&trial.record("codex", 0)),
+        args(&trial.record("codex", 1)),
+    );
+    assert!(refused.contains(&"--effort=high".to_owned()), "{refused:?}");
+    assert!(
+        again.contains(&"--config=model_reasoning_effort=high".to_owned())
+            && !again.iter().any(|arg| arg.starts_with("--effort")),
+        "{again:?}"
+    );
+    let differs: Vec<(&String, &String)> = refused
+        .iter()
+        .zip(&again)
+        .filter(|(first, second)| first != second)
+        .collect();
+    assert_eq!(differs.len(), 1, "only the effort's token: {differs:?}");
+    assert_eq!(trial.record("codex", 1)["stdin"], PROMPT);
+    assert!(
+        !trial.bin.join("codex.2.json").exists(),
+        "started again once"
+    );
+    let log = fs::read_to_string(receipt.log.expect("a log")).expect("the log");
+    assert!(
+        log.contains("thread.started"),
+        "the second process's log: {log}"
+    );
+
+    // Without an effort an older codex has nothing to refuse: one start.
+    let plain = Trial::new("old-codex-plain");
+    plain.mode("old-codex");
+    plain
+        .launch(&plain.request(ServiceId::Codex))
+        .expect("the launch without an effort");
+    assert!(!plain.bin.join("codex.1.json").exists());
+}
+
+/// The same for a resume: an older codex gets `codex exec resume` again with the effort as the key.
+#[test]
+fn an_older_codex_resumes_with_its_effort_as_the_configuration_key() {
+    let trial = Trial::new("old-codex-resume");
+    trial.mode("old-codex");
+    let request = ResumeRequest::new(ServiceId::Codex, "trial", &trial.folder, SESSION)
+        .expect("a valid request")
+        .effort(Some(Effort::Low));
+    let resumed = trial
+        .cli()
+        .resume(&request)
+        .expect("the resume on an older codex");
+    assert_eq!(resumed.session, SESSION);
+    assert!(args(&trial.record("codex", 0)).contains(&"--effort=low".to_owned()));
+    let again = args(&trial.record("codex", 1));
+    assert_eq!(again[..2], ["exec", "resume"]);
+    assert!(
+        again.contains(&"--config=model_reasoning_effort=low".to_owned()),
+        "{again:?}"
+    );
+    assert_eq!(again[again.len() - 2..], [SESSION, "-"]);
+    assert!(!trial.bin.join("codex.2.json").exists());
+}
+
+/// Only the refusal of `--effort` starts codex again: a codex that fails otherwise, with the same code 2 and an
+/// effort asked, fails the launch at its first start, and claude is never started again.
+#[test]
+fn only_the_refusal_of_the_effort_starts_codex_again() {
+    let trial = Trial::new("dies-with-effort");
+    trial.mode("dies");
+    for name in ["codex", "claude"] {
+        let service = if name == "codex" {
+            ServiceId::Codex
+        } else {
+            ServiceId::Claude
+        };
+        let error = trial
+            .launch(&trial.request(service).effort(Some(Effort::High)))
+            .unwrap_err();
+        assert!(!error.before_effect(), "{error}");
+        assert!(error.to_string().contains("exited with code 2"), "{error}");
+        assert!(trial.started(name));
+        assert!(
+            !trial.bin.join(format!("{name}.1.json")).exists(),
+            "{name} started again"
+        );
+    }
+    let error = trial
+        .cli()
+        .resume(
+            &ResumeRequest::new(ServiceId::Codex, "trial", &trial.folder, SESSION)
+                .expect("a valid request")
+                .effort(Some(Effort::High)),
+        )
+        .unwrap_err();
+    assert!(error.to_string().contains("exited with code 2"), "{error}");
+    assert!(
+        !trial.bin.join("codex.2.json").exists(),
+        "one start for the resume"
+    );
+}
+
+/// On Windows codex is npm's `codex.cmd`: the code 2 of an older codex comes back through `cmd.exe`, and the
+/// configuration key, one token of the alphabet of threat model §3.6 rule 9, goes through it whole.
+#[cfg(windows)]
+#[test]
+fn an_older_codex_through_a_cmd_shim_gets_its_effort_as_the_configuration_key() {
+    let trial = Trial::new("old-codex-shim");
+    trial.mode("old-codex");
+    let shim = trial.dir.join("shim");
+    fs::create_dir_all(&shim).unwrap();
+    let script = shim.join("codex.cmd");
+    fs::write(
+        &script,
+        format!(
+            "@\"{}\" %*\r\n",
+            trial.bin.join(common::exe("codex")).display()
+        ),
+    )
+    .unwrap();
+    let cli = trial.cli().with_pin(
+        ServiceId::Codex,
+        regia_exec::Pin::at(Program::Codex, &script).unwrap(),
+    );
+    let receipt = cli
+        .launch(&trial.request(ServiceId::Codex).effort(Some(Effort::Xhigh)))
+        .expect("the launch through the shim on an older codex");
+    assert_eq!(receipt.session.as_deref(), Some(SESSION));
+    assert!(args(&trial.record("codex", 0)).contains(&"--effort=xhigh".to_owned()));
+    assert!(
+        args(&trial.record("codex", 1))
+            .contains(&"--config=model_reasoning_effort=xhigh".to_owned())
+    );
+    assert_eq!(trial.record("codex", 1)["stdin"], PROMPT);
 }
 
 #[test]
@@ -416,10 +575,7 @@ fn codex_through_a_cmd_shim_gets_its_folder_whole() {
     let argv = args(&trial.record("codex", 0));
     let folder = slashes(&request.folder.display().to_string());
     assert!(argv.contains(&format!("--cd={folder}")), "{argv:?}");
-    assert!(
-        argv.contains(&"--config=model_reasoning_effort=high".to_owned()),
-        "{argv:?}"
-    );
+    assert!(argv.contains(&"--effort=high".to_owned()), "{argv:?}");
     assert_eq!(trial.record("codex", 0)["stdin"], PROMPT);
 }
 
@@ -528,7 +684,7 @@ fn codex_through_a_cmd_shim_gets_a_folder_with_spaces_as_its_working_folder() {
     assert!(
         argv.iter()
             .any(|arg| arg.starts_with("--output-last-message="))
-            && argv.contains(&"--config=model_reasoning_effort=high".to_owned()),
+            && argv.contains(&"--effort=high".to_owned()),
         "{argv:?}"
     );
     assert!(

@@ -962,6 +962,43 @@ fn a_known_budget_resets_the_count_and_a_full_one_is_no_alarm() {
     assert_eq!(c.tick(false).unwrap()["budget"]["giri"], 1);
 }
 
+/// #898: the account the precheck names for the 5-hour window (#804 of the dossier) goes in the tick's record after the
+/// share, as the prototype's `_budget` copies it, and the state document has it with the record's budget; an empty
+/// name is left out. The account is invented.
+#[test]
+fn the_account_of_the_window_goes_in_the_record_and_the_state() {
+    let h = Harness::new(
+        vec![
+            idle_budget(json!({"claude_5h_pct": 95.0, "account": "pro 0000000b"})),
+            idle_budget(json!({"claude_5h_pct": 30.0, "account": "pro 0000000b", "stale": true})),
+            idle_budget(json!({"claude_5h_pct": 30.0, "account": ""})),
+        ],
+        None,
+    );
+    let mut c = h.controller(Harness::options());
+    let record = c.tick(false).unwrap();
+    assert_eq!(
+        record["budget"],
+        json!({"sconosciuto": false, "claude_5h_pct": 95.0, "account": "pro 0000000b"})
+    );
+    let host = regia_controller::engine::Host {
+        pid: 1,
+        holder: "controller".to_owned(),
+        started: 0.0,
+        interval_s: 900.0,
+    };
+    let state = c.status(&record, &host);
+    assert_eq!(state["budget"]["account"], "pro 0000000b");
+    assert_eq!(
+        c.tick(false).unwrap()["budget"],
+        json!({"sconosciuto": false, "claude_5h_pct": 30.0, "account": "pro 0000000b", "stale": true})
+    );
+    assert_eq!(
+        c.tick(false).unwrap()["budget"],
+        json!({"sconosciuto": false, "claude_5h_pct": 30.0})
+    );
+}
+
 #[test]
 fn without_a_candidate_the_count_stays() {
     let h = Harness::new(

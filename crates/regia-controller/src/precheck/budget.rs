@@ -69,8 +69,11 @@ pub(crate) struct Check {
 }
 
 impl Check {
-    fn known(open: bool, pct: f64, extra: Vec<(String, Json)>) -> Check {
-        let mut detail = vec![(format().budget.pct.clone(), Json::Float(pct))];
+    /// A known share: then the account it comes from, when the reading names it, and `extra`.
+    fn known(open: bool, pct: f64, account: Option<String>, extra: Vec<(String, Json)>) -> Check {
+        let words = &format().budget;
+        let mut detail = vec![(words.pct.clone(), Json::Float(pct))];
+        detail.extend(account.map(|account| (words.account.clone(), Json::Str(account))));
         detail.extend(extra);
         Check {
             open,
@@ -161,6 +164,25 @@ pub(crate) fn python_g(value: f64) -> String {
     trim(&format!("{value:.decimals$}"))
 }
 
+/// The account the 5-hour window comes from, the worst of those in use, as the prototype's `_chi` names it: its plan
+/// and its organization, shortened. Only when the reading names one with an organization: a reading of before the
+/// accounts (#804 of the dossier) names none. Never a token or a path.
+fn account_of(claude: &ProviderUsage) -> Option<String> {
+    let worst = claude.accounts.as_ref()?.worst.as_ref()?;
+    let organization = worst
+        .organization
+        .as_deref()
+        .filter(|organization| !organization.is_empty())?;
+    Some(format!(
+        "{} {organization}",
+        worst
+            .plan
+            .as_deref()
+            .filter(|plan| !plan.is_empty())
+            .unwrap_or("?")
+    ))
+}
+
 /// A reason of the cache that says something: Python's truth of a string.
 fn said(reason: Option<&String>) -> Option<&str> {
     reason
@@ -200,7 +222,7 @@ pub(crate) fn check(source: &BudgetSource, max: f64, now: WallTime) -> Check {
             } else {
                 Vec::new()
             };
-            return Check::known(pct < max, pct, extra);
+            return Check::known(pct < max, pct, account_of(claude), extra);
         }
         let hours = one_decimal(age as f64 / 3600.0);
         // Two forms the probes never write, where the product does not take the prototype's reading (#466/V12, #600),
@@ -221,6 +243,7 @@ pub(crate) fn check(source: &BudgetSource, max: f64, now: WallTime) -> Check {
                 return Check::known(
                     true,
                     pct,
+                    account_of(claude),
                     vec![
                         (words.stale.clone(), Json::Bool(true)),
                         (words.age.clone(), Json::Int(age)),
@@ -414,6 +437,77 @@ mod tests {
             line(&closed),
             format!("{{{}:0.0,{}:false}}", key(&words.pct), key(&words.not_open))
         );
+    }
+
+    /// #898: the gate names the account the 5-hour window comes from, as the prototype's `_chi`, right after the share
+    /// and before the flags (the line's comparison holds its keys' order); a reading without accounts, or whose worst
+    /// has no organization, names none. The accounts are invented.
+    #[test]
+    fn a_known_share_names_its_account_after_it() {
+        use regia_store::{AccountId, Accounts};
+        let words = &format().budget;
+        let with_worst = |source: BudgetSource, organization: Option<&str>, plan: Option<&str>| {
+            let BudgetSource::Read(Some(mut usage)) = source else {
+                unreachable!()
+            };
+            usage.accounts = Some(Accounts {
+                worst: Some(AccountId {
+                    organization: organization.map(str::to_owned),
+                    plan: plan.map(str::to_owned),
+                    origin: Some("x".to_owned()),
+                }),
+                ..Accounts::default()
+            });
+            BudgetSource::Read(Some(usage))
+        };
+        let fresh = check(
+            &with_worst(
+                claude(Window::read(95.0, None), Some(0), None),
+                Some("0000000b"),
+                Some("pro"),
+            ),
+            75.0,
+            now(),
+        );
+        assert!(!fresh.open);
+        assert_eq!(
+            line(&fresh),
+            format!(
+                "{{{}:95.0,{}:\"pro 0000000b\",{}:false}}",
+                key(&words.pct),
+                key(&words.account),
+                key(&words.not_open)
+            )
+        );
+        let stale = check(
+            &with_worst(
+                claude(open(30.0, "2026-01-10T11:00:00+00:00"), Some(10_800), None),
+                Some("0000000b"),
+                None,
+            ),
+            75.0,
+            now(),
+        );
+        assert_eq!(
+            line(&stale),
+            format!(
+                "{{{}:30.0,{}:\"? 0000000b\",{}:true,{}:10800}}",
+                key(&words.pct),
+                key(&words.account),
+                key(&words.stale),
+                key(&words.age)
+            )
+        );
+        let nameless = check(
+            &with_worst(
+                claude(open(30.0, "2026-01-10T11:00+01:00"), Some(0), None),
+                None,
+                Some("pro"),
+            ),
+            75.0,
+            now(),
+        );
+        assert_eq!(line(&nameless), format!("{{{}:30.0}}", key(&words.pct)));
     }
 
     #[test]

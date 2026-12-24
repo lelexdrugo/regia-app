@@ -13,7 +13,7 @@ use serde_json::{Map, Value};
 use crate::db::{self, Doc, TxError};
 use crate::lock::parse_instant;
 use crate::time::{Precision, WallTime};
-use crate::usage::{CacheInfo, ProviderUsage, Reading, Served, UsageStatus, Window};
+use crate::usage::{CacheInfo, ProviderUsage, Reading, Served, UsageStatus};
 use crate::v1::format;
 use crate::{Store, StoreError};
 
@@ -231,6 +231,9 @@ impl Store {
             if usage.status == UsageStatus::Ok {
                 record.insert(keys.valid.clone(), stored);
                 record.insert(keys.valid_at.clone(), now.to_iso().into());
+            } else if not_covered(record.get(&keys.valid), name, usage) {
+                record.insert(keys.valid.clone(), Value::Null);
+                record.insert(keys.valid_at.clone(), Value::Null);
             }
         }
         cache.insert(keys.attempted_at.clone(), now.to_iso().into());
@@ -297,15 +300,7 @@ fn compose_one(name: &str, record: &Value, now: WallTime, from_cache: bool) -> P
             .get(&keys.valid_at)
             .and_then(parse_instant)
             .map(|at| whole_seconds(at, now));
-        for (_, window) in &mut valid.windows {
-            if let Window::Open {
-                reset, reset_in_s, ..
-            } = window
-                && let Some(at) = WallTime::parse_iso(reset)
-            {
-                *reset_in_s = whole_seconds(now, at);
-            }
-        }
+        valid.count_resets_from(now);
         let last = field(&keys.last).and_then(Value::as_object);
         let last_ok = last
             .and_then(|last| last.get(&usage_keys.status))
@@ -333,6 +328,18 @@ fn compose_one(name: &str, record: &Value, now: WallTime, from_cache: bool) -> P
         update_failed: None,
     });
     usage
+}
+
+/// The rule of #804 (D1 of its review) on a reading that is not ok: whether it has an account that could not be read
+/// and that the stored valid reading did not read, so that reading must not stand for it any more.
+fn not_covered(valid: Option<&Value>, name: &str, usage: &ProviderUsage) -> bool {
+    let Some(accounts) = &usage.accounts else {
+        return false;
+    };
+    let valid = valid
+        .filter(|valid| is_truthy(valid))
+        .and_then(|valid| ProviderUsage::from_v1(name, valid));
+    accounts.not_covered_by(valid.as_ref().and_then(|valid| valid.accounts.as_ref()))
 }
 
 /// `max(0, int((later - earlier).total_seconds()))`: truncated toward zero, never negative.

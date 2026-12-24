@@ -585,10 +585,14 @@ the prototype, or with `REGIA_ENGINE=rust`, the binary says that it is not porte
 `probes = "granted"` in `agents.toml`. Without an answer, or with `probes = "refused"`, every provider has the
 **new state `probe_off`**, with a `reason`, no `windows` and no `plan`; nothing is read, the cache neither, so
 `--cache` adds no `cache` key. Exit 0, as for `unknown`. `probe_off` and the `probes` key were proposals for #223,
-ratified on 14/11 with the rest. Where the native output differs from the prototype's: the `reason` sentences are in English; the
-credentials follow `CLAUDE_CONFIG_DIR` and `CODEX_HOME` when `REGIA_CLAUDE_CREDENTIALS` and `REGIA_CODEX_AUTH`
-are not set; on macOS Claude reads `unknown` without reading its credentials; and the text form, without
-`--json`, prints the contract's keys as `key: value` lines.
+ratified on 14/11 with the rest. Since #898 the native reading has Claude's accounts as the prototype's (#804): the
+default folder in the home, `CLAUDE_CONFIG_DIR` when set, and the launch surface's profiles with credentials, one
+organization once, each window the worst account's, with `accounts`, `worst`, `worst_7d` and `note`; with
+`REGIA_CLAUDE_CREDENTIALS` (the tests) the other folders come only from `REGIA_CLAUDE_CARTELLE`. The cache keeps them
+whoever wrote it, and the text prints a line per account and the worst's, from a live reading or with `--cache`.
+Where the native output differs from the prototype's: the `reason` and `note` sentences are in English; Codex's
+credentials follow `CODEX_HOME` when `REGIA_CODEX_AUTH` is not set; and on macOS Claude reads `unknown` without
+reading its credentials.
 
 ### `policy`
 

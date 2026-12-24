@@ -425,3 +425,137 @@ fn a_busy_store_is_an_error_of_the_store() {
     let error: BudgetError<std::io::Error> = StoreError::InUse.into();
     assert!(error.to_string().contains("in use"));
 }
+
+/// Claude's aggregate of two accounts, the default one and a profile, as the probes give it (#804 of the dossier):
+/// the profile `not_in_use`, read at `profile`, or failed with a 429; the default read at 40 %, or failed too.
+fn two_accounts(profile: Option<Option<f64>>, default_ok: bool, now: WallTime) -> ProviderUsage {
+    use regia_store::{Account, AccountId, AccountOrigin, AccountStatus, Accounts};
+    let reset = now
+        .checked_add_secs(7200.0)
+        .unwrap()
+        .to_local_iso(0, Precision::Minutes);
+    let window = |used: f64| {
+        vec![(
+            "5h".to_owned(),
+            Window::read(used, Some((reset.clone(), 7200))),
+        )]
+    };
+    let account =
+        |organization: &str, origin: AccountOrigin, read: Option<f64>, not_in_use: bool| Account {
+            id: AccountId {
+                organization: Some(organization.to_owned()),
+                plan: Some("pro".to_owned()),
+                origin: Some(origin.value().to_owned()),
+            },
+            status: match (read, not_in_use) {
+                (Some(_), _) => AccountStatus::Ok,
+                (None, true) => AccountStatus::NotInUse,
+                (None, false) => AccountStatus::Unknown,
+            },
+            extra_usage_local: None,
+            extra_usage: None,
+            windows: read.map(window).unwrap_or_default(),
+            reason: read
+                .is_none()
+                .then(|| "too many requests (HTTP 429)".to_owned()),
+        };
+    let mut accounts = vec![account(
+        "0000000a",
+        AccountOrigin::Default,
+        default_ok.then_some(40.0),
+        false,
+    )];
+    match profile {
+        None => accounts.push(account("0000000b", AccountOrigin::Profile, None, true)),
+        Some(read) => accounts.push(account("0000000b", AccountOrigin::Profile, read, false)),
+    }
+    let failed = accounts
+        .iter()
+        .any(|account| account.status == AccountStatus::Unknown);
+    let worst = accounts
+        .iter()
+        .filter(|account| account.status == AccountStatus::Ok)
+        .fold(None::<&Account>, |worst, account| match worst {
+            Some(worst)
+                if worst.window("5h").and_then(Window::used_pct)
+                    >= account.window("5h").and_then(Window::used_pct) =>
+            {
+                Some(worst)
+            }
+            _ => Some(account),
+        });
+    let mut usage = if failed {
+        ProviderUsage::unknown(
+            "claude",
+            Some("pro".to_owned()),
+            "too many requests (HTTP 429)",
+            None,
+        )
+    } else {
+        let pct = worst
+            .and_then(|worst| worst.window("5h"))
+            .and_then(Window::used_pct)
+            .unwrap();
+        ProviderUsage::new("claude", Some("pro".to_owned()), window(pct), None, None)
+    };
+    usage.accounts = Some(Accounts {
+        worst: (!failed).then(|| worst.unwrap().id.clone()),
+        accounts,
+        ..Accounts::default()
+    });
+    usage
+}
+
+/// #898, D1 of #804 (the prototype's test of the case of #725): the valid
+/// reading is the default's alone, because the profile was not in use; the profile comes back but cannot be read. The
+/// cache must not serve the old worst without it: Claude reads unknown. The control: the default's own failure is
+/// tolerated as before, with the valid reading and the failure of the update.
+#[test]
+fn a_valid_reading_does_not_cover_an_account_it_did_not_read() {
+    for (label, profile_now, kept) in [
+        ("profile-back-unread", Some(None), false),
+        ("default-failed", None, true),
+    ] {
+        let (store, clock) = store(label);
+        let probe = |profile: Option<Option<f64>>, default_ok: bool| {
+            let clock = clock.clone();
+            move || {
+                let now = regia_store::Clock::now(&clock);
+                Ok::<_, std::io::Error>(Reading {
+                    generated: None,
+                    providers: vec![("claude".to_owned(), two_accounts(profile, default_ok, now))],
+                    cache: None,
+                })
+            }
+        };
+        let first = store.budget(300, true, probe(None, true)).unwrap();
+        assert_eq!(
+            used(&first, "claude"),
+            Some(40.0),
+            "{label}: the profile is not in use"
+        );
+        let second = store
+            .budget(300, true, probe(profile_now, profile_now.is_some()))
+            .unwrap();
+        let claude = second.provider("claude").unwrap();
+        if kept {
+            assert_eq!(used(&second, "claude"), Some(40.0), "{label}");
+            assert_eq!(
+                claude.served.as_ref().unwrap().update_failed.as_deref(),
+                Some("too many requests (HTTP 429)")
+            );
+        } else {
+            assert_eq!(claude.status, UsageStatus::Unknown, "{label}");
+            assert_eq!(used(&second, "claude"), None, "{label}: no old worst");
+            assert_eq!(claude.served.as_ref().unwrap().age_s, None);
+            let accounts = claude
+                .accounts
+                .as_ref()
+                .expect("the failed reading's accounts");
+            assert_eq!(
+                accounts.accounts[1].id.organization.as_deref(),
+                Some("0000000b")
+            );
+        }
+    }
+}

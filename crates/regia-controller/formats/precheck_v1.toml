@@ -186,6 +186,9 @@ reports = "report"
 provider = "claude"
 window = "5h"
 pct = "claude_5h_pct"
+# The account the 5-hour window comes from, the worst of those in use (#804 of the dossier): its plan and its
+# organization, shortened, when the reading names it.
+account = "account"
 not_open = "aperta"
 stale = "stale"
 age = "eta_s"

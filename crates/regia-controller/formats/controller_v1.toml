@@ -111,6 +111,8 @@ since = "da"
 alarm = "allarme"
 reason = "motivo"
 pct = "claude_5h_pct"
+# The account the precheck named for the 5-hour window (#804 of the dossier), copied after the share.
+account = "account"
 stale = "stale"
 open = "aperta"
 alarm_rounds = 4

@@ -3,8 +3,9 @@
 //! is the user's.
 //!
 //! A reading of Claude that has its accounts (#804 of the dossier) prints a line per account and one for the worst of
-//! them, as the prototype's `_formatta_claude` does (#878). The product's own reading has no accounts yet (#898), so it
-//! prints the single line, as the prototype does for a reading without them.
+//! them, as the prototype's `_formatta_claude` does (#878): the product's own reading has them since #898, and so has a
+//! reading from the cache, whoever wrote it. A reading without them, as the cache held it before, prints the single
+//! line, as the prototype does.
 
 use std::fmt::Display;
 
@@ -12,8 +13,9 @@ use chrono::{DateTime, NaiveDateTime, TimeZone, Utc};
 use regia_i18n::Catalog;
 // The warning on Codex's token and the prototype's spans of time, which the brief says too (#450).
 use regia_runtime::brief::{span, token_warning};
-use regia_store::{ProviderUsage, Reading, UsageStatus, Window};
-use serde_json::Value;
+use regia_store::{
+    Account, AccountId, AccountStatus, Accounts, ProviderUsage, Reading, UsageStatus, Window,
+};
 
 use crate::python_g;
 
@@ -25,24 +27,10 @@ const SAME_DAY_S: i64 = 20 * 3600;
 const UNKNOWN: &str = "?";
 
 /// The text of `reading`, a line per provider in its order: local times in `zone`, and the token's
-/// expiry against `now`.
+/// expiry against `now`. Claude's line, when its reading has its accounts, becomes a line per account and the line
+/// of the worst, and the notes of the cache follow the last of them.
 pub(crate) fn lines<Tz: TimeZone>(
     reading: &Reading,
-    now: DateTime<Utc>,
-    zone: &Tz,
-    catalog: &Catalog,
-) -> Vec<String>
-where
-    Tz::Offset: Display,
-{
-    lines_with_accounts(reading, None, now, zone, catalog)
-}
-
-/// [`lines`] for a reading whose Claude has `accounts`: Claude's line becomes a line per account and the line of the
-/// worst, and the notes of the cache follow the last of them.
-pub(crate) fn lines_with_accounts<Tz: TimeZone>(
-    reading: &Reading,
-    accounts: Option<&ClaudeAccounts>,
     now: DateTime<Utc>,
     zone: &Tz,
     catalog: &Catalog,
@@ -54,7 +42,9 @@ where
         .providers
         .iter()
         .flat_map(|(_, usage)| {
-            let accounts = accounts
+            let accounts = usage
+                .accounts
+                .as_ref()
                 .filter(|accounts| usage.provider == "claude" && !accounts.accounts.is_empty());
             let mut lines = match accounts {
                 Some(accounts) => claude_lines(usage, accounts, catalog),
@@ -68,135 +58,9 @@ where
         .collect()
 }
 
-/// Claude's accounts, in a reading that has them: the account each worst window comes from, and the note on the
-/// accounts left out of the worst. Read from Claude's reading in the names of the contract, the facade table's
-/// (`accounts`, `worst`, `worst_7d`, `note`); a value of the prototype's that the text prints (an origin, a note, a
-/// reason) stays as it is.
-#[derive(Debug, Clone, PartialEq)]
-pub(crate) struct ClaudeAccounts {
-    accounts: Vec<Account>,
-    worst: Option<Who>,
-    worst_7d: Option<Who>,
-    note: Option<String>,
-}
-
-/// An account: who it is, its status, its windows when they are read, why not otherwise, and whether extra usage is
-/// on as the endpoint and as the local file say.
-#[derive(Debug, Clone, PartialEq)]
-struct Account {
-    who: Who,
-    status: AccountStatus,
-    windows: Vec<(String, Window)>,
-    reason: Option<String>,
-    extra_usage: Option<bool>,
-    extra_usage_local: Option<bool>,
-}
-
-/// The organization, shortened, the plan and the origin of the credentials: never a token or a path.
-#[derive(Debug, Clone, PartialEq, Eq)]
-struct Who {
-    organization: Option<String>,
-    plan: Option<String>,
-    origin: Option<String>,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum AccountStatus {
-    Ok,
-    Unknown,
-    NotInUse,
-}
-
-// The product reads no account yet (#898): only a reading of the prototype's, in the tests, carries them.
-#[cfg_attr(not(test), allow(dead_code))]
-impl ClaudeAccounts {
-    /// Claude's accounts from its reading in the names of the contract; `None` when it has none.
-    pub(crate) fn from_contract(claude: &Value) -> Option<ClaudeAccounts> {
-        let text =
-            |value: &Value, key: &str| value.get(key).and_then(Value::as_str).map(str::to_owned);
-        let who = |value: &Value| Who {
-            organization: text(value, "organization"),
-            plan: text(value, "plan"),
-            origin: text(value, "origin"),
-        };
-        let accounts: Vec<Account> = claude
-            .get("accounts")?
-            .as_array()?
-            .iter()
-            .map(|account| Account {
-                who: who(account),
-                status: match account.get("status").and_then(Value::as_str) {
-                    Some("ok") => AccountStatus::Ok,
-                    Some("not_in_use") => AccountStatus::NotInUse,
-                    _ => AccountStatus::Unknown,
-                },
-                windows: account
-                    .get("windows")
-                    .and_then(Value::as_object)
-                    .map(|windows| {
-                        windows
-                            .iter()
-                            .map(|(key, window)| (key.clone(), contract_window(window)))
-                            .collect()
-                    })
-                    .unwrap_or_default(),
-                reason: text(account, "reason"),
-                extra_usage: account.get("extra_usage").and_then(Value::as_bool),
-                extra_usage_local: account.get("extra_usage_local").and_then(Value::as_bool),
-            })
-            .collect();
-        Some(ClaudeAccounts {
-            accounts,
-            worst: claude
-                .get("worst")
-                .filter(|value| value.is_object())
-                .map(who),
-            worst_7d: claude
-                .get("worst_7d")
-                .filter(|value| value.is_object())
-                .map(who),
-            note: text(claude, "note"),
-        })
-    }
-}
-
-/// A window in the names of the contract.
-#[cfg_attr(not(test), allow(dead_code))]
-fn contract_window(window: &Value) -> Window {
-    let used = window.get("used_pct").and_then(Value::as_f64);
-    match (window.get("status").and_then(Value::as_str), used) {
-        (Some("ok"), Some(used)) => Window::read(
-            used,
-            window
-                .get("reset")
-                .and_then(Value::as_str)
-                .filter(|reset| !reset.is_empty())
-                .map(|reset| {
-                    (
-                        reset.to_owned(),
-                        window
-                            .get("reset_in_s")
-                            .and_then(Value::as_i64)
-                            .unwrap_or(0),
-                    )
-                }),
-        ),
-        _ => Window::unknown(
-            window
-                .get("reason")
-                .and_then(Value::as_str)
-                .unwrap_or(UNKNOWN),
-        ),
-    }
-}
-
 /// `_formatta_claude`: a line per account, then the worst: its 5h window, and its 7d window with the account it comes
 /// from when that is another; unknown when the 5h window is. The note on the accounts left out closes it.
-fn claude_lines(
-    usage: &ProviderUsage,
-    accounts: &ClaudeAccounts,
-    catalog: &Catalog,
-) -> Vec<String> {
+fn claude_lines(usage: &ProviderUsage, accounts: &Accounts, catalog: &Catalog) -> Vec<String> {
     let mut lines: Vec<String> = accounts
         .accounts
         .iter()
@@ -244,14 +108,14 @@ fn account_line(account: &Account, catalog: &Catalog) -> String {
         catalog.message_with(
             "budget-account",
             "plan",
-            account.who.plan.as_deref().unwrap_or(UNKNOWN)
+            account.id.plan.as_deref().unwrap_or(UNKNOWN)
         ),
         catalog.message_with(
             "budget-org",
             "org",
-            account.who.organization.as_deref().unwrap_or(UNKNOWN)
+            account.id.organization.as_deref().unwrap_or(UNKNOWN)
         ),
-        origin(account.who.origin.as_deref(), catalog)
+        origin(account.id.origin.as_deref(), catalog)
     );
     let body = match account.status {
         AccountStatus::NotInUse => account
@@ -323,7 +187,7 @@ fn origin(origin: Option<&str>, catalog: &Catalog) -> String {
 }
 
 /// `chi`: the plan, then the organization.
-fn who(who: &Who, catalog: &Catalog) -> String {
+fn who(who: &AccountId, catalog: &Catalog) -> String {
     format!(
         "{} {}",
         who.plan.as_deref().unwrap_or(UNKNOWN),
@@ -500,23 +364,15 @@ mod tests {
     }
 
     fn text(reading: &Reading, catalog: &Catalog) -> String {
-        text_with(reading, None, catalog)
-    }
-
-    fn text_with(
-        reading: &Reading,
-        accounts: Option<&ClaudeAccounts>,
-        catalog: &Catalog,
-    ) -> String {
-        lines_with_accounts(reading, accounts, now(), &utc(), catalog)
+        lines(reading, now(), &utc(), catalog)
             .iter()
             .map(|line| format!("{line}\n"))
             .collect()
     }
 
-    /// The reading the prototype recorded for `case`, read as the cache reads it, with how the cache served each
-    /// provider and Claude's accounts, both from the output in the names of the contract, through the facade's table.
-    fn recorded(case: &str) -> (Reading, Option<ClaudeAccounts>) {
+    /// The reading the prototype recorded for `case`, read as the cache reads it (Claude's accounts included), with
+    /// how the cache served each provider from the output in the names of the contract, through the facade's table.
+    fn recorded(case: &str) -> Reading {
         let python: Value = serde_json::from_str(
             &std::fs::read_to_string(cases().join(case).join("python.it.json")).unwrap(),
         )
@@ -541,15 +397,18 @@ mod tests {
                 (key.clone(), usage)
             })
             .collect();
-        let reading = Reading {
+        Reading {
             generated: None,
             providers,
             cache: None,
-        };
-        (
-            reading,
-            ClaudeAccounts::from_contract(&english["provider"]["claude"]),
-        )
+        }
+    }
+
+    /// Claude's accounts in `reading`, if any.
+    fn accounts(reading: &Reading) -> Option<&Accounts> {
+        reading
+            .provider("claude")
+            .and_then(|claude| claude.accounts.as_ref())
     }
 
     /// #463/V6 and #878: the reading the prototype recorded for `budget-unknown`, its one account of Claude unknown,
@@ -557,15 +416,12 @@ mod tests {
     /// worst's, reasons included.
     #[test]
     fn the_text_is_the_prototype_s() {
-        let (reading, accounts) = recorded("budget-unknown");
+        let reading = recorded("budget-unknown");
         assert!(
-            accounts.is_some(),
+            accounts(&reading).is_some(),
             "the prototype's reading has Claude's accounts"
         );
-        assert_eq!(
-            text_with(&reading, accounts.as_ref(), &Catalog::new(Language::It)),
-            python_text()
-        );
+        assert_eq!(text(&reading, &Catalog::new(Language::It)), python_text());
     }
 
     /// #878: a cached reading of three accounts, the worst 5h window from the first, the worst 7d window from the
@@ -573,9 +429,13 @@ mod tests {
     /// prototype printed for it, the cache's note after the line of the worst.
     #[test]
     fn the_accounts_of_a_cached_reading_print_as_the_prototype_s() {
-        let (reading, accounts) = recorded("budget-cache-accounts");
+        let reading = recorded("budget-cache-accounts");
         assert_eq!(
-            text_with(&reading, accounts.as_ref(), &Catalog::new(Language::It)),
+            accounts(&reading).map(|accounts| accounts.accounts.len()),
+            Some(3)
+        );
+        assert_eq!(
+            text(&reading, &Catalog::new(Language::It)),
             python_text_of("budget-cache-accounts-text")
         );
     }
@@ -584,8 +444,8 @@ mod tests {
     /// with the cache's note, as the prototype printed it.
     #[test]
     fn a_reading_without_accounts_keeps_the_single_line() {
-        let (reading, accounts) = recorded("budget-cache");
-        assert_eq!(accounts, None);
+        let reading = recorded("budget-cache");
+        assert_eq!(accounts(&reading), None);
         assert_eq!(
             text(&reading, &Catalog::new(Language::It)),
             python_text_of("budget-cache-text")
@@ -600,24 +460,39 @@ mod tests {
             ("5h".to_owned(), Window::unknown("utilization missing")),
             ("7d".to_owned(), Window::read(30.0, None)),
         ];
+        let mut claude = ProviderUsage::new(
+            "claude",
+            Some("pro".to_owned()),
+            windows.clone(),
+            None,
+            None,
+        );
+        let id = AccountId {
+            organization: Some("00000001".to_owned()),
+            plan: Some("pro".to_owned()),
+            origin: Some("default".to_owned()),
+        };
+        claude.accounts = Some(Accounts {
+            accounts: vec![Account {
+                id: id.clone(),
+                status: AccountStatus::Ok,
+                extra_usage_local: None,
+                extra_usage: None,
+                windows,
+                reason: None,
+            }],
+            worst: None,
+            worst_7d: Some(id),
+            note: None,
+        });
         let reading = Reading {
             generated: None,
-            providers: vec![(
-                "claude".to_owned(),
-                ProviderUsage::new("claude", Some("pro".to_owned()), windows, None, None),
-            )],
+            providers: vec![("claude".to_owned(), claude)],
             cache: None,
         };
-        let accounts = ClaudeAccounts::from_contract(&serde_json::json!({
-            "accounts": [{"organization": "00000001", "plan": "pro", "origin": "default", "status": "ok",
-                "windows": {"5h": {"status": "unknown", "reason": "utilization missing"},
-                    "7d": {"status": "ok", "used_pct": 30.0, "remaining_pct": 70.0, "open": false,
-                        "reset": null, "reset_in_s": null}}}],
-            "worst_7d": {"organization": "00000001", "plan": "pro", "origin": "default"}
-        }));
         let en = Catalog::new(Language::En);
         assert_eq!(
-            lines_with_accounts(&reading, accounts.as_ref(), now(), &utc(), &en),
+            lines(&reading, now(), &utc(), &en),
             [
                 "Claude account pro · org 00000001 · default: 5h unknown (utilization missing)  |  7d 30% used · window not open (it opens at the first message)",
                 "Claude worst: unknown (?)",

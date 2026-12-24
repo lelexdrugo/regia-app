@@ -210,6 +210,7 @@ pub(crate) struct BudgetWords {
     pub(crate) provider: String,
     pub(crate) window: String,
     pub(crate) pct: String,
+    pub(crate) account: String,
     pub(crate) not_open: String,
     pub(crate) stale: String,
     pub(crate) age: String,

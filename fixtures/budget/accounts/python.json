@@ -1,0 +1,955 @@
+{
+ "oracle_commit": "a7e704bc407c52d0823a4d07f7cf905d79ca677c",
+ "oracle_repository": "lelexdrugo/regia",
+ "now": 1794362400,
+ "cases": {
+  "decision-95-10": {
+   "reading": {
+    "provider": "claude",
+    "stato": "ok",
+    "piano": "enterprise",
+    "finestre": {
+     "5h": {
+      "stato": "ok",
+      "usato_pct": 95.0,
+      "residuo_pct": 5.0,
+      "reset": "2026-11-11T04:10+00:00",
+      "reset_tra_s": 7800
+     },
+     "7d": {
+      "stato": "ok",
+      "usato_pct": 30.0,
+      "residuo_pct": 70.0,
+      "reset": "2026-11-16T09:00+00:00",
+      "reset_tra_s": 457200
+     }
+    },
+    "peggiore": {
+     "organizzazione": "0000000b",
+     "piano": "enterprise",
+     "origine": "orca"
+    },
+    "peggiore_7d": {
+     "organizzazione": "0000000a",
+     "piano": "pro",
+     "origine": "default"
+    },
+    "account": [
+     {
+      "organizzazione": "0000000a",
+      "piano": "pro",
+      "origine": "default",
+      "stato": "ok",
+      "uso_extra_locale": true,
+      "finestre": {
+       "5h": {
+        "stato": "ok",
+        "usato_pct": 10.0,
+        "residuo_pct": 90.0,
+        "reset": "2026-11-11T05:30+00:00",
+        "reset_tra_s": 12600
+       },
+       "7d": {
+        "stato": "ok",
+        "usato_pct": 30.0,
+        "residuo_pct": 70.0,
+        "reset": "2026-11-16T09:00+00:00",
+        "reset_tra_s": 457200
+       }
+      },
+      "uso_extra": false
+     },
+     {
+      "organizzazione": "0000000b",
+      "piano": "enterprise",
+      "origine": "orca",
+      "stato": "ok",
+      "uso_extra_locale": null,
+      "finestre": {
+       "5h": {
+        "stato": "ok",
+        "usato_pct": 95.0,
+        "residuo_pct": 5.0,
+        "reset": "2026-11-11T04:10+00:00",
+        "reset_tra_s": 7800
+       },
+       "7d": {
+        "stato": "ok",
+        "usato_pct": 20.0,
+        "residuo_pct": 80.0,
+        "reset": "2026-11-17T01:00+00:00",
+        "reset_tra_s": 514800
+       }
+      },
+      "uso_extra": null
+     }
+    ]
+   },
+   "gate": {
+    "ok": false,
+    "detail": {
+     "claude_5h_pct": 95.0,
+     "account": "enterprise 0000000b"
+    }
+   },
+   "calls": [
+    "canary-account-a1-never-printed",
+    "canary-account-b1-never-printed"
+   ]
+  },
+  "tie": {
+   "reading": {
+    "provider": "claude",
+    "stato": "ok",
+    "piano": "pro",
+    "finestre": {
+     "5h": {
+      "stato": "ok",
+      "usato_pct": 50.0,
+      "residuo_pct": 50.0,
+      "reset": "2026-11-11T05:30+00:00",
+      "reset_tra_s": 12600
+     },
+     "7d": {
+      "stato": "ok",
+      "usato_pct": 50.0,
+      "residuo_pct": 50.0,
+      "reset": "2026-11-16T09:00+00:00",
+      "reset_tra_s": 457200
+     }
+    },
+    "peggiore": {
+     "organizzazione": "0000000a",
+     "piano": "pro",
+     "origine": "default"
+    },
+    "peggiore_7d": {
+     "organizzazione": "0000000a",
+     "piano": "pro",
+     "origine": "default"
+    },
+    "account": [
+     {
+      "organizzazione": "0000000a",
+      "piano": "pro",
+      "origine": "default",
+      "stato": "ok",
+      "uso_extra_locale": null,
+      "finestre": {
+       "5h": {
+        "stato": "ok",
+        "usato_pct": 50.0,
+        "residuo_pct": 50.0,
+        "reset": "2026-11-11T05:30+00:00",
+        "reset_tra_s": 12600
+       },
+       "7d": {
+        "stato": "ok",
+        "usato_pct": 50.0,
+        "residuo_pct": 50.0,
+        "reset": "2026-11-16T09:00+00:00",
+        "reset_tra_s": 457200
+       }
+      },
+      "uso_extra": null
+     },
+     {
+      "organizzazione": "0000000b",
+      "piano": "enterprise",
+      "origine": "orca",
+      "stato": "ok",
+      "uso_extra_locale": null,
+      "finestre": {
+       "5h": {
+        "stato": "ok",
+        "usato_pct": 50.0,
+        "residuo_pct": 50.0,
+        "reset": "2026-11-11T03:00+00:00",
+        "reset_tra_s": 3600
+       },
+       "7d": {
+        "stato": "ok",
+        "usato_pct": 50.0,
+        "residuo_pct": 50.0,
+        "reset": "2026-11-16T10:00+00:00",
+        "reset_tra_s": 460800
+       }
+      },
+      "uso_extra": null
+     }
+    ]
+   },
+   "gate": {
+    "ok": true,
+    "detail": {
+     "claude_5h_pct": 50.0,
+     "account": "pro 0000000a"
+    }
+   },
+   "calls": [
+    "canary-account-a2-never-printed",
+    "canary-account-b2-never-printed"
+   ]
+  },
+  "one-expired": {
+   "reading": {
+    "provider": "claude",
+    "stato": "ok",
+    "piano": "pro",
+    "finestre": {
+     "5h": {
+      "stato": "ok",
+      "usato_pct": 30.0,
+      "residuo_pct": 70.0,
+      "reset": "2026-11-11T05:30+00:00",
+      "reset_tra_s": 12600
+     },
+     "7d": {
+      "stato": "ok",
+      "usato_pct": 30.0,
+      "residuo_pct": 70.0,
+      "reset": "2026-11-16T09:00+00:00",
+      "reset_tra_s": 457200
+     }
+    },
+    "peggiore": {
+     "organizzazione": "0000000a",
+     "piano": "pro",
+     "origine": "default"
+    },
+    "peggiore_7d": {
+     "organizzazione": "0000000a",
+     "piano": "pro",
+     "origine": "default"
+    },
+    "account": [
+     {
+      "organizzazione": "0000000a",
+      "piano": "pro",
+      "origine": "default",
+      "stato": "ok",
+      "uso_extra_locale": null,
+      "finestre": {
+       "5h": {
+        "stato": "ok",
+        "usato_pct": 30.0,
+        "residuo_pct": 70.0,
+        "reset": "2026-11-11T05:30+00:00",
+        "reset_tra_s": 12600
+       },
+       "7d": {
+        "stato": "ok",
+        "usato_pct": 30.0,
+        "residuo_pct": 70.0,
+        "reset": "2026-11-16T09:00+00:00",
+        "reset_tra_s": 457200
+       }
+      },
+      "uso_extra": null
+     },
+     {
+      "organizzazione": "0000000b",
+      "piano": "enterprise",
+      "origine": "orca",
+      "stato": "non_in_uso",
+      "uso_extra_locale": null,
+      "motivo": "non in uso (token scaduto)"
+     }
+    ],
+    "nota": "account 0000000b (enterprise) non in uso (token scaduto), escluso dal massimo"
+   },
+   "gate": {
+    "ok": true,
+    "detail": {
+     "claude_5h_pct": 30.0,
+     "account": "pro 0000000a"
+    }
+   },
+   "calls": [
+    "canary-account-a3-never-printed"
+   ]
+  },
+  "valid-unreadable-429": {
+   "reading": {
+    "provider": "claude",
+    "stato": "sconosciuto",
+    "piano": "pro",
+    "finestre": {
+     "5h": {
+      "stato": "sconosciuto",
+      "motivo": "account 0000000b (enterprise): troppe richieste (HTTP 429): l'endpoint limita la frequenza, riprova più tardi"
+     },
+     "7d": {
+      "stato": "sconosciuto",
+      "motivo": "account 0000000b (enterprise): troppe richieste (HTTP 429): l'endpoint limita la frequenza, riprova più tardi"
+     }
+    },
+    "motivo": "account 0000000b (enterprise): troppe richieste (HTTP 429): l'endpoint limita la frequenza, riprova più tardi",
+    "account": [
+     {
+      "organizzazione": "0000000a",
+      "piano": "pro",
+      "origine": "default",
+      "stato": "ok",
+      "uso_extra_locale": null,
+      "finestre": {
+       "5h": {
+        "stato": "ok",
+        "usato_pct": 30.0,
+        "residuo_pct": 70.0,
+        "reset": "2026-11-11T05:30+00:00",
+        "reset_tra_s": 12600
+       },
+       "7d": {
+        "stato": "ok",
+        "usato_pct": 30.0,
+        "residuo_pct": 70.0,
+        "reset": "2026-11-16T09:00+00:00",
+        "reset_tra_s": 457200
+       }
+      },
+      "uso_extra": null
+     },
+     {
+      "organizzazione": "0000000b",
+      "piano": "enterprise",
+      "origine": "orca",
+      "stato": "sconosciuto",
+      "uso_extra_locale": null,
+      "motivo": "troppe richieste (HTTP 429): l'endpoint limita la frequenza, riprova più tardi"
+     }
+    ]
+   },
+   "gate": {
+    "ok": false,
+    "detail": {
+     "claude_5h_pct": null,
+     "motivo": "sonda: account 0000000b (enterprise): troppe richieste (HTTP 429): l'endpoint limita la frequenza, riprova più tardi"
+    }
+   },
+   "calls": [
+    "canary-account-a4-never-printed",
+    "canary-account-b4-never-printed"
+   ]
+  },
+  "default-expired": {
+   "reading": {
+    "provider": "claude",
+    "stato": "sconosciuto",
+    "piano": "pro",
+    "finestre": {
+     "5h": {
+      "stato": "sconosciuto",
+      "motivo": "token scaduto: lo rinnova Claude Code, io non lo rinnovo"
+     },
+     "7d": {
+      "stato": "sconosciuto",
+      "motivo": "token scaduto: lo rinnova Claude Code, io non lo rinnovo"
+     }
+    },
+    "motivo": "token scaduto: lo rinnova Claude Code, io non lo rinnovo",
+    "account": [
+     {
+      "organizzazione": "0000000a",
+      "piano": "pro",
+      "origine": "default",
+      "stato": "sconosciuto",
+      "uso_extra_locale": null,
+      "motivo": "token scaduto: lo rinnova Claude Code, io non lo rinnovo"
+     },
+     {
+      "organizzazione": "0000000b",
+      "piano": "enterprise",
+      "origine": "orca",
+      "stato": "ok",
+      "uso_extra_locale": null,
+      "finestre": {
+       "5h": {
+        "stato": "ok",
+        "usato_pct": 20.0,
+        "residuo_pct": 80.0,
+        "reset": "2026-11-11T05:30+00:00",
+        "reset_tra_s": 12600
+       },
+       "7d": {
+        "stato": "ok",
+        "usato_pct": 20.0,
+        "residuo_pct": 80.0,
+        "reset": "2026-11-16T09:00+00:00",
+        "reset_tra_s": 457200
+       }
+      },
+      "uso_extra": null
+     }
+    ]
+   },
+   "gate": {
+    "ok": false,
+    "detail": {
+     "claude_5h_pct": null,
+     "motivo": "sonda: token scaduto: lo rinnova Claude Code, io non lo rinnovo"
+    }
+   },
+   "calls": [
+    "canary-account-b5-never-printed"
+   ]
+  },
+  "default-absent": {
+   "reading": {
+    "provider": "claude",
+    "stato": "sconosciuto",
+    "piano": "enterprise",
+    "finestre": {
+     "5h": {
+      "stato": "sconosciuto",
+      "motivo": "credenziali Claude non trovate"
+     },
+     "7d": {
+      "stato": "sconosciuto",
+      "motivo": "credenziali Claude non trovate"
+     }
+    },
+    "motivo": "credenziali Claude non trovate",
+    "account": [
+     {
+      "organizzazione": null,
+      "piano": null,
+      "origine": "default",
+      "stato": "sconosciuto",
+      "uso_extra_locale": null,
+      "motivo": "credenziali Claude non trovate"
+     },
+     {
+      "organizzazione": "0000000b",
+      "piano": "enterprise",
+      "origine": "orca",
+      "stato": "ok",
+      "uso_extra_locale": null,
+      "finestre": {
+       "5h": {
+        "stato": "ok",
+        "usato_pct": 20.0,
+        "residuo_pct": 80.0,
+        "reset": "2026-11-11T05:30+00:00",
+        "reset_tra_s": 12600
+       },
+       "7d": {
+        "stato": "ok",
+        "usato_pct": 20.0,
+        "residuo_pct": 80.0,
+        "reset": "2026-11-16T09:00+00:00",
+        "reset_tra_s": 457200
+       }
+      },
+      "uso_extra": null
+     }
+    ]
+   },
+   "gate": {
+    "ok": false,
+    "detail": {
+     "claude_5h_pct": null,
+     "motivo": "sonda: credenziali Claude non trovate"
+    }
+   },
+   "calls": [
+    "canary-account-b6-never-printed"
+   ]
+  },
+  "same-org-first-expired": {
+   "reading": {
+    "provider": "claude",
+    "stato": "ok",
+    "piano": "pro",
+    "finestre": {
+     "5h": {
+      "stato": "ok",
+      "usato_pct": 50.0,
+      "residuo_pct": 50.0,
+      "reset": "2026-11-11T05:30+00:00",
+      "reset_tra_s": 12600
+     },
+     "7d": {
+      "stato": "ok",
+      "usato_pct": 40.0,
+      "residuo_pct": 60.0,
+      "reset": "2026-11-16T09:00+00:00",
+      "reset_tra_s": 457200
+     }
+    },
+    "peggiore": {
+     "organizzazione": "0000000a",
+     "piano": "pro",
+     "origine": "orca"
+    },
+    "peggiore_7d": {
+     "organizzazione": "0000000a",
+     "piano": "pro",
+     "origine": "orca"
+    },
+    "account": [
+     {
+      "organizzazione": "0000000a",
+      "piano": "pro",
+      "origine": "orca",
+      "stato": "ok",
+      "uso_extra_locale": null,
+      "finestre": {
+       "5h": {
+        "stato": "ok",
+        "usato_pct": 50.0,
+        "residuo_pct": 50.0,
+        "reset": "2026-11-11T05:30+00:00",
+        "reset_tra_s": 12600
+       },
+       "7d": {
+        "stato": "ok",
+        "usato_pct": 40.0,
+        "residuo_pct": 60.0,
+        "reset": "2026-11-16T09:00+00:00",
+        "reset_tra_s": 457200
+       }
+      },
+      "uso_extra": null
+     }
+    ]
+   },
+   "gate": {
+    "ok": true,
+    "detail": {
+     "claude_5h_pct": 50.0,
+     "account": "pro 0000000a"
+    }
+   },
+   "calls": [
+    "canary-account-a7-copy-never-printed"
+   ]
+  },
+  "no-7d": {
+   "reading": {
+    "provider": "claude",
+    "stato": "ok",
+    "piano": "enterprise",
+    "finestre": {
+     "5h": {
+      "stato": "ok",
+      "usato_pct": 60.0,
+      "residuo_pct": 40.0,
+      "reset": "2026-11-11T04:00+00:00",
+      "reset_tra_s": 7200
+     },
+     "7d": {
+      "stato": "sconosciuto",
+      "motivo": "account 0000000b (enterprise): campo assente nella risposta"
+     }
+    },
+    "peggiore": {
+     "organizzazione": "0000000b",
+     "piano": "enterprise",
+     "origine": "orca"
+    },
+    "account": [
+     {
+      "organizzazione": "0000000a",
+      "piano": "pro",
+      "origine": "default",
+      "stato": "ok",
+      "uso_extra_locale": null,
+      "finestre": {
+       "5h": {
+        "stato": "ok",
+        "usato_pct": 30.0,
+        "residuo_pct": 70.0,
+        "reset": "2026-11-11T05:30+00:00",
+        "reset_tra_s": 12600
+       },
+       "7d": {
+        "stato": "ok",
+        "usato_pct": 30.0,
+        "residuo_pct": 70.0,
+        "reset": "2026-11-16T09:00+00:00",
+        "reset_tra_s": 457200
+       }
+      },
+      "uso_extra": null
+     },
+     {
+      "organizzazione": "0000000b",
+      "piano": "enterprise",
+      "origine": "orca",
+      "stato": "ok",
+      "uso_extra_locale": null,
+      "finestre": {
+       "5h": {
+        "stato": "ok",
+        "usato_pct": 60.0,
+        "residuo_pct": 40.0,
+        "reset": "2026-11-11T04:00+00:00",
+        "reset_tra_s": 7200
+       },
+       "7d": {
+        "stato": "sconosciuto",
+        "motivo": "campo assente nella risposta"
+       }
+      },
+      "uso_extra": null
+     }
+    ]
+   },
+   "gate": {
+    "ok": true,
+    "detail": {
+     "claude_5h_pct": 60.0,
+     "account": "enterprise 0000000b"
+    }
+   },
+   "calls": [
+    "canary-account-a8-never-printed",
+    "canary-account-b8-never-printed"
+   ]
+  },
+  "org-unreadable": {
+   "reading": {
+    "provider": "claude",
+    "stato": "ok",
+    "piano": "enterprise",
+    "finestre": {
+     "5h": {
+      "stato": "ok",
+      "usato_pct": 60.0,
+      "residuo_pct": 40.0,
+      "reset": "2026-11-11T05:00+00:00",
+      "reset_tra_s": 10800
+     },
+     "7d": {
+      "stato": "ok",
+      "usato_pct": 20.0,
+      "residuo_pct": 80.0,
+      "reset": "2026-11-16T09:00+00:00",
+      "reset_tra_s": 457200
+     }
+    },
+    "peggiore": {
+     "organizzazione": null,
+     "piano": "enterprise",
+     "origine": "orca"
+    },
+    "peggiore_7d": {
+     "organizzazione": "0000000a",
+     "piano": "pro",
+     "origine": "default"
+    },
+    "account": [
+     {
+      "organizzazione": "0000000a",
+      "piano": "pro",
+      "origine": "default",
+      "stato": "ok",
+      "uso_extra_locale": null,
+      "finestre": {
+       "5h": {
+        "stato": "ok",
+        "usato_pct": 20.0,
+        "residuo_pct": 80.0,
+        "reset": "2026-11-11T05:30+00:00",
+        "reset_tra_s": 12600
+       },
+       "7d": {
+        "stato": "ok",
+        "usato_pct": 20.0,
+        "residuo_pct": 80.0,
+        "reset": "2026-11-16T09:00+00:00",
+        "reset_tra_s": 457200
+       }
+      },
+      "uso_extra": null
+     },
+     {
+      "organizzazione": null,
+      "piano": "enterprise",
+      "origine": "orca",
+      "stato": "ok",
+      "uso_extra_locale": null,
+      "finestre": {
+       "5h": {
+        "stato": "ok",
+        "usato_pct": 60.0,
+        "residuo_pct": 40.0,
+        "reset": "2026-11-11T05:00+00:00",
+        "reset_tra_s": 10800
+       },
+       "7d": {
+        "stato": "ok",
+        "usato_pct": 10.0,
+        "residuo_pct": 90.0,
+        "reset": "2026-11-16T09:00+00:00",
+        "reset_tra_s": 457200
+       }
+      },
+      "uso_extra": null
+     }
+    ]
+   },
+   "gate": {
+    "ok": true,
+    "detail": {
+     "claude_5h_pct": 60.0
+    }
+   },
+   "calls": [
+    "canary-account-a9-never-printed",
+    "canary-account-c9-never-printed"
+   ]
+  },
+  "profile-credentials-garbled": {
+   "reading": {
+    "provider": "claude",
+    "stato": "sconosciuto",
+    "piano": "pro",
+    "finestre": {
+     "5h": {
+      "stato": "sconosciuto",
+      "motivo": "account ? (?): credenziali del profilo illeggibili"
+     },
+     "7d": {
+      "stato": "sconosciuto",
+      "motivo": "account ? (?): credenziali del profilo illeggibili"
+     }
+    },
+    "motivo": "account ? (?): credenziali del profilo illeggibili",
+    "account": [
+     {
+      "organizzazione": "0000000a",
+      "piano": "pro",
+      "origine": "default",
+      "stato": "ok",
+      "uso_extra_locale": null,
+      "finestre": {
+       "5h": {
+        "stato": "ok",
+        "usato_pct": 20.0,
+        "residuo_pct": 80.0,
+        "reset": "2026-11-11T05:30+00:00",
+        "reset_tra_s": 12600
+       },
+       "7d": {
+        "stato": "ok",
+        "usato_pct": 20.0,
+        "residuo_pct": 80.0,
+        "reset": "2026-11-16T09:00+00:00",
+        "reset_tra_s": 457200
+       }
+      },
+      "uso_extra": null
+     },
+     {
+      "organizzazione": null,
+      "piano": null,
+      "origine": "orca",
+      "stato": "sconosciuto",
+      "uso_extra_locale": null,
+      "motivo": "credenziali del profilo illeggibili"
+     }
+    ]
+   },
+   "gate": {
+    "ok": false,
+    "detail": {
+     "claude_5h_pct": null,
+     "motivo": "sonda: account ? (?): credenziali del profilo illeggibili"
+    }
+   },
+   "calls": [
+    "canary-account-a10-never-printed"
+   ]
+  },
+  "home-folders": {
+   "reading": {
+    "provider": "claude",
+    "stato": "ok",
+    "piano": "enterprise",
+    "finestre": {
+     "5h": {
+      "stato": "ok",
+      "usato_pct": 70.0,
+      "residuo_pct": 30.0,
+      "reset": "2026-11-11T03:30+00:00",
+      "reset_tra_s": 5400
+     },
+     "7d": {
+      "stato": "ok",
+      "usato_pct": 50.0,
+      "residuo_pct": 50.0,
+      "reset": "2026-11-15T09:00+00:00",
+      "reset_tra_s": 370800
+     }
+    },
+    "peggiore": {
+     "organizzazione": "0000000b",
+     "piano": "enterprise",
+     "origine": "ambiente"
+    },
+    "peggiore_7d": {
+     "organizzazione": "0000000c",
+     "piano": "pro",
+     "origine": "orca"
+    },
+    "account": [
+     {
+      "organizzazione": "0000000a",
+      "piano": "pro",
+      "origine": "default",
+      "stato": "ok",
+      "uso_extra_locale": false,
+      "finestre": {
+       "5h": {
+        "stato": "ok",
+        "usato_pct": 20.0,
+        "residuo_pct": 80.0,
+        "reset": "2026-11-11T05:30+00:00",
+        "reset_tra_s": 12600
+       },
+       "7d": {
+        "stato": "ok",
+        "usato_pct": 20.0,
+        "residuo_pct": 80.0,
+        "reset": "2026-11-16T09:00+00:00",
+        "reset_tra_s": 457200
+       }
+      },
+      "uso_extra": null
+     },
+     {
+      "organizzazione": "0000000b",
+      "piano": "enterprise",
+      "origine": "ambiente",
+      "stato": "ok",
+      "uso_extra_locale": null,
+      "finestre": {
+       "5h": {
+        "stato": "ok",
+        "usato_pct": 70.0,
+        "residuo_pct": 30.0,
+        "reset": "2026-11-11T03:30+00:00",
+        "reset_tra_s": 5400
+       },
+       "7d": {
+        "stato": "ok",
+        "usato_pct": 10.0,
+        "residuo_pct": 90.0,
+        "reset": "2026-11-16T09:00+00:00",
+        "reset_tra_s": 457200
+       }
+      },
+      "uso_extra": null
+     },
+     {
+      "organizzazione": "0000000c",
+      "piano": "pro",
+      "origine": "orca",
+      "stato": "ok",
+      "uso_extra_locale": null,
+      "finestre": {
+       "5h": {
+        "stato": "ok",
+        "usato_pct": 40.0,
+        "residuo_pct": 60.0,
+        "reset": "2026-11-11T05:30+00:00",
+        "reset_tra_s": 12600
+       },
+       "7d": {
+        "stato": "ok",
+        "usato_pct": 50.0,
+        "residuo_pct": 50.0,
+        "reset": "2026-11-15T09:00+00:00",
+        "reset_tra_s": 370800
+       }
+      },
+      "uso_extra": null
+     }
+    ]
+   },
+   "gate": {
+    "ok": true,
+    "detail": {
+     "claude_5h_pct": 70.0,
+     "account": "enterprise 0000000b"
+    }
+   },
+   "calls": [
+    "canary-account-a11-never-printed",
+    "canary-account-b11-never-printed",
+    "canary-account-c11-never-printed"
+   ]
+  },
+  "home-environment-is-default": {
+   "reading": {
+    "provider": "claude",
+    "stato": "ok",
+    "piano": "pro",
+    "finestre": {
+     "5h": {
+      "stato": "ok",
+      "usato_pct": 25.0,
+      "residuo_pct": 75.0,
+      "reset": "2026-11-11T05:30+00:00",
+      "reset_tra_s": 12600
+     },
+     "7d": {
+      "stato": "ok",
+      "usato_pct": 25.0,
+      "residuo_pct": 75.0,
+      "reset": "2026-11-16T09:00+00:00",
+      "reset_tra_s": 457200
+     }
+    },
+    "peggiore": {
+     "organizzazione": "0000000a",
+     "piano": "pro",
+     "origine": "default"
+    },
+    "peggiore_7d": {
+     "organizzazione": "0000000a",
+     "piano": "pro",
+     "origine": "default"
+    },
+    "account": [
+     {
+      "organizzazione": "0000000a",
+      "piano": "pro",
+      "origine": "default",
+      "stato": "ok",
+      "uso_extra_locale": null,
+      "finestre": {
+       "5h": {
+        "stato": "ok",
+        "usato_pct": 25.0,
+        "residuo_pct": 75.0,
+        "reset": "2026-11-11T05:30+00:00",
+        "reset_tra_s": 12600
+       },
+       "7d": {
+        "stato": "ok",
+        "usato_pct": 25.0,
+        "residuo_pct": 75.0,
+        "reset": "2026-11-16T09:00+00:00",
+        "reset_tra_s": 457200
+       }
+      },
+      "uso_extra": null
+     }
+    ]
+   },
+   "gate": {
+    "ok": true,
+    "detail": {
+     "claude_5h_pct": 25.0,
+     "account": "pro 0000000a"
+    }
+   },
+   "calls": [
+    "canary-account-a12-never-printed"
+   ]
+  }
+ }
+}

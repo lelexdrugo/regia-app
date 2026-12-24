@@ -358,9 +358,17 @@ fn with_consent_each_token_goes_to_its_endpoint_only_and_the_reading_is_the_answ
         json!({
             "generated": "2026-11-11T02:00:00+00:00",
             "provider": {
+                // Its one account, the default folder's, with no identity file beside it (#804 of the dossier).
                 "claude": {"provider": "claude", "status": "ok", "plan": "max", "windows": {
                     "5h": {"status": "ok", "used_pct": 14.0, "remaining_pct": 86.0, "reset": "2026-11-11T06:40+00:00", "reset_in_s": 16800},
-                    "7d": {"status": "ok", "used_pct": 58.0, "remaining_pct": 42.0, "reset": "2026-11-11T22:00+00:00", "reset_in_s": 72000}}},
+                    "7d": {"status": "ok", "used_pct": 58.0, "remaining_pct": 42.0, "reset": "2026-11-11T22:00+00:00", "reset_in_s": 72000}},
+                    "worst": {"organization": null, "plan": "max", "origin": "default"},
+                    "worst_7d": {"organization": null, "plan": "max", "origin": "default"},
+                    "accounts": [{"organization": null, "plan": "max", "origin": "default", "status": "ok", "extra_usage_local": null,
+                        "windows": {
+                            "5h": {"status": "ok", "used_pct": 14.0, "remaining_pct": 86.0, "reset": "2026-11-11T06:40+00:00", "reset_in_s": 16800},
+                            "7d": {"status": "ok", "used_pct": 58.0, "remaining_pct": 42.0, "reset": "2026-11-11T22:00+00:00", "reset_in_s": 72000}},
+                        "extra_usage": null}]},
                 "codex": {"provider": "codex", "status": "ok", "plan": "plus", "windows": {
                     "5h": {"status": "ok", "used_pct": 0.0, "remaining_pct": 100.0, "reset": "2026-11-11T07:00+00:00", "reset_in_s": 18000},
                     "7d": {"status": "ok", "used_pct": 20.0, "remaining_pct": 80.0, "reset": "2026-11-15T17:06+00:00", "reset_in_s": 400000}},
@@ -459,9 +467,11 @@ fn a_window_after_its_reset_is_ok_and_not_open() {
         claude.window("5h"),
         Some(&Window::unknown("utilization is null in the answer"))
     );
+    // Since #804 of the dossier an account that gives no window is an account that does not read: both windows of the
+    // aggregate are unknown, with its reason.
     assert_eq!(
         claude.window("7d"),
-        Some(&Window::unknown("field missing in the answer"))
+        Some(&Window::unknown("utilization is null in the answer"))
     );
     assert_eq!(
         claude.reason.as_deref(),
@@ -617,21 +627,53 @@ fn on_macos_claude_is_unknown_without_reading_and_codex_reads_its_file() {
     );
 }
 
-/// The credentials follow the prototype's variable, else the service's folder and its variable.
+/// The credentials follow the prototype's variable, else the service's folder. Codex's folder follows its variable;
+/// Claude's default folder is the home's, as the prototype's (#804 of the dossier), and `CLAUDE_CONFIG_DIR` names
+/// another account, read beside it; the token wake-up reads the default's expiry.
 #[test]
 fn the_credentials_follow_the_variable_then_the_service_folder() {
     let home = Home::new("folders");
     let endpoints = Recorded::new();
+    let user = home.dir.join("user");
+    let default = user.join(".claude");
+    std::fs::create_dir_all(&default).unwrap();
+    let elsewhere = (NOW + 9 * 3600) * 1000;
+    std::fs::write(
+        default.join(".credentials.json"),
+        json!({"claudeAiOauth": {"accessToken": CLAUDE_CANARY, "expiresAt": elsewhere, "subscriptionType": "pro"}}).to_string(),
+    )
+    .unwrap();
+    let home_variable = if cfg!(windows) { "USERPROFILE" } else { "HOME" };
     let folder_env = Env::from_pairs([
+        (home_variable, user.as_os_str()),
         ("CLAUDE_CONFIG_DIR", home.dir.as_os_str()),
         ("CODEX_HOME", home.dir.as_os_str()),
+        ("REGIA_ORCA_DATI", "".as_ref()),
     ]);
     let probes_by_folder = UsageProbes::new(ProbeConsent::Granted, folder_env, endpoints.clone())
         .with_clock(clock())
         .on_platform(Platform::Other);
+    let reading = probes_by_folder.read();
+    let claude = reading.provider("claude").unwrap();
+    assert_eq!(claude.status, UsageStatus::Ok);
+    let accounts = claude.accounts.as_ref().unwrap();
     assert_eq!(
-        probes_by_folder.read().provider("claude").unwrap().status,
-        UsageStatus::Ok
+        accounts
+            .accounts
+            .iter()
+            .map(|account| (account.id.origin.as_deref(), account.id.plan.as_deref()))
+            .collect::<Vec<_>>(),
+        [
+            (Some("default"), Some("pro")),
+            (Some("ambiente"), Some("max"))
+        ]
+    );
+    assert_eq!(reading.provider("codex").unwrap().status, UsageStatus::Ok);
+    assert!(
+        probes_by_folder
+            .claude_token_expiry()
+            .is_some_and(|expiry| expiry.starts_with("2026-11-11T11:00:00")),
+        "the default folder's expiry"
     );
     let nowhere = Env::from_pairs([("REGIA_CLAUDE_CREDENTIALS", home.dir.join("missing.json"))]);
     let missing = UsageProbes::new(ProbeConsent::Granted, nowhere, endpoints)
@@ -683,4 +725,81 @@ fn after_a_reading_no_file_of_the_app_holds_a_canary() {
         let text = String::from_utf8_lossy(&bytes);
         assert_no_canary(&text);
     }
+}
+
+/// #898, Acceptance 5 (threat model §3.12, point 5): the folders read since #804 of the dossier, the environment's
+/// folder and a profile of the launch surface, with their credentials and identity files locked by the system. With
+/// the probes refused none is opened and nothing is asked; the control: with the consent the same locked files read as
+/// unreadable, and the reading names the profile without its token or its path.
+#[test]
+fn with_the_probes_refused_the_new_folders_stay_unopened() {
+    let home = Home::new("refused-new-folders");
+    let user = home.dir.join("user");
+    let (environment, profile) = (
+        home.dir.join("environment"),
+        home.dir
+            .join("orca")
+            .join("claude-profiles")
+            .join("p-locked")
+            .join("home"),
+    );
+    let mut locks = Vec::new();
+    for folder in [user.join(".claude"), environment.clone(), profile.clone()] {
+        std::fs::create_dir_all(&folder).unwrap();
+        let credentials = folder.join(".credentials.json");
+        std::fs::write(
+            &credentials,
+            json!({"claudeAiOauth": {"accessToken": CLAUDE_CANARY, "expiresAt": (NOW + 3600) * 1000, "subscriptionType": "pro"}}).to_string(),
+        )
+        .unwrap();
+        std::fs::write(folder.join(".claude.json"), "{}").unwrap();
+        if folder != user.join(".claude") {
+            locks.push(Locked::new(&credentials));
+            locks.push(Locked::new(&folder.join(".claude.json")));
+        }
+    }
+    let home_variable = if cfg!(windows) { "USERPROFILE" } else { "HOME" };
+    let env = || {
+        Env::from_pairs([
+            (home_variable, user.as_os_str()),
+            ("CLAUDE_CONFIG_DIR", environment.as_os_str()),
+            ("REGIA_ORCA_DATI", home.dir.join("orca").as_os_str()),
+        ])
+    };
+    let endpoints = Recorded::new();
+    let refused = UsageProbes::new(ProbeConsent::Refused, env(), endpoints.clone())
+        .with_clock(clock())
+        .on_platform(Platform::Other)
+        .claude();
+    assert_eq!(refused.status, UsageStatus::ProbeOff);
+    assert!(endpoints.calls().is_empty(), "nothing is asked");
+    let granted = UsageProbes::new(ProbeConsent::Granted, env(), endpoints.clone())
+        .with_clock(clock())
+        .on_platform(Platform::Other)
+        .claude();
+    assert_eq!(granted.status, UsageStatus::Unknown);
+    let accounts = granted.accounts.as_ref().unwrap();
+    assert_eq!(
+        accounts
+            .accounts
+            .iter()
+            .map(|account| (account.id.origin.as_deref(), account.reason.as_deref()))
+            .collect::<Vec<_>>(),
+        [
+            (Some("default"), None),
+            (
+                Some("ambiente"),
+                Some("the profile's credentials cannot be read")
+            ),
+            (
+                Some("orca"),
+                Some("the profile's credentials cannot be read")
+            ),
+        ],
+        "with the consent the locked files are tried, and do not read"
+    );
+    let text = format!("{}{granted:?}", serde_json::to_string(&granted).unwrap());
+    assert_no_canary(&text);
+    assert!(!text.contains(&home.dir.display().to_string()) && !text.contains("p-locked"));
+    drop(locks);
 }

@@ -144,6 +144,36 @@ plan = "piano"
 windows = "finestre"
 reason = "motivo"
 token = "token"
+# Claude's accounts (#804 of the dossier, #898): a record per account read, the account each window of the worst
+# comes from, and the note on the accounts left out of the worst. Only an aggregate of Claude's has them.
+accounts = "account"
+worst = "peggiore"
+worst_7d = "peggiore_7d"
+note = "nota"
+
+# An account of Claude's; the account a window of the worst comes from has its first three keys. The origin is the
+# probes' value, data: where the account's credentials were found.
+[usage_account]
+organization = "organizzazione"
+plan = "piano"
+origin = "origine"
+status = "stato"
+extra_usage_local = "uso_extra_locale"
+extra_usage = "uso_extra"
+windows = "finestre"
+reason = "motivo"
+
+# The origins the probes write: the default folder, the folder of the environment's variable, a profile of the
+# launch surface. The default's failure is the one the cache tolerates (#804, D1).
+[usage_account.origins]
+default = "default"
+environment = "ambiente"
+profile = "orca"
+
+[usage_account_statuses]
+ok = "ok"
+unknown = "sconosciuto"
+not_in_use = "non_in_uso"
 
 # A window of a reading.
 [usage_window]
