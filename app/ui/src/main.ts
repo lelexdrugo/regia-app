@@ -44,6 +44,8 @@ import {
   getGithub,
   getPrograms,
   confirmPrograms,
+  getSetupStatus,
+  runSetupStep,
 } from "./lib/ipc";
 import { draw } from "./lib/look";
 import { Updates } from "./lib/updates.svelte";
@@ -58,6 +60,10 @@ async function start(): Promise<void> {
   const strings = catalog(info.language, info.product_name);
   document.documentElement.lang = strings.language;
   document.title = strings.message("app-title");
+  // A machine with no tracker's configuration starts in the guided setup (#483), unless an address asks for a screen.
+  if (!info.configured && location.hash.replace(/^#\/?/, "") === "") {
+    location.hash = "#/setup/welcome";
+  }
   const target = document.getElementById("root");
   if (!target) {
     throw new Error("index.html has no #root");
@@ -100,6 +106,7 @@ async function start(): Promise<void> {
         list: listSessions,
       },
       host: info.host,
+      setupSource: { status: getSetupStatus, run: runSetupStep },
       onsettled: () => {
         // The first screen drawn is the brief: what app-smoke compares with the CLI. The screens after it are the
         // views the smoke run shows (lib/smoke.ts).

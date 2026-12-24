@@ -22,6 +22,8 @@
   import type { SessionSource } from "./lib/session";
   import type { Updates } from "./lib/updates.svelte";
   import Settings from "./screens/Settings.svelte";
+  import Setup from "./screens/Setup.svelte";
+  import type { SetupSource } from "./lib/setup";
   import Help from "./shell/Help.svelte";
   import type { Quota } from "./shell/Quota.svelte";
   import Sidebar from "./shell/Sidebar.svelte";
@@ -61,6 +63,8 @@
     sessionSource: SessionSource;
     /** The host app of the sessions is on this machine (`get_app_info`): its tabs' setting shows (R06). */
     host?: boolean;
+    /** The guided setup's commands (#483): the app's, or the harness's fixtures. */
+    setupSource?: SetupSource | null;
     /** Off only for the harness's negative control: a moviola that does not redraw on a new direction. */
     observeTheme?: boolean;
     /** The list of moments as the product has it, or a negative control of the harness (lib/moviola/listbox.ts). */
@@ -70,7 +74,7 @@
     onsettled?: () => void;
   }
 
-  let { strings, catalogFor, product, load, loadMachine, decisionSource, dailySource, memoFieldsFirst = false, settings, save, quota = null, levers = null, updates = null, moviola, consoleSource, sessionSource, host = false, observeTheme = true, listMode = "window", onsettled }: Props =
+  let { strings, catalogFor, product, load, loadMachine, decisionSource, dailySource, memoFieldsFirst = false, settings, save, quota = null, levers = null, updates = null, moviola, consoleSource, sessionSource, host = false, setupSource = null, observeTheme = true, listMode = "window", onsettled }: Props =
     $props();
 
   // The principal's quota, from the levers' read: only with the owner's consent to the probes, read at start,
@@ -178,7 +182,7 @@
   }
 
   /** The screens that say themselves when they have drawn: their data comes later than the frame. */
-  const SELF_SETTLING: readonly Section[] = ["brief", "daily", "moviola", "console", "idea", "session", "settings"];
+  const SELF_SETTLING: readonly Section[] = ["brief", "daily", "moviola", "console", "idea", "session", "settings", "setup"];
 
   function heading(): HTMLElement | null {
     return main?.querySelector<HTMLElement>("h1") ?? null;
@@ -221,7 +225,8 @@
   }
 
   function keydown(event: KeyboardEvent): void {
-    if (event.ctrlKey || event.metaKey || event.altKey || help) {
+    // The setup is a room of its own: no section to go to, no help to open yet.
+    if (event.ctrlKey || event.metaKey || event.altKey || help || route.section === "setup") {
       return;
     }
     const target = event.target instanceof HTMLElement ? event.target : null;
@@ -277,6 +282,25 @@
 
 <svelte:window onkeydown={keydown} />
 
+{#if route.section === "setup" && setupSource}
+  <div class="setup-room">
+    <a class="skip" href="#main" onclick={skip}>{words.message("nav-skip")}</a>
+    <Setup
+      strings={words}
+      {catalogFor}
+      {product}
+      step={route.step ?? "welcome"}
+      {look}
+      onlook={changeLook}
+      onlanguage={changeLanguage}
+      source={setupSource}
+      {levers}
+      {save}
+      bind:main
+      {...onsettled ? { onsettled } : {}}
+    />
+  </div>
+{:else}
 <div class="shell">
   <a class="skip" href="#main" onclick={skip}>{words.message("nav-skip")}</a>
   <Sidebar
@@ -325,3 +349,4 @@
     <Help strings={words} onclose={closeHelp} />
   {/if}
 </div>
+{/if}

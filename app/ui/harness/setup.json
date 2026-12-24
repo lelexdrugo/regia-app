@@ -1,0 +1,48 @@
+{
+  "tracker": { "repo": "example/tracker", "project_title": "Fixture" },
+  "gh": {
+    "in": { "item": "gh", "scope": "environment", "outcome": "present", "action": "none", "detail": "signed in as example, scopes project, repo" },
+    "out": { "item": "gh", "scope": "environment", "outcome": "missing", "action": "none", "detail": "gh is not signed in or does not answer: You are not logged into any GitHub hosts. To log in, run: gh auth login. Run `gh auth login -s repo,project`." },
+    "scope": { "item": "gh", "scope": "environment", "outcome": "missing", "action": "none", "detail": "signed in as example, missing the scope project (scopes: repo, read:org). Run `gh auth refresh -s project`." },
+    "worst": { "item": "gh", "scope": "environment", "outcome": "present", "action": "none", "detail": "signed in as an-unusually-long-login-name-for-a-github-account-that-goes-on-and-on, scopes project, repo, read:org, workflow, gist, admin:public_key, write:packages, delete:packages, read:discussion" }
+  },
+  "missing": [
+    { "item": "repo", "scope": "tracker", "outcome": "missing", "action": "create", "detail": "example/tracker does not exist; it would be created private" },
+    { "item": "project", "scope": "tracker", "outcome": "missing", "action": "create", "detail": "no Project «Fixture» of example; it would be created" },
+    { "item": "status", "scope": "tracker", "outcome": "missing", "action": "create", "detail": "depends on the Project, which is missing" },
+    { "item": "progetto", "scope": "tracker", "outcome": "present", "action": "none", "detail": "the field «Progetto» comes with the first project (a single-select field needs at least one option)" },
+    { "item": "etichetta:tipo:obiettivo", "scope": "tracker", "outcome": "missing", "action": "create", "detail": "depends on the repo, which is missing" },
+    { "item": "etichetta:maturità:abbozzo", "scope": "tracker", "outcome": "missing", "action": "create", "detail": "depends on the repo, which is missing" },
+    { "item": "etichetta:maturità:pronto", "scope": "tracker", "outcome": "missing", "action": "create", "detail": "depends on the repo, which is missing" },
+    { "item": "etichetta:parcheggiato", "scope": "tracker", "outcome": "missing", "action": "create", "detail": "depends on the repo, which is missing" },
+    { "item": "etichetta:sessione", "scope": "tracker", "outcome": "missing", "action": "create", "detail": "depends on the repo, which is missing" },
+    { "item": "skill:regia", "scope": "local", "outcome": "missing", "action": "install", "detail": "~/.claude/skills/regia: missing, ~/.agents/skills/regia: missing. Run `regia init apply`." }
+  ],
+  "present": [
+    { "item": "repo", "scope": "tracker", "outcome": "present", "action": "none", "detail": "example/tracker, private" },
+    { "item": "project", "scope": "tracker", "outcome": "present", "action": "none", "detail": "#1 PVT_example https://github.com/users/example/projects/1" },
+    { "item": "status", "scope": "tracker", "outcome": "present", "action": "none", "detail": "PVTSSF_example, 7 option(s)" },
+    { "item": "progetto", "scope": "tracker", "outcome": "present", "action": "none", "detail": "the field «Progetto» comes with the first project (a single-select field needs at least one option)" },
+    { "item": "etichetta:tipo:obiettivo", "scope": "tracker", "outcome": "present", "action": "none", "detail": "A project's Goal" },
+    { "item": "etichetta:maturità:abbozzo", "scope": "tracker", "outcome": "present", "action": "none", "detail": "Placeholder: spec to write" },
+    { "item": "etichetta:maturità:pronto", "scope": "tracker", "outcome": "present", "action": "none", "detail": "Spec complete, runnable once approved" },
+    { "item": "etichetta:parcheggiato", "scope": "tracker", "outcome": "present", "action": "none", "detail": "Out of the backlog to dequeue" },
+    { "item": "etichetta:sessione", "scope": "tracker", "outcome": "present", "action": "none", "detail": "The memo proposes a session with you" },
+    { "item": "skill:regia", "scope": "local", "outcome": "present", "action": "none", "detail": "same copies in ~/.claude/skills and ~/.agents/skills" }
+  ],
+  "unrenderable": { "item": "skill:regia", "scope": "local", "outcome": "error", "action": "none", "detail": "the skill of this binary cannot be rendered: SKILL.md: no value for DESK_PROJECT; give it with --desk-project" },
+  "manual": { "item": "manuale:viste-del-project", "scope": "manual", "outcome": "missing", "action": "manual", "detail": "The Project's views can neither be created nor read through the API (ADR 0013 §3): open the Project on GitHub and create by hand the views you use (for example a table grouped by Status and a board)." },
+  "places": {
+    "home": "C:\\Users\\example\\.claude\\skills\\regia",
+    "agents": "C:\\Users\\example\\.agents\\skills\\regia",
+    "config": "C:\\Users\\example\\AppData\\Local\\regia\\tracker.json",
+    "anchor": "C:\\Users\\example\\AppData\\Roaming\\regia\\anchor.toml"
+  },
+  "worst": {
+    "repo": "an-organization-with-a-rather-long-name/a-tracker-repository-whose-name-is-also-long",
+    "title": "A Project title that goes on for a while, to see where it wraps and where it does not",
+    "path": "C:\\Users\\a-person-with-a-long-name\\AppData\\Roaming\\regia\\some\\deeply\\nested\\folder\\with\\a\\long\\name\\anchor.toml",
+    "why": "gh exited with 1: error connecting to api.github.com: dial tcp: lookup api.github.com: no such host; check your network or proxy settings and try again later",
+    "unbreakable": "averyveryveryveryveryveryveryveryveryveryveryveryveryveryveryveryverylongwordwithoutanybreak"
+  }
+}

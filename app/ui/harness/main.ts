@@ -45,6 +45,7 @@ import { pseudo } from "./pseudo";
 import Stopped from "./Stopped.svelte";
 import { syntheticTimeline } from "./synthetic";
 import { leversOf } from "./levers";
+import { setupOf } from "./setup";
 
 declare global {
   interface Window {
@@ -379,7 +380,7 @@ let mounts = 0;
 function parts(route: string) {
   const [path = "", query = ""] = route.replace(/^#\/?/, "").split("?");
   const params = new URLSearchParams(query);
-  const fixture = ["data", "lang", "dir", "density", "save", "help", "quota", "sort", "theme", "notes", "list", "text", "confirm", "cause", "login", "update", "memo", "decide", "machine", "phases", "host", "busy", "principal", "ideafail", "tabs", "inbox", "lines", "levers", "dailies", "programs", "dailiesfile", "github", "refused"].map((name) => params.get(name)).join("&");
+  const fixture = ["data", "lang", "dir", "density", "save", "help", "quota", "sort", "theme", "notes", "list", "text", "confirm", "cause", "login", "update", "memo", "decide", "machine", "phases", "host", "busy", "principal", "ideafail", "tabs", "inbox", "lines", "levers", "dailies", "programs", "dailiesfile", "github", "refused", "case"].map((name) => params.get(name)).join("&");
   return { view: path.split("/")[0] ?? "", query, params, fixture };
 }
 
@@ -488,6 +489,7 @@ async function show(): Promise<void> {
       moviola: moviolaOf(data, params),
       consoleSource: consoleOf(data, params),
       sessionSource: sessionsOf(params),
+      setupSource: setupOf(params),
       host: params.get("host") === "1",
       observeTheme,
       listMode,

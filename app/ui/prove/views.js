@@ -77,6 +77,14 @@ export const VIEWS = [
   ...["in", "out", "refused", "missing", "unconfirmed", "late", "failed", "untracked", "unreadable", "worst", "error"].map((github) => `#/settings/github?data=demo&github=${github}`),
   "#/console?data=demo&refused=1",
   "#/brief?data=demo&levers=on",
+  // The guided setup (#483): each step on the clean machine, then each case where a step stops or says something of
+  // its own, and the worst case's long names on the steps that show them.
+  ...["welcome", "tools", "github", "tracker", "services", "finish"].map((step) => `#/setup/${step}?data=demo`),
+  ...["signedout", "noscope", "login", "unconfirmed", "error"].map((kind) => `#/setup/github?data=demo&case=${kind}`),
+  ...["existing", "other", "different", "desk", "worst"].map((kind) => `#/setup/tracker?data=demo&case=${kind}`),
+  "#/setup/tools?data=demo&case=nogh&programs=nogh",
+  "#/setup/github?data=demo&case=worst",
+  "#/setup/welcome?data=demo&density=comfortable",
   ...["demo", "worst", "empty", "one", "huge"].map((data) => `#/document?data=${data}`),
   "#/corpus?data=hostile",
 ];

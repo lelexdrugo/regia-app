@@ -181,7 +181,8 @@ function programsOf(state: string): ProgramsView {
   return {
     unreadable: state === "unreadable",
     programs: [
-      row("gh", "D:\\tools\\gh\\gh.exe"),
+      // nogh: the setup's case without gh (#483).
+      row("gh", state === "nogh" ? null : "D:\\tools\\gh\\gh.exe"),
       row("git", "D:\\tools\\git\\cmd\\git.exe", confirmed ? {} : { state: "to_confirm", change: "moved", from: "E:\\old\\git\\git.exe" }),
       row("python", null),
       row("claude", state === "worst" ? long : "D:\\tools\\claude\\claude.exe", confirmed ? {} : { state: "to_confirm", change: "replaced", refused_at: "2026-12-23T08:15:00Z" }),
@@ -201,7 +202,8 @@ export function leversOf(params: URLSearchParams): LeversSource {
   // `error` (the state does not read).
   const dailiesState = params.get("dailies") ?? "on";
   // `programs=` picks the programs: `mixed` (the default: one moved, one replaced and refused), `confirmed`, `unreadable`
-  // (the file does not read: everything found is asked again), `worst` (every one to confirm, a long path), `error`.
+  // (the file does not read: everything found is asked again), `worst` (every one to confirm, a long path), `error`,
+  // `nogh` (gh not found, for the setup's tools).
   const programsState = params.get("programs") ?? "mixed";
   // `dailiesfile=` picks whether the configuration's file is committed: `clean` (the default), `uncommitted`,
   // `norepo` (the home is no repo), `unknown` (git did not answer).

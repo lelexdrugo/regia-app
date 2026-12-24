@@ -2408,3 +2408,331 @@ a.qrow-title {
   clip-path: inset(50%);
   white-space: nowrap;
 }
+
+/* The guided setup (#483): a room of its own, with the steps on a rail and no sidebar, as in the UX prototype. */
+.setup-room {
+  height: 100%;
+  position: relative;
+  overflow: hidden;
+}
+
+.setup {
+  height: 100%;
+  display: grid;
+  grid-template-columns: 220px minmax(0, 1fr);
+  min-height: 0;
+}
+
+.setup-side {
+  display: flex;
+  flex-direction: column;
+  gap: 22px;
+  padding: 18px 14px;
+  border-right: 1px solid var(--border);
+  min-width: 0;
+}
+
+.setup-mark {
+  font-weight: 600;
+}
+
+.rail {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.rail li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: var(--row);
+  padding: 0 4px;
+  color: var(--faint);
+}
+
+.rail li a {
+  color: var(--muted);
+  text-decoration: none;
+  border-bottom: 1px solid transparent;
+}
+
+.rail li a:hover {
+  color: var(--text);
+}
+
+.rail li.now a {
+  color: var(--text);
+  border-bottom-color: var(--accent);
+}
+
+.rail-mark {
+  width: 16px;
+  display: inline-flex;
+  justify-content: center;
+  font-size: var(--fs-small);
+}
+
+.rail li.done .rail-mark {
+  color: var(--positive);
+}
+
+.setup-main {
+  overflow: auto;
+}
+
+.setup-col {
+  max-width: 820px;
+  width: 100%;
+  margin: 0 auto;
+  padding: 36px var(--pad) 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  min-height: 100%;
+}
+
+.setup-col h1:focus-visible {
+  outline: 2px solid var(--accent);
+}
+
+.setup .lead {
+  color: var(--muted);
+  max-width: 64ch;
+}
+
+.setup .field-group {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.setup .field-label {
+  font-weight: 500;
+}
+
+.setup .field {
+  min-height: var(--control);
+  max-width: 32ch;
+  padding: 4px 8px;
+  background: var(--surface);
+  color: var(--text);
+  border: 1px solid var(--line-control);
+  border-radius: var(--radius-control);
+}
+
+.promises {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  color: var(--muted);
+  max-width: 72ch;
+}
+
+.promises li {
+  padding-left: 12px;
+  position: relative;
+}
+
+.promises li::before {
+  content: "";
+  position: absolute;
+  left: 2px;
+  top: 0.7em;
+  width: 4px;
+  height: 1px;
+  background: var(--accent);
+}
+
+.setup-foot {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-top: auto;
+  padding-top: 14px;
+  border-top: 1px solid var(--rule);
+}
+
+.setup-note {
+  flex: 1;
+  min-width: 12ch;
+  color: var(--muted);
+  text-align: right;
+}
+
+.setup .btn.primary {
+  background: var(--primary);
+  color: var(--primary-ink);
+  border-color: var(--primary);
+  white-space: normal;
+}
+
+.setup .btn:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+.setup .warning,
+.setup-missing {
+  max-width: 72ch;
+}
+
+.setup .warning {
+  color: var(--accent);
+}
+
+.setup-missing p,
+.setup-command p {
+  margin: 0;
+}
+
+.setup-command {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: var(--card-pad);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-card);
+  max-width: 72ch;
+}
+
+.setup .selectable {
+  font-family: var(--font-mono);
+  user-select: all;
+  overflow-wrap: anywhere;
+}
+
+.checks {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.check {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 0;
+  border-bottom: 1px solid var(--rule);
+}
+
+.check-mark {
+  width: 16px;
+  display: inline-flex;
+  justify-content: center;
+}
+
+.check-mark.ok {
+  color: var(--positive);
+}
+
+.check-mark.ko {
+  color: var(--negative);
+}
+
+.check-mark.todo {
+  color: var(--accent);
+}
+
+.check-body {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.check-body b {
+  font-weight: 500;
+  min-width: 64px;
+}
+
+.check-body .faint {
+  overflow-wrap: anywhere;
+}
+
+.plan {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.plan h2 {
+  margin: 0 0 4px;
+}
+
+.plan-table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.plan-table th,
+.plan-table td {
+  padding: 4px 8px 4px 0;
+  border-bottom: 1px solid var(--rule);
+  text-align: left;
+  vertical-align: top;
+}
+
+.plan-table th {
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.plan-detail {
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+
+.plan-state {
+  white-space: nowrap;
+}
+
+.setup .notice.ok {
+  color: var(--positive);
+}
+
+.setup .proofs {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 6px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.setup .proofs li {
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 900px) {
+  .setup {
+    grid-template-columns: 52px minmax(0, 1fr);
+  }
+
+  .setup-side {
+    padding-inline: 6px;
+  }
+
+  .setup-mark,
+  .rail li a,
+  .rail li span:not(.rail-mark) {
+    font-size: 0;
+  }
+
+  .plan-table th,
+  .plan-state {
+    white-space: normal;
+  }
+}

@@ -1,0 +1,167 @@
+// The guided setup (#483), in Chrome on the harness. First the UX prototype's count: eight clicks from the first
+// screen to the control room, on a computer with the tools whose gh signs in from a terminal while the setup waits
+// (`case=signedout`), each one a real mouse click on a control found by its role and name. The system's windows are
+// not clicks of the page, and the prototype has none: the harness's window says yes (`confirm=yes`). Then each case
+// where a step stops or says something of its own: no gh, the token without `project`, a tracker that has everything,
+// another login, another tracker, another configuration, a desk project to give, a read that fails, gh not confirmed;
+// and the probes' answer, which a window that says no leaves unwritten. The controls: the same eight clicks with the
+// window saying no never reach the control room, and the clean computer's tools let Continue through.
+import { messages } from "./messages.js";
+import { find, named } from "./roles.js";
+
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+let loads = 0;
+async function fresh(page, harness, route) {
+  loads += 1;
+  await page.goto(`${harness}?load=${loads}${route}`);
+  await page.waitFor(`document.documentElement.dataset.settled === ${JSON.stringify(route)}`);
+}
+
+/** Waits until the control `role` named `name` is in the page, and gives it; none after five seconds. */
+async function control(page, role, name) {
+  for (let waited = 0; waited < 5000; waited += 50) {
+    const node = await find(page, role, name);
+    if (node) return node;
+    await sleep(50);
+  }
+  return undefined;
+}
+
+/** A click of the mouse in the middle of `node`, as a person makes it. */
+async function click(page, node) {
+  const { model } = await page.send("DOM.getBoxModel", { backendNodeId: node.backendNodeId });
+  const [x1, y1, , , x3, y3] = model.content;
+  const at = { x: (x1 + x3) / 2, y: (y1 + y3) / 2 };
+  await page.send("DOM.scrollIntoViewIfNeeded", { backendNodeId: node.backendNodeId });
+  const { model: shown } = await page.send("DOM.getBoxModel", { backendNodeId: node.backendNodeId });
+  const [a, b, , , c, d] = shown.content;
+  Object.assign(at, { x: (a + c) / 2, y: (b + d) / 2 });
+  for (const type of ["mousePressed", "mouseReleased"]) {
+    await page.send("Input.dispatchMouseEvent", { type, x: at.x, y: at.y, button: "left", clickCount: 1 });
+  }
+}
+
+const hash = (page) => page.evaluate("location.hash");
+const text = (page) => page.evaluate(`document.querySelector(".setup-col")?.innerText.replace(/\\s+/g, " ") ?? ""`);
+const disabled = (page) => page.evaluate(`document.querySelector("[data-primary]")?.disabled === true`);
+
+/** The eight clicks on `route`: each control by its role and name, in order. What was clicked, and where it ended. */
+async function walk(page, harness, route, en) {
+  await fresh(page, harness, route);
+  const path = [
+    ["link", en["setup-begin"]],
+    ["link", en["setup-next"]],
+    ["button", en["setup-github-recheck"]],
+    ["link", en["setup-next"]],
+    ["apply", null],
+    ["link", en["setup-next"]],
+    ["button", en["setup-probes-refuse"]],
+    ["link", en["setup-finish-go"]],
+  ];
+  const clicked = [];
+  for (const [role, name] of path) {
+    const node = role === "apply" ? await applyButton(page) : await control(page, role, name);
+    if (!node) break;
+    await click(page, node);
+    clicked.push(node.name);
+    await sleep(120);
+  }
+  return { clicked, end: await hash(page), runs: await page.evaluate("JSON.stringify(window.harnessSetupRuns)") };
+}
+
+/** The tracker's apply, whose name holds its count: the primary button, once it offers to create. */
+async function applyButton(page) {
+  for (let waited = 0; waited < 5000; waited += 50) {
+    const label = await page.evaluate(`document.querySelector("button[data-primary]:not([disabled])")?.innerText.trim() ?? ""`);
+    if (label.startsWith("Create")) return find(page, "button", label);
+    await sleep(50);
+  }
+  return undefined;
+}
+
+export const setup = {
+  browser: true,
+  async run({ ui, page, harness }) {
+    const en = messages(ui, "en");
+    const errors = page.consoleErrors.length;
+    await page.send("Accessibility.enable");
+    await page.send("DOM.enable");
+    await page.send("DOM.getDocument", { depth: 0 });
+    const results = [];
+    const check = (name, ok, detail = "") => results.push([name, ok, detail]);
+
+    // Acceptance 1: eight clicks, as the prototype counts them.
+    const eight = await walk(page, harness, "#/setup/welcome?data=demo&lang=en&case=signedout&confirm=yes&programs=confirmed", en);
+    check("eight clicks from the first screen to the control room", eight.clicked.length === 8 && eight.end === "#/brief", `${eight.clicked.length}: ${eight.clicked.join(" → ")} · ${eight.end}`);
+    check("the eight clicks apply the plan and answer the probes, once each", eight.runs === JSON.stringify(["apply_plan", "refuse_probes"]), eight.runs);
+    check("the setup turns nothing on: no action asked of the controller", (await page.evaluate("JSON.stringify(window.harnessActed ?? [])")) === "[]");
+    const control8 = await walk(page, harness, "#/setup/welcome?data=demo&lang=en&case=signedout&programs=confirmed", en);
+
+    // No gh: the tools say where to get it, and Continue waits.
+    await fresh(page, harness, "#/setup/tools?data=demo&lang=en&case=nogh&programs=nogh");
+    check("without gh the tools say where to get it, and Continue waits", (await text(page)).includes(en["setup-tools-gh-where"]) && (await disabled(page)), await text(page));
+    await fresh(page, harness, "#/setup/tools?data=demo&lang=en&programs=confirmed");
+    const cleanTools = !(await disabled(page));
+
+    // The token without `project`: the command that adds it, and Continue waits.
+    await fresh(page, harness, "#/setup/github?data=demo&lang=en&case=noscope");
+    const scope = await page.evaluate(`document.querySelector(".setup-command code")?.textContent ?? ""`);
+    check("the token without project: the command that adds it, and Continue waits", scope === "gh auth refresh -s project" && (await disabled(page)), scope);
+
+    // A tracker that has everything: only this computer's configuration to write, after the window's yes.
+    await fresh(page, harness, "#/setup/tracker?data=demo&lang=en&case=existing&confirm=yes");
+    const writeConfig = await control(page, "button", en["setup-tracker-apply-config"]);
+    const allPresent = await page.evaluate(`[...document.querySelectorAll("tr[data-scope=tracker]")].every((row) => row.dataset.outcome === "present")`);
+    if (writeConfig) await click(page, writeConfig);
+    const onward = await control(page, "link", en["setup-next"]);
+    check("a tracker that has everything: nothing on GitHub, the configuration written, then Continue", allPresent && writeConfig !== undefined && onward !== undefined, `${named(writeConfig)} · ${named(onward)}`);
+
+    // What the guided setup leaves to the command line: another login, another tracker, another configuration.
+    for (const [kind, step, command] of [
+      ["login", "github", "regia init apply --owner example-org --repo tracker"],
+      ["other", "tracker", `regia init apply --owner example --repo tracker --project-title "${en["setup-cli-title"]}"`],
+      ["different", "tracker", "regia init derive --overwrite"],
+    ]) {
+      await fresh(page, harness, `#/setup/${step}?data=demo&lang=en&case=${kind}&confirm=yes`);
+      const shown = await page.evaluate(`[...document.querySelectorAll(".setup-command code")].map((code) => code.textContent).join(" | ")`);
+      const apply = await page.evaluate(`document.querySelector("button[data-primary]")?.innerText ?? ""`);
+      check(`${kind}: the setup stops, writes nothing and names the command`, shown.includes(command) && !apply.startsWith("Create") && (await page.evaluate("JSON.stringify(window.harnessSetupRuns)")) === "[]", `${shown} · ${apply}`);
+    }
+
+    // The desk project: read without one first, then with the suggestion, which the field shows.
+    await fresh(page, harness, "#/setup/tracker?data=demo&lang=en&case=desk");
+    const reads = await page.evaluate("JSON.stringify(window.harnessSetupReads)");
+    const field = await page.evaluate(`document.getElementById("setup-desk-id")?.value ?? null`);
+    check("the desk project: read without one, then with the suggestion, shown in its field", reads === JSON.stringify([null, en["setup-desk-suggested"]]) && field === en["setup-desk-suggested"], `${reads} · ${field}`);
+
+    // A read that fails, and gh not confirmed.
+    await fresh(page, harness, "#/setup/github?data=demo&lang=en&case=error");
+    check("a read that fails says so, with Read again", (await text(page)).includes(en["setup-read-failed"]) && (await find(page, "button", en["setup-retry"])) !== undefined, await text(page));
+    await fresh(page, harness, "#/setup/github?data=demo&lang=en&case=unconfirmed");
+    check("gh not confirmed: the setup does not start it and sends back to the tools", (await text(page)).includes(en["setup-missing-unconfirmed"]), await text(page));
+
+    // The probes: a window that says no writes nothing, and the step stays; with its yes, on to the end.
+    await fresh(page, harness, "#/setup/services?data=demo&lang=en");
+    const grant = await control(page, "button", en["setup-probes-grant"]);
+    if (grant) await click(page, grant);
+    await sleep(150);
+    const declined = await page.evaluate(`document.querySelector("[data-said]")?.dataset.said ?? null`);
+    check("the probes: a window that says no writes nothing, and the step stays", declined === "declined" && (await hash(page)).startsWith("#/setup/services"), `${declined} ${await hash(page)}`);
+    await fresh(page, harness, "#/setup/services?data=demo&lang=en&confirm=yes");
+    const yes = await control(page, "button", en["setup-probes-grant"]);
+    if (yes) await click(page, yes);
+    await page.waitFor(`location.hash.startsWith("#/setup/finish")`, 3000).catch(() => {});
+    check("the probes allowed: written after the window's yes, then the end", (await hash(page)).startsWith("#/setup/finish") && (await page.evaluate("JSON.stringify(window.harnessSetupRuns)")) === '["grant_probes"]', await hash(page));
+
+    const caught = control8.end !== "#/brief" && cleanTools;
+    for (const [name, ok, detail] of results) console.log(`${ok ? "ok " : "NO "} ${name}${detail ? `  → ${detail}` : ""}`);
+    const failed = results.filter(([, ok]) => !ok).length;
+    console.log(`setup checks: ${results.length}; failed: ${failed}`);
+    console.log(`negative control, the eight clicks with the window saying no, and the clean tools: ${caught ? "caught" : "NOT CAUGHT"} (ended at ${control8.end} after ${control8.clicked.length} clicks; clean Continue ${cleanTools ? "enabled" : "disabled"})`);
+    const newErrors = page.consoleErrors.slice(errors);
+    console.log(`errors in the console: ${newErrors.length}`);
+    for (const error of [...new Set(newErrors)].slice(0, 10)) console.log(`  ${error}`);
+    return failed === 0 && caught && newErrors.length === 0;
+  },
+};

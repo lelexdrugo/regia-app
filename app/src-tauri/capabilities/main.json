@@ -39,6 +39,8 @@
     "allow-get-programs",
     "allow-confirm-programs",
     "allow-get-dailies-file",
-    "allow-get-github"
+    "allow-get-github",
+    "allow-get-setup-status",
+    "allow-run-setup-step"
   ]
 }

@@ -1,5 +1,7 @@
 ### The guided setup and the tracker's plan.
 
+## The guided setup (#483): six steps, before the control room. Written for someone who has never seen the app.
+
 setup-steps = Passi del setup
 setup-step-welcome = Lingua
 setup-step-tools = Strumenti
@@ -10,50 +12,70 @@ setup-step-finish = Fine
 setup-back = Indietro
 setup-next = Continua
 setup-begin = Comincia
+setup-retry = Rileggi
+setup-reading = Leggo questo computer e il tuo account GitHub…
+setup-read-failed = Il setup non è riuscito a leggere ciò che gli serve.
 setup-welcome-title = Prepariamo { -product }
-setup-welcome-lead = Qui decidi che cosa fanno gli agenti sui tuoi progetti e rivedi come ci sono arrivati. Prima servono pochi controlli su questa macchina.
+setup-welcome-lead = Qui decidi che cosa fanno gli agenti sui tuoi progetti e rivedi come ci sono arrivati. Prima servono pochi controlli su questo computer.
 setup-language = Lingua dell'app
+setup-density-question = Quanto spesso userai l'app?
+setup-density-often = Più volte al giorno: compatta, più cose in ogni schermata
+setup-density-sometimes = Ogni tanto: comoda, più spazio intorno alle cose
+setup-density-help = Puoi cambiarla dopo, nelle Impostazioni.
 setup-promise-time = Circa 3 minuti.
-setup-promise-nowrite = Non scrive niente su GitHub prima che tu abbia visto l'elenco.
-setup-promise-secrets = I token restano in gh e nel portachiavi del sistema, mai in un file.
-setup-tools-title = Che cosa c'è su questa macchina
-setup-tools-lead = Ho cercato gli strumenti che servono. Orca è facoltativa.
-setup-tools-lead-missing = Manca gh, il programma che parla con GitHub. Installalo, poi ricontrolla: gli altri restano come sono.
-setup-tools-gh-missing = Non trovato nel PATH
-setup-tools-gh-install = Scarica gh
-setup-tools-orca = Trovata: le sessioni si apriranno lì
-setup-tools-orca-none = Non trovata: gli agenti partiranno senza interfaccia
+setup-promise-nowrite = Non scrive niente, né su GitHub né su questo computer, prima che tu abbia visto l'elenco e detto di sì.
+setup-promise-secrets = Le sonde dell'uso leggono i token di accesso di Claude Code, per ogni account in uso su questo computer (la cartella predefinita, quella di CLAUDE_CONFIG_DIR e i profili di Orca), e quello di Codex. Li mandano solo ai loro endpoint, per leggere la quota. Non li rinnovano e non li scrivono da nessuna parte. Partono solo se le permetti.
+setup-tools-title = Che cosa c'è su questo computer
+setup-tools-lead = Sono i programmi che l'app avvia per te. Serve gh; gli altri sono facoltativi.
+setup-tools-lead-missing = Manca gh, il programma che parla con GitHub. Installalo, poi ricontrolla.
+setup-tools-gh-where = Installa gh da cli.github.com, poi ricontrolla. Gli altri restano come sono.
 setup-tools-recheck = Ricontrolla
 setup-tools-blocked = Serve gh per continuare.
-setup-github-title = Accedi a GitHub
-setup-github-lead = Il tracker vive su GitHub. L'accesso passa da gh e dal tuo browser: l'app non vede mai la password.
-setup-github-done = Accesso fatto. Il token resta a gh.
-setup-github-code = Copia questo codice e incollalo nella pagina che si apre.
-setup-github-open = Apri GitHub nel browser
-setup-github-note = Questa schermata prosegue da sola quando GitHub conferma.
-setup-github-as = accesso come { $who }
-setup-github-scope-ok = repo, project
-setup-github-scope-missing = manca project: rilancia gh auth refresh -s project
+setup-tools-codex = Se usi Codex, è consigliata la versione 0.180.0 o più recente. Con una più vecchia funziona, ma ogni agente che avvia parte due volte.
+setup-github-title = Il tuo account GitHub
+setup-github-lead = Il tracker vive su GitHub. L'app ci arriva attraverso gh, con il tuo account: non vede mai né la tua password né il tuo token.
+setup-github-done = gh ha fatto l'accesso. Il token resta a gh.
+setup-github-account = Account
+setup-github-run-login = gh non ha fatto l'accesso. Lancia questo comando in un terminale, poi ricontrolla:
+setup-github-run-refresh = Al tuo token manca un permesso che serve al setup. Lancia questo comando in un terminale, poi ricontrolla:
+setup-github-terminal = Il comando apre il browser per l'accesso. L'app non lo lancia al posto tuo.
+setup-github-recheck = Ricontrolla
+setup-github-blocked = Fai l'accesso con gh per continuare.
+setup-cli-lead = Il setup guidato si ferma qui, e non scrive niente. Fai questo passo dalla riga di comando:
+setup-cli-title = il titolo del tuo Project
 setup-tracker-title = Il tracker su GitHub
+setup-tracker-for = Il tracker:
 setup-tracker-lead = { $n ->
-        [one] Manca { $n } cosa: eccola, prima di toccarla.
-       *[other] Mancano { $n } cose: { $create } le creo io, { $install } la installo, { $manual } tocca a te. Non succede niente finché non confermi, e il repo nasce privato.
+        [one] Manca una cosa. Eccola, prima di scrivere qualunque cosa.
+       *[other] Mancano { $n } cose. Eccole, prima di scrivere qualunque cosa. Il repo nasce privato.
     }
-setup-tracker-lead-existing = Il tracker esiste già. Lo uso così com'è: nessuna scrittura.
-setup-tracker-lead-error = Non posso leggere il tracker: il token non ha il permesso project. Nulla è stato scritto.
-setup-tracker-dry = Mostra i comandi che lancerei
+setup-tracker-lead-existing = Il tracker { $repo } ha già tutto. Niente da scrivere.
+setup-tracker-lead-unchecked = Il tracker si legge quando gh ha fatto l'accesso.
+setup-tracker-lead-cli = Questo tracker chiede un passo che il setup guidato non fa.
+setup-tracker-lead-blocked = Qualcosa nell'elenco ferma il setup. Non scrive niente finché non è risolto.
+setup-tracker-where = Dove scriverà
+setup-place-tracker = Su GitHub, in { $repo }: { $n ->
+        [one] una scrittura
+       *[other] { $n } scritture
+    }
+setup-place-folder = Su questo computer, una copia della skill che gli agenti leggono, in
+setup-place-file = Su questo computer, il file
 setup-tracker-apply = { $n ->
         [one] Crea { $n } cosa e installa la skill
        *[other] Crea { $n } cose e installa la skill
     }
-setup-tracker-applied = { $n ->
-        [one] Creata { $n } cosa. Il piano rilanciato è pulito.
-       *[other] Create { $n } cose. Il piano rilanciato è pulito.
-    }
-setup-tracker-fix = Rilancia gh auth refresh -s project, poi torna qui.
+setup-tracker-apply-local = Installa la skill e scrivi la configurazione
+setup-tracker-apply-config = Scrivi la configurazione su questo computer
+setup-tracker-confirm-note = Prima di scrivere, il sistema ti chiede di confermare.
+setup-tracker-applied = Scritto. Il piano, riletto, non trova niente che manchi.
+setup-tracker-fix = Risolvi ciò che dice l'elenco, poi ricontrolla.
+setup-desk-label = Il tuo progetto scrivania
+setup-desk-help = Il progetto dove vanno le idee prima di avere un progetto loro. La skill che gli agenti leggono lo nomina. Solo lettere, cifre, - _ e .
+setup-desk-suggested = scrivania
+setup-desk-invalid = Il nome di un progetto ha solo lettere, cifre, - _ e ., non comincia con - e ha al più 64 caratteri.
 plan-scope-environment = Ambiente
 plan-scope-tracker = Tracker
-plan-scope-local = Su questa macchina
+plan-scope-local = Su questo computer
 plan-scope-manual = A mano
 plan-outcome-present = presente
 plan-outcome-missing = manca
@@ -63,29 +85,61 @@ plan-action-create = da creare
 plan-action-update = da aggiornare
 plan-action-manual = a mano
 plan-action-install = da installare
-plan-gh-ok = autenticato, con i permessi repo e project
-plan-repo = il repo delle issue, privato
-plan-project = la bacheca degli stati
-plan-status = il campo Status con 7 stati
-plan-label-goal = l'etichetta dell'Obiettivo di un progetto
-plan-label-draft = segnaposto: spec da scrivere
-plan-label-ready = spec completa, eseguibile se approvata
-plan-label-parked = fuori dall'arretrato da scodare
-plan-label-session = il memo propone una sessione con te
-plan-skill = la skill che gli agenti leggono
-plan-views = le viste del Project non si creano via API: vanno fatte una volta a mano
-plan-scope = non leggibile: manca il permesso project
 setup-services-title = Con quali agenti lavori
-setup-services-lead = Il principale è quello che l'orchestratore fa partire. Lo cambi quando vuoi dalle impostazioni.
-setup-finish-title = È tutto pronto, tranne una cosa
-setup-finish-lead = La sala di regia è aperta. Le viste del Project sono l'unico passo a mano, e puoi farlo anche dopo.
-setup-finish-tracker = repo privato, bacheca e stati creati
-setup-finish-skill = installata per Claude e Codex
+setup-services-lead = Il principale è l'agente che l'orchestratore fa partire. Lo cambi quando vuoi dalle Impostazioni.
+setup-probes-question = L'app può leggere la quota degli agenti?
+setup-probes-why = Con le sonde dell'uso, l'app mostra quanta quota resta a ogni agente, e non fa partire lavoro quando sta finendo.
+setup-probes-no = Se dici di no, nessuna sonda parte e nessun token viene letto. La quota appare allora come non misurata.
+setup-probes-grant = Sì, permetti le sonde
+setup-probes-refuse = No, non ora
+setup-probes-granted = La tua risposta: le sonde sono permesse.
+setup-probes-refused = La tua risposta: le sonde non sono permesse.
+setup-probes-blocked = Rispondi alla domanda sulle sonde per continuare.
+setup-controller-title = Il controller resta spento
+setup-controller-text = Il controller è la parte che fa partire gli agenti da sola, giro dopo giro. Il setup non lo accende. Lo accendi tu dalla Console, quando vuoi che gli agenti lavorino senza di te.
+setup-finish-title = È tutto pronto
+setup-finish-title-pending = Ci siamo quasi
+setup-finish-lead = La sala di regia è pronta. Resta un passo a te, e puoi farlo dopo.
+setup-finish-lead-pending = Un passo prima di questo non è ancora fatto.
+setup-finish-step-done = fatto
+setup-finish-step-open = non ancora fatto
+setup-finish-step-go = Vai al passo
 setup-finish-views = Viste del Project
-setup-finish-views-open = Apri il Project
+setup-finish-controller = Il controller è spento. Lo accendi dalla Console.
 setup-finish-go = Apri la sala di regia
-setup-tools-found = { $version }: trovato
-setup-tools-signed-in = { $version }: trovato, accesso fatto
+setup-missing-unchecked = Si controlla dopo il passo «{ $step }».
+setup-missing-program = { $program } non si trova su questo computer.
+setup-missing-unconfirmed = gh non è ancora confermato, quindi l'app non lo avvia. Torna a Strumenti e confermalo.
+setup-missing-plan = Non è stato possibile leggere il piano.
+setup-missing-item = Manca: { $item }.
+setup-missing-login = gh ha fatto l'accesso come { $login }, e il tracker è di { $owner }. Il setup guidato scrive solo su un tracker dell'account con cui gh ha fatto l'accesso.
+setup-missing-configuration = La configurazione di questo computer non si legge. Il setup non ci scrive sopra.
+setup-missing-local-different = La configurazione di questo computer nomina un altro tracker. Il setup non la sostituisce.
+setup-missing-local-to-write = La configurazione di questo computer si scrive dopo il tracker.
+setup-missing-settings = Le impostazioni degli agenti non si leggono. Il setup non ci scrive sopra.
+setup-missing-probes = La domanda sulle sonde dell'uso non ha ancora una risposta.
+setup-missing-other-tracker = Il tracker trovato non è quello con cui questo computer è configurato: un altro Project, o uno con un altro titolo.
+setup-run-done = Scritto.
+setup-run-nothing = Niente da scrivere.
+setup-run-declined = Niente scritto: la finestra del sistema non ha avuto un sì.
+setup-run-changed = Niente scritto: il tracker è cambiato da quando hai visto l'elenco. Ecco l'elenco riletto.
+setup-run-blocked = Niente scritto: l'elenco dice che cosa lo ferma.
+setup-run-failed = La scrittura si è fermata: { $reason }
+setup-run-unread = Il setup non ha ancora letto questo computer.
+setup-run-write-failed = una scrittura non è riuscita ({ $item })
+setup-confirm-apply-title = Scrivere ciò che il setup ha trovato mancante?
+setup-confirm-apply-intro = Il setup scriverà:
+setup-confirm-grant-title = Permettere le sonde dell'uso?
+setup-confirm-grant-intro = Le sonde leggeranno i token di accesso degli agenti, solo per chiedere la quota ai loro endpoint. La tua risposta si scrive in:
+setup-confirm-refuse-title = Spegnere le sonde dell'uso?
+setup-confirm-refuse-intro = Nessuna sonda partirà e nessun token sarà letto. La tua risposta si scrive in:
+setup-confirm-tracker = • su GitHub, nel tracker { $repo }: { $n ->
+        [one] una scrittura
+       *[other] { $n } scritture
+    }
+setup-confirm-folder = • la skill che gli agenti leggono, in { $path }
+setup-confirm-file = • il file { $path }
+setup-confirm-after = Se dici di no, non si scrive niente.
 
 ## `init plan` and `init derive` in the terminal: the detail of each item of the plan, in the prototype's words, and
 ## the lines of the text. A message takes one variable at most: the code joins the parts of a detail. A repo is

@@ -23,6 +23,8 @@ pub struct AppInfo {
     pub smoke: bool,
     /// The host app of the sessions is on this machine (#478): its sessions and its setting are offered.
     pub host: bool,
+    /// This machine has a tracker's configuration, readable or not (#483): without one the app opens the guided setup.
+    pub configured: bool,
 }
 
 /// What a check for updates found (`check_for_update`, #812, #834). The webview hears no URL, no manifest and no
@@ -1275,6 +1277,11 @@ pub(crate) mod tests {
         SessionView, TranscriptSource,
     };
     use crate::settings::{Density, Direction, HostTabs, LanguageTag, Settings, SettingsChange};
+    use crate::setup::{
+        ItemAction, ItemOutcome, ItemScope, ProbesAnswer, SetupAnswer, SetupItemView, SetupMissing,
+        SetupOutcome, SetupPlaceView, SetupStep, SetupStepName, SetupStepView, SetupTrackerView,
+        SetupView,
+    };
 
     const HEADER: &str = "// Generated from app/src-tauri/src/ipc.rs by its tests: do not edit by hand.\n\
                           // After changing a type: cargo test -p regia-app -- --ignored write_bindings\n";
@@ -1398,6 +1405,20 @@ pub(crate) mod tests {
             AccountState::decl(&config),
             TrackerState::decl(&config),
             GithubView::decl(&config),
+            SetupStepName::decl(&config),
+            ItemScope::decl(&config),
+            ItemOutcome::decl(&config),
+            ItemAction::decl(&config),
+            SetupItemView::decl(&config),
+            SetupMissing::decl(&config),
+            SetupStepView::decl(&config),
+            SetupPlaceView::decl(&config),
+            SetupTrackerView::decl(&config),
+            ProbesAnswer::decl(&config),
+            SetupView::decl(&config),
+            SetupStep::decl(&config),
+            SetupOutcome::decl(&config),
+            SetupAnswer::decl(&config),
         ];
         let mut out = HEADER.to_owned();
         for declaration in declarations {

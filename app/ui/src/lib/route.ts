@@ -1,7 +1,7 @@
 // Where the app is: the address after #, and nothing else. The sidebar, the keyboard and a reload agree on it,
 // and a query after ? is left to whoever wrote it (the harness's fixtures).
 
-export const SECTIONS = ["brief", "daily", "moviola", "console", "settings", "idea", "session"] as const;
+export const SECTIONS = ["brief", "daily", "moviola", "console", "settings", "idea", "session", "setup"] as const;
 export type Section = (typeof SECTIONS)[number];
 
 /** Where the session screen was opened from (#439/D24): its back link returns there. A closed set. */
@@ -13,8 +13,14 @@ export type From = (typeof FROMS)[number];
 export const SETTINGS_AREAS = ["general", "services", "projects", "budget", "dailies", "programs", "github"] as const;
 export type SettingsArea = (typeof SETTINGS_AREAS)[number];
 
+/** The steps of the guided setup (#483), in their order, as the prototype names them in its addresses. */
+export const SETUP_STEPS = ["welcome", "tools", "github", "tracker", "services", "finish"] as const;
+export type SetupStepId = (typeof SETUP_STEPS)[number];
+
 export interface Route {
   section: Section;
+  /** Only for the guided setup: the step shown. */
+  step: SetupStepId | null;
   /** Only for the settings: the area shown. */
   area: SettingsArea | null;
   /** Only for the moviola: the project whose lanes are shown, or none for the portfolio. */
@@ -53,6 +59,7 @@ export function parse(hash: string): Route {
   const [first, second, third] = path.split("/");
   const section: Section = known(SECTIONS, first) ? first : "brief";
   const area = section === "settings" ? (known(SETTINGS_AREAS, second) ? second : SETTINGS_AREAS[0]) : null;
+  const step = section === "setup" ? (known(SETUP_STEPS, second) ? second : SETUP_STEPS[0]) : null;
   const project = section === "moviola" && second !== undefined && PROJECT.test(second) ? second : null;
   const moment = project !== null && third !== undefined && PROJECT.test(third) ? third : null;
   const params = new URLSearchParams(search);
@@ -60,7 +67,7 @@ export function parse(hash: string): Route {
   const lane = only("lane");
   const task = (section === "brief" || section === "daily" || section === "session") && second !== undefined && TASK.test(second) ? Number(second) : null;
   const from = section === "session" && known(FROMS, params.get("from") ?? undefined) ? (params.get("from") as From) : null;
-  return { section, area, project, moment, query: only("q"), filters: only("filters"), hide: only("hide"), lane: lane !== null && PROJECT.test(lane) ? lane : null, task, from };
+  return { section, step, area, project, moment, query: only("q"), filters: only("filters"), hide: only("hide"), lane: lane !== null && PROJECT.test(lane) ? lane : null, task, from };
 }
 
 export function href(section: Section): string {
@@ -98,6 +105,11 @@ export function backHref(from: From | null, number: number): string {
   }
 }
 
+/** A step of the guided setup. */
+export function setupHref(step: SetupStepId): string {
+  return `#/setup/${step}`;
+}
+
 export function projectHref(project: string): string {
   return `#/moviola/${project}`;
 }
@@ -105,6 +117,7 @@ export function projectHref(project: string): string {
 export function same(a: Route, b: Route): boolean {
   return (
     a.section === b.section &&
+    a.step === b.step &&
     a.area === b.area &&
     a.project === b.project &&
     a.moment === b.moment &&

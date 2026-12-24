@@ -31,6 +31,9 @@ import type {
   SessionView,
   Settings,
   SettingsChange,
+  SetupAnswer,
+  SetupStep,
+  SetupView,
   TaskDetailView,
   TranscriptSource,
   UpdateCheck,
@@ -222,4 +225,15 @@ export function getGithub(): Promise<GithubView> {
 /** Opens the dailies' chat now, never over one still open. */
 export function startDailies(): Promise<DailiesStart> {
   return invoke<DailiesStart>("start_dailies");
+}
+
+/** The guided setup as the core reads it (#483), with the desk project's id when the field gives one. The core keeps
+ * the state it read: the next step is checked against it. Rejects with the core's error, as text. */
+export function getSetupStatus(desk: string | null = null): Promise<SetupView> {
+  return invoke<SetupView>("get_setup_status", { desk });
+}
+
+/** A step of the setup: one value of a closed list. What it would write is asked first in the system's own window. */
+export function runSetupStep(step: SetupStep): Promise<SetupAnswer> {
+  return invoke<SetupAnswer>("run_setup_step", { step_id: step });
 }

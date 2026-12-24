@@ -14,9 +14,11 @@
     source: LeversSource;
     /** The read is in, and drawn. */
     ondrawn?: (() => void) | undefined;
+    /** Each read of the programs, for a screen that depends on them (the setup's tools, #483). */
+    onview?: ((view: ProgramsView) => void) | undefined;
   }
 
-  let { strings, source, ondrawn }: Props = $props();
+  let { strings, source, ondrawn, onview }: Props = $props();
 
   let view = $state<ProgramsView | null>(null);
   let failed = $state<string | null>(null);
@@ -28,7 +30,10 @@
   onMount(() => {
     source
       .programs()
-      .then((read) => (view = read))
+      .then((read) => {
+        view = read;
+        onview?.(read);
+      })
       .catch((error: unknown) => (failed = String(error)))
       .finally(() => void tick().then(() => ondrawn?.()));
   });
@@ -60,6 +65,7 @@
     try {
       const answer = await source.confirmPrograms();
       view = answer.programs;
+      onview?.(answer.programs);
       answered =
         answer.outcome === "declined"
           ? { kind: "failed", text: strings.message("settings-programs-declined") }

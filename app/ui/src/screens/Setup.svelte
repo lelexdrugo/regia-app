@@ -1,0 +1,477 @@
+<script lang="ts">
+  // The guided setup (#483): the first minute after installing, in the prototype's six steps, as a room of its own
+  // with no sidebar. It writes nothing before the user has seen the list: the core reads the state and keeps it, and
+  // each write is one value of a closed list that the core asks about in the system's own window first. The programs
+  // and the principal are the settings' own areas, so each has one way to change.
+  import { tick, untrack } from "svelte";
+
+  import type { Density, LanguageTag, ProgramsView, Settings as Saved, SettingsChange, SetupAnswer, SetupItemView, SetupStep, SetupView } from "../lib/bindings";
+  import type { Catalog } from "../lib/i18n";
+  import type { LeversSource } from "../lib/levers";
+  import type { Look } from "../lib/look";
+  import { SETUP_STEPS, type SetupStepId, setupHref } from "../lib/route";
+  import { ghCommand, itemsIn, leftToTheCommandLine, missingText, reasons, type SetupSource, stepOf } from "../lib/setup";
+  import LanguageSwitch from "../shell/LanguageSwitch.svelte";
+  import Programs from "./settings/Programs.svelte";
+  import Services from "./settings/Services.svelte";
+
+  interface Props {
+    strings: Catalog;
+    catalogFor: (language: LanguageTag) => Catalog;
+    product: string;
+    step: SetupStepId;
+    look: Look;
+    onlook: (change: Partial<Look>) => void;
+    onlanguage: (language: LanguageTag) => void;
+    source: SetupSource;
+    /** The settings' areas the setup shows: the programs, and the agents' services with the principal. */
+    levers: LeversSource | null;
+    save: (change: SettingsChange) => Promise<Saved>;
+    /** The setup's main element, for the shell's focus and skip link. */
+    main?: HTMLElement | undefined;
+    onsettled?: (() => void) | undefined;
+  }
+
+  let { strings, catalogFor, product, step, look, onlook, onlanguage, source, levers, save, main = $bindable(), onsettled }: Props = $props();
+
+  const READS: readonly SetupStepId[] = ["github", "tracker", "services", "finish"];
+  const SCOPES: readonly SetupItemView["scope"][] = ["environment", "tracker", "local", "manual"];
+  const DENSITIES: { density: Density; key: string }[] = [
+    { density: "compact", key: "setup-density-often" },
+    { density: "comfortable", key: "setup-density-sometimes" },
+  ];
+
+  let view = $state<SetupView | null>(null);
+  let reading = $state(false);
+  let failed = $state<string | null>(null);
+  // The desk project's id: the catalog's suggestion until the user writes another.
+  let desk = $state(untrack(() => strings.message("setup-desk-suggested")));
+  let programs = $state<ProgramsView | null>(null);
+  let programsKey = $state(0);
+  let running = $state<SetupStep | null>(null);
+  let said = $state<{ outcome: SetupAnswer["outcome"]; text: string } | null>(null);
+
+  const at = $derived(SETUP_STEPS.indexOf(step));
+  const ghFound = $derived(programs === null ? null : programs.programs.some((row) => row.name === "gh" && row.state !== "not_found"));
+  const current = $derived(stepOf(view, step));
+
+  /** Reads the state; without a desk project first, so the installed copies' one holds, and with the suggestion only
+   * when the skill needs one. */
+  async function read(given: string | null): Promise<void> {
+    reading = true;
+    failed = null;
+    try {
+      let next = await source.status(given);
+      if (given === null && next.needs_desk) {
+        next = await source.status(desk);
+      }
+      view = next;
+    } catch (error) {
+      failed = String(error);
+    } finally {
+      reading = false;
+    }
+  }
+
+  async function arrive(to: SetupStepId): Promise<void> {
+    said = null;
+    if (READS.includes(to) && view === null && !reading) {
+      await read(null);
+    }
+    if (to === "tools" && levers) {
+      return; // The programs' area says when it has drawn.
+    }
+    await tick();
+    onsettled?.();
+  }
+
+  $effect(() => {
+    const to = step;
+    untrack(() => void arrive(to));
+  });
+
+  async function again(): Promise<void> {
+    said = null;
+    await read(view?.desk ?? null);
+    await tick();
+    onsettled?.();
+  }
+
+  async function changeDesk(): Promise<void> {
+    said = null;
+    await read(desk.trim());
+  }
+
+  function outcomeText(answer: SetupAnswer): string {
+    switch (answer.outcome) {
+      case "done":
+        return strings.message("setup-run-done");
+      case "nothing":
+        return strings.message("setup-run-nothing");
+      case "declined":
+        return strings.message("setup-run-declined");
+      case "changed":
+        return strings.message("setup-run-changed");
+      case "blocked":
+        return strings.message("setup-run-blocked");
+      case "failed":
+        return strings.message("setup-run-failed", { reason: answer.reason ?? "" });
+    }
+  }
+
+  /** Runs `which`, then goes to `next` when it wrote, or had nothing to write. */
+  async function run(which: SetupStep, next: SetupStepId | null): Promise<void> {
+    running = which;
+    said = null;
+    try {
+      const answer = await source.run(which);
+      view = answer.view;
+      said = { outcome: answer.outcome, text: outcomeText(answer) };
+      if (next !== null && (answer.outcome === "done" || answer.outcome === "nothing")) {
+        location.hash = setupHref(next);
+      }
+    } catch (error) {
+      said = { outcome: "failed", text: strings.message("setup-run-failed", { reason: String(error) }) };
+    } finally {
+      running = null;
+    }
+  }
+
+  function owner(): string {
+    return view?.tracker?.repo.split("/")[0] ?? "";
+  }
+
+  function repo(): string {
+    return view?.tracker?.repo.split("/").slice(1).join("/") ?? "";
+  }
+
+  /** The command line that does what the guided setup leaves to it (#928/V4). */
+  function commandLine(): string {
+    if (!view) return "";
+    const missing = view.steps.flatMap((s) => s.missing);
+    if (missing.some((m) => m.kind === "local_different")) {
+      return `${product} init derive --overwrite`;
+    }
+    const title = missing.some((m) => m.kind === "other_tracker") ? ` --project-title "${strings.message("setup-cli-title")}"` : "";
+    return `${product} init apply --owner ${owner()} --repo ${repo()}${title}`;
+  }
+
+  const ghItem = $derived(view?.items.find((item) => item.scope === "environment") ?? null);
+  const signInCommand = $derived(ghItem && ghItem.outcome !== "present" ? ghCommand(ghItem.detail) : null);
+  const applyLabel = $derived(
+    view === null
+      ? ""
+      : view.writes.length > 0
+        ? strings.message("setup-tracker-apply", { n: view.writes.length })
+        : strings.message(view.places.some((place) => place.kind === "folder") ? "setup-tracker-apply-local" : "setup-tracker-apply-config"),
+  );
+  const toApply = $derived(view !== null && view.can_apply && view.places.length > 0);
+  const viewsItem = $derived(view?.items.find((item) => item.scope === "manual") ?? null);
+
+  function pill(outcome: SetupItemView["outcome"]): string {
+    return { present: "positive", missing: "neutral", different: "accent", error: "negative" }[outcome];
+  }
+</script>
+
+<div class="setup" data-setup={reading ? "reading" : failed !== null ? "failed" : view ? "ready" : "idle"} data-step={step}>
+  <aside class="setup-side">
+    <span class="setup-mark" data-raw>{product}</span>
+    <ol class="rail" aria-label={strings.message("setup-steps")}>
+      {#each SETUP_STEPS as id, index (id)}
+        {@const done = index < at || (stepOf(view, id)?.done ?? false)}
+        <li class:now={index === at} class:done aria-current={index === at ? "step" : undefined}>
+          <span class="rail-mark" aria-hidden="true">{done && index !== at ? "✓" : index + 1}</span>
+          {#if index <= at}
+            <a href={setupHref(id)}>{strings.message(`setup-step-${id}`)}</a>
+          {:else}
+            <span>{strings.message(`setup-step-${id}`)}</span>
+          {/if}
+        </li>
+      {/each}
+    </ol>
+  </aside>
+  <main class="setup-main" id="main" tabindex="-1" bind:this={main}>
+    <div class="setup-col">
+      {#if step === "welcome"}
+        <h1 tabindex="-1">{strings.message("setup-welcome-title")}</h1>
+        <p class="lead">{strings.message("setup-welcome-lead")}</p>
+        <section class="field-group" aria-labelledby="setup-language">
+          <h2 id="setup-language" class="field-label">{strings.message("setup-language")}</h2>
+          <LanguageSwitch {strings} {catalogFor} name="setup-language" labelledby="setup-language" {onlanguage} />
+        </section>
+        <section class="field-group" aria-labelledby="setup-density">
+          <h2 id="setup-density" class="field-label">{strings.message("setup-density-question")}</h2>
+          <div class="choices" role="radiogroup" aria-labelledby="setup-density">
+            {#each DENSITIES as choice (choice.density)}
+              <label class="choice">
+                <input type="radio" name="setup-density" value={choice.density} checked={look.density === choice.density} onchange={() => onlook({ density: choice.density })} />
+                <span>{strings.message(choice.key)}</span>
+              </label>
+            {/each}
+          </div>
+          <p class="note">{strings.message("setup-density-help")}</p>
+        </section>
+        <ul class="promises">
+          <li>{strings.message("setup-promise-time")}</li>
+          <li>{strings.message("setup-promise-nowrite")}</li>
+          <li>{strings.message("setup-promise-secrets")}</li>
+        </ul>
+        <footer class="setup-foot">
+          <span></span>
+          <span class="setup-note"></span>
+          <a class="btn primary" data-primary href={setupHref("tools")}>{strings.message("setup-begin")}</a>
+        </footer>
+      {:else if step === "tools"}
+        <h1 tabindex="-1">{strings.message("setup-tools-title")}</h1>
+        <p class="lead">{strings.message(ghFound === false ? "setup-tools-lead-missing" : "setup-tools-lead")}</p>
+        {#if levers}
+          {#key programsKey}
+            <Programs {strings} source={levers} onview={(read) => (programs = read)} ondrawn={() => onsettled?.()} />
+          {/key}
+        {/if}
+        {#if ghFound === false}
+          <p class="warning">{strings.message("setup-tools-gh-where")}</p>
+          <p><button type="button" class="btn quiet" onclick={() => (programsKey += 1)}>{strings.message("setup-tools-recheck")}</button></p>
+        {/if}
+        <p class="note">{strings.message("setup-tools-codex")}</p>
+        <footer class="setup-foot">
+          <a class="btn" href={setupHref("welcome")}>{strings.message("setup-back")}</a>
+          <span class="setup-note">{ghFound === false ? strings.message("setup-tools-blocked") : ""}</span>
+          {#if ghFound === false}
+            <button type="button" class="btn primary" data-primary disabled>{strings.message("setup-next")}</button>
+          {:else}
+            <a class="btn primary" data-primary href={setupHref("github")}>{strings.message("setup-next")}</a>
+          {/if}
+        </footer>
+      {:else}
+        {#if step === "github"}
+          <h1 tabindex="-1">{strings.message("setup-github-title")}</h1>
+          <p class="lead">{strings.message(current?.done ? "setup-github-done" : "setup-github-lead")}</p>
+        {:else if step === "tracker"}
+          <h1 tabindex="-1">{strings.message("setup-tracker-title")}</h1>
+        {:else if step === "services"}
+          <h1 tabindex="-1">{strings.message("setup-services-title")}</h1>
+          <p class="lead">{strings.message("setup-services-lead")}</p>
+        {:else}
+          <h1 tabindex="-1">{strings.message(current?.done ? "setup-finish-title" : "setup-finish-title-pending")}</h1>
+          <p class="lead">{strings.message(current?.done ? "setup-finish-lead" : "setup-finish-lead-pending")}</p>
+        {/if}
+
+        {#if reading}
+          <p class="note" role="status">{strings.message("setup-reading")}</p>
+        {:else if failed !== null}
+          <p class="warning" role="alert">{strings.message("setup-read-failed")} <span data-raw>{failed}</span></p>
+          <p><button type="button" class="btn" onclick={again}>{strings.message("setup-retry")}</button></p>
+        {/if}
+
+        {#if view && !reading}
+          {#if step === "github"}
+            {#if ghItem && ghItem.outcome === "present"}
+              <ul class="checks">
+                <li class="check">
+                  <span class="check-mark ok" aria-hidden="true">✓</span>
+                  <span class="check-body"><b>{strings.message("setup-github-account")}</b><span class="faint" data-raw>{ghItem.detail}</span></span>
+                </li>
+              </ul>
+            {/if}
+            {#each reasons(view, current) as missing, index (index)}
+              {@const words = missingText(missing, strings)}
+              <div class="setup-missing" data-missing={missing.kind}>
+                <p>{words.text}</p>
+                {#if words.raw}<p class="faint" data-raw>{words.raw}</p>{/if}
+              </div>
+            {/each}
+            {#if signInCommand}
+              <div class="setup-command">
+                <p>{strings.message(ghItem?.outcome === "missing" || ghItem?.outcome === "error" ? "setup-github-run-login" : "setup-github-run-refresh")}</p>
+                <code class="selectable" data-raw>{signInCommand}</code>
+                <p class="note">{strings.message("setup-github-terminal")}</p>
+              </div>
+            {/if}
+            {#if !current?.done}
+              <p><button type="button" class="btn" data-again onclick={again}>{strings.message("setup-github-recheck")}</button></p>
+            {/if}
+            {#if leftToTheCommandLine(view)}
+              <div class="setup-command">
+                <p>{strings.message("setup-cli-lead")}</p>
+                <code class="selectable" data-raw>{commandLine()}</code>
+              </div>
+            {/if}
+            <footer class="setup-foot">
+              <a class="btn" href={setupHref("tools")}>{strings.message("setup-back")}</a>
+              <span class="setup-note">{current?.done ? "" : strings.message("setup-github-blocked")}</span>
+              {#if current?.done}
+                <a class="btn primary" data-primary href={setupHref("tracker")}>{strings.message("setup-next")}</a>
+              {:else}
+                <button type="button" class="btn primary" data-primary disabled>{strings.message("setup-next")}</button>
+              {/if}
+            </footer>
+          {:else if step === "tracker"}
+            {#if view.needs_desk || view.desk !== null}
+              <section class="field-group" aria-labelledby="setup-desk">
+                <label id="setup-desk" class="field-label" for="setup-desk-id">{strings.message("setup-desk-label")}</label>
+                <input id="setup-desk-id" class="field" type="text" maxlength="64" spellcheck="false" autocomplete="off" bind:value={desk} onchange={changeDesk} aria-describedby="setup-desk-help" />
+                <p class="note" id="setup-desk-help">{strings.message("setup-desk-help")}</p>
+              </section>
+            {/if}
+            <p class="lead">
+              {#if !stepOf(view, "github")?.done}
+                {strings.message("setup-tracker-lead-unchecked")}
+              {:else if leftToTheCommandLine(view)}
+                {strings.message("setup-tracker-lead-cli")}
+              {:else if view.places.length > 0}
+                {strings.message("setup-tracker-lead", { n: view.places.length, repo: view.tracker?.repo ?? "" })}
+              {:else if current?.done}
+                {strings.message("setup-tracker-lead-existing", { repo: view.tracker?.repo ?? "" })}
+              {:else}
+                {strings.message("setup-tracker-lead-blocked")}
+              {/if}
+            </p>
+            {#if view.tracker}
+              <p class="note">{strings.message("setup-tracker-for")} <span data-raw>{view.tracker.repo}</span> · <span data-raw>{view.tracker.project_title}</span></p>
+            {/if}
+            <div class="plan">
+              {#each SCOPES as scope (scope)}
+                {@const rows = itemsIn(view, scope)}
+                {#if rows.length > 0}
+                  <section aria-labelledby="plan-{scope}">
+                    <h2 id="plan-{scope}">{strings.message(`plan-scope-${scope}`)}</h2>
+                    <table class="table plan-table">
+                      <tbody>
+                        {#each rows as row (row.item)}
+                          <tr data-item={row.item} data-scope={row.scope} data-outcome={row.outcome} data-action={row.action}>
+                            <th scope="row" data-raw>{row.item}</th>
+                            <td class="plan-detail" data-raw>{row.detail}</td>
+                            <td class="plan-state">
+                              <span class="pill {pill(row.outcome)}">{strings.message(`plan-outcome-${row.outcome}`)}</span>
+                              {#if row.action !== "none"}
+                                <span class="faint">{strings.message(`plan-action-${row.action}`)}</span>
+                              {/if}
+                            </td>
+                          </tr>
+                        {/each}
+                      </tbody>
+                    </table>
+                  </section>
+                {/if}
+              {/each}
+            </div>
+            {#each reasons(view, current).filter((m) => m.kind !== "item" && m.kind !== "local_to_write") as missing, index (index)}
+              {@const words = missingText(missing, strings)}
+              <div class="setup-missing" data-missing={missing.kind}>
+                <p>{words.text}</p>
+                {#if words.raw}<p class="faint" data-raw>{words.raw}</p>{/if}
+              </div>
+            {/each}
+            {#if leftToTheCommandLine(view)}
+              <div class="setup-command">
+                <p>{strings.message("setup-cli-lead")}</p>
+                <code class="selectable" data-raw>{commandLine()}</code>
+              </div>
+            {/if}
+            {#if toApply}
+              <details class="why">
+                <summary>{strings.message("setup-tracker-where")}</summary>
+                <ul class="proofs">
+                  {#each view.places as place, index (index)}
+                    <li>
+                      {#if place.kind === "tracker"}
+                        {strings.message("setup-place-tracker", { repo: place.repo, n: place.writes })}
+                      {:else if place.kind === "folder"}
+                        {strings.message("setup-place-folder")} <span data-raw>{place.path}</span>
+                      {:else}
+                        {strings.message("setup-place-file")} <span data-raw>{place.path}</span>
+                      {/if}
+                    </li>
+                  {/each}
+                </ul>
+              </details>
+            {/if}
+            {#if said}
+              <p class={said.outcome === "done" || said.outcome === "nothing" ? "notice ok" : "warning"} role="status" data-said={said.outcome}>
+                {said.outcome === "done" && current?.done ? strings.message("setup-tracker-applied", { n: view.items.length }) : said.text}
+              </p>
+            {/if}
+            <footer class="setup-foot">
+              <a class="btn" href={setupHref("github")}>{strings.message("setup-back")}</a>
+              <span class="setup-note">{toApply ? strings.message("setup-tracker-confirm-note") : current?.done ? "" : strings.message("setup-tracker-fix")}</span>
+              {#if toApply}
+                <button type="button" class="btn primary" data-primary disabled={running !== null} onclick={() => run("apply_plan", null)}>{applyLabel}</button>
+              {:else if current?.done}
+                <a class="btn primary" data-primary href={setupHref("services")}>{strings.message("setup-next")}</a>
+              {:else}
+                <button type="button" class="btn primary" data-primary disabled>{strings.message("setup-next")}</button>
+              {/if}
+            </footer>
+          {:else if step === "services"}
+            {#if levers}
+              <Services {strings} source={levers} {save} />
+            {/if}
+            <section class="setting" aria-labelledby="setup-probes">
+              <div class="setting-label">
+                <h2 id="setup-probes">{strings.message("setup-probes-question")}</h2>
+                <p class="note">{strings.message("setup-probes-why")}</p>
+              </div>
+              <div class="lever-body">
+                <p>{strings.message("setup-promise-secrets")}</p>
+                <p class="note">{strings.message("setup-probes-no")}</p>
+                {#if view.probes}
+                  <p data-probes={view.probes}>{strings.message(view.probes === "granted" ? "setup-probes-granted" : "setup-probes-refused")}</p>
+                {/if}
+                <div class="choices">
+                  <button type="button" class="btn" data-probes-answer="grant" disabled={running !== null} onclick={() => run("grant_probes", "finish")}>{strings.message("setup-probes-grant")}</button>
+                  <button type="button" class="btn" data-probes-answer="refuse" disabled={running !== null} onclick={() => run("refuse_probes", "finish")}>{strings.message("setup-probes-refuse")}</button>
+                </div>
+                {#if said}
+                  <p class={said.outcome === "done" || said.outcome === "nothing" ? "note" : "warning"} role="status" data-said={said.outcome}>{said.text}</p>
+                {/if}
+              </div>
+            </section>
+            <section class="setting" aria-labelledby="setup-controller">
+              <div class="setting-label">
+                <h2 id="setup-controller">{strings.message("setup-controller-title")}</h2>
+              </div>
+              <div class="lever-body">
+                <p>{strings.message("setup-controller-text")}</p>
+              </div>
+            </section>
+            <footer class="setup-foot">
+              <a class="btn" href={setupHref("tracker")}>{strings.message("setup-back")}</a>
+              <span class="setup-note">{current?.done ? "" : strings.message("setup-probes-blocked")}</span>
+              {#if current?.done}
+                <a class="btn primary" data-primary href={setupHref("finish")}>{strings.message("setup-next")}</a>
+              {/if}
+            </footer>
+          {:else}
+            <ul class="checks">
+              {#each ["tools", "github", "tracker", "services"] as const as id (id)}
+                {@const done = stepOf(view, id)?.done ?? false}
+                <li class="check" data-done={done}>
+                  <span class="check-mark {done ? 'ok' : 'ko'}" aria-hidden="true">{done ? "✓" : "✗"}</span>
+                  <span class="check-body"><b>{strings.message(`setup-step-${id}`)}</b><span class="faint">{strings.message(done ? "setup-finish-step-done" : "setup-finish-step-open")}</span></span>
+                  {#if !done}<a class="btn quiet" href={setupHref(id)}>{strings.message("setup-finish-step-go")}</a>{/if}
+                </li>
+              {/each}
+              {#if viewsItem}
+                <li class="check">
+                  <span class="check-mark todo" aria-hidden="true">!</span>
+                  <span class="check-body"><b>{strings.message("setup-finish-views")}</b><span class="faint" data-raw>{viewsItem.detail}</span></span>
+                </li>
+              {/if}
+            </ul>
+            <p>{strings.message("setup-finish-controller")}</p>
+            <footer class="setup-foot">
+              <a class="btn" href={setupHref("services")}>{strings.message("setup-back")}</a>
+              <span class="setup-note"></span>
+              {#if current?.done}
+                <a class="btn primary" data-primary href="#/brief">{strings.message("setup-finish-go")}</a>
+              {:else}
+                <button type="button" class="btn primary" data-primary disabled>{strings.message("setup-finish-go")}</button>
+              {/if}
+            </footer>
+          {/if}
+        {/if}
+      {/if}
+    </div>
+  </main>
+</div>

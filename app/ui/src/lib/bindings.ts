@@ -17,7 +17,11 @@ smoke: boolean,
 /**
  * The host app of the sessions is on this machine (#478): its sessions and its setting are offered.
  */
-host: boolean, };
+host: boolean, 
+/**
+ * This machine has a tracker's configuration, readable or not (#483): without one the app opens the guided setup.
+ */
+configured: boolean, };
 
 export type UpdateCheck = { "kind": "up_to_date" } | { "kind": "ready", version: string, } | { "kind": "busy" } | { "kind": "unavailable" } | { "kind": "failed", reason: string, };
 
@@ -763,3 +767,79 @@ project_url: string | null,
  * Why the configuration does not read, in the app's language.
  */
 reason: string | null, };
+
+export type SetupStepName = "welcome" | "tools" | "github" | "tracker" | "services" | "finish";
+
+export type ItemScope = "environment" | "tracker" | "local" | "manual";
+
+export type ItemOutcome = "present" | "missing" | "different" | "error";
+
+export type ItemAction = "none" | "create" | "update" | "manual" | "install";
+
+export type SetupItemView = { item: string, scope: ItemScope, outcome: ItemOutcome, action: ItemAction, detail: string, };
+
+export type SetupMissing = { "kind": "unchecked", step: SetupStepName, } | { "kind": "program", program: string, why: string, } | { "kind": "unconfirmed", change: ProgramChange, } | { "kind": "plan", why: string, } | { "kind": "item", item: SetupItemView, } | { "kind": "login", login: string, owner: string, } | { "kind": "configuration", why: string, } | { "kind": "local_different", path: string, } | { "kind": "local_to_write" } | { "kind": "settings", why: string, } | { "kind": "probes" } | { "kind": "other_tracker", configured: string, };
+
+export type SetupStepView = { id: SetupStepName, done: boolean, missing: Array<SetupMissing>, };
+
+export type SetupPlaceView = { "kind": "tracker", repo: string, writes: number, } | { "kind": "folder", path: string, } | { "kind": "file", path: string, };
+
+export type SetupTrackerView = { 
+/**
+ * `owner/repo`, on one line.
+ */
+repo: string, project_title: string, };
+
+export type ProbesAnswer = "granted" | "refused";
+
+export type SetupView = { 
+/**
+ * The six steps, in order.
+ */
+steps: Array<SetupStepView>, 
+/**
+ * The account gh is signed in as, when the plan read it.
+ */
+login: string | null, tracker: SetupTrackerView | null, 
+/**
+ * The items of the plan, in its order.
+ */
+items: Array<SetupItemView>, 
+/**
+ * The writes to the tracker applying the plan would make: each one's item, in order.
+ */
+writes: Array<string>, 
+/**
+ * Where applying the plan writes, in order; none when it would write nothing.
+ */
+places: Array<SetupPlaceView>, 
+/**
+ * Applying can start: there is a plan, and nothing only the user can settle stops it.
+ */
+can_apply: boolean, 
+/**
+ * `None` while there is no answer, which is no consent.
+ */
+probes: ProbesAnswer | null, 
+/**
+ * The desk project the skill is rendered with, as given; `None` for the one of the installed copies.
+ */
+desk: string | null, 
+/**
+ * The skill needs the desk project's id, and neither the field nor an installed copy gives it.
+ */
+needs_desk: boolean, };
+
+export type SetupStep = "apply_plan" | "grant_probes" | "refuse_probes";
+
+export type SetupOutcome = "done" | "nothing" | "declined" | "changed" | "blocked" | "failed";
+
+export type SetupAnswer = { outcome: SetupOutcome, 
+/**
+ * Why it failed, in the app's language.
+ */
+reason: string | null, 
+/**
+ * The setup as it is now.
+ */
+view: SetupView, };

@@ -18,6 +18,7 @@ mod navigation;
 mod programs;
 mod session;
 mod settings;
+mod setup;
 #[cfg(feature = "smoke")]
 mod smoke;
 #[cfg_attr(
@@ -57,7 +58,11 @@ use crate::settings::{Login, Settings, SettingsChange, Store};
 /// Product, version, language and system. The webview renders the catalog itself, with Fluent: this
 /// tells it which language.
 #[tauri::command]
-fn get_app_info(store: State<'_, Store>, sessions: State<'_, Sessions>) -> AppInfo {
+fn get_app_info(
+    store: State<'_, Store>,
+    sessions: State<'_, Sessions>,
+    setup: State<'_, setup::Setup>,
+) -> AppInfo {
     AppInfo {
         product_name: regia_identity::PRODUCT_NAME.to_owned(),
         version: env!("CARGO_PKG_VERSION").to_owned(),
@@ -65,6 +70,7 @@ fn get_app_info(store: State<'_, Store>, sessions: State<'_, Sessions>) -> AppIn
         os: std::env::consts::OS.to_owned(),
         smoke: cfg!(feature = "smoke"),
         host: sessions.host_installed(),
+        configured: setup.configured(),
     }
 }
 
@@ -378,6 +384,24 @@ fn github_of_this_machine() -> github::Github {
     github::Github::new(Arc::new(Nothing), github::WAIT)
 }
 
+/// The guided setup of this machine (#483): its folders, its gh and the system's window. A smoke run's are the run's
+/// own folders and its fake gh, and its window says yes, so `app-smoke` sees the writes; a test's read a machine of
+/// their own under `target/`, with no gh.
+#[cfg(not(any(test, feature = "smoke")))]
+fn setup_of_this_machine() -> setup::Setup {
+    setup::Setup::new(Arc::new(setup::MachineSetup))
+}
+
+#[cfg(all(feature = "smoke", not(test)))]
+fn setup_of_this_machine() -> setup::Setup {
+    setup::Setup::new(Arc::new(setup::MachineSetup)).with_confirm(Arc::new(controller::Agree))
+}
+
+#[cfg(test)]
+fn setup_of_this_machine() -> setup::Setup {
+    setup::tests::quiet()
+}
+
 /// The dailies' chat of this machine: its regia's home, its state folder and the chats' host. A smoke run's and a
 /// test's read no home and start nothing.
 #[cfg(not(any(test, feature = "smoke")))]
@@ -449,6 +473,7 @@ fn builder<R: Runtime>(
         .manage(levers_of_this_machine())
         .manage(dailies_chat_of_this_machine())
         .manage(github_of_this_machine())
+        .manage(setup_of_this_machine())
         .manage(update::Pending::default())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_autostart::init(
@@ -493,6 +518,8 @@ fn builder<R: Runtime>(
         programs::get_programs,
         programs::confirm_programs,
         github::get_github,
+        setup::get_setup_status,
+        setup::run_setup_step,
         smoke::smoke_report,
         smoke::smoke_corpus,
         smoke::smoke_capture
@@ -534,7 +561,9 @@ fn builder<R: Runtime>(
         dailies::get_dailies_file,
         programs::get_programs,
         programs::confirm_programs,
-        github::get_github
+        github::get_github,
+        setup::get_setup_status,
+        setup::run_setup_step
     ]);
     builder
 }

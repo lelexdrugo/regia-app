@@ -1,5 +1,7 @@
 ### The guided setup and the tracker's plan.
 
+## The guided setup (#483): six steps, before the control room. Written for someone who has never seen the app.
+
 setup-steps = Setup steps
 setup-step-welcome = Language
 setup-step-tools = Tools
@@ -10,50 +12,70 @@ setup-step-finish = Finish
 setup-back = Back
 setup-next = Continue
 setup-begin = Start
+setup-retry = Read again
+setup-reading = Reading this computer and your GitHub account…
+setup-read-failed = The setup could not read what it needs.
 setup-welcome-title = Let's set up { -product }
-setup-welcome-lead = This is where you decide what agents do on your projects and review how they got there. First, a few checks on this machine.
+setup-welcome-lead = This is where you decide what agents do on your projects and review how they got there. First, a few checks on this computer.
 setup-language = App language
+setup-density-question = How often will you use the app?
+setup-density-often = Several times a day: compact, more on each screen
+setup-density-sometimes = Now and then: comfortable, more space around things
+setup-density-help = You can change it later in Settings.
 setup-promise-time = About 3 minutes.
-setup-promise-nowrite = It writes nothing on GitHub before you've seen the list.
-setup-promise-secrets = Tokens stay in gh and in the system keychain, never in a file.
-setup-tools-title = What's on this machine
-setup-tools-lead = I looked for the tools you need. Orca is optional.
-setup-tools-lead-missing = gh, the program that talks to GitHub, is missing. Install it, then check again: the others stay as they are.
-setup-tools-gh-missing = Not found on PATH
-setup-tools-gh-install = Download gh
-setup-tools-orca = Found: sessions will open there
-setup-tools-orca-none = Not found: agents will start with no interface
+setup-promise-nowrite = Nothing is written, on GitHub or on this computer, before you have seen the list and said yes.
+setup-promise-secrets = The usage probes read the access tokens of Claude Code, for every account in use on this computer (the default folder, the one CLAUDE_CONFIG_DIR names and Orca's profiles), and the one of Codex. They send them only to their own endpoints, to read the quota. They never renew them and never write them anywhere. They run only if you allow them.
+setup-tools-title = What's on this computer
+setup-tools-lead = These are the programs the app starts for you. gh is needed; the others are optional.
+setup-tools-lead-missing = gh, the program that talks to GitHub, is missing. Install it, then check again.
+setup-tools-gh-where = Install gh from cli.github.com, then check again. The others stay as they are.
 setup-tools-recheck = Check again
 setup-tools-blocked = gh is needed to continue.
-setup-github-title = Sign in to GitHub
-setup-github-lead = The tracker lives on GitHub. Sign-in goes through gh and your browser: the app never sees the password.
-setup-github-done = Signed in. The token stays with gh.
-setup-github-code = Copy this code and paste it on the page that opens.
-setup-github-open = Open GitHub in the browser
-setup-github-note = This screen moves on by itself when GitHub confirms.
-setup-github-as = signed in as { $who }
-setup-github-scope-ok = repo, project
-setup-github-scope-missing = project is missing: run gh auth refresh -s project
+setup-tools-codex = If you use Codex, version 0.180.0 or later is advised. An older one works, but each agent it runs starts twice.
+setup-github-title = Your GitHub account
+setup-github-lead = The tracker lives on GitHub. The app reaches it through gh, signed in with your account: the app never sees your password or your token.
+setup-github-done = gh is signed in. The token stays with gh.
+setup-github-account = Account
+setup-github-run-login = gh is not signed in. Run this in a terminal, then check again:
+setup-github-run-refresh = Your token lacks a permission the setup needs. Run this in a terminal, then check again:
+setup-github-terminal = The command opens your browser to sign in. The app does not run it for you.
+setup-github-recheck = Check again
+setup-github-blocked = Sign in with gh to continue.
+setup-cli-lead = The guided setup stops here, and writes nothing. Do this step with the command line:
+setup-cli-title = the title of your Project
 setup-tracker-title = The tracker on GitHub
+setup-tracker-for = The tracker:
 setup-tracker-lead = { $n ->
-        [one] { $n } thing is missing: here it is, before touching it.
-       *[other] { $n } things are missing: I create { $create }, I install { $install }, { $manual } is up to you. Nothing happens until you confirm, and the repo starts private.
+        [one] One thing is missing. Here it is, before anything is written.
+       *[other] { $n } things are missing. Here they are, before anything is written. The repo starts private.
     }
-setup-tracker-lead-existing = The tracker already exists. I'll use it as it is: no writes.
-setup-tracker-lead-error = I can't read the tracker: the token lacks the project scope. Nothing has been written.
-setup-tracker-dry = Show the commands I would run
+setup-tracker-lead-existing = The tracker { $repo } already has everything. Nothing to write.
+setup-tracker-lead-unchecked = The tracker is read once gh is signed in.
+setup-tracker-lead-cli = This tracker needs a step the guided setup does not take.
+setup-tracker-lead-blocked = Something on the list stops the setup. It writes nothing until it is settled.
+setup-tracker-where = Where it will write
+setup-place-tracker = On GitHub, in { $repo }: { $n ->
+        [one] one write
+       *[other] { $n } writes
+    }
+setup-place-folder = On this computer, a copy of the skill the agents read, in
+setup-place-file = On this computer, the file
 setup-tracker-apply = { $n ->
         [one] Create { $n } thing and install the skill
        *[other] Create { $n } things and install the skill
     }
-setup-tracker-applied = { $n ->
-        [one] { $n } thing created. The plan, run again, is clean.
-       *[other] { $n } things created. The plan, run again, is clean.
-    }
-setup-tracker-fix = Run gh auth refresh -s project, then come back.
+setup-tracker-apply-local = Install the skill and write the configuration
+setup-tracker-apply-config = Write the configuration on this computer
+setup-tracker-confirm-note = The system asks you to confirm before anything is written.
+setup-tracker-applied = Written. The plan, read again, finds nothing missing.
+setup-tracker-fix = Settle what the list says, then check again.
+setup-desk-label = Your desk project
+setup-desk-help = The project where ideas go before they have a project of their own. The skill the agents read names it. Letters, digits, - _ and . only.
+setup-desk-suggested = desk
+setup-desk-invalid = A project's name has letters, digits, - _ and . only, does not start with -, and has at most 64 characters.
 plan-scope-environment = Environment
 plan-scope-tracker = Tracker
-plan-scope-local = On this machine
+plan-scope-local = On this computer
 plan-scope-manual = By hand
 plan-outcome-present = present
 plan-outcome-missing = missing
@@ -63,29 +85,61 @@ plan-action-create = to create
 plan-action-update = to update
 plan-action-manual = by hand
 plan-action-install = to install
-plan-gh-ok = signed in, with the repo and project scopes
-plan-repo = the issues repo, private
-plan-project = the board of states
-plan-status = the Status field with 7 states
-plan-label-goal = the label for a project's Goal
-plan-label-draft = placeholder: spec to write
-plan-label-ready = spec complete, runnable once approved
-plan-label-parked = out of the backlog to dequeue
-plan-label-session = the memo proposes a session with you
-plan-skill = the skill agents read
-plan-views = Project views can't be created through the API: make them once by hand
-plan-scope = unreadable: the project scope is missing
 setup-services-title = Which agents you work with
-setup-services-lead = The principal is the one the orchestrator starts. You can change it any time in settings.
-setup-finish-title = All set, except one thing
-setup-finish-lead = The control room is open. The Project views are the only manual step, and you can do it later.
-setup-finish-tracker = private repo, board and states created
-setup-finish-skill = installed for Claude and Codex
+setup-services-lead = The principal is the agent the orchestrator starts. You can change it any time in Settings.
+setup-probes-question = Can the app read the agents' quota?
+setup-probes-why = With the usage probes, the app shows how much of each agent's quota is left, and does not start work when it is running out.
+setup-probes-no = If you say no, no probe runs and no token is read. The quota then shows as not measured.
+setup-probes-grant = Yes, allow the probes
+setup-probes-refuse = No, not now
+setup-probes-granted = Your answer: the probes are allowed.
+setup-probes-refused = Your answer: the probes are not allowed.
+setup-probes-blocked = Answer the question about the probes to continue.
+setup-controller-title = The controller stays off
+setup-controller-text = The controller is the part that starts agents on its own, round after round. The setup does not turn it on. You turn it on in the Console, when you want agents to work without you.
+setup-finish-title = All set
+setup-finish-title-pending = Almost there
+setup-finish-lead = The control room is ready. One step is left to you, and you can do it later.
+setup-finish-lead-pending = A step before this one is not done yet.
+setup-finish-step-done = done
+setup-finish-step-open = not done yet
+setup-finish-step-go = Go to the step
 setup-finish-views = Project views
-setup-finish-views-open = Open the Project
+setup-finish-controller = The controller is off. You turn it on in the Console.
 setup-finish-go = Open the control room
-setup-tools-found = { $version }: found
-setup-tools-signed-in = { $version }: found, signed in
+setup-missing-unchecked = Checked after the step «{ $step }».
+setup-missing-program = { $program } is not found on this computer.
+setup-missing-unconfirmed = gh is not confirmed yet, so the app does not start it. Go back to Tools and confirm it.
+setup-missing-plan = The plan could not be read.
+setup-missing-item = Missing: { $item }.
+setup-missing-login = gh is signed in as { $login }, and the tracker belongs to { $owner }. The guided setup writes only on a tracker of the account it is signed in with.
+setup-missing-configuration = This computer's configuration does not read. The setup does not write over it.
+setup-missing-local-different = The configuration on this computer names another tracker. The setup does not replace it.
+setup-missing-local-to-write = The configuration on this computer is written after the tracker.
+setup-missing-settings = The agents' settings do not read. The setup does not write over them.
+setup-missing-probes = The question about the usage probes has no answer yet.
+setup-missing-other-tracker = The tracker found is not the one this computer is configured with: another Project, or one with another title.
+setup-run-done = Written.
+setup-run-nothing = Nothing to write.
+setup-run-declined = Nothing written: the system's window had no yes.
+setup-run-changed = Nothing written: the tracker changed since you saw the list. Here is the list read again.
+setup-run-blocked = Nothing written: the list says what stops it.
+setup-run-failed = The write stopped: { $reason }
+setup-run-unread = The setup has not read this computer yet.
+setup-run-write-failed = a write failed ({ $item })
+setup-confirm-apply-title = Write what the setup found missing?
+setup-confirm-apply-intro = The setup will write:
+setup-confirm-grant-title = Allow the usage probes?
+setup-confirm-grant-intro = The probes will read the agents' access tokens, only to ask their own endpoints for the quota. Your answer is written in:
+setup-confirm-refuse-title = Turn the usage probes off?
+setup-confirm-refuse-intro = No probe will run and no token will be read. Your answer is written in:
+setup-confirm-tracker = • on GitHub, in the tracker { $repo }: { $n ->
+        [one] one write
+       *[other] { $n } writes
+    }
+setup-confirm-folder = • the skill the agents read, in { $path }
+setup-confirm-file = • the file { $path }
+setup-confirm-after = Nothing is written if you say no.
 
 ## `init plan` and `init derive` in the terminal: the detail of each item of the plan, in the prototype's words, and
 ## the lines of the text. A message takes one variable at most: the code joins the parts of a detail. A repo is
