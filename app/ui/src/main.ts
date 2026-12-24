@@ -52,7 +52,7 @@ import { Updates } from "./lib/updates.svelte";
 
 async function start(): Promise<void> {
   const [info, settings] = await Promise.all([getAppInfo(), getSettings()]);
-  if (info.smoke && (await restartInNero(settings))) {
+  if (info.smoke && (await restartInNero(settings, info.configured ? "#/brief" : "#/setup/welcome"))) {
     return;
   }
   // index.html arrived drawn in these already (settings.rs); this only confirms them.

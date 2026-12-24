@@ -551,7 +551,7 @@
             <ul class="checks">
               {#each ["tools", "github", "tracker", "services"] as const as id (id)}
                 {@const done = stepOf(view, id)?.done ?? false}
-                <li class="check" data-done={done}>
+                <li class="check" data-done={done} data-check={id}>
                   <span class="check-mark {done ? 'ok' : 'ko'}" aria-hidden="true">{done ? "✓" : "✗"}</span>
                   <span class="check-body"><b>{strings.message(`setup-step-${id}`)}</b><span class="faint">{strings.message(done ? "setup-finish-step-done" : "setup-finish-step-open")}</span></span>
                   {#if !done}<a class="btn quiet" href={setupHref(id)}>{strings.message("setup-finish-step-go")}</a>{/if}

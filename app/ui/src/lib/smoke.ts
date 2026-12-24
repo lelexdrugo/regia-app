@@ -55,14 +55,15 @@ const GROUND: Record<string, string> = {
  * The settings' restart (#475, Acceptance 1). With no direction saved, the run saves Nero and reloads, before
  * anything else, so every probe runs once, on a page that arrived in Nero: settings.rs serves index.html drawn
  * in the saved settings, after a restart as after a reload. What the first load arrived in rides in the address.
- * A run that starts with Nero already saved is a restart, and goes on at once. True while the page reloads.
+ * A run that starts with Nero already saved is a restart, and goes on at once. True while the page reloads. The page
+ * reloads at `start`: the brief, or the guided setup on a computer with no tracker's configuration (#483).
  */
-export async function restartInNero(saved: Settings): Promise<boolean> {
+export async function restartInNero(saved: Settings, start: string): Promise<boolean> {
   if (saved.direction === "nero") {
     return false;
   }
   await invoke<Settings>("set_settings", { settings: { direction: "nero" } });
-  location.hash = `#/brief?arrived=${arrived.direction}`;
+  location.hash = `${start}?arrived=${arrived.direction}`;
   location.reload();
   return true;
 }
@@ -410,8 +411,89 @@ export function settled(strings: Catalog): void {
   drawn += 1;
   if (!started) {
     started = true;
-    void runSmoke(strings);
+    // A computer with no tracker's configuration starts in the guided setup (#483): the run walks it instead.
+    void (location.hash.startsWith("#/setup") ? setupSmoke(strings) : runSmoke(strings));
   }
+}
+
+/** Polls `test` every 100 ms for at most `ms`: whether it came true. */
+async function until(test: () => boolean, ms: number): Promise<boolean> {
+  for (let waited = 0; waited < ms; waited += 100) {
+    if (test()) return true;
+    await sleep(100);
+  }
+  return test();
+}
+
+const setupMark = (key: "setup" | "step"): string => document.querySelector<HTMLElement>(".setup")?.dataset[key] ?? "";
+
+/** Goes to the setup's `step` and waits for its read: how it ended, `ready` or `failed`, or what it still was. */
+async function toStep(step: string): Promise<string> {
+  location.hash = `#/setup/${step}`;
+  await until(() => setupMark("step") === step && ["ready", "failed"].includes(setupMark("setup")), 60_000);
+  return setupMark("setup");
+}
+
+/** What the step's answer says on the screen (`data-said`), once it says it, or `none`. */
+async function saidAfter(ms: number): Promise<string> {
+  await until(() => document.querySelector("[data-said]") !== null || !location.hash.startsWith("#/setup/services"), ms);
+  return document.querySelector<HTMLElement>("[data-said]")?.dataset["said"] ?? "none";
+}
+
+/**
+ * The guided setup in the real app (#483/V1). The run walks it by its screens, as a person would. First the plan as
+ * the tracker's step shows it, each item's v1 id, scope, outcome and action, for app-smoke to compare with `init plan`.
+ * Then, where the plan can be applied, the apply button, whose system's window a smoke run's core answers yes. Then,
+ * only once the tracker's step wrote, the probes: refused in English, granted in Italian. Last the steps as the last
+ * screen marks them, the controller through its command (still off: #483/V5), and the control room when it opens.
+ */
+async function setupSmoke(strings: Catalog): Promise<void> {
+  const read = await toStep("tracker");
+  const items = [...document.querySelectorAll<HTMLElement>("tr[data-item]")].map((row) => ({
+    item: row.dataset["item"] ?? "",
+    scope: row.dataset["scope"] ?? "",
+    outcome: row.dataset["outcome"] ?? "",
+    action: row.dataset["action"] ?? "",
+  }));
+  let applied = "none";
+  const apply = document.querySelector<HTMLButtonElement>(".setup-foot button[data-primary]:not([disabled])");
+  if (apply) {
+    apply.click();
+    applied = await until(() => document.querySelector("[data-said]") !== null, 90_000).then(
+      () => document.querySelector<HTMLElement>("[data-said]")?.dataset["said"] ?? "none",
+    );
+  }
+  let probes = "none";
+  if (applied === "done") {
+    await toStep("services");
+    document.querySelector<HTMLButtonElement>(`[data-probes-answer="${strings.language === "it" ? "grant" : "refuse"}"]`)?.click();
+    probes = await saidAfter(30_000);
+    if (probes === "none" && location.hash.startsWith("#/setup/finish")) probes = "done";
+  }
+  const finish = await toStep("finish");
+  const steps = Object.fromEntries(
+    [...document.querySelectorAll<HTMLElement>("li.check[data-check]")].map((row) => [row.dataset["check"] ?? "", row.dataset["done"] === "true"]),
+  );
+  const controller = await invoke<ControllerStatusView>("get_controller_status").then(
+    (status) => status.state,
+    (error: unknown) => `no answer: ${String(error)}`,
+  );
+  let end = location.hash;
+  const go = document.querySelector<HTMLAnchorElement>('.setup-foot a[data-primary][href="#/brief"]');
+  if (go) {
+    const before = drawn;
+    go.click();
+    await until(() => drawn > before && location.hash === "#/brief", 30_000);
+    end = location.hash;
+  }
+  const checks: Check[] = [
+    { name: "setup: the tracker's step reads", ok: read === "ready", detail: read },
+    { name: "setup: the last step reads", ok: finish === "ready", detail: finish },
+    { name: "setup: the controller is off at the end, through its command", ok: controller === "off", detail: controller },
+    { name: "no uncaught error", ok: uncaught.length === 0, detail: uncaught.join(" | ") },
+  ];
+  const setup = { items, applied, probes, steps, controller, end };
+  await invoke("smoke_report", { report: { language: strings.language, setup, checks, user_agent: navigator.userAgent } });
 }
 
 /** The longest a view may take to draw, and the silence after its screen's last word that counts as drawn. */

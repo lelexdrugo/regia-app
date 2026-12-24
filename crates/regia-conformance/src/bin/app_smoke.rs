@@ -10,6 +10,11 @@
 //! here, and the run says the views were not photographed. The core case's Objectives point at the moviola's
 //! fixtures, so the views have a story to show.
 //!
+//! Then the guided setup (#483), four runs at alternate languages on a computer with no configuration and an empty
+//! home, which the app opens in the setup and the webview walks by its screens (`setupSmoke` in
+//! `app/ui/src/lib/smoke.ts`): the plan's items, by id and outcome, are `regia init plan`'s on the same fake `gh`;
+//! then what each run writes, and what it must not.
+//!
 //!     cargo run -p regia-conformance --bin app-smoke
 
 use std::collections::BTreeSet;
@@ -19,11 +24,13 @@ use std::process::ExitCode;
 use std::time::{Duration, Instant};
 
 use regia_conformance::{
-    Case, bin_dir, fixture_for_rust, fixtures_root, placed_responses, prepare_case_state,
-    prepare_dossier, prepare_state_dir, read_json, run_case_on_dossier, run_rust,
+    Case, app_config_dir, bin_dir, fixture_for_rust, fixtures_root, placed_responses,
+    prepare_case_state, prepare_dossier, prepare_state_dir, read_json, regia_binary,
+    run_case_on_dossier, run_rust, writes_of_run,
 };
-use regia_core::{base_labels, registry_key, registry_marker};
-use regia_exec::{ExecError, Launch, Limits, Output};
+use regia_core::init::{default_project_title, default_repo};
+use regia_core::{anchor_file, base_labels, local_config_file, registry_key, registry_marker};
+use regia_exec::{ExecError, Launch, Limits, Output, Program};
 use regia_i18n::{Catalog, Language};
 use regia_identity::env_var;
 use serde::Deserialize;
@@ -337,27 +344,12 @@ fn check(
     let (state, responses) = prepared(&format!("smoke-{}-{language}", case.name), case);
     let responses = tracker.map_or(responses, Path::to_path_buf);
     let out = state.join("smoke.json");
-    let app = bin_dir().join(format!(
-        "{}-app{}",
-        regia_identity::PRODUCT_NAME,
-        std::env::consts::EXE_SUFFIX
-    ));
     let (launch, _) = fixture_for_rust(
-        regia_exec::harness::launch(&app, &[], &state),
+        regia_exec::harness::launch(&app_binary(), &[], &state),
         &responses,
         &state,
     );
-    let launch = launch
-        .env(&env_var("LANG"), language.tag())
-        .env(&env_var("SMOKE_OUT"), &out)
-        // WebView2's folder, the run's own: by default one per app in the machine's local data, which the run
-        // before can still hold for a moment after its app exits, and then the next one fails to start.
-        .env("WEBVIEW2_USER_DATA_FOLDER", state.join("webview2"))
-        .limits(Limits {
-            timeout: TIMEOUT,
-            stdout: 8 << 20,
-            stderr: 8 << 20,
-        });
+    let launch = app_launch(launch, language, &state, &out);
     let shots = state.join("shots");
 
     let start = Instant::now();
@@ -439,6 +431,286 @@ fn check(
     }
 }
 
+/// The app built with its `smoke` feature.
+fn app_binary() -> PathBuf {
+    bin_dir().join(format!(
+        "{}-app{}",
+        regia_identity::PRODUCT_NAME,
+        std::env::consts::EXE_SUFFIX
+    ))
+}
+
+/// The app's run in `language`, reporting to `out` in `state`.
+fn app_launch(launch: Launch, language: Language, state: &Path, out: &Path) -> Launch {
+    launch
+        .env(&env_var("LANG"), language.tag())
+        .env(&env_var("SMOKE_OUT"), out)
+        // WebView2's folder, the run's own: by default one per app in the machine's local data, which the run
+        // before can still hold for a moment after its app exits, and then the next one fails to start.
+        .env("WEBVIEW2_USER_DATA_FOLDER", state.join("webview2"))
+        .limits(Limits {
+            timeout: TIMEOUT,
+            stdout: 8 << 20,
+            stderr: 8 << 20,
+        })
+}
+
+/// The guided setup's runs (#483/V1), each on a computer with no configuration and an empty home, at alternate
+/// languages, as `setupSmoke` walks them: the probes refused in English and granted in Italian.
+/// - `clean`: the tracker lacks two base labels. The setup applies its plan (the two labels, the agents' skill, this
+///   computer's configuration), the probes are refused, and the run reaches the control room.
+/// - `existing`: the tracker has everything. The setup writes the skill and this computer's configuration alone, and
+///   the probes are granted.
+/// - `nogh`: no `gh`. Nothing is read, and nothing is written.
+/// - `noscope`: the token lacks the scope `project`. The GitHub step stops, and nothing is written.
+const SETUP_RUNS: [(&str, Language); 4] = [
+    ("clean", Language::En),
+    ("existing", Language::It),
+    ("nogh", Language::En),
+    ("noscope", Language::It),
+];
+
+/// A setup fixture's responses moved to the tracker a computer with no configuration plans: the default repo and
+/// Project title, under the user `gh` is signed in as (`example`), as the engine's cross test moves them.
+fn setup_responses(name: &str) -> Value {
+    let text = fs::read_to_string(Case::named(name).responses_path())
+        .expect("the setup's fixture")
+        .replace(
+            "repos/example/tracker",
+            &format!("repos/example/{}", default_repo()),
+        );
+    let mut value: Value = serde_json::from_str(&text).expect("the setup's fixture is JSON");
+    if let Some(nodes) = value["owner"]["repositoryOwner"]["projectsV2"]["nodes"].as_array_mut() {
+        for node in nodes {
+            node["title"] = json!(default_project_title());
+        }
+    }
+    value
+}
+
+/// The complete tracker without its last two base labels, which applying creates: the fake `gh` lists them after.
+fn two_labels_missing() -> Value {
+    let mut value = setup_responses("init-apply-complete");
+    let key = format!(
+        "GET repos/example/{}/labels?per_page=100&page=1",
+        default_repo()
+    );
+    let read = value["rest"]
+        .as_object_mut()
+        .expect("the REST answers")
+        .remove(&key)
+        .expect("the labels' page");
+    let base = base_labels();
+    let dropped = [&base[base.len() - 1].name, &base[base.len() - 2].name];
+    let names: Vec<Value> = read["body"]
+        .as_array()
+        .expect("the labels")
+        .iter()
+        .map(|label| label["name"].clone())
+        .filter(|name| !dropped.iter().any(|dropped| name == *dropped))
+        .collect();
+    value["labels"] = json!(names);
+    value["rest"][format!("POST repos/example/{}/labels", default_repo())] = json!({"body": {}});
+    value
+}
+
+/// A state folder with no configuration, and `responses` in it.
+fn setup_state(label: &str, responses: &Value) -> (PathBuf, PathBuf) {
+    let state = prepare_state_dir(label);
+    let _ = fs::remove_file(state.join("tracker.json"));
+    let file = state.join("responses.json");
+    fs::write(&file, responses.to_string()).expect("the responses");
+    (state, file)
+}
+
+/// `regia` on `args` in `state`, on the fake `gh` of `responses`, or on none.
+fn setup_cli(state: &Path, responses: &Path, args: &[&str], no_gh: bool) -> Output {
+    let args: Vec<String> = args.iter().map(|&arg| arg.to_owned()).collect();
+    let (mut launch, _) = fixture_for_rust(
+        regia_exec::harness::launch(&regia_binary(), &args, state),
+        responses,
+        state,
+    );
+    if no_gh {
+        launch = launch.env(&Program::Gh.env_name(), state.join("no-such-gh"));
+    }
+    launch
+        .env(&env_var("LANG"), "en")
+        .run()
+        .expect("regia runs")
+}
+
+/// Each item's id and outcome, in order, from `items`: `init plan --json`'s, or the setup's in the report.
+fn ids_and_outcomes(items: &Value) -> Vec<(String, String)> {
+    items
+        .as_array()
+        .map(|items| {
+            items
+                .iter()
+                .map(|item| {
+                    let word = |key: &str| item[key].as_str().unwrap_or_default().to_owned();
+                    (word("item"), word("outcome"))
+                })
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+/// Whether `dir` holds a file, at any depth.
+fn holds_a_file(dir: &Path) -> bool {
+    fs::read_dir(dir).is_ok_and(|entries| {
+        entries.flatten().any(|entry| {
+            let path = entry.path();
+            path.is_file() || holds_a_file(&path)
+        })
+    })
+}
+
+/// One run of the guided setup: `init plan` on the same fake `gh`, then the app on a computer with no configuration,
+/// then the checks of `name`. What the run did, or what went wrong.
+fn setup_run(name: &str, language: Language) -> Result<String, String> {
+    let label = format!("smoke-setup-{name}-{language}");
+    let responses = match name {
+        "clean" => two_labels_missing(),
+        "existing" => setup_responses("init-apply-complete"),
+        "noscope" => setup_responses("init-plan-scope-missing"),
+        _ => json!({}),
+    };
+    let no_gh = name == "nogh";
+    // `init plan` first, in a folder of its own, with the desk project the setup suggests in this language.
+    let desk = Catalog::new(language).message("setup-desk-suggested");
+    let (cli_state, cli_responses) = setup_state(&format!("{label}-cli"), &responses);
+    let planned = setup_cli(
+        &cli_state,
+        &cli_responses,
+        &["init", "plan", "--desk-project", &desk, "--json"],
+        no_gh,
+    );
+    let expected = if planned.status.success() {
+        let printed: Value = serde_json::from_slice(&planned.stdout).expect("init plan's JSON");
+        ids_and_outcomes(&printed["items"])
+    } else {
+        Vec::new()
+    };
+
+    let (state, file) = setup_state(&label, &responses);
+    let out = state.join("smoke.json");
+    let (mut launch, _) = fixture_for_rust(
+        regia_exec::harness::launch(&app_binary(), &[], &state),
+        &file,
+        &state,
+    );
+    if no_gh {
+        launch = launch.env(&Program::Gh.env_name(), state.join("no-such-gh"));
+    }
+    let start = Instant::now();
+    let output = app_launch(launch, language, &state, &out)
+        .run()
+        .map_err(|error| error.to_string())?;
+    if !output.status.success() {
+        return Err(format!(
+            "the app exited with {}: {}",
+            output.status,
+            String::from_utf8_lossy(&output.stderr).trim()
+        ));
+    }
+    let report: Value = read_json(&out);
+    let setup = &report["setup"];
+    let mut problems = Vec::new();
+    if report["language"] != language.tag() {
+        problems.push(format!("language is {}", report["language"]));
+    }
+    let shown = ids_and_outcomes(&setup["items"]);
+    if shown != expected {
+        problems.push(format!(
+            "the plan's items: the setup shows {shown:?}, init plan says {expected:?}"
+        ));
+    }
+    if no_gh == planned.status.success() {
+        problems.push(format!(
+            "init plan exited with {}, without gh: {no_gh}",
+            planned.status
+        ));
+    }
+    let word = |key: &str| setup[key].as_str().unwrap_or_default().to_owned();
+    if word("controller") != "off" {
+        problems.push(format!("the controller is {}", word("controller")));
+    }
+    let writes = writes_of_run(&state).len();
+    let config =
+        local_config_file(&state).is_file() && anchor_file(&app_config_dir(&state)).is_file();
+    let skill = holds_a_file(&state.join(".claude").join("skills"))
+        && holds_a_file(&state.join(".agents").join("skills"));
+    let all_done = ["tools", "github", "tracker", "services"]
+        .iter()
+        .all(|step| setup["steps"][step] == true);
+    if no_gh || name == "noscope" {
+        let config_dir = app_config_dir(&state);
+        if word("applied") != "none" || word("probes") != "none" {
+            problems.push(format!(
+                "applied {}, probes {}",
+                word("applied"),
+                word("probes")
+            ));
+        }
+        let held = holds_a_file(&config_dir);
+        if writes != 0 || state.join("tracker.json").exists() || held || skill {
+            problems.push(format!(
+                "something was written: {writes} writes to the tracker, a file in the configuration's folder {held}, the skill {skill}"
+            ));
+        }
+        let stopped = if no_gh { "tools" } else { "github" };
+        if setup["steps"][stopped] != false {
+            problems.push(format!("the step {stopped} is done: {}", setup["steps"]));
+        }
+    } else {
+        let wanted_writes = if name == "clean" { 2 } else { 0 };
+        if word("applied") != "done" || word("probes") != "done" {
+            problems.push(format!(
+                "applied {}, probes {}",
+                word("applied"),
+                word("probes")
+            ));
+        }
+        if !all_done || word("end") != "#/brief" {
+            problems.push(format!(
+                "the steps {} and the end {}",
+                setup["steps"],
+                word("end")
+            ));
+        }
+        if writes != wanted_writes || !config || !skill {
+            problems.push(format!(
+                "{writes} writes to the tracker, the configuration written {config}, the skill installed {skill}"
+            ));
+        }
+        // What the probes' answer leaves, as `regia budget` reads it on this computer.
+        let budget = setup_cli(&state, &file, &["budget", "--json"], false);
+        let printed: Value = serde_json::from_slice(&budget.stdout).unwrap_or_default();
+        let off = ["claude", "codex"]
+            .iter()
+            .all(|provider| printed["provider"][provider]["status"] == "probe_off");
+        if off != (name == "clean") {
+            problems.push(format!(
+                "regia budget says probe_off {off}: {}",
+                printed["provider"]
+            ));
+        }
+    }
+    if problems.is_empty() {
+        Ok(format!(
+            "{} items as init plan's, applied {}, probes {}, {writes} writes, controller {}, after {:.1}s",
+            shown.len(),
+            word("applied"),
+            word("probes"),
+            word("controller"),
+            start.elapsed().as_secs_f32()
+        ))
+    } else {
+        Err(problems.join("; "))
+    }
+}
+
 /// The CLI's brief on `case`, with its state folder and its dossier.
 fn cli_brief(case: &Case) -> Value {
     let run = run_case_on_dossier(&format!("smoke-cli-{}", case.name), case, |_| Vec::new());
@@ -487,12 +759,22 @@ fn main() -> ExitCode {
             }
         }
     }
+    for (name, language) in SETUP_RUNS {
+        match setup_run(name, language) {
+            Ok(summary) => println!("setup {name}, {language}: {summary}"),
+            Err(message) => {
+                eprintln!("FAILED setup {name}, {language}: {message}");
+                failed = true;
+            }
+        }
+    }
     if failed {
         ExitCode::FAILURE
     } else {
         println!(
-            "the app shows the CLI's brief in {} languages, with the sections of this machine",
-            Language::ALL.len()
+            "the app shows the CLI's brief in {} languages, with the sections of this machine, and walks the guided setup in {} runs",
+            Language::ALL.len(),
+            SETUP_RUNS.len()
         );
         ExitCode::SUCCESS
     }
