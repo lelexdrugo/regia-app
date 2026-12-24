@@ -159,26 +159,39 @@ impl Git {
         under: &DossierPath,
     ) -> Result<Vec<String>, Unlisted> {
         let run = |args: Args| self.run_within(folder, args, None, LOCAL_TIMEOUT);
-        if !run(call::git_dir()).ok() {
-            return Err(Unlisted::NoRepo);
-        }
-        let mut base = None;
-        if run(call::verify_upstream()).ok() {
-            let merge_base = run(call::merge_base_upstream());
-            if merge_base.ok() {
-                base = Some(merge_base.stdout.trim().to_owned()).filter(|base| !base.is_empty());
-            }
-        }
-        let tracked = match base.as_deref().map(Text::parse) {
-            Some(Ok(base)) => run(call::changed_since(&base, under)),
-            Some(Err(error)) => Run {
+        // Two reads at once, the others only when one fails (#894/V8): the files changed since the commit the branch
+        // left its upstream at, in one call, and the untracked ones. Whether the folder is a repo is asked only when the
+        // untracked ones were not listed, as listing them needs one.
+        let (since_pushed, untracked) = std::thread::scope(|scope| {
+            let since = scope.spawn(|| run(call::changed_since_upstream(under)));
+            let untracked = run(call::untracked(under));
+            let since = since.join().unwrap_or_else(|_| Run {
                 code: NOT_RUN,
                 stdout: String::new(),
-                stderr: error.to_string(),
-            },
-            None => run(call::tracked(under)),
+                stderr: "the read stopped".to_owned(),
+            });
+            (since, untracked)
+        });
+        if !untracked.ok() && !run(call::git_dir()).ok() {
+            return Err(Unlisted::NoRepo);
+        }
+        let tracked = if since_pushed.ok() {
+            since_pushed
+        } else {
+            // No upstream, no single commit in common with it, or a git without `--merge-base`: the prototype's steps.
+            let merge_base = run(call::merge_base_upstream());
+            let base = Some(merge_base.stdout.trim().to_owned())
+                .filter(|base| merge_base.ok() && !base.is_empty());
+            match base.as_deref().map(Text::parse) {
+                Some(Ok(base)) => run(call::changed_since(&base, under)),
+                Some(Err(error)) => Run {
+                    code: NOT_RUN,
+                    stdout: String::new(),
+                    stderr: error.to_string(),
+                },
+                None => run(call::tracked(under)),
+            }
         };
-        let untracked = run(call::untracked(under));
         if !tracked.ok() || !untracked.ok() {
             return Err(Unlisted::NotListed);
         }
@@ -431,13 +444,21 @@ pub(crate) mod call {
         Args::new().word("rev-parse").word("--git-dir")
     }
 
-    /// The branch's upstream, checked, quiet when there is none: a read.
-    pub fn verify_upstream() -> Args {
-        Args::new()
-            .word("rev-parse")
-            .word("--verify")
-            .word("-q")
-            .word("@{u}")
+    /// The files under `path` changed since the commit the branch left its upstream at, in one call (git 2.30 on): those
+    /// of the commits since, and those changed and not committed; the deleted ones left out, relative to the folder.
+    pub fn changed_since_upstream(path: &DossierPath) -> Args {
+        with_paths(
+            Args::new()
+                .word("diff")
+                .word("--name-only")
+                .word("-z")
+                .word("--no-renames")
+                .word("--diff-filter=d")
+                .word("--relative")
+                .word("--merge-base")
+                .word("@{u}"),
+            std::slice::from_ref(path),
+        )
     }
 
     /// Where the branch left its upstream: a read.

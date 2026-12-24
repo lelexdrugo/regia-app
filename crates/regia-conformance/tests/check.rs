@@ -20,7 +20,8 @@ use std::path::Path;
 
 use chrono::{DateTime, Duration};
 use regia_conformance::{
-    Case, CliRun, FIXTURE_NOW, Recorded, bin_dir, json_diff, lf, place_fake, read_json,
+    Case, CliRun, FIXTURE_NOW, Recorded, bin_dir, fixture_for_rust, json_diff, lf, place_args,
+    place_fake, placed_responses, prepare_case_state, prepare_dossier, read_json, regia_binary,
     run_case_on_dossier, translate_python, unplace_json, unplace_text,
 };
 use regia_core::checks;
@@ -230,6 +231,74 @@ fn without_any_of_the_six_checks_the_comparison_fails() {
         assert!(
             !json_diff(&without, &translated).is_empty(),
             "without {check} the comparison fails"
+        );
+    }
+}
+
+/// V7 of #894: the time of `check` and of the brief on one synthetic dossier, that of `check-dossier-harness`, by the
+/// binary of the base, which `REGIA_BASE_BINARY` names, and by this one, one after the other, `REGIA_TIMING_ROUNDS`
+/// times (15 without it), after a run of each to warm up: the median and the fastest of each, and the ratio of the
+/// medians. The fake `gh` answers at once, so the time is the product's and git's. Ignored: it needs the base's binary,
+/// built apart, and says what it measured, never whether it is enough.
+#[test]
+#[ignore = "needs REGIA_BASE_BINARY, the binary of the base"]
+fn timing_of_check_and_the_brief_against_the_base() {
+    let base = std::path::PathBuf::from(
+        std::env::var_os("REGIA_BASE_BINARY").expect("REGIA_BASE_BINARY names the base's binary"),
+    );
+    let rounds: usize = std::env::var("REGIA_TIMING_ROUNDS")
+        .ok()
+        .and_then(|n| n.parse().ok())
+        .unwrap_or(15);
+    let case = Case::named("check-dossier-harness");
+    let state = prepare_case_state("timing", &case);
+    let dossier = prepare_dossier(&state, case.spec.dossier.as_ref().expect("a dossier"));
+    let responses = placed_responses(&case.responses_path(), &state, &dossier);
+    let commands = [
+        place_args(&case.spec.args, &dossier),
+        vec!["brief".to_owned(), "--json".to_owned()],
+    ];
+    let binaries = [base, regia_binary()];
+    let run = |binary: &Path, args: &[String]| {
+        let launch = regia_exec::harness::launch(binary, args, &state);
+        let (mut launch, _) = fixture_for_rust(launch, &responses, &state);
+        for (name, value) in case.spec.session_env() {
+            launch = launch.env(&name, value);
+        }
+        let start = std::time::Instant::now();
+        let output = launch.run().expect("the binary runs");
+        let elapsed = start.elapsed();
+        assert!(
+            output.status.success(),
+            "{} {args:?}: {}",
+            binary.display(),
+            String::from_utf8_lossy(&output.stderr)
+        );
+        elapsed
+    };
+    for args in &commands {
+        for binary in &binaries {
+            run(binary, args);
+        }
+        let mut times = [Vec::new(), Vec::new()];
+        for _ in 0..rounds {
+            for (samples, binary) in times.iter_mut().zip(&binaries) {
+                samples.push(run(binary, args));
+            }
+        }
+        let [base, this] = times.map(|mut samples| {
+            samples.sort();
+            let ms = |at: usize| samples[at].as_secs_f64() * 1000.0;
+            (ms(samples.len() / 2), ms(0))
+        });
+        println!(
+            "{}: base median {:.0} ms (fastest {:.0}); this median {:.0} ms (fastest {:.0}); ratio of the medians {:.3}",
+            args[0],
+            base.0,
+            base.1,
+            this.0,
+            this.1,
+            this.0 / base.0
         );
     }
 }

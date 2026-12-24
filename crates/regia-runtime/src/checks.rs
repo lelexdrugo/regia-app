@@ -370,25 +370,35 @@ impl<'a> Folder<'a> {
         let Some(path) = self.path else {
             return StateFiles::default();
         };
-        let harness = read_harness(path, self.project, git, owner);
         let files = checks::files();
-        let state = read_text(path, &files.state, false);
-        let questions = read_text(path, &files.questions, false);
-        let (previous, warning) = if state.is_some() {
-            previous_state(path, mode, git, &self.project.id)
-        } else {
-            (None, None)
-        };
-        let (evidence, evidence_warning) = read_evidence(path, git, &self.project.id);
-        StateFiles {
-            harness: Some(harness),
-            state,
-            questions,
-            previous,
-            warning,
-            evidence,
-            evidence_warning,
-        }
+        std::thread::scope(|scope| {
+            // The harness files and the evidence are read in threads of their own, beside the state file and its
+            // history: each asks git in series, and none needs another's answer (#894/V8).
+            let harness = scope.spawn(|| read_harness(path, self.project, git, owner));
+            let evidence = scope.spawn(|| read_evidence(path, git, &self.project.id));
+            let state = read_text(path, &files.state, false);
+            let questions = read_text(path, &files.questions, false);
+            let (previous, warning) = if state.is_some() {
+                previous_state(path, mode, git, &self.project.id)
+            } else {
+                (None, None)
+            };
+            let (evidence, evidence_warning) =
+                evidence.join().expect("the evidence's read does not panic");
+            StateFiles {
+                harness: Some(
+                    harness
+                        .join()
+                        .expect("the harness files' read does not panic"),
+                ),
+                state,
+                questions,
+                previous,
+                warning,
+                evidence,
+                evidence_warning,
+            }
+        })
     }
 }
 
