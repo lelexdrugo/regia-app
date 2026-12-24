@@ -13,13 +13,13 @@
 //! Every failure is a reading with its reason, never an error: the endpoints can change without
 //! notice, and an answer the probe does not expect reads unknown.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use regia_identity::prototype_env_var;
 use regia_store::{
-    Clock, Precision, ProviderUsage, Reading, SystemClock, TokenState, TokenStatus, WallTime,
-    Window,
+    Account, AccountId, AccountOrigin, AccountStatus, Accounts, Clock, NO_DATA, Precision,
+    ProviderUsage, Reading, SystemClock, TokenState, TokenStatus, WallTime, Window,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
@@ -51,6 +51,22 @@ pub const PROBES_OFF: &str = "the usage probes are off: the user did not consent
 /// Where macOS keeps Claude Code's sign-in is not proven, so the probe does not look there.
 pub const MACOS_CLAUDE: &str =
     "where Claude Code keeps its credentials on macOS is not proven: the probe does not read them";
+/// The reason of an account other than the default one whose token expired: nobody works on it now, so it is left out
+/// of the worst (#804 of the dossier).
+pub const NOT_IN_USE: &str = "not in use (token expired)";
+/// The reason of the default folder whose token expired: the token wake-up starts from it (#190 of the dossier).
+const CLAUDE_EXPIRED: &str = "token expired: Claude Code renews it, the probe does not";
+/// The reason of a folder other than the default one whose credentials are there and do not read.
+const PROFILE_UNREADABLE: &str = "the profile's credentials cannot be read";
+/// The reason of a window of the aggregate that an account read did not give.
+const WINDOW_NOT_READ: &str = "window not read";
+/// The reason of a window of the aggregate when no account was read.
+const NO_ACCOUNT_READ: &str = "no account read";
+/// How many characters of an organization a reading shows: the prototype's `ORG_CIFRE`.
+const ORGANIZATION_CHARS: usize = 8;
+/// Claude Code's file of the signed-in account, in the home beside its folder or inside the folder of its variable.
+/// Only the organization and whether extra usage is on are read from it.
+const IDENTITY_FILE: &str = ".claude.json";
 
 /// Why a GET gave no body.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -193,7 +209,10 @@ impl UsageProbes {
         }
     }
 
-    /// Claude's windows, from `claudeAiOauth` in Claude Code's credentials.
+    /// Claude's windows from every account in use (#804 of the dossier): the default folder, the folder of
+    /// `CLAUDE_CONFIG_DIR` and the profiles of the launch surface with credentials, one reading per account and the
+    /// same organization once, never renewing a token. Each window is the worst account's; an account in use that
+    /// cannot be read makes the windows unknown, and the reason names it.
     #[must_use]
     pub fn claude(&self) -> ProviderUsage {
         let provider = ServiceId::Claude.id();
@@ -203,40 +222,70 @@ impl UsageProbes {
         if !granted.platform.probes_read_claude() {
             return ProviderUsage::unknown(provider, None, MACOS_CLAUDE, None);
         }
-        let doc = match read_json(credentials(&granted.env, ServiceId::Claude), "Claude") {
-            Ok(doc) => doc,
-            Err(reason) => return ProviderUsage::unknown(provider, None, reason, None),
-        };
-        let oauth = doc.get("claudeAiOauth").and_then(Value::as_object);
-        let Some((oauth, bearer)) =
-            oauth.and_then(|oauth| Some((oauth, Bearer(text(oauth, "accessToken")?))))
-        else {
-            return ProviderUsage::unknown(provider, None, "Claude's OAuth token is absent", None);
-        };
-        let plan = text(oauth, "subscriptionType");
         let now = self.clock.now();
-        if oauth
-            .get("expiresAt")
-            .and_then(number)
-            .is_some_and(|ms| ms / 1000.0 <= now.unix_secs_f64())
-        {
+        let mut groups: Vec<Vec<Entry>> = Vec::new();
+        for (index, folder) in claude_folders(&granted.env).iter().enumerate() {
+            let Some(entry) = claude_entry(folder, index, now) else {
+                continue;
+            };
+            match groups.iter_mut().find(|group| group[0].key == entry.key) {
+                Some(group) => group.push(entry),
+                None => groups.push(vec![entry]),
+            }
+        }
+        let accounts: Vec<Account> = groups
+            .into_iter()
+            .map(|group| self.group_account(granted, group, now))
+            .collect();
+        if accounts.is_empty() {
             return ProviderUsage::unknown(
                 provider,
-                plan,
-                "token expired: Claude Code renews it, the probe does not",
+                None,
+                "Claude's credentials were not found",
                 None,
             );
         }
+        aggregate(provider, accounts)
+    }
+
+    /// The account of the folders of one organization: the first one's failure, else a reading with the first valid
+    /// token, else the default folder expired (unknown, for the wake-up), else not in use.
+    fn group_account(&self, granted: &Granted, mut group: Vec<Entry>, now: WallTime) -> Account {
+        if let Some(error) = group[0].error.clone() {
+            return group[0].account(AccountStatus::Unknown, Some(error));
+        }
+        if let Some(valid) = group.iter().position(|entry| !entry.expired) {
+            let entry = group.swap_remove(valid);
+            return self.claude_account(granted, entry, now);
+        }
+        if group
+            .iter()
+            .any(|entry| entry.origin == AccountOrigin::Default)
+        {
+            return group[0].account(AccountStatus::Unknown, Some(CLAUDE_EXPIRED.to_owned()));
+        }
+        group[0].account(AccountStatus::NotInUse, Some(NOT_IN_USE.to_owned()))
+    }
+
+    /// One reading of the endpoint with an account's token: its windows, or why they are unknown.
+    fn claude_account(&self, granted: &Granted, entry: Entry, now: WallTime) -> Account {
+        let mut account = entry.account(AccountStatus::Unknown, None);
+        let Some(bearer) = entry.bearer else {
+            account.reason = Some("Claude's OAuth token is absent".to_owned());
+            return account;
+        };
         let headers = [("anthropic-beta", "oauth-2025-04-20".to_owned())];
         let answer = match granted.transport.get(CLAUDE_URL, &bearer, &headers) {
             Ok(body) => body,
             Err(error) => {
-                return ProviderUsage::unknown(provider, plan, transport_reason(error), None);
+                account.reason = Some(transport_reason(error));
+                return account;
             }
         };
         drop(bearer);
         let Some(data) = json_object(&answer) else {
-            return ProviderUsage::unknown(provider, plan, answer_reason(&answer), None);
+            account.reason = Some(answer_reason(&answer).to_owned());
+            return account;
         };
         let windows = vec![
             (
@@ -248,7 +297,23 @@ impl UsageProbes {
                 self.claude_window(data.get("seven_day"), now),
             ),
         ];
-        ProviderUsage::new(provider, plan, windows, None, None)
+        if !windows.iter().any(|(_, window)| window.is_ok()) {
+            let reason = windows
+                .iter()
+                .find_map(|(_, window)| window.reason().filter(|reason| !reason.is_empty()))
+                .unwrap_or(NO_DATA);
+            account.reason = Some(reason.to_owned());
+            return account;
+        }
+        account.status = AccountStatus::Ok;
+        account.windows = windows;
+        // Extra usage as the endpoint says it, not the local file (#804, D2).
+        account.extra_usage = data
+            .get("extra_usage")
+            .and_then(Value::as_object)
+            .and_then(|extra| extra.get("is_enabled"))
+            .and_then(Value::as_bool);
+        account
     }
 
     /// Codex's windows, from `tokens` in its `auth.json`. Its token's expiry comes from the token
@@ -324,8 +389,9 @@ impl UsageProbes {
     }
 
     /// When Claude's sign-in token expires, local time to the second: `expiresAt` alone, never the
-    /// token. The token wake-up compares it before and after (#190 of the dossier). `None` without
-    /// consent, on macOS, or when it cannot be read.
+    /// token, of the default folder, the account whose expired token makes the budget unknown (#804, D3). The token
+    /// wake-up compares it before and after (#190 of the dossier). `None` without consent, on macOS, or when it
+    /// cannot be read.
     #[must_use]
     pub fn claude_token_expiry(&self) -> Option<String> {
         let granted = self
@@ -497,16 +563,366 @@ impl UsageProbes {
     }
 }
 
-/// Where a service's credentials are: the prototype's variable, else the file in the service's folder,
-/// which follows its own variable (`CLAUDE_CONFIG_DIR`, `CODEX_HOME`) and then the home.
+/// Where a service's credentials are: the prototype's variable, else the file in the service's folder. Codex's
+/// folder follows its own variable (`CODEX_HOME`) and then the home. Claude's is its default folder, the home's
+/// whatever `CLAUDE_CONFIG_DIR` says, as the prototype's: the variable names another account's folder
+/// ([`claude_folders`]).
 fn credentials(env: &Env, service: ServiceId) -> Option<PathBuf> {
-    let variable = match service {
-        ServiceId::Claude => prototype_env_var("CLAUDE_CREDENTIALS"),
-        ServiceId::Codex => prototype_env_var("CODEX_AUTH"),
+    let agent = AgentService::known(service);
+    match service {
+        ServiceId::Claude => env
+            .get(&prototype_env_var("CLAUDE_CREDENTIALS"))
+            .map(PathBuf::from)
+            .or_else(|| {
+                agent
+                    .home_folder(env)
+                    .map(|folder| folder.join(agent.credentials_name()))
+            }),
+        ServiceId::Codex => env
+            .get(&prototype_env_var("CODEX_AUTH"))
+            .map(PathBuf::from)
+            .or_else(|| agent.credentials_file(env)),
+    }
+}
+
+/// A folder of Claude Code's to read: where its credentials are, where its account's identity may be, and where it
+/// was found. Its paths never leave the process.
+struct ClaudeFolder {
+    origin: AccountOrigin,
+    credentials: Option<PathBuf>,
+    identity: Vec<PathBuf>,
+}
+
+/// The folders of Claude's accounts, in order (the prototype's `_cartelle_claude`): the default one, the folder of
+/// `CLAUDE_CONFIG_DIR`, the profiles of the launch surface with credentials, which only its adapter finds. With the
+/// prototype's variable of the credentials (the tests) the default is that file and the others come only from the
+/// prototype's variable of the folders: neither the machine's variable nor its profiles enter a test. A folder
+/// reached two ways counts once.
+fn claude_folders(env: &Env) -> Vec<ClaudeFolder> {
+    let service = AgentService::known(ServiceId::Claude);
+    let name = service.credentials_name();
+    let identity_beside = |file: &Path| file.parent().map(|folder| folder.join(IDENTITY_FILE));
+    let default = credentials(env, ServiceId::Claude);
+    let others: Vec<(AccountOrigin, PathBuf)> =
+        if env.get(&prototype_env_var("CLAUDE_CREDENTIALS")).is_some() {
+            env.get(&prototype_env_var("CLAUDE_CARTELLE"))
+                .map(|list| {
+                    std::env::split_paths(list)
+                        .filter(|folder| !folder.as_os_str().is_empty())
+                        .map(|folder| (AccountOrigin::Profile, folder))
+                        .collect()
+                })
+                .unwrap_or_default()
+        } else {
+            let moved = env
+                .get(service.home_env())
+                .map(|folder| (AccountOrigin::Environment, PathBuf::from(folder)));
+            let profiles = crate::orca::profiles::claude_profile_homes(env, name)
+                .into_iter()
+                .map(|home| (AccountOrigin::Profile, home));
+            moved.into_iter().chain(profiles).collect()
+        };
+    let in_the_home = env
+        .get(&prototype_env_var("CLAUDE_CREDENTIALS"))
+        .is_none()
+        .then(|| env.home().map(|home| home.join(IDENTITY_FILE)))
+        .flatten();
+    let mut seen: Vec<String> = default.as_deref().map(same_file).into_iter().collect();
+    let mut folders = vec![ClaudeFolder {
+        origin: AccountOrigin::Default,
+        identity: in_the_home
+            .into_iter()
+            .chain(default.as_deref().and_then(identity_beside))
+            .collect(),
+        credentials: default,
+    }];
+    for (origin, folder) in others {
+        let credentials = folder.join(name);
+        let key = same_file(&credentials);
+        if !seen.contains(&key) {
+            seen.push(key);
+            folders.push(ClaudeFolder {
+                origin,
+                credentials: Some(credentials),
+                identity: vec![folder.join(IDENTITY_FILE)],
+            });
+        }
+    }
+    folders
+}
+
+/// One key for a file reached two ways, the prototype's `_norma`: the absolute path with its links resolved as far as
+/// it exists, without case on Windows.
+fn same_file(path: &Path) -> String {
+    let resolved = std::fs::canonicalize(path)
+        .or_else(|_| {
+            let (parent, name) = (path.parent().unwrap_or(path), path.file_name());
+            std::fs::canonicalize(parent).map(|parent| match name {
+                Some(name) => parent.join(name),
+                None => parent,
+            })
+        })
+        .or_else(|_| std::path::absolute(path))
+        .unwrap_or_else(|_| path.to_path_buf());
+    let text = resolved.to_string_lossy();
+    let text = text.strip_prefix(r"\\?\").unwrap_or(&text);
+    if cfg!(windows) {
+        text.replace('/', "\\").to_lowercase()
+    } else {
+        text.to_owned()
+    }
+}
+
+/// What a folder holds, read locally with no network (the prototype's `_voce_cartella`): the account it is, its token
+/// and whether it expired, or why it does not read. It holds the token and the whole organization: it does not
+/// print, and stays in this module.
+struct Entry {
+    origin: AccountOrigin,
+    plan: Option<String>,
+    organization: Option<String>,
+    extra_usage_local: Option<bool>,
+    /// What tells accounts apart: the organization, else the folder's place, so a folder without one is an account of
+    /// its own. Never in a reading.
+    key: String,
+    bearer: Option<Bearer>,
+    expired: bool,
+    error: Option<String>,
+}
+
+impl Entry {
+    /// The account as a reading shows it: the organization shortened, never the token.
+    fn account(&self, status: AccountStatus, reason: Option<String>) -> Account {
+        Account {
+            id: AccountId {
+                organization: self
+                    .organization
+                    .as_ref()
+                    .map(|organization| organization.chars().take(ORGANIZATION_CHARS).collect()),
+                plan: self.plan.clone(),
+                origin: Some(self.origin.value().to_owned()),
+            },
+            status,
+            extra_usage_local: self.extra_usage_local,
+            extra_usage: None,
+            windows: Vec::new(),
+            reason,
+        }
+    }
+}
+
+/// A folder read locally. `None` for a folder other than the default one that has no credentials, or no token: it is
+/// skipped. A folder whose credentials do not read gives its failure; the default one's says why, as before.
+fn claude_entry(folder: &ClaudeFolder, index: usize, now: WallTime) -> Option<Entry> {
+    let default = folder.origin == AccountOrigin::Default;
+    let entry = Entry {
+        origin: folder.origin,
+        plan: None,
+        organization: None,
+        extra_usage_local: None,
+        key: format!("?{index}"),
+        bearer: None,
+        expired: false,
+        error: None,
     };
-    env.get(&variable)
-        .map(PathBuf::from)
-        .or_else(|| AgentService::known(service).credentials_file(env))
+    let fail = |mut entry: Entry, reason: String, skip: bool| {
+        if !default && skip {
+            return None;
+        }
+        entry.error = Some(if default {
+            reason
+        } else {
+            PROFILE_UNREADABLE.to_owned()
+        });
+        Some(entry)
+    };
+    let Some(path) = folder.credentials.as_ref().filter(|path| path.is_file()) else {
+        return fail(
+            entry,
+            "Claude's credentials were not found".to_owned(),
+            true,
+        );
+    };
+    let doc = match read_json(Some(path.clone()), "Claude") {
+        Ok(doc) => doc,
+        Err(reason) => return fail(entry, reason, false),
+    };
+    let oauth = doc.get("claudeAiOauth").and_then(Value::as_object);
+    let Some((oauth, token)) = oauth.and_then(|oauth| Some((oauth, text(oauth, "accessToken")?)))
+    else {
+        return fail(entry, "Claude's OAuth token is absent".to_owned(), true);
+    };
+    let (organization, extra_usage_local) = identity(&folder.identity);
+    let organization = text(oauth, "organizationUuid").or(organization);
+    Some(Entry {
+        plan: text(oauth, "subscriptionType"),
+        key: organization.clone().unwrap_or(entry.key),
+        organization,
+        extra_usage_local,
+        bearer: Some(Bearer(token)),
+        expired: oauth
+            .get("expiresAt")
+            .and_then(number)
+            .is_some_and(|ms| ms / 1000.0 <= now.unix_secs_f64()),
+        ..entry
+    })
+}
+
+/// The fields of the signed-in account that the probes read: nothing else of it is kept, a name or an address never.
+#[derive(Deserialize)]
+struct IdentityFile {
+    #[serde(rename = "oauthAccount", default)]
+    account: Option<IdentityFields>,
+}
+
+#[derive(Deserialize)]
+struct IdentityFields {
+    #[serde(rename = "organizationUuid", default)]
+    organization: Option<Value>,
+    #[serde(rename = "hasExtraUsageEnabled", default)]
+    extra_usage: Option<Value>,
+}
+
+/// The organization, whole, and whether extra usage is on, from the account of the first identity file that reads.
+fn identity(candidates: &[PathBuf]) -> (Option<String>, Option<bool>) {
+    for path in candidates {
+        let Ok(bytes) = std::fs::read(path) else {
+            continue;
+        };
+        let Ok(IdentityFile {
+            account: Some(account),
+        }) = serde_json::from_slice::<IdentityFile>(&bytes)
+        else {
+            continue;
+        };
+        let organization = account
+            .organization
+            .as_ref()
+            .and_then(Value::as_str)
+            .filter(|organization| !organization.is_empty())
+            .map(str::to_owned);
+        return (
+            organization,
+            account.extra_usage.as_ref().and_then(Value::as_bool),
+        );
+    }
+    (None, None)
+}
+
+/// `account <organization> (<plan>)`: how a reason names an account.
+fn account_name(id: &AccountId) -> String {
+    format!(
+        "account {} ({})",
+        id.organization.as_deref().unwrap_or("?"),
+        id.plan.as_deref().unwrap_or("?")
+    )
+}
+
+/// Claude's reading from the accounts read (the prototype's `aggrega_claude`): each window is the worst account's,
+/// the used most, with its reset; on a tie, the first. An account in use that cannot be read makes both windows
+/// unknown, and the reason names it, unless it is the default folder, whose reason stays as before; a window an
+/// account read does not give is unknown. An account not in use is left out, and the note says so.
+fn aggregate(provider: &str, accounts: Vec<Account>) -> ProviderUsage {
+    let used: Vec<&Account> = accounts
+        .iter()
+        .filter(|account| account.status != AccountStatus::NotInUse)
+        .collect();
+    let failed: Vec<&Account> = used
+        .iter()
+        .copied()
+        .filter(|account| account.status == AccountStatus::Unknown)
+        .collect();
+    let read: Vec<&Account> = used
+        .iter()
+        .copied()
+        .filter(|account| account.status == AccountStatus::Ok)
+        .collect();
+    let mut windows = Vec::new();
+    let (mut worst, mut worst_7d) = (None, None);
+    for (name, _) in WINDOWS {
+        if !failed.is_empty() {
+            let reasons: Vec<String> = failed
+                .iter()
+                .map(|account| {
+                    let reason = account.reason.as_deref().unwrap_or_default();
+                    if account.id.is_default() {
+                        reason.to_owned()
+                    } else {
+                        format!("{}: {reason}", account_name(&account.id))
+                    }
+                })
+                .collect();
+            windows.push((name.to_owned(), Window::unknown(reasons.join("; "))));
+            continue;
+        }
+        let missing: Vec<String> = read
+            .iter()
+            .filter(|account| !account.window(name).is_some_and(Window::is_ok))
+            .map(|account| {
+                let reason = account
+                    .window(name)
+                    .and_then(Window::reason)
+                    .unwrap_or(WINDOW_NOT_READ);
+                format!("{}: {reason}", account_name(&account.id))
+            })
+            .collect();
+        if !missing.is_empty() || read.is_empty() {
+            let reason = if missing.is_empty() {
+                NO_ACCOUNT_READ.to_owned()
+            } else {
+                missing.join("; ")
+            };
+            windows.push((name.to_owned(), Window::unknown(reason)));
+            continue;
+        }
+        let mut best: Option<(&Account, &Window)> = None;
+        for account in &read {
+            let Some(window) = account.window(name) else {
+                continue;
+            };
+            if best.is_none_or(|(_, best)| window.used_pct() > best.used_pct()) {
+                best = Some((account, window));
+            }
+        }
+        if let Some((account, window)) = best {
+            windows.push((name.to_owned(), window.clone()));
+            let slot = if name == "5h" {
+                &mut worst
+            } else {
+                &mut worst_7d
+            };
+            *slot = Some(account.id.clone());
+        }
+    }
+    let plan = worst
+        .as_ref()
+        .or(worst_7d.as_ref())
+        .and_then(|worst: &AccountId| worst.plan.clone())
+        .or_else(|| used.iter().find_map(|account| account.id.plan.clone()));
+    let mut reasons: Vec<&str> = Vec::new();
+    for reason in windows.iter().filter_map(|(_, window)| window.reason()) {
+        if !reason.is_empty() && !reasons.contains(&reason) {
+            reasons.push(reason);
+        }
+    }
+    let reason = (!reasons.is_empty()).then(|| reasons.join("; "));
+    let left_out: Vec<String> = accounts
+        .iter()
+        .filter(|account| account.status == AccountStatus::NotInUse)
+        .map(|account| {
+            format!(
+                "{} {NOT_IN_USE}, left out of the worst",
+                account_name(&account.id)
+            )
+        })
+        .collect();
+    let mut usage = ProviderUsage::new(provider, plan, windows, None, reason);
+    usage.accounts = Some(Accounts {
+        accounts,
+        worst,
+        worst_7d,
+        note: (!left_out.is_empty()).then(|| left_out.join("; ")),
+    });
+    usage
 }
 
 /// The prototype's `_leggi_json`: read only, and the reason when it fails. No reason names the path.

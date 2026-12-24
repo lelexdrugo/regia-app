@@ -14,6 +14,8 @@
 //!   among the session files that appeared since the launch. Once `orca agent launch` has started, a
 //!   failure is after an effect: the session may exist, and it is never launched again.
 
+pub(crate) mod profiles;
+
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs::{self, File};
 use std::io::{BufRead, BufReader};

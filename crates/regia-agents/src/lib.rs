@@ -138,6 +138,14 @@ impl Env {
             .map(|(_, value)| value.as_os_str())
     }
 
+    /// A variable as it is set, an empty value too: for the few the prototype reads by their presence.
+    pub(crate) fn get_set(&self, name: &str) -> Option<&std::ffi::OsStr> {
+        self.0
+            .iter()
+            .find(|(other, _)| same_name(other, name))
+            .map(|(_, value)| value.as_os_str())
+    }
+
     pub fn names(&self) -> impl Iterator<Item = &std::ffi::OsStr> {
         self.0.iter().map(|(name, _)| name.as_os_str())
     }
@@ -307,6 +315,17 @@ impl AgentService {
         env.get(&self.file.home_env)
             .map(PathBuf::from)
             .or_else(|| env.home().map(|home| home.join(&self.file.home_default)))
+    }
+
+    /// The service's folder in the home, whatever its variable says: the default folder of the usage probes, as the
+    /// prototype's (#804 of the dossier).
+    pub(crate) fn home_folder(&self, env: &Env) -> Option<PathBuf> {
+        env.home().map(|home| home.join(&self.file.home_default))
+    }
+
+    /// The name of the service's credentials file, in any of its folders.
+    pub(crate) fn credentials_name(&self) -> &str {
+        &self.file.credentials
     }
 
     /// Where the user's skills for this service live.
