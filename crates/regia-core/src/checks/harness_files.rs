@@ -303,6 +303,17 @@ fn decisions_on_product(
     out
 }
 
+/// Whether the file of the product `repo` can be stale: with no entry of the decisions on it that changes a rule,
+/// whatever its day, [`harness_product`] finds no staleness for any last commit, and nobody needs to ask git for it.
+pub fn harness_can_be_stale(
+    repo: &str,
+    decisions: &[(String, Option<String>)],
+    products: usize,
+) -> bool {
+    // Every day comes after the empty one.
+    !decisions_on_product(repo, decisions, products, "").is_empty()
+}
+
 /// `harness_prodotto`: the product's `AGENTS.md` missing; a path it cites that does not exist in the clone; stale, an
 /// entry of the decisions on the product that changes a rule and is later, by its day, than the last commit of the file:
 /// one finding a product, the most recent entry with how many others. Nothing when the clone is the dossier's folder,
@@ -385,6 +396,58 @@ pub(super) fn harness_checks(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The last commit is asked for exactly when some last commit gives a finding: the oldest there can be stands for
+    /// all of them, since an entry later than a commit is later than it too.
+    #[test]
+    fn a_file_can_be_stale_exactly_when_the_oldest_commit_makes_it_so() {
+        let entries = [
+            (
+                "- 2026-01-10 · engine: a new policy, the rule changes in AGENTS.md",
+                1,
+                true,
+            ),
+            (
+                "- 2026-01-10 · engine: a new policy, the rule changes in AGENTS.md",
+                2,
+                true,
+            ),
+            // One product: citing the file is enough. With two, the entry must name the product.
+            (
+                "- 2026-01-10 · a new policy, the rule changes in AGENTS.md",
+                1,
+                true,
+            ),
+            (
+                "- 2026-01-10 · a new policy, the rule changes in AGENTS.md",
+                2,
+                false,
+            ),
+            ("- 2026-01-10 · engine: the build is faster", 1, false),
+            ("- 2026-01-10 · engines: a new policy", 2, false),
+            ("", 1, false),
+        ];
+        let exists = |_: &str| true;
+        for (text, products, expected) in entries {
+            let decisions = [("decisions.md".to_owned(), Some(text.to_owned()))];
+            let product = ProductHarness {
+                repo: "acme/engine".to_owned(),
+                agents: Some(String::new()),
+                exists: &exists,
+                last_commit: Some("0001-01-01".to_owned()),
+                same_folder: false,
+            };
+            let stale = harness_product(&product, "alpha", Some(&decisions), products)
+                .iter()
+                .any(|finding| finding.check == CheckId::HarnessStale);
+            assert_eq!(stale, expected, "{products}: {text}");
+            assert_eq!(
+                harness_can_be_stale(&product.repo, &decisions, products),
+                stale,
+                "{products}: {text}"
+            );
+        }
+    }
 
     #[test]
     fn a_relative_path_is_normal_as_posixpath_has_it() {
