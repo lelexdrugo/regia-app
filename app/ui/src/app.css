@@ -2575,9 +2575,18 @@ a.qrow-title {
   white-space: normal;
 }
 
-.setup .btn:disabled {
+.setup .btn:disabled,
+.setup .btn[aria-disabled="true"] {
   opacity: 0.6;
   cursor: default;
+}
+
+.setup .btn[aria-disabled="true"]:active {
+  transform: none;
+}
+
+.setup .field:read-only {
+  color: var(--muted);
 }
 
 .setup .warning,

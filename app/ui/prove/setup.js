@@ -7,7 +7,7 @@
 // and the probes' answer, which a window that says no leaves unwritten. The controls: the same eight clicks with the
 // window saying no never reach the control room, and the clean computer's tools let Continue through.
 import { messages } from "./messages.js";
-import { find, named } from "./roles.js";
+import { find, focus, named } from "./roles.js";
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -45,6 +45,44 @@ async function click(page, node) {
 const hash = (page) => page.evaluate("location.hash");
 const text = (page) => page.evaluate(`document.querySelector(".setup-col")?.innerText.replace(/\\s+/g, " ") ?? ""`);
 const disabled = (page) => page.evaluate(`document.querySelector("[data-primary]")?.disabled === true`);
+
+/** What holds the focus, what the status line says, and whether the element `selector` is still in the page: read
+ * while the core is at work and after it. */
+const held = (page, selector) =>
+  page.evaluate(`(() => {
+    const element = document.querySelector(${JSON.stringify(selector)});
+    const active = document.activeElement;
+    return {
+      kept: element !== null && active === element,
+      present: element !== null,
+      on: active === document.body || active === null ? "the page" : (active.getAttribute("data-primary") !== null ? "primary " : "") + active.tagName.toLowerCase() + " " + JSON.stringify(active.textContent.trim().slice(0, 40)),
+      primary: active?.getAttribute("data-primary") !== null && active !== document.body,
+      status: document.querySelector("[data-setup-status]")?.textContent ?? null,
+    };
+  })()`);
+
+/**
+ * The focus through a read or a write (#483/V2): the control used stays in the page and keeps the focus while the core
+ * is at work, the status line says so, and when the control goes away the focus lands on the step's way on, never on
+ * the page. The harness's `delay` keeps the core at work long enough to look. `act` presses the key; `selector` is the
+ * control; `after` is where the focus should be at the end: on the control, or on the primary.
+ */
+async function through(page, harness, route, selector, act, busyWords, after) {
+  await fresh(page, harness, route);
+  const node = await page.evaluate(`!!document.querySelector(${JSON.stringify(selector)})`);
+  if (!node) return { ok: false, detail: `no ${selector}` };
+  await act();
+  await sleep(150);
+  const during = await held(page, selector);
+  await page.waitFor(`document.querySelector(".setup")?.dataset.setup === "ready" && !document.querySelector('[aria-disabled="true"]')`, 5000).catch(() => {});
+  await sleep(50);
+  const end = await held(page, selector);
+  const landed = after === "control" ? end.kept : end.primary;
+  return {
+    ok: during.kept && during.status === busyWords && landed,
+    detail: `during: ${during.on}, «${during.status}» · after: ${end.on}, «${end.status}»`,
+  };
+}
 
 /** The eight clicks on `route`: each control by its role and name, in order. What was clicked, and where it ended. */
 async function walk(page, harness, route, en) {
@@ -156,6 +194,27 @@ export const setup = {
     if (yes) await click(page, yes);
     await page.waitFor(`location.hash.startsWith("#/setup/finish")`, 3000).catch(() => {});
     check("the probes allowed: written after the window's yes, then the end", (await hash(page)).startsWith("#/setup/finish") && (await page.evaluate("JSON.stringify(window.harnessSetupRuns)")) === '["grant_probes"]', await hash(page));
+
+    // The focus through a read or a write (#483/V2), each from the keyboard: «Check again», the desk project's field and
+    // the apply button keep the step in the page while the core is at work, the status line says it, and the focus
+    // stays on the control, or goes to Continue when the control is gone.
+    const recheck = await through(page, harness, "#/setup/github?data=demo&lang=en&case=signedout&delay=700", "[data-again]", async () => {
+      await focus(page, await find(page, "button", en["setup-github-recheck"]));
+      await page.press("Enter");
+    }, en["setup-reading"], "primary");
+    check("«Check again» keeps the step and the focus while it reads, and says so; then the focus goes to Continue", recheck.ok, recheck.detail);
+    const deskField = await through(page, harness, "#/setup/tracker?data=demo&lang=en&case=desk&delay=700", "#setup-desk-id", async () => {
+      await page.evaluate(`(() => { const field = document.getElementById("setup-desk-id"); field.focus(); field.select(); return true; })()`);
+      await page.send("Input.insertText", { text: "ideas" });
+      await page.press("Enter");
+    }, en["setup-reading"], "control");
+    const deskReads = await page.evaluate("JSON.stringify(window.harnessSetupReads)");
+    check("the desk project's field keeps the focus while the plan is read again with its name", deskField.ok && deskReads.endsWith('"ideas"]'), `${deskField.detail} · ${deskReads}`);
+    const applying = await through(page, harness, "#/setup/tracker?data=demo&lang=en&confirm=yes&delay=700", "button[data-primary]", async () => {
+      await focus(page, await applyButton(page));
+      await page.press("Enter");
+    }, en["setup-running"], "primary");
+    check("the apply button keeps the focus while it writes, and says so; then the focus goes to Continue", applying.ok, applying.detail);
 
     const caught = control8.end !== "#/brief" && cleanTools;
     for (const [name, ok, detail] of results) console.log(`${ok ? "ok " : "NO "} ${name}${detail ? `  → ${detail}` : ""}`);

@@ -51,16 +51,45 @@
   let programsKey = $state(0);
   let running = $state<SetupStep | null>(null);
   let said = $state<{ outcome: SetupAnswer["outcome"]; text: string } | null>(null);
+  /** What the status line says to a screen reader: that a read or a write is under way, then how it ended. */
+  let announce = $state("");
 
   const at = $derived(SETUP_STEPS.indexOf(step));
   const ghFound = $derived(programs === null ? null : programs.programs.some((row) => row.name === "gh" && row.state !== "not_found"));
   const current = $derived(stepOf(view, step));
+  /** A read or a write is under way: the step stays on the page, and its actions wait. */
+  const busy = $derived(reading || running !== null);
+  /** The plan on the screen was read with another desk project than the field now holds. */
+  const stale = $derived(view !== null && view.desk !== null && desk.trim() !== view.desk);
+  /** The footer's words while the core is at work, in place of its own. */
+  const busyNote = $derived(reading ? strings.message("setup-reading") : running !== null ? strings.message("setup-running") : null);
+
+  /**
+   * Keeps the focus through a read or a write. What held it keeps it; when it is gone («Check again» once the step is
+   * done, the apply button once the plan is applied, «Read again» once the read works), the focus goes to the step's
+   * way on, or to its heading, and never falls to the page. A focus the user moved meanwhile stays where they put it.
+   */
+  function holdFocus(): () => Promise<void> {
+    const before = document.activeElement;
+    const held = before instanceof HTMLElement && main?.contains(before) === true ? before : null;
+    return async () => {
+      await tick();
+      const now = document.activeElement;
+      if (held === null || (now !== null && now !== document.body)) return;
+      if (held.isConnected) {
+        held.focus({ preventScroll: true });
+        return;
+      }
+      const onward = main?.querySelector<HTMLElement>('[data-primary]:not([disabled]):not([aria-disabled="true"])');
+      (onward ?? main?.querySelector<HTMLElement>("h1"))?.focus();
+    };
+  }
 
   /** Reads the state; without a desk project first, so the installed copies' one holds, and with the suggestion only
-   * when the skill needs one. */
+   * when the skill needs one. What failed before stays on the page until the read ends, with its «Read again». */
   async function read(given: string | null): Promise<void> {
     reading = true;
-    failed = null;
+    announce = strings.message("setup-reading");
     try {
       let next = await source.status(given);
       if (given === null && next.needs_desk) {
@@ -68,8 +97,11 @@
         next = await source.status(desk);
       }
       view = next;
+      failed = null;
+      announce = strings.message("setup-read-done");
     } catch (error) {
       failed = String(error);
+      announce = `${strings.message("setup-read-failed")} ${failed}`;
     } finally {
       reading = false;
     }
@@ -77,6 +109,7 @@
 
   async function arrive(to: SetupStepId): Promise<void> {
     said = null;
+    announce = "";
     if (READS.includes(to) && view === null && !reading) {
       await read(null);
     }
@@ -104,16 +137,28 @@
   });
 
   async function again(): Promise<void> {
+    if (busy) return;
     said = null;
+    const restore = holdFocus();
     await read(view?.desk ?? null);
-    await tick();
+    await restore();
     onsettled?.();
   }
 
   async function changeDesk(): Promise<void> {
+    if (busy) return;
     said = null;
     deskTyped = true;
+    const restore = holdFocus();
     await read(desk.trim());
+    await restore();
+  }
+
+  /** The tools' «Check again»: the programs' area reads again, and says it in `onview`. */
+  let toolsFocus: (() => Promise<void>) | null = null;
+  function recheckTools(): void {
+    toolsFocus = holdFocus();
+    programsKey += 1;
   }
 
   function outcomeText(answer: SetupAnswer): string {
@@ -133,15 +178,21 @@
     }
   }
 
-  /** Runs `which`, then goes to `next` when it wrote, or had nothing to write. */
+  /** Runs `which`, then goes to `next` when it wrote, or had nothing to write. The plan is applied only as the screen
+   * shows it: not while the field names another desk project, nor after a read that failed. */
   async function run(which: SetupStep, next: SetupStepId | null): Promise<void> {
+    if (busy || (which === "apply_plan" && (stale || failed !== null))) return;
     running = which;
     said = null;
+    announce = strings.message("setup-running");
+    const restore = holdFocus();
+    let moved = false;
     try {
       const answer = await source.run(which);
       view = answer.view;
       said = { outcome: answer.outcome, text: outcomeText(answer) };
       if (next !== null && (answer.outcome === "done" || answer.outcome === "nothing")) {
+        moved = true;
         location.hash = setupHref(next);
       }
     } catch (error) {
@@ -149,6 +200,15 @@
     } finally {
       running = null;
     }
+    announce = saidText();
+    // The shell puts the focus on the next step's heading.
+    if (!moved) await restore();
+  }
+
+  /** What a step's answer says on the screen: the plan applied and read again, or the answer's own words. */
+  function saidText(): string {
+    if (said === null) return "";
+    return said.outcome === "done" && step === "tracker" && current?.done ? strings.message("setup-tracker-applied", { n: view?.items.length ?? 0 }) : said.text;
   }
 
   function owner(): string {
@@ -213,6 +273,9 @@
   </aside>
   <main class="setup-main" id="main" tabindex="-1" bind:this={main}>
     <div class="setup-col">
+      <!-- Always in the page, so a screen reader hears each change of its words: a read or a write under way, then
+           how it ended. Sighted users see the same in the step's footer. -->
+      <p class="visually-hidden" role="status" data-setup-status>{announce}</p>
       {#if step === "welcome"}
         <h1 tabindex="-1">{strings.message("setup-welcome-title")}</h1>
         <p class="lead">{strings.message("setup-welcome-lead")}</p>
@@ -254,6 +317,8 @@
                 programs = read;
                 // A program confirmed here changes what gh may do: the state is read again at the next step.
                 view = null;
+                void toolsFocus?.();
+                toolsFocus = null;
               }}
               ondrawn={() => onsettled?.()}
             />
@@ -261,7 +326,7 @@
         {/if}
         {#if ghFound === false}
           <p class="warning">{strings.message("setup-tools-gh-where")}</p>
-          <p><button type="button" class="btn quiet" onclick={() => (programsKey += 1)}>{strings.message("setup-tools-recheck")}</button></p>
+          <p><button type="button" class="btn quiet" onclick={recheckTools}>{strings.message("setup-tools-recheck")}</button></p>
         {/if}
         <p class="note">{strings.message("setup-tools-codex")}</p>
         <footer class="setup-foot">
@@ -287,14 +352,16 @@
           <p class="lead">{strings.message(current?.done ? "setup-finish-lead" : "setup-finish-lead-pending")}</p>
         {/if}
 
-        {#if reading}
-          <p class="note" role="status">{strings.message("setup-reading")}</p>
-        {:else if failed !== null}
-          <p class="warning" role="alert">{strings.message("setup-read-failed")} <span data-raw>{failed}</span></p>
-          <p><button type="button" class="btn" onclick={again}>{strings.message("setup-retry")}</button></p>
+        {#if reading && view === null}
+          <p class="note">{strings.message("setup-reading")}</p>
+        {/if}
+        {#if failed !== null}
+          <p class="warning">{strings.message("setup-read-failed")} <span data-raw>{failed}</span></p>
+          <p><button type="button" class="btn" aria-disabled={busy ? "true" : undefined} onclick={again}>{strings.message("setup-retry")}</button></p>
         {/if}
 
-        {#if view && !reading}
+        <!-- The step stays on the page while the core reads again: the focus stays where it was. -->
+        {#if view}
           {#if step === "github"}
             {#if ghItem && ghItem.outcome === "present"}
               <ul class="checks">
@@ -319,7 +386,7 @@
               </div>
             {/if}
             {#if !current?.done}
-              <p><button type="button" class="btn" data-again onclick={again}>{strings.message("setup-github-recheck")}</button></p>
+              <p><button type="button" class="btn" data-again aria-disabled={busy ? "true" : undefined} onclick={again}>{strings.message("setup-github-recheck")}</button></p>
             {/if}
             {#if leftToTheCommandLine(view)}
               <div class="setup-command">
@@ -329,7 +396,7 @@
             {/if}
             <footer class="setup-foot">
               <a class="btn" href={setupHref("tools")}>{strings.message("setup-back")}</a>
-              <span class="setup-note">{current?.done ? "" : strings.message("setup-github-blocked")}</span>
+              <span class="setup-note">{busyNote ?? (current?.done ? "" : strings.message("setup-github-blocked"))}</span>
               {#if current?.done}
                 <a class="btn primary" data-primary href={setupHref("tracker")}>{strings.message("setup-next")}</a>
               {:else}
@@ -340,7 +407,7 @@
             {#if view.needs_desk || view.desk !== null}
               <section class="field-group" aria-labelledby="setup-desk">
                 <label id="setup-desk" class="field-label" for="setup-desk-id">{strings.message("setup-desk-label")}</label>
-                <input id="setup-desk-id" class="field" type="text" maxlength="64" spellcheck="false" autocomplete="off" bind:value={desk} onchange={changeDesk} aria-describedby="setup-desk-help" />
+                <input id="setup-desk-id" class="field" type="text" maxlength="64" spellcheck="false" autocomplete="off" readonly={busy} bind:value={desk} onchange={changeDesk} aria-describedby="setup-desk-help" />
                 <p class="note" id="setup-desk-help">{strings.message("setup-desk-help")}</p>
               </section>
             {/if}
@@ -421,15 +488,15 @@
               </details>
             {/if}
             {#if said}
-              <p class={said.outcome === "done" || said.outcome === "nothing" ? "notice ok" : "warning"} role="status" data-said={said.outcome}>
-                {said.outcome === "done" && current?.done ? strings.message("setup-tracker-applied", { n: view.items.length }) : said.text}
-              </p>
+              <p class={said.outcome === "done" || said.outcome === "nothing" ? "notice ok" : "warning"} data-said={said.outcome}>{saidText()}</p>
             {/if}
             <footer class="setup-foot">
               <a class="btn" href={setupHref("github")}>{strings.message("setup-back")}</a>
-              <span class="setup-note">{toApply ? strings.message("setup-tracker-confirm-note") : current?.done ? "" : strings.message("setup-tracker-fix")}</span>
+              <span class="setup-note">
+                {busyNote ?? (toApply ? strings.message(stale ? "setup-desk-pending" : "setup-tracker-confirm-note") : current?.done ? "" : strings.message("setup-tracker-fix"))}
+              </span>
               {#if toApply}
-                <button type="button" class="btn primary" data-primary disabled={running !== null} onclick={() => run("apply_plan", null)}>{applyLabel}</button>
+                <button type="button" class="btn primary" data-primary aria-disabled={busy || stale || failed !== null ? "true" : undefined} onclick={() => run("apply_plan", null)}>{applyLabel}</button>
               {:else if current?.done}
                 <a class="btn primary" data-primary href={setupHref("services")}>{strings.message("setup-next")}</a>
               {:else}
@@ -452,11 +519,11 @@
                   <p data-probes={view.probes}>{strings.message(view.probes === "granted" ? "setup-probes-granted" : "setup-probes-refused")}</p>
                 {/if}
                 <div class="choices">
-                  <button type="button" class="btn" data-probes-answer="grant" disabled={running !== null} onclick={() => run("grant_probes", "finish")}>{strings.message("setup-probes-grant")}</button>
-                  <button type="button" class="btn" data-probes-answer="refuse" disabled={running !== null} onclick={() => run("refuse_probes", "finish")}>{strings.message("setup-probes-refuse")}</button>
+                  <button type="button" class="btn" data-probes-answer="grant" aria-disabled={busy ? "true" : undefined} onclick={() => run("grant_probes", "finish")}>{strings.message("setup-probes-grant")}</button>
+                  <button type="button" class="btn" data-probes-answer="refuse" aria-disabled={busy ? "true" : undefined} onclick={() => run("refuse_probes", "finish")}>{strings.message("setup-probes-refuse")}</button>
                 </div>
                 {#if said}
-                  <p class={said.outcome === "done" || said.outcome === "nothing" ? "note" : "warning"} role="status" data-said={said.outcome}>{said.text}</p>
+                  <p class={said.outcome === "done" || said.outcome === "nothing" ? "note" : "warning"} data-said={said.outcome}>{said.text}</p>
                 {/if}
               </div>
             </section>
@@ -470,7 +537,7 @@
             </section>
             <footer class="setup-foot">
               <a class="btn" href={setupHref("tracker")}>{strings.message("setup-back")}</a>
-              <span class="setup-note">{current?.done ? "" : strings.message("setup-probes-blocked")}</span>
+              <span class="setup-note">{busyNote ?? (current?.done ? "" : strings.message("setup-probes-blocked"))}</span>
               {#if current?.done}
                 <a class="btn primary" data-primary href={setupHref("finish")}>{strings.message("setup-next")}</a>
               {/if}
@@ -495,7 +562,7 @@
             <p>{strings.message("setup-finish-controller")}</p>
             <footer class="setup-foot">
               <a class="btn" href={setupHref("services")}>{strings.message("setup-back")}</a>
-              <span class="setup-note"></span>
+              <span class="setup-note">{busyNote ?? ""}</span>
               {#if current?.done}
                 <a class="btn primary" data-primary href="#/brief">{strings.message("setup-finish-go")}</a>
               {:else}

@@ -5,7 +5,8 @@
 // tracker's owner), `other` (the configured tracker is another Project), `different` (this computer's configuration
 // names another tracker), `unconfirmed` (gh not confirmed), `desk` (no installed copy gives the desk project), `error`
 // (the read fails), `worst` (long names and reasons everywhere). The system's window says no unless `confirm=yes`, as
-// the console's fixture does. The plan's items, with their v1 names, are in setup.json.
+// the console's fixture does. `delay=<ms>` makes each read and each step take that long, so a proof can look at the
+// screen while the core is still at work. The plan's items, with their v1 names, are in setup.json.
 import type { ProbesAnswer, SetupAnswer, SetupItemView, SetupMissing, SetupPlaceView, SetupStep, SetupStepName, SetupStepView, SetupView } from "../src/lib/bindings";
 import type { SetupSource } from "../src/lib/setup";
 import file from "./setup.json";
@@ -135,6 +136,9 @@ function viewOf(kind: string, machine: Machine, desk: string | null): SetupView 
 export function setupOf(params: URLSearchParams): SetupSource {
   const kind = params.get("case") ?? "clean";
   const yes = params.get("confirm") === "yes";
+  const delay = Math.max(0, Number(params.get("delay") ?? 0) || 0);
+  const later = <T>(value: () => T): Promise<T> =>
+    delay === 0 ? Promise.resolve().then(value) : new Promise<void>((resolve) => setTimeout(resolve, delay)).then(value);
   const machine: Machine = { signedIn: kind !== "signedout", applied: false, probes: null };
   let desk: string | null = null;
   window.harnessSetupRuns = [];
@@ -145,19 +149,21 @@ export function setupOf(params: URLSearchParams): SetupSource {
       window.harnessSetupReads?.push(given);
       reads += 1;
       if (kind === "error") {
-        return Promise.reject(new Error("gh did not finish within 20 s"));
+        return later(() => {
+          throw new Error("gh did not finish within 20 s");
+        });
       }
       // «Check again» after signing in: the second read finds gh signed in.
       if (kind === "signedout" && reads > 1) {
         machine.signedIn = true;
       }
       desk = given;
-      return Promise.resolve(viewOf(kind, machine, desk));
+      return later(() => viewOf(kind, machine, desk));
     },
     run: (which) => {
       window.harnessSetupRuns?.push(which);
       const before = viewOf(kind, machine, desk);
-      const answer = (outcome: SetupAnswer["outcome"]): Promise<SetupAnswer> => Promise.resolve({ outcome, reason: null, view: viewOf(kind, machine, desk) });
+      const answer = (outcome: SetupAnswer["outcome"]): Promise<SetupAnswer> => later(() => ({ outcome, reason: null, view: viewOf(kind, machine, desk) }));
       if (which === "apply_plan") {
         if (!before.can_apply) return answer("blocked");
         if (before.places.length === 0) return answer("nothing");
