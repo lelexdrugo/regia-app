@@ -355,6 +355,8 @@ impl Launch {
         let (path, program) = match &self.target {
             Target::Program(pin) => {
                 pin.check()?;
+                // Once the app turned it on, only the file the owner confirmed starts (T06).
+                crate::confirmed::check(pin)?;
                 (pin.path().to_path_buf(), Some(pin.program()))
             }
             #[cfg(feature = "harness")]

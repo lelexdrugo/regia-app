@@ -62,6 +62,9 @@ pub fn open_with(
     terminal: &Pin,
     _env: &Env,
 ) -> Result<TerminalOpened, String> {
+    // The terminal is not a guarded program, and the agent is only its argument: in the app, an agent the owner has
+    // not confirmed does not start through it either (threat model T06).
+    regia_exec::confirmed::check(agent).map_err(|error| error.to_string())?;
     let folder = resolved_folder(folder).map_err(|error| error.to_string())?;
     let absolute = |path: &Path| AbsolutePath::new(path).map_err(|error| error.to_string());
     let opening = terminal::open(

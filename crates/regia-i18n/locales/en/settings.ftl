@@ -173,3 +173,33 @@ settings-principal-confirm-threshold = Above { $pct } % of Claude's 5-hour windo
 settings-principal-confirm-agents = Agents already at work finish with the service they started on; a controller already on keeps { $before } until you turn it off and on again.
 settings-principal-confirm-question = Change the principal?
 settings-principal-declined = The principal did not change: the system had no confirmation.
+
+## The programs the app starts, as the owner confirmed them (threat model T06): their area of the settings, the system's
+## question, whose text the core writes, and the refusals the console shows.
+settings-area-programs = Programs
+settings-programs-lead = The app starts these programs for you, and the controller starts them for its workers. Each one starts only at the path, and with the file, you confirmed: a program at a new path, or a new file at the same path (as after an update), waits for your confirmation.
+settings-programs-name = Program
+settings-programs-path = Path
+settings-programs-state = State
+settings-programs-confirmed = Confirmed
+settings-programs-to-confirm = To confirm
+settings-programs-not-found = Not found
+settings-programs-change-new = never confirmed
+settings-programs-change-moved = a new path; the confirmed one was { $from }
+settings-programs-change-replaced = the same path with a new file, as after an update
+settings-programs-refused = Refused at { $time }: it did not start.
+settings-programs-confirm = Confirm…
+settings-programs-confirm-help = The system's window lists every program to confirm. Until you say yes they do not start, and the rest of the app goes on.
+settings-programs-nothing = Every program found is confirmed.
+settings-programs-unreadable = The file of the confirmations does not read, so everything is asked again.
+settings-programs-error = The programs do not read: { $reason }
+settings-programs-no-folder = This computer has no configuration folder, so the confirmation cannot be kept.
+settings-programs-declined = Nothing confirmed: the system had no yes.
+settings-programs-question-title = Programs to confirm
+settings-programs-question-intro = { -product } starts these programs for you. Confirm that they are the ones you expect:
+settings-programs-question-item = • { $program }: { $path } ({ $change })
+settings-programs-question-missing = Not found on this computer: { $programs }.
+settings-programs-question-after = If you say no, these programs do not start; you can confirm them later in Settings › Programs.
+settings-programs-console-title = Programs refused
+settings-programs-console-item = { $program } did not start at { $time }: { $path }, { $change }.
+settings-programs-console-help = They start once you confirm them in Settings › Programs.
