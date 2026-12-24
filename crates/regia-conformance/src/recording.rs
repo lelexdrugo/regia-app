@@ -174,7 +174,10 @@ pub fn machine_paths_in_tree(
 
 #[cfg(test)]
 mod tests {
+    use std::collections::BTreeSet;
+
     use super::*;
+    use crate::Case;
 
     /// A traceback as Python prints it, with the carets of 3.11 on, of a machine invented here.
     const RAW: &str = "Traceback (most recent call last):\r\n  File \"D:\\work\\tool.py\", line 7, in <module>\r\n    main()\r\n    ^^^^^^\r\nOverflowError: cannot convert float infinity to integer\r\n";
@@ -245,10 +248,12 @@ mod tests {
     /// What the repo holds passes the guard `record` applies, so a family recorded again is not refused
     /// for what was in it already.
     #[test]
-    fn no_recorded_case_of_the_state_names_a_path_of_a_machine() {
-        for family in ["lock", "lease", "step"] {
-            let found = machine_paths_in_tree(&crate::fixtures_root().join(family), &[]).unwrap();
-            assert!(found.is_empty(), "{family}: {found:?}");
+    fn no_recorded_family_names_a_path_of_a_machine() {
+        let families: BTreeSet<PathBuf> = Case::all().iter().map(Case::family_dir).collect();
+        assert!(families.len() > 3, "{families:?}");
+        for family in families {
+            let found = machine_paths_in_tree(&family, &[]).unwrap();
+            assert!(found.is_empty(), "{}: {found:?}", family.display());
         }
     }
 }
