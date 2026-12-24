@@ -486,11 +486,10 @@ fn a_missing_program_fails_before_any_effect() {
 fn a_changed_program_fails_before_any_effect() {
     let trial = Trial::new("changed");
     let cli = trial.cli();
-    fs::write(
-        trial.bin.join(common::exe("claude")),
-        b"not the program that was pinned",
-    )
-    .unwrap();
+    // Replaced, not written into: the placed fake shares its file with the build's (`place_fake`).
+    let claude = trial.bin.join(common::exe("claude"));
+    fs::remove_file(&claude).unwrap();
+    fs::write(&claude, b"not the program that was pinned").unwrap();
     let error = cli.launch(&trial.request(ServiceId::Claude)).unwrap_err();
     assert!(error.before_effect(), "{error}");
     assert!(!trial.started("claude"));

@@ -46,7 +46,9 @@ pub fn fake() -> PathBuf {
 /// The fake at `target`, under another name. On Linux a hard link: a copy holds the new file open for
 /// writing, and a process that another test's thread starts in that instant inherits it until its own
 /// exec, so running the copy fails with "text file busy" (`ETXTBSY`). A file system without hard
-/// links, and every other system, gets a copy.
+/// links, and every other system, gets a copy. The link shares its file with the build's fake, so a
+/// test that changes a placed fake removes it and writes a new file, never writes into it: the bytes
+/// would land in `examples/`, and so in the fakes of every test that runs after.
 pub fn place_fake(target: &Path) {
     let source = fake();
     // A link left by an earlier run: a copy over it would write into the fake it shares.
