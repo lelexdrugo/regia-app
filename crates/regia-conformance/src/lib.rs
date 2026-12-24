@@ -27,7 +27,9 @@ use std::ffi::OsString;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
+use std::time::{Duration, Instant};
 
+use regia_exec::harness::Running;
 use regia_exec::{Launch, Program};
 use regia_facade::{FacadeError, SCRIPT, Table, reads_the_callers_folder};
 use regia_identity::{config_dir_var, env_var, prototype_env_var};
@@ -35,6 +37,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 pub mod in_threads;
+pub mod recording;
 pub mod schema;
 
 /// Read by the fake `gh`: the responses file to answer from.
@@ -153,6 +156,10 @@ pub struct CaseSpec {
     /// `state.json`, and a native run must leave the same.
     #[serde(default)]
     pub state_after: bool,
+    /// Another process holds a write transaction on the state database while the command runs, on both
+    /// sides: the command meets a database in use ([`hold_database`]).
+    #[serde(default)]
+    pub database_held: bool,
     /// Session variables the run sees, on both sides: only those of [`SESSION_VARIABLES`].
     #[serde(default)]
     pub env: BTreeMap<String, String>,
@@ -1210,6 +1217,34 @@ pub struct CliRun {
     pub dossier_after: Option<Value>,
     /// The run's state folder, with its state database.
     pub state: PathBuf,
+    /// From the launch of the binary to its end: what a wait for the state database takes.
+    pub took: Duration,
+}
+
+/// A write transaction on the state database of `state`, held by another process, `store-probe
+/// hold-tx`, until [`Running::finish`] closes its stdin, like a holder stopped halfway through a
+/// mutation. Dropping the handle ends that process too, so a failed test leaves none.
+pub fn hold_database(state: &Path) -> Running {
+    let probe = bin_dir().join(format!("store-probe{}", env::consts::EXE_SUFFIX));
+    let args = [
+        "--dir".to_owned(),
+        state.display().to_string(),
+        "hold-tx".to_owned(),
+    ];
+    let mut running = regia_exec::harness::start(regia_exec::harness::launch(&probe, &args, state))
+        .expect("store-probe starts: `cargo build -p regia-conformance --bins` builds it");
+    assert_eq!(
+        running.read_line().expect("a line").trim(),
+        "\"ready\"",
+        "the transaction is held"
+    );
+    running
+}
+
+/// Ends a holder of [`hold_database`], which must have lasted the whole run.
+pub fn release_database(holder: Running) {
+    let ended = holder.finish().expect("the holder ends");
+    assert!(ended.success(), "the holder ended with {ended:?}");
 }
 
 /// What the stand-in interpreter replays.
@@ -1436,10 +1471,16 @@ fn run_case_in(
     );
     let launch = regia_exec::harness::launch(&regia_binary(), &args, &state);
     let (mut launch, _) = fixture_for_rust(launch, &responses, &state);
+    let holder = case.spec.database_held.then(|| hold_database(&state));
     for (name, value) in case_env(case, &state, extra(&state)) {
         launch = launch.env(&name, value);
     }
+    let started = Instant::now();
     let output = launch.run().expect("run regia");
+    let took = started.elapsed();
+    if let Some(holder) = holder {
+        release_database(holder);
+    }
     let dossier_after = case
         .spec
         .dossier
@@ -1460,6 +1501,7 @@ fn run_case_in(
         dossier,
         dossier_after,
         state,
+        took,
     }
 }
 
@@ -1576,7 +1618,10 @@ fn output_differences(case: &Case, run: &CliRun, text: &dyn Fn(&str) -> String) 
         }
     }
     let stderr = case.recorded_stderr();
-    if case.spec.python.is_some() && text(&lf(&run.stderr)) != stderr {
+    // A traceback is recorded in its one form, so the real prototype's is put in it before it is compared.
+    let seen = text(&lf(&run.stderr));
+    let seen = recording::without_traceback(&seen).unwrap_or(seen);
+    if case.spec.python.is_some() && seen != stderr {
         out.push(format!("stderr: rust {:?}, python {stderr:?}", run.stderr));
     }
     out

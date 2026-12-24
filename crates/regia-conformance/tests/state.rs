@@ -3,10 +3,10 @@
 //! the dossier's repo as the prototype left them. The run is the real binary with no prototype, so the
 //! native engine answers, on the case's rows and dossier, at the fixtures' instant.
 //!
-//! A database held by another transaction beyond the wait (#442/V5) has no recorded case: a case cannot
-//! hold a transaction while `record` runs the prototype. Here another process holds it during the run, and
-//! the tests compare the product with what the prototype's code answers then; an ignored test runs the
-//! prototype under the same hold.
+//! A database held by another transaction beyond the wait (#442/V5) is a case like the others: it says so
+//! (`database_held`), and another process holds the transaction while `record` runs the prototype and
+//! while the binary runs here. That the wait is waited out, which a recording does not show, has its own
+//! test.
 //!
 //! The normalizations, declared:
 //! - **The reasons** are the product's own sentences, in English: the prototype's are translated by the
@@ -29,21 +29,18 @@ mod words;
 use std::ffi::OsString;
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use regia_conformance::{
     Case, CliRun, Recorded, StateRow, fixture_for_rust, generated_holders_as_one as generated_text,
-    generated_holders_as_one_in as generated, json_diff, lf, prepare_state_dir,
-    prototype_at_fixture_now, regia_binary, run_case_on_dossier, state_rows, translate_python,
-    unplace_json, unplace_text, write_state,
+    generated_holders_as_one_in as generated, json_diff, lf, prepare_state_dir, regia_binary,
+    run_case_on_dossier, state_rows, translate_python, unplace_json, unplace_text, write_state,
 };
-use regia_exec::harness::{self, Running};
+use regia_exec::harness;
 use regia_i18n::{Catalog, Language};
-use regia_identity::{env_var, prototype_env_var};
+use regia_identity::env_var;
 use serde_json::{Value, json};
 use words::{in_the_product_s_words, outcome_of_line, state_reason_in_the_product_s_words};
-
-const STORE_PROBE: &str = env!("CARGO_BIN_EXE_store-probe");
 
 /// The cases where the product differs from the prototype on purpose, each with a test below that says
 /// how: an events cursor in the old form, the instant alone, which the facade cannot translate (#442/V7).
@@ -131,10 +128,17 @@ fn checks_differences(case: &Case, rust: &mut Value) -> Vec<String> {
 fn text_facts(command: &str, python: &str) -> Vec<String> {
     let python = python.trim_end();
     if let Some(reason) = python.strip_prefix("RIFIUTATO: ") {
-        return vec![
+        // A step refused for a database in use names the holder after the reason, which does not say who.
+        let (reason, holder) = match reason.split_once(" (tenuto da ") {
+            Some((reason, holder)) => (reason, holder.strip_suffix(')')),
+            None => (reason, None),
+        };
+        let mut facts = vec![
             "ok: false".to_owned(),
             format!("reason: {}", state_reason_in_the_product_s_words(reason)),
         ];
+        facts.extend(holder.map(|holder| format!("current.holder: {holder}")));
+        return facts;
     }
     let states = [
         ("preso", "taken"),
@@ -378,7 +382,7 @@ fn native_differences(case: &Case, run: &CliRun) -> Vec<String> {
 fn every_lock_lease_and_step_case_natively_gives_the_prototype_s_outcome() {
     let cases = state_cases();
     assert!(
-        cases.len() >= 58,
+        cases.len() >= 78,
         "the cases of the prototype's tests are missing: {}",
         cases.len()
     );
@@ -644,6 +648,9 @@ fn the_state_cases_show_what_they_claim() {
         "renew-absent",
         "release-unreadable",
         "lease-acquire-busy",
+        "acquire-contended",
+        "lease-acquire-contended",
+        "step-start-contended",
     ];
     for name in refusals.into_iter().chain([
         "lease-release-foreign",
@@ -751,153 +758,52 @@ fn the_state_cases_show_what_they_claim() {
     );
 }
 
-/// A write transaction on the state database of `state`, held by another process until it ends: a holder
-/// stopped halfway through a mutation.
-fn hold(state: &Path) -> Running {
-    let args = [
-        "--dir".to_owned(),
-        state.display().to_string(),
-        "hold-tx".to_owned(),
-    ];
-    let mut running = harness::start(harness::launch(Path::new(STORE_PROBE), &args, state))
-        .expect("the holder starts");
-    assert_eq!(
-        running.read_line().expect("a line").trim(),
-        "\"ready\"",
-        "the transaction is held"
-    );
-    running
+/// `case` with another process holding the state database while it runs, as the recorded cases of a
+/// database in use do.
+fn held(case: &Case) -> Case {
+    let mut case = case.clone();
+    case.spec.database_held = true;
+    case
 }
 
-/// The real binary on `case`, with the variables of `extra`, while another process holds the state
-/// database's write transaction; and how long the run took, from its launch.
-fn held(
-    label: &str,
-    case: &Case,
-    extra: impl FnOnce(&Path) -> Vec<(String, OsString)>,
-) -> (CliRun, Duration) {
-    let (mut holder, mut started) = (None, None);
-    let run = run_case_on_dossier(label, case, |state| {
-        holder = Some(hold(state));
-        started = Some(Instant::now());
-        extra(state)
-    });
-    let took = started.expect("the run started").elapsed();
-    let ended = holder
-        .expect("the holder started")
-        .finish()
-        .expect("the holder ends");
-    assert!(ended.success(), "the holder ended with {ended:?}");
-    (run, took)
+/// The cases of a database in use: the lock's write and read, the lease's write and the step's start,
+/// in JSON and in text.
+fn held_cases() -> Vec<Case> {
+    let cases: Vec<Case> = state_cases()
+        .into_iter()
+        .filter(|case| case.spec.database_held)
+        .collect();
+    assert_eq!(cases.len(), 5, "the cases of a database in use are missing");
+    cases
 }
 
-/// What the prototype answers to a mutation of the lock that `case` records refused as busy, when the
-/// transaction stays held beyond the wait (`_esito_slot`): busy and contended, with the lock as a read
-/// without the write lock finds it, the one the case recorded.
-fn contended(case: &Case) -> Value {
-    let Recorded::Json(mut python) = case.recorded() else {
-        panic!("{} is recorded in JSON", case.name)
-    };
-    python["motivo"] = json!("lock in contesa, riprova");
-    python_in_the_product_s_words(case, &python).expect("the table covers it")
-}
-
-/// What the prototype's `lock status` answers when the transaction stays held beyond the wait (`stato_lock`):
-/// the check fails closed, busy and unreadable.
-fn contended_status() -> Value {
-    translate_python(
-        "lock status",
-        &json!({"progetto": "alpha", "occupato": true, "stato": "illeggibile"}),
-    )
-    .expect("the table covers it")
-}
-
-/// #442/V5: a transaction held beyond the wait makes `lock acquire` refuse with 3, busy and contended, after
-/// waiting it out, and writes nothing.
+/// #442/V5: a command that meets a database held beyond the wait waits it out before it answers. What it
+/// answers then, and that it writes nothing, is the recorded case, which the test of all cases compares.
 #[test]
-fn a_transaction_held_beyond_the_wait_refuses_a_mutation() {
-    let case = Case::named("acquire-busy");
-    let (run, took) = held("native-held-acquire", &case, |_| Vec::new());
-    assert_eq!(run.exit, Some(3), "{}", run.stderr);
-    assert!(
-        took >= Duration::from_millis(2900),
-        "the busy wait was not waited out: {took:?}"
-    );
-    let rust: Value = serde_json::from_slice(&run.stdout).expect("JSON");
-    assert_eq!(json_diff(&rust, &contended(&case)), Vec::<String>::new());
-    assert_eq!(rust["reason"], "lock contended, try again");
-    assert_eq!(
-        json_diff(
-            &state_rows(&run.state),
-            &case.state_after().expect("state.json")
-        ),
-        Vec::<String>::new(),
-        "nothing written"
-    );
+fn a_transaction_held_beyond_the_wait_is_waited_out() {
+    for case in held_cases() {
+        let run = native(&format!("native-wait-{}", case.name), &case, Vec::new());
+        assert!(
+            run.took >= Duration::from_millis(2900),
+            "{}: the busy wait was not waited out: {:?}",
+            case.name,
+            run.took
+        );
+    }
 }
 
-/// #442/V5: under the same hold `lock status` answers busy and unreadable, with exit 0.
+/// Negative control: with the database free, every case of a database in use is a difference.
 #[test]
-fn a_transaction_held_beyond_the_wait_makes_the_status_busy_and_unreadable() {
-    let (run, took) = held("native-held-status", &Case::named("status-free"), |_| {
-        Vec::new()
-    });
-    assert_eq!(run.exit, Some(0), "{}", run.stderr);
-    assert!(
-        took >= Duration::from_millis(2900),
-        "the busy wait was not waited out: {took:?}"
-    );
-    let rust: Value = serde_json::from_slice(&run.stdout).expect("JSON");
-    assert_eq!(json_diff(&rust, &contended_status()), Vec::<String>::new());
-}
-
-/// #442/V5 on the prototype: under the same hold, the real prototype through the binary, at the fixtures'
-/// instant, answers what the two tests above expect of it. Local only:
-///
-///     REGIA_HOME=<dossier> cargo test -p regia-conformance --test state -- --ignored
-#[test]
-#[ignore = "needs the prototype's dossier in REGIA_HOME"]
-fn the_prototype_under_a_held_transaction_answers_as_the_product() {
-    let dossier = PathBuf::from(
-        std::env::var_os(prototype_env_var("HOME")).expect("REGIA_HOME names the dossier"),
-    );
-    let prototype = |state: &Path| {
-        vec![(
-            prototype_env_var("HOME"),
-            prototype_at_fixture_now(state, &dossier).into_os_string(),
-        )]
-    };
-    let reason_in_words = |mut value: Value| {
-        if let Some(Value::String(reason)) = value.get("reason") {
-            value["reason"] = json!(state_reason_in_the_product_s_words(reason));
-        }
-        value
-    };
-    let case = Case::named("acquire-busy");
-    let (run, took) = held("live-held-acquire", &case, prototype);
-    assert_eq!(run.exit, Some(3), "{}", run.stderr);
-    assert!(
-        took >= Duration::from_millis(2900),
-        "the busy wait was not waited out: {took:?}"
-    );
-    let python =
-        reason_in_words(serde_json::from_slice(&run.stdout).expect("JSON through the facade"));
-    assert_eq!(json_diff(&python, &contended(&case)), Vec::<String>::new());
-    assert_eq!(
-        json_diff(
-            &state_rows(&run.state),
-            &case.state_after().expect("state.json")
-        ),
-        Vec::<String>::new(),
-        "nothing written"
-    );
-    let (run, _) = held("live-held-status", &Case::named("status-free"), prototype);
-    assert_eq!(run.exit, Some(0), "{}", run.stderr);
-    let python: Value = serde_json::from_slice(&run.stdout).expect("JSON through the facade");
-    assert_eq!(
-        json_diff(&python, &contended_status()),
-        Vec::<String>::new()
-    );
+fn a_case_of_a_database_in_use_differs_when_it_is_free() {
+    for mut case in held_cases() {
+        case.spec.database_held = false;
+        let run = native(&format!("native-free-{}", case.name), &case, Vec::new());
+        assert!(
+            !native_differences(&case, &run).is_empty(),
+            "{}: the same with the database free",
+            case.name
+        );
+    }
 }
 
 /// The line a command leaves in the log: the prototype's words for it and the project, `None` when the line has none.
@@ -1087,10 +993,10 @@ fn the_lock_s_line_is_written_before_the_run() {
         ("release-own", "lock rilascia"),
     ] {
         let run_label = format!("native-held-line-{case}");
-        let (run, took) = held(&run_label, &Case::named(case), |_| {
-            vec![("CLAUDE_CODE_SESSION_ID".to_owned(), "claude-1".into())]
-        });
+        let session = vec![("CLAUDE_CODE_SESSION_ID".to_owned(), "claude-1".into())];
+        let run = native(&run_label, &held(&Case::named(case)), session);
         let ended = std::time::SystemTime::now();
+        let took = run.took;
         assert!(
             took >= Duration::from_millis(2900),
             "{case}: the busy wait was not waited out: {took:?}"
