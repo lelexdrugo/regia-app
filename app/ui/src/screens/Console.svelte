@@ -14,6 +14,7 @@
   import { type ConsoleSource, duration, PAGE, REFRESH_MS, said } from "../lib/console";
   import type { Catalog } from "../lib/i18n";
   import { sessionHref } from "../lib/route";
+  import type { RefusedView } from "../lib/bindings";
   import type { SessionSource } from "../lib/session";
   import Controller from "./brief/Controller.svelte";
   import Budget from "./console/Budget.svelte";
@@ -131,6 +132,12 @@
     return problem(warning.problem, warning.ahead, strings);
   }
 
+  /** A refused start in a sentence: the program, when in this computer's time, and what changed. */
+  function refusedLine(row: RefusedView): string {
+    const why = strings.message(`settings-programs-change-${row.change}`, { from: row.from ?? "" });
+    return strings.message("console-refused-row", { program: row.program, time: moment(row.at, strings) ?? row.at, why });
+  }
+
   onMount(() => {
     void refresh();
     return () => {
@@ -239,6 +246,25 @@
         <section class="qgroup" aria-labelledby="console-warnings" data-warnings>
           <header class="qgroup-head"><h2 id="console-warnings">{strings.message("brief-controller")}</h2></header>
           <Controller {strings} controller={feed.warnings} link={false} />
+        </section>
+      {/if}
+
+      {#if feed.refused.length > 0}
+        <section class="qgroup" aria-labelledby="console-refused" data-refused={feed.refused.length}>
+          <header class="qgroup-head">
+            <h2 id="console-refused">{strings.message("console-refused")}</h2>
+            <span class="count">{feed.refused.length}</span>
+          </header>
+          <p class="note">{strings.message("console-refused-lead")}</p>
+          <ul class="mini">
+            {#each feed.refused as row (row.program)}
+              <li data-program={row.program}>
+                <span class="mini-head"><span class="warning">{refusedLine(row)}</span></span>
+                <span class="mini-detail mono" data-raw>{row.path}</span>
+              </li>
+            {/each}
+          </ul>
+          <p><a href="#/settings/programs">{strings.message("console-refused-programs")}</a></p>
         </section>
       {/if}
 

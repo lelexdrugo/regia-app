@@ -5,6 +5,7 @@
   import { onMount, tick } from "svelte";
 
   import type { ProgramView, ProgramsView } from "../../lib/bindings";
+  import { moment } from "../../lib/brief";
   import type { Catalog } from "../../lib/i18n";
   import type { LeversSource } from "../../lib/levers";
 
@@ -49,10 +50,9 @@
     }
   }
 
-  /** The hour of a refusal, on this computer's clock. */
+  /** When a start was refused, in this computer's time and the app's language: the core gives it in UTC. */
   function hourOf(instant: string): string {
-    const date = new Date(instant);
-    return Number.isNaN(date.getTime()) ? instant : date.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+    return moment(instant, strings) ?? instant;
   }
 
   async function confirm(): Promise<void> {

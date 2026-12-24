@@ -612,3 +612,70 @@ fn the_cli_starts_what_it_started_before() {
         assert!(!called.is_empty(), "{label}: the CLI's gh did not run");
     }
 }
+
+// ---------- what the console shows of the refused starts ----------
+
+/// A refusal its caller turns into an absence is among the rows the console shows (`regia_runtime::programs::refusals`):
+/// the remote of git, which says «none» on any failure, and the `Auto` surface, which with the host of the chats not
+/// confirmed and claude confirmed falls back on `claude -p` and goes on. Each row has the program, the path it would
+/// have started, what changed, and when, in UTC.
+#[test]
+fn a_refusal_its_caller_turns_into_an_absence_is_in_the_console_s_rows() {
+    let _serial = serial();
+    let state = prepare_state_dir("confirmed-console");
+    let bin = state.join("bin");
+    no_program_variables();
+    let claude = probe_in(&bin, "claude");
+    let agent = Pin::at(Program::Claude, &claude).unwrap();
+    confirmed::require([Confirmed::of(&agent)]);
+
+    let git = probe_in(&bin, "git");
+    let remote = regia_git::Git::at(Pin::at(Program::Git, &git).unwrap()).origin_url(&state);
+    assert_eq!(remote, None, "the remote is none, as on any failure");
+
+    let host = probe_in(&bin, "orca");
+    let auto = regia_agents::Auto::new(
+        regia_agents::Orca::new(Env::of_this_process())
+            .with_pin(Pin::at(Program::Orca, &host).unwrap())
+            .with_state(state.join("steps")),
+        regia_agents::Cli::new(Env::of_this_process())
+            .with_pin(ServiceId::Claude, agent.clone())
+            .with_state(state.join("steps")),
+    );
+    let request =
+        regia_agents::LaunchRequest::new(ServiceId::Claude, "console-refused", &state, "a step")
+            .unwrap();
+    let receipt = auto
+        .launch(&request)
+        .expect("the work goes on with claude -p");
+    assert!(
+        receipt
+            .warnings
+            .iter()
+            .any(|warning| warning.contains("not confirmed")),
+        "{:?}",
+        receipt.warnings
+    );
+
+    let rows = programs::refusals();
+    let row = |program: Program| {
+        rows.iter()
+            .find(|row| row.program == program)
+            .unwrap_or_else(|| panic!("no row of {program}: {rows:?}"))
+            .clone()
+    };
+    let utc = |at: &str| at.len() == 20 && at.as_bytes()[10] == b'T' && at.ends_with('Z');
+    let git_row = row(Program::Git);
+    assert_eq!(
+        (git_row.path.as_str(), git_row.change.clone()),
+        (programs::shown(&git).as_str(), Change::New)
+    );
+    assert!(utc(&git_row.at), "{}", git_row.at);
+    let host_row = row(Program::Orca);
+    assert_eq!(
+        (host_row.path.as_str(), host_row.change.clone()),
+        (programs::shown(&host).as_str(), Change::New)
+    );
+    assert!(utc(&host_row.at), "{}", host_row.at);
+    no_program_variables();
+}

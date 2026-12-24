@@ -191,3 +191,9 @@ console-sessions = Sessioni aperte da qui
 console-sessions-empty = Nessuna sessione aperta da qui.
 console-session-open-label = Apri una sessione sul task #
 console-session-open = Apri
+
+## Gli avvii che il controllo dei programmi confermati ha rifiutato da quando l'app è partita.
+console-refused = Avvii rifiutati
+console-refused-lead = I programmi che l'app ha fermato perché non confermati, da quando è partita, l'ultima volta per ciascuno. Non sono partiti, e chi li aveva chiesti è andato avanti senza: per esempio un passo partito con claude -p al posto di Orca.
+console-refused-row = { $program }: rifiutato il { $time }, { $why }.
+console-refused-programs = Confermalo nell'area dei programmi

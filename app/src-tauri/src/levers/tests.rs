@@ -99,6 +99,88 @@ fn a_budget_change_writes_the_override_and_a_reset_removes_it() {
     assert!(!override_file.exists());
 }
 
+/// The override's file as JSON: what it holds, without naming its keys, which are the prototype's words.
+fn override_json(dir: &std::path::Path) -> serde_json::Map<String, serde_json::Value> {
+    let text = std::fs::read_to_string(dir.join(regia_core::policy::local_file_name())).unwrap();
+    serde_json::from_str(&text).unwrap()
+}
+
+/// With a timed override in use, a new expiry alone is saved: the values and the note stay identical in the file, and
+/// only the end and the moment of the change are new. Without an override in use, an expiry alone has nothing to time.
+#[test]
+fn a_new_expiry_alone_keeps_the_other_values_of_the_override() {
+    let (levers, dir) = levers("expiry-alone");
+    let alone = BudgetChange {
+        expiry: Some(Expiry::Until),
+        until: Some("3d".to_owned()),
+        ..BudgetChange::default()
+    };
+    assert!(
+        levers.set_budget(&alone).is_err(),
+        "no override: nothing to time"
+    );
+    let before = levers
+        .set_budget(&BudgetChange {
+            automatic_max_pct: Some(90.0),
+            proposal_caps: Some(false),
+            expiry: Some(Expiry::Until),
+            until: Some("12h".to_owned()),
+            note: Some("a quiet week".to_owned()),
+            ..BudgetChange::default()
+        })
+        .expect("written");
+    let file_before = override_json(&dir);
+    // A second apart, so the moment of the change differs whatever the clock's resolution.
+    std::thread::sleep(std::time::Duration::from_millis(1100));
+    let after = levers.set_budget(&alone).expect("the new expiry alone");
+    let file_after = override_json(&dir);
+
+    let (local_before, local_after) = (before.local.clone().unwrap(), after.local.clone().unwrap());
+    assert_eq!(local_after.state, OverrideState::Active);
+    assert_ne!(local_after.until, local_before.until, "the end is new");
+    assert_eq!(local_after.note, local_before.note);
+    assert_eq!(local_after.levers, local_before.levers);
+    assert_eq!(
+        (after.automatic_max_pct, after.proposal_caps),
+        (before.automatic_max_pct, before.proposal_caps)
+    );
+    assert_eq!(
+        file_before.keys().collect::<Vec<_>>(),
+        file_after.keys().collect::<Vec<_>>()
+    );
+    let changed: Vec<&String> = file_before
+        .iter()
+        .filter(|(key, value)| file_after.get(*key) != Some(*value))
+        .map(|(key, _)| key)
+        .collect();
+    assert_eq!(
+        changed.len(),
+        2,
+        "only the end and the moment of the change: {changed:?}"
+    );
+    let values = |file: &serde_json::Map<String, serde_json::Value>| {
+        file.values().find(|value| value.is_object()).cloned()
+    };
+    assert_eq!(values(&file_after), values(&file_before));
+    assert!(
+        values(&file_after).is_some_and(|values| values.as_object().is_some_and(|v| v.len() == 2))
+    );
+    // The view gives the end as an instant in UTC, which the webview shows in this computer's time.
+    let until = local_after.until.unwrap();
+    assert!(
+        until.ends_with('Z') && chrono::DateTime::parse_from_rfc3339(&until).is_ok(),
+        "{until}"
+    );
+
+    // An override that does not apply has no values to keep: a new expiry alone writes nothing.
+    std::fs::write(
+        dir.join(regia_core::policy::local_file_name()),
+        "not the override's JSON",
+    )
+    .unwrap();
+    assert!(levers.set_budget(&alone).is_err());
+}
+
 #[test]
 fn a_budget_change_is_checked_before_it_writes() {
     let (levers, dir) = levers("budget-refused");

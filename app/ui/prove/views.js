@@ -71,6 +71,11 @@ export const VIEWS = [
   ...["off", "override", "worst", "unread", "error"].map((levers) => `#/settings/budget?data=demo&levers=${levers}`),
   ...["on", "open", "nohost", "nohome", "error"].map((dailies) => `#/settings/dailies?data=demo&dailies=${dailies}`),
   ...["mixed", "confirmed", "unreadable", "worst", "error"].map((programs) => `#/settings/programs?data=demo&programs=${programs}`),
+  // The dailies' configuration file not committed, and its other states; the GitHub area in each case of its
+  // account and of its tracker, the worst case and a read that fails; the console with refused starts.
+  ...["uncommitted", "norepo", "unknown"].map((file) => `#/settings/dailies?data=demo&dailiesfile=${file}`),
+  ...["in", "out", "refused", "missing", "unconfirmed", "late", "failed", "untracked", "unreadable", "worst", "error"].map((github) => `#/settings/github?data=demo&github=${github}`),
+  "#/console?data=demo&refused=1",
   "#/brief?data=demo&levers=on",
   ...["demo", "worst", "empty", "one", "huge"].map((data) => `#/document?data=${data}`),
   "#/corpus?data=hostile",

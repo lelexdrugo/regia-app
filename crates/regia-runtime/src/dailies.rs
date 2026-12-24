@@ -12,6 +12,7 @@
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::time::Duration;
 
 use chrono::NaiveDateTime;
 use regia_agents::{Env, Policy, Role};
@@ -20,6 +21,8 @@ use regia_controller::schedule::{
     ChatAgent, ChatSurface, Source, Start, chat_surface_kind, dailies_schedule, last_chat,
     start_dailies, system_local, with_dailies_schedule,
 };
+use regia_exec::confirmed::{self, Confirmed};
+use regia_exec::{DossierPath, ExecError, Limits, Pin, Program};
 // The core's types of the schedule and of the start, for the app, which reaches the controller only through here.
 pub use regia_controller::schedule::{
     DailiesSchedule, LastChat, SettingError, StartError, Started,
@@ -276,6 +279,82 @@ pub fn set_schedule_in(home: &Path, schedule: &DailiesSchedule) -> Result<bool, 
 pub fn set_schedule(schedule: &DailiesSchedule) -> Result<bool, ScheduleError> {
     let home = dossier_dir().ok_or(ScheduleError::NoHome)?;
     set_schedule_in(&home, schedule)
+}
+
+/// Whether the configuration's file of the scheduled operations is committed in the home's git. A save from the app
+/// leaves it changed there, and the app does not commit it: the settings say so, with what to do.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FileState {
+    /// The home is no repo of its own: there is nothing to commit, and that is no error.
+    NoRepo,
+    Clean,
+    /// Changed since its last commit, or never committed.
+    Uncommitted,
+    /// git did not answer within its deadline, did not start, or is not confirmed: nothing is said of the file.
+    Unknown,
+}
+
+/// The configuration's file of the scheduled operations under `home`, as git names it there: relative, with `/`.
+#[must_use]
+pub fn config_name(home: &Path) -> Option<String> {
+    let file = config_file(home)?;
+    let parts: Vec<String> = file
+        .strip_prefix(home)
+        .ok()?
+        .components()
+        .map(|part| part.as_os_str().to_string_lossy().into_owned())
+        .collect();
+    Some(parts.join("/"))
+}
+
+/// Whether the configuration's file under `home` is committed: `git status` of that file alone, on `git`, within
+/// `limit`, a read that can be stopped at its deadline. A home with no repo of its own is [`FileState::NoRepo`] and
+/// starts nothing. A git that `held`, the confirmations the check holds while it is on, would refuse is not started:
+/// a read of the settings never stands in the place of a refused start of the owner's.
+pub fn file_state_in(
+    home: &Path,
+    git: Result<Pin, ExecError>,
+    held: Option<&[Confirmed]>,
+    limit: Duration,
+) -> FileState {
+    if !regia_git::is_repo(home) {
+        return FileState::NoRepo;
+    }
+    let path = config_name(home).and_then(|name| DossierPath::parse(&name).ok());
+    let (Ok(git), Some(path)) = (git, path) else {
+        return FileState::Unknown;
+    };
+    if held.is_some_and(|held| confirmed::judge(held, &git).is_some()) {
+        return FileState::Unknown;
+    }
+    let run = git
+        .launch(regia_exec::git::status(&path), home)
+        .limits(Limits {
+            timeout: limit,
+            ..Limits::default()
+        })
+        .run();
+    match run {
+        Ok(output) if output.status.success() => {
+            if output.stdout.iter().all(u8::is_ascii_whitespace) {
+                FileState::Clean
+            } else {
+                FileState::Uncommitted
+            }
+        }
+        _ => FileState::Unknown,
+    }
+}
+
+/// [`file_state_in`] on this process's regia's home, its git and the check's confirmations: the file's name and its
+/// state; `None` without a home, or without a configuration's file in it.
+#[must_use]
+pub fn file_state(limit: Duration) -> Option<(String, FileState)> {
+    let home = dossier_dir()?;
+    let name = config_name(&home)?;
+    let held = confirmed::held();
+    let state = file_state_in(&home, Pin::resolve(Program::Git), held.as_deref(), limit);
+    Some((name, state))
 }
 
 /// Whether the host of the chats is on this machine: without it the button cannot open the chat.

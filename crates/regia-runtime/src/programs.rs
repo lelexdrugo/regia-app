@@ -19,7 +19,7 @@ use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use regia_exec::confirmed::{self, Change, Confirmed, Fingerprint};
+use regia_exec::confirmed::{self, Change, Confirmed, Fingerprint, Refusal};
 use regia_exec::{ExecError, Pin, Program};
 use regia_i18n::{Arg, Catalog};
 use serde::{Deserialize, Serialize};
@@ -198,6 +198,52 @@ pub fn survey_with(
             },
         })
         .collect()
+}
+
+/// A refused start as the console shows it: the program, the path it would have started, shown as the owner reads
+/// it, what changed since the owner's yes, and when, in UTC. The check keeps the last refusal of each program since
+/// the app started, and a yes after it does not take it away: a row says what happened then, not what holds now.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Refused {
+    pub program: Program,
+    pub path: String,
+    pub change: Change,
+    /// The confirmed path, shown, when the refused one was another.
+    pub from: Option<String>,
+    pub at: String,
+}
+
+/// An instant of the system as the app's commands give it: UTC, to the second.
+#[must_use]
+pub fn utc(at: std::time::SystemTime) -> String {
+    chrono::DateTime::<chrono::Utc>::from(at)
+        .format("%Y-%m-%dT%H:%M:%SZ")
+        .to_string()
+}
+
+/// The rows of `refusals`, in the order of the programs.
+#[must_use]
+pub fn refused(refusals: &[Refusal]) -> Vec<Refused> {
+    refusals
+        .iter()
+        .map(|refusal| Refused {
+            program: refusal.program,
+            path: shown(&refusal.path),
+            from: match &refusal.change {
+                Change::Moved { from } => Some(shown(from)),
+                Change::New | Change::Replaced => None,
+            },
+            change: refusal.change.clone(),
+            at: utc(refusal.at),
+        })
+        .collect()
+}
+
+/// The starts the check refused since the app turned it on: what the console shows, so a refusal that its caller
+/// turned into an absence (no remote, a fallback to another surface) is not silent.
+#[must_use]
+pub fn refusals() -> Vec<Refused> {
+    refused(&confirmed::refusals())
 }
 
 /// A path as the owner reads it: controls and invisible characters made visible (threat model T19).

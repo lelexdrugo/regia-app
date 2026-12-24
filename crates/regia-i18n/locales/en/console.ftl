@@ -191,3 +191,9 @@ console-sessions = Sessions opened from here
 console-sessions-empty = No session opened from here.
 console-session-open-label = Open a session on task #
 console-session-open = Open
+
+## The starts the check of the confirmed programs refused since the app started.
+console-refused = Refused starts
+console-refused-lead = Programs the app stopped because they are not confirmed, since it started, the last time for each. They did not start, and whoever asked went on without them: for example a step that started with claude -p in place of Orca.
+console-refused-row = { $program }: refused on { $time }, { $why }.
+console-refused-programs = Confirm it in the area of the programs

@@ -10,6 +10,7 @@ mod controller;
 mod dailies;
 mod daily;
 mod decide;
+mod github;
 mod ipc;
 mod levers;
 mod moviola;
@@ -351,6 +352,32 @@ fn levers_of_this_machine() -> Levers {
     Levers::new(Arc::new(levers::UnwiredLevers { folder: None }))
 }
 
+/// The GitHub area of this machine: its gh and its tracker's configuration. A smoke run's reads neither; a test's
+/// account is gh not found, and its tracker none.
+#[cfg(not(any(test, feature = "smoke")))]
+fn github_of_this_machine() -> github::Github {
+    github::Github::new(Arc::new(github::MachineGithub), github::WAIT)
+}
+
+#[cfg(feature = "smoke")]
+fn github_of_this_machine() -> github::Github {
+    github::Github::new(Arc::new(github::UnwiredGithub), github::WAIT)
+}
+
+#[cfg(all(test, not(feature = "smoke")))]
+fn github_of_this_machine() -> github::Github {
+    struct Nothing;
+    impl github::GithubSource for Nothing {
+        fn account(&self) -> regia_runtime::github::Account {
+            regia_runtime::github::Account::Missing
+        }
+        fn tracker(&self, _catalog: &Catalog) -> regia_runtime::github::Tracker {
+            regia_runtime::github::Tracker::NotConfigured
+        }
+    }
+    github::Github::new(Arc::new(Nothing), github::WAIT)
+}
+
 /// The dailies' chat of this machine: its regia's home, its state folder and the chats' host. A smoke run's and a
 /// test's read no home and start nothing.
 #[cfg(not(any(test, feature = "smoke")))]
@@ -421,6 +448,7 @@ fn builder<R: Runtime>(
         .manage(sessions)
         .manage(levers_of_this_machine())
         .manage(dailies_chat_of_this_machine())
+        .manage(github_of_this_machine())
         .manage(update::Pending::default())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_autostart::init(
@@ -461,8 +489,10 @@ fn builder<R: Runtime>(
         dailies::get_dailies_schedule,
         dailies::set_dailies_schedule,
         dailies::start_dailies,
+        dailies::get_dailies_file,
         programs::get_programs,
         programs::confirm_programs,
+        github::get_github,
         smoke::smoke_report,
         smoke::smoke_corpus,
         smoke::smoke_capture
@@ -501,8 +531,10 @@ fn builder<R: Runtime>(
         dailies::get_dailies_schedule,
         dailies::set_dailies_schedule,
         dailies::start_dailies,
+        dailies::get_dailies_file,
         programs::get_programs,
-        programs::confirm_programs
+        programs::confirm_programs,
+        github::get_github
     ]);
     builder
 }

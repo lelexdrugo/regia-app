@@ -20,9 +20,10 @@ use crate::ipc::{
     ControllerStateView, ControllerStatusView, ControllerToOpenView, ControllerToResumeView,
     ControllerView, DossierProblem, DossierView, JournalAction, JournalOutcome, JournalView,
     LaunchView, LockRowView, LockState, PermissionView, PrecheckView, ProjectCardView,
-    ProjectRowView, ProjectsView, ProviderBudgetView, RoundKind, RoundView, StepView, UsageState,
-    WindowState, WindowView, WordView,
+    ProjectRowView, ProjectsView, ProviderBudgetView, RefusedView, RoundKind, RoundView, StepView,
+    UsageState, WindowState, WindowView, WordView,
 };
+use crate::programs::ProgramChange;
 use crate::settings::Store;
 
 /// The rounds a feed shows when the console asks for no more.
@@ -572,12 +573,25 @@ fn warnings_view(warnings: rt::ControllerWarnings) -> ControllerView {
     }
 }
 
-/// The feed at `now`, with the newest `cursor` rounds of the log.
+/// A refused start as the console shows it: the program, what changed since the owner's yes, when, and where.
+fn refused_view(refused: &regia_runtime::programs::Refused) -> RefusedView {
+    RefusedView {
+        program: refused.program.name().to_owned(),
+        change: ProgramChange::of(&refused.change),
+        path: refused.path.clone(),
+        from: refused.from.clone(),
+        at: refused.at.clone(),
+    }
+}
+
+/// The feed at `now`, with the newest `cursor` rounds of the log and the starts the check of the confirmed programs
+/// refused since the app started, `refused`.
 pub fn feed(
     host: &ControllerHost,
     reads: &ConsoleReads,
     cursor: Option<u32>,
     now: chrono::DateTime<chrono::FixedOffset>,
+    refused: &[regia_runtime::programs::Refused],
 ) -> Result<ConsoleFeedView, String> {
     let folder: PathBuf = host.folder()?;
     let limit = cursor.unwrap_or(ROUNDS).clamp(1, ROUNDS_MAX) as usize;
@@ -602,6 +616,7 @@ pub fn feed(
         warnings: rt::controller_warnings(&folder, now).map(warnings_view),
         projects: projects_view(dossier, &rounds),
         project_url,
+        refused: refused.iter().map(refused_view).collect(),
     })
 }
 
@@ -647,9 +662,16 @@ pub fn set_controller_state<R: Runtime>(
 pub fn get_console_feed(
     host: State<'_, ControllerHost>,
     reads: State<'_, ConsoleReads>,
+    programs: State<'_, crate::programs::Programs>,
     cursor: Option<u32>,
 ) -> Result<ConsoleFeedView, String> {
-    feed(&host, &reads, cursor, chrono::Local::now().fixed_offset())
+    feed(
+        &host,
+        &reads,
+        cursor,
+        chrono::Local::now().fixed_offset(),
+        &programs.refused(),
+    )
 }
 
 #[cfg(test)]

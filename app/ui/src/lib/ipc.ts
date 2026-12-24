@@ -7,8 +7,10 @@ import type {
   BriefView,
   BudgetChange,
   DailiesChange,
+  DailiesFileView,
   DailiesStart,
   DailiesView,
+  GithubView,
   ProgramsAnswer,
   ProgramsView,
   ClosedView,
@@ -205,6 +207,16 @@ export function getPrograms(): Promise<ProgramsView> {
 /** The system's question for every program to confirm; the core answers the area again. */
 export function confirmPrograms(): Promise<ProgramsAnswer> {
   return invoke<ProgramsAnswer>("confirm_programs");
+}
+
+/** Whether the dailies' configuration file is committed in the regia's home: git, within its deadline. */
+export function getDailiesFile(): Promise<DailiesFileView> {
+  return invoke<DailiesFileView>("get_dailies_file");
+}
+
+/** The GitHub area, read only: the account gh signed in with, waited for at most ten seconds, and the tracker. */
+export function getGithub(): Promise<GithubView> {
+  return invoke<GithubView>("get_github");
 }
 
 /** Opens the dailies' chat now, never over one still open. */

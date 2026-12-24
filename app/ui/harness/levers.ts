@@ -7,8 +7,10 @@ import type {
   BudgetChange,
   BudgetView,
   DailiesChange,
+  DailiesFileView,
   DailiesStart,
   DailiesView,
+  GithubView,
   ProgramView,
   ProgramsAnswer,
   ProgramsView,
@@ -20,6 +22,16 @@ import type {
   Service,
 } from "../src/lib/bindings";
 import type { LeversSource } from "../src/lib/levers";
+
+declare global {
+  interface Window {
+    /** Each change of the budget the area sent, for the proofs: what the webview asked, not what the fixture answered. */
+    harnessBudget?: BudgetChange[];
+  }
+}
+
+/** The values of the policy a change names, in the policy's order. */
+const LEVERS = ["automatic_max_pct", "backfill_max_pct", "open_per_project", "new_per_week", "proposal_caps", "backfill"] as const;
 
 function jobs(principal: Service, one: boolean): JobsView {
   const other: Service = principal === "claude" ? "codex" : "claude";
@@ -72,7 +84,7 @@ function policy(state: string): PolicyView {
       automatic_max_pct: 90,
       proposal_caps: false,
       source: "file_local",
-      local: { state: "active", until: "2026-12-30 23:59", note: "a quiet week", levers: ["automatic_max_pct", "proposal_caps"], reason: null },
+      local: { state: "active", until: "2026-12-30T22:59:00Z", note: "a quiet week", levers: ["automatic_max_pct", "proposal_caps"], reason: null },
     };
   }
   if (state === "worst") {
@@ -121,6 +133,35 @@ function dailiesOf(state: string): DailiesView {
   };
 }
 
+/** The GitHub area in each case of its account (`github=`), with an invented account and tracker, never a real one:
+ * `in` (the default), `out`, `refused`, `missing`, `unconfirmed`, `late`, `failed`; `untracked` (no tracker),
+ * `unreadable` (a configuration that does not read), `worst` (a long login, repo and page), `error` (the read fails). */
+function githubOf(state: string): GithubView {
+  const accounts = ["out", "refused", "missing", "unconfirmed", "late", "failed"];
+  const account = accounts.includes(state) ? state : "in";
+  const names: Record<string, GithubView["account"]> = {
+    in: "signed_in",
+    out: "signed_out",
+    refused: "refused",
+    missing: "missing",
+    unconfirmed: "unconfirmed",
+    late: "late",
+    failed: "failed",
+  };
+  const worst = state === "worst";
+  const tracked = state !== "untracked" && state !== "unreadable";
+  return {
+    account: names[account] ?? "signed_in",
+    login: account === "in" ? (worst ? "a-very-long-login-of-thirty-nine-chars" : "example-owner") : null,
+    change: account === "unconfirmed" ? "replaced" : null,
+    wait_s: 10,
+    tracker: tracked ? "configured" : state === "unreadable" ? "unreadable" : "not_configured",
+    repo: tracked ? (worst ? "a-very-long-login-of-thirty-nine-chars/a-tracker-repo-with-a-very-long-name-1234567890" : "example-owner/example-tracker") : null,
+    project_url: tracked ? `https://github.com/users/${worst ? "a-very-long-login-of-thirty-nine-chars" : "example-owner"}/projects/7` : null,
+    reason: state === "unreadable" ? "config/tracker.json: missing field `repo` at line 3" : null,
+  };
+}
+
 /** Invented paths, never a machine's. */
 function programsOf(state: string): ProgramsView {
   const row = (name: string, path: string | null, rest: Partial<ProgramView> = {}): ProgramView => ({
@@ -160,6 +201,10 @@ export function leversOf(params: URLSearchParams): LeversSource {
   // `programs=` picks the programs: `mixed` (the default: one moved, one replaced and refused), `confirmed`, `unreadable`
   // (the file does not read: everything found is asked again), `worst` (every one to confirm, a long path), `error`.
   const programsState = params.get("programs") ?? "mixed";
+  // `dailiesfile=` picks whether the configuration's file is committed: `clean` (the default), `uncommitted`,
+  // `norepo` (the home is no repo), `unknown` (git did not answer).
+  const fileState = params.get("dailiesfile") ?? "clean";
+  const githubState = params.get("github") ?? "in";
   let programsView = programsOf(programsState);
   let dailiesView = dailiesOf(dailiesState);
   const view = (): LeversView => {
@@ -199,16 +244,21 @@ export function leversOf(params: URLSearchParams): LeversSource {
       });
     },
     setBudget: (change: BudgetChange): Promise<PolicyView> => {
+      window.harnessBudget = [...(window.harnessBudget ?? []), change];
       if (change.reset) {
         current = policy("off");
         return Promise.resolve(current);
       }
+      // As the core: the values named over those of the override in use, which a new end alone keeps, with its note.
+      const named = LEVERS.filter((lever) => change[lever] !== undefined);
+      const kept = current.local?.state === "active" ? current.local : null;
+      const until = change.expiry === "never" ? null : change.until ? "2026-12-24T06:00:00Z" : (kept?.until ?? null);
       current = {
         ...current,
         automatic_max_pct: change.automatic_max_pct ?? current.automatic_max_pct,
         proposal_caps: change.proposal_caps ?? current.proposal_caps,
         source: "file_local",
-        local: { state: "active", until: change.until ? "2026-12-24 06:00" : null, note: change.note ?? null, levers: ["automatic_max_pct"], reason: null },
+        local: { state: "active", until, note: change.note ?? kept?.note ?? null, levers: [...new Set([...(kept?.levers ?? []), ...named])], reason: null },
       };
       return Promise.resolve(current);
     },
@@ -218,6 +268,11 @@ export function leversOf(params: URLSearchParams): LeversSource {
       return Promise.resolve(dailiesView);
     },
     programs: () => (programsState === "error" ? Promise.reject("the programs do not read") : Promise.resolve(programsView)),
+    dailiesFile: (): Promise<DailiesFileView> => {
+      const states: Record<string, DailiesFileView["state"]> = { clean: "clean", uncommitted: "uncommitted", norepo: "no_repo", unknown: "unknown" };
+      return Promise.resolve({ file: dailiesState === "nohome" ? null : "config/controller.json", state: dailiesState === "nohome" ? "no_home" : (states[fileState] ?? "clean") });
+    },
+    github: () => (githubState === "error" ? Promise.reject("the GitHub area does not read") : Promise.resolve(githubOf(githubState))),
     confirmPrograms: (): Promise<ProgramsAnswer> => {
       programsView = {
         unreadable: false,

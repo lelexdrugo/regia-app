@@ -116,7 +116,7 @@ fn the_feed_keeps_the_log_s_order_and_marks_the_failures() {
     let host = stand.host().with_confirm(Answer::new(false));
     host.stop().unwrap();
     let reads = quiet();
-    let shown = feed(&host, &reads, None, noon()).unwrap();
+    let shown = feed(&host, &reads, None, noon(), &[]).unwrap();
     let order: Vec<Option<i64>> = shown.rounds.iter().map(|round| round.round).collect();
     assert_eq!(
         order,
@@ -154,12 +154,12 @@ fn the_feed_keeps_the_log_s_order_and_marks_the_failures() {
         "the owner's action, apart from the rounds"
     );
     assert_eq!(
-        feed(&host, &reads, None, noon()).unwrap().rounds,
+        feed(&host, &reads, None, noon(), &[]).unwrap().rounds,
         shown.rounds,
         "the same order at each read"
     );
 
-    let newest = feed(&host, &reads, Some(2), noon()).unwrap();
+    let newest = feed(&host, &reads, Some(2), noon(), &[]).unwrap();
     assert_eq!(
         newest
             .rounds
@@ -170,7 +170,10 @@ fn the_feed_keeps_the_log_s_order_and_marks_the_failures() {
     );
     assert!(newest.more, "older rounds are there");
     assert_eq!(
-        feed(&host, &reads, Some(0), noon()).unwrap().rounds.len(),
+        feed(&host, &reads, Some(0), noon(), &[])
+            .unwrap()
+            .rounds
+            .len(),
         1,
         "at least one"
     );
@@ -334,7 +337,7 @@ fn the_state_file_s_warnings_are_the_brief_s() {
     ]);
     fs::write(stand.state().join(c("resident.status")), status.to_string()).unwrap();
     let host = stand.host();
-    let shown = feed(&host, &quiet(), None, noon()).unwrap();
+    let shown = feed(&host, &quiet(), None, noon(), &[]).unwrap();
     let warnings: ControllerView = shown.warnings.expect("the alarm is raised");
     assert!(
         warnings.stale,
@@ -394,4 +397,77 @@ fn the_status_names_the_mode_and_the_holder() {
         "the yes is the consent, though another controller holds the lock"
     );
     host.stop().unwrap();
+}
+
+/// A start the check of the confirmed programs refused reaches the feed through the programs' source, as the app's
+/// command reads it: the program, what changed, the path, and when, in UTC; with none, the feed has none.
+#[test]
+fn a_refused_start_reaches_the_feed() {
+    use std::path::PathBuf;
+    use std::time::{Duration, UNIX_EPOCH};
+
+    use regia_exec::Program;
+    use regia_exec::confirmed::{Change, Confirmed, Refusal};
+    use regia_runtime::programs::{Confirmations, Seen};
+
+    use crate::programs::{Programs, ProgramsSource};
+
+    struct Refusing;
+    impl ProgramsSource for Refusing {
+        fn dir(&self) -> Option<PathBuf> {
+            None
+        }
+        fn survey(&self, _confirmed: &[Confirmed]) -> Vec<Seen> {
+            panic!("the console surveys no program")
+        }
+        fn trust(&self, _confirmed: &[Confirmed]) {}
+        fn refusals(&self) -> Vec<Refusal> {
+            vec![
+                Refusal {
+                    program: Program::Git,
+                    path: PathBuf::from("bin").join("git"),
+                    change: Change::New,
+                    at: UNIX_EPOCH + Duration::from_secs(1_798_100_000),
+                },
+                Refusal {
+                    program: Program::Claude,
+                    path: PathBuf::from("bin").join("claude\u{202e}"),
+                    change: Change::Moved {
+                        from: PathBuf::from("old").join("claude"),
+                    },
+                    at: UNIX_EPOCH + Duration::from_secs(1_798_100_060),
+                },
+            ]
+        }
+    }
+
+    let stand = Arc::new(Stand::new("console-refused"));
+    let host = stand.host();
+    let programs = Programs::new(Arc::new(Refusing), Confirmations::default());
+    let shown = feed(&host, &quiet(), None, noon(), &programs.refused()).unwrap();
+    assert_eq!(shown.refused.len(), 2);
+    let (git, claude) = (&shown.refused[0], &shown.refused[1]);
+    assert_eq!(
+        (
+            git.program.as_str(),
+            git.change,
+            git.at.as_str(),
+            git.from.as_deref()
+        ),
+        ("git", ProgramChange::New, "2026-12-24T08:13:20Z", None)
+    );
+    assert_eq!(
+        (claude.program.as_str(), claude.change),
+        ("claude", ProgramChange::Moved)
+    );
+    assert!(
+        claude.from.is_some() && !claude.path.contains('\u{202e}'),
+        "the paths are made visible: {claude:?}"
+    );
+    assert!(
+        feed(&host, &quiet(), None, noon(), &[])
+            .unwrap()
+            .refused
+            .is_empty()
+    );
 }
