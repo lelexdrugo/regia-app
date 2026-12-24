@@ -20,12 +20,15 @@
 
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
+use regia_conformance::in_threads::in_threads;
 use regia_conformance::{
     Case, CliRun, FIXTURE_NOW, Recorded, fixed_now_driver, fixture_for_python, fixture_for_rust,
-    json_diff, lf, log_var, place_args, prepare_case_state, prepare_dossier, prepare_state_dir,
-    regia_binary, run_case_on_dossier, state_rows, translate_python, writes_of_run,
+    fixtures_root, json_diff, lf, log_var, place_args, prepare_case_state, prepare_dossier,
+    prepare_state_dir, read_json, regia_binary, run_case_on_dossier, state_rows, translate_python,
+    writes_of_run,
 };
 use regia_exec::{Pin, Program, python};
 use regia_facade::PROTOTYPE_LIMITS;
@@ -198,7 +201,9 @@ fn differences(case: &Case, run: &CliRun, writes: &[Value]) -> Vec<String> {
     out
 }
 
-/// Acceptance 1: each case of a ported write, natively, is what the prototype did.
+/// Acceptance 1: each case of a ported write, natively, is what the prototype did. Each case is on folders of its
+/// own (`native-<case>`; the other tests of the file take other labels), so the cases share a few threads; every
+/// case that differs is named, in the cases' order.
 #[test]
 fn every_write_case_natively_gives_the_prototype_s_outcome() {
     let cases = cases();
@@ -207,11 +212,54 @@ fn every_write_case_natively_gives_the_prototype_s_outcome() {
         "the cases of the writes are missing: {}",
         cases.len()
     );
-    for case in &cases {
+    let ran = AtomicUsize::new(0);
+    let outcomes = in_threads(&cases, |case| {
+        ran.fetch_add(1, Ordering::SeqCst);
         let run = native(&format!("native-{}", case.name), case);
-        let diff = differences(case, &run, &case.writes());
-        assert!(diff.is_empty(), "case {}:\n{}", case.name, diff.join("\n"));
+        differences(case, &run, &case.writes())
+    });
+    assert_eq!(
+        ran.load(Ordering::SeqCst),
+        ported_cases_on_disk(),
+        "every case on disk of a ported write, once"
+    );
+    let failures: Vec<String> = cases
+        .iter()
+        .zip(outcomes)
+        .filter_map(|(case, outcome)| match outcome {
+            Ok(diff) if diff.is_empty() => None,
+            Ok(diff) => Some(format!("case {}:\n{}", case.name, diff.join("\n"))),
+            Err(panic) => Some(format!("case {}: panicked: {panic}", case.name)),
+        })
+        .collect();
+    assert!(failures.is_empty(), "{}", failures.join("\n\n"));
+}
+
+/// The cases of the `task` family on disk that run a ported write, counted from the files as JSON, apart from
+/// [`Case::of_family`] and the table's command names; the others, the declared exclusion, are the family's reads.
+fn ported_cases_on_disk() -> usize {
+    let dir = fixtures_root().join("task").join("cases");
+    let (mut ported, mut reads) = (0, 0);
+    for entry in fs::read_dir(&dir).unwrap_or_else(|error| panic!("{}: {error}", dir.display())) {
+        let path = entry.expect("a case").path();
+        if !path.is_dir() {
+            continue;
+        }
+        let file: Value = read_json(&path.join("case.json"));
+        let word = |index: usize| file["args"][index].as_str().unwrap_or_default().to_owned();
+        if PORTED.contains(&format!("{} {}", word(0), word(1)).as_str()) {
+            ported += 1;
+        } else {
+            assert!(
+                ["list", "show"].contains(&word(1).as_str()),
+                "{}: neither a ported write nor a read",
+                path.display()
+            );
+            reads += 1;
+        }
     }
+    assert!(reads > 0, "the family's reads are missing");
+    ported
 }
 
 /// The pause of T11 between the two writes of a closing status.

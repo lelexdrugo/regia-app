@@ -35,12 +35,14 @@
 
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicUsize, Ordering};
 
+use regia_conformance::in_threads::in_threads;
 use regia_conformance::{
     Case, CliRun, FIXTURE_NOW, Recorded, fixed_now_driver, fixture_for_python, fixture_for_rust,
-    json_diff, lf, log_var, place_args, prepare_case_state, prepare_dossier, prepare_state_dir,
-    regia_binary, run_case_on_dossier, translate_python, unplace_json, unplace_text, writes_log,
-    writes_of_run, written_files,
+    fixtures_root, json_diff, lf, log_var, place_args, prepare_case_state, prepare_dossier,
+    prepare_state_dir, regia_binary, run_case_on_dossier, translate_python, unplace_json,
+    unplace_text, writes_log, writes_of_run, written_files,
 };
 use regia_core::{base_labels, scaffold_root_files};
 use regia_exec::{Pin, Program, python};
@@ -394,16 +396,46 @@ fn gh_calls(state: &Path, file: &str) -> Vec<String> {
 }
 
 /// Acceptance 1: each case of the three commands, natively, is what the prototype did, with the declared
-/// differences alone.
+/// differences alone. Each case is on folders of its own (`native-<case>`; the other tests of the file take other
+/// labels), so the cases share a few threads; every case that differs is named, in the cases' order.
 #[test]
 fn every_case_natively_gives_the_prototype_s_outcome() {
     let cases = cases();
     assert!(cases.len() >= 28, "the cases are missing: {}", cases.len());
-    for case in &cases {
+    let ran = AtomicUsize::new(0);
+    let outcomes = in_threads(&cases, |case| {
+        ran.fetch_add(1, Ordering::SeqCst);
         let run = native(&format!("native-{}", case.name), case);
-        let diff = differences(case, &run);
-        assert!(diff.is_empty(), "case {}:\n{}", case.name, diff.join("\n"));
-    }
+        differences(case, &run)
+    });
+    assert_eq!(
+        ran.load(Ordering::SeqCst),
+        case_folders_on_disk(),
+        "every case on disk of the two families, and each case named apart, once"
+    );
+    let failures: Vec<String> = cases
+        .iter()
+        .zip(outcomes)
+        .filter_map(|(case, outcome)| match outcome {
+            Ok(diff) if diff.is_empty() => None,
+            Ok(diff) => Some(format!("case {}:\n{}", case.name, diff.join("\n"))),
+            Err(panic) => Some(format!("case {}: panicked: {panic}", case.name)),
+        })
+        .collect();
+    assert!(failures.is_empty(), "{}", failures.join("\n\n"));
+}
+
+/// The cases the test of every case runs, counted from the folders on disk apart from [`Case::of_family`]: those of
+/// the two families, and the five named apart ([`RECORDED_BEFORE`] and the relative folder), which sit in others.
+fn case_folders_on_disk() -> usize {
+    let in_family = |family: &str| -> usize {
+        let dir = fixtures_root().join(family).join("cases");
+        fs::read_dir(&dir)
+            .unwrap_or_else(|error| panic!("{}: {error}", dir.display()))
+            .filter(|entry| entry.as_ref().expect("a case").path().is_dir())
+            .count()
+    };
+    in_family("project-writes") + in_family("project-root") + RECORDED_BEFORE.len() + 1
 }
 
 /// The controls: one byte of a model, or two writes swapped in the recording, is a difference.
