@@ -180,8 +180,8 @@ fn repo(text: &str) -> Result<String, String> {
         .map_err(|error| error.to_string())
 }
 
-/// A project's id, as the skill names the desk: letters, digits, `-`, `_` and `.`, not starting with `-`; the rule is
-/// the setup's ([`setup::DeskProject`]).
+/// A project's id, as the skill names the desk: the rule is the setup's ([`setup::DeskProject`]), the one of the
+/// projects themselves.
 fn desk_project(text: &str) -> Result<String, String> {
     setup::DeskProject::parse(text).map(|desk| desk.as_str().to_owned())
 }
@@ -654,8 +654,8 @@ mod tests {
 
     #[test]
     fn a_desk_project_is_an_id() {
-        assert!(desk_project("desk-1.b_c").is_ok());
-        for bad in ["", "-x", "a b", "a/b", "{{x}}"] {
+        assert!(desk_project("desk-1").is_ok());
+        for bad in ["", "-x", "a b", "a/b", "{{x}}", "Desk_1", "desk.1"] {
             assert!(desk_project(bad).is_err(), "{bad:?}");
         }
     }

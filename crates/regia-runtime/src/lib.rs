@@ -22,6 +22,7 @@ pub mod idea;
 pub mod levers;
 mod moviola;
 pub mod programs;
+pub mod project;
 pub mod session;
 pub mod setup;
 
@@ -34,7 +35,7 @@ pub use daily::{CloseError, DailyRead, read_dailies, write_note};
 pub use decision::{
     DecideError, DecisionRequest, Prepared, TaskDetail, context_pack, load_task, pack_of, prepare,
 };
-pub use idea::{IdeaError, Left, leave_idea};
+pub use idea::{IdeaError, Left, leave_idea, leave_idea_in};
 pub use moviola::{
     MoviolaError, export_error, export_story, export_words, moviola_projects, project_links,
     project_remote, registry_projects, tracker_links,
