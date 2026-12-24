@@ -41,6 +41,7 @@
     "allow-get-dailies-file",
     "allow-get-github",
     "allow-get-setup-status",
-    "allow-run-setup-step"
+    "allow-run-setup-step",
+    "allow-run-first-project-step"
   ]
 }

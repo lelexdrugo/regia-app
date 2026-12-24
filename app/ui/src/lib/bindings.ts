@@ -544,7 +544,11 @@ deepen: boolean,
 /**
  * The newest session the app opened on the task.
  */
-record: SessionRecordView | null, };
+record: SessionRecordView | null, 
+/**
+ * Why the session asked for with the idea did not open, while there is none: the other ways are on the screen.
+ */
+refused: string | null, };
 
 export type SessionEntryView = { 
 /**
@@ -579,6 +583,54 @@ session: SessionRecordView | null,
  * Why the session did not open: the issue stays, and only the session is offered again.
  */
 session_error: string | null, };
+
+export type FirstProjectStep = { "kind": "look" } | { "kind": "choose_folder" } | { "kind": "start" } & FirstAnswers;
+
+export type FirstAnswers = { work: string, delegate: string, name: string, };
+
+export type FirstStanding = "ready" | "exists" | "no_desk" | "desk_unusable";
+
+export type FirstProjectView = { standing: FirstStanding, 
+/**
+ * The desk project's id.
+ */
+desk: string | null, 
+/**
+ * The tracker, `owner/repo`.
+ */
+tracker: string | null, 
+/**
+ * The desk's Objective, when it is on the tracker already: a run that stopped goes on from it.
+ */
+project: number | null, 
+/**
+ * The project's folder on this computer, on one line.
+ */
+folder: string | null, 
+/**
+ * The folder is there, with its files.
+ */
+folder_ready: boolean, 
+/**
+ * The host app is on this computer: the folder is added there, and the conversation opens in it.
+ */
+host: boolean, };
+
+export type FirstOutcome = "shown" | "declined" | "changed" | "stopped" | "done";
+
+export type FirstProjectAnswer = { outcome: FirstOutcome, view: FirstProjectView, 
+/**
+ * Why it stopped, in the core's words.
+ */
+reason: string | null, 
+/**
+ * What went wrong while the project was made, without stopping it.
+ */
+warnings: Array<string>, 
+/**
+ * The idea left, and its session.
+ */
+idea: IdeaView | null, };
 
 export type Service = "claude" | "codex";
 
@@ -828,7 +880,12 @@ desk: string | null,
 /**
  * The skill needs the desk project's id, and neither the field nor an installed copy gives it.
  */
-needs_desk: boolean, };
+needs_desk: boolean, 
+/**
+ * The id the installed copies name, when no project can have it and the field gives no other (#846): the screen
+ * says so, and nothing changes it but the owner.
+ */
+desk_unusable: string | null, };
 
 export type SetupStep = "apply_plan" | "grant_probes" | "refuse_probes";
 

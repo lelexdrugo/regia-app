@@ -641,6 +641,15 @@ pub fn ready_desk(
     })
 }
 
+/// The folder of a project made a moment ago becomes a workspace of the host app, where a session on it can then open.
+///
+/// # Errors
+///
+/// The host missing, not reachable or refusing: the session opens another way.
+pub fn add_to_host(folder: &Path) -> Result<(), String> {
+    regia_agents::add_to_host(folder, regia_agents::Env::of_this_process())
+}
+
 /// The folder the app proposes for the project `id` under `home`: one of its own in the app's folder there, with a
 /// number after its name when that one already holds something.
 #[must_use]

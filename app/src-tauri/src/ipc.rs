@@ -1272,6 +1272,10 @@ pub(crate) mod tests {
     use crate::programs::{
         ProgramChange, ProgramState, ProgramView, ProgramsAnswer, ProgramsOutcome, ProgramsView,
     };
+    use crate::session::first::{
+        FirstAnswers, FirstOutcome, FirstProjectAnswer, FirstProjectStep, FirstProjectView,
+        FirstStanding,
+    };
     use crate::session::{
         IdeaView, SessionEntryView, SessionMode, SessionPage, SessionRecordView, SessionState,
         SessionView, TranscriptSource,
@@ -1375,6 +1379,12 @@ pub(crate) mod tests {
             SessionEntryView::decl(&config),
             SessionPage::decl(&config),
             IdeaView::decl(&config),
+            FirstProjectStep::decl(&config),
+            FirstAnswers::decl(&config),
+            FirstStanding::decl(&config),
+            FirstProjectView::decl(&config),
+            FirstOutcome::decl(&config),
+            FirstProjectAnswer::decl(&config),
             Service::decl(&config),
             JobsView::decl(&config),
             ServiceRowView::decl(&config),

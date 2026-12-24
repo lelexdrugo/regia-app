@@ -13,6 +13,7 @@ session-host-body = Orca apre una chat con questo prompt nel workspace del proge
 session-host-opened = La sessione è aperta in Orca. Quando finisce, il report compare nel brief.
 session-host-open = Apri in Orca
 session-host-state = aperta in Orca
+session-host-refused = Orca non l'ha presa, quindi si apre in un terminale. Il motivo di Orca: { $reason }
 session-host-boundary = L'app non ospita le sessioni: resta la sala di regia.
 session-nohost-notice = Orca non è su questa macchina. L'agente parte senza interfaccia e qui segui log e transcript.
 session-headless-title = Senza interfaccia

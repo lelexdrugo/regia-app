@@ -37,6 +37,7 @@ use serde_json::{Value, json};
 use crate::cli::{Files, steps_folder};
 use crate::launch::{
     Dry, LaunchError, LaunchRequest, LaunchSurface, Receipt, SurfaceKind, launch_with_fallback,
+    resolved_folder,
 };
 use crate::{AgentService, Cli, Env, ServiceId, WakeOutcome, children};
 
@@ -142,6 +143,40 @@ impl Orca {
     pub fn reachable_now(&self, folder: &Path) -> Result<(), String> {
         let pin = self.pin().map_err(|error| error.to_string())?;
         self.reachable(&pin, folder)
+    }
+
+    /// Makes `folder` one of Orca's workspaces, so that a session can open there (#846): `orca repo add
+    /// --path=<folder> --kind=folder --json`, unless it is one already. As a folder and not as a repo: the dossier of a
+    /// new project has no git yet. It starts no agent.
+    ///
+    /// # Errors
+    ///
+    /// Orca missing or not reachable, a folder that is not there, or Orca's refusal, in its words.
+    pub fn add_folder(&self, folder: &Path) -> Result<(), String> {
+        let pin = self.pin().map_err(|error| error.to_string())?;
+        let folder = resolved_folder(folder).map_err(|error| error.to_string())?;
+        let path = AbsolutePath::new(&folder).map_err(|error| error.to_string())?;
+        self.reachable(&pin, &folder)
+            .map_err(|reason| format!("Orca is not reachable (`orca status`: {reason})"))?;
+        let known = self.call(
+            &pin,
+            "worktree show",
+            orca::worktree_show(&path),
+            &folder,
+            self.waits.check,
+        );
+        if known.is_ok() {
+            return Ok(());
+        }
+        let args = Args::new()
+            .word("repo")
+            .word("add")
+            .opt("--path", &path)
+            .word("--kind=folder")
+            .word("--json");
+        self.call(&pin, "repo add", args, &folder, self.waits.check)
+            .map(drop)
+            .map_err(|error| error.to_string())
     }
 
     fn pin(&self) -> Result<Pin, LaunchError> {

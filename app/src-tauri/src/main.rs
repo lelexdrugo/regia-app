@@ -319,7 +319,8 @@ fn dailies_of_this_machine() -> Dailies {
 }
 
 /// The sessions and the ideas of this machine (#478): its tracker, its agents, its terminal, its clipboard, and the
-/// records in the settings' folder. A smoke run's read nothing, start nothing, and their confirmation says no.
+/// records in the settings' folder. A smoke run's start nothing and write nothing: their confirmation says no, and their
+/// folder picker chooses none.
 #[cfg(not(feature = "smoke"))]
 fn sessions_of_this_machine() -> Sessions {
     Sessions::new(
@@ -337,6 +338,7 @@ fn sessions_of_this_machine() -> Sessions {
         settings_dir(),
     )
     .with_confirm(Arc::new(controller::Refuse))
+    .with_picker(Arc::new(session::first::NoPicker))
 }
 
 /// The levers of this machine: its dossier's policy, its state folder, its usage probes and its tracker. A smoke
@@ -513,6 +515,7 @@ fn builder<R: Runtime>(builder: tauri::Builder<R>, state: Managed) -> tauri::Bui
         daily::close_daily,
         get_machine_sections,
         session::leave_idea,
+        session::first::run_first_project_step,
         session::get_session,
         session::open_session,
         session::get_session_transcript,
@@ -557,6 +560,7 @@ fn builder<R: Runtime>(builder: tauri::Builder<R>, state: Managed) -> tauri::Bui
         daily::close_daily,
         get_machine_sections,
         session::leave_idea,
+        session::first::run_first_project_step,
         session::get_session,
         session::open_session,
         session::get_session_transcript,

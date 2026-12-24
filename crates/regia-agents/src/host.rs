@@ -1,7 +1,8 @@
-//! The host app of the sessions (#478), under the product's neutral words: whether it is on this machine, a session
-//! launched there, and the end of work of its workers. The adapter is the Orca surface of this crate; the app and the
+//! The host app of the sessions (#478), under the product's neutral words: whether it is on this machine, a folder made
+//! one of its workspaces, a session launched there, and the end of work of its workers. The adapter is the Orca surface of this crate; the app and the
 //! composition root name only these.
 
+use std::path::Path;
 use std::time::Instant;
 
 use crate::launch::{LaunchError, LaunchRequest, LaunchSurface, Receipt};
@@ -20,6 +21,16 @@ pub fn host_installed(env: Env) -> bool {
 /// As the surface's: before any effect when the host is missing, not reachable or the folder is not its workspace.
 pub fn open_host(request: &LaunchRequest, env: Env) -> Result<Receipt, LaunchError> {
     Orca::new(env).launch(request)
+}
+
+/// Makes `folder` a workspace of the host app, unless it is one already: a session opens only in those, and the folder of
+/// a project made a moment ago is none (#846).
+///
+/// # Errors
+///
+/// The host missing or not reachable, or its refusal, in its words.
+pub fn add_to_host(folder: &Path, env: Env) -> Result<(), String> {
+    Orca::new(env).add_folder(folder)
 }
 
 /// One reading of the end of work of the regia's workers in the host app (R06), until `deadline`.

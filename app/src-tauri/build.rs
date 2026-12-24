@@ -15,6 +15,7 @@ const COMMANDS: &[&str] = &[
     "get_session_transcript", "stop_session", "list_sessions", "get_levers", "get_project_levers", "set_project_levers",
     "set_budget_levers", "get_dailies_schedule", "set_dailies_schedule", "start_dailies",
     "get_programs", "confirm_programs", "get_dailies_file", "get_github", "get_setup_status", "run_setup_step",
+    "run_first_project_step",
 ];
 
 /// Test only: compiled in with the `smoke` feature, never in a release build (see `main.rs`).
