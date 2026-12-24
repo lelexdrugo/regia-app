@@ -35,6 +35,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 pub mod in_threads;
+pub mod schema;
 
 /// Read by the fake `gh`: the responses file to answer from.
 pub fn responses_var() -> String {
@@ -1795,19 +1796,32 @@ fn parse_selection(text: &[char], at: &mut usize) -> Result<Vec<Selection>, Stri
     }
 }
 
-fn project(selections: &[Selection], value: &Value, optional: bool) -> Result<Value, String> {
+/// The selections of a field projected on the fixture's value. `typed` is the type of that value when the fake knows
+/// it (a root `node`, [`node_type`]): a fragment on that type selects its fields, each one the fixture must hold, and a
+/// fragment on another type selects nothing, as on GitHub. Where the type is not known, a fragment's fields are
+/// optional: those the fixture does not hold are left out.
+fn project(
+    selections: &[Selection],
+    value: &Value,
+    optional: bool,
+    typed: Option<&str>,
+) -> Result<Value, String> {
     match value {
         Value::Array(items) => items
             .iter()
-            .map(|item| project(selections, item, optional))
+            .map(|item| project(selections, item, optional, typed))
             .collect::<Result<Vec<_>, _>>()
             .map(Value::Array),
         Value::Object(object) => {
             let mut out = serde_json::Map::new();
             for selection in selections {
                 if selection.fragment {
-                    // A fragment on another type selects nothing, as on the real API.
-                    if let Value::Object(part) = project(&selection.children, value, true)? {
+                    let part = match typed {
+                        Some(on) if on != selection.name => continue,
+                        Some(_) => project(&selection.children, value, false, None)?,
+                        None => project(&selection.children, value, true, None)?,
+                    };
+                    if let Value::Object(part) = part {
                         out.extend(part);
                     }
                     continue;
@@ -1839,7 +1853,15 @@ fn project(selections: &[Selection], value: &Value, optional: bool) -> Result<Va
                         out.insert(key, inner);
                     }
                     Some(inner) => {
-                        out.insert(key, project(&selection.children, &inner, false)?);
+                        let inner_type = if typed == Some(ROOT) && selection.name == "node" {
+                            node_type(&inner)?
+                        } else {
+                            None
+                        };
+                        out.insert(
+                            key,
+                            project(&selection.children, &inner, false, inner_type)?,
+                        );
                     }
                     None if optional => {}
                     None => {
@@ -1883,7 +1905,45 @@ fn parse_root(query: &str) -> Result<Vec<Selection>, String> {
 /// What a GraphQL server would return for `query` on `value`: only the selected fields, and an error
 /// on a field that does not exist.
 pub fn project_query(query: &str, value: &Value) -> Result<Value, String> {
-    project(&parse_root(query)?, value, false)
+    project(&parse_root(query)?, value, false, Some(ROOT))
+}
+
+/// The type of a read's root, where [`check_types`] starts and where [`project`] knows the `node` it reads.
+const ROOT: &str = "Query";
+
+/// The type of a `node` of the fixture (#655): the one of the types a fragment under `node` may be on ([`FRAGMENTS`])
+/// that has every field the fixture's node holds. A node fits one of them, the fixture's fields tell an issue
+/// (`projectItems`) from a Project (`fields`, `items`), so no fixture names its type; a node that fits none or more
+/// than one is an error. `None` for a node that is not there (`null`).
+pub fn node_type(node: &Value) -> Result<Option<&'static str>, String> {
+    let Some(fields) = node.as_object() else {
+        return Ok(None);
+    };
+    let candidates = FRAGMENTS
+        .iter()
+        .find(|(at, _)| *at == "node")
+        .map(|(_, types)| *types)
+        .unwrap_or_default();
+    let types = schema::types();
+    let fits: Vec<&'static str> = candidates
+        .iter()
+        .copied()
+        .filter(|name| {
+            types
+                .get(*name)
+                .is_some_and(|known| fields.keys().all(|field| known.fields.contains_key(field)))
+        })
+        .collect();
+    let keys: Vec<&String> = fields.keys().collect();
+    match fits.as_slice() {
+        [one] => Ok(Some(one)),
+        [] => Err(format!(
+            "a node of the fixture with the fields {keys:?}, which none of {candidates:?} has all of"
+        )),
+        _ => Err(format!(
+            "a node of the fixture with the fields {keys:?}, which fits {fits:?}: its type is not known"
+        )),
+    }
 }
 
 /// The pagination the prototype's queries ask for, by the path of the connection from the root of the
@@ -1943,9 +2003,11 @@ const ONE_PAGE: &[(&str, &str, &str)] = &[(
     "filterBy:{since:$s,labels:[$e],states:[OPEN,CLOSED]}",
 )];
 
-/// The types a fragment may be on, by the path of the field it is inside. A fragment on another type
-/// selects nothing on the real API, and the fake answers its fields anyway: without this a wrong type
-/// would pass.
+/// The types a fragment may be on, by the path of the field it is inside: those of the prototype's reads. A
+/// fragment on another type selects nothing on the real API, and where the fake does not know the type of the
+/// value it answers its fields anyway, so without this a wrong type would pass. Where two types are allowed, the
+/// fields of each are checked on it ([`check_types`]), and the type of a root `node` comes from the fixture
+/// ([`node_type`]), so a fragment on the other one selects nothing there (#655).
 const FRAGMENTS: &[(&str, &[&str])] = &[
     ("node", &["Issue", "ProjectV2"]),
     ("repositoryOwner", &["User", "Organization"]),
@@ -1987,6 +2049,18 @@ const FRAGMENTS: &[(&str, &[&str])] = &[
 /// `first`, `last` and `after` of `arguments`, in the order written, as `first:100,after:$after`. The rest
 /// (`states`, `orderBy`, `filterBy`) is checked where it matters.
 fn pagination_of(arguments: &str) -> String {
+    arguments_of(arguments)
+        .into_iter()
+        .filter(|(name, _)| matches!(*name, "first" | "last" | "after" | "before"))
+        .map(|(name, value)| format!("{name}:{value}"))
+        .collect::<Vec<_>>()
+        .join(",")
+}
+
+/// The arguments of a field as the query writes them, without blanks, split at their top level into name and value:
+/// `first:100,states:[OPEN],orderBy:{field:CREATED_AT,direction:ASC}` is `first` `100`, `states` `[OPEN]`, `orderBy`
+/// `{field:CREATED_AT,direction:ASC}`.
+fn arguments_of(arguments: &str) -> Vec<(&str, &str)> {
     let (mut parts, mut depth, mut quoted, mut start) = (Vec::new(), 0, false, 0);
     for (at, c) in arguments.char_indices() {
         match c {
@@ -2001,12 +2075,11 @@ fn pagination_of(arguments: &str) -> String {
         }
     }
     parts.push(&arguments[start..]);
-    parts.retain(|part| {
-        ["first:", "last:", "after:", "before:"]
-            .iter()
-            .any(|key| part.starts_with(key))
-    });
-    parts.join(",")
+    parts
+        .into_iter()
+        .filter(|part| !part.is_empty())
+        .map(|part| part.split_once(':').unwrap_or((part, "")))
+        .collect()
 }
 
 fn check_selections(selections: &[Selection], path: &str) -> Result<(), String> {
@@ -2095,11 +2168,206 @@ fn check_selections(selections: &[Selection], path: &str) -> Result<(), String> 
     Ok(())
 }
 
+/// Walks a read with the types of GitHub's schema ([`schema`], #655), from `on`, the type of the field whose
+/// selections these are; `path` is that field's path, as in [`check_selections`]. It refuses what GitHub refuses
+/// before it reads anything: a field the type does not have, an argument the field does not take, a connection that
+/// reads its `nodes` or `edges` with neither `first` nor `last`, fields selected in a scalar and none in an object.
+/// A fragment's fields are checked on the fragment's type, so a fragment on the wrong one of the types allowed there
+/// is refused when the other type lacks its fields. A connection read only for its `totalCount` needs no
+/// `first`: GitHub answers it (the external judge of #655).
+fn check_types(selections: &[Selection], on: &str, path: &str) -> Result<(), String> {
+    let types = schema::types();
+    let Some(known) = types.get(on) else {
+        return Err(format!(
+            "`{path}` is of type {on}, which the schema extract does not hold (src/schema.rs says how to add it)"
+        ));
+    };
+    for selection in selections {
+        if selection.fragment {
+            if !types.contains_key(&selection.name) {
+                return Err(format!(
+                    "a fragment on {} inside `{path}`, a type the schema extract does not hold",
+                    selection.name
+                ));
+            }
+            check_types(&selection.children, &selection.name, path)?;
+            continue;
+        }
+        let here = join_path(path, &selection.name);
+        // Every type that is not a scalar has `__typename`, and introspection does not list it.
+        if selection.name == "__typename" {
+            if !selection.children.is_empty() || !selection.arguments.is_empty() {
+                return Err(format!("`{here}` is read with arguments or fields"));
+            }
+            continue;
+        }
+        let Some(field) = known.fields.get(&selection.name) else {
+            return Err(format!("`{here}`: {on} has no field `{}`", selection.name));
+        };
+        let arguments = arguments_of(&selection.arguments);
+        if let Some((name, _)) = arguments
+            .iter()
+            .find(|(name, _)| !field.arguments.iter().any(|known| known == name))
+        {
+            return Err(format!(
+                "`{here}` is read with the argument `{name}`, which {on}.{} does not take",
+                selection.name
+            ));
+        }
+        let bounded = arguments
+            .iter()
+            .any(|(name, _)| matches!(*name, "first" | "last"));
+        let listed = selection
+            .children
+            .iter()
+            .any(|child| matches!(child.name.as_str(), "nodes" | "edges"));
+        if field.connection && listed && !bounded {
+            return Err(format!(
+                "`{here}` is a connection that reads its nodes with neither `first` nor `last`, which GitHub refuses"
+            ));
+        }
+        if field.leaf {
+            if !selection.children.is_empty() {
+                return Err(format!(
+                    "`{here}` is a {} and the query selects fields in it",
+                    field.type_name
+                ));
+            }
+        } else if selection.children.is_empty() {
+            return Err(format!(
+                "`{here}` is an object, {}, and the query selects nothing in it",
+                field.type_name
+            ));
+        } else {
+            check_types(&selection.children, &field.type_name, &here)?;
+        }
+    }
+    Ok(())
+}
+
+/// `path` and then `name`, as [`CONNECTIONS`] writes a path.
+fn join_path(path: &str, name: &str) -> String {
+    if path.is_empty() {
+        name.to_owned()
+    } else {
+        format!("{path}.{name}")
+    }
+}
+
 /// Refuses a query that does not read the connections as the prototype does: another `first`, a cursor
 /// dropped, a connection the prototype never reads, a fragment on another type, a page that does not say
-/// whether it has a next one. For the fake `gh`, on every query that is not a mutation.
+/// whether it has a next one; and one that GitHub refuses, by the types of its schema ([`check_types`]). For the
+/// fake `gh`, on every query that is not a mutation.
 pub fn check_connections(query: &str) -> Result<(), String> {
-    check_selections(&parse_root(query)?, "")
+    let root = parse_root(query)?;
+    check_selections(&root, "")?;
+    check_types(&root, ROOT, "")?;
+    issues_list(query).map(|_| ())
+}
+
+/// Which list of the issues a read is, by the arguments of its `repository.issues` (#655): each list the
+/// prototype reads has its own `states`, `filterBy` and `orderBy`, and the fake answers it from its own pages.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum IssuesList {
+    /// The open issues, oldest first: `states:[OPEN]`.
+    Open,
+    /// Every issue, closed ones too, oldest first: no `states`.
+    All,
+    /// The closed issues, for the checks: `states:[CLOSED]`, no order.
+    Closed,
+    /// The issues updated since an instant, for the checks: `filterBy:{since:$since}`, latest first.
+    Recent,
+    /// A project's issues updated since an instant, open and closed, one page, for the precheck.
+    RecentOfLabel,
+    /// The issues with a label, with the history of their Status, for the budget (`filterBy:{labels:[…]}`).
+    History,
+}
+
+/// The order of the lists by creation, and of those by update.
+const BY_CREATION: &str = "{field:CREATED_AT,direction:ASC}";
+const BY_UPDATE: &str = "{field:UPDATED_AT,direction:DESC}";
+
+/// The list of the issues a read is, from the value of each argument of its `repository.issues`, not from a text
+/// anywhere in the query, and whether the read is the walk of the cursors (#572): the list with `pageInfo{hasNextPage
+/// endCursor}` and nothing else, no `nodes`. `None` for a read with no list of the issues. A list whose arguments are
+/// those of no list of the prototype is refused, and so is a list that reads no `nodes` and is not the walk exactly
+/// (#559/V20): with `nodes` dropped by mistake it would pass for the walk.
+pub fn issues_list(query: &str) -> Result<Option<(IssuesList, bool)>, String> {
+    let root = parse_root(query)?;
+    let Some(issues) = root
+        .iter()
+        .filter(|selection| !selection.fragment && selection.name == "repository")
+        .flat_map(|repository| &repository.children)
+        .find(|selection| !selection.fragment && selection.name == "issues")
+    else {
+        return Ok(None);
+    };
+    let mut states = None;
+    let mut filter = None;
+    let mut order = None;
+    for (name, value) in arguments_of(&issues.arguments) {
+        match name {
+            "first" | "last" | "after" | "before" => {}
+            "states" => states = Some(value),
+            "filterBy" => filter = Some(value),
+            "orderBy" => order = Some(value),
+            other => {
+                return Err(format!(
+                    "the list of the issues is read with `{other}`, which no list of the prototype has"
+                ));
+            }
+        }
+    }
+    let history = filter.is_some_and(|filter| {
+        filter
+            .strip_prefix("{labels:[")
+            .and_then(|rest| rest.strip_suffix("]}"))
+            .is_some_and(|label| !label.is_empty() && !label.contains(','))
+    });
+    let list = match (states, filter, order) {
+        (Some("[OPEN]"), None, Some(BY_CREATION)) => IssuesList::Open,
+        (None, None, Some(BY_CREATION)) => IssuesList::All,
+        (Some("[CLOSED]"), None, None) => IssuesList::Closed,
+        (None, Some("{since:$since}"), Some(BY_UPDATE)) => IssuesList::Recent,
+        (None, Some("{since:$s,labels:[$e],states:[OPEN,CLOSED]}"), Some(BY_UPDATE)) => {
+            IssuesList::RecentOfLabel
+        }
+        (None, Some(_), None) if history => IssuesList::History,
+        _ => {
+            let shown = |value: Option<&str>| value.map_or("none".to_owned(), |v| format!("`{v}`"));
+            return Err(format!(
+                "the list of the issues is read with states {}, filterBy {} and orderBy {}: no list of the prototype \
+                 has them (the open issues `states:[OPEN]` and the closed `states:[CLOSED]`)",
+                shown(states),
+                shown(filter),
+                shown(order)
+            ));
+        }
+    };
+    let walk = !issues.children.iter().any(|child| child.name == "nodes");
+    if walk {
+        let page_info = match issues.children.as_slice() {
+            [only] if only.name == "pageInfo" && only.alias.is_none() => Some(only),
+            _ => None,
+        };
+        let exact = page_info.is_some_and(|page_info| {
+            let mut names: Vec<&str> = page_info
+                .children
+                .iter()
+                .map(|field| field.name.as_str())
+                .collect();
+            names.sort_unstable();
+            names == ["endCursor", "hasNextPage"]
+        });
+        if !exact {
+            return Err(
+                "the list of the issues reads no `nodes` and is not the walk of the cursors, which reads \
+                 `pageInfo{hasNextPage endCursor}` and nothing else"
+                    .to_owned(),
+            );
+        }
+    }
+    Ok(Some((list, walk)))
 }
 
 /// Differences as JSON paths. Object key order does not count; array order does, because the order

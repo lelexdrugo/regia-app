@@ -8,10 +8,18 @@
 //!
 //! It checks the shape of the reads, and no more: that every connection a query pages through has the
 //! `first`, `last` and `after` the prototype's queries have, that each page selects `pageInfo{hasNextPage
-//! endCursor}`, that a fragment is on a type the prototype uses, and that the list of issues has its
-//! `states` and its order (`check_connections` in the library, with its table). It does not run GraphQL: it
-//! does not cut a fixture's list at `first:N`, it does not know the real schema, and a field of another
-//! name that the fixture happens to hold is an answer. The cursor of a request is read as `page-<n>`.
+//! endCursor}`, that a fragment is on a type the prototype uses (`check_connections` in the library, with its
+//! tables); that each field, argument and fragment is one GitHub's schema has where the query puts it, and that a
+//! connection read for its nodes has `first` or `last`, from an extract of the schema built into the fake
+//! (`schema` in the library, #655); and that the list of issues is one the prototype reads, by the value of its
+//! `states`, `filterBy` and `orderBy` (`issues_list`). The type of a node it reads by its id is the one its
+//! fixture's fields belong to, an issue or a Project, and a fragment on the other type selects nothing. It does
+//! not run GraphQL: it does not cut a fixture's list at `first:N`, and a field of another name that the fixture
+//! happens to hold, and the schema has too, is an answer. The cursor of a request is read as `page-<n>`.
+//!
+//! A fixture's `raw` gives the stdout of a call as it is, by the call's kind in the calls log (`issue 3`, `mutation
+//! closeIssue`), with no envelope `{"data": …}`: text that is not JSON, `[]`, `{}`. The call is checked and logged,
+//! and a mutation written to the writes log, as without it (#655, #559/V8, #671/V2, #674/V1).
 //!
 //! It takes the request in both forms: `-f`/`-F` pairs, as the prototype sends it, and the whole
 //! request on stdin with `--input=-`, as the product does, where `n` must be a number.
@@ -53,11 +61,10 @@ use std::process::ExitCode;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use regia_conformance::{
-    FAKE_GH_SIDECAR, log_var, mutation_call, project_query, read_json, responses_var, writes_var,
+    FAKE_GH_SIDECAR, IssuesList, log_var, mutation_call, project_query, read_json, responses_var,
+    writes_var,
 };
 use serde_json::{Map, Value, json};
-
-const REQUIRED_ON_ISSUES: [&str; 2] = ["states:[OPEN]", "orderBy:{field:CREATED_AT,direction:ASC}"];
 
 /// The subcommands that change the tracker, and those that only read it. A read other than `issue view` is
 /// answered from the fixture's `cli`, as a write is: `label list`, which `task archive-children` reads before it
@@ -135,6 +142,10 @@ fn fixture() -> Result<Fixture, String> {
 
 /// One line to the log, in one write: the product reads the list with several calls at once (#572), and
 /// two lines written in two writes each (`writeln!` writes the text and then the newline) came out mixed.
+///
+/// Because the calls run at once, the order of the lines is not the order in which the product made the calls: a test
+/// counts the lines and looks for them, and never compares their order (#559/V21). `stamps.jsonl` says when each line
+/// was written, not when its call started.
 fn append(path: Option<&PathBuf>, line: &str) -> Result<(), String> {
     let Some(path) = path else { return Ok(()) };
     let mut file = OpenOptions::new()
@@ -327,7 +338,11 @@ fn answer(args: &[String]) -> Result<Reply, String> {
             .collect();
         let line = json!({"mutation": name, "variables": variables, "arguments": arguments});
         append(fixture.writes.as_ref(), &line.to_string())?;
-        log_call(&fixture, &format!("mutation {name}"))?;
+        let kind = format!("mutation {name}");
+        log_call(&fixture, &kind)?;
+        if let Some(text) = responses["raw"][&kind].as_str() {
+            return Ok(Reply::Out(text.to_owned()));
+        }
         if let Some(message) = refusal(&responses["mutation_errors"][&name], &variables) {
             return Ok(Reply::Out(
                 json!({"data": null, "errors": [{"message": message}]}).to_string(),
@@ -378,14 +393,12 @@ fn answer(args: &[String]) -> Result<Reply, String> {
             .and_then(|n| n.parse::<usize>().ok())
             .ok_or_else(|| format!("unknown cursor {cursor}"))?,
     };
-    // A list read for where its pages end and nothing else (no `nodes`): the walk of the cursors that lets the
-    // product read the full pages together (#572). It is logged as its own kind (`issues-walk 0`), so that a
-    // test counts the pages and the walk apart (#559/V19).
-    let walk = if query.contains("issues(first:") && !query.contains("nodes") {
-        "-walk"
-    } else {
-        ""
-    };
+    // The list of the issues a read is, from the value of its arguments (`states`, `filterBy`, `orderBy`), and whether
+    // it is the walk of the cursors that lets the product read the full pages together (#572): `pageInfo{hasNextPage
+    // endCursor}` and nothing else. The walk is logged as its own kind (`issues-walk 0`), so that a test counts the
+    // pages and the walk apart (#559/V19); a list that reads no `nodes` and is not the walk exactly was refused by the
+    // check above (#559/V20).
+    let list = regia_conformance::issues_list(&query)?;
     let (kind, page) = if query.contains("blockedBy(first:100") {
         let number = number.ok_or("blockers query without n")?;
         let pages = &responses["blocker_pages"][&number];
@@ -400,52 +413,56 @@ fn answer(args: &[String]) -> Result<Reply, String> {
             return Err(format!("simulated failure for #{number}"));
         }
         (format!("sub-issues {number} {index}"), pages[index].clone())
-    } else if query.contains("filterBy:{since:$since}") {
-        // The checks' read of recent comments, on open and closed issues alike: from the pages of the fixture, or, when it
-        // holds the issues of a recorded tracker (`recent_issues`, the shadow run on real data, #472), those updated since the
-        // window's start, as GitHub filters them.
-        let page = match responses["recent_issues"].as_array() {
-            Some(issues) => recent_page(issues, since.as_deref(), index)?,
-            None => responses["comment_pages"][index].clone(),
-        };
-        (format!("comments {index}"), page)
-    } else if query.contains("filterBy:{since:$s,labels:[$e],states:[OPEN,CLOSED]}") {
-        // The precheck reads a project's recent comments by its label, one page (#393 of the dossier): the fixture's
-        // page for the label or, when the fixture has none and holds the issues of a recorded tracker (`recent_issues`,
-        // the shadow run on real data, #472), those of the label updated since the window's start (#912).
-        let label = label.ok_or("recent comments without a label")?;
-        let page = match (
-            &responses["recent_by_label"][&label],
-            responses["recent_issues"].as_array(),
-        ) {
-            (Value::Null, Some(issues)) => recent_of_label(issues, &label, since.as_deref())?,
-            (page, _) => page.clone(),
-        };
-        (format!("recent {label}"), page)
-    } else if query.contains("states:[CLOSED]") {
-        (
-            format!("closed{walk} {index}"),
-            responses["closed_pages"][index].clone(),
-        )
-    } else if query.contains("issues(first:") && !query.contains("states:") {
-        // The list with no `states`, closed issues too: only a fixture that holds those pages answers it.
-        if !query.contains(REQUIRED_ON_ISSUES[1]) {
-            return Err(format!("the issues query lost {}", REQUIRED_ON_ISSUES[1]));
-        }
-        (
-            format!("issues-all{walk} {index}"),
-            responses["all_pages"][index].clone(),
-        )
-    } else if query.contains("issues(first:") {
-        for required in REQUIRED_ON_ISSUES {
-            if !query.contains(required) {
-                return Err(format!("the issues query lost {required}"));
+    } else if let Some((list, walk)) = list {
+        let walk = if walk { "-walk" } else { "" };
+        match list {
+            IssuesList::Recent if walk.is_empty() => {
+                // The checks' read of recent comments, on open and closed issues alike: from the pages of the fixture,
+                // or, when it holds the issues of a recorded tracker (`recent_issues`, the shadow run on real data,
+                // #472), those updated since the window's start, as GitHub filters them.
+                let page = match responses["recent_issues"].as_array() {
+                    Some(issues) => recent_page(issues, since.as_deref(), index)?,
+                    None => responses["comment_pages"][index].clone(),
+                };
+                (format!("comments {index}"), page)
+            }
+            IssuesList::RecentOfLabel if walk.is_empty() => {
+                // The precheck reads a project's recent comments by its label, one page (#393 of the dossier): the
+                // fixture's page for the label or, when the fixture has none and holds the issues of a recorded
+                // tracker (`recent_issues`, the shadow run on real data, #472), those of the label updated since the
+                // window's start (#912).
+                let label = label.ok_or("recent comments without a label")?;
+                let page = match (
+                    &responses["recent_by_label"][&label],
+                    responses["recent_issues"].as_array(),
+                ) {
+                    (Value::Null, Some(issues)) => {
+                        recent_of_label(issues, &label, since.as_deref())?
+                    }
+                    (page, _) => page.clone(),
+                };
+                (format!("recent {label}"), page)
+            }
+            IssuesList::Closed => (
+                format!("closed{walk} {index}"),
+                responses["closed_pages"][index].clone(),
+            ),
+            // The list with no `states`, closed issues too: only a fixture that holds those pages answers it.
+            IssuesList::All => (
+                format!("issues-all{walk} {index}"),
+                responses["all_pages"][index].clone(),
+            ),
+            IssuesList::Open => (
+                format!("issues{walk} {index}"),
+                responses["issue_pages"][index].clone(),
+            ),
+            other => {
+                return Err(format!(
+                    "no fixture answers the list of the issues {other:?}{}",
+                    if walk.is_empty() { "" } else { " walked" }
+                ));
             }
         }
-        (
-            format!("issues{walk} {index}"),
-            responses["issue_pages"][index].clone(),
-        )
     } else if query.contains("issue(number:$n)") {
         // One issue by its number, null if the fixture has none: its id and state, its sub-issues' count,
         // its comments.
@@ -486,6 +503,12 @@ fn answer(args: &[String]) -> Result<Reply, String> {
     } else {
         return Err("unknown query".to_owned());
     };
+    // An answer the fixture gives as it is, for this call (#655): checked and logged as any read, printed with no
+    // envelope.
+    if let Some(text) = responses["raw"][&kind].as_str() {
+        log_call(&fixture, &kind)?;
+        return Ok(Reply::Out(text.to_owned()));
+    }
     if page.is_null() {
         return Err(format!("no fixture page for {kind}"));
     }
