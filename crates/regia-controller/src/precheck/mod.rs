@@ -51,6 +51,7 @@ mod line;
 mod observe;
 mod series;
 mod sources;
+mod times;
 pub(crate) mod v1;
 
 use std::collections::BTreeSet;
@@ -92,7 +93,7 @@ pub struct ObjectiveRegistry {
 /// What the precheck asks of a project's dossier's warnings (#159, #549, #646 of the dossier): its folder and repo,
 /// its products and their sites when the registry names products, and the tasks in progress of every project, whose
 /// branches are no warning, when there are some.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct DossierRequest {
     pub folder: String,
     pub repo: Option<String>,
@@ -188,6 +189,11 @@ pub trait Sources {
     /// The warnings of a project's dossier, as the prototype's `avvisi_dossier` gives them: none when it is in order,
     /// `None` when they were not read. Never a fault: they are a signal, not an event.
     fn dossier_warnings(&self, request: &DossierRequest) -> Option<Vec<DossierWarning>>;
+
+    /// Starts reading the warnings of `requests`, the active projects' dossiers that the tick will ask for, once they
+    /// are known and while the tracker is read (#912): [`dossier_warnings`](Self::dossier_warnings) then answers from
+    /// what was read, by the same rules. A source that reads them only when asked does nothing here.
+    fn prefetch_dossiers(&self, _requests: &[DossierRequest]) {}
 
     /// The value of the project's events cursor, `null` without one.
     ///

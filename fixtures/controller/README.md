@@ -63,7 +63,7 @@ Some parts are left out by construction:
 - Orca's workers;
 - the dossier's warnings, which are always empty.
 
-The fake `gh` in `crates/regia-conformance` does not know `comments` yet. On the other 33 calls the prototype makes in these cases, it answered with the same JSON values as the driver's replay, on these `responses.json` files (checked on 10 November 2026). The text of an error, `payload.dettaglio` in the precheck's line, comes from the harness and differs between the two sides, so it is not compared.
+The fake `gh` in `crates/regia-conformance` answers the comments of an issue from its own `issues`, a hundred to a page (#573), and `tests/controller.rs` hands it each case's `comments` there, with the URL the product's query selects (#467): the replays of these cases read them through it. On the other 33 calls the prototype makes in these cases, the fake answered with the same JSON values as the driver's replay, on these `responses.json` files (checked on 10 November 2026, before the comments). The text of an error, `payload.dettaglio` in the precheck's line, comes from the harness and differs between the two sides, so it is not compared.
 
 ## Recording again
 

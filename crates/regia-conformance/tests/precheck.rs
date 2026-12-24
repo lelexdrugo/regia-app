@@ -49,7 +49,7 @@
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::time::{Duration, SystemTime};
+use std::time::{Duration, Instant, SystemTime};
 
 use regia_conformance::{
     FIXTURE_NOW, GitDouble, StateRow, fixture_for_python, fixture_for_rust, fixtures_root,
@@ -662,8 +662,8 @@ fn responses(
         .collect();
     let mut by_number = serde_json::Map::new();
     // The read of the recent comments (#393): every issue with comments, open or closed, its last twenty, whatever the
-    // window, which the fake does not apply; both sides keep the comments newer than their cursor. The product reads
-    // them as the checks do, every label at once, the prototype by the project's label.
+    // window, which the fake does not apply; both sides keep the comments newer than their cursor. Both read them by the
+    // project's label, with the prototype's query (#912); the pages of every label at once are the checks' read.
     let mut recent: Vec<(Vec<String>, Value)> = Vec::new();
     for spec in issues
         .iter()
@@ -1199,8 +1199,20 @@ fn product(
     now: &str,
     consent: &str,
 ) -> Ran {
+    product_logged(state, responses, args, run, now, consent).0
+}
+
+/// [`product`], with the log of the calls the fake `gh` answered.
+fn product_logged(
+    state: &Path,
+    responses: &Path,
+    args: &[String],
+    run: &RunSpec,
+    now: &str,
+    consent: &str,
+) -> (Ran, PathBuf) {
     let launch = regia_exec::harness::launch(&precheck_binary(), args, state);
-    let (launch, _) = fixture_for_rust(launch, responses, state);
+    let (launch, log) = fixture_for_rust(launch, responses, state);
     let launch = launch
         .env(&config_dir_var(), settings_dir(state, consent))
         .env(&prototype_env_var("HOME"), policy_home(state, run))
@@ -1210,11 +1222,12 @@ fn product(
     worker_policy(state, run);
     let output = launch.run().expect("run the precheck");
     let text = |bytes: &[u8]| String::from_utf8_lossy(bytes).replace("\r\n", "\n");
-    Ran {
+    let ran = Ran {
         exit: output.status.code(),
         stdout: text(&output.stdout),
         stderr: text(&output.stderr),
-    }
+    };
+    (ran, log)
 }
 
 /// A run of either side with the run's stand-in where git should be, if it has one: set last, so its `PATH` wins.
@@ -2454,6 +2467,60 @@ fn product_run(label: &str, issues: Value, run: Value) -> (PathBuf, PathBuf, Run
     );
     let (state, responses) = prepare_side(label, &run, &responses, FIXTURE_NOW);
     (state, responses, run)
+}
+
+/// The deadline of the hung reads' runs, and the margin they are given past it: the kill of the hung `gh`, the
+/// precheck's end and a loaded machine (#912).
+const HUNG_DEADLINE_S: u64 = 10;
+const HUNG_MARGIN_S: u64 = 5;
+
+/// #912, Acceptance 3: a read of the tracker that hangs ends by the tick's deadline. The fake `gh` logs the call and then
+/// sleeps a minute before answering, on a page of the list, on the walk of its cursors, or on the comments of the issue
+/// in Decision, which the tick reads (no cursor: nothing is stale). With a deadline of 10 s the precheck ends within it
+/// and a margin of 5 s, as the tracker's error, as the prototype's `_gh_chiuso` stops its `gh` there. Before #912 the
+/// call ran for `regia-exec`'s two minutes and the precheck came back after the sleep: the negative control.
+#[test]
+fn a_read_that_hangs_ends_by_the_tick_s_deadline() {
+    let issues = json!([
+        {"n": 1, "status": "Approvato", "objective": true},
+        {"n": 2, "status": "Decisione"}
+    ]);
+    for (index, kind) in ["issue 2", "issues 0", "issues-walk 0"]
+        .into_iter()
+        .enumerate()
+    {
+        let (state, responses, run) =
+            product_run(&format!("precheck-hung-{index}"), issues.clone(), json!({}));
+        let mut answers: Value = read_json(&responses);
+        answers["hang"] = json!({kind: 60});
+        fs::write(
+            &responses,
+            serde_json::to_string_pretty(&answers).expect("JSON"),
+        )
+        .expect("the responses");
+        let args = ["--scadenza-s".to_owned(), HUNG_DEADLINE_S.to_string()];
+        let begun = Instant::now();
+        let (ran, log) = product_logged(&state, &responses, &args, &run, FIXTURE_NOW, GRANTED);
+        let took = begun.elapsed();
+        let calls = fs::read_to_string(&log).unwrap_or_default();
+        assert!(
+            calls.lines().any(|line| line == format!("{kind} hang")),
+            "the hung call was made: {calls}"
+        );
+        let (last, _) = outcome_of(&ran.stdout);
+        let line: Value =
+            serde_json::from_str(&last).unwrap_or_else(|error| panic!("{error}: {}", ran.stdout));
+        assert_eq!(
+            (line["outcome"].as_str(), line["motivo"].as_str()),
+            (Some("error"), Some("tracker")),
+            "{kind}: {last}"
+        );
+        assert!(
+            took < Duration::from_secs(HUNG_DEADLINE_S + HUNG_MARGIN_S),
+            "{kind}: the precheck took {took:?}, past its deadline of {HUNG_DEADLINE_S} s and the margin of {HUNG_MARGIN_S} s"
+        );
+        let _ = fs::remove_dir_all(&state);
+    }
 }
 
 /// S1 of the dossier's `docs/app/piano/da-decidere.md`, Acceptance 2, through the command: with the probes

@@ -17,7 +17,7 @@ A run, or a tick of a run, can also have `faults` (#600), set up on the state da
 
 `crates/regia-conformance/tests/precheck.rs` builds, from `case.json`, what both sides read:
 
-1. the answers of the fake `gh`: the list of the open issues in one page, and the comments of every issue; the read of the recent comments (#393 of the dossier) has every issue with comments, an issue marked `closed` too, its last twenty, which the product asks as the checks do, every label at once, and the prototype by the project's label;
+1. the answers of the fake `gh`: the list of the open issues in one page, and the comments of every issue; the read of the recent comments (#393 of the dossier) has every issue with comments, an issue marked `closed` too, its last twenty, which both sides ask by the project's label, with the prototype's query (#912), and the checks every label at once;
 2. the state folder: the synthetic `tracker.json`, and the rows of `regia.db` (the cursor's value with its date, a lock or a lease that expires in 2999 or in 2000, a row that is not a document);
 3. a dossier folder, with each report at `<project>/.regia/report/<name>` and its date, to the 100 nanoseconds, and the run's repos built in it first: a project's dossier at `<project>`, a product's clone beside it or where its site says, each on `main` with one commit and its bare remote under `remotes/`, then its branches, pushed or not, and its commits not pushed. A dossier the run does not build is the folder of its reports, or no folder at all: in the old cases `cartella-mancante` or `non-e-repo`.
 

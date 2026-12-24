@@ -207,7 +207,7 @@ impl InitReads for GhInit {
             let gh = gh
                 .as_ref()
                 .map_err(|error| InitError::Unavailable(error.clone()))?;
-            crate::graphql_launch(gh, work_dir, body)
+            crate::graphql_launch(gh, work_dir, body, None)
                 .map_err(|error| InitError::Unavailable(error.to_string()))
         })
     }
@@ -258,7 +258,7 @@ impl InitWrites for GhInit {
                     let gh = gh
                         .as_ref()
                         .map_err(|error| InitError::Unavailable(error.clone()))?;
-                    crate::graphql_launch(gh, work_dir, body)
+                    crate::graphql_launch(gh, work_dir, body, None)
                         .map_err(|error| InitError::Unavailable(error.to_string()))
                 })?;
                 printed(reply)?

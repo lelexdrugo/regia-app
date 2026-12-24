@@ -4,9 +4,11 @@
 //! the most the read asks at once (the three full pages of a tracker of 300 issues, and the rest of the few
 //! issues whose sub-issues or blockers the list cuts), and few enough to stay far from what GitHub
 //! tolerates of simultaneous requests from one user (its secondary limit is 100) and to start no crowd of
-//! processes on a small machine. A call that finds the six taken waits for one to end; it is never refused.
+//! processes on a small machine. A call that finds the six taken waits for one to end; it is never refused, unless
+//! it has a deadline and the deadline comes first (#912).
 
 use std::sync::{Condvar, Mutex, PoisonError};
+use std::time::Instant;
 
 /// How many calls run at once.
 pub(crate) const MAX_CALLS: usize = 6;
@@ -40,6 +42,21 @@ impl Calls {
         }
         *running += 1;
         Place(self)
+    }
+
+    /// [`start`](Self::start), waiting only until `deadline`: `None` when it came before a place (#912).
+    pub(crate) fn start_until(&self, deadline: Instant) -> Option<Place<'_>> {
+        let mut running = self.running.lock().unwrap_or_else(PoisonError::into_inner);
+        while *running >= self.max {
+            let left = deadline.checked_duration_since(Instant::now())?;
+            running = self
+                .ended
+                .wait_timeout(running, left)
+                .unwrap_or_else(PoisonError::into_inner)
+                .0;
+        }
+        *running += 1;
+        Some(Place(self))
     }
 }
 
@@ -96,5 +113,35 @@ mod tests {
             3,
             "the three places were all used, and never a fourth"
         );
+    }
+
+    /// With every place held, a call with a deadline gives up when it comes, and one whose place is given back in time
+    /// has it (#912).
+    #[test]
+    fn a_call_with_a_deadline_waits_for_a_place_until_then() {
+        let calls = Calls::new(1);
+        let held = calls.start();
+        let asked = Instant::now();
+        assert!(
+            calls
+                .start_until(Instant::now() + Duration::from_millis(200))
+                .is_none()
+        );
+        assert!(
+            asked.elapsed() >= Duration::from_millis(200),
+            "it waited until its deadline"
+        );
+        thread::scope(|scope| {
+            scope.spawn(move || {
+                thread::sleep(Duration::from_millis(100));
+                drop(held);
+            });
+            assert!(
+                calls
+                    .start_until(Instant::now() + Duration::from_secs(30))
+                    .is_some(),
+                "the place given back before the deadline"
+            );
+        });
     }
 }
