@@ -24,6 +24,9 @@ chrono.workspace = true
 regia-core.workspace = true
 regia-i18n.workspace = true
 regia-identity.workspace = true
+# The check of the programs the owner confirmed (threat model T06): the app turns it on at its start, and reads its
+# refusals for the settings' area. No process starts here: the crate's own launches stay its own.
+regia-exec.workspace = true
 regia-runtime.workspace = true
 # The update channel, shared with the CLI's `self-update`; the plugin installs, from Rust only (threat model
 # §3.9), after rfd's native confirmation (§3.8).

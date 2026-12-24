@@ -173,3 +173,33 @@ settings-principal-confirm-threshold = Oltre il { $pct } % della finestra di 5 o
 settings-principal-confirm-agents = Gli agenti già al lavoro finiscono con il servizio con cui sono partiti; un controller già acceso tiene { $before } finché non lo spegni e lo riaccendi.
 settings-principal-confirm-question = Vuoi cambiare il principale?
 settings-principal-declined = Il principale non è cambiato: il sistema non ha avuto conferma.
+
+## I programmi che l'app avvia, come li ha confermati il titolare (modello delle minacce T06): la loro area delle
+## impostazioni, la domanda del sistema, il cui testo lo scrive il nucleo, e i rifiuti che mostra la console.
+settings-area-programs = Programmi
+settings-programs-lead = L'app avvia questi programmi per te, e il controller li avvia per i suoi worker. Ognuno parte solo dal percorso, e con il file, che hai confermato: un programma in un percorso nuovo, o un file nuovo nello stesso percorso (come dopo un aggiornamento), aspetta la tua conferma.
+settings-programs-name = Programma
+settings-programs-path = Percorso
+settings-programs-state = Stato
+settings-programs-confirmed = Confermato
+settings-programs-to-confirm = Da confermare
+settings-programs-not-found = Non trovato
+settings-programs-change-new = mai confermato
+settings-programs-change-moved = un percorso nuovo; quello confermato era { $from }
+settings-programs-change-replaced = lo stesso percorso con un file nuovo, come dopo un aggiornamento
+settings-programs-refused = Rifiutato alle { $time }: non è partito.
+settings-programs-confirm = Conferma…
+settings-programs-confirm-help = La finestra del sistema elenca tutti i programmi da confermare. Finché non dici sì non partono, e il resto dell'app va avanti.
+settings-programs-nothing = Tutti i programmi trovati sono confermati.
+settings-programs-unreadable = Il file delle conferme non si legge, quindi si chiede di nuovo tutto.
+settings-programs-error = I programmi non si leggono: { $reason }
+settings-programs-no-folder = Questo computer non ha una cartella di configurazione, quindi la conferma non si può conservare.
+settings-programs-declined = Nessuna conferma: il sistema non ha avuto un sì.
+settings-programs-question-title = Programmi da confermare
+settings-programs-question-intro = { -product } avvia questi programmi per te. Conferma che sono quelli che ti aspetti:
+settings-programs-question-item = • { $program }: { $path } ({ $change })
+settings-programs-question-missing = Non trovati su questo computer: { $programs }.
+settings-programs-question-after = Se dici no, questi programmi non partono; puoi confermarli più tardi in Impostazioni › Programmi.
+settings-programs-console-title = Programmi rifiutati
+settings-programs-console-item = { $program } non è partito alle { $time }: { $path }, { $change }.
+settings-programs-console-help = Partono quando li confermi in Impostazioni › Programmi.

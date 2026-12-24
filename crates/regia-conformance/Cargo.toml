@@ -30,6 +30,12 @@ path = "src/bin/fake_orca.rs"
 name = "fake-python"
 path = "src/bin/fake_python.rs"
 
+# Stands in for `claude` or `codex` as `launch` starts it (#915): it opens a session, then runs in its shell
+# the commands an agent following the skill runs, with the environment the launch gave it.
+[[bin]]
+name = "fake-session"
+path = "src/bin/fake_session.rs"
+
 # Stands in for any program regia-exec starts, in the tests of `tests/exec.rs`: it prints its argv,
 # stdin, environment and folder.
 [[bin]]
@@ -75,3 +81,7 @@ proptest = { version = "1", default-features = false, features = ["std"] }
 # The controller's tick, in process, for its cases and the traces of #436 (#467).
 regia-agents.workspace = true
 regia-controller = { path = "../regia-controller" }
+# The crates that start a program in the app, reached as the app reaches them, with the check of the confirmed programs
+# on (`tests/confirmed_programs.rs`).
+regia-git.workspace = true
+regia-update.workspace = true

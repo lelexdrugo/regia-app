@@ -254,7 +254,17 @@ pub fn set_dailies_schedule(
 
 /// Opens now the dailies' chat in the host, never over a chat still open. Off the main thread: the host takes time.
 #[tauri::command(async)]
-pub fn start_dailies(dailies: State<'_, DailiesChat>) -> Result<DailiesStart, String> {
+pub fn start_dailies<R: tauri::Runtime>(
+    app: tauri::AppHandle<R>,
+    dailies: State<'_, DailiesChat>,
+    programs: State<'_, crate::programs::Programs>,
+    store: State<'_, crate::settings::Store>,
+) -> Result<DailiesStart, String> {
+    // The host of the chats replaced since the last question is asked about first (threat model T06).
+    programs.before_gesture(
+        programs.confirm_of(&app).as_ref(),
+        &regia_i18n::Catalog::new(store.load().speaks()),
+    );
     dailies.start()
 }
 

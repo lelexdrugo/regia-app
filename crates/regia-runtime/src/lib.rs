@@ -20,6 +20,7 @@ pub mod decision;
 pub mod idea;
 pub mod levers;
 mod moviola;
+pub mod programs;
 pub mod session;
 
 pub use agents::agent_settings;

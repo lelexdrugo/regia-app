@@ -39,5 +39,8 @@ writes the Italian skill, which `regia init apply` then keeps without the option
 
 The commands, options and JSON keys the skill cites are the English ones of the `regia` binary. The words the
 Python controller looks for letter by letter (comment openings, signatures, report fields, file names of the
-dossiers, labels) stay in Italian until the prototype is archived: `regia/SKILL.md` §5 lists them. The chat
+dossiers, the project label `progetto:<id>`) stay in Italian until the prototype is archived: `regia/SKILL.md` §5
+lists them. The other labels go by the name the tracker has: each base label has an Italian name, the prototype's,
+and an English id, which is its name on a tracker set up in English (`sessione` and `session`, `parcheggiato` and
+`parked`), as §5 says. The chat
 phrases have an Italian and an English form.

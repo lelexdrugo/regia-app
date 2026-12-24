@@ -8,6 +8,8 @@ import type {
   DailiesView,
   LeversView,
   PolicyView,
+  ProgramsAnswer,
+  ProgramsView,
   ProjectLeversSetView,
   ProjectLeversView,
   Service,
@@ -22,6 +24,9 @@ export interface LeversSource {
   dailies: () => Promise<DailiesView>;
   setDailies: (change: DailiesChange) => Promise<DailiesView>;
   startDailies: () => Promise<DailiesStart>;
+  /** The programs the app starts, and the system's question for those to confirm. */
+  programs: () => Promise<ProgramsView>;
+  confirmPrograms: () => Promise<ProgramsAnswer>;
 }
 
 /** The share of `service`'s 5-hour window used, when its probes read it; none otherwise. */

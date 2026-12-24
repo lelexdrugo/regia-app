@@ -40,6 +40,8 @@ import {
   setProjectLevers,
   setSettings,
   getDailiesSchedule,
+  getPrograms,
+  confirmPrograms,
 } from "./lib/ipc";
 import { draw } from "./lib/look";
 import { Updates } from "./lib/updates.svelte";
@@ -78,6 +80,8 @@ async function start(): Promise<void> {
         dailies: getDailiesSchedule,
         setDailies: setDailiesSchedule,
         startDailies,
+        programs: getPrograms,
+        confirmPrograms,
       },
       updates: new Updates({ version: info.version, check: checkForUpdate, install: installUpdate }),
       moviola: { projects: listProjects, timeline: (project: string) => getTimeline(project), snapshot: getSnapshot, story: getStory },

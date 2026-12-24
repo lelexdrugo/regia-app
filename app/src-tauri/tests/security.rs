@@ -19,7 +19,7 @@ const CSP: &str = "default-src 'none'; script-src 'self'; style-src 'self'; img-
 /// command (row F132 of the dossier's inventory), and the row is to add. `close_daily` writes the dailies' note
 /// (#479), with its row there. `get_machine_sections` is the brief's second phase (#450), with its row there.
 /// `get_story` is the story as text, the document of `moviola export`, with its row there.
-const COMMANDS_OF_THE_MODEL: [&str; 38] = [
+const COMMANDS_OF_THE_MODEL: [&str; 40] = [
     "get_app_info",
     "get_setup_status",
     "get_brief",
@@ -58,6 +58,8 @@ const COMMANDS_OF_THE_MODEL: [&str; 38] = [
     "get_dailies_schedule",
     "set_dailies_schedule",
     "start_dailies",
+    "get_programs",
+    "confirm_programs",
 ];
 
 /// The only core permissions the model admits (§3.3), and only once a view listens to the core's events.
@@ -1154,5 +1156,58 @@ fn v28_the_core_listens_to_no_webview_event() {
     assert!(
         !listener_problems("altered.rs", "app.listen(\"tauri://drag\", |_| {});").is_empty(),
         "V28 misses listen"
+    );
+}
+
+/// What is wrong with the implementations of `Confirm` in `source`: every one but the system's own dialog (`Native`)
+/// must be compiled only in tests or with the `smoke` feature, the attribute on the line before it. A file that is a
+/// test module, included under `#[cfg(test)]`, is all tests.
+fn fake_confirm_problems(file: &str, source: &str) -> Vec<String> {
+    if file.ends_with("tests.rs") {
+        return Vec::new();
+    }
+    let lines: Vec<&str> = source.lines().collect();
+    let mut problems = Vec::new();
+    for (index, line) in lines.iter().enumerate() {
+        if !line.contains("Confirm for ") || line.contains("Native<R>") {
+            continue;
+        }
+        let before = index.checked_sub(1).map_or("", |at| lines[at].trim());
+        if before != "#[cfg(feature = \"smoke\")]" && before != "#[cfg(test)]" {
+            problems.push(format!("{file}:{}: {}", index + 1, line.trim()));
+        }
+    }
+    problems
+}
+
+/// V26: the confirmation's fakes never reach a release build. The test's `Answer` lives in a test module; a smoke run's
+/// `Refuse` and `Agree`, which say no and yes without a window, need the `smoke` feature, which `main.rs` refuses in a
+/// release build. The second half is the control: an unguarded fake is seen.
+#[test]
+fn v26_the_fake_confirmations_are_not_in_a_release_build() {
+    let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+    let main = fs::read_to_string(src.join("main.rs")).expect("main.rs");
+    assert!(
+        main.contains("#[cfg(all(feature = \"smoke\", not(debug_assertions)))]\ncompile_error!("),
+        "the smoke feature is refused in a release build"
+    );
+    let mut sources = Vec::new();
+    rust_sources(&src, &mut sources);
+    let mut problems = Vec::new();
+    let mut seen = 0;
+    for path in &sources {
+        let source = fs::read_to_string(path).expect("a source");
+        seen += source.matches("Confirm for ").count();
+        problems.extend(fake_confirm_problems(&path.display().to_string(), &source));
+    }
+    assert!(seen >= 4, "the scan reads the implementations: {seen}");
+    assert!(
+        problems.is_empty(),
+        "fakes outside the test builds: {problems:?}"
+    );
+    assert!(
+        !fake_confirm_problems("altered.rs", "pub struct Yes;\nimpl Confirm for Yes {\n")
+            .is_empty(),
+        "V26 misses an unguarded fake"
     );
 }

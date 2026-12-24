@@ -1242,6 +1242,9 @@ pub(crate) mod tests {
         OverrideView, PolicySource, PolicyView, ProjectLeversSetView, ProjectLeversView, Service,
         ServiceRowView, ServicesView,
     };
+    use crate::programs::{
+        ProgramChange, ProgramState, ProgramView, ProgramsAnswer, ProgramsOutcome, ProgramsView,
+    };
     use crate::session::{
         IdeaView, SessionEntryView, SessionMode, SessionPage, SessionRecordView, SessionState,
         SessionView, TranscriptSource,
@@ -1358,6 +1361,12 @@ pub(crate) mod tests {
             DailiesView::decl(&config),
             DailiesChange::decl(&config),
             DailiesStart::decl(&config),
+            ProgramState::decl(&config),
+            ProgramChange::decl(&config),
+            ProgramView::decl(&config),
+            ProgramsView::decl(&config),
+            ProgramsOutcome::decl(&config),
+            ProgramsAnswer::decl(&config),
         ];
         let mut out = HEADER.to_owned();
         for declaration in declarations {
