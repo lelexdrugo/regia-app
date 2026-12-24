@@ -316,8 +316,8 @@ fn round_view(round: &rt::Round) -> RoundView {
             .iter()
             .map(|launch| LaunchView {
                 project: launch.project.clone(),
-                adapter: launch.adapter.clone(),
-                agent: launch.agent.clone(),
+                surface: launch.adapter.clone(),
+                service: launch.agent.clone(),
                 model: launch.model.clone(),
                 effort: launch.effort.clone(),
             })
@@ -354,10 +354,10 @@ fn journal_view(entry: &controller::Entry) -> JournalView {
 fn step_view(step: &rt::Step) -> StepView {
     StepView {
         project: step.project.clone(),
-        agent: step.agent.clone(),
+        service: step.agent.clone(),
         model: step.model.clone(),
         effort: step.effort.clone(),
-        adapter: step.adapter.clone(),
+        surface: step.adapter.clone(),
         state: step.state.as_ref().map(word),
         started: step.started.clone(),
         updated: step.updated.clone(),

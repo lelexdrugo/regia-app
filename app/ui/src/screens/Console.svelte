@@ -329,7 +329,7 @@
               <li>
                 <span class="mini-head">
                   <span class="project" data-raw>{step.project ?? ""}</span>
-                  <span class="mono" data-raw>{[step.agent, step.model, step.effort].filter(Boolean).join(" · ")}</span>
+                  <span class="mono" data-raw>{[step.service, step.model, step.effort].filter(Boolean).join(" · ")}</span>
                   <span class="mono" data-raw>{step.state?.word ?? ""}</span>
                 </span>
                 {#if step.started}
