@@ -180,6 +180,7 @@ pub(crate) struct BudgetWords {
     pub(crate) alarm: String,
     pub(crate) reason: String,
     pub(crate) pct: String,
+    pub(crate) account: String,
     pub(crate) stale: String,
     pub(crate) open: String,
     pub(crate) alarm_rounds: i64,

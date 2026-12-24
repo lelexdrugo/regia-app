@@ -723,6 +723,13 @@ impl Controller {
             let mut value = Map::new();
             value.insert(b.unknown.clone(), json!(false));
             value.insert(b.pct.clone(), pct.to_value());
+            // The account the precheck named, as the prototype copies it: only a name that says something.
+            if let Some(account) = budget
+                .get(&b.account)
+                .filter(|account| truthy(Some(*account)))
+            {
+                value.insert(b.account.clone(), account.to_value());
+            }
             if truthy(budget.get(&b.stale)) {
                 value.insert(b.stale.clone(), json!(true));
             }
