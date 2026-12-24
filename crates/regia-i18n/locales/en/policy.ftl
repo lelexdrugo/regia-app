@@ -29,6 +29,9 @@ policy-local-unbounded = local override: active until it is reset
 policy-local-expired = local override: expired ({ $detail })
 policy-local-unreadable = local override: unreadable ({ $detail })
 policy-local-ignored = local override: ignored ({ $detail })
+# The user's file of the configuration folder (ADR 0003). With its values, the code adds " (key=value, …)".
+policy-user-file = user's thresholds: { $file }
+policy-user-ignored = user's thresholds: { $file }, not applied while the prototype's dossier is here
 policy-defaults = Warning: { $file } does not read, the code's defaults apply.
 
 ## `policy set` and `policy reset`.

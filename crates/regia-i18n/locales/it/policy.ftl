@@ -29,6 +29,9 @@ policy-local-unbounded = override locale: attivo finché non si azzera
 policy-local-expired = override locale: scaduto ({ $detail })
 policy-local-unreadable = override locale: illeggibile ({ $detail })
 policy-local-ignored = override locale: ignorato ({ $detail })
+# Il file dell'utente nella cartella di configurazione (ADR 0003). Con i suoi valori il codice aggiunge " (chiave=valore, …)".
+policy-user-file = soglie dell'utente: { $file }
+policy-user-ignored = soglie dell'utente: { $file }, non applicate finché c'è il dossier del prototipo
 policy-defaults = Attenzione: { $file } non si legge, valgono i default del codice.
 
 ## `policy set` and `policy reset`.

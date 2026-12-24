@@ -1,25 +1,25 @@
 //! The budget policy, natively (#464): `policy show`, `set`, `reset` and `proposals`, as the prototype's
 //! `tools/politica_budget.py` has them. They are subcommands of the CLI's parser, as `budget` is, with no
 //! row in the facade table: the facade starts only the prototype's `tools/regia.py`, which has no such
-//! command. The policy file is the dossier's, else the compiled defaults; the local override is the state
-//! folder's, where the prototype's precheck reads it; the clock is `REGIA_NOW`'s, in the machine's time
-//! zone. The JSON is the contract; the text is the catalog's, a line for each of the prototype's.
+//! command. The policy file is the dossier's while the prototype is here, else the user's `thresholds.toml`
+//! over the compiled defaults (ADR 0003); the local override is the state folder's, where the prototype's
+//! precheck reads it; the clock is `REGIA_NOW`'s, in the machine's time zone. The files are read by the
+//! app's sources (`regia-runtime`'s `levers.rs`), so the CLI and the app read them alike. The JSON is the
+//! contract; the text is the catalog's, a line for each of the prototype's.
 
 use std::fmt::Display;
 use std::io::Write;
-use std::path::PathBuf;
+use std::path::Path;
 use std::process::ExitCode;
 
 use chrono::{DateTime, Local, TimeZone, Utc};
 use clap::Subcommand;
-use regia_core::policy::{self, read_local, set_local};
-use regia_core::{
-    LocalStatus, Origin, Policy, Room, Tracker, TrackerBinding, TrackerConfigV1, Values,
-};
+use regia_core::policy::{self, UserStatus};
+use regia_core::{LocalStatus, Origin, Policy, Room, Tracker, TrackerBinding, TrackerConfigV1};
 use regia_github::GhTracker;
 use regia_i18n::Catalog;
-use regia_runtime::dossier_dir;
-use regia_store::{default_folder, read_state_file, remove_state_file, write_state_file};
+use regia_runtime::levers::{BudgetError, PolicyFiles, PolicySources, pair};
+use regia_store::default_folder;
 use serde_json::Value;
 
 use crate::clock::Clock;
@@ -63,18 +63,18 @@ pub(crate) enum PolicyCommand {
 
 /// `policy`, with the clock, the dossier and the state folder of this process.
 pub(crate) fn run(command: PolicyCommand, catalog: &Catalog) -> Result<ExitCode, String> {
-    let sources = Sources {
-        file: dossier_dir().map(|dir| dir.join(policy::file_path())),
+    let sources = PolicySources {
+        file: Some(PolicyFiles::of_this_machine()),
         folder: default_folder().map_err(|error| error.to_string())?,
         now: Clock::read()?.now.with_timezone(&Utc),
         zone: Local,
     };
     let printed = match command {
-        PolicyCommand::Show { json } => sources.show(json, catalog)?,
+        PolicyCommand::Show { json } => show(&sources, json, catalog)?,
         PolicyCommand::Set { pairs, until, note } => {
-            sources.set(&pairs, until.as_deref(), note.as_deref(), catalog)?
+            set(&sources, &pairs, until.as_deref(), note.as_deref(), catalog)?
         }
-        PolicyCommand::Reset => sources.reset(catalog)?,
+        PolicyCommand::Reset => reset(&sources, catalog)?,
         PolicyCommand::Proposals { project, json } => {
             let config: TrackerConfigV1 = crate::tracker_config()?;
             let binding = TrackerBinding::new(&config).map_err(|error| error.to_string())?;
@@ -83,7 +83,7 @@ pub(crate) fn run(command: PolicyCommand, catalog: &Catalog) -> Result<ExitCode,
                 &tracker,
                 &binding,
                 &project,
-                &sources.policy(),
+                (&sources.policy(), sources.user_file().as_deref()),
                 sources.now,
                 json,
                 catalog,
@@ -139,120 +139,127 @@ impl Printed {
     }
 }
 
-/// Where the policy is read from: the dossier's file, if there is a dossier, the state folder that holds
-/// the local override, and the instant with its time zone.
-struct Sources<Tz: TimeZone> {
-    file: Option<PathBuf>,
-    folder: PathBuf,
-    now: DateTime<Utc>,
-    zone: Tz,
-}
-
-impl<Tz: TimeZone> Sources<Tz>
+/// `policy show`: the policy in use, the override over the files: the prototype's `carica`.
+fn show<Tz: TimeZone>(
+    sources: &PolicySources<Tz>,
+    json: bool,
+    catalog: &Catalog,
+) -> Result<Printed, String>
 where
     Tz::Offset: Display,
 {
-    /// The policy file alone: the prototype's `_carica_file`. Without a dossier, the product's defaults.
-    fn file_policy(&self) -> Policy {
-        match &self.file {
-            Some(path) => Policy::from_file(std::fs::read(path)),
-            None => Policy::defaults(),
-        }
-    }
-
-    fn local(&self) -> (Values, Option<regia_core::Local>) {
-        read_local(
-            read_state_file(&self.folder, policy::local_file_name()),
-            self.now,
-            &self.zone,
-        )
-    }
-
-    /// The policy in use, the override over the file: the prototype's `carica`.
-    fn policy(&self) -> Policy {
-        self.file_policy().with_local(self.local())
-    }
-
-    fn show(&self, json: bool, catalog: &Catalog) -> Result<Printed, String> {
-        let policy = self.policy();
-        if json {
-            Printed::json(&policy.to_json())
-        } else {
-            Ok(Printed::lines(&policy_lines(&policy, &self.zone, catalog)))
-        }
-    }
-
-    /// `policy set`: the override written whole, then the policy in use. Values that do not fit, alone or
-    /// with the file, write nothing.
-    fn set(
-        &self,
-        pairs: &[String],
-        until: Option<&str>,
-        note: Option<&str>,
-        catalog: &Catalog,
-    ) -> Result<Printed, String> {
-        let text = match set_local(
-            &self.file_policy(),
-            &self.local(),
-            pairs,
-            until,
-            note,
-            self.now,
-            &self.zone,
-        ) {
-            Ok(text) => text,
-            Err(error) => {
-                return Ok(Printed::refused(&catalog.message_with(
-                    "policy-not-written",
-                    "reason",
-                    &error.to_string(),
-                )));
-            }
-        };
-        write_state_file(
-            &self.folder,
-            policy::local_file_name(),
-            &policy::file_bytes(&text),
-        )
-        .map_err(|error| {
-            format!(
-                "{}: {error}",
-                self.folder.join(policy::local_file_name()).display()
-            )
-        })?;
+    let policy = sources.policy();
+    if json {
+        Printed::json(&policy.to_json())
+    } else {
         Ok(Printed::lines(&policy_lines(
-            &self.policy(),
-            &self.zone,
+            &policy,
+            sources.user_file().as_deref(),
+            &sources.zone,
             catalog,
         )))
     }
-
-    /// `policy reset`: whether there was an override to remove, then the policy in use.
-    fn reset(&self, catalog: &Catalog) -> Result<Printed, String> {
-        let removed =
-            remove_state_file(&self.folder, policy::local_file_name()).map_err(|error| {
-                format!(
-                    "{}: {error}",
-                    self.folder.join(policy::local_file_name()).display()
-                )
-            })?;
-        let mut lines = vec![catalog.message(if removed {
-            "policy-removed"
-        } else {
-            "policy-nothing-to-remove"
-        })];
-        lines.extend(policy_lines(&self.policy(), &self.zone, catalog));
-        Ok(Printed::lines(&lines))
-    }
 }
 
-/// The policy as the prototype's `_stampa_politica` prints it, in the catalog's words, an expiry in `zone`.
-/// The warning on the file shows only when the file did not read: without a dossier the defaults are the
-/// product's own.
-fn policy_lines<Tz: TimeZone>(policy: &Policy, zone: &Tz, catalog: &Catalog) -> Vec<String>
+/// `policy set`: the override written whole, then the policy in use. Values that do not fit, alone or with
+/// the files, write nothing and exit with 2; a file that cannot be written is an error.
+fn set<Tz: TimeZone>(
+    sources: &PolicySources<Tz>,
+    pairs: &[String],
+    until: Option<&str>,
+    note: Option<&str>,
+    catalog: &Catalog,
+) -> Result<Printed, String>
 where
     Tz::Offset: Display,
 {
+    match sources.set(pairs, until, note) {
+        Ok(policy) => Ok(Printed::lines(&policy_lines(
+            &policy,
+            sources.user_file().as_deref(),
+            &sources.zone,
+            catalog,
+        ))),
+        Err(BudgetError::Refused(error)) => Ok(Printed::refused(&catalog.message_with(
+            "policy-not-written",
+            "reason",
+            &error.to_string(),
+        ))),
+        Err(BudgetError::Io(error)) => Err(error),
+    }
+}
+
+/// `policy reset`: whether there was an override to remove, then the policy in use.
+fn reset<Tz: TimeZone>(sources: &PolicySources<Tz>, catalog: &Catalog) -> Result<Printed, String>
+where
+    Tz::Offset: Display,
+{
+    let (removed, policy) = sources.reset().map_err(|error| error.to_string())?;
+    let mut lines = vec![catalog.message(if removed {
+        "policy-removed"
+    } else {
+        "policy-nothing-to-remove"
+    })];
+    lines.extend(policy_lines(
+        &policy,
+        sources.user_file().as_deref(),
+        &sources.zone,
+        catalog,
+    ));
+    Ok(Printed::lines(&lines))
+}
+
+/// The policy file the text names: the user's, at `user_file`, when it is there and the prototype is not;
+/// else the dossier's.
+fn file_named(policy: &Policy, user_file: Option<&Path>) -> String {
+    match (&policy.user, user_file) {
+        (Some(user), Some(path)) if user.status != UserStatus::Ignored => {
+            path.display().to_string()
+        }
+        _ => policy::file_path().to_owned(),
+    }
+}
+
+/// The line of the user's file, at `user_file`, when it is there: the budget's values it sets, or that it is
+/// not applied while the prototype is here. One that does not read has the warning instead.
+fn user_line(policy: &Policy, user_file: Option<&Path>, catalog: &Catalog) -> Option<String> {
+    let (user, path) = (policy.user.as_ref()?, user_file?);
+    let file = path.display().to_string();
+    match user.status {
+        UserStatus::Active => {
+            let mut line = catalog.message_with("policy-user-file", "file", &file);
+            let values = user.values.unwrap_or_default();
+            let mut set: Vec<String> = values
+                .levers()
+                .iter()
+                .map(|(lever, value)| pair(lever, value))
+                .collect();
+            if let Some(drain) = values.drain {
+                set.push(format!("drain={}", if drain { "on" } else { "off" }));
+            }
+            if !set.is_empty() {
+                line.push_str(&format!(" ({})", set.join(", ")));
+            }
+            Some(line)
+        }
+        UserStatus::Ignored => Some(catalog.message_with("policy-user-ignored", "file", &file)),
+        UserStatus::Unreadable => None,
+    }
+}
+
+/// The policy as the prototype's `_stampa_politica` prints it, in the catalog's words, an expiry in `zone`,
+/// with the line of the user's file at `user_file` when it is there. The warning on the file shows only when
+/// the file did not read: without a file the defaults are the product's own.
+fn policy_lines<Tz: TimeZone>(
+    policy: &Policy,
+    user_file: Option<&Path>,
+    zone: &Tz,
+    catalog: &Catalog,
+) -> Vec<String>
+where
+    Tz::Offset: Display,
+{
+    let named = file_named(policy, user_file);
     let source = match (policy.origin, policy.with_local) {
         (Origin::File, false) => "policy-source-file",
         (Origin::File, true) => "policy-source-file-local",
@@ -267,7 +274,7 @@ where
     let drain = if policy.drain {
         catalog.message("policy-drain-on")
     } else {
-        catalog.message_with("policy-drain-off", "file", policy::file_path())
+        catalog.message_with("policy-drain-off", "file", &named)
     };
     let caps = if policy.proposal_caps {
         let parts = [
@@ -294,9 +301,14 @@ where
         local_line(policy.local.as_ref(), zone, catalog),
     ];
     let mut lines = vec![catalog.message_with("policy-title", "source", &catalog.message(source))];
-    lines.extend(items.into_iter().map(|item| format!("- {item}")));
+    lines.extend(
+        items
+            .into_iter()
+            .chain(user_line(policy, user_file, catalog))
+            .map(|item| format!("- {item}")),
+    );
     if policy.reason.is_some() {
-        lines.push(catalog.message_with("policy-defaults", "file", policy::file_path()));
+        lines.push(catalog.message_with("policy-defaults", "file", &named));
     }
     lines
 }
@@ -355,13 +367,14 @@ where
 }
 
 /// `policy proposals`: the room for a new Proposal in `project`, from its open issues and the changes of
-/// Status of the last 7 days. A project with no open Objective is refused with 2; changes that do not read
-/// leave only the cap on the open ones, and stderr says why, as the prototype's fallback does.
+/// Status of the last 7 days, under `policy` with the user's file at the path beside it. A project with no
+/// open Objective is refused with 2; changes that do not read leave only the cap on the open ones, and stderr
+/// says why, as the prototype's fallback does.
 fn proposals(
     tracker: &dyn Tracker,
     binding: &TrackerBinding,
     project: &str,
-    policy: &Policy,
+    (policy, user_file): (&Policy, Option<&Path>),
     now: DateTime<Utc>,
     json: bool,
     catalog: &Catalog,
@@ -406,14 +419,19 @@ fn proposals(
     let mut printed = if json {
         Printed::json(&room.to_json(project, policy))?
     } else {
-        Printed::lines(&room_lines(&room, project, policy, catalog))
+        Printed::lines(&room_lines(&room, project, (policy, user_file), catalog))
     };
     printed.stderr = warning;
     Ok(printed)
 }
 
 /// The room as the prototype's `_stampa_proposte` prints it, in the catalog's words.
-fn room_lines(room: &Room, project: &str, policy: &Policy, catalog: &Catalog) -> Vec<String> {
+fn room_lines(
+    room: &Room,
+    project: &str,
+    (policy, user_file): (&Policy, Option<&Path>),
+    catalog: &Catalog,
+) -> Vec<String> {
     let count = |n: usize, cap: u64| {
         format!(
             "{n} {}",
@@ -447,7 +465,7 @@ fn room_lines(room: &Room, project: &str, policy: &Policy, catalog: &Catalog) ->
     };
     lines.push(catalog.message(verdict));
     if policy.reason.is_some() {
-        lines.push(catalog.message_with("policy-defaults", "file", policy::file_path()));
+        lines.push(catalog.message_with("policy-defaults", "file", &file_named(policy, user_file)));
     }
     lines
 }
@@ -457,7 +475,8 @@ mod tests {
     use std::cell::RefCell;
 
     use chrono::{Duration, FixedOffset};
-    use regia_core::{IssueState, RawIssue, Status, StatusHistory, TrackerError};
+    use regia_core::policy::{read_local, set_local};
+    use regia_core::{IssueState, RawIssue, Status, StatusHistory, TrackerError, Values};
     use regia_i18n::Language;
 
     use super::*;
@@ -549,7 +568,7 @@ mod tests {
             tracker,
             &binding(),
             project,
-            &Policy::defaults(),
+            (&Policy::defaults(), None),
             t0(),
             json,
             &Catalog::new(language),
@@ -693,7 +712,7 @@ mod tests {
         let en = Catalog::new(Language::En);
         let utc = FixedOffset::east_opt(0).unwrap();
         assert_eq!(
-            policy_lines(&Policy::defaults(), &utc, &en),
+            policy_lines(&Policy::defaults(), None, &utc, &en),
             [
                 "Budget policy in use (source: default):",
                 "- automatic work: below 75% of Claude's 5-hour window",
@@ -723,7 +742,7 @@ mod tests {
             t0(),
             &east,
         ));
-        let lines = policy_lines(&active, &east, &en);
+        let lines = policy_lines(&active, None, &east, &en);
         assert_eq!(lines[0], "Budget policy in use (source: default+local):");
         assert_eq!(
             lines[2],
@@ -741,18 +760,18 @@ mod tests {
             &east,
         ));
         assert_eq!(
-            policy_lines(&expired, &east, &en)[5],
+            policy_lines(&expired, None, &east, &en)[5],
             "- local override: expired (2026-01-10T21:00:00+00:00)"
         );
         let unreadable =
             Policy::defaults().with_local(read_local(Ok(Some(b"{".to_vec())), t0(), &east));
         assert!(
-            policy_lines(&unreadable, &east, &en)[5]
+            policy_lines(&unreadable, None, &east, &en)[5]
                 .starts_with("- local override: unreadable (not JSON: ")
         );
         let broken = Policy::from_file(Err(std::io::Error::from(std::io::ErrorKind::NotFound)));
         assert_eq!(
-            policy_lines(&broken, &utc, &en).last().unwrap(),
+            policy_lines(&broken, None, &utc, &en).last().unwrap(),
             "Warning: policies/budget.yaml does not read, the code's defaults apply."
         );
     }

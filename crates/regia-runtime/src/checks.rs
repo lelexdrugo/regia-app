@@ -24,7 +24,7 @@ use regia_core::{
 use regia_exec::{DossierPath, GitRef};
 use regia_git::Git;
 use regia_github::GhTracker;
-use regia_store::{LeaseEntry, ViewField};
+use regia_store::{LeaseEntry, USER_THRESHOLDS_FILE, ViewField, user_thresholds};
 use serde_json::Value;
 
 use crate::clock::Now;
@@ -100,12 +100,15 @@ pub fn read_tracker(config: TrackerConfigV1) -> Result<Tracked, String> {
     })
 }
 
-/// The thresholds: the prototype's file of its dossier while the prototype is there, else the product's defaults;
-/// with why the defaults apply, when a file did not read.
+/// The thresholds: the prototype's file of its dossier while the prototype is there, else the user's file of the
+/// configuration folder over the product's defaults (ADR 0003); with why the defaults apply, when a file did not read.
 #[must_use]
 pub fn thresholds() -> (Thresholds, Option<String>) {
     let Some(dossier) = dossier_dir() else {
-        return (Thresholds::defaults(), None);
+        return match user_thresholds() {
+            Some(file) => Thresholds::of_user(USER_THRESHOLDS_FILE, &file.read),
+            None => (Thresholds::defaults(), None),
+        };
     };
     let file = &checks::files().thresholds;
     let name = Path::new(file)
