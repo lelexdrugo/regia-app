@@ -757,7 +757,6 @@ fn scan(service: &AgentService, log: &Path, read: &mut usize, last: bool) -> Opt
     found
 }
 
-/// The last 15 lines of the log, 300 characters each at most, as the prototype quotes them.
 /// A codex older than 0.180.0 refused the `--effort` of a launch with an effort: it ended with code 2 and clap's
 /// refusal ([`codex::EFFORT_REFUSED`]) in its log, before it read its stdin or opened a session. Only then the launch
 /// starts again, once, with the effort as codex's configuration key; any other failure stays the launch's failure.
@@ -774,6 +773,7 @@ fn refused_effort(
             .is_ok_and(|bytes| String::from_utf8_lossy(&bytes).contains(codex::EFFORT_REFUSED))
 }
 
+/// The last 15 lines of the log, 300 characters each at most, as the prototype quotes them.
 fn tail(log: &Path) -> String {
     let text = fs::read(log)
         .map(|bytes| String::from_utf8_lossy(&bytes).into_owned())
