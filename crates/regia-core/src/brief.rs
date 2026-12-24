@@ -29,22 +29,14 @@ pub const OUTSIDE_TRACKER: &str = "outside_tracker";
 /// probes (ADR 0001 §6): without it the brief names the key in [`Brief::not_ported`].
 pub const CODEX_TOKEN: &str = "codex_token";
 
-/// The prototype's checks this implementation does not run yet (#450), in the prototype's order. The
-/// section of the commitments outside the tracker lacks their findings, so the brief names each in
-/// [`Brief::not_ported`] as `outside_tracker:<id>`. The ids are ratified, in section 10.4 of the dossier's map of
-/// names.
-pub const CHECKS_NOT_PORTED: [&str; 6] = [
-    "report-fields",
-    "credential-in-evidence",
-    "harness-missing",
-    "harness-claude-md",
-    "harness-path",
-    "harness-stale",
-];
+/// The prototype's checks this implementation does not run (#450), in the prototype's order: none since #894, which
+/// ported the last six. A check left out would make the section of the commitments outside the tracker lack its
+/// findings, so the brief would name it in [`Brief::not_ported`] as `outside_tracker:<id>`.
+pub const CHECKS_NOT_PORTED: [&str; 0] = [];
 
 /// What this implementation does not produce, as the brief declares it: the checks it does not run, each as
-/// `outside_tracker:<id>`. A part that is absent means "nothing to report", so absence alone would read as an
-/// all-clear: the output names it instead.
+/// `outside_tracker:<id>`, none today. A part that is absent means "nothing to report", so absence alone would read
+/// as an all-clear: the output names it instead.
 #[must_use]
 pub fn not_ported() -> Vec<String> {
     CHECKS_NOT_PORTED
@@ -510,16 +502,16 @@ mod tests {
         );
     }
 
-    /// The brief names the six checks it does not run, in the prototype's order, as `outside_tracker:<id>`; the
-    /// check of the dispatches out of scope runs, and is not among them.
+    /// The brief names the checks it does not run, as `outside_tracker:<id>`, and none it runs: every one runs now.
     #[test]
     fn the_checks_not_ported_are_declared() {
         let declared = not_ported();
-        assert_eq!(declared.len(), 6);
-        assert_eq!(declared[0], "outside_tracker:report-fields");
-        assert_eq!(declared[5], "outside_tracker:harness-stale");
-        let run = format!("{OUTSIDE_TRACKER}:{}", CheckId::DispatchOutOfScope.id());
-        assert!(!declared.contains(&run), "{declared:?}");
+        assert!(declared.is_empty(), "{declared:?}");
+        assert_eq!(CheckId::ALL.len(), 19, "the prototype's nineteen checks");
+        for check in CheckId::ALL {
+            let run = format!("{OUTSIDE_TRACKER}:{}", check.id());
+            assert!(!declared.contains(&run), "{declared:?}");
+        }
     }
 
     #[test]

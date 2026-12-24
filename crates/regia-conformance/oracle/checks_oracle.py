@@ -2,8 +2,9 @@
 
 It loads `tools/controlli.py` from the dossier, as `tools/regia.py` loads it, and changes nothing there. Each
 vector of `tests/checks/vectors.json` (captured from the prototype's unit tests by `checks_capture.py`) and of
-`tests/checks/unicode.json` (written by hand: Python's rules for text where the `regex` crate's differ) is a
-call, `{"fn": name, "args": {parameter: value}}`, in the tags of `checks_capture.py`; its answer is written in
+`tests/checks/unicode.json` (written by hand: Python's rules for text where the `regex` crate's differ) and of
+`tests/checks/dossier_files.json` (the six checks on a dossier's and a product's files, #894, written by
+`checks_files_vectors.py`) is a call, `{"fn": name, "args": {parameter: value}}`, in the tags of `checks_capture.py`; its answer is written in
 the same tags, in the same order. `carica_soglie` takes the text of the file, which is written under `--dir`.
 
     python -I checks_oracle.py --dossier <dossier> --dir <folder under target/> --out ../tests/checks/python.json
@@ -35,6 +36,11 @@ def decode(value):
             return {decode(k): decode(v) for k, v in value["$dict"]}
         if set(value) == {"$runs"}:
             return "".join(unit * count for unit, count in value["$runs"])
+        if set(value) == {"$bytes"}:
+            return b"".join(unit.encode("latin-1") * count for unit, count in value["$bytes"])
+        if set(value) == {"$exists"}:
+            paths = frozenset(value["$exists"])
+            return lambda path: path in paths
         return {k: decode(v) for k, v in value.items()}
     return value
 
@@ -77,7 +83,7 @@ def main():
     work.mkdir(parents=True, exist_ok=True)
     controlli = load(dossier)
     results = []
-    for name in ("vectors.json", "unicode.json"):
+    for name in ("vectors.json", "unicode.json", "dossier_files.json"):
         for i, vector in enumerate(json.loads((VECTORS / name).read_text(encoding="utf-8"))):
             args = decode(vector["args"])
             if vector["fn"] == "carica_soglie":

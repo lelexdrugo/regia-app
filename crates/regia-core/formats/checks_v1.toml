@@ -102,6 +102,18 @@ other_entry = '^[-*+][{s}]'
 end = '''[^{s}`'"<>|*?()\[\]{},;]*'''
 absolute = '(?<![{w}/\\])[A-Za-z]:[\\/]{end}|(?<![{w}/.~:$%>}\-])/(?:[A-Za-z]|home|Users|tmp|var|mnt|opt)/{end}|(?<![{w}\\])\\\\[{w}.$-]+\\{end}'
 bare_root = '^(?:[A-Za-z]:[\\/]?|/(?:[A-Za-z]|home|Users|tmp|var|mnt|opt)/?|\\\\[{w}.$-]+\\?)$'
+# `report-campi`: a key of the first level of a report's front matter, and a name dated as a report's.
+report_key = '^([A-Za-z_][{w}-]*):(?:[ \t]+(.*))?\n?$'
+report_date = '^\d{4}-\d{2}-\d{2}'
+# The checks of the harness files: what a line cites between backticks; a line number at the end of it, which is no
+# part of the path; what makes it no path (a blank, a placeholder, a glob, `key:value`, `a=b`); a dated entry of the
+# decisions, with its text; an entry that changes a rule, in any case; and one that cites the harness file.
+inline_code = '`([^`\n]+)`'
+line_in_file = ':\d+(?:-\d+)?$'
+not_path = '''[{s}<>{}*?$|=\\"'()\[\]@,;:#~!]'''
+decision_item = '^-[{s}]+(\d{4}-\d{2}-\d{2})[{s}]*·[{s}]*(.*)\n?$'
+rule_change = '''{b}(?i:regol[ae]){b}|{b}(?i:divieto){b}|{b}(?i:viet(?:a|ato|ano)){b}|{b}(?i:vincol[oi]){b}|{b}(?i:invarian)[{w}]*|{b}(?i:DEC-)\d+{b}|{b}(?i:policy){b}|{b}(?i:decision[ei]){b}|(?i:d'ora in poi)|{b}(?i:da ora){b}|{b}(?i:non più){b}|{b}(?i:ignoriamo){b}|{b}(?i:riconferm)[{w}]*|{b}(?i:sostituisc)[{w}]*|{b}(?i:AGENTS\.md){b}'''
+agents_cited = '{b}AGENTS\.md{b}'
 
 # The sentences of the findings. `{name}` is a value the check fills in.
 [why]
@@ -143,7 +155,116 @@ open_fence_text = "recinzione aperta"
 open_fence = "recinzione mai chiusa: il resto del file non è controllato"
 over_cap_text = "{path} ha {count} caratteri"
 over_cap = "supera il tetto di {cap}: `regia compatta-decisioni --progetto {project}` sposta le voci più vecchie in un archivio"
+unreadable_text = "frontmatter illeggibile"
+front_matter_missing = "manca il frontmatter (il file non comincia con «---»)"
+front_matter_unclosed = "il frontmatter non si chiude (manca la seconda riga «---»)"
+yaml_not_a_key = "YAML non valido: la riga {n} non è «chiave: valore»"
+yaml_indented = "YAML non valido: la riga {n} è indentata prima di ogni chiave"
+yaml_repeated = "YAML non valido: la chiave «{key}» è ripetuta (righe {first} e {line})"
+yaml_field = "YAML non valido: «{key}» (riga {line}): {error}"
+yaml_item = "YAML non valido: un elemento di «{key}» (riga {line}): {error}"
+yaml_escape = "sequenza di escape non valida fra virgolette doppie (un percorso di Windows va fra apici o con `/`)"
+yaml_unclosed = "virgolette non chiuse"
+yaml_after_quote = "testo dopo la virgoletta di chiusura"
+yaml_brackets = "parentesi non chiuse"
+yaml_reserved = "carattere riservato a inizio valore"
+yaml_colon = "«: » dentro un valore non quotato (va fra virgolette)"
+missing_text = "manca «{field}»"
+always = "campo obbligatorio di ogni report (contratti.md, «Report del worker»)"
+outcome_hint = " (c'è `esito:`: il campo si chiama `tipo`)"
+type_not_allowed_text = "«tipo: {value}» non ammesso"
+allowed = "ammessi: {values}"
+of_type = "campo obbligatorio di un report `{kind}`"
+remaining_hint = " (con `resta: nessuno` se non resta nulla)"
+stop_reason_not_allowed_text = "«stop_reason: {value}» non ammesso"
+evidence_text = "sembra una credenziale"
+evidence_name = "nome {name}"
+evidence_content = "contenuto {label}"
+evidence = "{reasons}: le prove delicate restano fuori da git (protocollo §2 punto 3 bis); può essere un falso positivo"
 dispatch_out_of_scope = "Dispatch di Orca in_progress da {age} giorni (soglia {days}), senza «regia #N» nel titolo: lo chiude il titolare, o il passo solo su sua conferma"
+harness_path = "il percorso citato non esiste: il file lo cita ancora e il materiale non c'è più (o non c'è ancora); può essere un falso positivo (un file fuori da git, una cartella di un altro repo)"
+harness_dossier_agents = "il dossier non ha AGENTS.md: una sessione che parte da un clone non sa dove stanno piano e stato (agents-md.md §6)"
+harness_dossier_claude = "il dossier non ha CLAUDE.md: Claude non carica AGENTS.md da solo, serve la riga {line} (agents-md.md §2)"
+harness_claude_empty = "(vuoto)"
+harness_claude_other = "CLAUDE.md del dossier non è la sola riga {line} (agents-md.md §2)"
+harness_product_agents = "il prodotto non ha AGENTS.md: una sessione che parte dal prodotto non ne carica nessuno (agents-md.md §6)"
+harness_stale_others = " (più {n} dopo l'ultimo commit)"
+harness_stale = "{place} ({date}) è una decisione che cambia una regola del prodotto{others}; l'ultimo commit di AGENTS.md è del {last}: la riga potrebbe essere falsa (agents-md.md §7, evento 1); può essere un falso positivo"
+
+# `report-campi`: the fields of the worker's report (contratti.md, «Report del worker»), in the reports whose name is
+# dated from `from` (a constant of the prototype, not a threshold): those of every report, `always`, the type first;
+# those of each type; the types and the stop reasons allowed; the values that count as none; and what may follow a
+# backslash between double quotes (YAML 1.1), `x`, `u` and `U` with two, four and eight hexadecimal digits.
+[report_fields]
+from = "2026-11-26"
+types = ["done", "gate", "proposal", "failed"]
+stop_reasons = ["runtime_error", "blocked", "budget_exhausted", "falsified", "stop_rule", "no_viable_branch", "decision_needed", "objective_met", "other"]
+always = ["tipo", "task", "riassunto", "round", "sottoagenti"]
+type_field = "tipo"
+outcome_field = "esito"
+stop_reason = "stop_reason"
+remaining = "resta"
+empty = ["", "null", "~", "[]", "{}"]
+valid_escapes = "0abt\tnvfre \"/\\N_LPxuU"
+
+[report_fields.by_type]
+done = ["resta"]
+gate = ["stop_reason", "domanda", "opzioni", "consiglio", "se_silenzio"]
+failed = ["stop_reason", "causa", "ripresa"]
+proposal = ["relazione", "bozza_spec"]
+
+# `credenziale-in-prove`: a file under `folder`, new or changed since the last push, that looks like a credential. By its
+# name, its own in lowercase, against `names` (`*` their only wildcard); by its content, read up to `read_limit` bytes,
+# unless a NUL in its first `binary_probe` bytes makes it binary, against each scheme, in this order. A scheme is written
+# for the `regex` crate on bytes (`(?-u)`): what the prototype's pattern looks behind or ahead it consumes, or it is the
+# start or the end of the text.
+[evidence]
+folder = ".regia/prove"
+names = ["*.pem", "*.key", "id_rsa*", "*.pfx", "credentials*", ".netrc", "token*"]
+read_limit = 1000000
+binary_probe = 8192
+
+[[evidence.schemes]]
+label = "-----BEGIN … PRIVATE KEY-----"
+pattern = '(?-u)-----BEGIN (?:[A-Z0-9]+ )*PRIVATE KEY-----'
+
+[[evidence.schemes]]
+label = "ghp_"
+pattern = '(?-u)(?:^|[^A-Za-z0-9_])ghp_[A-Za-z0-9]{20,}'
+
+[[evidence.schemes]]
+label = "gho_"
+pattern = '(?-u)(?:^|[^A-Za-z0-9_])gho_[A-Za-z0-9]{20,}'
+
+[[evidence.schemes]]
+label = "github_pat_"
+pattern = '(?-u)(?:^|[^A-Za-z0-9_])github_pat_[A-Za-z0-9_]{20,}'
+
+[[evidence.schemes]]
+label = "sk-"
+pattern = '(?-u)(?:^|[^A-Za-z0-9_-])sk-[A-Za-z0-9_-]{20,}'
+
+[[evidence.schemes]]
+label = "xox[bp]-"
+pattern = '(?-u)(?:^|[^A-Za-z0-9])xox[bp]-[A-Za-z0-9-]{10,}'
+
+[[evidence.schemes]]
+label = "AKIA"
+pattern = '(?-u)(?:^|[^A-Za-z0-9])AKIA[0-9A-Z]{16}(?:[^A-Za-z0-9]|$)'
+
+# `harness-*`: the harness file of a dossier and of a product, and the dossier's second one, which is only the line
+# `claude_line` (whitespace and the BOMs at its start aside); the extensions that make a name cited between backticks
+# a path, besides a folder's `/` at its end; and the folders a search for a bare file name does not enter.
+[harness]
+agents = "AGENTS.md"
+claude = "CLAUDE.md"
+claude_line = "@AGENTS.md"
+extensions = [
+    "md", "mdx", "py", "pyi", "yaml", "yml", "json", "jsonl", "toml", "txt", "tex", "bib", "sty", "cls", "bst", "ts",
+    "tsx", "js", "jsx", "mjs", "cjs", "rs", "sh", "ps1", "csv", "tsv", "html", "css", "lock", "cfg", "ini", "sha256",
+    "ipynb", "pdf", "svg", "png", "jpg", "cff", "xml", "sql",
+]
+skipped_folders = [".git", "node_modules", "__pycache__"]
 
 # The thresholds' file, when its values do not apply.
 [thresholds_reasons]
@@ -161,3 +282,7 @@ previous_state_unread = "{project}: stato.md precedente non letto: {error}"
 closed_unread = "resta-non-riconciliato: issue chiuse non lette ({error}), controllo saltato"
 dispatches_unread = "dispatch-fuori-perimetro: Orca non letta ({error}), controllo saltato"
 unknown_project = "progetto '{project}' sconosciuto"
+evidence_no_repo = "{project}: credenziale-in-prove: la cartella non è un repo git o git non risponde, controllo saltato"
+evidence_unlisted = "{project}: credenziale-in-prove: git non ha elencato i file di .regia/prove, controllo saltato"
+harness_unchecked = "{project}: harness di {repo} non controllato ({reason})"
+harness_clone_missing = "la cartella del clone manca"

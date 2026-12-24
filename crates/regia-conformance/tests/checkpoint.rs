@@ -11,12 +11,14 @@
 //!   print theirs: for a case recorded in text, the outcome its line names is compared, and the repo.
 
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 mod words;
 
+use regia_conformance::in_threads::in_threads;
 use regia_conformance::{
-    Case, CliRun, Recorded, bin_dir, json_diff, lf, run_case_on_dossier, translate_python,
-    unplace_json, unplace_text,
+    Case, CliRun, Recorded, bin_dir, fixtures_root, json_diff, lf, run_case_on_dossier,
+    translate_python, unplace_json, unplace_text,
 };
 use regia_identity::env_var;
 use serde_json::{Value, json};
@@ -117,6 +119,8 @@ fn native_differences(case: &Case, run: &CliRun) -> Vec<String> {
     out
 }
 
+/// Each case is on folders of its own, so the cases share a few threads (#905); every case that differs is named,
+/// in the cases' order.
 #[test]
 fn every_checkpoint_case_natively_gives_the_prototype_s_outcome() {
     let cases = checkpoint_cases();
@@ -124,14 +128,40 @@ fn every_checkpoint_case_natively_gives_the_prototype_s_outcome() {
         cases.len() >= 15,
         "the cases of #442/V4 and of the prototype's tests are missing"
     );
-    for case in cases
+    let compared: Vec<&Case> = cases
         .iter()
         .filter(|case| !DIVERGENT.contains(&case.name.as_str()))
-    {
+        .collect();
+    let ran = AtomicUsize::new(0);
+    let outcomes = in_threads(&compared, |case| {
+        ran.fetch_add(1, Ordering::SeqCst);
         let run = native(&format!("native-{}", case.name), case, Vec::new());
-        let diff = native_differences(case, &run);
-        assert!(diff.is_empty(), "case {}:\n{}", case.name, diff.join("\n"));
-    }
+        native_differences(case, &run)
+    });
+    assert_eq!(
+        ran.load(Ordering::SeqCst) + DIVERGENT.len(),
+        case_folders_on_disk(),
+        "every case on disk, once, or divergent"
+    );
+    let failures: Vec<String> = compared
+        .iter()
+        .zip(outcomes)
+        .filter_map(|(case, outcome)| match outcome {
+            Ok(diff) if diff.is_empty() => None,
+            Ok(diff) => Some(format!("case {}:\n{}", case.name, diff.join("\n"))),
+            Err(panic) => Some(format!("case {}: panicked: {panic}", case.name)),
+        })
+        .collect();
+    assert!(failures.is_empty(), "{}", failures.join("\n\n"));
+}
+
+/// The folders of the family's cases on disk, counted apart from [`Case::of_family`].
+fn case_folders_on_disk() -> usize {
+    let dir = fixtures_root().join("checkpoint").join("cases");
+    std::fs::read_dir(&dir)
+        .unwrap_or_else(|error| panic!("{}: {error}", dir.display()))
+        .filter(|entry| entry.as_ref().expect("a case").path().is_dir())
+        .count()
 }
 
 /// Negative controls: on the machine's clock the commit has another id, and an outcome or a repo
@@ -414,7 +444,8 @@ fn a_git_that_does_not_answer_commits_nothing() {
         ("checkpoint-git-missing", "git: git"),
     ] {
         let case = Case::named(name);
-        let run = native(&format!("native-{name}"), &case, Vec::new());
+        // A label of its own: `native-<case>` is the folder of the same case in the test of every case.
+        let run = native(&format!("native-alone-{name}"), &case, Vec::new());
         assert_eq!(run.exit, Some(0), "{name}: {}", run.stderr);
         let out: Value = serde_json::from_slice(&run.stdout).expect("JSON");
         assert_eq!(out["dossier"]["outcome"], "unavailable", "{name}");

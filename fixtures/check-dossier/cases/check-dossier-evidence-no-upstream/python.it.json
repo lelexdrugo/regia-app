@@ -1,0 +1,19 @@
+{
+  "avvisi": [
+    "approvato-mai-partito: la cronologia degli stati non si legge, si applicano due criteri su tre (età, report)",
+    "alpha: harness di example/nowhere non controllato (la cartella del clone manca)",
+    "alpha: harness di example/odd non controllato (l'alias 'altrove' della sede non è noto)"
+  ],
+  "per_controllo": {
+    "credenziale-in-prove": 1
+  },
+  "voci": [
+    {
+      "controllo": "credenziale-in-prove",
+      "dove": ".regia/prove/7/token-old.txt",
+      "perche": "nome token*: le prove delicate restano fuori da git (protocollo §2 punto 3 bis); può essere un falso positivo",
+      "progetto": "alpha",
+      "testo": "sembra una credenziale"
+    }
+  ]
+}

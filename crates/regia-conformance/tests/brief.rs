@@ -7,7 +7,7 @@ use std::path::PathBuf;
 use regia_conformance::{
     Case, SYNTHETIC_URLS, bin_dir, fake_gh_for_run, fixture_for_rust, foreign_urls,
     foreign_urls_in_tree, json_diff, prepare_state_dir, project_query, read_json, regia_binary,
-    run_case_on_dossier, run_rust, take_not_ported, translate_python, unplace_json, without_checks,
+    run_case_on_dossier, run_rust, take_not_ported, translate_python, unplace_json,
 };
 use regia_identity::env_var;
 use serde_json::{Value, json};
@@ -304,22 +304,6 @@ fn the_full_case_fills_the_sections_of_this_machine() {
     );
     let alpha = &full["outside_tracker"]["alpha"];
     assert_eq!((&alpha["total"], &alpha["more"]), (&json!(11), &json!(1)));
-    let not_run: Vec<String> = regia_core::brief::CHECKS_NOT_PORTED
-        .iter()
-        .map(|check| (*check).to_owned())
-        .collect();
-    let checks: Vec<&str> = alpha["items"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .map(|item| item["check"].as_str().unwrap())
-        .collect();
-    assert!(
-        checks
-            .iter()
-            .all(|check| !not_run.iter().any(|id| id == check)),
-        "a check this engine does not run found something: {checks:?}"
-    );
     // The product asks `gh` what the prototype asked when it was recorded (`record` prints two calls): a page of
     // the list and the recent comments the checks read; no closed issue, since no report needs one (#230/V12). The
     // walk of the cursors is #572's declared difference, counted apart.
@@ -332,63 +316,6 @@ fn the_full_case_fills_the_sections_of_this_machine() {
         .collect();
     calls.sort_unstable();
     assert_eq!(calls, ["comments 0", "issues 0"], "{log}");
-}
-
-/// `live-check`'s one normalization of the brief (#450): only the findings of the checks the Rust brief does not run
-/// go, a project is cut again as the brief cuts it, and what is left untouched stays as the prototype wrote it.
-#[test]
-fn live_check_takes_away_only_the_checks_not_ported_and_cuts_as_the_brief() {
-    let finding = |project: &str, check: &str, n: u64| json!({"check": check, "project": project, "where": format!("#{n}"), "text": "t", "why": "w", "url": null});
-    let findings = vec![
-        finding("alpha", "report-fields", 1),
-        finding("alpha", "inbox-stale", 2),
-        finding("alpha", "inbox-stale", 3),
-        finding("alpha", "harness-path", 4),
-        finding("alpha", "inbox-stale", 5),
-        finding("beta", "harness-path", 6),
-        finding("gamma", "inbox-stale", 7),
-        finding("delta", "harness-missing", 8),
-    ];
-    let mut brief = json!({
-        "ready": [],
-        "outside_tracker": {
-            "alpha": {"total": 5, "items": [findings[0].clone(), findings[1].clone()], "more": 3},
-            "beta": {"total": 1, "items": [findings[5].clone()], "more": 0},
-            "gamma": {"total": 1, "items": [{"written": "by the brief"}], "more": 0}
-        }
-    });
-    let checks: Vec<String> = ["report-fields", "harness-path", "harness-missing"]
-        .iter()
-        .map(|check| (*check).to_owned())
-        .collect();
-    let removed = without_checks(&mut brief, &findings, &checks);
-    assert_eq!(
-        removed.into_iter().collect::<Vec<_>>(),
-        [
-            ("harness-missing".to_owned(), 0),
-            ("harness-path".to_owned(), 2),
-            ("report-fields".to_owned(), 1)
-        ],
-        "every check named, and a project outside the section does not count"
-    );
-    assert_eq!(
-        brief["outside_tracker"]["alpha"],
-        json!({"total": 3, "items": [findings[1], findings[2]], "more": 1})
-    );
-    assert!(
-        brief["outside_tracker"].get("beta").is_none(),
-        "a project left empty goes"
-    );
-    assert_eq!(
-        brief["outside_tracker"]["gamma"]["items"][0]["written"], "by the brief",
-        "a project without those checks stays as the brief wrote it"
-    );
-    let mut alone = json!({"outside_tracker": {"beta": {"total": 1, "items": [findings[5].clone()], "more": 0}}});
-    without_checks(&mut alone, &findings, &checks);
-    assert!(
-        alone.get("outside_tracker").is_none(),
-        "an empty section goes"
-    );
 }
 
 /// The rules of #244, #407 and #338 of the dossier, and of its #505, each have a case that shows them.

@@ -1,0 +1,42 @@
+{
+  "_note": "Synthetic (#894): the shape of check-dossier-harness with none of the six findings. Every path the AGENTS.md files cite is there, a bare name in a subfolder; CLAUDE.md is the line @AGENTS.md; engine's last decision is of the day of its file's last commit, not after; bare has its AGENTS.md; the gate report has every field; of the evidence, the file pushed and the ignored one are not listed, and the untracked one has a name and a text that look like nothing. The warnings of nowhere and odd stay.",
+  "scenario": "harness",
+  "args": [
+    "check",
+    "--project",
+    "alpha",
+    "--json"
+  ],
+  "python": [
+    "--json",
+    "controlla",
+    "--progetto",
+    "alpha"
+  ],
+  "tracker": {
+    "progetto_field_id": "FIELD_PROJECT_FIXTURE",
+    "progetto_options": {
+      "alpha": "opt-project-alpha",
+      "beta": "opt-project-beta"
+    }
+  },
+  "dossier": {
+    "files": {
+      ".gitignore": ".regia/prove/*/secret/\n",
+      ".regia/stato.md": "# Alpha\n\nNothing waits.\n",
+      ".regia/decisioni.md": "# Decisions\n\n- 2026-01-08 · engine: DEC-3, the first policy\n- 2026-01-09 · engine: DEC-7, a new policy for the tests\n",
+      ".regia/report/2026-11-30-7-figure.md": "---\ntipo: gate\ntask: 7\nriassunto: \"A synthetic gate.\"\nround: 1\nsottoagenti: 0\nstop_reason: decision_needed\ndomanda: \"Which figure?\"\nopzioni: [a, b]\nconsiglio: a\nse_silenzio: a\n---\n\nThe figure waits for a choice.\n",
+      ".regia/prove/7/token-old.txt": "an old note, pushed\n",
+      "AGENTS.md": "# The dossier of a test case\n\nThe state is in `.regia/stato.md`; the helper is `helper.rs`.\n",
+      "CLAUDE.md": "@AGENTS.md\n",
+      "engine/AGENTS.md": "# Engine\n\nThe rules: `src/lib.rs` and `helper.rs`.\n",
+      "engine/src/lib.rs": "// a library\n",
+      "engine/src/deep/helper.rs": "// a helper\n",
+      "bare/AGENTS.md": "# Bare\n\nNothing to say.\n"
+    },
+    "changes": {
+      ".regia/prove/9/notes.txt": "notes of a run\n",
+      ".regia/prove/9/secret/token.txt": "ignored\n"
+    }
+  }
+}

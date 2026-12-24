@@ -1,0 +1,22 @@
+{
+  "_note": "Synthetic (#894). The objective of alpha, whose registry names the case's dossier, its products and the sites of their clones: engine and bare are folders of the dossier, by their sites; nowhere has no site, and its sibling folder is not there; odd has a site whose alias is unknown.",
+  "project_id": "PROJECT_FIXTURE",
+  "page_size": 100,
+  "project_field_options": [
+    "alpha",
+    "beta"
+  ],
+  "issues": [
+    {
+      "number": 1,
+      "title": "objective of alpha",
+      "status": "In corso",
+      "labels": [
+        "progetto:alpha",
+        "tipo:obiettivo"
+      ],
+      "project_field": "alpha",
+      "body": "<!-- regia:progetto\nid: alpha\ncartella: {dossier}\nplaybook: generico\nprodotti: example/engine, example/bare, example/nowhere, example/odd\nsedi: example/engine=progetti/project-dossier/engine, example/bare=progetti/project-dossier/bare, example/odd=altrove/x\n-->\n\n## Obiettivo\nA synthetic objective.\n"
+    }
+  ]
+}

@@ -150,11 +150,11 @@ The names of these four keys, those of `standup` and those of the seven checks b
 dossier's map of names on 23/12.
 
 **The native brief** (#450) reads the controller's files, the dossiers' git, the checks of [`check`](#check) and the
-last standup itself, and adds `not_ported`: what it does not produce. That is `outside_tracker:<id>` for each check
-of the prototype it does not run yet, by the ids of the table's `check_id` (`report-fields`,
-`credential-in-evidence`, `harness-missing`, `harness-claude-md`, `harness-path`, `harness-stale`), and
-`codex_token` when the probes have no consent, as its token is read only with it (ADR 0001 §6). The seventh check,
-`dispatch-out-of-scope`, it runs as [`check`](#check) does. Its text prints every key in the catalog's words, in the
+last standup itself, and adds `not_ported`: what it does not produce. That would be `outside_tracker:<id>` for a
+check of the prototype it did not run, by the ids of the table's `check_id`; it runs all nineteen since #894, so
+`not_ported` holds only `codex_token`, when the probes have no consent, as its token is read only with it (ADR 0001
+§6), and is empty otherwise. It runs `dispatch-out-of-scope` as [`check`](#check) does, and the checks of the
+harness files on the products of each project's registry. Its text prints every key in the catalog's words, in the
 prototype's order; the checks' notes go to stderr, with `--json` too, and so does the warning of
 `dispatch-out-of-scope` when Orca does not answer, which the prototype's brief does not print.
 
@@ -520,10 +520,29 @@ The prototype's `controlla`: the commitments left outside the tracker, read only
 `warnings` (`avvisi`). **A finding**: `check` (`controllo`), `project`, `where` (`dove`), `text` (`testo`),
 `why` (`perche`), `url`. **Check ids**: `state-without-issue`, `state-lines-removed`,
 `open-questions-without-issue`, `remaining-unreconciled`, `comment-after-close`, `decision-without-flag`,
-`inbox-stale`, `approved-never-started`, `in-progress-stalled`, `project-field`. Six more reach `check` from the
-prototype, through the facade: `report-fields`, `credential-in-evidence`, `harness-missing`, `harness-claude-md`,
-`harness-path`, `harness-stale`. The native `check` and `step finish` do not run those six yet; the native brief
-lists them in `not_ported`.
+`inbox-stale`, `approved-never-started`, `in-progress-stalled`, `project-field`, `absolute-path`, `report-fields`,
+`credential-in-evidence`, `harness-missing`, `harness-claude-md`, `harness-path`, `harness-stale`,
+`decisions-over-cap`, `dispatch-out-of-scope`, in this order, the order of the findings. The native `check`, `step
+finish` and brief run all of them (#894).
+
+**The six of #894**, only warnings, with the prototype's sentences:
+- `report-fields` (`report-campi`): a field the worker's report must have is missing or has a value not allowed, in
+  the reports whose name is dated from 2026-11-26, its front matter read as the prototype reads it.
+- `credential-in-evidence` (`credenziale-in-prove`): a file under `.regia/prove/` new or changed since the last push
+  (local git only, within 30 s a call) that looks like a credential, by its name or by a scheme in its first MB. The
+  finding gives the path and the kind of scheme, never the value. A folder that is no repo, or a git that does not
+  list the files, skips the check with the prototype's warning.
+- `harness-missing` (`harness-mancante`): `AGENTS.md` is missing in the dossier or in a product's clone.
+- `harness-claude-md`: the dossier's `CLAUDE.md` is missing or is not the line `@AGENTS.md` alone.
+- `harness-path` (`harness-percorso`): a relative path cited between backticks in an `AGENTS.md` does not exist; a
+  bare file name exists too in a folder under it, `.git`, `node_modules` and `__pycache__` aside.
+- `harness-stale` (`harness-stantio`): an entry of the decisions that changes a rule of a product is later, by its
+  day, than the last commit of the product's `AGENTS.md` (local git, the day in Rome).
+
+A product's clone is where the dossiers' warnings look for it: the dossier's sibling folder with the repo's name, or
+the site the registry's `sedi` gives; the checks ask only that the folder be there. A clone that is not there, or a
+site that does not say, is the warning `<project>: harness di <repo> non controllato (<why>)`, not a finding, as the
+prototype's. `step finish` given a folder has no registry, so it checks the dossier's harness files and no product's.
 
 **Native (#448).** The binary answers `check` itself where the routing says so, with the same keys; the findings'
 `text` and `why` and the `warnings` are the prototype's sentences, as through the facade. Two checks came later, and
@@ -981,6 +1000,14 @@ differences keeps them: [`brief`](#brief) (the native brief), [`budget`](#budget
 - **`plan`'s warnings on stderr.** The prototype writes a line per cycle, per number and per pair; the product writes
   the catalog's words, one line per cycle, one for the dependencies read in part and one for the children waiting for
   their parent. Why: they are text for a person; the comparison counts whether they are there.
+
+**The checks.**
+
+- **A `CLAUDE.md` of a BOM alone**, or of a BOM and blank lines. The prototype's `harness_dossier` fails on the first
+  of no lines (`IndexError`), and `controlla` with it. The product gives the `harness-claude-md` finding with the text
+  `(vuoto)`, as for an empty file. Why: a check never stops the command (#894, decided by its orchestrator).
+- **A junction on Windows**, on the way of the walk that looks for a bare file name cited by an `AGENTS.md`. The
+  prototype's `os.walk` enters it; the product does not, as it enters no link.
 
 **The controller.**
 

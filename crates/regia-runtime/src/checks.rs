@@ -14,15 +14,15 @@ use std::path::Path;
 
 use chrono::{DateTime, Duration, Utc};
 use regia_core::checks::{
-    self, AbsoluteInputs, CommentedIssue, Dispatch, Finding, IssueFacts, ProjectInputs,
-    RemainingInputs, Thresholds,
+    self, AbsoluteInputs, CommentedIssue, Dispatch, DossierHarness, Evidence, Finding,
+    HarnessInputs, IssueFacts, ProductHarness, ProjectInputs, RemainingInputs, Thresholds,
 };
 use regia_core::{
     IssueState, RawIssue, Registry, Status, Task, Tracker, TrackerBinding, TrackerConfigV1,
     V1Error, project_field_name, project_of_labels,
 };
 use regia_exec::{DossierPath, GitRef};
-use regia_git::Git;
+use regia_git::{Git, Unlisted};
 use regia_github::GhTracker;
 use regia_store::{LeaseEntry, USER_THRESHOLDS_FILE, ViewField, user_thresholds};
 use serde_json::Value;
@@ -44,6 +44,24 @@ pub enum Mode {
 pub struct Project {
     pub id: String,
     pub folder: Option<String>,
+    /// The products of its registry and the sites of their clones, as the registry writes them: `None` for a project
+    /// given by its folder alone, which has none.
+    pub products: Option<String>,
+    pub sites: Option<String>,
+}
+
+impl Project {
+    /// The project `id` of the registry `registry`: its folder, its products and their sites.
+    #[must_use]
+    pub fn of_registry(id: String, registry: &Registry) -> Project {
+        let dossier = crate::console::dossier_project(None, registry);
+        Project {
+            id,
+            folder: registry.folder().map(str::to_owned),
+            products: dossier.products,
+            sites: dossier.sites,
+        }
+    }
 }
 
 /// What the tracker gave: every open issue, of any project, and the projects of the open Objectives, in its order.
@@ -72,10 +90,7 @@ pub fn resolve_open(
         if task.objective
             && let Some(id) = task.project.clone().filter(|id| !id.is_empty())
         {
-            projects.push(Project {
-                id,
-                folder: Registry::parse(&body).folder().map(str::to_owned),
-            });
+            projects.push(Project::of_registry(id, &Registry::parse(&body)));
         }
         tasks.push(task);
     }
@@ -349,34 +364,235 @@ impl<'a> Folder<'a> {
         folder
     }
 
-    /// The state file, the open questions, and the state file before with why it did not read.
-    fn state(&self, mode: Mode, git: Option<&Git>) -> StateFiles {
+    /// The harness files, the state file, the open questions, and the state file before with why it did not read;
+    /// a product written without its owner is `owner`'s.
+    fn state(&self, mode: Mode, git: Option<&Git>, owner: &str) -> StateFiles {
         let Some(path) = self.path else {
             return StateFiles::default();
         };
         let files = checks::files();
-        let state = read_text(path, &files.state, false);
-        let questions = read_text(path, &files.questions, false);
-        let (previous, warning) = if state.is_some() {
-            previous_state(path, mode, git, &self.project.id)
-        } else {
-            (None, None)
-        };
-        StateFiles {
-            state,
-            questions,
-            previous,
-            warning,
-        }
+        std::thread::scope(|scope| {
+            // The harness files and the evidence are read in threads of their own, beside the state file and its
+            // history: each asks git in series, and none needs another's answer (#894/V8).
+            let harness = scope.spawn(|| read_harness(path, self.project, git, owner));
+            let evidence = scope.spawn(|| read_evidence(path, git, &self.project.id));
+            let state = read_text(path, &files.state, false);
+            let questions = read_text(path, &files.questions, false);
+            let (previous, warning) = if state.is_some() {
+                previous_state(path, mode, git, &self.project.id)
+            } else {
+                (None, None)
+            };
+            let (evidence, evidence_warning) =
+                evidence.join().expect("the evidence's read does not panic");
+            StateFiles {
+                harness: Some(
+                    harness
+                        .join()
+                        .expect("the harness files' read does not panic"),
+                ),
+                state,
+                questions,
+                previous,
+                warning,
+                evidence,
+                evidence_warning,
+            }
+        })
     }
 }
 
 #[derive(Debug, Default)]
 struct StateFiles {
+    /// The harness files, read before anything else, as the prototype's wiring reads them.
+    harness: Option<HarnessRead>,
     state: Option<String>,
     questions: Option<String>,
     previous: Option<String>,
     warning: Option<String>,
+    /// The files of the evidence to look at, and why they could not be listed.
+    evidence: Option<Vec<Evidence>>,
+    evidence_warning: Option<String>,
+}
+
+/// The harness files of a dossier and of the clones of its products, read: the texts, `None` for one that is missing
+/// or does not read, and of each the paths it cites that do not exist; with the warnings of the products whose clone
+/// was not looked at.
+#[derive(Debug, Default)]
+struct HarnessRead {
+    agents: Option<String>,
+    claude: Option<String>,
+    missing: BTreeSet<String>,
+    products: Vec<ProductRead>,
+    warnings: Vec<String>,
+}
+
+/// A product's harness file in its clone, read: its repo, its text, the paths it cites that do not exist there, the
+/// day in Rome of the last commit that touched it, and whether the clone is the dossier's own folder.
+#[derive(Debug)]
+struct ProductRead {
+    repo: String,
+    agents: Option<String>,
+    missing: BTreeSet<String>,
+    last_commit: Option<String>,
+    same_folder: bool,
+}
+
+/// The prototype's `harness_di`: the dossier's `AGENTS.md` and `CLAUDE.md` and, for each product of the registry whose
+/// clone's folder is there (the rule of the dossiers' warnings, without their checks of the repo), its `AGENTS.md` and
+/// the day of the last commit that touched it, local git only. A product whose clone is not there is a warning, not a
+/// finding. Without git, no day: the check of staleness is skipped.
+fn read_harness(folder: &Path, project: &Project, git: Option<&Git>, owner: &str) -> HarnessRead {
+    let (agents_file, claude_file) = (checks::agents_file(), checks::claude_file());
+    let agents = read_text(folder, agents_file, false);
+    let mut read = HarnessRead {
+        missing: missing_cited(folder, agents.as_deref()),
+        agents,
+        claude: read_text(folder, claude_file, false),
+        ..HarnessRead::default()
+    };
+    let dossier = regia_git::DossierProject {
+        folder: project.folder.clone(),
+        products: project.products.clone(),
+        sites: project.sites.clone(),
+        ..regia_git::DossierProject::default()
+    };
+    let canonical = |path: &Path| std::fs::canonicalize(path).ok();
+    for (repo, place) in regia_git::product_clones(&dossier, Some(owner)) {
+        let clone = match place {
+            Ok(clone) if clone.is_dir() => clone,
+            other => {
+                let reason = other
+                    .err()
+                    .unwrap_or_else(|| checks::warning("harness_clone_missing", &[]));
+                read.warnings.push(checks::warning(
+                    "harness_unchecked",
+                    &[
+                        ("project", &project.id),
+                        ("repo", &repo),
+                        ("reason", &reason),
+                    ],
+                ));
+                continue;
+            }
+        };
+        let same_folder = canonical(&clone).is_some_and(|clone| Some(clone) == canonical(folder));
+        let agents = read_text(&clone, agents_file, false);
+        let last_commit = match (git, DossierPath::parse(agents_file)) {
+            (Some(git), Ok(file)) if agents.is_some() && !same_folder => git
+                .last_commit_instant(&clone, &file)
+                .and_then(|instant| checks::rome_date(Some(&instant)))
+                .map(|day| day.format("%Y-%m-%d").to_string()),
+            _ => None,
+        };
+        read.products.push(ProductRead {
+            missing: missing_cited(&clone, agents.as_deref()),
+            repo,
+            agents,
+            last_commit,
+            same_folder,
+        });
+    }
+    read
+}
+
+/// The paths `text` cites (a harness file of the folder `base`) that do not exist under `base`. A bare name, with no
+/// `/`, exists too as the name of a file in a folder under it, as the prototype's walk finds one: one walk for all of
+/// them, which stops when the last is found.
+fn missing_cited(base: &Path, text: Option<&str>) -> BTreeSet<String> {
+    let Some(text) = text else {
+        return BTreeSet::new();
+    };
+    let mut missing: BTreeSet<String> = checks::cited_paths(text)
+        .into_iter()
+        .map(|(_, path)| path)
+        .filter(|path| !base.join(path).exists())
+        .collect();
+    let mut bare: BTreeSet<String> = missing
+        .iter()
+        .filter(|path| !path.contains('/'))
+        .cloned()
+        .collect();
+    take_found(base, &mut bare);
+    missing.retain(|path| path.contains('/') || bare.contains(path));
+    missing
+}
+
+/// Takes from `names` each one that is the name of a file, or of anything that is not a folder, in `base` or in a
+/// folder under it, as Python's `os.walk` lists them: the format's skipped folders and a link to a folder are not
+/// entered; stops when none is left.
+///
+/// **Declared difference from the prototype:** on Windows, Python's walk enters a junction, which here is a link.
+fn take_found(base: &Path, names: &mut BTreeSet<String>) {
+    let skipped = checks::harness_skipped_folders();
+    let mut folders = vec![base.to_path_buf()];
+    while let Some(folder) = folders.pop() {
+        if names.is_empty() {
+            return;
+        }
+        let Ok(entries) = std::fs::read_dir(&folder) else {
+            continue;
+        };
+        for entry in entries.flatten() {
+            let Ok(kind) = entry.file_type() else {
+                continue;
+            };
+            let name = entry.file_name();
+            if kind.is_dir() {
+                if !skipped.iter().any(|skip| name == skip.as_str()) {
+                    folders.push(entry.path());
+                }
+            } else if !(kind.is_symlink() && entry.path().is_dir())
+                && let Some(name) = name.to_str()
+            {
+                names.remove(name);
+            }
+        }
+    }
+}
+
+/// The files under the evidence of the dossier in `folder` new or changed since the last push, each with its bytes up
+/// to the format's limit, as the prototype's `prove_da_controllare` reads them: a symbolic link or what is not a file is
+/// left out, a file that does not read has no bytes. With no git, or when git does not list them, the warning that
+/// skips the check.
+fn read_evidence(
+    folder: &Path,
+    git: Option<&Git>,
+    project: &str,
+) -> (Option<Vec<Evidence>>, Option<String>) {
+    let skipped = |key: &str| (None, Some(checks::warning(key, &[("project", project)])));
+    let (Some(git), Ok(under)) = (git, DossierPath::parse(checks::evidence_folder())) else {
+        return skipped("evidence_no_repo");
+    };
+    let names = match git.changed_since_pushed(folder, &under) {
+        Ok(names) => names,
+        Err(Unlisted::NoRepo) => return skipped("evidence_no_repo"),
+        Err(Unlisted::NotListed) => return skipped("evidence_unlisted"),
+    };
+    let limit = u64::try_from(checks::evidence_read_limit()).unwrap_or(u64::MAX);
+    let files = names
+        .into_iter()
+        .filter_map(|name| {
+            let path = folder.join(&name);
+            let meta = std::fs::symlink_metadata(&path).ok()?;
+            if meta.file_type().is_symlink() || !meta.is_file() {
+                return None;
+            }
+            let bytes = std::fs::File::open(&path).ok().and_then(|file| {
+                let mut bytes = Vec::new();
+                std::io::Read::read_to_end(&mut std::io::Read::take(file, limit), &mut bytes)
+                    .ok()
+                    .map(|_| bytes)
+            });
+            Some(Evidence { path: name, bytes })
+        })
+        .collect();
+    (Some(files), None)
+}
+
+/// Whether a path cited by a harness file exists, from those found missing.
+fn exists_unless(missing: &BTreeSet<String>) -> impl Fn(&str) -> bool + '_ {
+    move |path| !missing.contains(path)
 }
 
 /// Every issue, open and closed, for the destinations of `resta`.
@@ -501,9 +717,10 @@ fn compute_with(
                     .map_err(|error| error.to_string())
             })
         });
+        let owner = tracked.config.owner.as_str();
         let states: Vec<_> = folders
             .iter()
-            .map(|folder| scope.spawn(|| folder.state(mode, git.as_ref())))
+            .map(|folder| scope.spawn(|| folder.state(mode, git.as_ref(), owner)))
             .collect();
         // The comments read here, while the folders and the closed issues read in their threads.
         let comments = if projects.is_empty() {
@@ -544,6 +761,28 @@ fn compute_with(
     };
     let mut findings = Vec::new();
     for (index, (folder, state)) in folders.iter().zip(&states).enumerate() {
+        // Whether a cited path exists was seen in the folder's thread: here only the answer.
+        let harness = state.harness.as_ref();
+        let dossier_exists = harness.map(|read| exists_unless(&read.missing));
+        let product_exists: Vec<_> = harness.map_or_else(Vec::new, |read| {
+            read.products
+                .iter()
+                .map(|product| exists_unless(&product.missing))
+                .collect()
+        });
+        let products: Vec<ProductHarness> = harness
+            .map(|read| read.products.as_slice())
+            .unwrap_or_default()
+            .iter()
+            .zip(&product_exists)
+            .map(|(product, exists)| ProductHarness {
+                repo: product.repo.clone(),
+                agents: product.agents.clone(),
+                exists,
+                last_commit: product.last_commit.clone(),
+                same_folder: product.same_folder,
+            })
+            .collect();
         let mut inputs = ProjectInputs {
             project: &folder.project.id,
             open: open.clone(),
@@ -564,7 +803,13 @@ fn compute_with(
             findings.extend(checks::check_project(&inputs, now, thresholds));
             continue;
         }
+        warnings.extend(
+            harness
+                .map(|read| read.warnings.clone())
+                .unwrap_or_default(),
+        );
         warnings.extend(state.warning.clone());
+        warnings.extend(state.evidence_warning.clone());
         if needed_at == Some(index) {
             warnings.extend(closed_warning.take());
         }
@@ -580,6 +825,7 @@ fn compute_with(
         inputs.previous_state = state.previous.as_deref();
         inputs.questions = state.questions.as_deref();
         inputs.with_report = Some(&folder.with_report);
+        inputs.evidence = state.evidence.as_deref();
         inputs.remaining = known.map(|issues| RemainingInputs {
             reports: &folder.reports,
             decisions: &folder.decisions,
@@ -589,6 +835,16 @@ fn compute_with(
             reports: &folder.absolute_reports,
             decisions: Some(&all_decisions),
         });
+        inputs.harness = harness
+            .zip(dossier_exists.as_ref())
+            .map(|(read, exists)| HarnessInputs {
+                dossier: Some(DossierHarness {
+                    agents: read.agents.as_deref(),
+                    claude: read.claude.as_deref(),
+                    exists,
+                }),
+                products: &products,
+            });
         findings.extend(checks::check_project(&inputs, now, thresholds));
     }
     Ok(Outcome {

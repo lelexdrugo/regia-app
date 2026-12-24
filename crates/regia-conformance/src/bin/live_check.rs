@@ -4,11 +4,10 @@
 //! prints only JSON paths and counts, with project ids, registry keys and table errors redacted, and writes
 //! nothing. Neither stdout nor stderr of either side is ever printed, only that a run failed. The tracker
 //! can change between the two reads, hence the retries. Sections the Rust brief declares as not ported are
-//! excluded by that declaration. The checks it declares as `outside_tracker:<id>` are the one normalization of the
-//! brief (#450): the Python side's section outside the tracker is rebuilt from the prototype's `check --json` without
-//! their findings ([`without_checks`]), and how many it took away, check by check, is printed. The Rust side runs
-//! without `REGIA_TODAY`, on the real clock, as the prototype does (a difference of `TZ` on Windows is declared on
-//! `BriefOptions::today`).
+//! excluded by that declaration; it runs every check of the prototype since #894, so its section outside the tracker
+//! is compared whole, and so is `check` on every project's dossier, of which only the findings of each check are
+//! counted. The Rust side runs without `REGIA_TODAY`, on the real clock, as the prototype does (a difference of `TZ`
+//! on Windows is declared on `BriefOptions::today`).
 //!
 //!     ./target/debug/live-check --dossier <path> [--python <interpreter>]
 //!
@@ -18,9 +17,10 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use regia_conformance::{
-    NOT_PORTED_CHECK, json_diff, live_python_launch, live_rust_launch, regia_binary,
-    take_not_ported, translate_python, without_checks,
+    json_diff, live_python_launch, live_rust_launch, regia_binary, take_not_ported,
+    translate_python,
 };
+use regia_core::checks::CheckId;
 use regia_facade::{PythonPrototype, Table};
 use serde_json::Value;
 
@@ -126,6 +126,10 @@ const CONTRACT_KEYS: &[&str] = &[
     "standup",
     "audio",
     "value",
+    // `check` (#894).
+    "findings",
+    "per_check",
+    "warnings",
 ];
 
 /// A difference path without its value, each key that is not the contract's as `<key>`.
@@ -137,7 +141,8 @@ fn redacted(line: &str) -> String {
             out.push('.');
         }
         let name = part.split('[').next().unwrap_or(part);
-        let known = i == 0 || CONTRACT_KEYS.contains(&name);
+        // A check's id, the key of the counts of `check`, is the contract's too.
+        let known = i == 0 || CONTRACT_KEYS.contains(&name) || CheckId::parse(name).is_some();
         out.push_str(if known { part } else { "<key>" });
         if !known && let Some(index) = part.find('[') {
             out.push_str(&part[index..]);
@@ -203,30 +208,8 @@ impl Sides<'_> {
             let mut python = self.python(args)?;
             let mut rust = self.rust(args)?;
             let mut excluded = Vec::new();
-            let mut taken = String::new();
             if args[0] == "brief" {
-                let (checks, keys): (Vec<String>, Vec<String>) = take_not_ported(&mut rust)?
-                    .into_iter()
-                    .partition(|key| key.starts_with(NOT_PORTED_CHECK));
-                let checks: Vec<String> = checks
-                    .iter()
-                    .map(|key| key[NOT_PORTED_CHECK.len()..].to_owned())
-                    .collect();
-                if !checks.is_empty() && python.get("outside_tracker").is_some() {
-                    let report = self.python(&strings(&["check", "--json"]))?;
-                    let findings = report["findings"]
-                        .as_array()
-                        .ok_or("check printed no findings")?;
-                    let removed = without_checks(&mut python, findings, &checks);
-                    let removed: Vec<String> = removed
-                        .iter()
-                        .map(|(check, n)| format!("{check}={n}"))
-                        .collect();
-                    taken = format!(
-                        "; outside_tracker without the checks not ported: {}",
-                        removed.join(" ")
-                    );
-                }
+                let keys = take_not_ported(&mut rust)?;
                 let object = python.as_object_mut().ok_or("the brief is not an object")?;
                 excluded = keys
                     .into_iter()
@@ -243,7 +226,7 @@ impl Sides<'_> {
             }
             last = json_diff(&rust, &python);
             println!(
-                "{label}: attempt {attempt}: {} differences; {}{taken}{}",
+                "{label}: attempt {attempt}: {} differences; {}{}",
                 last.len(),
                 counts(&rust),
                 if excluded.is_empty() {
@@ -263,10 +246,25 @@ impl Sides<'_> {
     }
 }
 
-/// How many entries the output has, by section for the brief.
+/// How many entries the output has, by section for the brief, by check for `check`.
 fn counts(value: &Value) -> String {
     match value {
         Value::Array(items) => format!("entries={}", items.len()),
+        Value::Object(object) if object.contains_key("per_check") => {
+            let checks: Vec<String> = CheckId::ALL
+                .iter()
+                .filter_map(|check| {
+                    let n = value["per_check"][check.id()].as_u64()?;
+                    Some(format!("{}={n}", check.id()))
+                })
+                .collect();
+            format!(
+                "findings={} ({}); warnings={}",
+                value["findings"].as_array().map_or(0, Vec::len),
+                checks.join(" "),
+                value["warnings"].as_array().map_or(0, Vec::len)
+            )
+        }
         Value::Object(object) if object.contains_key("waiting_on_owner") => {
             let sections: Vec<String> = ["waiting_on_owner", "ready", "in_progress", "session"]
                 .iter()
@@ -343,6 +341,7 @@ fn main() -> ExitCode {
         }
     };
     run("brief", strings(&["brief", "--json"]));
+    run("check", strings(&["check", "--json"]));
     let projects = run("projects", strings(&["projects", "--json"]));
     run("task list", strings(&["task", "list", "--json"]));
     run(

@@ -1513,3 +1513,111 @@ fn every_problem_has_its_own_word() {
     assert_eq!(words.len(), Problem::ALL.len());
     assert!(words.iter().all(|word| !word.is_empty() && word.is_ascii()));
 }
+
+/// The clones the checks of the harness files look at: each product as `<owner>/<name>`, a repo written twice once, the
+/// dossier's own repo too, each where its site or the sibling folder says, or why a site does not say; nothing without
+/// a folder.
+#[test]
+fn the_products_clones_are_where_the_warnings_look_for_them() {
+    // The format's alias of the dossiers' folder, the dossier's parent.
+    let folders = &format()
+        .registry
+        .aliases
+        .iter()
+        .find(|known| known.up == 1)
+        .expect("an alias of the dossiers' folder")
+        .alias;
+    let dossier = DossierProject {
+        id: Some("p".to_owned()),
+        folder: Some(" /x/projects/p ".to_owned()),
+        repo: Some("example/p".to_owned()),
+        products: Some("p, Example/P, example/engine, other/lib, odd".to_owned()),
+        sites: Some(format!(
+            "example/engine={folders}/p/engine, example/odd=elsewhere/x"
+        )),
+    };
+    let found = product_clones(&dossier, Some(OWNER));
+    let repos: Vec<&str> = found.iter().map(|(repo, _)| repo.as_str()).collect();
+    assert_eq!(
+        repos,
+        ["example/p", "example/engine", "other/lib", "example/odd"]
+    );
+    let at = |parts: &[&str]| {
+        parts
+            .iter()
+            .fold(PathBuf::from("/x/projects"), |path, part| path.join(part))
+    };
+    assert_eq!(
+        found[0].1,
+        Ok(at(&["p"])),
+        "the dossier's own repo, its sibling is itself"
+    );
+    assert_eq!(found[1].1, Ok(at(&["p", "engine"])));
+    assert_eq!(found[2].1, Ok(at(&["lib"])));
+    assert_eq!(
+        found[3].1,
+        Err(format()
+            .details
+            .site_unknown_alias
+            .replace("{alias}", "elsewhere"))
+    );
+    let without = DossierProject {
+        folder: None,
+        ..dossier
+    };
+    assert!(product_clones(&without, Some(OWNER)).is_empty());
+}
+
+/// What `credential-in-evidence` lists, on a real repo (#894/V3): since the last push, a file of a commit not pushed,
+/// one changed and one untracked, not one pushed, ignored or deleted, and nothing outside the folder; with no upstream
+/// every file the index has and every untracked one; a folder whose `.git` leads nowhere is no repo. The prototype's
+/// answers on the same shapes are the recorded cases of `check-dossier`.
+#[test]
+fn the_evidence_new_since_the_last_push_is_what_git_lists() {
+    let lister = Git::resolve().expect("git");
+    let under = regia_exec::DossierPath::parse(".regia/prove").expect("a dossier path");
+    let fixture = Fixture::new("evidence");
+    let work = &fixture.work;
+    write(work, ".gitignore", ".regia/prove/*/ignored-*\n");
+    for name in ["pushed.txt", "changed.txt", "deleted.txt"] {
+        write(work, &format!(".regia/prove/1/{name}"), "x\n");
+    }
+    git(work, &["add", "--all"], &[]);
+    git(work, &["commit", "-q", "-m"], &["evidence"]);
+    git(work, &["push", "-q"], &[]);
+    commit(work, ".regia/prove/2/local.txt");
+    write(work, ".regia/prove/1/changed.txt", "y\n");
+    fs::remove_file(work.join(".regia/prove/1/deleted.txt")).expect("a file to delete");
+    write(work, ".regia/prove/3/untracked.txt", "z\n");
+    write(work, ".regia/prove/3/ignored-a.txt", "z\n");
+    write(work, "outside.txt", "z\n");
+    let names = |list: &[&str]| -> Result<Vec<String>, crate::Unlisted> {
+        Ok(list
+            .iter()
+            .map(|name| format!(".regia/prove/{name}"))
+            .collect())
+    };
+    assert_eq!(
+        lister.changed_since_pushed(work, &under),
+        names(&["1/changed.txt", "2/local.txt", "3/untracked.txt"])
+    );
+    git(work, &["branch", "--unset-upstream"], &[]);
+    assert_eq!(
+        lister.changed_since_pushed(work, &under),
+        names(&[
+            "1/changed.txt",
+            "1/deleted.txt",
+            "1/pushed.txt",
+            "2/local.txt",
+            "3/untracked.txt"
+        ]),
+        "with no upstream, the index and the untracked files"
+    );
+    let lost = scratch("evidence-no-repo");
+    write(&lost, ".git", "gitdir: nowhere\n");
+    write(&lost, ".regia/prove/1/a.txt", "x\n");
+    assert_eq!(
+        lister.changed_since_pushed(&lost, &under),
+        Err(crate::Unlisted::NoRepo)
+    );
+}

@@ -1,8 +1,8 @@
 {
   "now": "2026-01-10T09:00:00Z",
-  "oracle_commit": "33145b3222290050f5a9b1ff35a7c8b0127ee3dc",
+  "oracle_commit": "18d557ebbcddd7deb7df2ee162917040236c0702",
   "oracle_last_change_to_regia_py": "ab53de2cfc206effd7dc21f2d324c116591ce4f1",
   "oracle_repository": "lelexdrugo/regia",
-  "recorded_at": "2026-12-23",
+  "recorded_at": "2026-12-24",
   "today": "2026-01-10"
 }

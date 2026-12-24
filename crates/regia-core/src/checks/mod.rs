@@ -6,8 +6,11 @@
 //! spelled out, since the `regex` crate's `\w`, `\s` and `\b` are not Python's.
 
 mod dispatches;
+mod evidence;
+mod harness_files;
 mod paths;
 mod remaining;
+mod reports;
 mod state;
 mod tracker;
 
@@ -26,12 +29,18 @@ use crate::policy::UserFile;
 use crate::pystr;
 
 pub use dispatches::{Dispatch, dispatches_out_of_scope, out_of_scope_days, out_of_scope_project};
+pub use evidence::{Evidence, credential_in_evidence, evidence_folder, evidence_read_limit};
+pub use harness_files::{
+    DossierHarness, Exists, HarnessInputs, ProductHarness, agents_file, cited_paths, claude_file,
+    harness_dossier, harness_product, harness_skipped_folders,
+};
 pub use paths::{absolute_paths, decisions_over_cap};
 pub use remaining::{
     Destination, IssueFacts, ReconciliationRow, Reconciliations, ReportRemaining,
     classify_destination, closed_issues_needed, read_reconciliations, read_report,
     remaining_unreconciled,
 };
+pub use reports::{report_fields, report_fields_from};
 pub use state::{open_questions, segments, state_lines_removed, state_without_issue};
 pub use tracker::{
     CommentedIssue, approved_never_started, comment_role, comments_after_close,
@@ -53,6 +62,9 @@ struct Format {
     why: BTreeMap<String, String>,
     thresholds_reasons: BTreeMap<String, String>,
     warnings: BTreeMap<String, String>,
+    report_fields: reports::ReportFields,
+    evidence: evidence::EvidenceWords,
+    harness: harness_files::HarnessWords,
 }
 
 /// The files a check reads, relative to a project's folder; the thresholds' file, to the prototype's.
@@ -227,12 +239,18 @@ pub enum CheckId {
     InProgressStalled,
     ProjectField,
     AbsolutePath,
+    ReportFields,
+    CredentialInEvidence,
+    HarnessMissing,
+    HarnessClaudeMd,
+    HarnessPath,
+    HarnessStale,
     DecisionsOverCap,
     DispatchOutOfScope,
 }
 
 impl CheckId {
-    pub const ALL: [CheckId; 13] = [
+    pub const ALL: [CheckId; 19] = [
         CheckId::StateWithoutIssue,
         CheckId::StateLinesRemoved,
         CheckId::OpenQuestionsWithoutIssue,
@@ -244,6 +262,12 @@ impl CheckId {
         CheckId::InProgressStalled,
         CheckId::ProjectField,
         CheckId::AbsolutePath,
+        CheckId::ReportFields,
+        CheckId::CredentialInEvidence,
+        CheckId::HarnessMissing,
+        CheckId::HarnessClaudeMd,
+        CheckId::HarnessPath,
+        CheckId::HarnessStale,
         CheckId::DecisionsOverCap,
         CheckId::DispatchOutOfScope,
     ];
@@ -262,6 +286,12 @@ impl CheckId {
             CheckId::InProgressStalled => "in-progress-stalled",
             CheckId::ProjectField => "project-field",
             CheckId::AbsolutePath => "absolute-path",
+            CheckId::ReportFields => "report-fields",
+            CheckId::CredentialInEvidence => "credential-in-evidence",
+            CheckId::HarnessMissing => "harness-missing",
+            CheckId::HarnessClaudeMd => "harness-claude-md",
+            CheckId::HarnessPath => "harness-path",
+            CheckId::HarnessStale => "harness-stale",
             CheckId::DecisionsOverCap => "decisions-over-cap",
             CheckId::DispatchOutOfScope => "dispatch-out-of-scope",
         }
@@ -772,6 +802,11 @@ pub struct ProjectInputs<'a> {
     /// The dispatches still in progress whose task's title names no worker, for the one project the format gives them
     /// to: `None` skips the check.
     pub dispatches: Option<&'a [Dispatch]>,
+    /// The files under the evidence new or changed since the last push, read: `None` skips the check.
+    pub evidence: Option<&'a [Evidence]>,
+    /// The harness files of the dossier and of the products whose clone was found: `None` skips the four checks on
+    /// them. Whether a product's file is stale reads the decisions the cap reads.
+    pub harness: Option<HarnessInputs<'a>>,
 }
 
 /// What `remaining-unreconciled` reads: the reports `(name, text)`, the decisions' files `(path, text)`, archives
@@ -810,6 +845,8 @@ pub fn check_project(
             project,
             None,
         ));
+        // The same reports: the date of `report-fields` is later, so they hold all of them.
+        out.extend(report_fields(absolute.reports, project, None));
     }
     if let Some(state) = inputs.state {
         out.extend(state_without_issue(
@@ -880,6 +917,12 @@ pub fn check_project(
         if inputs.project_field {
             out.extend(project_field(issues, project));
         }
+    }
+    if let Some(evidence) = inputs.evidence {
+        out.extend(credential_in_evidence(evidence, project));
+    }
+    if let Some(harness) = &inputs.harness {
+        out.extend(harness_files::harness_checks(harness, project, decisions));
     }
     for (path, text) in decisions.unwrap_or_default() {
         if path == &files().decisions

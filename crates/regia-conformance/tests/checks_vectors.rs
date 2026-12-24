@@ -13,6 +13,12 @@
 //! passes them, so the table's ids are checked too. The other answers are compared in the prototype's shapes.
 //! A set compares as a set, a dict with keys that are not strings as its sorted pairs.
 //!
+//! The six checks on a dossier's and a product's files (#894: the report's fields, a credential among the evidence, the
+//! four of the harness files) have the vectors of `tests/checks/dossier_files.json`, written by
+//! `oracle/checks_files_vectors.py` with invented texts for the cases of the prototype's tests of those checks. Bytes
+//! that look like a credential are written there in pieces (`$bytes`), and the callable that says whether a cited path
+//! exists as the paths that do (`$exists`).
+//!
 //! The test that reruns the oracle, and so shows the golden is the prototype's of today, needs the dossier: it is
 //! ignored, and runs with `REGIA_HOME` naming it.
 
@@ -22,8 +28,8 @@ use std::path::PathBuf;
 use chrono::{DateTime, Utc};
 use regia_conformance::workspace_root;
 use regia_core::checks::{
-    self, AbsoluteInputs, CommentedIssue, Destination, Dispatch, IssueFacts, ProjectInputs,
-    RemainingInputs, Thresholds, check_project,
+    self, AbsoluteInputs, CommentedIssue, Destination, Dispatch, DossierHarness, HarnessInputs,
+    IssueFacts, ProductHarness, ProjectInputs, RemainingInputs, Thresholds, check_project,
 };
 use regia_core::{IssueState, RawComment, Status, Task};
 use regia_exec::{Pin, Program};
@@ -273,6 +279,31 @@ fn thresholds(value: &Value) -> Thresholds {
     }
 }
 
+/// The paths that exist, `{"$exists": [path, ...]}`: the callable that says whether a cited path exists.
+fn existing(value: &Value) -> BTreeSet<String> {
+    value["$exists"]
+        .as_array()
+        .map(|paths| {
+            paths
+                .iter()
+                .map(|path| path.as_str().unwrap().to_owned())
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+/// A product as the prototype's check takes it, `{repo, agents, esiste, ultimo_commit, coincide}`, any but the repo
+/// missing, with `exists` for its `esiste`.
+fn product_harness<'a>(value: &Value, exists: checks::Exists<'a>) -> ProductHarness<'a> {
+    ProductHarness {
+        repo: text(&value["repo"]).unwrap(),
+        agents: text(&value["agents"]),
+        exists,
+        last_commit: text(&value["ultimo_commit"]),
+        same_folder: value["coincide"].as_bool().unwrap_or(false),
+    }
+}
+
 fn findings(findings: &[checks::Finding]) -> Value {
     serde_json::to_value(findings).unwrap()
 }
@@ -298,6 +329,37 @@ fn dispatch_findings(args: &Value, days: u64) -> Value {
         instant(&args["adesso"]),
         days,
     ))
+}
+
+/// Bytes in pieces, `{"$bytes": [[latin-1 text, count], ...]}`, or none.
+fn bytes(value: &Value) -> Option<Vec<u8>> {
+    let pieces = value.get("$bytes")?.as_array().unwrap();
+    let mut out = Vec::new();
+    for piece in pieces {
+        let unit: Vec<u8> = piece[0]
+            .as_str()
+            .unwrap()
+            .chars()
+            .map(|c| u8::try_from(u32::from(c)).expect("a latin-1 character"))
+            .collect();
+        for _ in 0..piece[1].as_u64().unwrap() {
+            out.extend_from_slice(&unit);
+        }
+    }
+    Some(out)
+}
+
+/// The files of the evidence, `[[path, bytes or null], ...]`.
+fn evidence(value: &Value) -> Vec<checks::Evidence> {
+    value.as_array().map_or_else(Vec::new, |items| {
+        items
+            .iter()
+            .map(|item| checks::Evidence {
+                path: text(&item[0]).unwrap(),
+                bytes: bytes(&item[1]),
+            })
+            .collect()
+    })
 }
 
 /// The port's answer to `call`, in the shape the golden compares with.
@@ -375,6 +437,26 @@ fn port(name: &str, args: &Value, file: &str, index: usize) -> Value {
             json!([values, reason])
         }
         "data_roma" => checks::rome_date(args["s"].as_str()).map_or(Value::Null, |date| json!({"$date": date.format("%Y-%m-%d").to_string()})),
+        "harness_dossier" => {
+            let paths = existing(&args["esiste"]);
+            let exists = |path: &str| paths.contains(path);
+            let (agents, claude) = (text(&args["agents"]), text(&args["claude"]));
+            let dossier = DossierHarness {
+                agents: agents.as_deref(),
+                claude: claude.as_deref(),
+                exists: &exists,
+            };
+            findings(&checks::harness_dossier(&dossier, &s("progetto")))
+        }
+        "harness_prodotto" => {
+            let paths = existing(&args["prodotto"]["esiste"]);
+            let exists = |path: &str| paths.contains(path);
+            let product = product_harness(&args["prodotto"], &exists);
+            let decisions = decisions(&args["decisioni"]);
+            findings(&checks::harness_product(&product, &s("progetto"), decisions.as_deref(), usize::try_from(n("n_prodotti")).unwrap()))
+        }
+        "credenziale_in_prove" => findings(&checks::credential_in_evidence(&evidence(&args["prove"]), &s("progetto"))),
+        "report_campi" => findings(&checks::report_fields(&texts(&args["report"]), &s("progetto"), args["dal"].as_str())),
         "controlla_progetto" => {
             let issues: Option<Vec<Task>> = args["issues"].as_array().map(|items| items.iter().map(task).collect());
             let comments = (!args["commenti"].is_null()).then(|| commented(&args["commenti"]));
@@ -388,6 +470,20 @@ fn port(name: &str, args: &Value, file: &str, index: usize) -> Value {
             let absolute_decisions = decisions(&absolute["decisioni"]);
             let cap_decisions = decisions(&args["decisioni"]);
             let dispatch_orca = (!args["dispatch_orca"].is_null()).then(|| dispatches(&args["dispatch_orca"]));
+            let evidence_files = (!args["prove"].is_null()).then(|| evidence(&args["prove"]));
+            let harness = &args["harness"];
+            let dossier = &harness["dossier"];
+            let dossier_paths = existing(&dossier["esiste"]);
+            let dossier_exists = |path: &str| dossier_paths.contains(path);
+            let (dossier_agents, dossier_claude) = (text(&dossier["agents"]), text(&dossier["claude"]));
+            let product_values: Vec<&Value> = harness["prodotti"].as_array().map(|items| items.iter().collect()).unwrap_or_default();
+            let product_paths: Vec<BTreeSet<String>> = product_values.iter().map(|product| existing(&product["esiste"])).collect();
+            let product_exists: Vec<_> = product_paths.iter().map(|paths| move |path: &str| paths.contains(path)).collect();
+            let products: Vec<ProductHarness> = product_values.iter().zip(&product_exists).map(|(product, exists)| product_harness(product, exists)).collect();
+            let harness_inputs = (!harness.is_null()).then(|| HarnessInputs {
+                dossier: (!dossier.is_null()).then_some(DossierHarness { agents: dossier_agents.as_deref(), claude: dossier_claude.as_deref(), exists: &dossier_exists }),
+                products: &products,
+            });
             let inputs = ProjectInputs {
                 project: args["progetto"].as_str().unwrap(),
                 open: open_issues(&args["aperte"]),
@@ -404,6 +500,8 @@ fn port(name: &str, args: &Value, file: &str, index: usize) -> Value {
                 absolute: (!absolute.is_null()).then(|| AbsoluteInputs { reports: &absolute_reports, decisions: absolute_decisions.as_deref() }),
                 decisions: cap_decisions.as_deref(),
                 dispatches: dispatch_orca.as_deref(),
+                evidence: evidence_files.as_deref(),
+                harness: harness_inputs,
             };
             findings(&check_project(&inputs, instant(&args["adesso"]), &thresholds(&args["soglie"])))
         }
@@ -429,6 +527,10 @@ fn expected(name: &str, result: &Value) -> Value {
         "decisioni_oltre_tetto",
         "dispatch_fuori_perimetro",
         "controlla_progetto",
+        "report_campi",
+        "credenziale_in_prove",
+        "harness_dossier",
+        "harness_prodotto",
     ];
     if finding_lists.contains(&name) {
         let report = json!({"voci": result, "per_controllo": {}, "avvisi": []});
@@ -494,18 +596,19 @@ fn sorted_port(name: &str, value: Value) -> Value {
 fn every_vector_gives_on_the_port_what_it_gives_on_the_prototype() {
     let golden = read("python.json");
     let results = golden["results"].as_array().unwrap();
-    let vectors: Vec<(String, usize, Value)> = ["vectors.json", "unicode.json"]
-        .iter()
-        .flat_map(|file| {
-            read(file)
-                .as_array()
-                .unwrap()
-                .iter()
-                .enumerate()
-                .map(|(i, vector)| ((*file).to_owned(), i, vector.clone()))
-                .collect::<Vec<_>>()
-        })
-        .collect();
+    let vectors: Vec<(String, usize, Value)> =
+        ["vectors.json", "unicode.json", "dossier_files.json"]
+            .iter()
+            .flat_map(|file| {
+                read(file)
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .enumerate()
+                    .map(|(i, vector)| ((*file).to_owned(), i, vector.clone()))
+                    .collect::<Vec<_>>()
+            })
+            .collect();
     assert_eq!(
         vectors.len(),
         results.len(),

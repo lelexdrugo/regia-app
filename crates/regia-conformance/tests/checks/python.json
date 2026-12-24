@@ -1,5 +1,5 @@
 {
- "oracle_commit": "85df1e6433aca6405eaaa9f86ed3441cb23e310f",
+ "oracle_commit": "aa2ed6299be6ae2ccbe8751fe097027f43abfdae",
  "python": "3.12.10",
  "results": [
   {
@@ -4323,6 +4323,2967 @@
    "index": 81,
    "fn": "controlla_progetto",
    "result": []
+  },
+  {
+   "file": "dossier_files.json",
+   "index": 0,
+   "fn": "report_campi",
+   "result": []
+  },
+  {
+   "file": "dossier_files.json",
+   "index": 1,
+   "fn": "report_campi",
+   "result": [
+    {
+     "controllo": "report-campi",
+     "progetto": "p",
+     "dove": ".regia/report/2026-12-01-42-prova.md:1",
+     "testo": "manca «tipo»",
+     "perche": "campo obbligatorio di ogni report (contratti.md, «Report del worker»)"
+    }
+   ]
+  },
+  {
+   "file": "dossier_files.json",
+   "index": 2,
+   "fn": "report_campi",
+   "result": [
+    {
+     "controllo": "report-campi",
+     "progetto": "p",
+     "dove": ".regia/report/2026-12-01-42-prova.md:1",
+     "testo": "manca «task»",
+     "perche": "campo obbligatorio di ogni report (contratti.md, «Report del worker»)"
+    }
+   ]
+  },
+  {
+   "file": "dossier_files.json",
+   "index": 3,
+   "fn": "report_campi",
+   "result": [
+    {
+     "controllo": "report-campi",
+     "progetto": "p",
+     "dove": ".regia/report/2026-12-01-42-prova.md:1",
+     "testo": "manca «riassunto»",
+     "perche": "campo obbligatorio di ogni report (contratti.md, «Report del worker»)"
+    }
+   ]
+  },
+  {
+   "file": "dossier_files.json",
+   "index": 4,
+   "fn": "report_campi",
+   "result": [
+    {
+     "controllo": "report-campi",
+     "progetto": "p",
+     "dove": ".regia/report/2026-12-01-42-prova.md:1",
+     "testo": "manca «round»",
+     "perche": "campo obbligatorio di ogni report (contratti.md, «Report del worker»)"
+    }
+   ]
+  },
+  {
+   "file": "dossier_files.json",
+   "index": 5,
+   "fn": "report_campi",
+   "result": [
+    {
+     "controllo": "report-campi",
+     "progetto": "p",
+     "dove": ".regia/report/2026-12-01-42-prova.md:1",
+     "testo": "manca «sottoagenti»",
+     "perche": "campo obbligatorio di ogni report (contratti.md, «Report del worker»)"
+    }
+   ]
+  },
+  {
+   "file": "dossier_files.json",
+   "index": 6,
+   "fn": "report_campi",
+   "result": [
+    {
+     "controllo": "report-campi",
+     "progetto": "p",
+     "dove": ".regia/report/2026-12-01-42-prova.md:1",
+     "testo": "manca «resta»",
+     "perche": "campo obbligatorio di un report `done` (con `resta: nessuno` se non resta nulla)"
+    }
+   ]
+  },
+  {
+   "file": "dossier_files.json",
+   "index": 7,
+   "fn": "report_campi",
+   "result": [
+    {
+     "controllo": "report-campi",
+     "progetto": "p",
+     "dove": ".regia/report/2026-12-01-42-prova.md:1",
+     "testo": "manca «stop_reason»",
+     "perche": "campo obbligatorio di un report `gate`"
+    }
+   ]
+  },
+  {
+   "file": "dossier_files.json",
+   "index": 8,
+   "fn": "report_campi",
+   "result": [
+    {
+     "controllo": "report-campi",
+     "progetto": "p",
+     "dove": ".regia/report/2026-12-01-42-prova.md:1",
+     "testo": "manca «domanda»",
+     "perche": "campo obbligatorio di un report `gate`"
+    }
+   ]
+  },
+  {
+   "file": "dossier_files.json",
+   "index": 9,
+   "fn": "report_campi",
+   "result": [
+    {
+     "controllo": "report-campi",
+     "progetto": "p",
+     "dove": ".regia/report/2026-12-01-42-prova.md:1",
+     "testo": "manca «opzioni»",
+     "perche": "campo obbligatorio di un report `gate`"
+    }
+   ]
+  },
+  {
+   "file": "dossier_files.json",
+   "index": 10,
+   "fn": "report_campi",
+   "result": [
+    {
+     "controllo": "report-campi",
+     "progetto": "p",
+     "dove": ".regia/report/2026-12-01-42-prova.md:1",
+     "testo": "manca «consiglio»",
+     "perche": "campo obbligatorio di un report `gate`"
+    }
+   ]
+  },
+  {
+   "file": "dossier_files.json",
+   "index": 11,
+   "fn": "report_campi",
+   "result": [
+    {
+     "controllo": "report-campi",
+     "progetto": "p",
+     "dove": ".regia/report/2026-12-01-42-prova.md:1",
+     "testo": "manca «se_silenzio»",
+     "perche": "campo obbligatorio di un report `gate`"
+    }
+   ]
+  },
+  {
+   "file": "dossier_files.json",
+   "index": 12,
+   "fn": "report_campi",
+   "result": [
+    {
+     "controllo": "report-campi",
+     "progetto": "p",
+     "dove": ".regia/report/2026-12-01-42-prova.md:1",
+     "testo": "manca «stop_reason»",
+     "perche": "campo obbligatorio di un report `failed`"
+    }
+   ]
+  },
+  {
+   "file": "dossier_files.json",
+   "index": 13,
+   "fn": "report_campi",
+   "result": [
+    {
+     "controllo": "report-campi",
+     "progetto": "p",
+     "dove": ".regia/report/2026-12-01-42-prova.md:1",
+     "testo": "manca «causa»",
+     "perche": "campo obbligatorio di un report `failed`"
+    }
+   ]
+  },
+  {
+   "file": "dossier_files.json",
+   "index": 14,
+   "fn": "report_campi",
+   "result": [
+    {
+     "controllo": "report-campi",
+     "progetto": "p",
+     "dove": ".regia/report/2026-12-01-42-prova.md:1",
+     "testo": "manca «ripresa»",
+     "perche": "campo obbligatorio di un report `failed`"
+    }
+   ]
+  },
+  {
+   "file": "dossier_files.json",
+   "index": 15,
+   "fn": "report_campi",
+   "result": [
+    {
+     "controllo": "report-campi",
+     "progetto": "p",
+     "dove": ".regia/report/2026-12-01-42-prova.md:1",
+     "testo": "manca «relazione»",
+     "perche": "campo obbligatorio di un report `proposal`"
+    }
+   ]
+  },
+  {
+   "file": "dossier_files.json",
+   "index": 16,
+   "fn": "report_campi",
+   "result": [
+    {
+     "controllo": "report-campi",
+     "progetto": "p",
+     "dove": ".regia/report/2026-12-01-42-prova.md:1",
+     "testo": "manca «bozza_spec»",
+     "perche": "campo obbligatorio di un report `proposal`"
+    }
+   ]
+  },
+  {
+   "file": "dossier_files.json",
+   "index": 17,
+   "fn": "report_campi",
+   "result": []
+  },
+  {
+   "file": "dossier_files.json",
+   "index": 18,
+   "fn": "report_campi",
+   "result": []
+  },
+  {
+   "file": "dossier_files.json",
+   "index": 19,
+   "fn": "report_campi",
+   "result": [
+    {
+     "controllo": "report-campi",
+     "progetto": "p",
+     "dove": ".regia/report/2026-12-01-42-prova.md:1",
+     "testo": "manca «stop_reason»",
+     "perche": "campo obbligatorio di un report `gate`"
+    }
+   ]
+  },
+  {
+   "file": "dossier_files.json",
+   "index": 20,
+   "fn": "report_campi",
+   "result": [
+    {
+     "controllo": "report-campi",
+     "progetto": "p",
+     "dove": ".regia/report/2026-12-01-42-prova.md:1",
+     "testo": "manca «stop_reason»",
+     "perche": "campo obbligatorio di un report `failed`"
+    }
+   ]
+  },
+  {
+   "file": "dossier_files.json",
+   "index": 21,
+   "fn": "report_campi",
+   "result": []
+  },
+  {
+   "file": "dossier_files.json",
+   "index": 22,
+   "fn": "report_campi",
+   "result": [
+    {
+     "controllo": "report-campi",
+     "progetto": "p",
+     "dove": ".regia/report/2026-12-01-42-prova.md:7",
+     "testo": "«stop_reason: boh» non ammesso",
+     "perche": "ammessi: runtime_error, blocked, budget_exhausted, falsified, stop_rule, no_viable_branch, decision_needed, objective_met, other"
+    }
+   ]
+  },
+  {
+   "file": "dossier_files.json",
+   "index": 23,
+   "fn": "report_campi",
+   "result": [
+    {
+     "controllo": "report-campi",
+     "progetto": "p",
+     "dove": ".regia/report/2026-12-01-42-prova.md:7",
+     "testo": "«stop_reason: un motivo che non sta nella…» non ammesso",
+     "perche": "ammessi: runtime_error, blocked, budget_exhausted, falsified, stop_rule, no_viable_branch, decision_needed, objective_met, other"
+    }
+   ]
+  },
+  {
+   "file": "dossier_files.json",
+   "index": 24,
+   "fn": "report_campi",
+   "result": [
+    {
+     "controllo": "report-campi",
+     "progetto": "p",
+     "dove": ".regia/report/2026-12-01-42-prova.md:7",
+     "testo": "«stop_reason: Blocked» non ammesso",
+     "perche": "ammessi: runtime_error, blocked, budget_exhausted, falsified, stop_rule, no_viable_branch, decision_needed, objective_met, other"
+    }
+   ]
+  },
+  {
+   "file": "dossier_files.json",
+   "index": 25,
+   "fn": "report_campi",
+   "result": [
+    {
+     "controllo": "report-campi",
+     "progetto": "p",
+     "dove": ".regia/report/2026-12-01-42-prova.md:7",
+     "testo": "«stop_reason: boh» non ammesso",
+     "perche": "ammessi: runtime_error, blocked, budget_exhausted, falsified, stop_rule, no_viable_branch, decision_needed, objective_met, other"
+    }
+   ]
+  },
+  {
+   "file": "dossier_files.json",
+   "index": 26,
+   "fn": "report_campi",
+   "result": [
+    {
+     "controllo": "report-campi",
+     "progetto": "p",
+     "dove": ".regia/report/2026-12-01-42-prova.md:7",
+     "testo": "«stop_reason: un motivo che non sta nella…» non ammesso",
+     "perche": "ammessi: runtime_error, blocked, budget_exhausted, falsified, stop_rule, no_viable_branch, decision_needed, objective_met, other"
+    }
+   ]
+  },
+  {
+   "file": "dossier_files.json",
+   "index": 27,
+   "fn": "report_campi",
+   "result": [
+    {
+     "controllo": "report-campi",
+     "progetto": "p",
+     "dove": ".regia/report/2026-12-01-42-prova.md:7",
+     "testo": "«stop_reason: Blocked» non ammesso",
+     "perche": "ammessi: runtime_error, blocked, budget_exhausted, falsified, stop_rule, no_viable_branch, decision_needed, objective_met, other"
+    }
+   ]
+  },
+  {
+   "file": "dossier_files.json",
+   "index": 28,
+   "fn": "report_campi",
+   "result": []
+  },
+  {
+   "file": "dossier_files.json",
+   "index": 29,
+   "fn": "report_campi",
+   "result": []
+  },
+  {
+   "file": "dossier_files.json",
+   "index": 30,
+   "fn": "report_campi",
+   "result": [
+    {
+     "controllo": "report-campi",
+     "progetto": "p",
+     "dove": ".regia/report/2026-12-01-42-prova.md:1",
+     "testo": "manca «domanda»",
+     "perche": "campo obbligatorio di un report `gate`"
+    },
+    {
+     "controllo": "report-campi",
+     "progetto": "p",
+     "dove": ".regia/report/2026-12-01-42-prova.md:1",
+     "testo": "manca «opzioni»",
+     "perche": "campo obbligatorio di un report `gate`"
+    },
+    {
+     "controllo": "report-campi",
+     "progetto": "p",
+     "dove": ".regia/report/2026-12-01-42-prova.md:1",
+     "testo": "manca «consiglio»",
+     "perche": "campo obbligatorio di un report `gate`"
+    },
+    {
+     "controllo": "report-campi",
+     "progetto": "p",
+     "dove": ".regia/report/2026-12-01-42-prova.md:1",
+     "testo": "manca «se_silenzio»",
+     "perche": "campo obbligatorio di un report `gate`"
+    }
+   ]
+  },
+  {
+   "file": "dossier_files.json",
+   "index": 31,
+   "fn": "report_campi",
+   "result": []
+  },
+  {
+   "file": "dossier_files.json",
+   "index": 32,
+   "fn": "report_campi",
+   "result": []
+  },
+  {
+   "file": "dossier_files.json",
+   "index": 33,
+   "fn": "report_campi",
+   "result": []
+  },
+  {
+   "file": "dossier_files.json",
+   "index": 34,
+   "fn": "report_campi",
+   "result": [
+    {
+     "controllo": "report-campi",
+     "progetto": "p",
+     "dove": ".regia/report/2026-12-01-42-prova.md:1",
+     "testo": "manca «riassunto»",
+     "perche": "campo obbligatorio di ogni report (contratti.md, «Report del worker»)"
+    }
+   ]
+  },
+  {
+   "file": "dossier_files.json",
+   "index": 35,
+   "fn": "report_campi",
+   "result": [
+    {
+     "controllo": "report-campi",
+     "progetto": "p",
+     "dove": ".regia/report/2026-12-01-42-prova.md:1",
+     "testo": "manca «riassunto»",
+     "perche": "campo obbligatorio di ogni report (contratti.md, «Report del worker»)"
+    }
+   ]
+  },
+  {
+   "file": "dossier_files.json",
+   "index": 36,
+   "fn": "report_campi",
+   "result": [
+    {
+     "controllo": "report-campi",
+     "progetto": "p",
+     "dove": ".regia/report/2026-12-01-42-prova.md:1",
+     "testo": "manca «riassunto»",
+     "perche": "campo obbligatorio di ogni report (contratti.md, «Report del worker»)"
+    }
+   ]
+  },
+  {
+   "file": "dossier_files.json",
+   "index": 37,
+   "fn": "report_campi",
+   "result": [
+    {
+     "controllo": "report-campi",
+     "progetto": "p",
+     "dove": ".regia/report/2026-12-01-42-prova.md:1",
+     "testo": "manca «riassunto»",
+     "perche": "campo obbligatorio di ogni report (contratti.md, «Report del worker»)"
+    }
+   ]
+  },
+  {
+   "file": "dossier_files.json",
+   "index": 38,
+   "fn": "report_campi",
+   "result": [
+    {
+     "controllo": "report-campi",
+     "progetto": "p",
+     "dove": ".regia/report/2026-12-01-42-prova.md:1",
+     "testo": "manca «riassunto»",
+     "perche": "campo obbligatorio di ogni report (contratti.md, «Report del worker»)"
+    }
+   ]
+  },
+  {
+   "file": "dossier_files.json",
+   "index": 39,
+   "fn": "report_campi",
+   "result": [
+    {
+     "controllo": "report-campi",
+     "progetto": "p",
+     "dove": ".regia/report/2026-12-01-42-prova.md:1",
+     "testo": "manca «riassunto»",
+     "perche": "campo obbligatorio di ogni report (contratti.md, «Report del worker»)"
+    }
+   ]
+  },
+  {
+   "file": "dossier_files.json",
+   "index": 40,
+   "fn": "report_campi",
+   "result": []
+  },
+  {
+   "file": "dossier_files.json",
+   "index": 41,
+   "fn": "report_campi",
+   "result": []
+  },
+  {
+   "file": "dossier_files.json",
+   "index": 42,
+   "fn": "report_campi",
+   "result": []
+  },
+  {
+   "file": "dossier_files.json",
+   "index": 43,
+   "fn": "report_campi",
+   "result": [
+    {
+     "controllo": "report-campi",
+     "progetto": "p",
+     "dove": ".regia/report/2026-12-01-42-prova.md:1",
+     "testo": "manca «tipo»",
+     "perche": "campo obbligatorio di ogni report (contratti.md, «Report del worker») (c'è `esito:`: il campo si chiama `tipo`)"
+    }
+   ]
+  },
+  {
+   "file": "dossier_files.json",
+   "index": 44,
+   "fn": "report_campi",
+   "result": [
+    {
+     "controllo": "report-campi",
+     "progetto": "p",
+     "dove": ".regia/report/2026-12-01-42-prova.md:1",
+     "testo": "manca «tipo»",
+     "perche": "campo obbligatorio di ogni report (contratti.md, «Report del worker»)"
+    },
+    {
+     "controllo": "report-campi",
+     "progetto": "p",
+     "dove": ".regia/report/2026-12-01-42-prova.md:1",
+     "testo": "manca «round»",
+     "perche": "campo obbligatorio di ogni report (contratti.md, «Report del worker»)"
+    }
+   ]
+  },
+  {
+   "file": "dossier_files.json",
+   "index": 45,
+   "fn": "report_campi",
+   "result": [
+    {
+     "controllo": "report-campi",
+     "progetto": "p",
+     "dove": ".regia/report/2026-12-01-42-prova.md:2",
+     "testo": "«tipo: concluso» non ammesso",
+     "perche": "ammessi: done, gate, proposal, failed"
+    }
+   ]
+  },
+  {
+   "file": "dossier_files.json",
+   "index": 46,
+   "fn": "report_campi",
+   "result": [
+    {
+     "controllo": "report-campi",
+     "progetto": "p",
+     "dove": ".regia/report/2026-12-01-42-prova.md:2",
+     "testo": "«tipo: una parola una parola una parola una parola una parola una parola una parola una parola una parola una parola una parola una parola…",
+     "perche": "ammessi: done, gate, proposal, failed"
+    }
+   ]
+  },
+  {
+   "file": "dossier_files.json",
+   "index": 47,
+   "fn": "report_campi",
+   "result": [
+    {
+     "controllo": "report-campi",
+     "progetto": "p",
+     "dove": ".regia/report/2026-12-01-42-prova.md:2",
+     "testo": "«tipo: » non ammesso",
+     "perche": "ammessi: done, gate, proposal, failed"
+    }
+   ]
+  },
+  {
+   "file": "dossier_files.json",
+   "index": 48,
+   "fn": "report_campi",
+   "result": []
+  },
+  {
+   "file": "dossier_files.json",
+   "index": 49,
+   "fn": "report_campi",
+   "result": []
+  },
+  {
+   "file": "dossier_files.json",
+   "index": 50,
+   "fn": "report_campi",
+   "result": []
+  },
+  {
+   "file": "dossier_files.json",
+   "index": 51,
+   "fn": "report_campi",
+   "result": []
+  },
+  {
+   "file": "dossier_files.json",
+   "index": 52,
+   "fn": "report_campi",
+   "result": []
+  },
+  {
+   "file": "dossier_files.json",
+   "index": 53,
+   "fn": "report_campi",
+   "result": [
+    {
+     "controllo": "report-campi",
+     "progetto": "p",
+     "dove": ".regia/report/2026-12-01-42-prova.md:1",
+     "testo": "frontmatter illeggibile",
+     "perche": "YAML non valido: «riassunto» (riga 4): «: » dentro un valore non quotato (va fra virgolette)"
+    }
+   ]
+  },
+  {
+   "file": "dossier_files.json",
+   "index": 54,
+   "fn": "report_campi",
+   "result": [
+    {
+     "controllo": "report-campi",
+     "progetto": "p",
+     "dove": ".regia/report/2026-12-01-42-prova.md:1",
+     "testo": "frontmatter illeggibile",
+     "perche": "manca il frontmatter (il file non comincia con «---»)"
+    }
+   ]
+  },
+  {
+   "file": "dossier_files.json",
+   "index": 55,
+   "fn": "report_campi",
+   "result": [
+    {
+     "controllo": "report-campi",
+     "progetto": "p",
+     "dove": ".regia/report/2026-12-01-42-prova.md:1",
+     "testo": "frontmatter illeggibile",
+     "perche": "manca il frontmatter (il file non comincia con «---»)"
+    }
+   ]
+  },
+  {
+   "file": "dossier_files.json",
+   "index": 56,
+   "fn": "report_campi",
+   "result": [
+    {
+     "controllo": "report-campi",
+     "progetto": "p",
+     "dove": ".regia/report/2026-12-01-42-prova.md:1",
+     "testo": "frontmatter illeggibile",
+     "perche": "manca il frontmatter (il file non comincia con «---»)"
+    }
+   ]
+  },
+  {
+   "file": "dossier_files.json",
+   "index": 57,
+   "fn": "report_campi",
+   "result": [
+    {
+     "controllo": "report-campi",
+     "progetto": "p",
+     "dove": ".regia/report/2026-12-01-42-prova.md:1",
+     "testo": "frontmatter illeggibile",
+     "perche": "manca il frontmatter (il file non comincia con «---»)"
+    }
+   ]
+  },
+  {
+   "file": "dossier_files.json",
+   "index": 58,
+   "fn": "report_campi",
+   "result": [
+    {
+     "controllo": "report-campi",
+     "progetto": "p",
+     "dove": ".regia/report/2026-12-01-42-prova.md:1",
+     "testo": "frontmatter illeggibile",
+     "perche": "il frontmatter non si chiude (manca la seconda riga «---»)"
+    }
+   ]
+  },
+  {
+   "file": "dossier_files.json",
+   "index": 59,
+   "fn": "report_campi",
+   "result": [
+    {
+     "controllo": "report-campi",
+     "progetto": "p",
+     "dove": ".regia/report/2026-12-01-42-prova.md:1",
+     "testo": "frontmatter illeggibile",
+     "perche": "YAML non valido: «riassunto» (riga 7): «: » dentro un valore non quotato (va fra virgolette)"
+    }
+   ]
+  },
+  {
+   "file": "dossier_files.json",
+   "index": 60,
+   "fn": "report_campi",
+   "result": [
+    {
+     "controllo": "report-campi",
+     "progetto": "p",
+     "dove": ".regia/report/2026-12-01-42-prova.md:1",
+     "testo": "frontmatter illeggibile",
+     "perche": "YAML non valido: «riassunto» (riga 7): virgolette non chiuse"
+    }
+   ]
+  },
+  {
+   "file": "dossier_files.json",
+   "index": 61,
+   "fn": "report_campi",
+   "result": [
+    {
+     "controllo": "report-campi",
+     "progetto": "p",
+     "dove": ".regia/report/2026-12-01-42-prova.md:1",
+     "testo": "frontmatter illeggibile",
+     "perche": "YAML non valido: «riassunto» (riga 7): testo dopo la virgoletta di chiusura"
+    }
+   ]
+  },
+  {
+   "file": "dossier_files.json",
+   "index": 62,
+   "fn": "report_campi",
+   "result": [
+    {
+     "controllo": "report-campi",
+     "progetto": "p",
+     "dove": ".regia/report/2026-12-01-42-prova.md:1",
+     "testo": "frontmatter illeggibile",
+     "perche": "YAML non valido: «opzioni» (riga 8): parentesi non chiuse"
+    }
+   ]
+  },
+  {
+   "file": "dossier_files.json",
+   "index": 63,
+   "fn": "report_campi",
+   "result": [
+    {
+     "controllo": "report-campi",
+     "progetto": "p",
+     "dove": ".regia/report/2026-12-01-42-prova.md:1",
+     "testo": "frontmatter illeggibile",
+     "perche": "YAML non valido: «worktree» (riga 8): sequenza di escape non valida fra virgolette doppie (un percorso di Windows va fra apici o con `/`)"
+    }
+   ]
+  },
+  {
+   "file": "dossier_files.json",
+   "index": 64,
+   "fn": "report_campi",
+   "result": [
+    {
+     "controllo": "report-campi",
+     "progetto": "p",
+     "dove": ".regia/report/2026-12-01-42-prova.md:1",
+     "testo": "frontmatter illeggibile",
+     "perche": "YAML non valido: la riga 8 non è «chiave: valore»"
+    }
+   ]
+  },
+  {
+   "file": "dossier_files.json",
+   "index": 65,
+   "fn": "report_campi",
+   "result": [
+    {
+     "controllo": "report-campi",
+     "progetto": "p",
+     "dove": ".regia/report/2026-12-01-42-prova.md:1",
+     "testo": "frontmatter illeggibile",
+     "perche": "YAML non valido: la chiave «round» è ripetuta (righe 5 e 8)"
+    }
+   ]
+  },
+  {
+   "file": "dossier_files.json",
+   "index": 66,
+   "fn": "report_campi",
+   "result": [
+    {
+     "controllo": "report-campi",
+     "progetto": "p",
+     "dove": ".regia/report/2026-12-01-42-prova.md:1",
+     "testo": "frontmatter illeggibile",
+     "perche": "YAML non valido: «modello» (riga 8): carattere riservato a inizio valore"
+    }
+   ]
+  },
+  {
+   "file": "dossier_files.json",
+   "index": 67,
+   "fn": "report_campi",
+   "result": [
+    {
+     "controllo": "report-campi",
+     "progetto": "p",
+     "dove": ".regia/report/2026-12-01-42-prova.md:1",
+     "testo": "frontmatter illeggibile",
+     "perche": "YAML non valido: «modello» (riga 8): carattere riservato a inizio valore"
+    }
+   ]
+  },
+  {
+   "file": "dossier_files.json",
+   "index": 68,
+   "fn": "report_campi",
+   "result": [
+    {
+     "controllo": "report-campi",
+     "progetto": "p",
+     "dove": ".regia/report/2026-12-01-42-prova.md:1",
+     "testo": "frontmatter illeggibile",
+     "perche": "YAML non valido: «riassunto» (riga 7): virgolette non chiuse"
+    }
+   ]
+  },
+  {
+   "file": "dossier_files.json",
+   "index": 69,
+   "fn": "report_campi",
+   "result": [
+    {
+     "controllo": "report-campi",
+     "progetto": "p",
+     "dove": ".regia/report/2026-12-01-42-prova.md:1",
+     "testo": "frontmatter illeggibile",
+     "perche": "YAML non valido: «riassunto» (riga 7): sequenza di escape non valida fra virgolette doppie (un percorso di Windows va fra apici o con `/`)"
+    }
+   ]
+  },
+  {
+   "file": "dossier_files.json",
+   "index": 70,
+   "fn": "report_campi",
+   "result": [
+    {
+     "controllo": "report-campi",
+     "progetto": "p",
+     "dove": ".regia/report/2026-12-01-42-prova.md:1",
+     "testo": "frontmatter illeggibile",
+     "perche": "YAML non valido: «riassunto» (riga 7): sequenza di escape non valida fra virgolette doppie (un percorso di Windows va fra apici o con `/`)"
+    }
+   ]
+  },
+  {
+   "file": "dossier_files.json",
+   "index": 71,
+   "fn": "report_campi",
+   "result": []
+  },
+  {
+   "file": "dossier_files.json",
+   "index": 72,
+   "fn": "report_campi",
+   "result": []
+  },
+  {
+   "file": "dossier_files.json",
+   "index": 73,
+   "fn": "report_campi",
+   "result": []
+  },
+  {
+   "file": "dossier_files.json",
+   "index": 74,
+   "fn": "report_campi",
+   "result": [
+    {
+     "controllo": "report-campi",
+     "progetto": "p",
+     "dove": ".regia/report/2026-12-01-42-prova.md:1",
+     "testo": "frontmatter illeggibile",
+     "perche": "YAML non valido: «opzioni» (riga 8): parentesi non chiuse"
+    }
+   ]
+  },
+  {
+   "file": "dossier_files.json",
+   "index": 75,
+   "fn": "report_campi",
+   "result": [
+    {
+     "controllo": "report-campi",
+     "progetto": "p",
+     "dove": ".regia/report/2026-12-01-42-prova.md:1",
+     "testo": "frontmatter illeggibile",
+     "perche": "YAML non valido: la riga 7 non è «chiave: valore»"
+    }
+   ]
+  },
+  {
+   "file": "dossier_files.json",
+   "index": 76,
+   "fn": "report_campi",
+   "result": [
+    {
+     "controllo": "report-campi",
+     "progetto": "p",
+     "dove": ".regia/report/2026-12-01-42-prova.md:1",
+     "testo": "frontmatter illeggibile",
+     "perche": "YAML non valido: «riassunto» (riga 7): virgolette non chiuse"
+    }
+   ]
+  },
+  {
+   "file": "dossier_files.json",
+   "index": 77,
+   "fn": "report_campi",
+   "result": []
+  },
+  {
+   "file": "dossier_files.json",
+   "index": 78,
+   "fn": "report_campi",
+   "result": []
+  },
+  {
+   "file": "dossier_files.json",
+   "index": 79,
+   "fn": "report_campi",
+   "result": []
+  },
+  {
+   "file": "dossier_files.json",
+   "index": 80,
+   "fn": "report_campi",
+   "result": [
+    {
+     "controllo": "report-campi",
+     "progetto": "p",
+     "dove": ".regia/report/2026-12-01-42-prova.md:1",
+     "testo": "frontmatter illeggibile",
+     "perche": "YAML non valido: la riga 2 è indentata prima di ogni chiave"
+    }
+   ]
+  },
+  {
+   "file": "dossier_files.json",
+   "index": 81,
+   "fn": "report_campi",
+   "result": [
+    {
+     "controllo": "report-campi",
+     "progetto": "p",
+     "dove": ".regia/report/2026-12-01-42-prova.md:1",
+     "testo": "frontmatter illeggibile",
+     "perche": "YAML non valido: la riga 2 è indentata prima di ogni chiave"
+    }
+   ]
+  },
+  {
+   "file": "dossier_files.json",
+   "index": 82,
+   "fn": "report_campi",
+   "result": []
+  },
+  {
+   "file": "dossier_files.json",
+   "index": 83,
+   "fn": "report_campi",
+   "result": [
+    {
+     "controllo": "report-campi",
+     "progetto": "p",
+     "dove": ".regia/report/2026-12-01-42-prova.md:1",
+     "testo": "frontmatter illeggibile",
+     "perche": "YAML non valido: un elemento di «controlli» (riga 9): testo dopo la virgoletta di chiusura"
+    }
+   ]
+  },
+  {
+   "file": "dossier_files.json",
+   "index": 84,
+   "fn": "report_campi",
+   "result": [
+    {
+     "controllo": "report-campi",
+     "progetto": "p",
+     "dove": ".regia/report/2026-12-01-42-prova.md:1",
+     "testo": "frontmatter illeggibile",
+     "perche": "YAML non valido: un elemento di «controlli» (riga 9): testo dopo la virgoletta di chiusura"
+    }
+   ]
+  },
+  {
+   "file": "dossier_files.json",
+   "index": 85,
+   "fn": "report_campi",
+   "result": [
+    {
+     "controllo": "report-campi",
+     "progetto": "p",
+     "dove": ".regia/report/2026-12-01-42-prova.md:1",
+     "testo": "frontmatter illeggibile",
+     "perche": "YAML non valido: un elemento di «controlli» (riga 9): parentesi non chiuse"
+    }
+   ]
+  },
+  {
+   "file": "dossier_files.json",
+   "index": 86,
+   "fn": "report_campi",
+   "result": []
+  },
+  {
+   "file": "dossier_files.json",
+   "index": 87,
+   "fn": "report_campi",
+   "result": []
+  },
+  {
+   "file": "dossier_files.json",
+   "index": 88,
+   "fn": "report_campi",
+   "result": []
+  },
+  {
+   "file": "dossier_files.json",
+   "index": 89,
+   "fn": "report_campi",
+   "result": []
+  },
+  {
+   "file": "dossier_files.json",
+   "index": 90,
+   "fn": "report_campi",
+   "result": [
+    {
+     "controllo": "report-campi",
+     "progetto": "p",
+     "dove": ".regia/report/2026-11-26-41-primo.md:1",
+     "testo": "frontmatter illeggibile",
+     "perche": "il frontmatter non si chiude (manca la seconda riga «---»)"
+    }
+   ]
+  },
+  {
+   "file": "dossier_files.json",
+   "index": 91,
+   "fn": "report_campi",
+   "result": []
+  },
+  {
+   "file": "dossier_files.json",
+   "index": 92,
+   "fn": "report_campi",
+   "result": [
+    {
+     "controllo": "report-campi",
+     "progetto": "p",
+     "dove": ".regia/report/2026-11-20-41-prima.md:1",
+     "testo": "frontmatter illeggibile",
+     "perche": "il frontmatter non si chiude (manca la seconda riga «---»)"
+    }
+   ]
+  },
+  {
+   "file": "dossier_files.json",
+   "index": 93,
+   "fn": "report_campi",
+   "result": []
+  },
+  {
+   "file": "dossier_files.json",
+   "index": 94,
+   "fn": "report_campi",
+   "result": [
+    {
+     "controllo": "report-campi",
+     "progetto": "p",
+     "dove": ".regia/report/2026-12-01-43-a.md:1",
+     "testo": "manca «round»",
+     "perche": "campo obbligatorio di ogni report (contratti.md, «Report del worker»)"
+    },
+    {
+     "controllo": "report-campi",
+     "progetto": "p",
+     "dove": ".regia/report/2026-12-03-45-c.md:1",
+     "testo": "frontmatter illeggibile",
+     "perche": "il frontmatter non si chiude (manca la seconda riga «---»)"
+    }
+   ]
+  },
+  {
+   "file": "dossier_files.json",
+   "index": 95,
+   "fn": "report_campi",
+   "result": []
+  },
+  {
+   "file": "dossier_files.json",
+   "index": 96,
+   "fn": "credenziale_in_prove",
+   "result": [
+    {
+     "controllo": "credenziale-in-prove",
+     "progetto": "p",
+     "dove": ".regia/prove/7/chiave.pem",
+     "testo": "sembra una credenziale",
+     "perche": "nome *.pem: le prove delicate restano fuori da git (protocollo §2 punto 3 bis); può essere un falso positivo"
+    }
+   ]
+  },
+  {
+   "file": "dossier_files.json",
+   "index": 97,
+   "fn": "credenziale_in_prove",
+   "result": [
+    {
+     "controllo": "credenziale-in-prove",
+     "progetto": "p",
+     "dove": ".regia/prove/7/server.key",
+     "testo": "sembra una credenziale",
+     "perche": "nome *.key: le prove delicate restano fuori da git (protocollo §2 punto 3 bis); può essere un falso positivo"
+    }
+   ]
+  },
+  {
+   "file": "dossier_files.json",
+   "index": 98,
+   "fn": "credenziale_in_prove",
+   "result": [
+    {
+     "controllo": "credenziale-in-prove",
+     "progetto": "p",
+     "dove": ".regia/prove/7/id_rsa",
+     "testo": "sembra una credenziale",
+     "perche": "nome id_rsa*: le prove delicate restano fuori da git (protocollo §2 punto 3 bis); può essere un falso positivo"
+    }
+   ]
+  },
+  {
+   "file": "dossier_files.json",
+   "index": 99,
+   "fn": "credenziale_in_prove",
+   "result": [
+    {
+     "controllo": "credenziale-in-prove",
+     "progetto": "p",
+     "dove": ".regia/prove/7/id_rsa.pub",
+     "testo": "sembra una credenziale",
+     "perche": "nome id_rsa*: le prove delicate restano fuori da git (protocollo §2 punto 3 bis); può essere un falso positivo"
+    }
+   ]
+  },
+  {
+   "file": "dossier_files.json",
+   "index": 100,
+   "fn": "credenziale_in_prove",
+   "result": [
+    {
+     "controllo": "credenziale-in-prove",
+     "progetto": "p",
+     "dove": ".regia/prove/7/cert.pfx",
+     "testo": "sembra una credenziale",
+     "perche": "nome *.pfx: le prove delicate restano fuori da git (protocollo §2 punto 3 bis); può essere un falso positivo"
+    }
+   ]
+  },
+  {
+   "file": "dossier_files.json",
+   "index": 101,
+   "fn": "credenziale_in_prove",
+   "result": [
+    {
+     "controllo": "credenziale-in-prove",
+     "progetto": "p",
+     "dove": ".regia/prove/7/credentials",
+     "testo": "sembra una credenziale",
+     "perche": "nome credentials*: le prove delicate restano fuori da git (protocollo §2 punto 3 bis); può essere un falso positivo"
+    }
+   ]
+  },
+  {
+   "file": "dossier_files.json",
+   "index": 102,
+   "fn": "credenziale_in_prove",
+   "result": [
+    {
+     "controllo": "credenziale-in-prove",
+     "progetto": "p",
+     "dove": ".regia/prove/7/credentials.json",
+     "testo": "sembra una credenziale",
+     "perche": "nome credentials*: le prove delicate restano fuori da git (protocollo §2 punto 3 bis); può essere un falso positivo"
+    }
+   ]
+  },
+  {
+   "file": "dossier_files.json",
+   "index": 103,
+   "fn": "credenziale_in_prove",
+   "result": [
+    {
+     "controllo": "credenziale-in-prove",
+     "progetto": "p",
+     "dove": ".regia/prove/7/.netrc",
+     "testo": "sembra una credenziale",
+     "perche": "nome .netrc: le prove delicate restano fuori da git (protocollo §2 punto 3 bis); può essere un falso positivo"
+    }
+   ]
+  },
+  {
+   "file": "dossier_files.json",
+   "index": 104,
+   "fn": "credenziale_in_prove",
+   "result": [
+    {
+     "controllo": "credenziale-in-prove",
+     "progetto": "p",
+     "dove": ".regia/prove/7/token",
+     "testo": "sembra una credenziale",
+     "perche": "nome token*: le prove delicate restano fuori da git (protocollo §2 punto 3 bis); può essere un falso positivo"
+    }
+   ]
+  },
+  {
+   "file": "dossier_files.json",
+   "index": 105,
+   "fn": "credenziale_in_prove",
+   "result": [
+    {
+     "controllo": "credenziale-in-prove",
+     "progetto": "p",
+     "dove": ".regia/prove/7/token.txt",
+     "testo": "sembra una credenziale",
+     "perche": "nome token*: le prove delicate restano fuori da git (protocollo §2 punto 3 bis); può essere un falso positivo"
+    }
+   ]
+  },
+  {
+   "file": "dossier_files.json",
+   "index": 106,
+   "fn": "credenziale_in_prove",
+   "result": [
+    {
+     "controllo": "credenziale-in-prove",
+     "progetto": "p",
+     "dove": ".regia/prove/7/tokens.json",
+     "testo": "sembra una credenziale",
+     "perche": "nome token*: le prove delicate restano fuori da git (protocollo §2 punto 3 bis); può essere un falso positivo"
+    }
+   ]
+  },
+  {
+   "file": "dossier_files.json",
+   "index": 107,
+   "fn": "credenziale_in_prove",
+   "result": [
+    {
+     "controllo": "credenziale-in-prove",
+     "progetto": "p",
+     "dove": ".regia/prove/7/tokenizer.py",
+     "testo": "sembra una credenziale",
+     "perche": "nome token*: le prove delicate restano fuori da git (protocollo §2 punto 3 bis); può essere un falso positivo"
+    }
+   ]
+  },
+  {
+   "file": "dossier_files.json",
+   "index": 108,
+   "fn": "credenziale_in_prove",
+   "result": [
+    {
+     "controllo": "credenziale-in-prove",
+     "progetto": "p",
+     "dove": ".regia/prove/7/CHIAVE.PEM",
+     "testo": "sembra una credenziale",
+     "perche": "nome *.pem: le prove delicate restano fuori da git (protocollo §2 punto 3 bis); può essere un falso positivo"
+    },
+    {
+     "controllo": "credenziale-in-prove",
+     "progetto": "p",
+     "dove": ".regia/prove/7/Token.TXT",
+     "testo": "sembra una credenziale",
+     "perche": "nome token*: le prove delicate restano fuori da git (protocollo §2 punto 3 bis); può essere un falso positivo"
+    },
+    {
+     "controllo": "credenziale-in-prove",
+     "progetto": "p",
+     "dove": ".regia/prove/7/ID_RSA",
+     "testo": "sembra una credenziale",
+     "perche": "nome id_rsa*: le prove delicate restano fuori da git (protocollo §2 punto 3 bis); può essere un falso positivo"
+    },
+    {
+     "controllo": "credenziale-in-prove",
+     "progetto": "p",
+     "dove": ".regia\\prove\\7\\token.txt",
+     "testo": "sembra una credenziale",
+     "perche": "nome token*: le prove delicate restano fuori da git (protocollo §2 punto 3 bis); può essere un falso positivo"
+    }
+   ]
+  },
+  {
+   "file": "dossier_files.json",
+   "index": 109,
+   "fn": "credenziale_in_prove",
+   "result": []
+  },
+  {
+   "file": "dossier_files.json",
+   "index": 110,
+   "fn": "credenziale_in_prove",
+   "result": []
+  },
+  {
+   "file": "dossier_files.json",
+   "index": 111,
+   "fn": "credenziale_in_prove",
+   "result": []
+  },
+  {
+   "file": "dossier_files.json",
+   "index": 112,
+   "fn": "credenziale_in_prove",
+   "result": [
+    {
+     "controllo": "credenziale-in-prove",
+     "progetto": "p",
+     "dove": ".regia/prove/7/nota.txt",
+     "testo": "sembra una credenziale",
+     "perche": "contenuto -----BEGIN … PRIVATE KEY-----: le prove delicate restano fuori da git (protocollo §2 punto 3 bis); può essere un falso positivo"
+    }
+   ]
+  },
+  {
+   "file": "dossier_files.json",
+   "index": 113,
+   "fn": "credenziale_in_prove",
+   "result": [
+    {
+     "controllo": "credenziale-in-prove",
+     "progetto": "p",
+     "dove": ".regia/prove/7/nota.txt",
+     "testo": "sembra una credenziale",
+     "perche": "contenuto -----BEGIN … PRIVATE KEY-----: le prove delicate restano fuori da git (protocollo §2 punto 3 bis); può essere un falso positivo"
+    }
+   ]
+  },
+  {
+   "file": "dossier_files.json",
+   "index": 114,
+   "fn": "credenziale_in_prove",
+   "result": [
+    {
+     "controllo": "credenziale-in-prove",
+     "progetto": "p",
+     "dove": ".regia/prove/7/nota.txt",
+     "testo": "sembra una credenziale",
+     "perche": "contenuto -----BEGIN … PRIVATE KEY-----: le prove delicate restano fuori da git (protocollo §2 punto 3 bis); può essere un falso positivo"
+    }
+   ]
+  },
+  {
+   "file": "dossier_files.json",
+   "index": 115,
+   "fn": "credenziale_in_prove",
+   "result": [
+    {
+     "controllo": "credenziale-in-prove",
+     "progetto": "p",
+     "dove": ".regia/prove/7/nota.txt",
+     "testo": "sembra una credenziale",
+     "perche": "contenuto -----BEGIN … PRIVATE KEY-----: le prove delicate restano fuori da git (protocollo §2 punto 3 bis); può essere un falso positivo"
+    }
+   ]
+  },
+  {
+   "file": "dossier_files.json",
+   "index": 116,
+   "fn": "credenziale_in_prove",
+   "result": [
+    {
+     "controllo": "credenziale-in-prove",
+     "progetto": "p",
+     "dove": ".regia/prove/7/nota.txt",
+     "testo": "sembra una credenziale",
+     "perche": "contenuto ghp_: le prove delicate restano fuori da git (protocollo §2 punto 3 bis); può essere un falso positivo"
+    }
+   ]
+  },
+  {
+   "file": "dossier_files.json",
+   "index": 117,
+   "fn": "credenziale_in_prove",
+   "result": [
+    {
+     "controllo": "credenziale-in-prove",
+     "progetto": "p",
+     "dove": ".regia/prove/7/nota.txt",
+     "testo": "sembra una credenziale",
+     "perche": "contenuto gho_: le prove delicate restano fuori da git (protocollo §2 punto 3 bis); può essere un falso positivo"
+    }
+   ]
+  },
+  {
+   "file": "dossier_files.json",
+   "index": 118,
+   "fn": "credenziale_in_prove",
+   "result": [
+    {
+     "controllo": "credenziale-in-prove",
+     "progetto": "p",
+     "dove": ".regia/prove/7/nota.txt",
+     "testo": "sembra una credenziale",
+     "perche": "contenuto github_pat_: le prove delicate restano fuori da git (protocollo §2 punto 3 bis); può essere un falso positivo"
+    }
+   ]
+  },
+  {
+   "file": "dossier_files.json",
+   "index": 119,
+   "fn": "credenziale_in_prove",
+   "result": [
+    {
+     "controllo": "credenziale-in-prove",
+     "progetto": "p",
+     "dove": ".regia/prove/7/nota.txt",
+     "testo": "sembra una credenziale",
+     "perche": "contenuto sk-: le prove delicate restano fuori da git (protocollo §2 punto 3 bis); può essere un falso positivo"
+    }
+   ]
+  },
+  {
+   "file": "dossier_files.json",
+   "index": 120,
+   "fn": "credenziale_in_prove",
+   "result": [
+    {
+     "controllo": "credenziale-in-prove",
+     "progetto": "p",
+     "dove": ".regia/prove/7/nota.txt",
+     "testo": "sembra una credenziale",
+     "perche": "contenuto sk-: le prove delicate restano fuori da git (protocollo §2 punto 3 bis); può essere un falso positivo"
+    }
+   ]
+  },
+  {
+   "file": "dossier_files.json",
+   "index": 121,
+   "fn": "credenziale_in_prove",
+   "result": [
+    {
+     "controllo": "credenziale-in-prove",
+     "progetto": "p",
+     "dove": ".regia/prove/7/nota.txt",
+     "testo": "sembra una credenziale",
+     "perche": "contenuto xox[bp]-: le prove delicate restano fuori da git (protocollo §2 punto 3 bis); può essere un falso positivo"
+    }
+   ]
+  },
+  {
+   "file": "dossier_files.json",
+   "index": 122,
+   "fn": "credenziale_in_prove",
+   "result": [
+    {
+     "controllo": "credenziale-in-prove",
+     "progetto": "p",
+     "dove": ".regia/prove/7/nota.txt",
+     "testo": "sembra una credenziale",
+     "perche": "contenuto xox[bp]-: le prove delicate restano fuori da git (protocollo §2 punto 3 bis); può essere un falso positivo"
+    }
+   ]
+  },
+  {
+   "file": "dossier_files.json",
+   "index": 123,
+   "fn": "credenziale_in_prove",
+   "result": [
+    {
+     "controllo": "credenziale-in-prove",
+     "progetto": "p",
+     "dove": ".regia/prove/7/nota.txt",
+     "testo": "sembra una credenziale",
+     "perche": "contenuto AKIA: le prove delicate restano fuori da git (protocollo §2 punto 3 bis); può essere un falso positivo"
+    }
+   ]
+  },
+  {
+   "file": "dossier_files.json",
+   "index": 124,
+   "fn": "credenziale_in_prove",
+   "result": [
+    {
+     "controllo": "credenziale-in-prove",
+     "progetto": "p",
+     "dove": ".regia/prove/7/nota.txt",
+     "testo": "sembra una credenziale",
+     "perche": "contenuto AKIA: le prove delicate restano fuori da git (protocollo §2 punto 3 bis); può essere un falso positivo"
+    }
+   ]
+  },
+  {
+   "file": "dossier_files.json",
+   "index": 125,
+   "fn": "credenziale_in_prove",
+   "result": [
+    {
+     "controllo": "credenziale-in-prove",
+     "progetto": "p",
+     "dove": ".regia/prove/7/nota.txt",
+     "testo": "sembra una credenziale",
+     "perche": "contenuto AKIA: le prove delicate restano fuori da git (protocollo §2 punto 3 bis); può essere un falso positivo"
+    }
+   ]
+  },
+  {
+   "file": "dossier_files.json",
+   "index": 126,
+   "fn": "credenziale_in_prove",
+   "result": [
+    {
+     "controllo": "credenziale-in-prove",
+     "progetto": "p",
+     "dove": ".regia/prove/7/nota.txt",
+     "testo": "sembra una credenziale",
+     "perche": "contenuto ghp_: le prove delicate restano fuori da git (protocollo §2 punto 3 bis); può essere un falso positivo"
+    },
+    {
+     "controllo": "credenziale-in-prove",
+     "progetto": "p",
+     "dove": ".regia/prove/7/altra.txt",
+     "testo": "sembra una credenziale",
+     "perche": "contenuto ghp_: le prove delicate restano fuori da git (protocollo §2 punto 3 bis); può essere un falso positivo"
+    }
+   ]
+  },
+  {
+   "file": "dossier_files.json",
+   "index": 127,
+   "fn": "credenziale_in_prove",
+   "result": []
+  },
+  {
+   "file": "dossier_files.json",
+   "index": 128,
+   "fn": "credenziale_in_prove",
+   "result": []
+  },
+  {
+   "file": "dossier_files.json",
+   "index": 129,
+   "fn": "credenziale_in_prove",
+   "result": []
+  },
+  {
+   "file": "dossier_files.json",
+   "index": 130,
+   "fn": "credenziale_in_prove",
+   "result": []
+  },
+  {
+   "file": "dossier_files.json",
+   "index": 131,
+   "fn": "credenziale_in_prove",
+   "result": []
+  },
+  {
+   "file": "dossier_files.json",
+   "index": 132,
+   "fn": "credenziale_in_prove",
+   "result": []
+  },
+  {
+   "file": "dossier_files.json",
+   "index": 133,
+   "fn": "credenziale_in_prove",
+   "result": []
+  },
+  {
+   "file": "dossier_files.json",
+   "index": 134,
+   "fn": "credenziale_in_prove",
+   "result": []
+  },
+  {
+   "file": "dossier_files.json",
+   "index": 135,
+   "fn": "credenziale_in_prove",
+   "result": []
+  },
+  {
+   "file": "dossier_files.json",
+   "index": 136,
+   "fn": "credenziale_in_prove",
+   "result": []
+  },
+  {
+   "file": "dossier_files.json",
+   "index": 137,
+   "fn": "credenziale_in_prove",
+   "result": []
+  },
+  {
+   "file": "dossier_files.json",
+   "index": 138,
+   "fn": "credenziale_in_prove",
+   "result": []
+  },
+  {
+   "file": "dossier_files.json",
+   "index": 139,
+   "fn": "credenziale_in_prove",
+   "result": []
+  },
+  {
+   "file": "dossier_files.json",
+   "index": 140,
+   "fn": "credenziale_in_prove",
+   "result": []
+  },
+  {
+   "file": "dossier_files.json",
+   "index": 141,
+   "fn": "credenziale_in_prove",
+   "result": [
+    {
+     "controllo": "credenziale-in-prove",
+     "progetto": "p",
+     "dove": ".regia/prove/7/nota.txt",
+     "testo": "sembra una credenziale",
+     "perche": "contenuto ghp_: le prove delicate restano fuori da git (protocollo §2 punto 3 bis); può essere un falso positivo"
+    }
+   ]
+  },
+  {
+   "file": "dossier_files.json",
+   "index": 142,
+   "fn": "credenziale_in_prove",
+   "result": []
+  },
+  {
+   "file": "dossier_files.json",
+   "index": 143,
+   "fn": "credenziale_in_prove",
+   "result": []
+  },
+  {
+   "file": "dossier_files.json",
+   "index": 144,
+   "fn": "credenziale_in_prove",
+   "result": []
+  },
+  {
+   "file": "dossier_files.json",
+   "index": 145,
+   "fn": "credenziale_in_prove",
+   "result": []
+  },
+  {
+   "file": "dossier_files.json",
+   "index": 146,
+   "fn": "credenziale_in_prove",
+   "result": []
+  },
+  {
+   "file": "dossier_files.json",
+   "index": 147,
+   "fn": "credenziale_in_prove",
+   "result": []
+  },
+  {
+   "file": "dossier_files.json",
+   "index": 148,
+   "fn": "credenziale_in_prove",
+   "result": [
+    {
+     "controllo": "credenziale-in-prove",
+     "progetto": "p",
+     "dove": ".regia/prove/7/nota.txt",
+     "testo": "sembra una credenziale",
+     "perche": "contenuto xox[bp]-: le prove delicate restano fuori da git (protocollo §2 punto 3 bis); può essere un falso positivo"
+    }
+   ]
+  },
+  {
+   "file": "dossier_files.json",
+   "index": 149,
+   "fn": "credenziale_in_prove",
+   "result": [
+    {
+     "controllo": "credenziale-in-prove",
+     "progetto": "p",
+     "dove": ".regia/prove/7/nota.txt",
+     "testo": "sembra una credenziale",
+     "perche": "contenuto AKIA: le prove delicate restano fuori da git (protocollo §2 punto 3 bis); può essere un falso positivo"
+    }
+   ]
+  },
+  {
+   "file": "dossier_files.json",
+   "index": 150,
+   "fn": "credenziale_in_prove",
+   "result": [
+    {
+     "controllo": "credenziale-in-prove",
+     "progetto": "p",
+     "dove": ".regia/prove/7/nota.txt",
+     "testo": "sembra una credenziale",
+     "perche": "contenuto sk-: le prove delicate restano fuori da git (protocollo §2 punto 3 bis); può essere un falso positivo"
+    }
+   ]
+  },
+  {
+   "file": "dossier_files.json",
+   "index": 151,
+   "fn": "credenziale_in_prove",
+   "result": [
+    {
+     "controllo": "credenziale-in-prove",
+     "progetto": "p",
+     "dove": ".regia/prove/7/nota.txt",
+     "testo": "sembra una credenziale",
+     "perche": "contenuto ghp_: le prove delicate restano fuori da git (protocollo §2 punto 3 bis); può essere un falso positivo"
+    }
+   ]
+  },
+  {
+   "file": "dossier_files.json",
+   "index": 152,
+   "fn": "credenziale_in_prove",
+   "result": [
+    {
+     "controllo": "credenziale-in-prove",
+     "progetto": "p",
+     "dove": ".regia/prove/7/nota.txt",
+     "testo": "sembra una credenziale",
+     "perche": "contenuto ghp_: le prove delicate restano fuori da git (protocollo §2 punto 3 bis); può essere un falso positivo"
+    }
+   ]
+  },
+  {
+   "file": "dossier_files.json",
+   "index": 153,
+   "fn": "credenziale_in_prove",
+   "result": [
+    {
+     "controllo": "credenziale-in-prove",
+     "progetto": "p",
+     "dove": ".regia/prove/7/token.txt",
+     "testo": "sembra una credenziale",
+     "perche": "nome token*; contenuto sk-: le prove delicate restano fuori da git (protocollo §2 punto 3 bis); può essere un falso positivo"
+    }
+   ]
+  },
+  {
+   "file": "dossier_files.json",
+   "index": 154,
+   "fn": "credenziale_in_prove",
+   "result": [
+    {
+     "controllo": "credenziale-in-prove",
+     "progetto": "p",
+     "dove": ".regia/prove/7/nota.txt",
+     "testo": "sembra una credenziale",
+     "perche": "contenuto -----BEGIN … PRIVATE KEY-----; contenuto ghp_; contenuto sk-: le prove delicate restano fuori da git (protocollo §2 punto 3 bis); può essere un falso positivo"
+    }
+   ]
+  },
+  {
+   "file": "dossier_files.json",
+   "index": 155,
+   "fn": "credenziale_in_prove",
+   "result": [
+    {
+     "controllo": "credenziale-in-prove",
+     "progetto": "p",
+     "dove": ".regia/prove/7/b.txt",
+     "testo": "sembra una credenziale",
+     "perche": "contenuto sk-: le prove delicate restano fuori da git (protocollo §2 punto 3 bis); può essere un falso positivo"
+    },
+    {
+     "controllo": "credenziale-in-prove",
+     "progetto": "p",
+     "dove": ".regia/prove/7/a.pem",
+     "testo": "sembra una credenziale",
+     "perche": "nome *.pem: le prove delicate restano fuori da git (protocollo §2 punto 3 bis); può essere un falso positivo"
+    }
+   ]
+  },
+  {
+   "file": "dossier_files.json",
+   "index": 156,
+   "fn": "credenziale_in_prove",
+   "result": []
+  },
+  {
+   "file": "dossier_files.json",
+   "index": 157,
+   "fn": "credenziale_in_prove",
+   "result": []
+  },
+  {
+   "file": "dossier_files.json",
+   "index": 158,
+   "fn": "credenziale_in_prove",
+   "result": [
+    {
+     "controllo": "credenziale-in-prove",
+     "progetto": "p",
+     "dove": ".regia/prove/7/cert.pfx",
+     "testo": "sembra una credenziale",
+     "perche": "nome *.pfx: le prove delicate restano fuori da git (protocollo §2 punto 3 bis); può essere un falso positivo"
+    }
+   ]
+  },
+  {
+   "file": "dossier_files.json",
+   "index": 159,
+   "fn": "credenziale_in_prove",
+   "result": [
+    {
+     "controllo": "credenziale-in-prove",
+     "progetto": "p",
+     "dove": ".regia/prove/7/nota.txt",
+     "testo": "sembra una credenziale",
+     "perche": "contenuto ghp_: le prove delicate restano fuori da git (protocollo §2 punto 3 bis); può essere un falso positivo"
+    }
+   ]
+  },
+  {
+   "file": "dossier_files.json",
+   "index": 160,
+   "fn": "credenziale_in_prove",
+   "result": []
+  },
+  {
+   "file": "dossier_files.json",
+   "index": 161,
+   "fn": "credenziale_in_prove",
+   "result": [
+    {
+     "controllo": "credenziale-in-prove",
+     "progetto": "p",
+     "dove": ".regia/prove/7/nota.txt",
+     "testo": "sembra una credenziale",
+     "perche": "contenuto ghp_: le prove delicate restano fuori da git (protocollo §2 punto 3 bis); può essere un falso positivo"
+    }
+   ]
+  },
+  {
+   "file": "dossier_files.json",
+   "index": 162,
+   "fn": "credenziale_in_prove",
+   "result": []
+  },
+  {
+   "file": "dossier_files.json",
+   "index": 163,
+   "fn": "credenziale_in_prove",
+   "result": []
+  },
+  {
+   "file": "dossier_files.json",
+   "index": 164,
+   "fn": "credenziale_in_prove",
+   "result": [
+    {
+     "controllo": "credenziale-in-prove",
+     "progetto": "p",
+     "dove": ".regia/prove/7/token.txt",
+     "testo": "sembra una credenziale",
+     "perche": "nome token*: le prove delicate restano fuori da git (protocollo §2 punto 3 bis); può essere un falso positivo"
+    }
+   ]
+  },
+  {
+   "file": "dossier_files.json",
+   "index": 165,
+   "fn": "credenziale_in_prove",
+   "result": [
+    {
+     "controllo": "credenziale-in-prove",
+     "progetto": "p",
+     "dove": ".regia/prove/7/nota.txt",
+     "testo": "sembra una credenziale",
+     "perche": "contenuto ghp_: le prove delicate restano fuori da git (protocollo §2 punto 3 bis); può essere un falso positivo"
+    }
+   ]
+  },
+  {
+   "file": "dossier_files.json",
+   "index": 166,
+   "fn": "harness_dossier",
+   "result": [
+    {
+     "controllo": "harness-mancante",
+     "progetto": "p",
+     "dove": "AGENTS.md",
+     "testo": "AGENTS.md",
+     "perche": "il dossier non ha AGENTS.md: una sessione che parte da un clone non sa dove stanno piano e stato (agents-md.md §6)"
+    }
+   ]
+  },
+  {
+   "file": "dossier_files.json",
+   "index": 167,
+   "fn": "harness_dossier",
+   "result": [
+    {
+     "controllo": "harness-claude-md",
+     "progetto": "p",
+     "dove": "CLAUDE.md",
+     "testo": "CLAUDE.md",
+     "perche": "il dossier non ha CLAUDE.md: Claude non carica AGENTS.md da solo, serve la riga @AGENTS.md (agents-md.md §2)"
+    }
+   ]
+  },
+  {
+   "file": "dossier_files.json",
+   "index": 168,
+   "fn": "harness_dossier",
+   "result": [
+    {
+     "controllo": "harness-mancante",
+     "progetto": "p",
+     "dove": "AGENTS.md",
+     "testo": "AGENTS.md",
+     "perche": "il dossier non ha AGENTS.md: una sessione che parte da un clone non sa dove stanno piano e stato (agents-md.md §6)"
+    },
+    {
+     "controllo": "harness-claude-md",
+     "progetto": "p",
+     "dove": "CLAUDE.md",
+     "testo": "CLAUDE.md",
+     "perche": "il dossier non ha CLAUDE.md: Claude non carica AGENTS.md da solo, serve la riga @AGENTS.md (agents-md.md §2)"
+    }
+   ]
+  },
+  {
+   "file": "dossier_files.json",
+   "index": 169,
+   "fn": "harness_dossier",
+   "result": [
+    {
+     "controllo": "harness-claude-md",
+     "progetto": "p",
+     "dove": "CLAUDE.md",
+     "testo": "# Istruzioni",
+     "perche": "CLAUDE.md del dossier non è la sola riga @AGENTS.md (agents-md.md §2)"
+    }
+   ]
+  },
+  {
+   "file": "dossier_files.json",
+   "index": 170,
+   "fn": "harness_dossier",
+   "result": [
+    {
+     "controllo": "harness-claude-md",
+     "progetto": "p",
+     "dove": "CLAUDE.md",
+     "testo": "@AGENTS.md",
+     "perche": "CLAUDE.md del dossier non è la sola riga @AGENTS.md (agents-md.md §2)"
+    }
+   ]
+  },
+  {
+   "file": "dossier_files.json",
+   "index": 171,
+   "fn": "harness_dossier",
+   "result": [
+    {
+     "controllo": "harness-claude-md",
+     "progetto": "p",
+     "dove": "CLAUDE.md",
+     "testo": "@agents.md",
+     "perche": "CLAUDE.md del dossier non è la sola riga @AGENTS.md (agents-md.md §2)"
+    }
+   ]
+  },
+  {
+   "file": "dossier_files.json",
+   "index": 172,
+   "fn": "harness_dossier",
+   "result": [
+    {
+     "controllo": "harness-claude-md",
+     "progetto": "p",
+     "dove": "CLAUDE.md",
+     "testo": "(vuoto)",
+     "perche": "CLAUDE.md del dossier non è la sola riga @AGENTS.md (agents-md.md §2)"
+    }
+   ]
+  },
+  {
+   "file": "dossier_files.json",
+   "index": 173,
+   "fn": "harness_dossier",
+   "result": [
+    {
+     "controllo": "harness-claude-md",
+     "progetto": "p",
+     "dove": "CLAUDE.md",
+     "testo": "(vuoto)",
+     "perche": "CLAUDE.md del dossier non è la sola riga @AGENTS.md (agents-md.md §2)"
+    }
+   ]
+  },
+  {
+   "file": "dossier_files.json",
+   "index": 174,
+   "fn": "harness_dossier",
+   "result": [
+    {
+     "controllo": "harness-claude-md",
+     "progetto": "p",
+     "dove": "CLAUDE.md",
+     "testo": "@AGENTS.md",
+     "perche": "CLAUDE.md del dossier non è la sola riga @AGENTS.md (agents-md.md §2)"
+    }
+   ]
+  },
+  {
+   "file": "dossier_files.json",
+   "index": 175,
+   "fn": "harness_dossier",
+   "result": [
+    {
+     "controllo": "harness-claude-md",
+     "progetto": "p",
+     "dove": "CLAUDE.md",
+     "testo": "Leggi molte parole molte parole molte parole molte parole molte parole molte parole molte parole molte parole molte parole molte parole molte parole molte parole…",
+     "perche": "CLAUDE.md del dossier non è la sola riga @AGENTS.md (agents-md.md §2)"
+    }
+   ]
+  },
+  {
+   "file": "dossier_files.json",
+   "index": 176,
+   "fn": "harness_dossier",
+   "result": []
+  },
+  {
+   "file": "dossier_files.json",
+   "index": 177,
+   "fn": "harness_dossier",
+   "result": []
+  },
+  {
+   "file": "dossier_files.json",
+   "index": 178,
+   "fn": "harness_dossier",
+   "result": []
+  },
+  {
+   "file": "dossier_files.json",
+   "index": 179,
+   "fn": "harness_dossier",
+   "result": []
+  },
+  {
+   "file": "dossier_files.json",
+   "index": 180,
+   "fn": "harness_dossier",
+   "result": []
+  },
+  {
+   "file": "dossier_files.json",
+   "index": 181,
+   "fn": "harness_dossier",
+   "result": []
+  },
+  {
+   "file": "dossier_files.json",
+   "index": 182,
+   "fn": "harness_dossier",
+   "result": [
+    {
+     "controllo": "harness-percorso",
+     "progetto": "p",
+     "dove": "AGENTS.md:4",
+     "testo": "tools",
+     "perche": "il percorso citato non esiste: il file lo cita ancora e il materiale non c'è più (o non c'è ancora); può essere un falso positivo (un file fuori da git, una cartella di un altro repo)"
+    },
+    {
+     "controllo": "harness-percorso",
+     "progetto": "p",
+     "dove": "AGENTS.md:4",
+     "testo": "src/main.rs",
+     "perche": "il percorso citato non esiste: il file lo cita ancora e il materiale non c'è più (o non c'è ancora); può essere un falso positivo (un file fuori da git, una cartella di un altro repo)"
+    },
+    {
+     "controllo": "harness-percorso",
+     "progetto": "p",
+     "dove": "AGENTS.md:5",
+     "testo": "a/b.md",
+     "perche": "il percorso citato non esiste: il file lo cita ancora e il materiale non c'è più (o non c'è ancora); può essere un falso positivo (un file fuori da git, una cartella di un altro repo)"
+    }
+   ]
+  },
+  {
+   "file": "dossier_files.json",
+   "index": 183,
+   "fn": "harness_dossier",
+   "result": []
+  },
+  {
+   "file": "dossier_files.json",
+   "index": 184,
+   "fn": "harness_dossier",
+   "result": [
+    {
+     "controllo": "harness-mancante",
+     "progetto": "p",
+     "dove": "AGENTS.md",
+     "testo": "AGENTS.md",
+     "perche": "il dossier non ha AGENTS.md: una sessione che parte da un clone non sa dove stanno piano e stato (agents-md.md §6)"
+    }
+   ]
+  },
+  {
+   "file": "dossier_files.json",
+   "index": 185,
+   "fn": "harness_dossier",
+   "result": [
+    {
+     "controllo": "harness-percorso",
+     "progetto": "p",
+     "dove": "AGENTS.md:1",
+     "testo": "AGENTS.md",
+     "perche": "il percorso citato non esiste: il file lo cita ancora e il materiale non c'è più (o non c'è ancora); può essere un falso positivo (un file fuori da git, una cartella di un altro repo)"
+    },
+    {
+     "controllo": "harness-percorso",
+     "progetto": "p",
+     "dove": "AGENTS.md:1",
+     "testo": "docs/a.md",
+     "perche": "il percorso citato non esiste: il file lo cita ancora e il materiale non c'è più (o non c'è ancora); può essere un falso positivo (un file fuori da git, una cartella di un altro repo)"
+    },
+    {
+     "controllo": "harness-percorso",
+     "progetto": "p",
+     "dove": "AGENTS.md:1",
+     "testo": "src",
+     "perche": "il percorso citato non esiste: il file lo cita ancora e il materiale non c'è più (o non c'è ancora); può essere un falso positivo (un file fuori da git, una cartella di un altro repo)"
+    },
+    {
+     "controllo": "harness-percorso",
+     "progetto": "p",
+     "dove": "AGENTS.md:1",
+     "testo": "x/y.rs",
+     "perche": "il percorso citato non esiste: il file lo cita ancora e il materiale non c'è più (o non c'è ancora); può essere un falso positivo (un file fuori da git, una cartella di un altro repo)"
+    },
+    {
+     "controllo": "harness-percorso",
+     "progetto": "p",
+     "dove": "AGENTS.md:1",
+     "testo": "a/b.py",
+     "perche": "il percorso citato non esiste: il file lo cita ancora e il materiale non c'è più (o non c'è ancora); può essere un falso positivo (un file fuori da git, una cartella di un altro repo)"
+    },
+    {
+     "controllo": "harness-percorso",
+     "progetto": "p",
+     "dove": "AGENTS.md:1",
+     "testo": "a/c.md",
+     "perche": "il percorso citato non esiste: il file lo cita ancora e il materiale non c'è più (o non c'è ancora); può essere un falso positivo (un file fuori da git, una cartella di un altro repo)"
+    },
+    {
+     "controllo": "harness-percorso",
+     "progetto": "p",
+     "dove": "AGENTS.md:1",
+     "testo": "a/d.md",
+     "perche": "il percorso citato non esiste: il file lo cita ancora e il materiale non c'è più (o non c'è ancora); può essere un falso positivo (un file fuori da git, una cartella di un altro repo)"
+    },
+    {
+     "controllo": "harness-percorso",
+     "progetto": "p",
+     "dove": "AGENTS.md:1",
+     "testo": "e.md",
+     "perche": "il percorso citato non esiste: il file lo cita ancora e il materiale non c'è più (o non c'è ancora); può essere un falso positivo (un file fuori da git, una cartella di un altro repo)"
+    },
+    {
+     "controllo": "harness-percorso",
+     "progetto": "p",
+     "dove": "AGENTS.md:1",
+     "testo": ".github/workflows/ci.yml",
+     "perche": "il percorso citato non esiste: il file lo cita ancora e il materiale non c'è più (o non c'è ancora); può essere un falso positivo (un file fuori da git, una cartella di un altro repo)"
+    },
+    {
+     "controllo": "harness-percorso",
+     "progetto": "p",
+     "dove": "AGENTS.md:1",
+     "testo": "Cargo.lock",
+     "perche": "il percorso citato non esiste: il file lo cita ancora e il materiale non c'è più (o non c'è ancora); può essere un falso positivo (un file fuori da git, una cartella di un altro repo)"
+    },
+    {
+     "controllo": "harness-percorso",
+     "progetto": "p",
+     "dove": "AGENTS.md:1",
+     "testo": "file.PY",
+     "perche": "il percorso citato non esiste: il file lo cita ancora e il materiale non c'è più (o non c'è ancora); può essere un falso positivo (un file fuori da git, una cartella di un altro repo)"
+    },
+    {
+     "controllo": "harness-percorso",
+     "progetto": "p",
+     "dove": "AGENTS.md:1",
+     "testo": "x.tex",
+     "perche": "il percorso citato non esiste: il file lo cita ancora e il materiale non c'è più (o non c'è ancora); può essere un falso positivo (un file fuori da git, una cartella di un altro repo)"
+    },
+    {
+     "controllo": "harness-percorso",
+     "progetto": "p",
+     "dove": "AGENTS.md:1",
+     "testo": "x.ipynb",
+     "perche": "il percorso citato non esiste: il file lo cita ancora e il materiale non c'è più (o non c'è ancora); può essere un falso positivo (un file fuori da git, una cartella di un altro repo)"
+    },
+    {
+     "controllo": "harness-percorso",
+     "progetto": "p",
+     "dove": "AGENTS.md:1",
+     "testo": "x.sha256",
+     "perche": "il percorso citato non esiste: il file lo cita ancora e il materiale non c'è più (o non c'è ancora); può essere un falso positivo (un file fuori da git, una cartella di un altro repo)"
+    },
+    {
+     "controllo": "harness-percorso",
+     "progetto": "p",
+     "dove": "AGENTS.md:1",
+     "testo": "docs/città.md",
+     "perche": "il percorso citato non esiste: il file lo cita ancora e il materiale non c'è più (o non c'è ancora); può essere un falso positivo (un file fuori da git, una cartella di un altro repo)"
+    },
+    {
+     "controllo": "harness-percorso",
+     "progetto": "p",
+     "dove": "AGENTS.md:1",
+     "testo": "cartella",
+     "perche": "il percorso citato non esiste: il file lo cita ancora e il materiale non c'è più (o non c'è ancora); può essere un falso positivo (un file fuori da git, una cartella di un altro repo)"
+    },
+    {
+     "controllo": "harness-percorso",
+     "progetto": "p",
+     "dove": "AGENTS.md:1",
+     "testo": "f/g.md",
+     "perche": "il percorso citato non esiste: il file lo cita ancora e il materiale non c'è più (o non c'è ancora); può essere un falso positivo (un file fuori da git, una cartella di un altro repo)"
+    }
+   ]
+  },
+  {
+   "file": "dossier_files.json",
+   "index": 186,
+   "fn": "harness_dossier",
+   "result": []
+  },
+  {
+   "file": "dossier_files.json",
+   "index": 187,
+   "fn": "harness_dossier",
+   "result": [
+    {
+     "controllo": "harness-percorso",
+     "progetto": "p",
+     "dove": "AGENTS.md:1",
+     "testo": "a/uno.md",
+     "perche": "il percorso citato non esiste: il file lo cita ancora e il materiale non c'è più (o non c'è ancora); può essere un falso positivo (un file fuori da git, una cartella di un altro repo)"
+    },
+    {
+     "controllo": "harness-percorso",
+     "progetto": "p",
+     "dove": "AGENTS.md:5",
+     "testo": "a/tre.md",
+     "perche": "il percorso citato non esiste: il file lo cita ancora e il materiale non c'è più (o non c'è ancora); può essere un falso positivo (un file fuori da git, una cartella di un altro repo)"
+    },
+    {
+     "controllo": "harness-percorso",
+     "progetto": "p",
+     "dove": "AGENTS.md:11",
+     "testo": "a/sei.md",
+     "perche": "il percorso citato non esiste: il file lo cita ancora e il materiale non c'è più (o non c'è ancora); può essere un falso positivo (un file fuori da git, una cartella di un altro repo)"
+    }
+   ]
+  },
+  {
+   "file": "dossier_files.json",
+   "index": 188,
+   "fn": "harness_dossier",
+   "result": [
+    {
+     "controllo": "harness-percorso",
+     "progetto": "p",
+     "dove": "AGENTS.md:1",
+     "testo": "a/uno.md",
+     "perche": "il percorso citato non esiste: il file lo cita ancora e il materiale non c'è più (o non c'è ancora); può essere un falso positivo (un file fuori da git, una cartella di un altro repo)"
+    }
+   ]
+  },
+  {
+   "file": "dossier_files.json",
+   "index": 189,
+   "fn": "harness_dossier",
+   "result": [
+    {
+     "controllo": "harness-percorso",
+     "progetto": "p",
+     "dove": "AGENTS.md:4",
+     "testo": "a/fuori.md",
+     "perche": "il percorso citato non esiste: il file lo cita ancora e il materiale non c'è più (o non c'è ancora); può essere un falso positivo (un file fuori da git, una cartella di un altro repo)"
+    }
+   ]
+  },
+  {
+   "file": "dossier_files.json",
+   "index": 190,
+   "fn": "harness_prodotto",
+   "result": [
+    {
+     "controllo": "harness-mancante",
+     "progetto": "p",
+     "dove": "esempio/motore:AGENTS.md",
+     "testo": "AGENTS.md",
+     "perche": "il prodotto non ha AGENTS.md: una sessione che parte dal prodotto non ne carica nessuno (agents-md.md §6)"
+    }
+   ]
+  },
+  {
+   "file": "dossier_files.json",
+   "index": 191,
+   "fn": "harness_prodotto",
+   "result": [
+    {
+     "controllo": "harness-mancante",
+     "progetto": "p",
+     "dove": "esempio/motore:AGENTS.md",
+     "testo": "AGENTS.md",
+     "perche": "il prodotto non ha AGENTS.md: una sessione che parte dal prodotto non ne carica nessuno (agents-md.md §6)"
+    }
+   ]
+  },
+  {
+   "file": "dossier_files.json",
+   "index": 192,
+   "fn": "harness_prodotto",
+   "result": [
+    {
+     "controllo": "harness-percorso",
+     "progetto": "p",
+     "dove": "esempio/motore:AGENTS.md:3",
+     "testo": "docs/regole.md",
+     "perche": "il percorso citato non esiste: il file lo cita ancora e il materiale non c'è più (o non c'è ancora); può essere un falso positivo (un file fuori da git, una cartella di un altro repo)"
+    }
+   ]
+  },
+  {
+   "file": "dossier_files.json",
+   "index": 193,
+   "fn": "harness_prodotto",
+   "result": [
+    {
+     "controllo": "harness-stantio",
+     "progetto": "p",
+     "dove": "esempio/motore:AGENTS.md",
+     "testo": "Decisione DEC-007: si riconferma la riga di AGENTS.md:12 sui test lenti; resta com'è.",
+     "perche": ".regia/decisioni.md:4 (2026-11-20) è una decisione che cambia una regola del prodotto; l'ultimo commit di AGENTS.md è del 2026-11-10: la riga potrebbe essere falsa (agents-md.md §7, evento 1); può essere un falso positivo"
+    }
+   ]
+  },
+  {
+   "file": "dossier_files.json",
+   "index": 194,
+   "fn": "harness_prodotto",
+   "result": []
+  },
+  {
+   "file": "dossier_files.json",
+   "index": 195,
+   "fn": "harness_prodotto",
+   "result": []
+  },
+  {
+   "file": "dossier_files.json",
+   "index": 196,
+   "fn": "harness_prodotto",
+   "result": []
+  },
+  {
+   "file": "dossier_files.json",
+   "index": 197,
+   "fn": "harness_prodotto",
+   "result": [
+    {
+     "controllo": "harness-stantio",
+     "progetto": "p",
+     "dove": "esempio/motore:AGENTS.md",
+     "testo": "Per MOTORE il divieto di scrivere in tmp.",
+     "perche": ".regia/decisioni.md:2 (2026-11-21) è una decisione che cambia una regola del prodotto (più 1 dopo l'ultimo commit); l'ultimo commit di AGENTS.md è del 2026-11-01: la riga potrebbe essere falsa (agents-md.md §7, evento 1); può essere un falso positivo"
+    }
+   ]
+  },
+  {
+   "file": "dossier_files.json",
+   "index": 198,
+   "fn": "harness_prodotto",
+   "result": [
+    {
+     "controllo": "harness-stantio",
+     "progetto": "p",
+     "dove": "esempio/motore:AGENTS.md",
+     "testo": "Per MOTORE il divieto di scrivere in tmp.",
+     "perche": ".regia/decisioni.md:2 (2026-11-21) è una decisione che cambia una regola del prodotto (più 1 dopo l'ultimo commit); l'ultimo commit di AGENTS.md è del 2026-11-01: la riga potrebbe essere falsa (agents-md.md §7, evento 1); può essere un falso positivo"
+    }
+   ]
+  },
+  {
+   "file": "dossier_files.json",
+   "index": 199,
+   "fn": "harness_prodotto",
+   "result": [
+    {
+     "controllo": "harness-stantio",
+     "progetto": "p",
+     "dove": "esempio/motore-2:AGENTS.md",
+     "testo": "Il motore-2 cambia la policy dei log.",
+     "perche": ".regia/decisioni.md:3 (2026-11-22) è una decisione che cambia una regola del prodotto; l'ultimo commit di AGENTS.md è del 2026-11-01: la riga potrebbe essere falsa (agents-md.md §7, evento 1); può essere un falso positivo"
+    }
+   ]
+  },
+  {
+   "file": "dossier_files.json",
+   "index": 200,
+   "fn": "harness_prodotto",
+   "result": [
+    {
+     "controllo": "harness-stantio",
+     "progetto": "p",
+     "dove": "esempio/motore:AGENTS.md",
+     "testo": "motore: vietato il push forzato.",
+     "perche": ".regia/decisioni.md:2 (2026-11-15) è una decisione che cambia una regola del prodotto (più 3 dopo l'ultimo commit); l'ultimo commit di AGENTS.md è del 2026-11-10: la riga potrebbe essere falsa (agents-md.md §7, evento 1); può essere un falso positivo"
+    }
+   ]
+  },
+  {
+   "file": "dossier_files.json",
+   "index": 201,
+   "fn": "harness_prodotto",
+   "result": []
+  },
+  {
+   "file": "dossier_files.json",
+   "index": 202,
+   "fn": "harness_prodotto",
+   "result": []
+  },
+  {
+   "file": "dossier_files.json",
+   "index": 203,
+   "fn": "harness_prodotto",
+   "result": [
+    {
+     "controllo": "harness-stantio",
+     "progetto": "p",
+     "dove": "esempio/motore:AGENTS.md",
+     "testo": "motore: una regola che sostituisce la vecchia.",
+     "perche": ".regia/decisioni-2026-10.md:1 (2026-10-30) è una decisione che cambia una regola del prodotto; l'ultimo commit di AGENTS.md è del 2026-10-20: la riga potrebbe essere falsa (agents-md.md §7, evento 1); può essere un falso positivo"
+    }
+   ]
+  },
+  {
+   "file": "dossier_files.json",
+   "index": 204,
+   "fn": "harness_prodotto",
+   "result": [
+    {
+     "controllo": "harness-stantio",
+     "progetto": "p",
+     "dove": "esempio/motore:AGENTS.md",
+     "testo": "motore senza una parola - un figlio con un vincolo",
+     "perche": ".regia/decisioni.md:6 (2026-11-22) è una decisione che cambia una regola del prodotto (più 1 dopo l'ultimo commit); l'ultimo commit di AGENTS.md è del 2026-11-01: la riga potrebbe essere falsa (agents-md.md §7, evento 1); può essere un falso positivo"
+    }
+   ]
+  },
+  {
+   "file": "dossier_files.json",
+   "index": 205,
+   "fn": "harness_prodotto",
+   "result": []
+  },
+  {
+   "file": "dossier_files.json",
+   "index": 206,
+   "fn": "harness_prodotto",
+   "result": []
+  },
+  {
+   "file": "dossier_files.json",
+   "index": 207,
+   "fn": "harness_prodotto",
+   "result": [
+    {
+     "controllo": "harness-stantio",
+     "progetto": "p",
+     "dove": "esempio/motore:AGENTS.md",
+     "testo": "motore: le regole cambiano",
+     "perche": ".regia/decisioni.md:1 (2026-11-20) è una decisione che cambia una regola del prodotto; l'ultimo commit di AGENTS.md è del 2026-11-01: la riga potrebbe essere falsa (agents-md.md §7, evento 1); può essere un falso positivo"
+    }
+   ]
+  },
+  {
+   "file": "dossier_files.json",
+   "index": 208,
+   "fn": "harness_prodotto",
+   "result": []
+  },
+  {
+   "file": "dossier_files.json",
+   "index": 209,
+   "fn": "harness_prodotto",
+   "result": [
+    {
+     "controllo": "harness-stantio",
+     "progetto": "p",
+     "dove": "esempio/motore:AGENTS.md",
+     "testo": "motore: ignoriamo il vecchio",
+     "perche": ".regia/decisioni.md:1 (2026-11-20) è una decisione che cambia una regola del prodotto; l'ultimo commit di AGENTS.md è del 2026-11-01: la riga potrebbe essere falsa (agents-md.md §7, evento 1); può essere un falso positivo"
+    }
+   ]
+  },
+  {
+   "file": "dossier_files.json",
+   "index": 210,
+   "fn": "harness_prodotto",
+   "result": [
+    {
+     "controllo": "harness-stantio",
+     "progetto": "p",
+     "dove": "esempio/motore:AGENTS.md",
+     "testo": "motore: da ora così",
+     "perche": ".regia/decisioni.md:1 (2026-11-20) è una decisione che cambia una regola del prodotto; l'ultimo commit di AGENTS.md è del 2026-11-01: la riga potrebbe essere falsa (agents-md.md §7, evento 1); può essere un falso positivo"
+    }
+   ]
+  },
+  {
+   "file": "dossier_files.json",
+   "index": 211,
+   "fn": "harness_prodotto",
+   "result": [
+    {
+     "controllo": "harness-stantio",
+     "progetto": "p",
+     "dove": "esempio/motore:AGENTS.md",
+     "testo": "motore: il vincolo dei tempi",
+     "perche": ".regia/decisioni.md:1 (2026-11-20) è una decisione che cambia una regola del prodotto; l'ultimo commit di AGENTS.md è del 2026-11-01: la riga potrebbe essere falsa (agents-md.md §7, evento 1); può essere un falso positivo"
+    }
+   ]
+  },
+  {
+   "file": "dossier_files.json",
+   "index": 212,
+   "fn": "harness_prodotto",
+   "result": [
+    {
+     "controllo": "harness-stantio",
+     "progetto": "p",
+     "dove": "esempio/motore:AGENTS.md",
+     "testo": "motore: una decisione presa",
+     "perche": ".regia/decisioni.md:1 (2026-11-20) è una decisione che cambia una regola del prodotto; l'ultimo commit di AGENTS.md è del 2026-11-01: la riga potrebbe essere falsa (agents-md.md §7, evento 1); può essere un falso positivo"
+    }
+   ]
+  },
+  {
+   "file": "dossier_files.json",
+   "index": 213,
+   "fn": "harness_prodotto",
+   "result": [
+    {
+     "controllo": "harness-stantio",
+     "progetto": "p",
+     "dove": "esempio/motore:AGENTS.md",
+     "testo": "motore: le decisioni prese",
+     "perche": ".regia/decisioni.md:1 (2026-11-20) è una decisione che cambia una regola del prodotto; l'ultimo commit di AGENTS.md è del 2026-11-01: la riga potrebbe essere falsa (agents-md.md §7, evento 1); può essere un falso positivo"
+    }
+   ]
+  },
+  {
+   "file": "dossier_files.json",
+   "index": 214,
+   "fn": "harness_prodotto",
+   "result": [
+    {
+     "controllo": "harness-stantio",
+     "progetto": "p",
+     "dove": "esempio/motore:AGENTS.md",
+     "testo": "motore: la Decisione: sì",
+     "perche": ".regia/decisioni.md:1 (2026-11-20) è una decisione che cambia una regola del prodotto; l'ultimo commit di AGENTS.md è del 2026-11-01: la riga potrebbe essere falsa (agents-md.md §7, evento 1); può essere un falso positivo"
+    }
+   ]
+  },
+  {
+   "file": "dossier_files.json",
+   "index": 215,
+   "fn": "harness_prodotto",
+   "result": [
+    {
+     "controllo": "harness-stantio",
+     "progetto": "p",
+     "dove": "esempio/motore:AGENTS.md",
+     "testo": "motore: un invariante",
+     "perche": ".regia/decisioni.md:1 (2026-11-20) è una decisione che cambia una regola del prodotto; l'ultimo commit di AGENTS.md è del 2026-11-01: la riga potrebbe essere falsa (agents-md.md §7, evento 1); può essere un falso positivo"
+    }
+   ]
+  },
+  {
+   "file": "dossier_files.json",
+   "index": 216,
+   "fn": "harness_prodotto",
+   "result": [
+    {
+     "controllo": "harness-stantio",
+     "progetto": "p",
+     "dove": "esempio/motore:AGENTS.md",
+     "testo": "motore: DEC-12 conferma",
+     "perche": ".regia/decisioni.md:1 (2026-11-20) è una decisione che cambia una regola del prodotto; l'ultimo commit di AGENTS.md è del 2026-11-01: la riga potrebbe essere falsa (agents-md.md §7, evento 1); può essere un falso positivo"
+    }
+   ]
+  },
+  {
+   "file": "dossier_files.json",
+   "index": 217,
+   "fn": "harness_prodotto",
+   "result": [
+    {
+     "controllo": "harness-stantio",
+     "progetto": "p",
+     "dove": "esempio/motore:AGENTS.md",
+     "testo": "motore: la policy",
+     "perche": ".regia/decisioni.md:1 (2026-11-20) è una decisione che cambia una regola del prodotto; l'ultimo commit di AGENTS.md è del 2026-11-01: la riga potrebbe essere falsa (agents-md.md §7, evento 1); può essere un falso positivo"
+    }
+   ]
+  },
+  {
+   "file": "dossier_files.json",
+   "index": 218,
+   "fn": "harness_prodotto",
+   "result": [
+    {
+     "controllo": "harness-stantio",
+     "progetto": "p",
+     "dove": "esempio/motore:AGENTS.md",
+     "testo": "motore: sostituisce",
+     "perche": ".regia/decisioni.md:1 (2026-11-20) è una decisione che cambia una regola del prodotto; l'ultimo commit di AGENTS.md è del 2026-11-01: la riga potrebbe essere falsa (agents-md.md §7, evento 1); può essere un falso positivo"
+    }
+   ]
+  },
+  {
+   "file": "dossier_files.json",
+   "index": 219,
+   "fn": "harness_prodotto",
+   "result": [
+    {
+     "controllo": "harness-stantio",
+     "progetto": "p",
+     "dove": "esempio/motore:AGENTS.md",
+     "testo": "motore: riconfermato",
+     "perche": ".regia/decisioni.md:1 (2026-11-20) è una decisione che cambia una regola del prodotto; l'ultimo commit di AGENTS.md è del 2026-11-01: la riga potrebbe essere falsa (agents-md.md §7, evento 1); può essere un falso positivo"
+    }
+   ]
+  },
+  {
+   "file": "dossier_files.json",
+   "index": 220,
+   "fn": "harness_prodotto",
+   "result": [
+    {
+     "controllo": "harness-stantio",
+     "progetto": "p",
+     "dove": "esempio/motore:AGENTS.md",
+     "testo": "motore: vietano",
+     "perche": ".regia/decisioni.md:1 (2026-11-20) è una decisione che cambia una regola del prodotto; l'ultimo commit di AGENTS.md è del 2026-11-01: la riga potrebbe essere falsa (agents-md.md §7, evento 1); può essere un falso positivo"
+    }
+   ]
+  },
+  {
+   "file": "dossier_files.json",
+   "index": 221,
+   "fn": "harness_prodotto",
+   "result": []
+  },
+  {
+   "file": "dossier_files.json",
+   "index": 222,
+   "fn": "harness_prodotto",
+   "result": [
+    {
+     "controllo": "harness-stantio",
+     "progetto": "p",
+     "dove": "esempio/motore:AGENTS.md",
+     "testo": "motore: regola",
+     "perche": ".regia/decisioni.md:1 (2026-11-20) è una decisione che cambia una regola del prodotto; l'ultimo commit di AGENTS.md è del 2026-11-01: la riga potrebbe essere falsa (agents-md.md §7, evento 1); può essere un falso positivo"
+    }
+   ]
+  },
+  {
+   "file": "dossier_files.json",
+   "index": 223,
+   "fn": "harness_prodotto",
+   "result": []
+  },
+  {
+   "file": "dossier_files.json",
+   "index": 224,
+   "fn": "controlla_progetto",
+   "result": [
+    {
+     "controllo": "percorso-assoluto",
+     "progetto": "p",
+     "dove": ".regia/report/2026-12-01-42-x.md:4",
+     "testo": "C:\\Utenti\\x\\a.md",
+     "perche": "percorso assoluto: contratti.md, Riferimenti"
+    },
+    {
+     "controllo": "report-campi",
+     "progetto": "p",
+     "dove": ".regia/report/2026-12-01-42-x.md:1",
+     "testo": "manca «task»",
+     "perche": "campo obbligatorio di ogni report (contratti.md, «Report del worker»)"
+    },
+    {
+     "controllo": "report-campi",
+     "progetto": "p",
+     "dove": ".regia/report/2026-12-01-42-x.md:1",
+     "testo": "manca «riassunto»",
+     "perche": "campo obbligatorio di ogni report (contratti.md, «Report del worker»)"
+    },
+    {
+     "controllo": "report-campi",
+     "progetto": "p",
+     "dove": ".regia/report/2026-12-01-42-x.md:1",
+     "testo": "manca «round»",
+     "perche": "campo obbligatorio di ogni report (contratti.md, «Report del worker»)"
+    },
+    {
+     "controllo": "report-campi",
+     "progetto": "p",
+     "dove": ".regia/report/2026-12-01-42-x.md:1",
+     "testo": "manca «sottoagenti»",
+     "perche": "campo obbligatorio di ogni report (contratti.md, «Report del worker»)"
+    },
+    {
+     "controllo": "report-campi",
+     "progetto": "p",
+     "dove": ".regia/report/2026-12-01-42-x.md:1",
+     "testo": "manca «resta»",
+     "perche": "campo obbligatorio di un report `done` (con `resta: nessuno` se non resta nulla)"
+    },
+    {
+     "controllo": "credenziale-in-prove",
+     "progetto": "p",
+     "dove": ".regia/prove/7/token.txt",
+     "testo": "sembra una credenziale",
+     "perche": "nome token*: le prove delicate restano fuori da git (protocollo §2 punto 3 bis); può essere un falso positivo"
+    },
+    {
+     "controllo": "harness-mancante",
+     "progetto": "p",
+     "dove": "esempio/vuoto:AGENTS.md",
+     "testo": "AGENTS.md",
+     "perche": "il prodotto non ha AGENTS.md: una sessione che parte dal prodotto non ne carica nessuno (agents-md.md §6)"
+    },
+    {
+     "controllo": "harness-claude-md",
+     "progetto": "p",
+     "dove": "CLAUDE.md",
+     "testo": "altro",
+     "perche": "CLAUDE.md del dossier non è la sola riga @AGENTS.md (agents-md.md §2)"
+    },
+    {
+     "controllo": "harness-percorso",
+     "progetto": "p",
+     "dove": "AGENTS.md:1",
+     "testo": "manca/qui.md",
+     "perche": "il percorso citato non esiste: il file lo cita ancora e il materiale non c'è più (o non c'è ancora); può essere un falso positivo (un file fuori da git, una cartella di un altro repo)"
+    },
+    {
+     "controllo": "harness-percorso",
+     "progetto": "p",
+     "dove": "esempio/motore:AGENTS.md:3",
+     "testo": "src/lib.rs",
+     "perche": "il percorso citato non esiste: il file lo cita ancora e il materiale non c'è più (o non c'è ancora); può essere un falso positivo (un file fuori da git, una cartella di un altro repo)"
+    },
+    {
+     "controllo": "harness-percorso",
+     "progetto": "p",
+     "dove": "esempio/motore:AGENTS.md:3",
+     "testo": "docs/regole.md",
+     "perche": "il percorso citato non esiste: il file lo cita ancora e il materiale non c'è più (o non c'è ancora); può essere un falso positivo (un file fuori da git, una cartella di un altro repo)"
+    },
+    {
+     "controllo": "harness-stantio",
+     "progetto": "p",
+     "dove": "esempio/motore:AGENTS.md",
+     "testo": "motore: una regola nuova parola parola parola parola parola parola parola parola parola parola parola parola parola parola parola parola parola parola parola parola parola…",
+     "perche": ".regia/decisioni.md:1 (2026-11-20) è una decisione che cambia una regola del prodotto; l'ultimo commit di AGENTS.md è del 2026-11-01: la riga potrebbe essere falsa (agents-md.md §7, evento 1); può essere un falso positivo"
+    },
+    {
+     "controllo": "decisioni-oltre-tetto",
+     "progetto": "p",
+     "dove": ".regia/decisioni.md",
+     "testo": ".regia/decisioni.md ha 30140 caratteri",
+     "perche": "supera il tetto di 30000: `regia compatta-decisioni --progetto p` sposta le voci più vecchie in un archivio"
+    }
+   ]
+  },
+  {
+   "file": "dossier_files.json",
+   "index": 225,
+   "fn": "controlla_progetto",
+   "result": [
+    {
+     "controllo": "harness-mancante",
+     "progetto": "p",
+     "dove": "esempio/vuoto:AGENTS.md",
+     "testo": "AGENTS.md",
+     "perche": "il prodotto non ha AGENTS.md: una sessione che parte dal prodotto non ne carica nessuno (agents-md.md §6)"
+    },
+    {
+     "controllo": "harness-claude-md",
+     "progetto": "p",
+     "dove": "CLAUDE.md",
+     "testo": "altro",
+     "perche": "CLAUDE.md del dossier non è la sola riga @AGENTS.md (agents-md.md §2)"
+    },
+    {
+     "controllo": "harness-percorso",
+     "progetto": "p",
+     "dove": "AGENTS.md:1",
+     "testo": "manca/qui.md",
+     "perche": "il percorso citato non esiste: il file lo cita ancora e il materiale non c'è più (o non c'è ancora); può essere un falso positivo (un file fuori da git, una cartella di un altro repo)"
+    },
+    {
+     "controllo": "harness-percorso",
+     "progetto": "p",
+     "dove": "esempio/motore:AGENTS.md:3",
+     "testo": "src/lib.rs",
+     "perche": "il percorso citato non esiste: il file lo cita ancora e il materiale non c'è più (o non c'è ancora); può essere un falso positivo (un file fuori da git, una cartella di un altro repo)"
+    },
+    {
+     "controllo": "harness-percorso",
+     "progetto": "p",
+     "dove": "esempio/motore:AGENTS.md:3",
+     "testo": "docs/regole.md",
+     "perche": "il percorso citato non esiste: il file lo cita ancora e il materiale non c'è più (o non c'è ancora); può essere un falso positivo (un file fuori da git, una cartella di un altro repo)"
+    },
+    {
+     "controllo": "harness-stantio",
+     "progetto": "p",
+     "dove": "esempio/motore:AGENTS.md",
+     "testo": "motore: una regola nuova parola parola parola parola parola parola parola parola parola parola parola parola parola parola parola parola parola parola parola parola parola…",
+     "perche": ".regia/decisioni.md:1 (2026-11-20) è una decisione che cambia una regola del prodotto; l'ultimo commit di AGENTS.md è del 2026-11-01: la riga potrebbe essere falsa (agents-md.md §7, evento 1); può essere un falso positivo"
+    },
+    {
+     "controllo": "decisioni-oltre-tetto",
+     "progetto": "p",
+     "dove": ".regia/decisioni.md",
+     "testo": ".regia/decisioni.md ha 30140 caratteri",
+     "perche": "supera il tetto di 30000: `regia compatta-decisioni --progetto p` sposta le voci più vecchie in un archivio"
+    }
+   ]
+  },
+  {
+   "file": "dossier_files.json",
+   "index": 226,
+   "fn": "controlla_progetto",
+   "result": [
+    {
+     "controllo": "harness-mancante",
+     "progetto": "p",
+     "dove": "esempio/vuoto:AGENTS.md",
+     "testo": "AGENTS.md",
+     "perche": "il prodotto non ha AGENTS.md: una sessione che parte dal prodotto non ne carica nessuno (agents-md.md §6)"
+    },
+    {
+     "controllo": "harness-percorso",
+     "progetto": "p",
+     "dove": "esempio/motore:AGENTS.md:3",
+     "testo": "src/lib.rs",
+     "perche": "il percorso citato non esiste: il file lo cita ancora e il materiale non c'è più (o non c'è ancora); può essere un falso positivo (un file fuori da git, una cartella di un altro repo)"
+    },
+    {
+     "controllo": "harness-percorso",
+     "progetto": "p",
+     "dove": "esempio/motore:AGENTS.md:3",
+     "testo": "docs/regole.md",
+     "perche": "il percorso citato non esiste: il file lo cita ancora e il materiale non c'è più (o non c'è ancora); può essere un falso positivo (un file fuori da git, una cartella di un altro repo)"
+    }
+   ]
+  },
+  {
+   "file": "dossier_files.json",
+   "index": 227,
+   "fn": "controlla_progetto",
+   "result": [
+    {
+     "controllo": "harness-claude-md",
+     "progetto": "p",
+     "dove": "CLAUDE.md",
+     "testo": "altro",
+     "perche": "CLAUDE.md del dossier non è la sola riga @AGENTS.md (agents-md.md §2)"
+    },
+    {
+     "controllo": "harness-percorso",
+     "progetto": "p",
+     "dove": "AGENTS.md:1",
+     "testo": "manca/qui.md",
+     "perche": "il percorso citato non esiste: il file lo cita ancora e il materiale non c'è più (o non c'è ancora); può essere un falso positivo (un file fuori da git, una cartella di un altro repo)"
+    }
+   ]
+  },
+  {
+   "file": "dossier_files.json",
+   "index": 228,
+   "fn": "controlla_progetto",
+   "result": [
+    {
+     "controllo": "credenziale-in-prove",
+     "progetto": "p",
+     "dove": ".regia/prove/7/a.pem",
+     "testo": "sembra una credenziale",
+     "perche": "nome *.pem: le prove delicate restano fuori da git (protocollo §2 punto 3 bis); può essere un falso positivo"
+    }
+   ]
   }
  ]
 }
