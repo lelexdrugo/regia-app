@@ -8,7 +8,9 @@
 use std::ffi::OsString;
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicUsize, Ordering};
 
+use regia_conformance::in_threads::in_threads;
 use regia_conformance::{
     Case, CliRun, FAKE_PYTHON_WRONG_ARGV, FAKE_PYTHON_WRONG_CWD, Recorded, Replay, SCRIPT_IN_FULL,
     Writes, bin_dir, differences, dossier_dir, fixtures_root, json_diff, path_with_fake_gh,
@@ -498,7 +500,7 @@ fn project_new_reaches_the_prototype_with_its_folder_absolute() {
         replay.argv
     );
     assert!(!replay.argv.contains(&SCRIPT_IN_FULL.to_owned()));
-    let run = replayed("replay-project-new-relative-folder", &case, &replay);
+    let run = replayed("replay-alone-project-new-relative-folder", &case, &replay);
     assert_eq!(run.exit, Some(i32::from(case.spec.exit)), "{}", run.stderr);
     let as_written = Replay {
         argv: replay
@@ -543,7 +545,7 @@ fn budget_account_reaches_the_prototype_and_without_it_is_not_ported() {
         Some(&["--json", "budget", "--account"].map(str::to_owned)[..])
     );
     let replay = Replay::of(&case);
-    let run = replayed("replay-budget-account", &case, &replay);
+    let run = replayed("replay-alone-budget-account", &case, &replay);
     assert_eq!(run.exit, Some(0), "{}", run.stderr);
     let english: Value = serde_json::from_slice(&run.stdout).expect("JSON");
     let keys: std::collections::BTreeSet<&str> = english
@@ -612,7 +614,11 @@ fn a_comment_body_that_starts_with_a_dash_goes_through_the_facade_whole() {
         ),
         "the body, whole, then the signature"
     );
-    let run = replayed("replay-comment-worker-dash", &case, &Replay::of(&case));
+    let run = replayed(
+        "replay-alone-comment-worker-dash",
+        &case,
+        &Replay::of(&case),
+    );
     assert_eq!(run.exit, Some(0), "{}", run.stderr);
 }
 
@@ -628,16 +634,55 @@ fn replayed(label: &str, case: &Case, replay: &Replay) -> CliRun {
     run_case(label, case, |state| os(replay_prototype(state, replay)))
 }
 
+/// Each case is on folders of its own (`replay-<case>`: a test of one case above takes `replay-alone-<case>`), so
+/// the cases share a few threads (#905); every case that differs is named, in the cases' order.
 #[test]
 fn every_case_through_the_facade_replays_with_its_exit_and_output() {
     let cases = facade_cases();
     assert!(cases.len() >= 2, "the engine's cases are missing");
-    for case in &cases {
+    let ran = AtomicUsize::new(0);
+    let outcomes = in_threads(&cases, |case| {
+        ran.fetch_add(1, Ordering::SeqCst);
         let run = replayed(&format!("replay-{}", case.name), case, &Replay::of(case));
         // The stand-in makes no writes: they are proven by the last test.
-        let diff = differences(case, &run, Writes::Skip);
-        assert!(diff.is_empty(), "case {}:\n{}", case.name, diff.join("\n"));
-    }
+        differences(case, &run, Writes::Skip)
+    });
+    assert_eq!(
+        ran.load(Ordering::SeqCst) + NOT_THROUGH_THE_FACADE.len(),
+        cases_of_the_prototype_on_disk(),
+        "every case on disk that the prototype answers, once, or not through the facade"
+    );
+    let failures: Vec<String> = cases
+        .iter()
+        .zip(outcomes)
+        .filter_map(|(case, outcome)| match outcome {
+            Ok(diff) if diff.is_empty() => None,
+            Ok(diff) => Some(format!("case {}:\n{}", case.name, diff.join("\n"))),
+            Err(panic) => Some(format!("case {}: panicked: {panic}", case.name)),
+        })
+        .collect();
+    assert!(failures.is_empty(), "{}", failures.join("\n\n"));
+}
+
+/// The cases on disk, in every family, whose file names the prototype's argv, counted from the files as JSON,
+/// apart from [`Case::all`].
+fn cases_of_the_prototype_on_disk() -> usize {
+    let folders = |dir: PathBuf| -> Vec<PathBuf> {
+        fs::read_dir(&dir)
+            .unwrap_or_else(|error| panic!("{}: {error}", dir.display()))
+            .map(|entry| entry.expect("an entry").path())
+            .filter(|path| path.is_dir())
+            .collect()
+    };
+    folders(fixtures_root())
+        .into_iter()
+        .filter(|family| family.join("cases").is_dir())
+        .flat_map(|family| folders(family.join("cases")))
+        .filter(|case| {
+            let file: Value = read_json(&case.join("case.json"));
+            !file["python"].is_null()
+        })
+        .count()
 }
 
 #[test]

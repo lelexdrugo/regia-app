@@ -323,6 +323,10 @@ struct Case {
     messenger: Option<Arc<dyn Messenger>>,
     /// The outcomes another writer of the registry meddles with at the next start (#576/V12): none by default.
     meddling: Vec<&'static str>,
+    /// Whether another controller takes the lock once the tick saved and read the registry again (#938): no by default.
+    steal: bool,
+    /// That other controller, once the controller is started with `steal`.
+    thief: Option<Arc<Thief>>,
     steps: Option<Arc<StoreSteps>>,
     controller: Option<Controller>,
 }
@@ -353,6 +357,8 @@ impl Case {
             host: Arc::new(FakeHost(Mutex::new(Some(Known::new())))),
             messenger: None,
             meddling: Vec::new(),
+            steal: false,
+            thief: None,
             steps: None,
             controller: None,
             folder,
@@ -486,6 +492,20 @@ impl Case {
                 store: self.store.clone(),
                 armed: Mutex::new(std::mem::take(&mut self.meddling)),
             })
+        };
+        let registry: Arc<dyn Steps> = if self.steal {
+            let thief = Arc::new(Thief {
+                inner: registry,
+                store: self.store.clone(),
+                holder: self.holder.clone(),
+                saved: AtomicBool::new(false),
+                at_theft: Mutex::new(None),
+                saves_after: AtomicUsize::new(0),
+            });
+            self.thief = Some(thief.clone());
+            thief
+        } else {
+            registry
         };
         let ports = Ports {
             clock: Arc::new(self.clock.clone()),
@@ -2597,5 +2617,152 @@ fn the_summary_of_a_tick_names_the_messages_it_tried() {
             "passo".to_owned(),
             "errore".to_owned()
         )]
+    );
+}
+
+// ---------- #938: the lock lost right before a resume ----------
+
+/// The holder of the lock that takes it from the controller (#938).
+const THIEF: &str = "another-controller";
+
+/// Another controller (#938): once the tick saved the registry, it takes the lock when the tick reads the registry
+/// again, the last read before the resume's effect, as a release and a takeover; it keeps the registry as stored at
+/// that moment, and counts the saves the tick asks after it.
+struct Thief {
+    inner: Arc<dyn Steps>,
+    store: Store,
+    holder: Holder,
+    saved: AtomicBool,
+    at_theft: Mutex<Option<Value>>,
+    saves_after: AtomicUsize,
+}
+
+impl Thief {
+    fn stolen(&self) -> bool {
+        self.at_theft.lock().unwrap().is_some()
+    }
+}
+
+impl Steps for Thief {
+    fn launched(&self, step: &LaunchedStep<'_>, at: f64) -> Result<String, StateError> {
+        self.inner.launched(step, at)
+    }
+
+    fn finished(&self, key: &str, at: f64) -> Result<(), StateError> {
+        self.inner.finished(key, at)
+    }
+
+    fn suspended_projects(&self) -> BTreeSet<String> {
+        self.inner.suspended_projects()
+    }
+
+    fn records(&self) -> Map<String, Value> {
+        let records = self.inner.records();
+        if self.saved.load(Ordering::SeqCst) && !self.stolen() {
+            assert!(
+                self.store
+                    .release_lock(&reserved(), &self.holder)
+                    .unwrap()
+                    .is_ok()
+            );
+            assert!(
+                self.store
+                    .acquire_lock(&reserved(), &Holder::new(THIEF).unwrap(), ttl())
+                    .unwrap()
+                    .is_ok()
+            );
+            let stored = self.store.cursor(&reserved(), &registry_name()).unwrap();
+            *self.at_theft.lock().unwrap() = Some(stored);
+        }
+        records
+    }
+
+    fn save_records(&self, records: Map<String, Value>, at: f64) -> Result<(), StateError> {
+        if self.stolen() {
+            self.saves_after.fetch_add(1, Ordering::SeqCst);
+        }
+        let saved = self.inner.save_records(records, at);
+        if saved.is_ok() {
+            self.saved.store(true, Ordering::SeqCst);
+        }
+        saved
+    }
+}
+
+impl Case {
+    /// One tick of a controller whose lock another one takes right before the resume's effect (#938): the tick ends
+    /// with the lock lost, the other controller still holds it, and the registry is as stored when it took it, without
+    /// a save asked after.
+    fn tick_with_the_lock_stolen(&mut self) {
+        let outcome = self.controller.as_mut().expect("a controller").tick(false);
+        assert!(
+            matches!(outcome, Err(TickError::LockLost(_))),
+            "{outcome:?}"
+        );
+        match self.store.lock_status(&reserved()).unwrap() {
+            LockStatus::Held(view) => assert_eq!(view.holder(), Some(THIEF)),
+            other => panic!("{other:?}"),
+        }
+        let thief = self.thief.as_ref().expect("a thief");
+        let at_theft = thief.at_theft.lock().unwrap().clone();
+        assert_eq!(
+            Some(self.store.cursor(&reserved(), &registry_name()).unwrap()),
+            at_theft,
+            "the registry as it was when the lock passed"
+        );
+    }
+
+    /// The saves the tick asked once the lock passed.
+    fn saves_after_the_theft(&self) -> usize {
+        self.thief
+            .as_ref()
+            .expect("a thief")
+            .saves_after
+            .load(Ordering::SeqCst)
+    }
+}
+
+/// D1 at the resume of a session (`resume_one`): a lock taken by another controller after the tick's last read of the
+/// registry starts no resume, records no attempt (past the format's attempts the session would be the owner's), and the
+/// tick ends with the lock lost, not with a resume error.
+#[test]
+fn a_lock_stolen_before_a_resume_resumes_nothing_and_counts_no_attempt() {
+    let mut case = Case::new("938-resume");
+    case.suspended("s-a", "a", PAST, &StepOf::default());
+    case.steal = true;
+    case.ctl();
+    case.tick_with_the_lock_stolen();
+    assert!(
+        case.resumer.calls().is_empty(),
+        "{:?}",
+        case.resumer.calls()
+    );
+    let record = case.the_record();
+    assert_eq!(record["stato"], "sospesa", "{record}");
+    assert_eq!(record["riprese"], json!([]), "{record}");
+    assert_eq!(record.get("ripresa_fallita"), None, "{record}");
+    assert_eq!(case.saves_after_the_theft(), 0);
+    assert!(case.launched().is_empty());
+}
+
+/// D1 at the message that wakes a session of the app (#507): a lock taken by another controller after the tick's last
+/// read of the registry sends no message and writes no attempt, not even one the registry's fence would refuse (past
+/// three a day the session would be the owner's), and the tick ends with the lock lost.
+#[test]
+fn a_lock_stolen_before_a_message_sends_nothing_and_writes_no_attempt() {
+    let mut case = Case::new("938-message");
+    case.app_step(true);
+    case.messenger = Some(Arc::new(case.fake_orca(json!({}))));
+    case.steal = true;
+    case.nudge_ctl();
+    case.tick_with_the_lock_stolen();
+    assert!(case.sends().is_empty(), "{:?}", case.sends());
+    let record = case.of("s-passo");
+    assert_eq!(record["stato"], "sospesa", "{record}");
+    assert_eq!(record.get("nudge"), None, "{record}");
+    assert_eq!(
+        case.saves_after_the_theft(),
+        0,
+        "no attempt written once the lock passed"
     );
 }

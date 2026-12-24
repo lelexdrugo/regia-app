@@ -140,6 +140,7 @@ fn word(path: &str, word: &str) -> Option<&'static str> {
         ("dati", "data"),
         ("assoluto", "absolute"),
         ("fuori", "outside"),
+        ("non-percorso", "not_a_path"),
     ];
     let list: &[(&str, &'static str)] = if path.ends_with("link/report/[]/tipo") {
         &references
@@ -353,7 +354,7 @@ fn the_portfolio_is_the_prototype_s() {
             .iter()
             .map(|summary| summary.id.as_str())
             .collect::<Vec<_>>(),
-        ["alpha", "beta", "gamma"]
+        ["alpha", "beta", "delta", "gamma"]
     );
     let expected: Vec<Value> = f.oracle["portfolio"]
         .as_array()
@@ -407,7 +408,10 @@ fn each_sidecar_is_the_prototype_s_and_only_a_milestone_s_id_finds_one() {
             read += usize::from(product.is_some());
         }
     }
-    assert_eq!(read, 7, "six sidecars of alpha and the one of beta");
+    assert_eq!(
+        read, 8,
+        "six sidecars of alpha and the one each of beta and delta"
+    );
     let alpha = f.project("alpha");
     let known = "01JCM100000000000000000000";
     assert!(moviola::snapshot(&alpha.folder, known).unwrap().is_some());
