@@ -1,7 +1,7 @@
-//! Compiles in the skills of the workspace's `skills/` (#224), which `init apply` installs: each folder that holds a
-//! `SKILL.md`, with every file of it but Python's caches. A file added to a skill is picked up here without a change
-//! to the code, and a change to any file of `skills/` builds the binary again, so the skill it carries is always the
-//! one of its sources.
+//! Compiles in the skills of the workspace's `skills/` (#224), which `init apply` and the app's guided setup install
+//! (`src/setup.rs`, #928): each folder that holds a `SKILL.md`, with every file of it but Python's caches. A file added
+//! to a skill is picked up here without a change to the code, and a change to any file of `skills/` builds the binary
+//! again, so the skill it carries is always the one of its sources.
 
 use std::fmt::Write;
 use std::fs;

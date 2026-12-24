@@ -23,6 +23,7 @@ pub mod levers;
 mod moviola;
 pub mod programs;
 pub mod session;
+pub mod setup;
 
 pub use agents::agent_settings;
 pub use brief::{

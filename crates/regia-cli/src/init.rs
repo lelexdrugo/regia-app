@@ -19,36 +19,42 @@
 //! dry run: from then on every command stops on a `tracker.json` that names another repo or Project, or binds the
 //! statuses otherwise. The prototype has no anchor; nothing it prints changes.
 //!
-//! The binary carries the agents' skill (`skills/` of the workspace, compiled in by `build.rs`, #224). The plan compares
-//! the agents' copies with it, rendered with this machine's values; `apply` installs it when it writes this machine's
-//! configuration, as for the anchor: with no `--destination`. A skill it cannot render (no desk project given)
-//! stops every write, with 4; without `REGIA_HOME` it renders with no prototype; a copy the installer did not write as
-//! it is stays, with the whole skill, and `apply` exits with 3, unless `--overwrite-skills`; a copy it cannot write
-//! exits with 5.
-
-use std::fs;
-use std::io::{self, Write};
-use std::path::{Path, PathBuf};
-use std::time::{SystemTime, UNIX_EPOCH};
+//! The reads and the writes are `regia-runtime`'s (`setup`, #928), which the app's guided setup calls too: here stay the
+//! arguments, the text, the JSON and the exit codes.
+//!
+//! The binary carries the agents' skill (`skills/` of the workspace, compiled in by `regia-runtime`'s `build.rs`, #224,
+//! #928). The plan compares the agents' copies with it, rendered with this machine's values; `apply` installs it when
+//! it writes this machine's configuration, as for the anchor: with no `--destination`. A skill it cannot render (no
+//! desk project given) stops every write, with 4; without `REGIA_HOME` it renders with no prototype; a copy the
+//! installer did not write as it is stays, with the whole skill, and `apply` exits with 3, unless `--overwrite-skills`;
+//! a copy it cannot write exits with 5.
 
 use clap::Parser;
 use regia_core::init::{
-    Action, Applying, Detail, GhSaid, InitReads, InstallOutcome, Item, LabelWords, LocalConfig,
-    Outcome, Placeholders, Plan, PlanOptions, RenderError, Scope, Skill, SkillCopy, SkillHint,
-    SkillInstall, SkillValues, WriteFailure, apply, default_project_title, default_repo,
-    new_project_statuses, plan, skill_homes,
+    Action, Applying, Detail, GhSaid, InstallOutcome, Item, Outcome, Plan, PlanOptions,
+    RenderError, Scope, SkillCopy, SkillHint, SkillInstall, WriteFailure, skill_homes,
 };
-use regia_core::{anchor_file, base_labels, local_config_file, pystr};
+use regia_core::pystr;
 use regia_exec::RepoSlug;
 use regia_github::GhInit;
-use regia_i18n::{Catalog, Language};
-use regia_identity::{BIN_NAME, config_dir, config_dir_var, prototype_env_var, state_dir};
-
-include!(concat!(env!("OUT_DIR"), "/skills.rs"));
-use regia_runtime::dossier_dir;
+use regia_i18n::Catalog;
+use regia_identity::{BIN_NAME, prototype_env_var};
+use regia_runtime::setup::{self, Derived, Planned, python_path};
+// `field` writes its file as `init` writes the configuration (#928: the write moved to `regia-runtime`).
+pub(crate) use regia_runtime::setup::write_atomically;
 use serde_json::{Value, json};
 
 use crate::print_json;
+
+// What the unit tests below read, as they read it when the functions were here (#928).
+#[cfg(test)]
+use regia_core::init::SkillValues;
+#[cfg(test)]
+use regia_runtime::setup::embedded_skills;
+#[cfg(test)]
+use std::fs;
+#[cfg(test)]
+use std::path::Path;
 
 #[derive(Parser)]
 #[command(name = "init", args_override_self = true)]
@@ -194,10 +200,9 @@ fn plan_command(
     json: bool,
     catalog: &Catalog,
 ) -> Result<u8, String> {
-    let mut gh = GhInit::new();
-    let plan = compute(&plan_options(tracker, desk, catalog), &mut gh)?;
+    let Planned { plan, calls } = compute(&plan_options(tracker, desk, catalog))?;
     if json {
-        print_json(&plan_json(&plan, &gh, catalog))?;
+        print_json(&plan_json(&plan, &calls, catalog))?;
     } else {
         let items: Vec<&Item> = plan.items.iter().collect();
         print!("{}", plan_text(&plan, &items, catalog));
@@ -207,11 +212,11 @@ fn plan_command(
 
 /// `init derive`: the plan, then the local configuration if the tracker is ready.
 fn derive_command(args: &DeriveArgs, catalog: &Catalog) -> Result<u8, String> {
-    let mut gh = GhInit::new();
-    let plan = compute(
-        &plan_options(&args.tracker, args.desk_project.as_deref(), catalog),
-        &mut gh,
-    )?;
+    let Planned { plan, calls } = compute(&plan_options(
+        &args.tracker,
+        args.desk_project.as_deref(),
+        catalog,
+    ))?;
     // An empty destination is none, as for the prototype.
     let given = args
         .destination
@@ -219,7 +224,7 @@ fn derive_command(args: &DeriveArgs, catalog: &Catalog) -> Result<u8, String> {
         .filter(|destination| !destination.is_empty());
     let (code, outcome) = derive(&plan, given, args.overwrite, false, args.json, catalog)?;
     if args.json {
-        let mut value = plan_json(&plan, &gh, catalog);
+        let mut value = plan_json(&plan, &calls, catalog);
         value["outcome"] = json!(outcome);
         value["exit_code"] = json!(code);
         value["destination"] = json!(destination_named(given)?);
@@ -232,7 +237,6 @@ fn derive_command(args: &DeriveArgs, catalog: &Catalog) -> Result<u8, String> {
 /// plan computed again. What stopped it goes on stderr; with `--json` the JSON alone goes on stdout, else the writes,
 /// what the configuration became and the steps left to the user.
 fn apply_command(args: &ApplyArgs, catalog: &Catalog) -> Result<u8, String> {
-    let mut gh = GhInit::new();
     // An empty destination is none, as for the prototype.
     let given = args
         .destination
@@ -244,7 +248,7 @@ fn apply_command(args: &ApplyArgs, catalog: &Catalog) -> Result<u8, String> {
         overwrite_skills: args.overwrite_skills,
         ..plan_options(&args.tracker, args.desk_project.as_deref(), catalog)
     };
-    let applied = apply(&options, args.dry_run, &placeholders(catalog), &mut gh)
+    let (applied, calls) = setup::apply(&options, args.dry_run, &setup::placeholders(catalog))
         .map_err(|error| format!("the plan cannot be computed: {error}"))?;
     let plan = &applied.plan;
     let mut error = None;
@@ -348,7 +352,7 @@ fn apply_command(args: &ApplyArgs, catalog: &Catalog) -> Result<u8, String> {
             "config": config,
             "ready": plan.ready(),
             "items": items_json(plan, catalog),
-            "gh_calls": gh.calls(),
+            "gh_calls": calls,
             "exit_code": code,
         });
         if let Some(error) = error {
@@ -370,41 +374,6 @@ fn apply_command(args: &ApplyArgs, catalog: &Catalog) -> Result<u8, String> {
         }
     }
     Ok(code)
-}
-
-/// The words a dry run answers its writes with: the ids a write would give.
-/// The words `apply` creates a missing base label with when the tracker has none by its v1 name: the English ones, for
-/// a tracker whose labels are English, and those of `catalog`, the user's language, for a tracker with none, as `setup`
-/// writes them.
-fn label_words(catalog: &Catalog) -> LabelWords {
-    let words = |catalog: &Catalog| {
-        base_labels()
-            .iter()
-            .map(|label| {
-                (
-                    label.id.clone(),
-                    crate::project::label_words(catalog, label),
-                )
-            })
-            .collect()
-    };
-    LabelWords {
-        english: words(&Catalog::new(Language::En)),
-        user: words(catalog),
-    }
-}
-
-fn placeholders(catalog: &Catalog) -> Placeholders {
-    Placeholders {
-        repo_id: catalog.message("init-apply-placeholder-repo"),
-        owner_id: catalog.message("init-apply-placeholder-owner"),
-        project_id: catalog.message("init-apply-placeholder-project"),
-        status_field_id: catalog.message("init-apply-placeholder-status-field"),
-        option_ids: new_project_statuses()
-            .iter()
-            .map(|name| catalog.message_with("init-apply-placeholder-option", "name", name))
-            .collect(),
-    }
 }
 
 /// Why the writes stopped, in the catalog's words; what `gh` or GitHub said as it said it.
@@ -459,65 +428,25 @@ fn render_text(error: &RenderError, catalog: &Catalog) -> String {
 fn destination_named(given: Option<&str>) -> Result<String, String> {
     Ok(match given {
         Some(given) => given.to_owned(),
-        None => default_destination()?.display().to_string(),
+        None => setup::default_destination()?.display().to_string(),
     })
 }
 
 /// The plan `options` describe, against the tracker and the copies of the skills in the home.
-fn compute(options: &PlanOptions, reads: &mut dyn InitReads) -> Result<Plan, String> {
-    plan(options, reads).map_err(|error| format!("the plan cannot be computed: {error}"))
+fn compute(options: &PlanOptions) -> Result<Planned, String> {
+    setup::plan(options).map_err(|error| format!("the plan cannot be computed: {error}"))
 }
 
 /// What the plan of the tracker the arguments name looks at, for a command that only reads: the skills of this binary,
 /// rendered with the folder of the regia system that `REGIA_HOME` names and with the desk project `desk`.
 fn plan_options(tracker: &TrackerArgs, desk: Option<&str>, catalog: &Catalog) -> PlanOptions {
-    PlanOptions {
-        owner: tracker.owner.clone(),
-        repo: tracker.repo.clone().unwrap_or_else(default_repo),
-        project_title: tracker
-            .project_title
-            .clone()
-            .unwrap_or_else(default_project_title),
-        writes: false,
-        skills: embedded_skills(),
-        home: home(),
-        values: SkillValues {
-            regia_home: dossier_dir().map(|dossier| dossier.to_string_lossy().into_owned()),
-            desk_project: desk.map(str::to_owned),
-            ..SkillValues::default()
-        },
-        installs: false,
-        overwrite_skills: false,
-        label_words: label_words(catalog),
-    }
-}
-
-/// The skills this binary carries.
-fn embedded_skills() -> Vec<Skill> {
-    EMBEDDED_SKILLS
-        .iter()
-        .map(|(name, files)| Skill {
-            name: (*name).to_owned(),
-            files: files
-                .iter()
-                .map(|(path, bytes)| ((*path).to_owned(), bytes.to_vec()))
-                .collect(),
-        })
-        .collect()
-}
-
-/// The home that holds the agents' copies of the skills, found as Python's `Path.home()` finds it: `USERPROFILE` on
-/// Windows, else `HOMEDRIVE` and `HOMEPATH`; `HOME` elsewhere. Not the system's known folder, which ignores the
-/// environment a run is given; none when the environment names none, and then nothing is installed.
-fn home() -> Option<PathBuf> {
-    let var = |name: &str| std::env::var_os(name).filter(|value| !value.is_empty());
-    if cfg!(windows) {
-        var("USERPROFILE").map(PathBuf::from).or_else(|| {
-            Some(PathBuf::from(var("HOMEDRIVE").unwrap_or_default()).join(var("HOMEPATH")?))
-        })
-    } else {
-        var("HOME").map(PathBuf::from)
-    }
+    setup::plan_options(
+        tracker.owner.clone(),
+        tracker.repo.clone(),
+        tracker.project_title.clone(),
+        desk,
+        catalog,
+    )
 }
 
 /// A skill's installation in text: what was written, or a dry run would write, in each copy; nothing when both were
@@ -579,18 +508,12 @@ fn skill_json(skill: &SkillInstall) -> Value {
     json!({"item": skill.item, "outcome": outcome, "copies": copies})
 }
 
-/// The local configuration of the state folder, where every command looks for it first.
-fn default_destination() -> Result<PathBuf, String> {
-    let dir = state_dir()
-        .ok_or_else(|| format!("no state folder: set {}", prototype_env_var("RUNTIME")))?;
-    Ok(local_config_file(&dir))
-}
-
 /// What `derive` did: its exit code and its outcome in the table's words. The configuration is written only from a
 /// ready tracker, and over a file that says something else only with `overwrite`; a file that says the same is left
 /// as it is. Both anchor the app to that tracker, after the configuration is in place, when it is this machine's: a
 /// file at a `--destination` is another machine's and anchors nothing. A dry run writes neither, and says what it
-/// would do. What it says goes on stdout, or on stderr with `--json`; the refusals always on stderr.
+/// would do. What it says goes on stdout, or on stderr with `--json`; the refusals always on stderr. The writes are
+/// `regia-runtime`'s ([`setup::derive`]).
 fn derive(
     plan: &Plan,
     given: Option<&str>,
@@ -606,133 +529,43 @@ fn derive(
             println!("{line}")
         }
     };
-    let Some(config) = plan.local_config() else {
-        eprintln!("{}", catalog.message("init-derive-not-ready"));
-        eprint!("{}", plan_text(plan, &open_items(plan), catalog));
-        return Ok((4, "not_ready"));
-    };
-    let destination = match given {
-        Some(given) => PathBuf::from(given),
-        None => default_destination()?,
-    };
-    // The anchor is this machine's: only the configuration of its state folder moves it. A `--destination` is a file
-    // for another machine, and leaves the anchor as it is (#456/V21); a dry run writes nothing.
-    let anchor = if given.is_none() && !dry_run {
-        Some(anchor_destination()?)
-    } else {
-        None
-    };
-    let shown = python_path(&destination);
-    if destination.exists() {
-        let existing = fs::read_to_string(&destination)
-            .ok()
-            .and_then(|text| serde_json::from_str::<Value>(&text).ok());
-        if existing.is_some_and(|existing| config.same_as(&existing)) {
-            if let Some(anchor) = &anchor {
-                write_anchor(anchor, &config)?;
-            }
-            say(catalog.message_with("init-derive-same", "path", &shown));
-            return Ok((0, "same"));
+    Ok(match setup::derive(plan, given, overwrite, dry_run)? {
+        Derived::NotReady => {
+            eprintln!("{}", catalog.message("init-derive-not-ready"));
+            eprint!("{}", plan_text(plan, &open_items(plan), catalog));
+            (4, "not_ready")
         }
-        if !overwrite {
+        Derived::Same(shown) => {
+            say(catalog.message_with("init-derive-same", "path", &shown));
+            (0, "same")
+        }
+        Derived::Different(shown) => {
             eprintln!(
                 "{}",
                 catalog.message_with("init-derive-different", "path", &shown)
             );
-            return Ok((3, "different"));
+            (3, "different")
         }
-    }
-    if dry_run {
-        say(catalog.message_with("init-derive-would-write", "path", &shown));
-        return Ok((0, "would_write"));
-    }
-    write_atomically(&destination, &config.file_text())
-        .map_err(|error| format!("{shown}: {error}"))?;
-    if let Some(anchor) = &anchor {
-        write_anchor(anchor, &config)?;
-    }
-    say(catalog.message_with("init-derive-written", "path", &shown));
-    Ok((0, "written"))
-}
-
-/// The anchor of the app's configuration folder, where `derive` anchors the app to the tracker it derives.
-fn anchor_destination() -> Result<PathBuf, String> {
-    let dir =
-        config_dir().ok_or_else(|| format!("no configuration folder: set {}", config_dir_var()))?;
-    Ok(anchor_file(&dir))
-}
-
-/// The anchor of `config` at `path`, written as the configuration is: whole or not at all.
-fn write_anchor(path: &Path, config: &LocalConfig) -> Result<(), String> {
-    write_atomically(path, &config.anchor().file_text())
-        .map_err(|error| format!("{}: {error}", python_path(path)))
-}
-
-/// A path as Python's `pathlib` prints it: its parts joined with the system's separator.
-fn python_path(path: &Path) -> String {
-    path.components().collect::<PathBuf>().display().to_string()
-}
-
-/// Writes `text` at `path` as the prototype does: into a new temporary file beside it, flushed to the disk, then
-/// moved into its place, so a reader finds the old file or the new one, never half of one. The folder is created if
-/// it is missing; a temporary file that could not be moved is removed.
-pub(crate) fn write_atomically(path: &Path, text: &str) -> io::Result<()> {
-    let folder = match path.parent() {
-        Some(parent) if !parent.as_os_str().is_empty() => parent.to_path_buf(),
-        _ => PathBuf::from("."),
-    };
-    fs::create_dir_all(&folder)?;
-    let name = path
-        .file_name()
-        .map(|name| name.to_string_lossy().into_owned())
-        .unwrap_or_default();
-    let (temporary, mut file) = new_temporary(&folder, &name)?;
-    let written = file
-        .write_all(text.as_bytes())
-        .and_then(|()| file.sync_all());
-    drop(file);
-    let moved = written.and_then(|()| fs::rename(&temporary, path));
-    if moved.is_err() {
-        let _ = fs::remove_file(&temporary);
-    }
-    moved
-}
-
-/// A file of `folder` no one else has, named after `name`.
-fn new_temporary(folder: &Path, name: &str) -> io::Result<(PathBuf, fs::File)> {
-    let stamp = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_or(0, |since| since.subsec_nanos());
-    for attempt in 0..100_u32 {
-        let path = folder.join(format!(
-            "{name}.{}-{stamp:x}-{attempt}.tmp",
-            std::process::id()
-        ));
-        match fs::OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .open(&path)
-        {
-            Ok(file) => return Ok((path, file)),
-            Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {}
-            Err(error) => return Err(error),
+        Derived::WouldWrite(shown) => {
+            say(catalog.message_with("init-derive-would-write", "path", &shown));
+            (0, "would_write")
         }
-    }
-    Err(io::Error::new(
-        io::ErrorKind::AlreadyExists,
-        "no temporary name is free",
-    ))
+        Derived::Written(shown) => {
+            say(catalog.message_with("init-derive-written", "path", &shown));
+            (0, "written")
+        }
+    })
 }
 
 /// The plan in the table's JSON: the tracker it names, whether it is ready, its items, and the calls made to `gh`.
-fn plan_json(plan: &Plan, reads: &dyn InitReads, catalog: &Catalog) -> Value {
+fn plan_json(plan: &Plan, calls: &[String], catalog: &Catalog) -> Value {
     json!({
         "owner": plan.owner,
         "repo": plan.repo,
         "project_title": plan.project_title,
         "ready": plan.ready(),
         "items": items_json(plan, catalog),
-        "gh_calls": reads.calls(),
+        "gh_calls": calls,
     })
 }
 
