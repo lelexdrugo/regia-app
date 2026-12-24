@@ -8,6 +8,8 @@ import "../src/app.css";
 
 import { mount, tick, unmount } from "svelte";
 
+import { invoke } from "@tauri-apps/api/core";
+
 import tauri from "../../src-tauri/tauri.conf.json";
 import type {
   BriefView,
@@ -29,6 +31,7 @@ import type { MoviolaSource, ProjectSummary, Snapshot, Timeline } from "../src/l
 import { benchList, type ListBench } from "./bench";
 import { dailyOf } from "./daily";
 import { decisionsOf } from "./decisions";
+import { type DemoFactory, sampleDemo } from "../src/lib/demo/sources";
 import { sessionsOf } from "./session";
 import { SECTIONS } from "../src/lib/route";
 import { Updates } from "../src/lib/updates.svelte";
@@ -59,7 +62,67 @@ declare global {
     harnessActed?: ControllerAction[];
     /** With `machine=hold`, answers the brief's second phase that waits (#450), for prove/brief.js. */
     harnessRelease?: () => void;
+    /** Every command of the app something asked for, through Tauri's own `invoke`: the harness has no core, so the
+     * guided demo's proof (#845) can count them. */
+    harnessInvoked?: string[];
+    /** Every call to the harness's own sources, `source.method`: the guided demo must call none of them (#845). */
+    harnessOuter?: string[];
   }
+}
+
+// Tauri's `invoke` hands each command to this object: here it only writes the command down and refuses it, as a
+// webview with no core would. The app's sources never reach it in the harness, which gives them fixtures.
+window.harnessInvoked = [];
+(window as unknown as { __TAURI_INTERNALS__: unknown }).__TAURI_INTERNALS__ = {
+  invoke: (command: string) => {
+    window.harnessInvoked?.push(command);
+    return Promise.reject(new Error(`the harness has no core: ${command}`));
+  },
+};
+
+window.harnessOuter = [];
+/** `source` with each of its methods counted in `window.harnessOuter` before it answers. */
+function counted<T extends object>(name: string, source: T): T {
+  return new Proxy(source, {
+    get(target, key, receiver) {
+      const value: unknown = Reflect.get(target, key, receiver);
+      if (typeof value !== "function") return value;
+      return (...args: unknown[]) => {
+        window.harnessOuter?.push(`${name}.${String(key)}`);
+        return (value as (...given: unknown[]) => unknown).apply(target, args);
+      };
+    },
+  });
+}
+
+/** A function of the harness's own, counted as `counted` counts a source's methods. */
+function countedCall<A extends unknown[], R>(name: string, call: (...args: A) => R): (...args: A) => R {
+  return (...args: A) => {
+    window.harnessOuter?.push(name);
+    return call(...args);
+  };
+}
+
+/**
+ * The guided demo's sources for the address (#845): the product's own, or, with `demo=leak`, the negative control of
+ * prove/demo.js, whose decision also asks the core for `decide_gate` once, as a source that called a command would.
+ */
+function demoOf(params: URLSearchParams): DemoFactory {
+  if (params.get("demo") !== "leak") return sampleDemo;
+  return (language) => {
+    const sources = sampleDemo(language);
+    const decide = sources.decisionSource.decide;
+    return {
+      ...sources,
+      decisionSource: {
+        ...sources.decisionSource,
+        decide: (request) => {
+          void invoke("decide_gate", { request }).catch(() => {});
+          return decide(request);
+        },
+      },
+    };
+  };
 }
 
 /**
@@ -380,7 +443,7 @@ let mounts = 0;
 function parts(route: string) {
   const [path = "", query = ""] = route.replace(/^#\/?/, "").split("?");
   const params = new URLSearchParams(query);
-  const fixture = ["data", "lang", "dir", "density", "save", "help", "quota", "sort", "theme", "notes", "list", "text", "confirm", "cause", "login", "update", "memo", "decide", "machine", "phases", "host", "busy", "principal", "ideafail", "tabs", "inbox", "lines", "levers", "dailies", "programs", "dailiesfile", "github", "refused", "case", "delay", "configured"].map((name) => params.get(name)).join("&");
+  const fixture = ["data", "lang", "dir", "density", "save", "help", "quota", "sort", "theme", "notes", "list", "text", "confirm", "cause", "login", "update", "memo", "decide", "machine", "phases", "host", "busy", "principal", "ideafail", "tabs", "inbox", "lines", "levers", "dailies", "programs", "dailiesfile", "github", "refused", "case", "delay", "configured", "tour", "demo", "tourfocus"].map((name) => params.get(name)).join("&");
   return { view: path.split("/")[0] ?? "", query, params, fixture };
 }
 
@@ -473,23 +536,33 @@ async function show(): Promise<void> {
     // list, stopped at 200 items, and no list at all, as before.
     const listed = params.get("list");
     const listMode: ListMode = listed === "capped" || listed === "none" ? listed : "window";
+    // Every source of the harness is counted (window.harnessOuter): the guided demo's proof checks that the demo calls
+    // none of them, as it calls no command of the app (#845).
+    const saved = settingsOf(params);
+    const levers = leversOf(params);
     const props = {
       strings: catalogOf,
       catalogFor,
       product: tauri.productName,
-      load: brief(data, params),
-      loadMachine: machine(data, params),
-      decisionSource,
-      dailySource,
+      load: countedCall("load", brief(data, params)),
+      loadMachine: countedCall("loadMachine", machine(data, params)),
+      decisionSource: counted("decisionSource", decisionSource),
+      dailySource: counted("dailySource", dailySource),
       memoFieldsFirst,
-      ...settingsOf(params),
+      settings: saved.settings,
+      save: countedCall("save", saved.save),
       quota,
-      levers: leversOf(params),
+      levers: levers ? counted("levers", levers) : levers,
       updates: updatesOf(params),
-      moviola: moviolaOf(data, params),
-      consoleSource: consoleOf(data, params),
-      sessionSource: sessionsOf(params),
-      setupSource: setupOf(params),
+      moviola: counted("moviola", moviolaOf(data, params)),
+      consoleSource: counted("consoleSource", consoleOf(data, params)),
+      sessionSource: counted("sessionSource", sessionsOf(params)),
+      setupSource: counted("setupSource", setupOf(params)),
+      // The guided demo (#845): `tour=<step>` opens it at that step from the start, on the address given, for the
+      // catalog's and the limits' views; `demo=leak` and `tourfocus=off` are its proof's negative controls.
+      demo: demoOf(params),
+      tour: params.get("tour"),
+      tourFocus: params.get("tourfocus") !== "off",
       // configured=no: a first start, with no tracker's configuration yet.
       configured: params.get("configured") !== "no",
       host: params.get("host") === "1",

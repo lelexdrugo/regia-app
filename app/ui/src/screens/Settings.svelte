@@ -3,7 +3,7 @@
   // radio buttons, so the arrow keys move within it; whether the system opens the app at login (#481), a checkbox.
   // Each saves itself. Then the updates (#834): the version, and «Check for updates», or «Restart to update» when a
   // newer release is ready, the same offer as the notice in the corner. Last, the way back to the guided setup (#483/V12),
-  // for whoever left it before its end. The other areas, one link each above: the agents' services and principal, the
+  // for whoever left it before its end, and the guided demo on a sample project (#845). The other areas, one link each above: the agents' services and principal, the
   // projects' levers, the budget's, the dailies' chat, the programs.
   import { tick } from "svelte";
 
@@ -45,6 +45,8 @@
     setup?: boolean;
     /** The levers' commands, or the harness's fixtures. */
     levers?: LeversSource | null;
+    /** Opens the guided demo on a sample project (#845), or none where the app has no demo. */
+    ondemo?: (() => void) | null;
     /** `set_settings`, for the principal: the core asks the system's confirmation first. */
     save?: ((change: SettingsChange) => Promise<Saved>) | null;
     /** The principal or the policy changed: the sidebar's quota reads again. */
@@ -69,6 +71,7 @@
     area = "general",
     setup = false,
     levers = null,
+    ondemo = null,
     save = null,
     onlevers,
     onsettled,
@@ -253,6 +256,19 @@
         </div>
         <div class="choices">
           <a class="btn" href={setupHref("finish")} aria-describedby="setting-setup-help">{strings.message("settings-setup-open")}</a>
+        </div>
+      </section>
+    {/if}
+    {#if ondemo}
+      {@const openDemo = ondemo}
+      <!-- Opened only from here or from the setup's last step: never over a screen by itself. -->
+      <section class="setting" aria-labelledby="setting-demo">
+        <div class="setting-label">
+          <h2 id="setting-demo">{strings.message("demo-setting")}</h2>
+          <p class="note" id="setting-demo-help">{strings.message("demo-setting-help")}</p>
+        </div>
+        <div class="choices">
+          <button type="button" class="btn" data-demo-open aria-describedby="setting-demo-help" onclick={() => openDemo()}>{strings.message("demo-open")}</button>
         </div>
       </section>
     {/if}

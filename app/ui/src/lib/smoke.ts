@@ -6,7 +6,10 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 
 import type { ConsoleFeedView, ControllerStatusView, Settings } from "./bindings";
+import { DECISION, PROPOSAL } from "./demo/sample";
+import { STEPS } from "./demo/tour.svelte";
 import type { Catalog } from "./i18n";
+import { commandsAsked } from "./ipc";
 import { appRenderer, type Check, type CorpusCase, v07 } from "./v07";
 
 interface Violation {
@@ -478,6 +481,7 @@ async function setupSmoke(strings: Catalog): Promise<void> {
     (status) => status.state,
     (error: unknown) => `no answer: ${String(error)}`,
   );
+  const demo = await demoSmoke();
   let end = location.hash;
   const go = document.querySelector<HTMLAnchorElement>('.setup-foot a[data-primary][href="#/brief"]');
   if (go) {
@@ -490,10 +494,53 @@ async function setupSmoke(strings: Catalog): Promise<void> {
     { name: "setup: the tracker's step reads", ok: read === "ready", detail: read },
     { name: "setup: the last step reads", ok: finish === "ready", detail: finish },
     { name: "setup: the controller is off at the end, through its command", ok: controller === "off", detail: controller },
+    {
+      name: "demo: opened from the last step, walked whole, no command asked, and back there",
+      ok: demo.steps.length === STEPS.length && demo.asked.length === 0 && demo.back === finishAddress,
+      detail: `${demo.steps.join(" > ")} · asked ${demo.asked.join(", ") || "nothing"} · back at ${demo.back}`,
+    },
     { name: "no uncaught error", ok: uncaught.length === 0, detail: uncaught.join(" | ") },
   ];
-  const setup = { items, applied, probes, steps, controller, end };
+  const setup = { items, applied, probes, steps, controller, end, demo };
   await invoke("smoke_report", { report: { language: strings.language, setup, checks, user_agent: navigator.userAgent } });
+}
+
+/** The setup's last step, where the guided demo opens and comes back to. */
+const finishAddress = "#/setup/finish";
+
+/** Each step of the guided demo's tour, drawn with the sample project's data (#845). */
+const DEMO_READY: Record<string, () => boolean> = {
+  brief: () => document.querySelector<HTMLElement>("[data-brief]")?.dataset["brief"] === "ready" && document.querySelector(`[data-number="${DECISION}"]`) !== null,
+  proposal: () => document.querySelector(`[data-memo="ready"][data-number="${PROPOSAL}"]`) !== null,
+  decision: () => document.querySelector(`[data-memo="ready"][data-number="${DECISION}"]`) !== null,
+  daily: () => document.querySelector<HTMLElement>("[data-daily]")?.dataset["daily"] === "ready",
+  moviola: () => document.querySelector<HTMLElement>("[data-moviola]")?.dataset["moviola"] === "ready",
+  console: () => document.querySelector<HTMLElement>("[data-console]")?.dataset["console"] === "ready",
+  idea: () => document.querySelector<HTMLElement>("[data-idea]")?.dataset["idea"] === "ready",
+};
+
+/**
+ * The guided demo in the real app (#845), from the setup's last step: opened by its button, walked to its last step
+ * with Next, each step once its screen has drawn the sample, then left. The commands asked of the core between the
+ * opening and the click on «Exit the demo» are counted where every command of the app goes (lib/ipc.ts): the demo
+ * asks for none. The count stops before the exit, since the setup reads itself again once it is back.
+ */
+async function demoSmoke(): Promise<{ steps: string[]; asked: string[]; back: string }> {
+  const opener = document.querySelector<HTMLButtonElement>("[data-demo-open]");
+  if (!opener) return { steps: [], asked: [], back: location.hash };
+  const before = commandsAsked();
+  opener.click();
+  const steps: string[] = [];
+  for (const [index, step] of STEPS.entries()) {
+    if (index > 0) document.querySelector<HTMLButtonElement>('[data-tour="next"]')?.click();
+    const ready = DEMO_READY[step.id] ?? (() => false);
+    if (!(await until(() => document.querySelector<HTMLElement>("[data-demo-bar]")?.dataset["step"] === step.id && ready(), 15_000))) break;
+    steps.push(step.id);
+  }
+  const asked = [...commandsAsked()].filter(([command, times]) => times > (before.get(command) ?? 0)).map(([command]) => command);
+  document.querySelector<HTMLButtonElement>("[data-demo-exit]")?.click();
+  await until(() => location.hash === finishAddress && setupMark("setup") === "ready", 30_000);
+  return { steps, asked, back: location.hash };
 }
 
 /** The longest a view may take to draw, and the silence after its screen's last word that counts as drawn. */

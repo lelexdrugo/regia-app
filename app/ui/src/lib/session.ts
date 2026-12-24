@@ -12,6 +12,9 @@ export interface SessionSource {
   page: (reference: string, source: TranscriptSource, cursor: number) => Promise<SessionPage>;
   stop: (reference: string) => Promise<SessionRecordView>;
   list: () => Promise<SessionRecordView[]>;
+  /** Where the draft of an idea is kept: this computer's storage by default; none keeps no draft, as the guided demo
+   * does (#845), so the person's own draft is never read or replaced there. */
+  drafts?: Storage | null;
 }
 
 /** How often a running session's log is read again, in milliseconds. */

@@ -7,6 +7,7 @@ import { restartInNero, settled } from "./lib/smoke";
 import { mount } from "svelte";
 
 import App from "./App.svelte";
+import { sampleDemo } from "./lib/demo/sources";
 import { catalog } from "./lib/i18n";
 import {
   checkForUpdate,
@@ -108,6 +109,8 @@ async function start(): Promise<void> {
       host: info.host,
       setupSource: { status: getSetupStatus, run: runSetupStep },
       configured: info.configured,
+      // The guided demo (#845): opened by a click only, on the sample project, with no command of the app.
+      demo: sampleDemo,
       onsettled: () => {
         // The first screen drawn is the brief: what app-smoke compares with the CLI. The screens after it are the
         // views the smoke run shows (lib/smoke.ts).

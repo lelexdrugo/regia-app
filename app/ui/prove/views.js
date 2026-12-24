@@ -85,6 +85,16 @@ export const VIEWS = [
   "#/setup/tools?data=demo&case=nogh&programs=nogh",
   "#/setup/github?data=demo&case=worst",
   "#/setup/welcome?data=demo&density=comfortable",
+  // The guided demo (#845): each step of its tour on its screen with the sample project's data, the bar above it, and
+  // a screen of the person's own data, which the demo leaves out, at the last step.
+  "#/brief?data=demo&tour=brief",
+  "#/brief/8?data=demo&tour=proposal",
+  "#/brief/7?data=demo&tour=decision",
+  "#/daily?data=demo&tour=daily",
+  "#/moviola/open-day?data=demo&tour=moviola",
+  "#/console?data=demo&tour=console",
+  "#/idea?data=demo&tour=idea",
+  "#/settings?data=demo&tour=idea",
   ...["demo", "worst", "empty", "one", "huge"].map((data) => `#/document?data=${data}`),
   "#/corpus?data=hostile",
 ];

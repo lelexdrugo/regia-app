@@ -1,0 +1,31 @@
+### The guided demo on a sample project (#845): where it opens, its bar, its tour, and what it leaves out.
+
+demo-open = Guarda un progetto d'esempio
+demo-setting = Progetto d'esempio
+demo-setting-help = Un giro guidato dell'app su un progetto d'esempio con dati inventati. Non si scrive niente, e nessun agente parte.
+demo-bar = Demo
+demo-sample = Dati d'esempio
+demo-step = Passo { $n } di { $total }: { $title }
+demo-back = Indietro
+demo-next = Avanti
+demo-skip = Salta il giro
+demo-resume = Riprendi il giro
+demo-exploring = Stai esplorando un progetto d'esempio con dati inventati.
+demo-exit = Esci dalla demo
+demo-unavailable = Non disponibile nella demo.
+demo-aside-title = Non fa parte della demo
+demo-aside-text = Questa schermata lavora sui tuoi dati, quindi la demo la lascia fuori. Esci dalla demo per usarla.
+demo-step-brief = Il brief
+demo-text-brief = Il brief elenca ciò che aspetta te, in ordine di quanto lavoro sblocca la tua risposta. L'app si apre qui.
+demo-step-proposal = Una proposta
+demo-text-proposal = Una proposta è un lavoro nuovo che un agente suggerisce, con le sue ragioni. Non parte finché non la approvi: prova pure, niente esce dalla demo.
+demo-step-decision = Una decisione
+demo-text-decision = Una decisione è una domanda a cui solo tu puoi rispondere, e il lavoro la aspetta. Scegli un'opzione e conferma: per otto secondi puoi annullare.
+demo-step-daily = I giornalieri
+demo-text-daily = Una volta al giorno, i giornalieri ti raccontano che cosa è successo dall'ultima volta, poi ti fanno le domande in attesa, una alla volta.
+demo-step-moviola = La moviola
+demo-text-moviola = La moviola ripercorre la storia del progetto su una linea del tempo. Scegli un momento per leggere che cosa è successo e perché.
+demo-step-console = La console
+demo-text-console = La console mostra ciò che gira da solo: il controller che fa partire il lavoro degli agenti, i suoi giri e la quota che resta.
+demo-step-idea = Un'idea
+demo-text-idea = Scrivi un'idea con parole tue: va nell'Inbox, e un agente la trasforma in una proposta per te. Il giro finisce qui: esplora pure, o esci dalla demo.
