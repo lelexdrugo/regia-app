@@ -7,19 +7,25 @@
 //!
 //! Two differences with the CLI, declared: the app records no line in the sessions' log, because it is no agent's
 //! session; and the title is the first line of the owner's words, cut, because the app asks for one text.
+//!
+//! A project the app has just made may not be in the tracker's list yet: [`leave_idea_in`] is told its Objective and its
+//! folder ([`Made`]), makes the same calls, and uses what it was told only where the list does not show the project
+//! (#846).
 
 use std::fs;
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
 
 use regia_core::{
-    ConfigFile, FieldError, Maturity, Mirror, ParentFull, ParentRoom, Registry, Status, Task,
-    Tracker, TrackerBinding, TrackerConfigV1, TrackerError, TrackerLabels, V1Error,
+    ConfigFile, FieldError, Maturity, Mirror, ParentFull, ParentRoom, Registry, Status, Tracker,
+    TrackerBinding, TrackerConfigV1, TrackerError, TrackerLabels, V1Error,
     archive_children_command, config_file, created_issue_number,
 };
 use regia_exec::{Pin, Program};
 use regia_github::GhTracker;
 use regia_identity::{BIN_NAME, config_dir, state_dir};
+
+use crate::project::{Made, objective_of, open_issues};
 
 /// The most the owner's words may weigh, in bytes: well under GitHub's cap on a body.
 pub const MAX_IDEA_BYTES: usize = 16 * 1024;
@@ -107,12 +113,12 @@ pub fn checked(text: &str) -> Result<String, IdeaError> {
 }
 
 /// The configuration's file the mirror writes the field's ids back into, by the loader's rule, as the CLI's.
-struct ConfigOnDisk {
+pub(crate) struct ConfigOnDisk {
     path: Option<PathBuf>,
 }
 
 impl ConfigOnDisk {
-    fn of_this_machine() -> ConfigOnDisk {
+    pub(crate) fn of_this_machine() -> ConfigOnDisk {
         ConfigOnDisk {
             path: config_file(state_dir().as_deref(), crate::dossier_dir().as_deref()),
         }
@@ -162,21 +168,6 @@ pub(crate) fn replace(path: &Path, text: &str) -> std::io::Result<()> {
     moved
 }
 
-/// The open issues resolved without their statuses, each with its body: a write needs their labels and links only,
-/// and the Objective's body holds the registry.
-fn open_tasks(
-    tracker: &dyn Tracker,
-    binding: &TrackerBinding,
-) -> Result<Vec<(Task, String)>, IdeaError> {
-    let mut tasks = Vec::new();
-    for mut issue in tracker.open_issues()? {
-        issue.status_option_id = None;
-        let body = issue.body.clone();
-        tasks.push((binding.resolve(issue)?, body));
-    }
-    Ok(tasks)
-}
-
 fn not_found(number: u64) -> TrackerError {
     TrackerError::Refused(format!("issue #{number} not found"))
 }
@@ -192,7 +183,8 @@ fn archive_children(parent: u64) -> Option<String> {
 }
 
 /// The idea on `tracker`, call for call as the CLI's `task new --project <project> --title <title> --body <text>`.
-/// `file` is where the mirror writes the field's ids back.
+/// `file` is where the mirror writes the field's ids back; `made` is the project when this process has just made it, used
+/// where the list does not show it yet.
 ///
 /// # Errors
 ///
@@ -204,16 +196,21 @@ pub fn leave_on(
     config: &TrackerConfigV1,
     file: &mut dyn ConfigFile,
     project: &str,
+    made: Option<&Made>,
     text: &str,
 ) -> Result<Left, IdeaError> {
     let title = checked(text)?;
-    // The last Objective of a project wins, as in the prototype's map.
-    let (objective, registry) = open_tasks(tracker, binding)?
-        .into_iter()
-        .rfind(|(task, _)| task.objective && task.project.as_deref() == Some(project))
+    let issues = open_issues::<IdeaError>(tracker, binding)?;
+    let Made {
+        number: parent,
+        folder,
+    } = objective_of(&issues, project)
+        .map(|issue| Made {
+            number: issue.task.number,
+            folder: Registry::parse(&issue.body).folder().map(str::to_owned),
+        })
+        .or_else(|| made.cloned())
         .ok_or_else(|| IdeaError::UnknownProject(project.to_owned()))?;
-    let parent = objective.number;
-    let folder = Registry::parse(&registry).folder().map(str::to_owned);
     let count = tracker
         .sub_issue_count(parent)?
         .ok_or_else(|| not_found(parent))?;
@@ -275,6 +272,15 @@ pub fn leave_on(
 ///
 /// As [`leave_on`], and a configuration that does not load.
 pub fn leave_idea(project: &str, text: &str) -> Result<Left, IdeaError> {
+    leave_idea_in(project, None, text)
+}
+
+/// [`leave_idea`] in a project this process may have just made, `made`.
+///
+/// # Errors
+///
+/// As [`leave_idea`].
+pub fn leave_idea_in(project: &str, made: Option<&Made>, text: &str) -> Result<Left, IdeaError> {
     checked(text)?;
     let config = TrackerConfigV1::load(
         state_dir().as_deref(),
@@ -284,7 +290,7 @@ pub fn leave_idea(project: &str, text: &str) -> Result<Left, IdeaError> {
     let binding = TrackerBinding::new(&config)?;
     let tracker = GhTracker::new(&config);
     let mut file = ConfigOnDisk::of_this_machine();
-    leave_on(&tracker, &binding, &config, &mut file, project, text)
+    leave_on(&tracker, &binding, &config, &mut file, project, made, text)
 }
 
 #[cfg(test)]

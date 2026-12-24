@@ -9,8 +9,8 @@
 //! `derive` anchors the app to the tracker it derives, in the app's configuration folder (threat model T08, V17), when
 //! it writes this machine's configuration, with no destination given and not in a dry run.
 //!
-//! The guided setup's state and actions are in [`guide`]: the six steps the app shows, read only, and the three writes
-//! it makes, each one a value of a closed list.
+//! The guided setup's state and actions are in [`guide`]: the six steps the app shows, read only, and the writes it
+//! makes, each one a value of a closed list.
 //!
 //! The words of the plan (an item's detail, why the skill cannot be rendered, why a write failed) are in [`words`],
 //! for the CLI and the app alike (#483).
@@ -22,10 +22,11 @@ mod words;
 
 pub use guide::{
     ActError, Acted, Action, DeskProject, Missing, Place, SetupState, Step, StepId, act, act_with,
-    read_state, read_state_with,
+    installed_desk, read_state, read_state_with,
 };
 pub use words::{app_detail, item_detail, item_name, render_error, write_failure};
-// The parameters of two actions, so a caller needs no other crate to name them.
+// The answer to the usage probes, which an action takes, and the service a state names: a caller needs no other crate to
+// name them.
 pub use regia_agents::{ProbeConsent, ServiceId};
 
 use std::fs;

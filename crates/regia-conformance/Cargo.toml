@@ -42,6 +42,11 @@ path = "src/bin/fake_session.rs"
 name = "probe"
 path = "src/bin/probe.rs"
 
+# The app's path of the first project (#846) in a process of its own, compared with the CLI's commands.
+[[bin]]
+name = "first-probe"
+path = "src/bin/first_probe.rs"
+
 # Local only: needs the private dossier. Regenerates the fixtures from the Python oracle.
 [[bin]]
 name = "record"

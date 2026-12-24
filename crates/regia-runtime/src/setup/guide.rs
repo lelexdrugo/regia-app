@@ -21,7 +21,7 @@ use std::path::PathBuf;
 use regia_agents::{ProbeConsent, SETTINGS_FILE, ServiceId, Settings as AgentSettings};
 use regia_core::init::{
     self, Applying, Detail, InitReads, InitWrite, InitWrites, InstallOutcome, Item, Plan,
-    PlanOptions, Scope, SkillInstall, WriteFailure,
+    PlanOptions, Scope, SkillInstall, SkillValues, WriteFailure, check_skill,
 };
 use regia_core::{TrackerAnchor, TrackerConfigV1, V1Error};
 use regia_exec::{ExecError, Pin, Program};
@@ -30,22 +30,24 @@ use regia_i18n::Catalog;
 use serde::Serialize;
 
 use super::replay::{Recording, Replaying};
-use super::{Derived, Machine, consent, derive_on, placeholders, plan_options_on};
+use super::{Derived, Machine, consent, derive_on, embedded_skills, placeholders, plan_options_on};
 use crate::config_message;
+use crate::project::valid_id;
 
-/// The id of the desk project, which the agents' skill names: letters, digits, `-`, `_` and `.`, not starting with `-`.
+/// The id of the desk project, which the agents' skill names: one a project can have ([`valid_id`]), since the desk is a
+/// project like the others (#846), and short enough for its label.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DeskProject(String);
 
 impl DeskProject {
+    /// The longest id whose project's label GitHub takes: fifty characters, less the label's prefix.
+    pub const MAX: usize = 41;
+
     /// # Errors
     ///
     /// A text that is not a project's id.
     pub fn parse(text: &str) -> Result<DeskProject, String> {
-        let fits = text
-            .chars()
-            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.'));
-        if fits && !text.is_empty() && !text.starts_with('-') {
+        if valid_id(text) && text.len() <= Self::MAX {
             Ok(DeskProject(text.to_owned()))
         } else {
             Err(format!("`{text}` is not a project id"))
@@ -56,6 +58,23 @@ impl DeskProject {
     pub fn as_str(&self) -> &str {
         &self.0
     }
+}
+
+/// The desk project's id the installed copies of the agents' skill name on `machine`, as the installer recorded it: the
+/// one a plan without a desk project renders the skill with. It may be one no project can have, written before the rule
+/// of [`DeskProject`]: the app says so, and never changes it by itself.
+#[must_use]
+pub fn installed_desk(machine: &Machine) -> Option<String> {
+    let home = machine.home.as_ref()?;
+    embedded_skills().iter().find_map(|skill| {
+        let copies =
+            [".claude", ".agents"].map(|folder| home.join(folder).join("skills").join(&skill.name));
+        let none = SkillValues::default();
+        check_skill(skill, &none, &copies, std::path::MAIN_SEPARATOR)
+            .ok()?
+            .values
+            .desk_project
+    })
 }
 
 /// The steps of the guided setup, in their order.
@@ -748,11 +767,8 @@ mod tests {
 
     #[test]
     fn a_desk_project_is_an_id() {
-        assert_eq!(
-            DeskProject::parse("desk-1.b_c").unwrap().as_str(),
-            "desk-1.b_c"
-        );
-        for bad in ["", "-x", "a b", "a/b", "{{x}}"] {
+        assert_eq!(DeskProject::parse("desk-1").unwrap().as_str(), "desk-1");
+        for bad in ["", "-x", "a b", "a/b", "{{x}}", "Desk_1", "desk.1"] {
             assert!(DeskProject::parse(bad).is_err(), "{bad:?}");
         }
     }

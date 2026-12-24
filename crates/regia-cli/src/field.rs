@@ -1,7 +1,8 @@
 //! The Project's field that mirrors the project label (#454 of the dossier, ADR 0021), in the CLI: the configuration's
 //! file on disk, the warnings of the commands that write an issue's value after their own work (`task new`,
-//! `task move`, `project new`), and `project mirror`, which brings the field of every issue to its label. The work is
-//! the core's, [`Mirror`]; here are the file, the words and the clock.
+//! `task move`), and `project mirror`, which brings the field of every issue to its label. The work is the core's,
+//! [`Mirror`]; the words of its errors and the field of a new project are `regia_runtime::project`'s, which the app
+//! shares; here are the file and the clock.
 //!
 //! The mirror never changes a command's outcome: the label is written, it stays the source, and a failure of the field
 //! is a warning on stderr with the same exit code. `project mirror` records no line in the sessions' log, as the
@@ -13,11 +14,12 @@ use std::time::Duration;
 
 use clap::Parser;
 use regia_core::{
-    ConfigFile, DEFAULT_PAUSE, FieldError, FieldIds, FillReport, Mirror, Tracker, TrackerBinding,
-    TrackerError, config_file, project_field_keys, pystr,
+    ConfigFile, DEFAULT_PAUSE, FieldIds, FillReport, Mirror, Tracker, TrackerBinding, config_file,
+    pystr,
 };
 use regia_github::GhTracker;
 use regia_i18n::Catalog;
+use regia_runtime::project::{field_reason as reason, mirror_value};
 use serde_json::{Value, json};
 
 use crate::print_json;
@@ -53,13 +55,13 @@ fn seconds(text: &str) -> Result<Duration, String> {
 
 /// The configuration's file the command read the tracker from, on disk, which the mirror writes the field's ids back
 /// into: the state folder's `tracker.json` when it is there, else the dossier's.
-struct ConfigOnDisk {
+pub(crate) struct ConfigOnDisk {
     path: Option<PathBuf>,
 }
 
 impl ConfigOnDisk {
     /// The file of the command's configuration, by the loader's rule.
-    fn of_the_command() -> ConfigOnDisk {
+    pub(crate) fn of_the_command() -> ConfigOnDisk {
         ConfigOnDisk {
             path: config_file(
                 regia_identity::state_dir().as_deref(),
@@ -88,33 +90,6 @@ impl ConfigFile for ConfigOnDisk {
     }
 }
 
-/// The words of a mirror's error: the user's language for the mirror's own, and the tracker's refusal in its own words,
-/// as the prototype prints it.
-fn reason(error: &FieldError, catalog: &Catalog) -> String {
-    match error {
-        FieldError::NotConfigured => {
-            let (id, options) = project_field_keys();
-            catalog.message_with(
-                "project-field-not-configured",
-                "keys",
-                &format!("{id}, {options}"),
-            )
-        }
-        FieldError::NoOption(project) => {
-            catalog.message_with("project-field-no-option", "project", project)
-        }
-        FieldError::IssueMissing(number) => {
-            catalog.message_with("project-field-issue-missing", "number", &number.to_string())
-        }
-        FieldError::ConfigInvalid(keys) => {
-            catalog.message_with("project-field-config-invalid", "keys", keys)
-        }
-        FieldError::Tracker(TrackerError::Refused(text) | TrackerError::Unavailable(text))
-        | FieldError::ConfigFile(text) => text.clone(),
-        FieldError::Tracker(error @ TrackerError::BadResponse(_)) => error.to_string(),
-    }
-}
-
 /// Issue `number`'s value, `project`, written after the command's own work (`task new`, `task move`). A failure is a
 /// warning on stderr: the command's outcome is the same.
 pub(crate) fn mirror_issue(
@@ -127,61 +102,14 @@ pub(crate) fn mirror_issue(
 ) {
     let mut file = ConfigOnDisk::of_the_command();
     let mut mirror = Mirror::new(tracker, binding, &mut file, ids);
-    write_issue(&mut mirror, binding, number, project, catalog);
-}
-
-fn write_issue(
-    mirror: &mut Mirror<'_>,
-    binding: &TrackerBinding,
-    number: u64,
-    project: &str,
-    catalog: &Catalog,
-) {
-    if let Err(error) = mirror.write_issue(number, project) {
-        eprintln!(
-            "{} ({}); {}",
-            catalog.message("project-field-not-written"),
-            reason(&error, catalog),
-            catalog.message_with(
-                "project-field-label-source",
-                "label",
-                &binding.project_label(project)
-            )
-        );
-    }
-}
-
-/// The field of a new project (`project new`): its option added, the field created with it when the Project has none,
-/// then the value of its Objective, `objective`. When the tracker changed the ids of the options it had, the items lost
-/// their value: a warning, and a fill puts it back before the Objective's. A failure is a warning, and the project is
-/// made all the same.
-pub(crate) fn mirror_new_project(
-    tracker: &dyn Tracker,
-    binding: &TrackerBinding,
-    ids: FieldIds,
-    objective: u64,
-    project: &str,
-    catalog: &Catalog,
-) {
-    let mut file = ConfigOnDisk::of_the_command();
-    let mut mirror = Mirror::new(tracker, binding, &mut file, ids);
-    let options = mirror.add_option(project).and_then(|changed| {
-        if changed {
-            eprintln!("{}", catalog.message("project-field-ids-changed"));
-            // The writes that fail are left to `project mirror`, as the prototype leaves them.
-            mirror.fill(false, DEFAULT_PAUSE, &mut std::thread::sleep)?;
-        }
-        Ok(())
-    });
-    match options {
-        Ok(()) => write_issue(&mut mirror, binding, objective, project, catalog),
-        Err(error) => eprintln!(
-            "{} ({}); {}",
-            catalog.message_with("project-field-not-updated", "project", project),
-            reason(&error, catalog),
-            catalog.message("project-field-label-stays")
-        ),
-    }
+    mirror_value(
+        &mut mirror,
+        binding,
+        number,
+        project,
+        catalog,
+        &mut |line| eprintln!("{line}"),
+    );
 }
 
 /// `project mirror`: the field of every issue of the Project, closed ones included, brought to its label, each project
@@ -353,6 +281,7 @@ fn failures(report: &FillReport, catalog: &Catalog) -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use regia_core::{FieldError, TrackerError, project_field_keys};
     use regia_i18n::Language;
 
     fn english() -> Catalog {

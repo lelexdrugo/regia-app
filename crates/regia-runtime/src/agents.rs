@@ -250,16 +250,6 @@ pub fn set_principal_in(
     Ok((settings, true))
 }
 
-/// The principal `service` in the settings of this machine's configuration folder.
-///
-/// # Errors
-///
-/// As [`set_principal_in`], and a system with no configuration folder.
-pub fn set_principal(service: ServiceId) -> Result<(AgentSettings, bool), PrincipalError> {
-    let dir = config_dir().ok_or(PrincipalError::NoFolder)?;
-    set_principal_in(&dir, service)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

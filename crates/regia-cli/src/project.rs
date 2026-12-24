@@ -5,26 +5,23 @@
 //! Each calls the tracker as the prototype does, reads included and in the same order, and checks its arguments where
 //! the prototype checks them, some only after the read of the open issues. `project new` records its line in the sessions'
 //! log after the parser's checks and before its own, with the id as given (#445/V5); the other two record none, as in
-//! the prototype. `project new` then gives the Project's field that mirrors the project label the new project's option,
-//! and its Objective the value, as the prototype does (`crate::field`, #454); a failure there is a warning, and the
-//! project is made all the same.
+//! the prototype. What `project new` writes once its arguments are checked is `regia_runtime::project::create`, which the app
+//! calls too (#846): the label, the Objective with its registry, its status, the Project's field that mirrors the project
+//! label, whose failure is a warning (#454), and the scaffold. The dossier's repo (`--repo`) is made here.
 //!
 //! The Objective's label is written with the name the tracker has: `project new` reads the names of the repo's labels
 //! once, right before it creates the issue, a read of the product's own that the comparisons with the prototype leave
 //! out. `setup` reads nothing: it creates the labels in the user's language.
 
 use std::fs;
-use std::path::{Component, Path, PathBuf};
+use std::path::Path;
 
 use clap::Parser;
 use regia_core::{
-    NotRealigned, ObjectiveWords, ProductsLine, ProjectLever, Realigned, Registry, ScaffoldValues,
-    SignatureRole, Status, Task, Tracker, TrackerBinding, TrackerConfigV1, TrackerLabels,
-    base_labels, comment_id, created_issue_number, default_playbook, locations_list,
-    no_locations_word, no_products_word, objective_body, products_list, project_of_labels, pystr,
-    realign_products, registry_key, registry_key_count, registry_marker, registry_with,
-    repo_argument, scaffold_agents, scaffold_claude, scaffold_files, scaffold_folder,
-    scaffold_folders, scaffold_root_files, sign,
+    NotRealigned, ProductsLine, ProjectLever, Realigned, Registry, SignatureRole, Tracker,
+    TrackerBinding, TrackerConfigV1, base_labels, comment_id, locations_list, no_locations_word,
+    no_products_word, products_list, project_of_labels, pystr, realign_products, registry_key,
+    registry_key_count, registry_marker, registry_with, repo_argument, scaffold_root_files, sign,
 };
 use regia_exec::{DossierPath, Text};
 use regia_facade::Table;
@@ -32,21 +29,25 @@ use regia_git::{FirstPush, Git, LinkError, Linked, PushStep};
 use regia_github::{GhTracker, repo_url};
 use regia_i18n::Catalog;
 use regia_identity::PROTOTYPE_NAME;
+use regia_runtime::project::{
+    self, DEFAULT_AUTO, DEFAULT_COLOR, DEFAULT_PRIORITY, DEFAULT_WIP, NewProject, On, OpenIssue,
+    ProjectError, pathlib, truncated, valid_id,
+};
 use regia_runtime::setup::label_words_of;
 use serde_json::json;
 
 use crate::clock::Clock;
 use crate::comment::{is_this_session_s_step, record_own, session};
 use crate::declare::record_activity;
+use crate::field::ConfigOnDisk;
 use crate::print_json;
 use crate::reads::{parse, python_int};
-use crate::task::{set_status, tracker_error};
+use crate::task::tracker_error;
 
 /// What stands for a value the registry does not give, in the text, as the prototype prints it.
 const NONE: &str = "—";
 
-/// The longest description GitHub takes for a label, and for a repo, as the prototype cuts them: in characters.
-const LABEL_DESCRIPTION: usize = 100;
+/// The longest description GitHub takes for a repo, as the prototype cuts it: in characters.
 const REPO_DESCRIPTION: usize = 350;
 
 #[derive(Parser)]
@@ -78,15 +79,15 @@ struct NewArgs {
     #[arg(long, default_value = "")]
     mandate: String,
     /// An integer of 1 or more, 1 the first.
-    #[arg(long, default_value = "3")]
+    #[arg(long, default_value = DEFAULT_PRIORITY)]
     priority: String,
     /// The tasks run at once: an integer from 1 to 10.
-    #[arg(long, default_value = "2")]
+    #[arg(long, default_value = DEFAULT_WIP)]
     wip: String,
     /// `no`, or the hours after which a reversible choice is taken alone.
-    #[arg(long, default_value = "no")]
+    #[arg(long, default_value = DEFAULT_AUTO)]
     auto_defaults: String,
-    #[arg(long, default_value = "5319e7")]
+    #[arg(long, default_value = DEFAULT_COLOR)]
     color: String,
     /// The dossier's private repo to create, `<name>` or `<owner>/<name>`: it needs `--folder`.
     #[arg(long)]
@@ -162,22 +163,10 @@ fn tracker() -> Result<(TrackerConfigV1, TrackerBinding, GhTracker), String> {
     Ok((config, binding, tracker))
 }
 
-/// The open issues, every page of them, in the tracker's order, each with its body, as the prototype reads them for
-/// these writes (`all_issues()`, with no closed one): a write needs their labels, not their statuses.
-fn open_issues(
-    tracker: &dyn Tracker,
-    binding: &TrackerBinding,
-) -> Result<Vec<(Task, String)>, String> {
-    let mut out = Vec::new();
-    for mut issue in tracker.open_issues().map_err(tracker_error)? {
-        issue.status_option_id = None;
-        let body = issue.body.clone();
-        out.push((
-            binding.resolve(issue).map_err(|error| error.to_string())?,
-            body,
-        ));
-    }
-    Ok(out)
+/// The open issues, every page of them, in the tracker's order, as the prototype reads them for these writes
+/// (`all_issues()`, with no closed one).
+fn open_issues(tracker: &GhTracker, binding: &TrackerBinding) -> Result<Vec<OpenIssue>, String> {
+    project::open_issues::<ProjectError>(tracker, binding).map_err(|error| error.to_string())
 }
 
 /// The value of `--products` in format v1: the contract's word for none becomes the prototype's, as the facade
@@ -198,19 +187,6 @@ fn table_value(command: &str, option: &str, value: &str) -> Result<String, Strin
         .ok_or_else(|| format!("{option} '{value}'"))
 }
 
-/// The first `count` characters of `text`, as Python cuts a string.
-fn truncated(text: &str, count: usize) -> String {
-    text.chars().take(count).collect()
-}
-
-/// A project's id, as the prototype takes it: lowercase letters, digits and dashes, not starting with a dash.
-fn valid_id(id: &str) -> bool {
-    id.starts_with(|c: char| c.is_ascii_lowercase() || c.is_ascii_digit())
-        && id
-            .chars()
-            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-')
-}
-
 /// `project new`: the repo of the dossier when `--repo` asks for one, the label, the Objective with its registry
 /// and its status, the scaffold of the dossier, and its folder linked to the repo, in the prototype's order.
 fn new(args: &NewArgs, catalog: &Catalog) -> Result<u8, String> {
@@ -227,11 +203,8 @@ fn new(args: &NewArgs, catalog: &Catalog) -> Result<u8, String> {
         .parse(&args.priority)
         .map_err(|error| error.to_string())?;
     let issues = open_issues(&tracker, &binding)?;
-    if issues
-        .iter()
-        .any(|(task, _)| task.objective && task.project.as_deref() == Some(id.as_str()))
-    {
-        return Err(format!("the project '{id}' exists already"));
+    if project::objective_of(&issues, &id).is_some() {
+        return Err(ProjectError::Exists(id).to_string());
     }
     let git = Git::resolve();
     // The registry keeps the folder as it is written, and the commands that read it run elsewhere: a relative folder is
@@ -281,87 +254,34 @@ fn new(args: &NewArgs, catalog: &Catalog) -> Result<u8, String> {
             );
         }
     }
-    let label = binding.project_label(&id);
-    tracker
-        .create_label(
-            &label,
-            &args.color,
-            &truncated(&args.title, LABEL_DESCRIPTION),
-        )
-        .map_err(tracker_error)?;
-    let playbook = args
-        .playbook
-        .clone()
-        .unwrap_or_else(|| default_playbook().to_owned());
-    let mut registry = vec![
-        (registry_key("id"), id.clone()),
-        (registry_key("folder"), folder.clone()),
-        (registry_key("playbook"), playbook),
-        (ProjectLever::Priority.key(), priority.to_string()),
-        (ProjectLever::Wip.key(), wip.to_string()),
-        (registry_key("auto_defaults"), args.auto_defaults.clone()),
-    ];
-    if let Some(full) = &repo {
-        registry.push((registry_key("repo"), full.clone()));
-    }
-    if let Some(products) = &products {
-        let joined = if products.is_empty() {
-            no_products_word().to_owned()
-        } else {
-            products.join(", ")
-        };
-        registry.push((registry_key("products"), joined));
-    }
-    let (objective, done, mandate, to_come) = (
-        catalog.message("project-objective-heading"),
-        catalog.message("project-definition-of-done-heading"),
-        catalog.message("project-mandate-heading"),
-        catalog.message("project-mandate-to-come"),
-    );
-    let words = ObjectiveWords {
-        objective: &objective,
-        definition_of_done: &done,
-        mandate: &mandate,
-        mandate_to_come: &to_come,
-    };
-    let body = objective_body(
-        &registry,
-        &words,
-        &args.objective,
-        &args.definition_of_done,
-        &args.mandate,
-    );
-    let names = TrackerLabels::new(&tracker);
-    let labels = [label, binding.objective_label_on(names.names()).to_owned()];
-    let printed = tracker
-        .create_issue(&format!("[{id}] {}", args.title), &body, &labels)
-        .map_err(tracker_error)?;
-    let number = created_issue_number(&printed)
-        .ok_or_else(|| format!("gh issue create printed no issue's URL: {printed}"))?;
-    set_status(&tracker, &binding, number, Status::Approved)?;
-    crate::field::mirror_new_project(
-        &tracker,
-        &binding,
-        config.project_field.clone(),
-        number,
-        &id,
-        catalog,
-    );
-    let clock = Clock::read()?;
-    let created = if folder.is_empty() {
-        Vec::new()
-    } else {
-        let tracker_repo = format!("{}/{}", config.owner, config.repo);
-        let date = clock.local_day().format("%Y-%m-%d").to_string();
-        let values = ScaffoldValues {
+    let made = project::create(
+        On {
+            tracker: &tracker,
+            binding: &binding,
+            config: &config,
+        },
+        &mut ConfigOnDisk::of_the_command(),
+        &NewProject {
             id: &id,
             title: &args.title,
-            objective: number,
-            repo: &tracker_repo,
-            date: &date,
-        };
-        write_scaffold(&folder, &values, products.as_deref().unwrap_or_default())?
-    };
+            folder: &folder,
+            playbook: args.playbook.as_deref(),
+            objective: &args.objective,
+            definition_of_done: &args.definition_of_done,
+            mandate: &args.mandate,
+            priority,
+            wip,
+            auto_defaults: &args.auto_defaults,
+            color: &args.color,
+            repo: repo.as_deref(),
+            products: products.as_deref(),
+        },
+        catalog,
+        &mut |line| eprintln!("{line}"),
+    )
+    .map_err(|error| error.to_string())?;
+    let (number, created) = (made.number, made.scaffold);
+    let clock = Clock::read()?;
     let mut linked = None;
     if let Some(full) = &repo {
         let folder = Path::new(&folder);
@@ -467,82 +387,6 @@ fn first_push_sentence(outcome: &FirstPush, catalog: &Catalog) -> String {
     }
 }
 
-/// `folder` as Python's `pathlib` holds it: its separators the platform's, and no `.` part.
-fn pathlib(folder: &str) -> PathBuf {
-    Path::new(folder)
-        .components()
-        .filter(|component| !matches!(component, Component::CurDir))
-        .collect()
-}
-
-/// The scaffold written in `folder`, as the prototype writes it: each model only where nothing is at its path, its
-/// folder made first; then the prototype's empty folders and the moviola's; then the dossier's `AGENTS.md` and
-/// `CLAUDE.md` in its root, made or given what they lack, never overwritten (#539 of the dossier); then the moviola's
-/// rule. Each file written, as the prototype names it and as a path of the dossier.
-fn write_scaffold(
-    folder: &str,
-    values: &ScaffoldValues<'_>,
-    products: &[String],
-) -> Result<Vec<(String, DossierPath)>, String> {
-    let root = pathlib(folder);
-    let base = root.join(scaffold_folder());
-    let files = scaffold_files(values);
-    let listed = |path: &Path, relative: &str| -> Result<(String, DossierPath), String> {
-        Ok((
-            path.display().to_string(),
-            DossierPath::parse(relative).map_err(|error| error.to_string())?,
-        ))
-    };
-    let write = |file: &regia_core::ScaffoldFile| -> Result<Option<(String, DossierPath)>, String> {
-        let path = file
-            .segments
-            .iter()
-            .fold(base.clone(), |path, segment| path.join(segment));
-        if path.exists() {
-            return Ok(None);
-        }
-        if let Some(parent) = path.parent() {
-            fs::create_dir_all(parent).map_err(|error| format!("{}: {error}", parent.display()))?;
-        }
-        fs::write(&path, &file.text).map_err(|error| format!("{}: {error}", path.display()))?;
-        listed(
-            &path,
-            &format!("{}/{}", scaffold_folder(), file.segments.join("/")),
-        )
-        .map(Some)
-    };
-    let mut written = Vec::new();
-    for file in files.iter().filter(|file| !file.added) {
-        written.extend(write(file)?);
-    }
-    for name in scaffold_folders() {
-        let path = base.join(&name);
-        fs::create_dir_all(&path).map_err(|error| format!("{}: {error}", path.display()))?;
-    }
-    let [agents, claude] = scaffold_root_files();
-    for name in [agents, claude] {
-        let path = root.join(name);
-        let existing = if path.exists() {
-            Some(fs::read(&path).map_err(|error| format!("{}: {error}", path.display()))?)
-        } else {
-            None
-        };
-        let made = if name == agents {
-            scaffold_agents(existing.as_deref(), values, products)
-        } else {
-            scaffold_claude(existing.as_deref())
-        };
-        if let Some(bytes) = made {
-            fs::write(&path, bytes).map_err(|error| format!("{}: {error}", path.display()))?;
-            written.push(listed(&path, name)?);
-        }
-    }
-    for file in files.iter().filter(|file| file.added) {
-        written.extend(write(file)?);
-    }
-    Ok(written)
-}
-
 /// The integer of a lever in the registry, as Python's `int()` reads it; none when it is missing or not a number.
 fn lever_value(registry: &Registry, lever: ProjectLever) -> Option<i64> {
     registry.get(lever.key()).and_then(python_int)
@@ -607,8 +451,8 @@ fn set(args: &SetArgs, catalog: &Catalog) -> Result<u8, String> {
     // The first open Objective of the project, in the tracker's order.
     let (number, body) = open_issues(&tracker, &binding)?
         .into_iter()
-        .find(|(task, _)| task.objective && task.project.as_deref() == Some(id.as_str()))
-        .map(|(task, body)| (task.number, body))
+        .find(|issue| issue.task.objective && issue.task.project.as_deref() == Some(id.as_str()))
+        .map(|issue| (issue.task.number, issue.body))
         .ok_or_else(|| format!("unknown project '{id}'"))?;
     // A lever written twice would be rewritten where it is first and read where it is last.
     for (lever, _) in &levers {
@@ -884,43 +728,6 @@ fn levers_comment(
 mod tests {
     use super::*;
 
-    fn scratch(name: &str) -> PathBuf {
-        let root = std::env::current_exe()
-            .unwrap()
-            .parent()
-            .unwrap()
-            .join(format!("project-{name}-{}", std::process::id()));
-        let _ = fs::remove_dir_all(&root);
-        fs::create_dir_all(&root).unwrap();
-        root
-    }
-
-    fn values() -> ScaffoldValues<'static> {
-        ScaffoldValues {
-            id: "gamma",
-            title: "A title",
-            objective: 9,
-            repo: "example/tracker",
-            date: "2026-01-10",
-        }
-    }
-
-    #[test]
-    fn an_id_is_lowercase_letters_digits_and_dashes() {
-        for id in ["a", "a-b", "0", "9x-"] {
-            assert!(valid_id(id), "{id}");
-        }
-        for id in ["", "-a", "A", "a b", "a_b", "è"] {
-            assert!(!valid_id(id), "{id}");
-        }
-    }
-
-    #[test]
-    fn a_description_is_cut_in_characters() {
-        assert_eq!(truncated("àèìòù", 3), "àèì");
-        assert_eq!(truncated("ab", 100), "ab");
-    }
-
     /// The contract's word for no products becomes the prototype's, and any other value passes as it is.
     #[test]
     fn none_is_the_contract_s_word_for_no_products() {
@@ -944,60 +751,6 @@ mod tests {
             table_value("project set", "--locations", "o/a=x/y").unwrap(),
             "o/a=x/y"
         );
-    }
-
-    /// A second run writes nothing: each file is there, and a file that was there before is left as it is and not
-    /// listed. The folders are made, the moviola's too, and an empty moviola reads as none.
-    #[test]
-    fn the_scaffold_writes_only_what_is_not_there() {
-        let root = scratch("twice");
-        let folder = root.display().to_string();
-        let existing = root
-            .join(scaffold_folder())
-            .join(&scaffold_files(&values())[2].segments[0]);
-        fs::create_dir_all(existing.parent().unwrap()).unwrap();
-        fs::write(&existing, "mine\n").unwrap();
-        let first = write_scaffold(&folder, &values(), &[]).unwrap();
-        assert_eq!(
-            first.len(),
-            6,
-            "three models, the root's two files and the moviola's rule"
-        );
-        assert_eq!(fs::read_to_string(&existing).unwrap(), "mine\n");
-        assert_eq!(
-            first.last().unwrap().1.as_str(),
-            format!("{}/moviola/.gitignore", scaffold_folder())
-        );
-        for name in scaffold_folders() {
-            assert!(root.join(scaffold_folder()).join(name).is_dir());
-        }
-        assert!(
-            write_scaffold(&folder, &values(), &[]).unwrap().is_empty(),
-            "nothing the second time"
-        );
-        let project = regia_core::moviola::Project {
-            id: "gamma".to_owned(),
-            folder: root.clone(),
-            title: None,
-        };
-        let summary = regia_core::moviola::portfolio(&[project]).unwrap();
-        assert_eq!(
-            (
-                summary[0].milestones,
-                summary[0].directions,
-                summary[0].last.is_none()
-            ),
-            (0, 0, true)
-        );
-        fs::remove_dir_all(&root).unwrap();
-    }
-
-    /// The folder as pathlib holds it: no `.` part, and the platform's separators.
-    #[test]
-    fn a_folder_is_named_as_pathlib_names_it() {
-        assert_eq!(pathlib("./proj"), PathBuf::from("proj"));
-        assert_eq!(pathlib("proj/./x/"), Path::new("proj").join("x"));
-        assert_eq!(pathlib("."), PathBuf::new());
     }
 
     /// #452, T3: the labels `setup` writes in Italian are format v1's, name and description byte for byte, the
@@ -1039,7 +792,7 @@ mod tests {
                 assert!(
                     !word.is_empty()
                         && !word.starts_with("label-")
-                        && word.chars().count() <= LABEL_DESCRIPTION,
+                        && word.chars().count() <= project::LABEL_DESCRIPTION,
                     "{}: {word:?}",
                     label.id
                 );

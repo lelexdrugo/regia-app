@@ -49,6 +49,10 @@
 //! when it is not set. It is what the environment of the program that started the fake let reach `gh`
 //! (V18).
 //!
+//! A fixture follows a run that creates more than one issue (#846): an answer of its `cli` that is a list gives each
+//! call of those words its own, in order; and `issue_pages_after` gives the open issues' pages from when the run has
+//! created as many issues as its key says. Without it the list stays as it was, as a tracker whose list is late.
+//!
 //! A fixture's `hang` makes a read hang, by the kind its log line has (`issue 2`, `issues 0`): the call is logged with
 //! ` hang` after its kind, and answered only after the seconds given (#912). A recorded tracker's `recent_issues` also
 //! answers the precheck's read of a project's recent comments by its label, when the fixture has no page for that label
@@ -252,6 +256,8 @@ fn subcommand(args: &[String], responses: &Value, fixture: &Fixture) -> Result<R
     if !write && !READS.contains(&words.as_str()) {
         return Err(format!("unexpected call: {:?}", args.first()));
     }
+    // The calls of these words the run has made already: which answer of a list is this one's.
+    let before = written(fixture, &words);
     if write {
         let argv = normalized(args);
         let from_stdin = argv
@@ -283,6 +289,9 @@ fn subcommand(args: &[String], responses: &Value, fixture: &Fixture) -> Result<R
     }
     match &responses["cli"][&words] {
         Value::String(text) => Ok(Reply::Out(text.clone())),
+        Value::Array(texts) if texts.get(before).is_some_and(Value::is_string) => Ok(Reply::Out(
+            texts[before].as_str().unwrap_or_default().to_owned(),
+        )),
         Value::Null if write => Ok(Reply::Out(String::new())),
         other => Err(format!("no fixture answer for `gh {words}`: {other}")),
     }
@@ -452,10 +461,18 @@ fn answer(args: &[String]) -> Result<Reply, String> {
                 format!("issues-all{walk} {index}"),
                 responses["all_pages"][index].clone(),
             ),
-            IssuesList::Open => (
-                format!("issues{walk} {index}"),
-                responses["issue_pages"][index].clone(),
-            ),
+            IssuesList::Open => {
+                let created = written(&fixture, "issue create");
+                let after = responses["issue_pages_after"].as_object();
+                let pages = after
+                    .into_iter()
+                    .flatten()
+                    .filter_map(|(count, pages)| Some((count.parse::<usize>().ok()?, pages)))
+                    .filter(|(count, _)| *count <= created)
+                    .max_by_key(|(count, _)| *count)
+                    .map_or(&responses["issue_pages"], |(_, pages)| pages);
+                (format!("issues{walk} {index}"), pages[index].clone())
+            }
             other => {
                 return Err(format!(
                     "no fixture answers the list of the issues {other:?}{}",
@@ -681,6 +698,22 @@ fn rest(args: &[String], responses: &Value, fixture: &Fixture) -> Result<Reply, 
         })
         .unwrap_or_default();
     Ok(Reply::Out(format!("{status}\n{headers}\n{body}")))
+}
+
+/// How many subcommands of these two words the run has written, by its writes log.
+fn written(fixture: &Fixture, words: &str) -> usize {
+    let log = fixture
+        .writes
+        .as_ref()
+        .and_then(|path| std::fs::read_to_string(path).ok())
+        .unwrap_or_default();
+    log.lines()
+        .filter_map(|line| serde_json::from_str::<Value>(line).ok())
+        .filter(|write| {
+            let word = |at: usize| write["argv"][at].as_str().unwrap_or_default();
+            format!("{} {}", word(0), word(1)) == words
+        })
+        .count()
 }
 
 /// The labels of the fixture's repo, when it lists them in `labels`: those, then the ones the run created, in the order
