@@ -304,11 +304,15 @@ impl Ttl {
         })
     }
 
+    /// As the prototype checks seconds: more than 0, and nothing else. Infinity and not a number pass, as
+    /// they pass its `ttl <= 0`; what cannot be added to an instant is refused where the expiry is
+    /// worked out ([`StoreError::TtlOutOfRange`]), after the lock or lease has been looked at.
+    ///
     /// # Errors
     ///
-    /// [`InvalidArgument::Ttl`] unless `secs` is finite and more than 0.
+    /// [`InvalidArgument::Ttl`] unless `secs` is more than 0 or not a number.
     pub fn from_secs_f64(secs: f64) -> Result<Self, InvalidArgument> {
-        if !secs.is_finite() || secs <= 0.0 {
+        if secs <= 0.0 {
             return Err(InvalidArgument::Ttl(secs));
         }
         Ok(Self { secs, whole: false })
@@ -349,8 +353,11 @@ mod tests {
             );
         }
         assert!(Ttl::from_secs(0).is_err());
-        for bad in [0.0, -1.0, f64::NAN, f64::INFINITY] {
+        for bad in [0.0, -0.0, -1.0, f64::NEG_INFINITY] {
             assert!(Ttl::from_secs_f64(bad).is_err(), "{bad}");
+        }
+        for unbounded in [f64::NAN, f64::INFINITY] {
+            assert!(Ttl::from_secs_f64(unbounded).is_ok(), "{unbounded}");
         }
         assert_eq!(Ttl::from_secs(600).map(Ttl::to_json), Ok(Value::from(600)));
         assert_eq!(

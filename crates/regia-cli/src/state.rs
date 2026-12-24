@@ -26,6 +26,7 @@ use crate::declare::record_activity;
 use crate::dossier::{ProjectFolder, sync};
 use crate::reads::{parse, python_int};
 use crate::{flat, print_json};
+use regia_core::pystr::python_float;
 
 /// Claude Code's id of the session a command runs in: the holder a step defaults to, and the session the
 /// step records, as the prototype reads them.
@@ -53,7 +54,11 @@ const VIEW_FIELDS: [(ViewField, &str); 10] = [
 
 /// `lock acquire` and `lock renew`.
 #[derive(Parser)]
-#[command(name = "lock", args_override_self = true)]
+#[command(
+    name = "lock",
+    args_override_self = true,
+    allow_negative_numbers = true
+)]
 struct LockArgs {
     /// The project.
     project: String,
@@ -90,7 +95,11 @@ struct LockStatusArgs {
 }
 
 #[derive(Parser)]
-#[command(name = "lease acquire", args_override_self = true)]
+#[command(
+    name = "lease acquire",
+    args_override_self = true,
+    allow_negative_numbers = true
+)]
 struct LeaseAcquireArgs {
     /// The task's number.
     task: String,
@@ -107,7 +116,11 @@ struct LeaseAcquireArgs {
 }
 
 #[derive(Parser)]
-#[command(name = "lease heartbeat", args_override_self = true)]
+#[command(
+    name = "lease heartbeat",
+    args_override_self = true,
+    allow_negative_numbers = true
+)]
 struct LeaseHeartbeatArgs {
     /// The task's number.
     task: String,
@@ -146,7 +159,11 @@ struct LeaseListArgs {
 
 /// `step start` and `step renew`.
 #[derive(Parser)]
-#[command(name = "step", args_override_self = true)]
+#[command(
+    name = "step",
+    args_override_self = true,
+    allow_negative_numbers = true
+)]
 struct StepArgs {
     #[arg(long)]
     project: String,
@@ -191,8 +208,15 @@ struct StepFinishArgs {
 /// is recorded in the sessions' log once its arguments pass what the prototype's parser checks, a number
 /// that `int()` reads and seconds that `float()` reads, and before it runs, even if it then refuses.
 pub(crate) fn run(command: &str, args: &[String], catalog: &Catalog) -> Option<Result<u8, String>> {
-    let record =
-        |project: Option<&str>, task: Option<i64>| record_activity(command, project, task, catalog);
+    // An empty project is no project in the line, as the prototype writes it (`project or None`).
+    let record = |project: Option<&str>, task: Option<i64>| {
+        record_activity(
+            command,
+            project.filter(|project| !project.is_empty()),
+            task,
+            catalog,
+        );
+    };
     let outcome = match command {
         "lock acquire" | "lock renew" => parse::<LockArgs>(command, args).map(|args| {
             if reads_as_seconds(&args.ttl) {
@@ -763,16 +787,16 @@ fn task_number(text: &str) -> Result<TaskNumber, String> {
         .map_err(|_| format!("invalid task number: {number}"))
 }
 
-/// Whether `float()` reads `text`, with blanks around: what the prototype's parser checks of seconds.
+/// Whether `float()` reads `text`: what the prototype's parser checks of seconds.
 fn reads_as_seconds(text: &str) -> bool {
-    regia_core::pystr::strip(text).parse::<f64>().is_ok()
+    python_float(text).is_some()
 }
 
-/// Seconds as the prototype's parser reads them, `float()` with blanks around: a float, as it writes it.
+/// Seconds as the prototype's parser reads them, by `float()`: a float, as it writes it. Infinity and not a
+/// number read, and are refused where the expiry is worked out, after the lock or lease has been looked at.
 fn seconds(text: &str) -> Result<Ttl, String> {
-    let secs: f64 = regia_core::pystr::strip(text)
-        .parse()
-        .map_err(|_| format!("argument --ttl: invalid float value: '{text}'"))?;
+    let secs = python_float(text)
+        .ok_or_else(|| format!("argument --ttl: invalid float value: '{text}'"))?;
     Ttl::from_secs_f64(secs).map_err(|error| error.to_string())
 }
 

@@ -1,0 +1,24 @@
+{
+  "_note": "Synthetic. A ttl written with an underscore, as float() reads it: the lock is taken for 1800 seconds.",
+  "args": [
+    "lock",
+    "acquire",
+    "beta",
+    "--holder",
+    "worker-a",
+    "--ttl",
+    "1_800",
+    "--json"
+  ],
+  "python": [
+    "--json",
+    "lock",
+    "prendi",
+    "beta",
+    "--proprietario",
+    "worker-a",
+    "--ttl",
+    "1_800"
+  ],
+  "state_after": true
+}

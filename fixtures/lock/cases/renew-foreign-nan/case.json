@@ -1,0 +1,40 @@
+{
+  "_note": "Synthetic. A ttl that is not a number reads, and the lock is another holder's: refused as someone else's, exit 3.",
+  "exit": 3,
+  "args": [
+    "lock",
+    "renew",
+    "alpha",
+    "--holder",
+    "worker-a",
+    "--ttl",
+    "nan",
+    "--json"
+  ],
+  "python": [
+    "--json",
+    "lock",
+    "rinnova",
+    "alpha",
+    "--proprietario",
+    "worker-a",
+    "--ttl",
+    "nan"
+  ],
+  "state": [
+    {
+      "kind": "lock",
+      "key": "alpha",
+      "doc": {
+        "progetto": "alpha",
+        "proprietario": "worker-b",
+        "preso": "2026-01-10T08:55:00.000+00:00",
+        "ttl_s": 600,
+        "scade": "2026-01-10T09:05:00.000+00:00",
+        "al_posto_di": null,
+        "rubato_il": null
+      }
+    }
+  ],
+  "state_after": true
+}

@@ -1,0 +1,25 @@
+{
+  "_note": "Synthetic. A ttl of infinity reads, and no lock is there to renew: refused as absent, exit 3, as the prototype decides before it works out the expiry.",
+  "exit": 3,
+  "args": [
+    "lock",
+    "renew",
+    "alpha",
+    "--holder",
+    "worker-a",
+    "--ttl",
+    "inf",
+    "--json"
+  ],
+  "python": [
+    "--json",
+    "lock",
+    "rinnova",
+    "alpha",
+    "--proprietario",
+    "worker-a",
+    "--ttl",
+    "inf"
+  ],
+  "state_after": true
+}

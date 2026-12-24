@@ -835,7 +835,7 @@ fn every_declare_case_natively_gives_the_prototype_s_outcome_and_line() {
 fn the_commands_that_write_record_a_line_each() {
     let dir = prepare_state_dir("native-activity");
     let responses = Case::named("comment-owner").responses_path();
-    let commands: [(&[&str], i32); 11] = [
+    let commands: [(&[&str], i32); 16] = [
         (&["comment", "5", "--body", "BODY-OF-THE-COMMENT"], 0),
         (&["step", "start", "--project", "alpha"], 0),
         (
@@ -880,6 +880,42 @@ fn the_commands_that_write_record_a_line_each() {
             ],
             1,
         ),
+        // A negative ttl is the value of `--ttl`: the line is recorded, then the command refuses it (#647/D3).
+        (
+            &[
+                "lease",
+                "acquire",
+                "148",
+                "--project",
+                "alpha",
+                "--holder",
+                "x",
+                "--ttl",
+                "-5",
+            ],
+            1,
+        ),
+        (
+            &["lease", "heartbeat", "146", "--holder", "x", "--ttl", "-5"],
+            1,
+        ),
+        (&["step", "renew", "--project", "alpha", "--ttl", "-5"], 1),
+        // An empty project is no project in the line (#647/D4).
+        (
+            &[
+                "lease",
+                "acquire",
+                "149",
+                "--project",
+                "",
+                "--holder",
+                "x",
+                "--ttl",
+                "60",
+            ],
+            1,
+        ),
+        (&["step", "start", "--project", ""], 1),
         (&["lease", "heartbeat", "146", "--holder", "x"], 0),
         (&["lease", "list"], 0),
         (&["lease", "release", "146", "--holder", "x"], 0),
@@ -924,8 +960,13 @@ fn the_commands_that_write_record_a_line_each() {
         json!(["passo inizio", "alpha", null, step]),
         json!(["lease prendi", "alpha", 146, null]),
         json!(["lease prendi", "alpha", 146, null]),
+        json!(["lease prendi", "alpha", 148, null]),
+        json!(["lease prendi", null, 149, null]),
+        json!(["lease battito", null, 146, null]),
         json!(["lease battito", null, 146, null]),
         json!(["lease rilascia", null, 146, null]),
+        json!(["passo inizio", null, null, step]),
+        json!(["passo rinnova", "alpha", null, step]),
         json!(["passo rinnova", "alpha", null, step]),
         json!(["passo fine", "alpha", null, step]),
         json!(["dichiara", "alpha", 7, null]),
@@ -933,6 +974,26 @@ fn the_commands_that_write_record_a_line_each() {
     summary.sort_by_key(Value::to_string);
     expected.sort_by_key(Value::to_string);
     assert_eq!(summary, expected);
+    // Absent, not an empty text.
+    let without_project: Vec<&str> = events
+        .iter()
+        .filter(|event| event.get("progetto").is_none())
+        .map(|event| event["comando"].as_str().expect("a command"))
+        .collect();
+    assert_eq!(
+        without_project
+            .iter()
+            .filter(|c| **c == "passo inizio")
+            .count(),
+        1,
+        "an empty project in a step: {without_project:?}"
+    );
+    assert!(
+        events.iter().any(|event| event["comando"] == "lease prendi"
+            && event["task"] == 149
+            && event.get("progetto").is_none()),
+        "an empty project in a lease"
+    );
     for event in &events {
         assert_eq!(
             (
@@ -1019,7 +1080,7 @@ fn a_log_that_cannot_be_written_changes_no_command() {
 fn the_prototype_reads_the_product_s_log_as_its_own() {
     let home = prototype();
     let responses = Case::named("comment-owner").responses_path();
-    let pairs: [(&[&str], &[&str]); 8] = [
+    let pairs: [(&[&str], &[&str]); 11] = [
         (
             &["comment", "5", "--body", "x"],
             &["commento", "5", "--corpo", "x"],
@@ -1067,6 +1128,34 @@ fn the_prototype_reads_the_product_s_log_as_its_own() {
         (
             &["step", "finish", "--project", "alpha", "--no-push"],
             &["passo", "fine", "--progetto", "alpha", "--no-push"],
+        ),
+        (
+            &["lock", "acquire", "beta", "--holder", "x", "--ttl", "60"],
+            &[
+                "lock",
+                "prendi",
+                "beta",
+                "--proprietario",
+                "x",
+                "--ttl",
+                "60",
+            ],
+        ),
+        (
+            &["lock", "renew", "beta", "--holder", "x", "--ttl", "60"],
+            &[
+                "lock",
+                "rinnova",
+                "beta",
+                "--proprietario",
+                "x",
+                "--ttl",
+                "60",
+            ],
+        ),
+        (
+            &["lock", "release", "beta", "--holder", "x"],
+            &["lock", "rilascia", "beta", "--proprietario", "x"],
         ),
         (
             &[
@@ -1117,7 +1206,7 @@ fn the_prototype_reads_the_product_s_log_as_its_own() {
         );
     }
     let (mut lines, mut python_lines) = (log_lines(&rust_dir), log_lines(&python_dir));
-    assert_eq!(lines.len(), 8, "a line per command");
+    assert_eq!(lines.len(), 11, "a line per command");
     lines.sort();
     python_lines.sort();
     assert_eq!(lines, python_lines, "the same lines, byte for byte");
@@ -1169,6 +1258,9 @@ fn the_prototype_reads_the_product_s_log_as_its_own() {
         ["lease battito", true],
         ["lease prendi", true],
         ["lease rilascia", true],
+        ["lock prendi", true],
+        ["lock rilascia", true],
+        ["lock rinnova", true],
         ["passo fine", true],
         ["passo inizio", true],
         ["passo rinnova", true],
@@ -1178,4 +1270,298 @@ fn the_prototype_reads_the_product_s_log_as_its_own() {
         "a comment does not attribute"
     );
     assert_eq!(read[0]["ids"][0], json!(["claude-1", "orca-1"]));
+}
+
+/// X for the log, on the arguments at the edge of what the prototype's parser reads (#647/D1–D4): the same
+/// commands, on the product and on the prototype, leave the same exit and the same lines, byte for byte, the
+/// refused ones and those that fail after the line included; an argument the parser refuses leaves none.
+///
+///     REGIA_HOME=<a copy of the prototype> cargo test -p regia-conformance --test comment_cross -- --ignored
+#[test]
+#[ignore = "needs a copy of the prototype in REGIA_HOME"]
+fn the_prototype_and_the_product_leave_the_same_lines_on_the_arguments_at_the_edge() {
+    let home = prototype();
+    let responses = Case::named("comment-owner").responses_path();
+    let script = home.join("tools").join("regia.py");
+    let (rust_dir, python_dir) = (
+        prepare_state_dir("edge-log-of-the-product"),
+        prepare_state_dir("edge-log-of-the-prototype"),
+    );
+    // Each pair: the product's arguments, the prototype's, the exit.
+    let lock = |sub: &'static str, holder: &'static str, ttl: &'static str| {
+        let python_sub = match sub {
+            "acquire" => "prendi",
+            "renew" => "rinnova",
+            _ => "rilascia",
+        };
+        let mut rust = vec!["lock", sub, "alpha", "--holder", holder];
+        let mut python = vec!["lock", python_sub, "alpha", "--proprietario", holder];
+        if sub != "release" {
+            rust.extend(["--ttl", ttl]);
+            python.extend(["--ttl", ttl]);
+        }
+        (rust, python)
+    };
+    let mut pairs: Vec<(Vec<&str>, Vec<&str>)> = vec![
+        lock("acquire", "x", "1_800"),
+        lock("renew", "y", "nan"),
+        lock("renew", "x", "inf"),
+        lock("acquire", "x", "-5"),
+        lock("renew", "x", "-5"),
+        lock("renew", "x", " 60 "),
+        lock("acquire", "x", "soon"),
+        lock("acquire", "x", "0"),
+        lock("release", "y", ""),
+        lock("release", "x", ""),
+        lock("renew", "x", "inf"),
+        lock("renew", "x", "1e999"),
+    ];
+    pairs.extend([
+        (
+            vec!["lock", "acquire", "", "--holder", "x", "--ttl", "60"],
+            vec!["lock", "prendi", "", "--proprietario", "x", "--ttl", "60"],
+        ),
+        (
+            vec!["lock", "acquire", "BAD", "--holder", "x", "--ttl", "60"],
+            vec![
+                "lock",
+                "prendi",
+                "BAD",
+                "--proprietario",
+                "x",
+                "--ttl",
+                "60",
+            ],
+        ),
+        (
+            vec![
+                "lease",
+                "acquire",
+                "7",
+                "--project",
+                "",
+                "--holder",
+                "x",
+                "--ttl",
+                "60",
+            ],
+            vec![
+                "lease",
+                "prendi",
+                "7",
+                "--progetto",
+                "",
+                "--proprietario",
+                "x",
+                "--ttl",
+                "60",
+            ],
+        ),
+        (
+            vec![
+                "lease",
+                "acquire",
+                "7",
+                "--project",
+                "alpha",
+                "--holder",
+                "x",
+                "--ttl",
+                "1_800",
+            ],
+            vec![
+                "lease",
+                "prendi",
+                "7",
+                "--progetto",
+                "alpha",
+                "--proprietario",
+                "x",
+                "--ttl",
+                "1_800",
+            ],
+        ),
+        (
+            vec!["lease", "heartbeat", "7", "--holder", "x", "--ttl", "inf"],
+            vec![
+                "lease",
+                "battito",
+                "7",
+                "--proprietario",
+                "x",
+                "--ttl",
+                "inf",
+            ],
+        ),
+        (
+            vec!["lease", "heartbeat", "7", "--holder", "y", "--ttl", "nan"],
+            vec![
+                "lease",
+                "battito",
+                "7",
+                "--proprietario",
+                "y",
+                "--ttl",
+                "nan",
+            ],
+        ),
+        (
+            vec!["lease", "heartbeat", "7", "--holder", "x", "--ttl", "-5"],
+            vec![
+                "lease",
+                "battito",
+                "7",
+                "--proprietario",
+                "x",
+                "--ttl",
+                "-5",
+            ],
+        ),
+        (
+            vec!["step", "start", "--project", ""],
+            vec!["passo", "inizio", "--progetto", ""],
+        ),
+        (
+            vec![
+                "step",
+                "renew",
+                "--project",
+                "alpha",
+                "--holder",
+                "x",
+                "--ttl",
+                "-5",
+            ],
+            vec![
+                "passo",
+                "rinnova",
+                "--progetto",
+                "alpha",
+                "--proprietario",
+                "x",
+                "--ttl",
+                "-5",
+            ],
+        ),
+        (
+            vec![
+                "step",
+                "renew",
+                "--project",
+                "alpha",
+                "--holder",
+                "x",
+                "--ttl",
+                "inf",
+            ],
+            vec![
+                "passo",
+                "rinnova",
+                "--progetto",
+                "alpha",
+                "--proprietario",
+                "x",
+                "--ttl",
+                "inf",
+            ],
+        ),
+        (
+            vec![
+                "step",
+                "renew",
+                "--project",
+                "alpha",
+                "--holder",
+                "y",
+                "--ttl",
+                "nan",
+            ],
+            vec![
+                "passo",
+                "rinnova",
+                "--progetto",
+                "alpha",
+                "--proprietario",
+                "y",
+                "--ttl",
+                "nan",
+            ],
+        ),
+    ]);
+    // The line a command left, as `comando progetto task`, or `-`; and the table of what each side did.
+    let new_line = |dir: &Path, before: &[String]| -> String {
+        // Each run has its own file: the line is the one that is not among those from before.
+        let mut left = before.to_vec();
+        let added: Vec<String> = log_lines(dir)
+            .into_iter()
+            .filter(|line| match left.iter().position(|old| old == line) {
+                Some(at) => {
+                    left.swap_remove(at);
+                    false
+                }
+                None => true,
+            })
+            .collect();
+        added.first().map_or_else(
+            || "-".to_owned(),
+            |line| {
+                let event: Value = serde_json::from_str(line).expect("a JSON line");
+                format!(
+                    "{} {} {}",
+                    event["comando"].as_str().unwrap_or("?"),
+                    event
+                        .get("progetto")
+                        .map_or("(no project)".to_owned(), |project| project.to_string()),
+                    event.get("task").map_or("-".to_owned(), Value::to_string)
+                )
+            },
+        )
+    };
+    let short = |text: &str| text.split_whitespace().collect::<Vec<_>>().join(" ");
+    let mut mismatches = Vec::new();
+    println!(
+        "TABLE | arguments | exit product/prototype | line product/prototype | stdout product || prototype"
+    );
+    for (rust, python) in &pairs {
+        let (rust_before, python_before) = (log_lines(&rust_dir), log_lines(&python_dir));
+        let (rust_exit, rust_stdout, rust_stderr) =
+            product_with(&rust_dir, &responses, &TWO_IDS, rust);
+        let (python_exit, python_stdout, python_stderr) = python_with(
+            &home,
+            &python_dir,
+            &responses,
+            &TWO_IDS,
+            &script,
+            python,
+            &python_dir.join("calls.log"),
+        );
+        let (rust_line, python_line) = (
+            new_line(&rust_dir, &rust_before),
+            new_line(&python_dir, &python_before),
+        );
+        println!(
+            "TABLE | {} | {:?}/{:?} | {rust_line} / {python_line} | {} || {}",
+            rust.join(" "),
+            rust_exit,
+            python_exit,
+            short(&rust_stdout),
+            short(&python_stdout)
+        );
+        if rust_exit != python_exit {
+            mismatches.push(format!(
+                "{rust:?}: the exit, product {rust_exit:?} and prototype {python_exit:?}\nproduct: {rust_stderr}\nprototype: {python_stderr}"
+            ));
+        }
+    }
+    assert!(mismatches.is_empty(), "{}", mismatches.join("\n"));
+    let (mut lines, mut python_lines) = (log_lines(&rust_dir), log_lines(&python_dir));
+    lines.sort();
+    python_lines.sort();
+    assert_eq!(lines, python_lines, "the same lines, byte for byte");
+    assert!(
+        lines.len() >= pairs.len() - 2,
+        "a line each, but for the arguments the parser refuses: {} lines for {} commands",
+        lines.len(),
+        pairs.len()
+    );
 }

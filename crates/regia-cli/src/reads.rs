@@ -15,6 +15,9 @@ use serde_json::Value;
 
 use crate::print_json;
 
+/// An argument read as Python's `int()` reads it, which the prototype's parser applies to a number.
+pub(crate) use regia_core::pystr::python_int;
+
 #[derive(Parser)]
 #[command(name = "projects", args_override_self = true)]
 struct ProjectsArgs {
@@ -141,26 +144,6 @@ fn projects(args: ProjectsArgs) -> Result<u8, String> {
         );
     }
     Ok(0)
-}
-
-/// An argument read as Python's `int()` reads it, which the prototype's parser applies to a number:
-/// blanks around it, a sign, and `_` between digits.
-pub(crate) fn python_int(text: &str) -> Option<i64> {
-    let text = regia_core::pystr::strip(text);
-    let (negative, digits) = match text.strip_prefix('-') {
-        Some(rest) => (true, rest),
-        None => (false, text.strip_prefix('+').unwrap_or(text)),
-    };
-    let well_formed = !digits.is_empty()
-        && !digits.starts_with('_')
-        && !digits.ends_with('_')
-        && !digits.contains("__")
-        && digits.chars().all(|c| c.is_ascii_digit() || c == '_');
-    if !well_formed {
-        return None;
-    }
-    let value: i64 = digits.replace('_', "").parse().ok()?;
-    Some(if negative { -value } else { value })
 }
 
 /// `task show`: the issue in any state, with its body, and with `--comments` or `--since` its comments. Only

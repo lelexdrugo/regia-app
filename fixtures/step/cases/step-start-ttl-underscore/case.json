@@ -1,0 +1,26 @@
+{
+  "_note": "Synthetic. A ttl written with an underscore reads as float() reads it: the step takes the lock for 1800 seconds.",
+  "args": [
+    "step",
+    "start",
+    "--project",
+    "alpha",
+    "--holder",
+    "worker-a",
+    "--ttl",
+    "1_800",
+    "--json"
+  ],
+  "python": [
+    "--json",
+    "passo",
+    "inizio",
+    "--progetto",
+    "alpha",
+    "--proprietario",
+    "worker-a",
+    "--ttl",
+    "1_800"
+  ],
+  "state_after": true
+}
