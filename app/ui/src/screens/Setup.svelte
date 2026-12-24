@@ -44,8 +44,9 @@
   let view = $state<SetupView | null>(null);
   let reading = $state(false);
   let failed = $state<string | null>(null);
-  // The desk project's id: the catalog's suggestion until the user writes another.
+  // The desk project's id: the catalog's suggestion, in the language of the read, until the user writes another.
   let desk = $state(untrack(() => strings.message("setup-desk-suggested")));
+  let deskTyped = $state(false);
   let programs = $state<ProgramsView | null>(null);
   let programsKey = $state(0);
   let running = $state<SetupStep | null>(null);
@@ -63,6 +64,7 @@
     try {
       let next = await source.status(given);
       if (given === null && next.needs_desk) {
+        if (!deskTyped) desk = strings.message("setup-desk-suggested");
         next = await source.status(desk);
       }
       view = next;
@@ -90,6 +92,17 @@
     untrack(() => void arrive(to));
   });
 
+  // Another language: the plan's words and the labels it would create are the read's, so the state is read again.
+  let language = untrack(() => strings.language);
+  $effect(() => {
+    if (strings.language !== language) {
+      language = strings.language;
+      untrack(() => {
+        view = null;
+      });
+    }
+  });
+
   async function again(): Promise<void> {
     said = null;
     await read(view?.desk ?? null);
@@ -99,6 +112,7 @@
 
   async function changeDesk(): Promise<void> {
     said = null;
+    deskTyped = true;
     await read(desk.trim());
   }
 
@@ -145,15 +159,20 @@
     return view?.tracker?.repo.split("/").slice(1).join("/") ?? "";
   }
 
-  /** The command line that does what the guided setup leaves to it (#928/V4). */
+  /** The command line that does what the guided setup leaves to it (#928/V4), always on the tracker the plan is for:
+   * `init apply`, with the Project's title when the configured one is another, and the desk project when given;
+   * `init derive --overwrite` only when the local configuration alone says something else. */
   function commandLine(): string {
     if (!view) return "";
     const missing = view.steps.flatMap((s) => s.missing);
-    if (missing.some((m) => m.kind === "local_different")) {
-      return `${product} init derive --overwrite`;
+    const tracker = ` --owner ${owner()} --repo ${repo()}`;
+    const other = missing.some((m) => m.kind === "other_tracker");
+    if (!other && missing.some((m) => m.kind === "local_different")) {
+      return `${product} init derive${tracker} --overwrite`;
     }
-    const title = missing.some((m) => m.kind === "other_tracker") ? ` --project-title "${strings.message("setup-cli-title")}"` : "";
-    return `${product} init apply --owner ${owner()} --repo ${repo()}${title}`;
+    const title = other ? ` --project-title "${strings.message("setup-cli-title")}"` : "";
+    const desk = view.desk ? ` --desk-project ${view.desk}` : "";
+    return `${product} init apply${tracker}${title}${desk}`;
   }
 
   const ghItem = $derived(view?.items.find((item) => item.scope === "environment") ?? null);
@@ -167,6 +186,8 @@
   );
   const toApply = $derived(view !== null && view.can_apply && view.places.length > 0);
   const viewsItem = $derived(view?.items.find((item) => item.scope === "manual") ?? null);
+  /** The items applying would create, update or install: what the lead counts. */
+  const toDo = $derived(view?.items.filter((item) => item.action === "create" || item.action === "update" || item.action === "install").length ?? 0);
 
   function pill(outcome: SetupItemView["outcome"]): string {
     return { present: "positive", missing: "neutral", different: "accent", error: "negative" }[outcome];
@@ -226,7 +247,16 @@
         <p class="lead">{strings.message(ghFound === false ? "setup-tools-lead-missing" : "setup-tools-lead")}</p>
         {#if levers}
           {#key programsKey}
-            <Programs {strings} source={levers} onview={(read) => (programs = read)} ondrawn={() => onsettled?.()} />
+            <Programs
+              {strings}
+              source={levers}
+              onview={(read) => {
+                programs = read;
+                // A program confirmed here changes what gh may do: the state is read again at the next step.
+                view = null;
+              }}
+              ondrawn={() => onsettled?.()}
+            />
           {/key}
         {/if}
         {#if ghFound === false}
@@ -283,7 +313,7 @@
             {/each}
             {#if signInCommand}
               <div class="setup-command">
-                <p>{strings.message(ghItem?.outcome === "missing" || ghItem?.outcome === "error" ? "setup-github-run-login" : "setup-github-run-refresh")}</p>
+                <p>{strings.message(signInCommand.startsWith("gh auth refresh") ? "setup-github-run-refresh" : "setup-github-run-login")}</p>
                 <code class="selectable" data-raw>{signInCommand}</code>
                 <p class="note">{strings.message("setup-github-terminal")}</p>
               </div>
@@ -319,8 +349,11 @@
                 {strings.message("setup-tracker-lead-unchecked")}
               {:else if leftToTheCommandLine(view)}
                 {strings.message("setup-tracker-lead-cli")}
+              {:else if toDo > 0}
+                {strings.message("setup-tracker-lead", { n: toDo })}
+                {#if view.writes.includes("repo")}{strings.message("setup-tracker-private")}{/if}
               {:else if view.places.length > 0}
-                {strings.message("setup-tracker-lead", { n: view.places.length, repo: view.tracker?.repo ?? "" })}
+                {strings.message("setup-tracker-lead-config", { repo: view.tracker?.repo ?? "" })}
               {:else if current?.done}
                 {strings.message("setup-tracker-lead-existing", { repo: view.tracker?.repo ?? "" })}
               {:else}

@@ -109,7 +109,9 @@ function viewOf(kind: string, machine: Machine, desk: string | null): SetupView 
   if (!github.done) {
     trackerMissing.push({ kind: "unchecked", step: "github" });
   } else {
-    if (kind === "other") trackerMissing.push({ kind: "other_tracker", configured: "PVT_configured" });
+    // As the engine says it when a complete Project sits under the default title: another tracker, and another
+    // configuration with it.
+    if (kind === "other") trackerMissing.push({ kind: "other_tracker", configured: "PVT_configured" }, { kind: "local_different", path: ITEMS.places.config });
     if (kind === "different") trackerMissing.push({ kind: "local_different", path: ITEMS.places.config });
     trackerMissing.push(...items.filter((item) => (item.scope === "tracker" || item.scope === "local") && item.outcome !== "present").map((item): SetupMissing => ({ kind: "item", item })));
     if (!localDone) trackerMissing.push({ kind: "local_to_write" });

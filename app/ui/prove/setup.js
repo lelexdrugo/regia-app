@@ -107,7 +107,10 @@ export const setup = {
     // The token without `project`: the command that adds it, and Continue waits.
     await fresh(page, harness, "#/setup/github?data=demo&lang=en&case=noscope");
     const scope = await page.evaluate(`document.querySelector(".setup-command code")?.textContent ?? ""`);
-    check("the token without project: the command that adds it, and Continue waits", scope === "gh auth refresh -s project" && (await disabled(page)), scope);
+    check("the token without project: the command that adds it, said as a missing permission, and Continue waits", scope === "gh auth refresh -s project" && (await text(page)).includes(en["setup-github-run-refresh"]) && (await disabled(page)), scope);
+    await fresh(page, harness, "#/setup/tracker?data=demo&lang=en");
+    const lead = await page.evaluate(`document.querySelector(".setup-col p.lead")?.innerText.trim() ?? ""`);
+    check("the lead counts the things to write, as the button does", lead.startsWith("9 things are missing") && lead.includes("private"), lead);
 
     // A tracker that has everything: only this computer's configuration to write, after the window's yes.
     await fresh(page, harness, "#/setup/tracker?data=demo&lang=en&case=existing&confirm=yes");
@@ -121,7 +124,7 @@ export const setup = {
     for (const [kind, step, command] of [
       ["login", "github", "regia init apply --owner example-org --repo tracker"],
       ["other", "tracker", `regia init apply --owner example --repo tracker --project-title "${en["setup-cli-title"]}"`],
-      ["different", "tracker", "regia init derive --overwrite"],
+      ["different", "tracker", "regia init derive --owner example --repo tracker --overwrite"],
     ]) {
       await fresh(page, harness, `#/setup/${step}?data=demo&lang=en&case=${kind}&confirm=yes`);
       const shown = await page.evaluate(`[...document.querySelectorAll(".setup-command code")].map((code) => code.textContent).join(" | ")`);

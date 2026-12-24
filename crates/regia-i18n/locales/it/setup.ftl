@@ -23,7 +23,7 @@ setup-density-often = Più volte al giorno: compatta, più cose in ogni schermat
 setup-density-sometimes = Ogni tanto: comoda, più spazio intorno alle cose
 setup-density-help = Puoi cambiarla dopo, nelle Impostazioni.
 setup-promise-time = Circa 3 minuti.
-setup-promise-nowrite = Non scrive niente, né su GitHub né su questo computer, prima che tu abbia visto l'elenco e detto di sì.
+setup-promise-nowrite = Non scrive niente né su GitHub né nei file degli agenti prima che tu abbia visto l'elenco e detto di sì. Le scelte di queste schermate, come la lingua, si salvano subito.
 setup-promise-secrets = Le sonde dell'uso leggono i token di accesso di Claude Code, per ogni account in uso su questo computer (la cartella predefinita, quella di CLAUDE_CONFIG_DIR e i profili di Orca), e quello di Codex. Li mandano solo ai loro endpoint, per leggere la quota. Non li rinnovano e non li scrivono da nessuna parte. Partono solo se le permetti.
 setup-tools-title = Che cosa c'è su questo computer
 setup-tools-lead = Sono i programmi che l'app avvia per te. Serve gh; gli altri sono facoltativi.
@@ -47,8 +47,10 @@ setup-tracker-title = Il tracker su GitHub
 setup-tracker-for = Il tracker:
 setup-tracker-lead = { $n ->
         [one] Manca una cosa. Eccola, prima di scrivere qualunque cosa.
-       *[other] Mancano { $n } cose. Eccole, prima di scrivere qualunque cosa. Il repo nasce privato.
+       *[other] Mancano { $n } cose. Eccole, prima di scrivere qualunque cosa.
     }
+setup-tracker-private = { " " }Il repo nasce privato.
+setup-tracker-lead-config = Il tracker { $repo } ha già tutto. Resta da scrivere solo la configurazione di questo computer.
 setup-tracker-lead-existing = Il tracker { $repo } ha già tutto. Niente da scrivere.
 setup-tracker-lead-unchecked = Il tracker si legge quando gh ha fatto l'accesso.
 setup-tracker-lead-cli = Questo tracker chiede un passo che il setup guidato non fa.
