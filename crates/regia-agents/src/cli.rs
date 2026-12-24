@@ -11,8 +11,8 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use regia_exec::{
-    AbsolutePath, Detached, Effort, Launch, Limits, ModelId, Pin, Search, Text, claude, codex,
-    secret_shaped,
+    AbsolutePath, Args, Detached, Effort, Launch, Limits, ModelId, Pin, Search, Text, claude,
+    codex, secret_shaped,
 };
 use regia_identity::{env_var, prototype_env_var, state_dir};
 use regia_store::{is_within, temporary_folder};
@@ -342,21 +342,27 @@ impl Cli {
             .map(|stem| stem.to_string_lossy().into_owned())
             .unwrap_or_default();
         let log = files.log.with_file_name(format!("{name}{RESUME_LOG}"));
-        let args = match request.service {
-            ServiceId::Claude => {
-                claude::resume(&request.session, request.model.as_ref(), request.effort)
-            }
-            ServiceId::Codex => {
-                codex::resume(&request.session, request.model.as_ref(), request.effort)
-            }
+        let (session, model, effort) = (&request.session, request.model.as_ref(), request.effort);
+        let args = |config: bool| match request.service {
+            ServiceId::Claude => claude::resume(session, model, effort),
+            ServiceId::Codex if config => codex::resume_with_config_effort(session, model, effort),
+            ServiceId::Codex => codex::resume(session, model, effort),
         };
-        let launch = self.environment(pin.launch(args, &request.folder), &service, &[]);
+        let start = |args: Args| {
+            self.environment(pin.launch(args, &request.folder), &service, &[])
+                .detach(&files.prompt, &log)
+        };
         let started = crate::launch::now();
-        let mut detached = launch
-            .detach(&files.prompt, &log)
-            .map_err(|error| LaunchError::before(error.to_string()))?;
+        let mut detached =
+            start(args(false)).map_err(|error| LaunchError::before(error.to_string()))?;
         // From here on something runs: a failure is after an effect.
-        let session = match self.wait_for_session(&service, &mut detached, &log) {
+        let mut waited = self.wait_for_session(&service, &mut detached, &log);
+        if waited.is_err() && refused_effort(request.service, effort, &mut detached, &log) {
+            detached =
+                start(args(true)).map_err(|error| LaunchError::AfterEffect(error.to_string()))?;
+            waited = self.wait_for_session(&service, &mut detached, &log);
+        }
+        let session = match waited {
             Ok(session) => session,
             Err(error) => match detached.try_wait() {
                 Ok(Some(status)) if status.code() != Some(0) => return Err(error),
@@ -523,35 +529,57 @@ impl Cli {
         }
         let steps = steps_folder(self.state.as_deref(), &request.label)?;
         let files = Files::reserve(&steps, &request.prompt)?;
-        let args = match request.service {
-            ServiceId::Claude => claude::print(request.model.as_ref(), request.effort),
-            ServiceId::Codex => {
-                let folder = absolute(&request.folder)?;
-                let cd = (!through_batch || folder.fits_batch()).then_some(&folder);
-                codex::exec(
-                    cd,
-                    &absolute(&files.last)?,
-                    request.model.as_ref(),
-                    request.effort,
-                )
-            }
+        let args = |config: bool| -> Result<Args, LaunchError> {
+            Ok(match request.service {
+                ServiceId::Claude => claude::print(request.model.as_ref(), request.effort),
+                ServiceId::Codex => {
+                    let folder = absolute(&request.folder)?;
+                    let cd = (!through_batch || folder.fits_batch()).then_some(&folder);
+                    let build = if config {
+                        codex::exec_with_config_effort
+                    } else {
+                        codex::exec
+                    };
+                    build(
+                        cd,
+                        &absolute(&files.last)?,
+                        request.model.as_ref(),
+                        request.effort,
+                    )
+                }
+            })
         };
-        let launch = self.environment(
-            pin.launch(args, &request.folder),
-            &service,
-            &request.secret_env,
-        );
+        // Both argvs before any effect: the second, for a codex that refuses `--effort`, is the first with the
+        // effort as codex's configuration key.
+        let (first, fallback) = (args(false)?, args(true)?);
+        let start = |args: Args| {
+            self.environment(
+                pin.launch(args, &request.folder),
+                &service,
+                &request.secret_env,
+            )
+            .detach(&files.prompt, &files.log)
+        };
         let mut receipt = Receipt::new(SurfaceKind::Cli, request);
-        let detached = held.insert(
-            launch
-                .detach(&files.prompt, &files.log)
-                .map_err(|error| LaunchError::before(error.to_string()))?,
-        );
+        let mut detached =
+            held.insert(start(first).map_err(|error| LaunchError::before(error.to_string()))?);
         // From here on something runs: a failure is after an effect.
         receipt.log = Some(files.log.display().to_string());
         receipt.prompt_file = Some(files.prompt.display().to_string());
         receipt.pid = Some(detached.pid());
-        let session = self.wait_for_session(&service, detached, &files.log)?;
+        let session = match self.wait_for_session(&service, detached, &files.log) {
+            Ok(session) => session,
+            Err(error) => {
+                if !refused_effort(request.service, request.effort, detached, &files.log) {
+                    return Err(error);
+                }
+                detached = held.insert(
+                    start(fallback).map_err(|error| LaunchError::AfterEffect(error.to_string()))?,
+                );
+                receipt.pid = Some(detached.pid());
+                self.wait_for_session(&service, detached, &files.log)?
+            }
+        };
         let (transcript, exists) =
             self.wait_for_transcript(&service, detached, &request.folder, &session);
         receipt.resume = Some(service.resume(&session));
@@ -730,6 +758,22 @@ fn scan(service: &AgentService, log: &Path, read: &mut usize, last: bool) -> Opt
 }
 
 /// The last 15 lines of the log, 300 characters each at most, as the prototype quotes them.
+/// A codex older than 0.180.0 refused the `--effort` of a launch with an effort: it ended with code 2 and clap's
+/// refusal ([`codex::EFFORT_REFUSED`]) in its log, before it read its stdin or opened a session. Only then the launch
+/// starts again, once, with the effort as codex's configuration key; any other failure stays the launch's failure.
+fn refused_effort(
+    service: ServiceId,
+    effort: Option<Effort>,
+    detached: &mut Detached,
+    log: &Path,
+) -> bool {
+    service == ServiceId::Codex
+        && effort.is_some()
+        && matches!(detached.try_wait(), Ok(Some(status)) if status.code() == Some(2))
+        && fs::read(log)
+            .is_ok_and(|bytes| String::from_utf8_lossy(&bytes).contains(codex::EFFORT_REFUSED))
+}
+
 fn tail(log: &Path) -> String {
     let text = fs::read(log)
         .map(|bytes| String::from_utf8_lossy(&bytes).into_owned())

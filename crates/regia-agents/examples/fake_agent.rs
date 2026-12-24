@@ -8,7 +8,9 @@
 //!
 //! - `dies`: print an error and exit with 2 before any session;
 //! - `slow`: sleep 8 s once the session is open, then write `<name>.done` next to itself;
-//! - `fork`: open another session than the one it was asked to resume, as a resume that forks.
+//! - `fork`: open another session than the one it was asked to resume, as a resume that forks;
+//! - `old-codex`: as `codex`, a version older than 0.180.0: given `--effort`, print clap's refusal of an unknown
+//!   option on stderr and exit with 2 before any session, as that codex does; without it, open the session.
 //!
 //! Asked for `--no-session-persistence`, as the token wake-up asks, the fake `claude` answers with
 //! one `result` line after a note and keeps nothing: no file in its folder, which it does not need.
@@ -75,6 +77,15 @@ fn main() -> ExitCode {
     };
     if mode == "dies" {
         say(&format!("Error: fake {name} cannot start"));
+        return ExitCode::from(2);
+    }
+    if mode == "old-codex"
+        && name == "codex"
+        && std::env::args().any(|arg| arg == "--effort" || arg.starts_with("--effort="))
+    {
+        eprintln!(
+            "error: unexpected argument '--effort' found\n\n  tip: to pass '--effort' as a value, use '-- --effort'\n\nUsage: codex exec [OPTIONS] [PROMPT]\n\nFor more information, try '--help'."
+        );
         return ExitCode::from(2);
     }
     if name == "claude" && std::env::args().any(|arg| arg == "--no-session-persistence") {

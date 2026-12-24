@@ -436,8 +436,16 @@ pub mod claude {
 pub mod codex {
     use crate::{AbsolutePath, Args, Effort, ModelId, Text};
 
+    /// What codex says, on stderr and with exit code 2, when it does not know `--effort`: clap's
+    /// refusal of an unknown option, before it reads stdin or opens a session. Codex has `--effort`
+    /// on `exec` and `exec resume` from 0.180.0 (its #68370); an older one takes the effort only as
+    /// the configuration key, which 0.180.0 still reads but calls deprecated. A launch that meets
+    /// this refusal starts again once with the key ([`exec_with_config_effort`],
+    /// [`resume_with_config_effort`]): nothing ran yet, so nothing runs twice.
+    pub const EFFORT_REFUSED: &str = "unexpected argument '--effort'";
+
     /// `codex exec --json --dangerously-bypass-approvals-and-sandbox --skip-git-repo-check
-    /// [--cd=<folder>] --output-last-message=<file> [--model=…] [--config=model_reasoning_effort=…] -`.
+    /// [--cd=<folder>] --output-last-message=<file> [--model=…] [--effort=…] -`.
     /// The last `-` makes it read the prompt from stdin. On Windows codex is `codex.cmd`, so the
     /// paths are written with `/` ([`AbsolutePath`]).
     ///
@@ -449,6 +457,27 @@ pub mod codex {
         last_message: &AbsolutePath,
         model: Option<&ModelId>,
         effort: Option<Effort>,
+    ) -> Args {
+        exec_as(folder, last_message, model, effort, false)
+    }
+
+    /// [`exec`] for a codex older than 0.180.0, which refuses `--effort` ([`EFFORT_REFUSED`]): the effort
+    /// as the configuration key, `--config=model_reasoning_effort=…`, one token.
+    pub fn exec_with_config_effort(
+        folder: Option<&AbsolutePath>,
+        last_message: &AbsolutePath,
+        model: Option<&ModelId>,
+        effort: Option<Effort>,
+    ) -> Args {
+        exec_as(folder, last_message, model, effort, true)
+    }
+
+    fn exec_as(
+        folder: Option<&AbsolutePath>,
+        last_message: &AbsolutePath,
+        model: Option<&ModelId>,
+        effort: Option<Effort>,
+        config: bool,
     ) -> Args {
         let mut args = Args::new()
             .word("exec")
@@ -462,18 +491,46 @@ pub mod codex {
         if let Some(model) = model {
             args = args.opt("--model", model);
         }
-        if let Some(effort) = effort {
-            // A key of codex's configuration and a level of the closed list: one token.
-            args = args.push(format!("--config=model_reasoning_effort={}", effort.as_str()).into());
-        }
+        args = with_effort(args, effort, config);
         args.word("-")
     }
 
+    /// `--effort=<level>`, or with `config` the key of codex's configuration: a level of the closed list either
+    /// way, one token in the alphabet of a `.cmd`.
+    fn with_effort(args: Args, effort: Option<Effort>, config: bool) -> Args {
+        match effort {
+            Some(effort) if config => {
+                args.push(format!("--config=model_reasoning_effort={}", effort.as_str()).into())
+            }
+            Some(effort) => args.opt("--effort", &effort),
+            None => args,
+        }
+    }
+
     /// `codex exec resume --json --dangerously-bypass-approvals-and-sandbox --skip-git-repo-check [--model=…]
-    /// [--config=model_reasoning_effort=…] <session> -`: a session the usage limit stopped, resumed (the dossier's
-    /// #132), started in its own folder. The last `-` reads what it is told from stdin. The session is a positional
-    /// that its caller checked: a `.cmd` takes only the narrow alphabet, which an id of codex keeps.
+    /// [--effort=…] <session> -`: a session the usage limit stopped, resumed (the dossier's #132), started in its
+    /// own folder. The last `-` reads what it is told from stdin. The session is a positional that its caller
+    /// checked: a `.cmd` takes only the narrow alphabet, which an id of codex keeps.
     pub fn resume(session: &Text, model: Option<&ModelId>, effort: Option<Effort>) -> Args {
+        resume_as(session, model, effort, false)
+    }
+
+    /// [`resume`] for a codex older than 0.180.0, which refuses `--effort` ([`EFFORT_REFUSED`]): the effort as
+    /// the configuration key.
+    pub fn resume_with_config_effort(
+        session: &Text,
+        model: Option<&ModelId>,
+        effort: Option<Effort>,
+    ) -> Args {
+        resume_as(session, model, effort, true)
+    }
+
+    fn resume_as(
+        session: &Text,
+        model: Option<&ModelId>,
+        effort: Option<Effort>,
+        config: bool,
+    ) -> Args {
         let mut args = Args::new()
             .word("exec")
             .word("resume")
@@ -483,9 +540,7 @@ pub mod codex {
         if let Some(model) = model {
             args = args.opt("--model", model);
         }
-        if let Some(effort) = effort {
-            args = args.push(format!("--config=model_reasoning_effort={}", effort.as_str()).into());
-        }
+        args = with_effort(args, effort, config);
         args.value(session).word("-")
     }
 }
@@ -643,7 +698,10 @@ mod tests {
     }
 
     /// The prototype's argv (`claude -p --output-format stream-json …`, `codex exec … -C <folder> …`) in
-    /// the `--name=value` form of T04: same options, same values, same order of the fixed part.
+    /// the `--name=value` form of T04: same options, same values, same order of the fixed part. One
+    /// difference, on purpose: codex gets its effort as `--effort=…`, where the prototype gives the key
+    /// `-c model_reasoning_effort=…` that codex 0.180.0 calls deprecated; the prototype's form stays for an
+    /// older codex, in [`codex::exec_with_config_effort`].
     #[test]
     fn the_agents_builders_spell_the_prototype_argv() {
         let opus = ModelId::parse("opus").unwrap();
@@ -693,9 +751,21 @@ mod tests {
                 format!("--cd={root}work/trial"),
                 format!("--output-last-message={root}state/steps/trial/1.last.txt"),
                 "--model=gpt-x".to_owned(),
-                "--config=model_reasoning_effort=high".to_owned(),
+                "--effort=high".to_owned(),
                 "-".to_owned(),
             ]
+        );
+        let config = tokens(&codex::exec_with_config_effort(
+            Some(&folder),
+            &last,
+            Some(&model),
+            Some(Effort::High),
+        ));
+        let mut prototype = args.clone();
+        prototype[7] = "--config=model_reasoning_effort=high".to_owned();
+        assert_eq!(
+            config, prototype,
+            "the prototype's form, for an older codex"
         );
         assert_eq!(
             tokens(&codex::exec(Some(&folder), &last, None, None))
@@ -935,7 +1005,7 @@ mod tests {
             codex[5..],
             [
                 "--model=haiku",
-                "--config=model_reasoning_effort=high",
+                "--effort=high",
                 "11111111-2222-3333-4444-555555555555",
                 "-"
             ]
@@ -944,5 +1014,64 @@ mod tests {
             tokens(&codex::resume(&session, None, None))[5..],
             ["11111111-2222-3333-4444-555555555555", "-"]
         );
+        // The prototype's form, for a codex older than 0.180.0: only the effort's token differs.
+        let config = tokens(&codex::resume_with_config_effort(
+            &session,
+            Some(&haiku),
+            Some(Effort::High),
+        ));
+        let differs: Vec<(&String, &String)> = codex
+            .iter()
+            .zip(&config)
+            .filter(|(new, old)| new != old)
+            .collect();
+        assert_eq!(config.len(), codex.len());
+        assert_eq!(
+            differs,
+            [(
+                &"--effort=high".to_owned(),
+                &"--config=model_reasoning_effort=high".to_owned()
+            )]
+        );
+        assert_eq!(
+            tokens(&codex::resume_with_config_effort(&session, None, None)),
+            tokens(&codex::resume(&session, None, None))
+        );
+    }
+
+    /// Every level of the closed list reaches codex as one token of the alphabet a `.cmd` takes (threat model §3.6,
+    /// rule 9), in either form, and the same level codex 0.180.0 parses in both: its `ReasoningEffort` reads
+    /// `minimal`, `low`, `medium`, `high`, `xhigh` and `max` for `--effort` and for the key alike.
+    #[test]
+    fn every_effort_reaches_codex_in_the_alphabet_of_a_batch_file() {
+        let session = Text::parse("11111111-2222-3333-4444-555555555555").unwrap();
+        let narrow = |token: &str| {
+            token
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || "._:/=-".contains(c))
+        };
+        for effort in Effort::ALL {
+            let new = tokens(&codex::resume(&session, None, Some(effort)));
+            let old = tokens(&codex::resume_with_config_effort(
+                &session,
+                None,
+                Some(effort),
+            ));
+            assert!(
+                new.contains(&format!("--effort={}", effort.as_str())),
+                "{new:?}"
+            );
+            assert!(
+                old.contains(&format!(
+                    "--config=model_reasoning_effort={}",
+                    effort.as_str()
+                )),
+                "{old:?}"
+            );
+            assert!(
+                new.iter().chain(&old).all(|token| narrow(token)),
+                "{new:?} {old:?}"
+            );
+        }
     }
 }
