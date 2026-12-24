@@ -27,6 +27,8 @@ declare global {
   interface Window {
     /** Each change of the budget the area sent, for the proofs: what the webview asked, not what the fixture answered. */
     harnessBudget?: BudgetChange[];
+    /** How often the GitHub area read its account, for the proofs: «Read again» asks once more. */
+    harnessGithubReads?: number;
   }
 }
 
@@ -272,7 +274,10 @@ export function leversOf(params: URLSearchParams): LeversSource {
       const states: Record<string, DailiesFileView["state"]> = { clean: "clean", uncommitted: "uncommitted", norepo: "no_repo", unknown: "unknown" };
       return Promise.resolve({ file: dailiesState === "nohome" ? null : "config/controller.json", state: dailiesState === "nohome" ? "no_home" : (states[fileState] ?? "clean") });
     },
-    github: () => (githubState === "error" ? Promise.reject("the GitHub area does not read") : Promise.resolve(githubOf(githubState))),
+    github: () => {
+      window.harnessGithubReads = (window.harnessGithubReads ?? 0) + 1;
+      return githubState === "error" ? Promise.reject("the GitHub area does not read") : Promise.resolve(githubOf(githubState));
+    },
     confirmPrograms: (): Promise<ProgramsAnswer> => {
       programsView = {
         unreadable: false,

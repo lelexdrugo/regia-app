@@ -7,8 +7,11 @@
 //   UTC instant; in UTC the same pages read another day and hour, so the zone is what moved them;
 // - the GitHub area: each case of the account has its own sentence, and the tracker its own;
 // - the dailies' configuration file: the line that says it is not committed shows only when it is not;
-// - the console: the starts the check refused show, with the link to the area of the programs, and none shows none.
+// - the console: the starts the check refused show, with the link to the area of the programs, and none shows none;
+// - the keyboard alone on what these touches added: the GitHub area's link and «Read again», the console's link, and
+//   the budget's new duration chosen with the arrows.
 import { messages } from "./messages.js";
+import { find, focus, focused, named } from "./roles.js";
 import { open } from "./views.js";
 
 const HONOLULU = "Pacific/Honolulu";
@@ -146,6 +149,63 @@ async function refused(page, harness) {
   return results;
 }
 
+/** The keyboard alone: Tab, Enter and the arrows, on the controls these touches added. */
+async function keys(page, harness, catalog) {
+  const results = [];
+  const hash = () => page.evaluate("location.hash");
+  const reads = () => page.evaluate("window.harnessGithubReads ?? 0");
+  // GitHub, gh not confirmed: Tab goes from the link to «Read again», Enter there reads gh once more, and Enter on
+  // the link opens the area of the programs.
+  await open(page, harness, "#/settings/github?data=demo&github=unconfirmed");
+  const link = await find(page, "link", catalog["settings-github-programs"]);
+  const retry = await find(page, "button", catalog["settings-github-retry"]);
+  results.push([`keys: the GitHub area's link and «Read again» (${named(link)}, ${named(retry)})`, link !== undefined && retry !== undefined]);
+  if (link && retry) {
+    await focus(page, link);
+    await page.press("Tab");
+    const next = await focused(page);
+    results.push([`keys: Tab goes from the link to «Read again» (${named(next)})`, next?.backendNodeId === retry.backendNodeId]);
+    // The harness keeps its page from one route to the next, so the reads are counted from here.
+    const first = await reads();
+    await page.press("Enter");
+    await page.waitFor(`window.harnessGithubReads === ${first + 1}`, 3000).catch(() => {});
+    const then = await reads();
+    results.push([`keys: Enter on «Read again» reads gh once more (${first} → ${then})`, then === first + 1]);
+    const again = await find(page, "link", catalog["settings-github-programs"]);
+    if (again) {
+      await focus(page, again);
+      await page.press("Enter");
+      await page.waitFor(`location.hash.startsWith("#/settings/programs")`, 3000).catch(() => {});
+    }
+    results.push([`keys: Enter on the link opens the programs (${await hash()})`, (await hash()).startsWith("#/settings/programs")]);
+  }
+  // The console: the link from the refused starts opens the area of the programs with Enter.
+  await open(page, harness, "#/console?data=demo&refused=1");
+  const programs = await find(page, "link", catalog["console-refused-programs"]);
+  if (programs) {
+    await focus(page, programs);
+    await page.press("Enter");
+    await page.waitFor(`location.hash.startsWith("#/settings/programs")`, 3000).catch(() => {});
+  }
+  results.push([`keys: the console's link opens the programs with Enter (${named(programs)} → ${await hash()})`, programs !== undefined && (await hash()).startsWith("#/settings/programs")]);
+  // The budget, a timed change in use: two arrows from «keep» go past «never» to the first duration, which alone
+  // turns «Save» on.
+  await open(page, harness, "#/settings/budget?data=demo&levers=override");
+  const save = `[...document.querySelectorAll(".lever-actions button")][0]`;
+  const checked = `document.querySelector('input[name="budget-expiry"]:checked')`;
+  const before = await page.evaluate(`${checked}?.value ?? ""`);
+  await page.evaluate(`${checked}?.focus(); true`);
+  await page.press("ArrowDown");
+  await page.press("ArrowDown");
+  await page.waitFor(`!${save}.disabled`, 3000).catch(() => {});
+  const after = await page.evaluate(`${checked}?.value ?? ""`);
+  results.push([
+    `keys: the arrows choose a duration (${before} → ${after}), which alone turns «Save» on`,
+    before === "keep" && after === "12h" && !(await page.evaluate(`${save}.disabled`)),
+  ]);
+  return results;
+}
+
 export const settings = {
   browser: true,
   async run({ ui, page, harness }) {
@@ -158,6 +218,7 @@ export const settings = {
       ...(await github(page, harness, catalog)),
       ...(await uncommitted(page, harness)),
       ...(await refused(page, harness)),
+      ...(await keys(page, harness, catalog)),
     ];
     // The control of the time: the same pages in UTC read the core's day and hour, which Honolulu moved.
     const utc = await instants(page, harness, "UTC", "utc");
