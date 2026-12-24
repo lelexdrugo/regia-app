@@ -207,10 +207,13 @@ pub(crate) fn step_checks(
             );
         }
         let tracked = read_tracker()?;
+        // A folder given alone has no registry, so no products, as the prototype's.
         let projects = match folder {
             Some(folder) => vec![Project {
                 id: project.to_owned(),
                 folder: Some(folder.to_owned()),
+                products: None,
+                sites: None,
             }],
             None => tracked
                 .projects

@@ -205,10 +205,9 @@ impl MachineReader {
                 .in_scope
                 .iter()
                 .filter_map(|(id, registry)| {
-                    registry.folder().map(|folder| Project {
-                        id: id.clone(),
-                        folder: Some(folder.to_owned()),
-                    })
+                    registry
+                        .folder()
+                        .map(|_| Project::of_registry(id.clone(), registry))
                 })
                 .collect();
             let mut notes = Vec::new();

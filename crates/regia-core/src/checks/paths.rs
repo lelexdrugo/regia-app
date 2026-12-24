@@ -12,7 +12,7 @@ use crate::reference::{ReferenceKind, resolve};
 
 /// The kind of a line of a checked file.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Kind {
+pub(super) enum Kind {
     /// A fence or a line inside one.
     Block,
     Quote,
@@ -37,7 +37,7 @@ fn absolute_in_line(line: &str) -> Vec<String> {
 
 /// `_righe_classificate`: every line `(number from 1, line, kind)`, and the line of a fence never closed. A fence
 /// closes one of the same sign at least as long; one never closed runs to the end of the file, as in CommonMark.
-fn classified_lines(text: &str) -> (Vec<(usize, String, Kind)>, Option<usize>) {
+pub(super) fn classified_lines(text: &str) -> (Vec<(usize, String, Kind)>, Option<usize>) {
     let mut open: Option<String> = None;
     let mut open_line = None;
     let mut out = Vec::new();

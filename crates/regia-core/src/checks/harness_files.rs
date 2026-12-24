@@ -1,9 +1,6 @@
 //! The harness files of a dossier and of its products (#541 of the dossier, decision A of #540): `harness-missing`,
 //! `harness-claude-md`, `harness-path` and `harness-stale`. Only warnings. The caller reads the files, says whether
 //! a path exists and gives the day of the last commit of a product's file: nothing here reads.
-//!
-//! Not wired yet (#894, round 1): `mod.rs` does not declare this module, and the format has not its words, patterns
-//! and sentences; see the round's report.
 
 use std::fmt;
 
@@ -127,7 +124,8 @@ fn posix_normpath(path: &str) -> String {
 /// `percorsi_citati`: the relative paths cited between backticks in `text`, `(line from 1, path)` in the order met, each
 /// once a line. Outside fenced blocks; with no blank, placeholder, glob, `key:value` or `a=b`; not absolute, no URL, not
 /// out of the folder; and a folder (`/` at its end) or a known extension. A line number at the end is no part of it.
-fn cited_paths(text: &str) -> Vec<(usize, String)> {
+/// The caller says which of them exist.
+pub fn cited_paths(text: &str) -> Vec<(usize, String)> {
     let (lines, _) = classified_lines(text);
     let mut out = Vec::new();
     for (n, line, kind) in &lines {
@@ -183,11 +181,12 @@ fn missing_paths(agents: &str, exists: Exists, project: &str, place: &str) -> Ve
             continue;
         }
         seen.push(path.clone());
+        // The prototype's text is the path between backticks, which the cut of a finding's text takes away.
         out.push(Finding::new(
             CheckId::HarnessPath,
             project,
             format!("{place}:{n}"),
-            &why("harness_path_text", &[("path", &path)]),
+            &path,
             why("harness_path", &[]),
         ));
     }
@@ -248,11 +247,16 @@ pub fn harness_dossier(dossier: &DossierHarness, project: &str) -> Vec<Finding> 
 
 /// The prototype's reader of the dated entries: those of the decisions' files `(path, text)`, `(date, path, line, text)`: an entry
 /// is `- <date> · …` with the lines that go on after it, until another bullet in the first column or a title.
-fn decision_entries(decisions: &[(String, Option<String>)]) -> Vec<(String, String, usize, String)> {
+fn decision_entries(
+    decisions: &[(String, Option<String>)],
+) -> Vec<(String, String, usize, String)> {
     let mut out: Vec<(String, String, usize, Vec<String>)> = Vec::new();
     for (path, text) in decisions {
         let mut open = false;
-        for (i, line) in clean(text.as_deref().unwrap_or_default()).split('\n').enumerate() {
+        for (i, line) in clean(text.as_deref().unwrap_or_default())
+            .split('\n')
+            .enumerate()
+        {
             if let Ok(Some(entry)) = pattern("decision_item").captures(line) {
                 let date = entry.get(1).map_or("", |m| m.as_str()).to_owned();
                 let rest = entry.get(2).map_or("", |m| m.as_str()).to_owned();
@@ -291,7 +295,8 @@ fn decisions_on_product(
         .filter(|(date, _, _, text)| {
             date.as_str() > after
                 && found("rule_change", text)
-                && (name.is_match(text).unwrap_or(false) || (products == 1 && found("agents_cited", text)))
+                && (name.is_match(text).unwrap_or(false)
+                    || (products == 1 && found("agents_cited", text)))
         })
         .collect();
     out.sort_by(|a, b| b.0.cmp(&a.0));
@@ -329,7 +334,10 @@ pub fn harness_product(
         let found = decisions_on_product(&product.repo, decisions, products, last);
         if let Some((date, path, line, text)) = found.first() {
             let others = if found.len() > 1 {
-                why("harness_stale_others", &[("n", &(found.len() - 1).to_string())])
+                why(
+                    "harness_stale_others",
+                    &[("n", &(found.len() - 1).to_string())],
+                )
             } else {
                 String::new()
             };
@@ -364,7 +372,12 @@ pub(super) fn harness_checks(
         out.extend(harness_dossier(dossier, project));
     }
     for product in harness.products {
-        out.extend(harness_product(product, project, decisions, harness.products.len()));
+        out.extend(harness_product(
+            product,
+            project,
+            decisions,
+            harness.products.len(),
+        ));
     }
     out
 }
@@ -380,5 +393,28 @@ mod tests {
         assert_eq!(posix_normpath("../a"), "../a");
         assert_eq!(posix_normpath("a/.."), ".");
         assert_eq!(posix_normpath("src/"), "src");
+    }
+
+    /// The declared difference (`docs/contract/commands.md`, "The checks"): a `CLAUDE.md` of a BOM alone, or of BOMs
+    /// and blanks, makes the prototype fail on the first of no lines; here it is the finding of an empty file, with the
+    /// format's text for one. The empty file is the control: the prototype gives that text too.
+    #[test]
+    fn a_claude_file_of_a_bom_alone_is_an_empty_one() {
+        let exists = |_: &str| true;
+        let empty = why("harness_claude_empty", &[]);
+        for claude in ["\u{feff}", "\u{feff}\n\n", "\u{feff}\u{feff} \r\n", ""] {
+            let dossier = DossierHarness {
+                agents: Some("# A\n"),
+                claude: Some(claude),
+                exists: &exists,
+            };
+            let found = harness_dossier(&dossier, "p");
+            assert_eq!(found.len(), 1, "{claude:?}");
+            assert_eq!(
+                (found[0].check, found[0].text.as_str()),
+                (CheckId::HarnessClaudeMd, empty.as_str()),
+                "{claude:?}"
+            );
+        }
     }
 }

@@ -28,8 +28,8 @@ use std::path::PathBuf;
 use chrono::{DateTime, Utc};
 use regia_conformance::workspace_root;
 use regia_core::checks::{
-    self, AbsoluteInputs, CommentedIssue, Destination, Dispatch, IssueFacts, ProjectInputs,
-    RemainingInputs, Thresholds, check_project,
+    self, AbsoluteInputs, CommentedIssue, Destination, Dispatch, DossierHarness, HarnessInputs,
+    IssueFacts, ProductHarness, ProjectInputs, RemainingInputs, Thresholds, check_project,
 };
 use regia_core::{IssueState, RawComment, Status, Task};
 use regia_exec::{Pin, Program};
@@ -279,14 +279,30 @@ fn thresholds(value: &Value) -> Thresholds {
     }
 }
 
-/// The checks of #894 not yet ported, by the contract's id: their findings are left out of the prototype's answers
-/// until each is ported, one at a time, and this list is empty.
-const PENDING: [&str; 4] = [
-    "harness-missing",
-    "harness-claude-md",
-    "harness-path",
-    "harness-stale",
-];
+/// The paths that exist, `{"$exists": [path, ...]}`: the callable that says whether a cited path exists.
+fn existing(value: &Value) -> BTreeSet<String> {
+    value["$exists"]
+        .as_array()
+        .map(|paths| {
+            paths
+                .iter()
+                .map(|path| path.as_str().unwrap().to_owned())
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+/// A product as the prototype's check takes it, `{repo, agents, esiste, ultimo_commit, coincide}`, any but the repo
+/// missing, with `exists` for its `esiste`.
+fn product_harness<'a>(value: &Value, exists: checks::Exists<'a>) -> ProductHarness<'a> {
+    ProductHarness {
+        repo: text(&value["repo"]).unwrap(),
+        agents: text(&value["agents"]),
+        exists,
+        last_commit: text(&value["ultimo_commit"]),
+        same_folder: value["coincide"].as_bool().unwrap_or(false),
+    }
+}
 
 fn findings(findings: &[checks::Finding]) -> Value {
     serde_json::to_value(findings).unwrap()
@@ -421,8 +437,24 @@ fn port(name: &str, args: &Value, file: &str, index: usize) -> Value {
             json!([values, reason])
         }
         "data_roma" => checks::rome_date(args["s"].as_str()).map_or(Value::Null, |date| json!({"$date": date.format("%Y-%m-%d").to_string()})),
-        // Not yet ported (`PENDING`).
-        "harness_dossier" | "harness_prodotto" => json!([]),
+        "harness_dossier" => {
+            let paths = existing(&args["esiste"]);
+            let exists = |path: &str| paths.contains(path);
+            let (agents, claude) = (text(&args["agents"]), text(&args["claude"]));
+            let dossier = DossierHarness {
+                agents: agents.as_deref(),
+                claude: claude.as_deref(),
+                exists: &exists,
+            };
+            findings(&checks::harness_dossier(&dossier, &s("progetto")))
+        }
+        "harness_prodotto" => {
+            let paths = existing(&args["prodotto"]["esiste"]);
+            let exists = |path: &str| paths.contains(path);
+            let product = product_harness(&args["prodotto"], &exists);
+            let decisions = decisions(&args["decisioni"]);
+            findings(&checks::harness_product(&product, &s("progetto"), decisions.as_deref(), usize::try_from(n("n_prodotti")).unwrap()))
+        }
         "credenziale_in_prove" => findings(&checks::credential_in_evidence(&evidence(&args["prove"]), &s("progetto"))),
         "report_campi" => findings(&checks::report_fields(&texts(&args["report"]), &s("progetto"), args["dal"].as_str())),
         "controlla_progetto" => {
@@ -439,6 +471,19 @@ fn port(name: &str, args: &Value, file: &str, index: usize) -> Value {
             let cap_decisions = decisions(&args["decisioni"]);
             let dispatch_orca = (!args["dispatch_orca"].is_null()).then(|| dispatches(&args["dispatch_orca"]));
             let evidence_files = (!args["prove"].is_null()).then(|| evidence(&args["prove"]));
+            let harness = &args["harness"];
+            let dossier = &harness["dossier"];
+            let dossier_paths = existing(&dossier["esiste"]);
+            let dossier_exists = |path: &str| dossier_paths.contains(path);
+            let (dossier_agents, dossier_claude) = (text(&dossier["agents"]), text(&dossier["claude"]));
+            let product_values: Vec<&Value> = harness["prodotti"].as_array().map(|items| items.iter().collect()).unwrap_or_default();
+            let product_paths: Vec<BTreeSet<String>> = product_values.iter().map(|product| existing(&product["esiste"])).collect();
+            let product_exists: Vec<_> = product_paths.iter().map(|paths| move |path: &str| paths.contains(path)).collect();
+            let products: Vec<ProductHarness> = product_values.iter().zip(&product_exists).map(|(product, exists)| product_harness(product, exists)).collect();
+            let harness_inputs = (!harness.is_null()).then(|| HarnessInputs {
+                dossier: (!dossier.is_null()).then(|| DossierHarness { agents: dossier_agents.as_deref(), claude: dossier_claude.as_deref(), exists: &dossier_exists }),
+                products: &products,
+            });
             let inputs = ProjectInputs {
                 project: args["progetto"].as_str().unwrap(),
                 open: open_issues(&args["aperte"]),
@@ -456,6 +501,7 @@ fn port(name: &str, args: &Value, file: &str, index: usize) -> Value {
                 decisions: cap_decisions.as_deref(),
                 dispatches: dispatch_orca.as_deref(),
                 evidence: evidence_files.as_deref(),
+                harness: harness_inputs,
             };
             findings(&check_project(&inputs, instant(&args["adesso"]), &thresholds(&args["soglie"])))
         }
@@ -491,14 +537,7 @@ fn expected(name: &str, result: &Value) -> Value {
         let translated = Table::embedded()
             .translate_output("check", &report)
             .unwrap_or_else(|error| panic!("{name}: the table: {error}"));
-        let kept: Vec<Value> = translated["findings"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .filter(|finding| !PENDING.contains(&finding["check"].as_str().unwrap()))
-            .cloned()
-            .collect();
-        return Value::Array(kept);
+        return translated["findings"].clone();
     }
     sorted(&plain(result))
 }

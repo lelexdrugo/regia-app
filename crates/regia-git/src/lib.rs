@@ -32,4 +32,5 @@ pub use git::{Git, GitDate, LOCAL_TIMEOUT, Run, TIMEOUT, Unlisted};
 pub use link::{FirstPush, LinkError, Linked, PushStep, first_push, is_repo, link, other_origin};
 pub use warnings::{
     DossierProject, Problem, Warning, WarningsRequest, dossier_warnings, dossier_warnings_with,
+    product_clones,
 };

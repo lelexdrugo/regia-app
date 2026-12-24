@@ -815,6 +815,37 @@ fn product(
     branches(runner, &place, in_progress)
 }
 
+/// The products of `project`'s registry, each `<owner>/<name>` (the tracker's `owner` for one written without), with the
+/// folder of its clone or why the site the registry gives it does not say: the rule of the warnings above, as the
+/// prototype's checks of the harness files read it (`_prodotti_di`, and its finder of a clone by its site). The
+/// dossier's own repo is among them, and nothing is read: whether the folder is there, a repo's root or that repo's
+/// clone is the caller's to see.
+pub fn product_clones(
+    project: &DossierProject,
+    owner: Option<&str>,
+) -> Vec<(String, Result<PathBuf, String>)> {
+    let Some(folder) = project
+        .folder
+        .as_deref()
+        .map(py_strip)
+        .filter(|folder| !folder.is_empty())
+    else {
+        return Vec::new();
+    };
+    let sites = sites_of(project.sites.as_deref());
+    products_of(project.products.as_deref(), owner)
+        .into_iter()
+        .map(|repo| {
+            let site = sites
+                .get(&repo.to_lowercase())
+                .map(String::as_str)
+                .filter(|site| !site.is_empty());
+            let place = clone_place(folder, &repo, site);
+            (repo, place)
+        })
+        .collect()
+}
+
 /// The prototype's `_url_e_del_repo`: whether a remote's URL (https, ssh or a local path) ends with `<owner>/<name>`, with
 /// or without the repo suffix, without regard to case.
 fn url_is_of(url: &str, repo: &str) -> bool {
