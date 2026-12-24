@@ -27,12 +27,14 @@
     /** The settings' areas the setup shows: the programs, and the agents' services with the principal. */
     levers: LeversSource | null;
     save: (change: SettingsChange) => Promise<Saved>;
+    /** This machine had a tracker's configuration at start: the setup may be left before its end, back to the app. */
+    configured?: boolean;
     /** The setup's main element, for the shell's focus and skip link. */
     main?: HTMLElement | undefined;
     onsettled?: (() => void) | undefined;
   }
 
-  let { strings, catalogFor, product, step, look, onlook, onlanguage, source, levers, save, main = $bindable(), onsettled }: Props = $props();
+  let { strings, catalogFor, product, step, look, onlook, onlanguage, source, levers, save, configured = true, main = $bindable(), onsettled }: Props = $props();
 
   const READS: readonly SetupStepId[] = ["github", "tracker", "services", "finish"];
   const SCOPES: readonly SetupItemView["scope"][] = ["environment", "tracker", "local", "manual"];
@@ -61,6 +63,9 @@
   const busy = $derived(reading || running !== null);
   /** The plan on the screen was read with another desk project than the field now holds. */
   const stale = $derived(view !== null && view.desk !== null && desk.trim() !== view.desk);
+  /** The setup may be left before its end once the app works without it: a tracker's configuration was there at start,
+   * or the tracker's step has written it. Settings › General opens the setup again (#483/V12). */
+  const canLeave = $derived(configured || (stepOf(view, "tracker")?.done ?? false));
   /** The footer's words while the core is at work, in place of its own. */
   const busyNote = $derived(reading ? strings.message("setup-reading") : running !== null ? strings.message("setup-running") : null);
 
@@ -571,6 +576,13 @@
             </footer>
           {/if}
         {/if}
+      {/if}
+      {#if canLeave}
+        <!-- The way out before the end, after the step's own way on: quiet, and in the main column, which stays wide. -->
+        <p class="setup-leave">
+          <a href="#/brief" aria-describedby="setup-leave-help">{strings.message("setup-leave")}</a>
+          <span class="note" id="setup-leave-help">{strings.message("setup-leave-help")}</span>
+        </p>
       {/if}
     </div>
   </main>

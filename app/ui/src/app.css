@@ -2480,6 +2480,23 @@ a.qrow-title {
   color: var(--positive);
 }
 
+/* The way out before the end (#483/V12): quiet, under the step's footer. */
+.setup-leave {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 10px;
+  margin: 0;
+  font-size: var(--fs-small);
+}
+
+.setup-leave a {
+  color: var(--muted);
+}
+
+.setup-leave a:hover {
+  color: var(--text);
+}
+
 .setup-main {
   overflow: auto;
 }

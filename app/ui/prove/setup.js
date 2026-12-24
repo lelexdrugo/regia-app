@@ -216,6 +216,25 @@ export const setup = {
     }, en["setup-running"], "primary");
     check("the apply button keeps the focus while it writes, and says so; then the focus goes to Continue", applying.ok, applying.detail);
 
+    // The way back (#483/V12): Settings › General opens the setup again at its last step, which lists the steps still
+    // open, and the setup can be left again from there. A first start offers no way out until the tracker's step has
+    // written the configuration, since the app does not work without it.
+    await fresh(page, harness, "#/settings?data=demo&lang=en");
+    const reopen = await control(page, "link", en["settings-setup-open"]);
+    if (reopen) await click(page, reopen);
+    await page.waitFor(`location.hash === "#/setup/finish" && document.querySelector(".setup")?.dataset.setup === "ready"`, 5000).catch(() => {});
+    const openSteps = await page.evaluate(`document.querySelectorAll('.check[data-done="false"]').length`);
+    const leave = await control(page, "link", en["setup-leave"]);
+    if (leave) await click(page, leave);
+    await page.waitFor(`location.hash === "#/brief"`, 3000).catch(() => {});
+    check("Settings › General opens the setup again at its last step, which lists the open steps, and the setup can be left", reopen !== undefined && openSteps > 0 && leave !== undefined && (await hash(page)) === "#/brief", `${named(reopen)} · ${openSteps} open · ${named(leave)} · ${await hash(page)}`);
+    await fresh(page, harness, "#/setup/tracker?data=demo&lang=en&configured=no&confirm=yes");
+    const before = (await find(page, "link", en["setup-leave"])) !== undefined;
+    const firstApply = await applyButton(page);
+    if (firstApply) await click(page, firstApply);
+    const after = await control(page, "link", en["setup-leave"]);
+    check("a first start offers no way out until the tracker's step has written the configuration", !before && after !== undefined, `before ${before} · after ${named(after)}`);
+
     const caught = control8.end !== "#/brief" && cleanTools;
     for (const [name, ok, detail] of results) console.log(`${ok ? "ok " : "NO "} ${name}${detail ? `  → ${detail}` : ""}`);
     const failed = results.filter(([, ok]) => !ok).length;

@@ -65,6 +65,8 @@
     host?: boolean;
     /** The guided setup's commands (#483): the app's, or the harness's fixtures. */
     setupSource?: SetupSource | null;
+    /** This machine had a tracker's configuration at start (`get_app_info`): the setup may be left before its end. */
+    configured?: boolean;
     /** Off only for the harness's negative control: a moviola that does not redraw on a new direction. */
     observeTheme?: boolean;
     /** The list of moments as the product has it, or a negative control of the harness (lib/moviola/listbox.ts). */
@@ -74,7 +76,7 @@
     onsettled?: () => void;
   }
 
-  let { strings, catalogFor, product, load, loadMachine, decisionSource, dailySource, memoFieldsFirst = false, settings, save, quota = null, levers = null, updates = null, moviola, consoleSource, sessionSource, host = false, setupSource = null, observeTheme = true, listMode = "window", onsettled }: Props =
+  let { strings, catalogFor, product, load, loadMachine, decisionSource, dailySource, memoFieldsFirst = false, settings, save, quota = null, levers = null, updates = null, moviola, consoleSource, sessionSource, host = false, setupSource = null, configured = true, observeTheme = true, listMode = "window", onsettled }: Props =
     $props();
 
   // The principal's quota, from the levers' read: only with the owner's consent to the probes, read at start,
@@ -296,6 +298,7 @@
       source={setupSource}
       {levers}
       {save}
+      {configured}
       bind:main
       {...onsettled ? { onsettled } : {}}
     />
@@ -332,7 +335,7 @@
     {:else if route.section === "console"}
       <Console strings={words} source={consoleSource} sessions={sessionSource} {...onsettled ? { onsettled } : {}} />
     {:else if route.section === "settings"}
-      <Settings strings={words} {catalogFor} {look} {saving} {login} {updates} {host} {tabs} onlook={changeLook} onlanguage={changeLanguage} onlogin={changeLogin} ontabs={changeTabs} area={route.area ?? "general"} {levers} {save} onlevers={readQuota} {...onsettled ? { onsettled } : {}} />
+      <Settings strings={words} {catalogFor} {look} {saving} {login} {updates} {host} {tabs} onlook={changeLook} onlanguage={changeLanguage} onlogin={changeLogin} ontabs={changeTabs} area={route.area ?? "general"} setup={setupSource !== null} {levers} {save} onlevers={readQuota} {...onsettled ? { onsettled } : {}} />
     {:else if route.section === "idea"}
       <Idea strings={words} source={sessionSource} {...onsettled ? { onsettled } : {}} />
     {:else if route.section === "session" && route.task !== null}

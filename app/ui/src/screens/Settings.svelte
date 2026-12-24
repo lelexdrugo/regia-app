@@ -2,15 +2,16 @@
   // The settings this version has, in their general area: how the app looks and how dense it is, each a group of
   // radio buttons, so the arrow keys move within it; whether the system opens the app at login (#481), a checkbox.
   // Each saves itself. Then the updates (#834): the version, and «Check for updates», or «Restart to update» when a
-  // newer release is ready, the same offer as the notice in the corner. The other areas, one link each above:
-  // the agents' services and principal, the projects' levers, the budget's, the dailies' chat, the programs.
+  // newer release is ready, the same offer as the notice in the corner. Last, the way back to the guided setup (#483/V12),
+  // for whoever left it before its end. The other areas, one link each above: the agents' services and principal, the
+  // projects' levers, the budget's, the dailies' chat, the programs.
   import { tick } from "svelte";
 
   import type { Density, Direction, HostTabs, LanguageTag, Settings as Saved, SettingsChange, UpdateCheck } from "../lib/bindings";
   import type { Catalog } from "../lib/i18n";
   import type { LeversSource } from "../lib/levers";
   import { DENSITIES, DIRECTIONS, type Look, type Saving } from "../lib/look";
-  import { SETTINGS_AREAS, type SettingsArea } from "../lib/route";
+  import { SETTINGS_AREAS, type SettingsArea, setupHref } from "../lib/route";
   import type { Updates } from "../lib/updates.svelte";
   import LanguageSwitch from "../shell/LanguageSwitch.svelte";
   import Budget from "./settings/Budget.svelte";
@@ -40,6 +41,8 @@
     ontabs?: (tabs: HostTabs) => void;
     /** The area the address names. */
     area?: SettingsArea;
+    /** The app has the guided setup (#483): the general area offers to open it again. */
+    setup?: boolean;
     /** The levers' commands, or the harness's fixtures. */
     levers?: LeversSource | null;
     /** `set_settings`, for the principal: the core asks the system's confirmation first. */
@@ -64,6 +67,7 @@
     tabs = "keep_open",
     ontabs,
     area = "general",
+    setup = false,
     levers = null,
     save = null,
     onlevers,
@@ -237,6 +241,18 @@
               {/if}
             {/if}
           </p>
+        </div>
+      </section>
+    {/if}
+    {#if setup}
+      <!-- A plain link, always here: no notice insists, and the setup's last step lists what is still open. -->
+      <section class="setting" aria-labelledby="setting-setup">
+        <div class="setting-label">
+          <h2 id="setting-setup">{strings.message("settings-setup")}</h2>
+          <p class="note" id="setting-setup-help">{strings.message("settings-setup-help")}</p>
+        </div>
+        <div class="choices">
+          <a class="btn" href={setupHref("finish")} aria-describedby="setting-setup-help">{strings.message("settings-setup-open")}</a>
         </div>
       </section>
     {/if}

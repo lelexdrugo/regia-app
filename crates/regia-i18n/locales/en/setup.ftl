@@ -3,6 +3,8 @@
 ## The guided setup (#483): six steps, before the control room. Written for someone who has never seen the app.
 
 setup-steps = Setup steps
+setup-leave = Leave the setup for now
+setup-leave-help = You can open it again from Settings.
 setup-step-welcome = Language
 setup-step-tools = Tools
 setup-step-github = GitHub
@@ -145,6 +147,12 @@ setup-confirm-tracker = • on GitHub, in the tracker { $repo }: { $n ->
 setup-confirm-folder = • the skill the agents read, in { $path }
 setup-confirm-file = • the file { $path }
 setup-confirm-after = Nothing is written if you say no.
+
+## The way back to the guided setup, in Settings › General (#483/V12): for whoever left it before its end.
+
+settings-setup = Guided setup
+settings-setup-help = The steps of the first start: the programs, your GitHub account, the tracker, the agents and the usage probes. Open it again to see which steps are still open.
+settings-setup-open = Open the guided setup
 
 ## `init plan` and `init derive` in the terminal: the detail of each item of the plan, in the prototype's words, and
 ## the lines of the text. A message takes one variable at most: the code joins the parts of a detail. A repo is

@@ -107,6 +107,7 @@ async function start(): Promise<void> {
       },
       host: info.host,
       setupSource: { status: getSetupStatus, run: runSetupStep },
+      configured: info.configured,
       onsettled: () => {
         // The first screen drawn is the brief: what app-smoke compares with the CLI. The screens after it are the
         // views the smoke run shows (lib/smoke.ts).
