@@ -181,16 +181,10 @@ fn repo(text: &str) -> Result<String, String> {
         .map_err(|error| error.to_string())
 }
 
-/// A project's id, as the skill names the desk: letters, digits, `-`, `_` and `.`, not starting with `-`.
+/// A project's id, as the skill names the desk: letters, digits, `-`, `_` and `.`, not starting with `-`; the rule is
+/// the setup's ([`setup::DeskProject`]).
 fn desk_project(text: &str) -> Result<String, String> {
-    let fits = text
-        .chars()
-        .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.'));
-    if fits && !text.is_empty() && !text.starts_with('-') {
-        Ok(text.to_owned())
-    } else {
-        Err(format!("`{text}` is not a project id"))
-    }
+    setup::DeskProject::parse(text).map(|desk| desk.as_str().to_owned())
 }
 
 /// `init plan`, and `init` alone: the plan, in JSON or in text; exit 0 whatever its items say.
