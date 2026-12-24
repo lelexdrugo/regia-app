@@ -11,15 +11,20 @@
 //!
 //! The guided setup's state and actions are in [`guide`]: the six steps the app shows, read only, and the three writes
 //! it makes, each one a value of a closed list.
+//!
+//! The words of the plan (an item's detail, why the skill cannot be rendered, why a write failed) are in [`words`],
+//! for the CLI and the app alike (#483).
 
 mod consent;
 mod guide;
 mod replay;
+mod words;
 
 pub use guide::{
     ActError, Acted, Action, DeskProject, Missing, Place, SetupState, Step, StepId, act, act_with,
     read_state, read_state_with,
 };
+pub use words::{item_detail, render_error, write_failure};
 // The parameters of two actions, so a caller needs no other crate to name them.
 pub use regia_agents::{ProbeConsent, ServiceId};
 
