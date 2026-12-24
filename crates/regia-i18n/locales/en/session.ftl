@@ -13,6 +13,7 @@ session-host-body = Orca opens a chat with this prompt in the project's workspac
 session-host-opened = The session is open in Orca. When it ends, the report shows up in the brief.
 session-host-open = Open in Orca
 session-host-state = open in Orca
+session-host-refused = Orca did not take it, so it opens in a terminal. Orca's reason: { $reason }
 session-host-boundary = The app doesn't host sessions: it stays the control room.
 session-nohost-notice = Orca isn't on this machine. The agent starts with no interface, and you follow its log and transcript here.
 session-headless-title = With no interface

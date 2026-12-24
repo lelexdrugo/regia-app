@@ -330,11 +330,49 @@ fn without_a_desk_project_the_view_asks_for_one() {
     assert_eq!(view.desk.as_deref(), Some("inbox"));
 }
 
+/// #846, Acceptance 5: only an id a project can have, and the message says the rule, its length included.
 #[test]
 fn a_desk_project_is_checked_before_anything_is_read() {
     let words = Catalog::new(Language::En);
-    assert!(checked_desk("desk-1.b_c", &words).is_ok());
-    for bad in ["", "-x", "a b", "../x", "a/b", &"x".repeat(DESK_MAX + 1)] {
-        assert!(checked_desk(bad, &words).is_err(), "{bad:?}");
+    assert!(checked_desk("desk-1", &words).is_ok());
+    let long = "x".repeat(DeskProject::MAX + 1);
+    for bad in ["", "-x", "a b", "../x", "a/b", "Desk_1", "desk.1", &long] {
+        let said = checked_desk(bad, &words).unwrap_err();
+        assert!(
+            said.contains("lowercase letters") && said.contains("41"),
+            "{bad:?}: {said}"
+        );
     }
+}
+
+/// An id no project can have, written in the skill's copies by an older setup: the view says it, the first project hears
+/// it as it is, and only another one the owner gives takes its place.
+#[test]
+fn a_desk_the_installed_skill_names_is_said_when_no_project_can_have_it() {
+    let machine = machine("desk-unusable");
+    let skill = &engine::embedded_skills()[0].name;
+    let copy = machine
+        .home
+        .as_ref()
+        .unwrap()
+        .join(".claude")
+        .join("skills")
+        .join(skill);
+    std::fs::create_dir_all(&copy).unwrap();
+    let record = serde_json::json!({
+        "skill": skill, "source": "older", "values": {"DESK_PROJECT": "Desk_1"}, "files": {},
+    });
+    std::fs::write(
+        copy.join(regia_core::init::SKILL_RECORD),
+        record.to_string(),
+    )
+    .unwrap();
+    let setup = Setup::new(Arc::new(Stand::new(machine, true)));
+    let view = setup.read(None, Language::En);
+    assert_eq!(view.desk_unusable.as_deref(), Some("Desk_1"));
+    assert!(!view.needs_desk && view.desk.is_none());
+    assert_eq!(setup.desk().as_deref(), Some("Desk_1"));
+    let view = setup.read(Some(DeskProject::parse("desk").unwrap()), Language::En);
+    assert!(view.desk_unusable.is_none());
+    assert_eq!(setup.desk().as_deref(), Some("desk"));
 }

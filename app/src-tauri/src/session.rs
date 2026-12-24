@@ -3,6 +3,8 @@
 //! - `leave_idea`: the app's `task new`, one issue in the project's Inbox with the owner's words. With «Let's discuss
 //!   it» the issue comes first, and then a session opens on it: the deepening session, which is a conversation, so in
 //!   the host app when there is one, otherwise in the system's terminal, never with no interface.
+//! - `run_first_project_step` ([`first`]): the first project of a new tracker (#846), which ends in an idea and its
+//!   session as «Let's discuss it» does.
 //! - `get_session`, `open_session`: a session on a task, in the host app (the core hands it the folder and the prompt,
 //!   and stops there), with no interface (the agent runs detached and the app reads its log and transcript), or in the
 //!   system's terminal (the agent started there, the prompt on the clipboard, never in the terminal's arguments).
@@ -14,15 +16,19 @@
 //! refuses a second session on a task a worker is at work on (#439/D24). A session keeps the service it started with,
 //! whatever the principal becomes after (#439/D17): its record says it, and the view reads the record.
 
+pub mod first;
+
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 use regia_core::{Status, normalize_document};
 use regia_i18n::Catalog;
+use regia_runtime::project::{DeskPlan, Made, ProjectError, Standing};
 use regia_runtime::session::{
     EntryKind, HeldProcess, Label, LaunchError, LaunchRequest, Receipt, ServiceId, read_page,
 };
+use regia_runtime::setup::DeskProject;
 use regia_runtime::{IdeaError, Left, Purpose, Target, session_prompt};
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Runtime, State};
@@ -132,6 +138,8 @@ pub struct SessionView {
     pub deepen: bool,
     /// The newest session the app opened on the task.
     pub record: Option<SessionRecordView>,
+    /// Why the session asked for with the idea did not open, while there is none: the other ways are on the screen.
+    pub refused: Option<String>,
 }
 
 /// An entry of a log or a transcript, normalized: the agent's text, shown as text (threat model T19).
@@ -209,7 +217,27 @@ pub trait Machine: Send + Sync {
         request: &LaunchRequest,
     ) -> (Result<Receipt, LaunchError>, Option<Box<dyn Process>>);
     fn terminal(&self, service: ServiceId, folder: &Path) -> Result<Opened, String>;
-    fn idea(&self, project: &str, text: &str) -> Result<Left, IdeaError>;
+    /// The idea in `project`, which the app may have just made: `made`.
+    fn idea(&self, project: &str, made: Option<&Made>, text: &str) -> Result<Left, IdeaError>;
+    /// The home the first project's folder is proposed under.
+    fn home(&self) -> Option<PathBuf>;
+    /// Whether the tracker has a project, and what the desk needs without one, with the tracker's name.
+    fn first(
+        &self,
+        desk: &DeskProject,
+        made: Option<&Made>,
+        folder: &str,
+    ) -> Result<(Standing, String), String>;
+    /// The desk project made, or finished.
+    fn ready(
+        &self,
+        desk: &DeskProject,
+        plan: &DeskPlan,
+        catalog: &Catalog,
+        warn: &mut dyn FnMut(&str),
+    ) -> Result<Made, ProjectError>;
+    /// The folder of a project just made, known to the host app.
+    fn add_to_host(&self, folder: &Path) -> Result<(), String>;
 }
 
 /// The machine's: the configuration and `gh` as the CLI reads them, the surfaces as `controller run` builds them, the
@@ -254,12 +282,40 @@ impl Machine for MachineSessions {
         })
     }
 
-    fn idea(&self, project: &str, text: &str) -> Result<Left, IdeaError> {
-        regia_runtime::leave_idea(project, text)
+    fn idea(&self, project: &str, made: Option<&Made>, text: &str) -> Result<Left, IdeaError> {
+        regia_runtime::leave_idea_in(project, made, text)
+    }
+
+    fn home(&self) -> Option<PathBuf> {
+        regia_runtime::setup::home()
+    }
+
+    fn first(
+        &self,
+        desk: &DeskProject,
+        made: Option<&Made>,
+        folder: &str,
+    ) -> Result<(Standing, String), String> {
+        regia_runtime::project::look(desk, made, folder).map_err(|error| error.to_string())
+    }
+
+    fn ready(
+        &self,
+        desk: &DeskProject,
+        plan: &DeskPlan,
+        catalog: &Catalog,
+        warn: &mut dyn FnMut(&str),
+    ) -> Result<Made, ProjectError> {
+        regia_runtime::project::ready_desk(desk, plan, catalog, warn)
+    }
+
+    fn add_to_host(&self, folder: &Path) -> Result<(), String> {
+        regia_runtime::project::add_to_host(folder)
     }
 }
 
-/// A smoke run's: it reads no tracker and starts nothing.
+/// A smoke run's: it starts nothing and writes nothing. It reads the tracker only for the first project's look, on the
+/// run's own folders and its fake gh, as the setup does.
 #[cfg(feature = "smoke")]
 pub struct UnwiredSessions;
 
@@ -292,10 +348,39 @@ impl Machine for UnwiredSessions {
         Err("a smoke run starts nothing".to_owned())
     }
 
-    fn idea(&self, _: &str, _: &str) -> Result<Left, IdeaError> {
+    fn idea(&self, _: &str, _: Option<&Made>, _: &str) -> Result<Left, IdeaError> {
         Err(IdeaError::Refused(
             "a smoke run writes no tracker".to_owned(),
         ))
+    }
+
+    fn home(&self) -> Option<PathBuf> {
+        regia_runtime::setup::home()
+    }
+
+    fn first(
+        &self,
+        desk: &DeskProject,
+        made: Option<&Made>,
+        folder: &str,
+    ) -> Result<(Standing, String), String> {
+        regia_runtime::project::look(desk, made, folder).map_err(|error| error.to_string())
+    }
+
+    fn ready(
+        &self,
+        _: &DeskProject,
+        _: &DeskPlan,
+        _: &Catalog,
+        _: &mut dyn FnMut(&str),
+    ) -> Result<Made, ProjectError> {
+        Err(ProjectError::Refused(
+            "a smoke run writes no tracker".to_owned(),
+        ))
+    }
+
+    fn add_to_host(&self, _: &Path) -> Result<(), String> {
+        Err("a smoke run starts nothing".to_owned())
     }
 }
 
@@ -336,12 +421,36 @@ impl Record {
     }
 }
 
-/// Words left a moment ago, by project and text, with the issue they made.
+/// Words left a moment ago, by project and text, with the issue they made and its project's folder.
 struct Recent {
     project: String,
     text: String,
     at: Instant,
     view: IdeaView,
+    folder: Option<String>,
+}
+
+/// What a session needs of a task: the tracker's, or the idea's own while the tracker's list may not show it yet.
+struct Subject {
+    title: String,
+    project: Option<String>,
+    status: Option<Status>,
+    folder: Option<String>,
+    url: Option<String>,
+    /// Why the session asked for with the idea did not open.
+    refused: Option<String>,
+}
+
+/// One opening: the task, its project's folder, the way and the purpose.
+struct Opening<'a> {
+    number: u64,
+    title: &'a str,
+    project: Option<&'a str>,
+    folder: Option<&'a str>,
+    mode: SessionMode,
+    purpose: Purpose,
+    /// Why it opens this way and not the one tried first.
+    because: Option<String>,
 }
 
 /// The sessions and the ideas, managed by Tauri.
@@ -358,6 +467,10 @@ pub struct Sessions {
     /// One opening at a time: two clicks never open two sessions.
     opening: Mutex<()>,
     recent: Mutex<Vec<Recent>>,
+    /// The first project between one step and the next (#846).
+    first: Mutex<first::First>,
+    /// In place of the system's folder picker: a smoke run's, which chooses none, or a test's.
+    picker: Option<Arc<dyn first::PickFolder>>,
     /// The host app is on this machine, as the app found it when it started.
     host: bool,
 }
@@ -395,6 +508,8 @@ impl Sessions {
             processes: Mutex::default(),
             opening: Mutex::new(()),
             recent: Mutex::default(),
+            first: Mutex::default(),
+            picker: None,
         }
     }
 
@@ -407,6 +522,13 @@ impl Sessions {
     #[cfg(any(test, feature = "smoke"))]
     pub fn with_confirm(mut self, confirm: Arc<dyn Confirm>) -> Sessions {
         self.confirm = Some(confirm);
+        self
+    }
+
+    /// The folder chosen by `picker` instead of the system's window.
+    #[cfg(feature = "smoke")]
+    pub fn with_picker(mut self, picker: Arc<dyn first::PickFolder>) -> Sessions {
+        self.picker = Some(picker);
         self
     }
 
@@ -480,45 +602,78 @@ impl Sessions {
             .unwrap_or(stem)
     }
 
+    /// Task `number` as the tracker has it now; an idea the app left a moment ago is known even when the tracker's list
+    /// does not show it, or its project, yet (#846).
+    fn subject(&self, number: u64) -> Result<Subject, String> {
+        let left = lock(&self.recent)
+            .iter()
+            .find(|left| left.view.number == number && left.at.elapsed() < SAME_IDEA)
+            .map(|left| Subject {
+                title: left.view.title.clone(),
+                project: Some(left.project.clone()),
+                status: Some(Status::Inbox),
+                folder: left.folder.clone(),
+                url: left.view.url.clone(),
+                refused: left.view.session_error.clone(),
+            });
+        match (self.machine.target(number), left) {
+            (Ok(target), left) => {
+                let (folder, refused) =
+                    left.map_or((None, None), |left| (left.folder, left.refused));
+                Ok(Subject {
+                    title: target.task.title,
+                    project: target.task.project,
+                    status: target.task.status,
+                    folder: target.folder.or(folder),
+                    url: target.url,
+                    refused,
+                })
+            }
+            (Err(_), Some(left)) => Ok(left),
+            (Err(error), None) => Err(error),
+        }
+    }
+
     /// The session screen of task `number`, read now.
     fn view(&self, number: u64, catalog: &Catalog) -> Result<SessionView, String> {
-        let target = self.machine.target(number)?;
+        let subject = self.subject(number)?;
         let records = self.refresh();
         let record = records.iter().rev().find(|record| record.number == number);
         let held = record.is_some_and(|record| record.state == SessionState::Running);
         Ok(SessionView {
             number,
-            title: line(&target.task.title),
-            project: target.task.project.as_deref().map(line),
-            status: target.task.status.map(StatusView::from),
-            url: target.url.as_deref().map(line),
-            prompt: session_prompt(purpose_of(target.task.status), number, catalog),
+            title: line(&subject.title),
+            project: subject.project.as_deref().map(line),
+            status: subject.status.map(StatusView::from),
+            url: subject.url.as_deref().map(line),
+            prompt: session_prompt(purpose_of(subject.status), number, catalog),
             host: self.host,
             principal: self.machine.principal().id().to_owned(),
-            folder: target.folder.is_some(),
-            busy: target.task.status == Some(Status::InProgress) && !held,
-            deepen: purpose_of(target.task.status) == Purpose::Deepen,
+            folder: subject.folder.is_some(),
+            busy: subject.status == Some(Status::InProgress) && !held,
+            deepen: purpose_of(subject.status) == Purpose::Deepen,
+            refused: subject.refused.filter(|_| record.is_none()),
             record: record.map(Record::view),
         })
     }
 
-    /// A session on task `number` in `mode`, for `purpose`, in `folder`: the task read now for a session asked for
-    /// it, the idea's own task and folder for a deepening session.
-    #[allow(
-        clippy::too_many_arguments,
-        reason = "the parts of one opening, each checked here"
-    )]
+    /// The session `opening` describes: the task read now for a session asked for it, the idea's own task and folder
+    /// for a deepening session.
     fn open(
         &self,
-        number: u64,
-        title: &str,
-        project: Option<&str>,
-        folder: Option<&str>,
-        mode: SessionMode,
-        purpose: Purpose,
+        opening: Opening<'_>,
         confirm: &dyn Confirm,
         catalog: &Catalog,
     ) -> Result<SessionRecordView, Refused> {
+        let Opening {
+            number,
+            title,
+            project,
+            folder,
+            mode,
+            purpose,
+            because,
+        } = opening;
         let Some(folder) = folder else {
             return Err(catalog.message("session-no-folder").into());
         };
@@ -546,7 +701,7 @@ impl Sessions {
             service,
             started: started.format("%Y-%m-%dT%H:%M:%SZ").to_string(),
             state: SessionState::Opened,
-            reason: None,
+            reason: because,
             log: None,
             transcript: None,
             command: None,
@@ -611,21 +766,21 @@ impl Sessions {
         catalog: &Catalog,
     ) -> Result<SessionRecordView, String> {
         let _one = lock(&self.opening);
-        let target = self.machine.target(number)?;
-        if target.task.status == Some(Status::InProgress) {
+        let subject = self.subject(number)?;
+        if subject.status == Some(Status::InProgress) {
             return Err(catalog.message("session-busy"));
         }
-        self.open(
+        let opening = Opening {
             number,
-            &target.task.title,
-            target.task.project.as_deref(),
-            target.folder.as_deref(),
+            title: &subject.title,
+            project: subject.project.as_deref(),
+            folder: subject.folder.as_deref(),
             mode,
-            purpose_of(target.task.status),
-            confirm,
-            catalog,
-        )
-        .map_err(|refused| refused.text)
+            purpose: purpose_of(subject.status),
+            because: None,
+        };
+        self.open(opening, confirm, catalog)
+            .map_err(|refused| refused.text)
     }
 
     fn page(
@@ -705,6 +860,20 @@ impl Sessions {
         catalog: &Catalog,
     ) -> Result<IdeaView, String> {
         let _one = lock(&self.opening);
+        self.leave_in(project, None, text, discuss, confirm, catalog)
+    }
+
+    /// [`Self::leave`] in a project the app may have just made, `made`, for a caller that holds the opening: its folder
+    /// is made known to the host app before the session opens there.
+    fn leave_in(
+        &self,
+        project: &str,
+        made: Option<&Made>,
+        text: &str,
+        discuss: bool,
+        confirm: &dyn Confirm,
+        catalog: &Catalog,
+    ) -> Result<IdeaView, String> {
         {
             let mut recent = lock(&self.recent);
             recent.retain(|left| left.at.elapsed() < SAME_IDEA);
@@ -718,7 +887,7 @@ impl Sessions {
                 });
             }
         }
-        let (left, warning) = match self.machine.idea(project, text) {
+        let (left, warning) = match self.machine.idea(project, made, text) {
             Ok(left) => {
                 let warning = left.field_warning.clone();
                 (left, warning)
@@ -750,7 +919,7 @@ impl Sessions {
             session_error: None,
         };
         if discuss {
-            let opened = self.deepen(&left, project, confirm, catalog);
+            let opened = self.deepen(&left, project, made.is_some(), confirm, catalog);
             match opened {
                 Ok(record) => view.session = Some(record),
                 Err(error) => view.session_error = Some(line(&error)),
@@ -761,40 +930,53 @@ impl Sessions {
             text: text.to_owned(),
             at: Instant::now(),
             view: view.clone(),
+            folder: left.folder,
         });
         Ok(view)
     }
 
     /// The deepening session on an idea just left: a conversation, so the host app first, and the terminal when the
-    /// host is not there or cannot take it before any effect.
+    /// host is not there or cannot take it before any effect; the terminal's record says why. The folder of a `new`
+    /// project is none of the host's workspaces yet: it is added first.
     fn deepen(
         &self,
         left: &Left,
         project: &str,
+        new: bool,
         confirm: &dyn Confirm,
         catalog: &Catalog,
     ) -> Result<SessionRecordView, String> {
-        let open = |mode| {
-            self.open(
-                left.number,
-                &left.title,
-                Some(project),
-                left.folder.as_deref(),
+        let open = |mode, because| {
+            let opening = Opening {
+                number: left.number,
+                title: &left.title,
+                project: Some(project),
+                folder: left.folder.as_deref(),
                 mode,
-                Purpose::Deepen,
-                confirm,
-                catalog,
-            )
+                purpose: Purpose::Deepen,
+                because,
+            };
+            self.open(opening, confirm, catalog)
         };
+        let mut because = None;
         if self.host {
-            match open(SessionMode::Host) {
-                Ok(record) => return Ok(record),
+            let added = match (new, left.folder.as_deref()) {
+                (true, Some(folder)) => self.machine.add_to_host(Path::new(folder)),
+                _ => Ok(()),
+            };
+            let refused = match added.map(|()| open(SessionMode::Host, None)) {
+                Ok(Ok(record)) => return Ok(record),
                 // Something may have started in the host: never a second session in the terminal.
-                Err(refused) if !refused.before => return Err(refused.text),
-                Err(_) => {}
-            }
+                Ok(Err(refused)) if !refused.before => return Err(refused.text),
+                Ok(Err(refused)) => refused.text,
+                Err(reason) => reason,
+            };
+            because = Some(catalog.message_with("session-host-refused", "reason", &line(&refused)));
         }
-        open(SessionMode::Terminal).map_err(|refused| refused.text)
+        open(SessionMode::Terminal, because.clone()).map_err(|refused| match because {
+            Some(because) => format!("{because} {}", refused.text),
+            None => refused.text,
+        })
     }
 }
 

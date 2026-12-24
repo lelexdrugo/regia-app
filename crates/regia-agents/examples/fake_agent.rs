@@ -18,12 +18,13 @@
 //!
 //! Copied as `terminal`, it stands in for the system's terminal (#478): it records what it received, and exits.
 //!
-//! Copied as `orca`, it answers `status`, `worktree show` and `agent launch` in JSON, as Orca does.
+//! Copied as `orca`, it answers `status`, `worktree show`, `repo add` and `agent launch` in JSON, as Orca does.
 //! Orca's app, not its CLI, starts the agent, with an environment of its own: the fake writes the
 //! agent's session file under the folders named in the files `claude-home` and `codex-home` next to
 //! it, and nowhere without them. The words of `orca-mode` next to it ask for something else: `down`,
 //! `unreachable`, `not-a-workspace`, `launch-fails`, `no-effort` (a model without effort), `naming`
-//! (Orca's short naming session first), `naming-only`, `no-session`. `search` answers the pages of `orca-search.json`
+//! (Orca's short naming session first), `naming-only`, `no-session`, `repo-refused` (a folder it does not add). A folder
+//! `repo add` took is a workspace from then on, also with `not-a-workspace`: `orca-folders` next to it keeps them. `search` answers the pages of `orca-search.json`
 //! next to it, a JSON array of results, the first without `--cursor` and the n-th for `--cursor=c<n>`; none without it.
 
 use std::collections::BTreeMap;
@@ -179,7 +180,26 @@ fn orca(dir: &Path) -> ExitCode {
             answer(serde_json::json!({"runtime": {"reachable": !mode("unreachable")}}))
         }
         ["worktree", "show"] if mode("not-a-workspace") => {
-            refuse("selector_not_found", "selector_not_found")
+            let added = fs::read_to_string(dir.join("orca-folders")).unwrap_or_default();
+            let asked = value("worktree").unwrap_or_default();
+            if added
+                .lines()
+                .any(|folder| asked == format!("path:{folder}"))
+            {
+                answer(serde_json::json!({"worktree": {}}))
+            } else {
+                refuse("selector_not_found", "selector_not_found")
+            }
+        }
+        ["repo", "add"] if mode("repo-refused") => refuse("invalid_path", "not a folder to add"),
+        ["repo", "add"] => {
+            let (Some(folder), Some(kind)) = (value("path"), value("kind")) else {
+                return refuse("invalid_argument", "path and kind are required");
+            };
+            let file = dir.join("orca-folders");
+            let added = fs::read_to_string(&file).unwrap_or_default();
+            fs::write(&file, format!("{added}{folder}\n")).expect("the folders");
+            answer(serde_json::json!({"repo": {"path": folder, "kind": kind}}))
         }
         ["worktree", "show"] => answer(serde_json::json!({"worktree": {}})),
         ["search", ..] => {

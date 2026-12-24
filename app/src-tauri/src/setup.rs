@@ -34,9 +34,6 @@ use crate::controller::{Confirm, Native};
 use crate::programs::{ProgramChange, Programs};
 use crate::settings::Store;
 
-/// The longest desk project's id the webview may send.
-const DESK_MAX: usize = 64;
-
 /// The steps, as the prototype names them in its addresses.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -202,6 +199,9 @@ pub struct SetupView {
     pub desk: Option<String>,
     /// The skill needs the desk project's id, and neither the field nor an installed copy gives it.
     pub needs_desk: bool,
+    /// The id the installed copies name, when no project can have it and the field gives no other (#846): the screen
+    /// says so, and nothing changes it but the owner.
+    pub desk_unusable: Option<String>,
 }
 
 /// What the webview may ask the setup to do: a closed list, without parameters.
@@ -406,6 +406,16 @@ impl Setup {
                 unconfirmed_view(&change, desk.as_ref())
             }
         }
+    }
+
+    /// The desk project's id: the one the owner gave the setup, else the one the installed copies of the skill name, as
+    /// it is.
+    pub fn desk(&self) -> Option<String> {
+        let given = self
+            .lock()
+            .as_ref()
+            .and_then(|held| held.desk.as_ref().map(|desk| desk.as_str().to_owned()));
+        given.or_else(|| engine::installed_desk(&self.source.machine()))
     }
 
     fn lock(&self) -> std::sync::MutexGuard<'_, Option<Held>> {
@@ -677,6 +687,12 @@ fn view_of(
         }),
         desk: desk.map(|desk| desk.as_str().to_owned()),
         needs_desk: needs_desk(items),
+        desk_unusable: match desk {
+            Some(_) => None,
+            None => engine::installed_desk(machine)
+                .filter(|desk| DeskProject::parse(desk).is_err())
+                .map(|desk| crate::ipc::line(&desk)),
+        },
     }
 }
 
@@ -717,15 +733,18 @@ fn unconfirmed_view(change: &Change, desk: Option<&DeskProject>) -> SetupView {
         probes: None,
         desk: desk.map(|desk| desk.as_str().to_owned()),
         needs_desk: false,
+        desk_unusable: None,
     }
 }
 
-/// A desk project's id as the webview sends it: the skill's rule, at most [`DESK_MAX`] characters.
+/// A desk project's id as the webview sends it: one a project can have.
 fn checked_desk(text: &str, words: &Catalog) -> Result<DeskProject, String> {
-    if text.chars().count() > DESK_MAX {
-        return Err(words.message("setup-desk-invalid"));
-    }
-    DeskProject::parse(text).map_err(|_| words.message("setup-desk-invalid"))
+    DeskProject::parse(text).map_err(|_| {
+        words.message_args(
+            "setup-desk-invalid",
+            &[("max", Arg::Number(DeskProject::MAX as u64))],
+        )
+    })
 }
 
 /// The state of the setup on this machine (`get_setup_status`), with the desk project `desk` when the webview gives

@@ -46,6 +46,16 @@ pub struct Fake {
     pub stopped: Arc<AtomicBool>,
     pub log: Mutex<Option<PathBuf>>,
     pub ideas: AtomicUsize,
+    /// The first project (#846): the home, what the look finds (the desk to make, or the one made, without it), how
+    /// making the desk fails the next time, the idea's refusal the next time, a host that adds no folder, the task the
+    /// tracker's list does not show, and the last idea's words.
+    pub home: Mutex<Option<PathBuf>>,
+    pub standing: Mutex<Option<Standing>>,
+    pub desk_fails: Mutex<Option<ProjectError>>,
+    pub idea_fails: AtomicBool,
+    pub host_refuses_folder: AtomicBool,
+    pub unlisted: AtomicBool,
+    pub words: Mutex<String>,
 }
 
 impl Default for Fake {
@@ -62,6 +72,13 @@ impl Default for Fake {
             stopped: Arc::new(AtomicBool::new(false)),
             log: Mutex::default(),
             ideas: AtomicUsize::new(0),
+            home: Mutex::default(),
+            standing: Mutex::default(),
+            desk_fails: Mutex::default(),
+            idea_fails: AtomicBool::new(false),
+            host_refuses_folder: AtomicBool::new(false),
+            unlisted: AtomicBool::new(false),
+            words: Mutex::default(),
         }
     }
 }
@@ -103,6 +120,9 @@ fn task(number: u64, status: Option<Status>) -> Task {
 impl Machine for Fake {
     fn target(&self, number: u64) -> Result<Target, String> {
         self.call(format!("target #{number}"));
+        if self.unlisted.load(Ordering::SeqCst) {
+            return Err(format!("#{number} is not an open task of the tracker"));
+        }
         Ok(Target {
             task: task(number, *self.status.lock().unwrap()),
             folder: self.folder.lock().unwrap().clone(),
@@ -161,8 +181,69 @@ impl Machine for Fake {
         })
     }
 
-    fn idea(&self, project: &str, text: &str) -> Result<Left, IdeaError> {
+    fn home(&self) -> Option<PathBuf> {
+        self.home.lock().unwrap().clone()
+    }
+
+    fn first(
+        &self,
+        _: &DeskProject,
+        made: Option<&Made>,
+        folder: &str,
+    ) -> Result<(Standing, String), String> {
+        self.call("look".to_owned());
+        let standing = match (&*self.standing.lock().unwrap(), made) {
+            (Some(standing), _) => standing.clone(),
+            (None, Some(made)) => Standing::Desk(DeskPlan::Complete {
+                number: made.number,
+                folder: made.folder.clone().unwrap(),
+            }),
+            (None, None) => Standing::Desk(DeskPlan::Create {
+                folder: folder.to_owned(),
+            }),
+        };
+        Ok((standing, "example/tracker".to_owned()))
+    }
+
+    fn ready(
+        &self,
+        desk: &DeskProject,
+        plan: &DeskPlan,
+        _: &Catalog,
+        warn: &mut dyn FnMut(&str),
+    ) -> Result<Made, ProjectError> {
+        self.call(match plan {
+            DeskPlan::Create { .. } => format!("make {}", desk.as_str()),
+            DeskPlan::Complete { number, .. } => format!("finish #{number}"),
+        });
+        if let Some(error) = self.desk_fails.lock().unwrap().take() {
+            return Err(error);
+        }
+        warn("a synthetic warning");
+        std::fs::create_dir_all(plan.folder()).unwrap();
+        *self.folder.lock().unwrap() = Some(plan.folder().to_owned());
+        Ok(Made {
+            number: 20,
+            folder: Some(plan.folder().to_owned()),
+        })
+    }
+
+    fn add_to_host(&self, folder: &Path) -> Result<(), String> {
+        self.call(format!("add to the host {}", folder.display()));
+        if self.host_refuses_folder.load(Ordering::SeqCst) {
+            return Err("the host adds no folder".to_owned());
+        }
+        Ok(())
+    }
+
+    fn idea(&self, project: &str, _: Option<&Made>, text: &str) -> Result<Left, IdeaError> {
         self.call(format!("idea {project}"));
+        *self.words.lock().unwrap() = text.to_owned();
+        if self.idea_fails.swap(false, Ordering::SeqCst) {
+            return Err(IdeaError::Refused(
+                "the tracker refused the issue".to_owned(),
+            ));
+        }
         self.ideas.fetch_add(1, Ordering::SeqCst);
         if self.idea_after.load(Ordering::SeqCst) {
             return Err(IdeaError::After {

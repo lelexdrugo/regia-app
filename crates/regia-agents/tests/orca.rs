@@ -190,6 +190,43 @@ fn a_folder_that_is_not_a_workspace_of_orca_fails_before_any_effect() {
 }
 
 /// Once `orca agent launch` has run, a refusal is after an effect: the session may exist.
+/// #846: the folder of a project made a moment ago is no workspace; added, as a folder and not as a repo, a session
+/// opens there. A folder that is one already is not added again, and a refusal says Orca's words and starts nothing.
+#[test]
+fn a_new_folder_becomes_a_workspace_and_then_takes_a_session() {
+    let trial = Trial::new("orca-add-folder");
+    trial.orca_mode("not-a-workspace");
+    let request = trial.request(ServiceId::Claude);
+    let orca = trial.orca();
+    assert!(
+        orca.launch(&request)
+            .is_err_and(|error| error.before_effect())
+    );
+    orca.add_folder(&trial.folder).expect("the folder is added");
+    let adds = |trial: &Trial| -> Vec<Vec<String>> {
+        trial
+            .orca_calls()
+            .into_iter()
+            .filter(|args| args[0] == "repo")
+            .collect()
+    };
+    let path = selector(&request.folder).replace("--worktree=path:", "--path=");
+    assert_eq!(
+        adds(&trial),
+        [["repo", "add", &path, "--kind=folder", "--json"]]
+    );
+    orca.launch(&request).expect("the session opens there now");
+    orca.add_folder(&trial.folder).expect("known already");
+    assert_eq!(adds(&trial).len(), 1, "added once");
+
+    let trial = Trial::new("orca-add-refused");
+    trial.orca_mode("not-a-workspace repo-refused");
+    let refused = trial.orca().add_folder(&trial.folder).unwrap_err();
+    assert!(refused.contains("not a folder to add"), "{refused}");
+    assert!(trial.agent_launches().is_empty());
+    assert!(missing_orca(&trial).add_folder(&trial.folder).is_err());
+}
+
 #[test]
 fn a_refused_launch_is_after_an_effect() {
     let trial = Trial::new("orca-launch-fails");

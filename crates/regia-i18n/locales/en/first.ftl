@@ -6,3 +6,80 @@
 first-desk-title = Desk
 first-desk-objective = Collect the ideas that have no project of their own yet, and give each one its place: a new project, a task, or nothing.
 first-desk-done = It has no end: it stays open as long as ideas come in.
+
+## What the idea says before the owner's words on what to delegate.
+
+first-idea-delegate = What I'd like to hand over:
+
+## The system's window before anything is written.
+
+first-confirm-title = Create your first project?
+first-confirm-intro = If you say yes, the app creates:
+first-confirm-project = • on GitHub, in your private tracker { $repo }, the project «{ $desk }»: your desk, for ideas with no project of their own yet
+first-confirm-project-there = • on GitHub, what the project «{ $desk }» still lacks: it is there already, as #{ $n }
+first-confirm-folder = • on this computer, the folder { $path }
+first-confirm-idea = • in the project's Inbox, your idea «{ $title }»
+first-confirm-host = • in Orca, that folder among the workspaces
+first-confirm-after = Then the conversation with the agent opens. If you say no, nothing is written.
+first-folder-pick = Choose the project's folder
+
+## Why a step did not happen.
+
+first-work-missing = Write what you'd like to work on first.
+first-unread = The tracker has not been read yet: read it again.
+first-no-home = This computer names no home folder for you, so there is no folder to propose.
+first-folder-unusable = The app can't use that folder: its path has a character the tracker can't keep. Choose another.
+
+## The screen: three questions, and what will be created before the owner says yes.
+
+first-open = First project
+first-title = Your first project
+first-lead = A few words are enough. A conversation with the agent starts from them and helps you shape the project, one question at a time.
+first-work = What would you like to work on?
+first-work-hint = Write it as it comes: your words stay as they are.
+first-delegate = What would you like to hand over?
+first-name = What is it called?
+first-name-hint = Without a name, the title is the first line of your first answer.
+first-optional = optional
+first-plan-title = What will be created
+first-plan-title-there = What is there already, and what will be created
+first-plan-project = On GitHub
+first-plan-project-text = In your private tracker { $repo }, the project «{ $desk }». It's your desk: the place for ideas with no project of their own yet.
+first-plan-project-there = In your private tracker { $repo }, the project «{ $desk }» is there already, as #{ $n }. The app adds what it lacks.
+first-plan-folder = On this computer
+first-plan-folder-text = This folder, with the files the agents read and write:
+first-plan-folder-ready = This folder, which is ready:
+first-plan-idea = In the project's Inbox
+first-plan-idea-text = Your idea, with the words you write here.
+first-plan-host = In Orca
+first-plan-host-text = The folder among the workspaces, because the conversation opens there.
+first-plan-terminal = Then
+first-plan-terminal-text = The conversation with the agent opens in a terminal.
+first-folder-choose = Choose another folder
+first-folder-hint = In a folder that already holds something, the app creates a new one.
+first-folder-now = The folder is now { $path }
+first-start = Create and open the conversation
+first-again = Try again
+first-reading = Reading your tracker…
+first-read-done = Reading finished. The screen says what will be created.
+first-read-failed = Your tracker could not be read.
+first-starting = Waiting for your answer in the system's window, then creating…
+first-confirm-note = The system asks you to confirm before anything is created.
+first-work-empty = Answer the first question to go on.
+first-too-long = Too long: at most { $max } bytes in all.
+first-declined = Nothing created: the system's window had no yes.
+first-changed = Nothing created: the tracker changed in the meantime. Here is how it is now.
+first-failed = Nothing created: { $reason }
+first-stopped = It stopped half way. Your words are still here, and nothing is created twice when you try again.
+first-stopped-nothing = It stopped before creating the project. Your words are still here.
+first-done-project = The project «{ $desk }» is on the tracker, as #{ $n }.
+first-todo-project = The project is not created.
+first-done-folder = The folder is ready.
+first-todo-folder = The folder is not ready.
+first-todo-idea = Your idea is not in the Inbox yet.
+first-left = #{ $n } is in the Inbox, with your words.
+first-left-warnings = Something did not go through on the way:
+first-no-desk = The app doesn't know your desk project yet. The Tracker step asks for its name.
+first-desk-unusable = The skill on this computer names your desk project «{ $desk }», and a project can't have that name: it takes lowercase letters, digits and dashes only. Change it in the Tracker step, then come back here.
+first-to-tracker = Go to the Tracker step
+first-exists = You already have a project, so there is nothing new to create. Leave your idea here, and the conversation opens.
