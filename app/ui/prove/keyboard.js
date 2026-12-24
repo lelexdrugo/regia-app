@@ -7,7 +7,9 @@
 // transition under prefers-reduced-motion; the sidebar's quota in words, used and left (#439/D29); the moviola's
 // search and moments (#487). The negative control: the same checks on the harness's control page, which has none
 // of it, must fail, and so must the prototype's glossary against #439/D31's words and its "claude 6 %" against
-// #439/D29, and / on the moviola's portfolio, which has no search.
+// #439/D29, and / on the moviola's portfolio, which has no search. The guided setup (#483): the arrows on the
+// principal in its services step, and the whole setup with Tab and Enter alone; its control, the same walk with the
+// system's window saying no, must stop before the control room.
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { format, messages } from "./messages.js";
@@ -15,11 +17,13 @@ import { all, find, focus, focused, named } from "./roles.js";
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
+// Every section, «Leave an idea» among them (#924/V3); the brief last, where the checks after these start.
 const GO = [
   ["m", "#/moviola", "Moviola"],
   ["c", "#/console", "Console"],
   ["s", "#/settings", "Settings: General"],
   ["d", "#/daily", "Dailies"],
+  ["i", "#/idea", "Leave an idea"],
   ["b", "#/brief", "Brief"],
 ];
 
@@ -84,6 +88,55 @@ async function tabs(page, count) {
     stops.push({ node: await focused(page), ring: await page.evaluate(RING) });
   }
   return stops;
+}
+
+/** Waits until the control `role` named `name` is in the page, and gives it; none after five seconds. */
+async function reach(page, role, name) {
+  for (let waited = 0; waited < 5_000; waited += 50) {
+    const node = await find(page, role, name);
+    if (node) return node;
+    await sleep(50);
+  }
+  return undefined;
+}
+
+/**
+ * The guided setup with the keyboard alone (#483): from `route`, for each control in turn, Tab until it holds the
+ * focus (none when it already does), then Enter, then wait for the core. Each control pressed, with its Tabs and its
+ * ring; where the walk ended; what the core was asked to run.
+ */
+async function keyWalk(page, harness, route, words) {
+  await fresh(page, harness, route);
+  const is = (role, name) => (node) => node?.role === role && node.name === name;
+  const path = [
+    is("link", words["setup-begin"]),
+    is("link", words["setup-next"]),
+    is("button", words["setup-github-recheck"]),
+    is("link", words["setup-next"]),
+    (node) => node?.role === "button" && node.name.startsWith("Create"),
+    is("link", words["setup-next"]),
+    is("button", words["setup-probes-refuse"]),
+    is("link", words["setup-finish-go"]),
+  ];
+  const pressed = [];
+  for (const wanted of path) {
+    let node = await focused(page);
+    let tabs = 0;
+    while (!wanted(node) && tabs < 40) {
+      await page.press("Tab");
+      tabs += 1;
+      node = await focused(page);
+    }
+    if (!wanted(node)) break;
+    pressed.push({ name: node.name, tabs, ring: await page.evaluate(RING) });
+    await page.press("Enter");
+    await sleep(150);
+    await page
+      .waitFor(`!document.querySelector('.setup[data-setup="reading"]') && !document.querySelector('[aria-disabled="true"]')`, 5_000)
+      .catch(() => {});
+    await sleep(100);
+  }
+  return { pressed, end: await hash(page), runs: await page.evaluate("JSON.stringify(window.harnessSetupRuns)") };
 }
 
 export const keyboard = {
@@ -211,6 +264,32 @@ export const keyboard = {
     const still = await page.evaluate(`getComputedStyle(document.querySelector("aside nav a")).transitionDuration`);
     await page.send("Emulation.setEmulatedMedia", { features: [] });
     check("prefers-reduced-motion: no transition", /^0s(, 0s)*$/.test(still) && !/^0s(, 0s)*$/.test(moving), `${moving} → ${still}`);
+
+    // The guided setup (#483), the UX prototype's checks 8 and 9 on this slice's screens (#477/V5). In the services
+    // step the arrows propose another principal, which only its button saves. Then the whole setup with the keyboard
+    // alone, real Tab and Enter from the first screen to the control room, a ring on every control pressed: after
+    // «Check again» and after the plan is applied the focus is already on Continue (#483/V2), so Enter goes on.
+    const setupWords = catalogs.en;
+    await fresh(page, harness, "#/setup/services?data=demo&lang=en");
+    const setupRadio = await reach(page, "radio", "claude");
+    if (setupRadio) await focus(page, setupRadio);
+    await page.press("ArrowRight");
+    await sleep(150);
+    const setupOffer = await find(page, "button", "Make codex the principal");
+    const setupUnsaved = await page.evaluate(`JSON.stringify(window.harnessSaved)`);
+    if (setupOffer) {
+      await focus(page, setupOffer);
+      await page.press("Enter");
+      await sleep(150);
+    }
+    const setupSaved = await page.evaluate(`JSON.stringify(window.harnessSaved)`);
+    check("in the setup's services step an arrow proposes codex, saved only by its button", setupOffer !== undefined && setupUnsaved === "[]" && setupSaved === JSON.stringify([{ principal: "codex" }]), `${named(setupOffer)} · ${setupUnsaved} → ${setupSaved}`);
+    const byKeys = await keyWalk(page, harness, "#/setup/welcome?data=demo&lang=en&case=signedout&confirm=yes&programs=confirmed", setupWords);
+    const landed = byKeys.pressed.filter((stop) => stop.tabs === 0).map((stop) => stop.name);
+    check("the setup with Tab and Enter alone, from the first screen to the control room", byKeys.pressed.length === 8 && byKeys.end === "#/brief" && byKeys.runs === JSON.stringify(["apply_plan", "refuse_probes"]), `${byKeys.pressed.map((stop) => `${stop.name} (${stop.tabs})`).join(" → ")} · ${byKeys.end}`);
+    check("after «Check again» and after the plan is applied, the focus is already on Continue", landed.length === 2 && landed.every((name) => name === setupWords["setup-next"]), landed.join(", "));
+    check("a visible ring on every control pressed in the setup", byKeys.pressed.length > 0 && byKeys.pressed.every((stop) => stop.ring), byKeys.pressed.filter((stop) => !stop.ring).map((stop) => stop.name).join(", "));
+    const refusedWalk = await keyWalk(page, harness, "#/setup/welcome?data=demo&lang=en&case=signedout&programs=confirmed", setupWords);
 
     // The sidebar's quota says what is used and what is left (#439/D29), in words and as a meter.
     const says = (text, language) => text.includes(format(catalogs[language]["nav-quota-used-left"], { used: 6, left: 94 }));
@@ -655,12 +734,15 @@ export const keyboard = {
     if ((await help(page)).dialog) control.push("? opened a help");
     const first = (await tabs(page, 1))[0];
     if (named(first.node) === 'link "Skip to content"') control.push("Tab found a skip link");
+    // The setup's walk with the system's window saying no stops at the tracker, before the control room.
+    const refusedCaught = refusedWalk.end !== "#/brief" && refusedWalk.pressed.length < 8;
+    if (!refusedCaught) control.push(`the setup reached ${refusedWalk.end} with the window saying no`);
     const caught = control.length === 0 && missing(PROTOTYPE, "en").length > 0 && !prototypeQuota && nowhere;
 
     for (const [name, ok, detail] of results) console.log(`${ok ? "ok " : "NO "} ${name}${detail ? `  → ${detail}` : ""}`);
     const failed = results.filter(([, ok]) => !ok).length;
     console.log(`keyboard checks: ${results.length}; failed: ${failed}`);
-    console.log(`negative control, the control page, the prototype's glossary and its "claude 6 %": ${caught ? "caught" : "NOT CAUGHT"} (prototype misses ${JSON.stringify(missing(PROTOTYPE, "en"))}${control.length ? `; passed: ${control.join(", ")}` : ""})`);
+    console.log(`negative control, the control page, the prototype's glossary and its "claude 6 %", the setup with the window saying no: ${caught ? "caught" : "NOT CAUGHT"} (prototype misses ${JSON.stringify(missing(PROTOTYPE, "en"))}${control.length ? `; passed: ${control.join(", ")}` : ""})`);
     const newErrors = page.consoleErrors.slice(errors);
     console.log(`errors in the console: ${newErrors.length}`);
     for (const error of [...new Set(newErrors)].slice(0, 10)) console.log(`  ${error}`);
