@@ -24,10 +24,11 @@
     {#if tour.skipped}
       <h2 id="demo-step" class="demo-step" tabindex="-1">{strings.message("demo-exploring")}</h2>
     {:else}
-      <h2 id="demo-step" class="demo-step" tabindex="-1">
+      <!-- The step's words describe its heading, so a screen reader reads both when the focus lands on it. -->
+      <h2 id="demo-step" class="demo-step" tabindex="-1" aria-describedby="demo-text">
         {strings.message("demo-step", { n: tour.index + 1, total: STEPS.length, title: strings.message(`demo-step-${tour.step.id}`) })}
       </h2>
-      <p class="demo-text">{strings.message(`demo-text-${tour.step.id}`)}</p>
+      <p class="demo-text" id="demo-text">{strings.message(`demo-text-${tour.step.id}`)}</p>
     {/if}
   </div>
   <div class="demo-actions">
