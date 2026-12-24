@@ -32,10 +32,10 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use regia_conformance::{
-    Case, CliRun, Recorded, fixture_for_rust, generated_holders_as_one as generated_text,
+    Case, CliRun, Recorded, StateRow, fixture_for_rust, generated_holders_as_one as generated_text,
     generated_holders_as_one_in as generated, json_diff, lf, prepare_state_dir,
     prototype_at_fixture_now, regia_binary, run_case_on_dossier, state_rows, translate_python,
-    unplace_json, unplace_text,
+    unplace_json, unplace_text, write_state,
 };
 use regia_exec::harness::{self, Running};
 use regia_i18n::{Catalog, Language};
@@ -1190,4 +1190,53 @@ fn a_ttl_with_no_expiry_is_an_error_on_the_callers_own_lock_and_lease() {
             "{args:?}\nstdout: {stdout}\nstderr: {stderr}"
         );
     }
+}
+
+/// A difference declared, not fixed (#647/V6): a lock document with a field of its own, which neither program
+/// writes, is shown by the prototype's `lock status` with the field, and by the product's with the fields
+/// of the contract only. The facade refuses such a field in the contract anyway. The product does not lose it:
+/// a renewal leaves it in the stored document.
+#[test]
+fn a_field_of_a_lock_document_the_contract_does_not_name_is_not_shown_but_kept() {
+    let dir = prepare_state_dir("native-lock-unknown-field");
+    write_state(
+        &dir,
+        &[StateRow {
+            kind: "lock".to_owned(),
+            key: "alpha".to_owned(),
+            doc: json!({
+                "progetto": "alpha",
+                "proprietario": "worker-a",
+                "preso": "2026-01-10T08:55:00.000+00:00",
+                "ttl_s": 600,
+                "scade": "2026-01-10T09:05:00.000+00:00",
+                "al_posto_di": null,
+                "rubato_il": null,
+                "campo_ignoto": "kept"
+            }),
+        }],
+    );
+    let responses = Case::named("status-free").responses_path();
+    let (code, stdout, stderr) =
+        product_in(&dir, &responses, &["lock", "status", "alpha", "--json"]);
+    assert_eq!(code, Some(0), "{stderr}");
+    let status: Value = serde_json::from_str(&stdout).expect("JSON");
+    assert_eq!(status["holder"], "worker-a");
+    assert!(
+        status.get("campo_ignoto").is_none() && !stdout.contains("kept"),
+        "the view has the contract's fields only: {stdout}"
+    );
+    let (code, _, stderr) = product_in(
+        &dir,
+        &responses,
+        &[
+            "lock", "renew", "alpha", "--holder", "worker-a", "--ttl", "60",
+        ],
+    );
+    assert_eq!(code, Some(0), "{stderr}");
+    assert_eq!(
+        state_rows(&dir)[0]["doc"]["campo_ignoto"],
+        "kept",
+        "a renewal keeps the field"
+    );
 }
