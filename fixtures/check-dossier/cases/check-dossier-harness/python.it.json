@@ -1,0 +1,87 @@
+{
+  "avvisi": [
+    "approvato-mai-partito: la cronologia degli stati non si legge, si applicano due criteri su tre (età, report)",
+    "alpha: harness di example/nowhere non controllato (la cartella del clone manca)",
+    "alpha: harness di example/odd non controllato (l'alias 'altrove' della sede non è noto)"
+  ],
+  "per_controllo": {
+    "credenziale-in-prove": 2,
+    "harness-claude-md": 1,
+    "harness-mancante": 1,
+    "harness-percorso": 3,
+    "harness-stantio": 1,
+    "report-campi": 2
+  },
+  "voci": [
+    {
+      "controllo": "report-campi",
+      "dove": ".regia/report/2026-11-30-7-figure.md:1",
+      "perche": "campo obbligatorio di un report `gate`",
+      "progetto": "alpha",
+      "testo": "manca «consiglio»"
+    },
+    {
+      "controllo": "report-campi",
+      "dove": ".regia/report/2026-11-30-7-figure.md:1",
+      "perche": "campo obbligatorio di un report `gate`",
+      "progetto": "alpha",
+      "testo": "manca «se_silenzio»"
+    },
+    {
+      "controllo": "credenziale-in-prove",
+      "dove": ".regia/prove/8/credentials-draft.txt",
+      "perche": "nome credentials*: le prove delicate restano fuori da git (protocollo §2 punto 3 bis); può essere un falso positivo",
+      "progetto": "alpha",
+      "testo": "sembra una credenziale"
+    },
+    {
+      "controllo": "credenziale-in-prove",
+      "dove": ".regia/prove/9/token-notes.txt",
+      "perche": "nome token*: le prove delicate restano fuori da git (protocollo §2 punto 3 bis); può essere un falso positivo",
+      "progetto": "alpha",
+      "testo": "sembra una credenziale"
+    },
+    {
+      "controllo": "harness-mancante",
+      "dove": "example/bare:AGENTS.md",
+      "perche": "il prodotto non ha AGENTS.md: una sessione che parte dal prodotto non ne carica nessuno (agents-md.md §6)",
+      "progetto": "alpha",
+      "testo": "AGENTS.md"
+    },
+    {
+      "controllo": "harness-claude-md",
+      "dove": "CLAUDE.md",
+      "perche": "CLAUDE.md del dossier non è la sola riga @AGENTS.md (agents-md.md §2)",
+      "progetto": "alpha",
+      "testo": "Read AGENTS.md first."
+    },
+    {
+      "controllo": "harness-percorso",
+      "dove": "AGENTS.md:3",
+      "perche": "il percorso citato non esiste: il file lo cita ancora e il materiale non c'è più (o non c'è ancora); può essere un falso positivo (un file fuori da git, una cartella di un altro repo)",
+      "progetto": "alpha",
+      "testo": "docs/missing.md"
+    },
+    {
+      "controllo": "harness-percorso",
+      "dove": "AGENTS.md:4",
+      "perche": "il percorso citato non esiste: il file lo cita ancora e il materiale non c'è più (o non c'è ancora); può essere un falso positivo (un file fuori da git, una cartella di un altro repo)",
+      "progetto": "alpha",
+      "testo": "vendored.js"
+    },
+    {
+      "controllo": "harness-percorso",
+      "dove": "example/engine:AGENTS.md:3",
+      "perche": "il percorso citato non esiste: il file lo cita ancora e il materiale non c'è più (o non c'è ancora); può essere un falso positivo (un file fuori da git, una cartella di un altro repo)",
+      "progetto": "alpha",
+      "testo": "docs/rules.md"
+    },
+    {
+      "controllo": "harness-stantio",
+      "dove": "example/engine:AGENTS.md",
+      "perche": ".regia/decisioni.md:5 (2026-01-12) è una decisione che cambia una regola del prodotto (più 1 dopo l'ultimo commit); l'ultimo commit di AGENTS.md è del 2026-01-09: la riga potrebbe essere falsa (agents-md.md §7, evento 1); può essere un falso positivo",
+      "progetto": "alpha",
+      "testo": "engine: DEC-9, the order of the runs changes"
+    }
+  ]
+}

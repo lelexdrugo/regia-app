@@ -1,8 +1,11 @@
 //! Acceptance 1 of #448: `check` in the binary, natively, gives on each case of its families what the prototype gave:
 //! on the tracker alone (`fixtures/check/`), and on a synthetic dossier with a finding for each of the twelve checks,
 //! the state file of the last commit against the one before and of HEAD against the disk, `remaining-unreconciled`
-//! through the closed issues (#442/V6) and the project field configured (`fixtures/check-dossier/`). The run is the
-//! real binary with no prototype, so the native engine answers, on the case's dossier, at the fixtures' instant.
+//! through the closed issues (#442/V6) and the project field configured (`fixtures/check-dossier/`). The six checks
+//! that came last (#894) have three cases there of their own, on a dossier with products: one where each of the six
+//! finds something, one with the same inputs where none does, and one with no upstream, whose evidence git lists
+//! whole. The run is the real binary with no prototype, so the native engine answers, on the case's dossier, at the
+//! fixtures' instant.
 //!
 //! The normalizations, declared:
 //! - **The JSON** is compared whole with the prototype's through the facade table: the findings' texts and reasons
@@ -172,6 +175,63 @@ fn the_dossier_case_has_a_finding_for_each_check_and_a_difference_shows() {
         !json_diff(&rust, &translated).is_empty(),
         "an altered finding is a difference"
     );
+}
+
+/// The six checks that came last (#894), each with a case where it finds something and one where it does not.
+const SIX: [&str; 6] = [
+    "report-fields",
+    "credential-in-evidence",
+    "harness-missing",
+    "harness-claude-md",
+    "harness-path",
+    "harness-stale",
+];
+
+/// The checks of a recorded case's findings, through the table.
+fn recorded_checks(case: &Case) -> std::collections::BTreeSet<String> {
+    let Recorded::Json(python) = case.recorded() else {
+        panic!("{} is recorded in JSON", case.name)
+    };
+    translate_python("check", &python).unwrap()["findings"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|finding| finding["check"].as_str().unwrap().to_owned())
+        .collect()
+}
+
+/// Acceptance 3 of #894, the negative control. On `check-dossier-harness` each of the six finds something, and the
+/// native output agrees with the prototype's as a whole; without the findings of any one of them, and its count, as an
+/// engine that did not run it would print, the comparison fails. On `check-dossier-harness-quiet`, the same inputs in
+/// order, none of them finds anything.
+#[test]
+fn without_any_of_the_six_checks_the_comparison_fails() {
+    let case = Case::named("check-dossier-harness");
+    let found = recorded_checks(&case);
+    let quiet = recorded_checks(&Case::named("check-dossier-harness-quiet"));
+    for check in SIX {
+        assert!(found.contains(check), "{check} finds something: {found:?}");
+        assert!(!quiet.contains(check), "{check} finds nothing: {quiet:?}");
+    }
+    let Recorded::Json(python) = case.recorded() else {
+        panic!("the case is recorded in JSON")
+    };
+    let translated = translate_python("check", &python).unwrap();
+    let run = native("native-six", &case);
+    let rust: Value = serde_json::from_slice(&run.stdout).expect("JSON");
+    assert!(json_diff(&rust, &translated).is_empty(), "{}", run.stderr);
+    for check in SIX {
+        let mut without = rust.clone();
+        without["findings"]
+            .as_array_mut()
+            .unwrap()
+            .retain(|finding| finding["check"] != check);
+        without["per_check"].as_object_mut().unwrap().remove(check);
+        assert!(
+            !json_diff(&without, &translated).is_empty(),
+            "without {check} the comparison fails"
+        );
+    }
 }
 
 // ---------- the dispatches out of scope, end to end: `check`, `step finish` and the brief ----------

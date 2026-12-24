@@ -1,0 +1,12 @@
+{
+  "log": [
+    "118cf569b0f68233fb770da313e4945b1b4dc94d fixture: a commit not pushed",
+    "04f54ae1b359585d4566b1acc1970e107e03c78d fixture: the dossier before the run"
+  ],
+  "remote": [
+    "04f54ae1b359585d4566b1acc1970e107e03c78d fixture: the dossier before the run"
+  ],
+  "status": [
+    "?? .regia/prove/9/token-notes.txt"
+  ]
+}

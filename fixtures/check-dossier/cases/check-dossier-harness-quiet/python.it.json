@@ -1,0 +1,9 @@
+{
+  "avvisi": [
+    "approvato-mai-partito: la cronologia degli stati non si legge, si applicano due criteri su tre (età, report)",
+    "alpha: harness di example/nowhere non controllato (la cartella del clone manca)",
+    "alpha: harness di example/odd non controllato (l'alias 'altrove' della sede non è noto)"
+  ],
+  "per_controllo": {},
+  "voci": []
+}
