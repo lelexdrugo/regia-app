@@ -58,11 +58,12 @@ fn exe(name: &str) -> String {
     format!("{name}{}", std::env::consts::EXE_SUFFIX)
 }
 
-/// The probe, copied as `name` into `folder`: it prints its own path when it runs.
+/// The probe, placed as `name` into `folder` ([`place_fake`]): it prints the path it was started by, so a hard link
+/// that shares the probe's file still tells which path ran.
 fn probe_in(folder: &Path, name: &str) -> PathBuf {
     fs::create_dir_all(folder).unwrap();
     let path = folder.join(exe(name));
-    fs::copy(PROBE, &path).unwrap();
+    place_fake(Path::new(PROBE), &path);
     path
 }
 

@@ -59,8 +59,10 @@ ADR 0001's note "Implementation status, 2026-12-24" already says that the code d
 
 **Verdict: the code holds, with one gap.** "The engine's tests cover all three" is replaced by the list above: D1 tested at the step, the wake-up, the chronicler and the chat, and only guarded at the resume; D2 by tests of the registry and the resident; D3 by a test of the store and one of the binary. A test of D1 at the resume is missing.
 
+**Update, 2026-12-24:** that test is written, so the gap is closed. In `controller_resume.rs`, another holder takes the lock after the tick's last read of the registry: `a_lock_stolen_before_a_resume_resumes_nothing_and_counts_no_attempt` for the resume of a session, `a_lock_stolen_before_a_message_sends_nothing_and_writes_no_attempt` for the message that wakes one. Before the message the guard is not the only protection: the attempt is saved before the message is sent, and D2's fence refuses that save.
+
 ## Consequences
 
 - ADR 0001 keeps its text and its note. A reader of its sections 7, 13 and 15 reads this ADR for these four fragments.
-- A test that loses the lock right before a resume is still to be written, by another task.
+- A test that loses the lock right before a resume was still to be written, by another task; it is written now (point 4, the update).
 - If the repo or its releases became private again, point 1 would be decided again: the latest release would need a token too.
