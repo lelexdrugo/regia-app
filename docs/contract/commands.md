@@ -14,7 +14,8 @@ accepts `--json` and ignores it (D3 A); the brief's `to_resume` says `host_comma
 `service`, where it said `orca_command`, `orca_session`, `adapter` and `agent`, and the receipt of `launch` says
 `host_session` (D2 B, D12, D13); the wake-up's attempt keeps its time in `t` (D8). The names of
 [`moviola consolidate`](#moviola-consolidate) the owner decided on #491 (Decision A, 16/12). The names written after
-14/11, which this page calls **new proposals** or provisional where it gives them, are still proposals for #223.
+14/11 were ratified with the dossier's map of names on 23 December 2026. A name this page still calls
+**provisional** is not in that map, and stays a proposal until the next gate of the names.
 
 ## Who fills which section
 
@@ -25,7 +26,7 @@ accepts `--json` and ignores it (D3 A); the brief's `to_resume` says `host_comma
 | [State, dossier and budget](#state-dossier-and-budget) | `lock *`, `lease *`, `step *`, `checkpoint`, `declare`, `check`, `budget`, `compact-decisions`, `lighten`, `dailies start` | #442 (F7) |
 | [Names with no Python equivalent](#names-with-no-python-equivalent) | `controller run`, `moviola export`, `agents show`, `launch` | #442 (F7), with the names of #460 (F19) |
 | [`moviola consolidate`](#moviola-consolidate) | `moviola consolidate` | #491, names decided (Decision A, 16/12) |
-| [`moviola due`, `collect`, `record`, `commit`](#moviola-due-moviola-collect-moviola-record-and-moviola-commit) | `moviola due`, `moviola collect`, `moviola record *`, `moviola commit` | #492, names proposed |
+| [`moviola due`, `collect`, `record`, `commit`](#moviola-due-moviola-collect-moviola-record-and-moviola-commit) | `moviola due`, `moviola collect`, `moviola record *`, `moviola commit` | names ratified on 23/12 |
 
 Of the two commands of the facade's engine (#440), `lock renew` is in its group here and `task maturity` in
 #441's.
@@ -35,7 +36,15 @@ Of the two commands of the facade's engine (#440), `lock renew` is in its group 
 - **Keys** are snake_case. The keys the prototype already has in English stay (`ok`, `task`, `branch`, `sha`,
   `url`, `ttl_s`, `t`, `v`, `ts`).
 - **`--json`** is global and goes first in the prototype's argv, wherever the user wrote it (#440). A command
-  with no JSON output prints text, which passes as it is: the agents read `--json` and the exit code.
+  with no JSON output prints text, which passes as it is: the agents read `--json` and the exit code. It is
+  written after the command: before it, as in `regia --json brief`, the binary's parser refuses it with 2.
+- **Where a command runs.** The binary answers natively every command of the facade table except
+  `compact-decisions`, `lighten`, `task archive-children` and `budget --account`, which only the prototype answers.
+  On a machine with the prototype a command of the table goes where its routing group sends it
+  (`crates/regia-facade/table/groups.toml`); on a machine without it a native command runs in the binary, and any
+  other fails with a sentence that says so. `REGIA_ENGINE` forces one side ([Variables](#variables)). The commands
+  with no line in the table (`agents show`, `launch`, `policy`, `workers`, `controller run`, `moviola`,
+  `self-update`) run only in the binary.
 - **Data are never translated.** Project ids, report names, the providers `claude` and `codex`, the windows
   `5h` and `7d`, and every sentence of the prototype (`reason`, `why`, `text`, `note`) pass as they are, in the
   prototype's language. The table translates by shape, not by name (`conformita.md` §8.4).
@@ -50,8 +59,11 @@ Of the two commands of the facade's engine (#440), `lock renew` is in its group 
 | Exit | Meaning |
 |---|---|
 | 0 | done; also `lock status` on a held lock, `check` with findings, `budget` with an unknown value, `step finish` whose checks or dossier failed (the outcome says so), `checkpoint` whose push failed |
-| 1 | error: a wrong argument, a step that cannot close (`step finish` on your lock with no step open), a `checkpoint` that could not even try (a project with no folder), a `declare` with no session id, a key or value the table does not know |
-| 3 | **refused** (`regia`): a lock or a lease that is someone else's, a lock busy for more than 3 s, `step start` on a lock held by another orchestrator |
+| 1 | error: a wrong argument to a command of the facade table, through the facade and natively (but natively `init`: 2), a step that cannot close (`step finish` on your lock with no step open), a `checkpoint` that could not even try (a project with no folder), a `declare` with no session id, a key or value the table does not know, `workers` when the agents' app does not answer, `controller run` on arguments that do not hold |
+| 2 | a wrong argument to a command the binary's own parser reads (`brief`, `budget`, `agents show`, `launch`, `policy`, `workers`, `self-update`, `moviola`), and to `init` natively, as the prototype's parser exits; an override `policy set` does not write, and an unknown project for `policy proposals`; `path` outside a dossier without `--project`; `compact-decisions` with no dossier; `lighten` on a folder that is not the root of a git worktree |
+| 3 | **refused** (`regia`): a lock or a lease that is someone else's, a lock busy for more than 3 s, `step start` on a lock held by another orchestrator, `controller run` while another controller is active, `dailies start` while the previous chat has no closing file, `init derive` on a different file at the destination, `init apply` on a copy of the skill it did not write |
+| 4 | `init derive` and `init apply`: the tracker is not ready, or an item blocks every write |
+| 5 | `init apply`: a write failed |
 
 **3 has two meanings, and the table does not normalize it.** In `regia` it means *refused*: the operation was
 not done, and it is not an error. The orchestrator's prompt relies on it (`step start` exits 3 when another
@@ -64,7 +76,7 @@ in Python past v0.1, uses 3 for *nothing to do*. The facade passes every exit co
 | Variable | Meaning | Status |
 |---|---|---|
 | `REGIA_ENGINE` | `python` runs the command on the prototype, `rust` in the binary; another value is an error | #440, new value `rust` |
-| `REGIA_NOW` | the instant the product's clock reads, ISO 8601 with its offset; set by the harness to the fixtures' instant, `2026-01-10T09:00:00Z` | **new** (#440/V3): the harness sets it on every run; a native lock, lease or step must read it, and none does yet |
+| `REGIA_NOW` | the instant the product's clock reads, ISO 8601 with its offset; set by the harness to the fixtures' instant, `2026-01-10T09:00:00Z` | new: the harness sets it on every run, and the native `lock`, `lease`, `step`, `checkpoint` (the date of its commit too), `policy`, `brief`, `dailies start`, `controller run` and `moviola` read it |
 | `REGIA_TODAY` | the day the brief counts due dates from | existing |
 | `REGIA_HOME`, `REGIA_RUNTIME`, `REGIA_PYTHON`, `REGIA_CLAUDE_CREDENTIALS`, `REGIA_CODEX_AUTH` | the prototype's, unchanged | prototype |
 | `MOVIOLA_ATTIVITA`, `MOVIOLA_PROGETTI` | the raw activity store's folder and the projects' registry of [`moviola consolidate`](#moviola-consolidate) | prototype, kept by #491 (Decision A) |
@@ -107,7 +119,7 @@ longest chain downstream, itself included), `cycle` (`ciclo`). `brief` adds the 
 
 | Command | Prototype | Arguments | Exit |
 |---|---|---|---|
-| `brief` | `brief` | `--project` | 0; 1 an error of the tracker |
+| `brief` | `brief` | `--project` | 0; 1 an error of the tracker or of its configuration; 2 a wrong argument |
 
 **Output**, every key of `brief.toml`: `waiting_on_owner` (`aspetta_me`), `ready` (`pronti`), `in_progress`
 (`in_corso`), `by_project` (`per_progetto`, keyed by project id and then by status: both are data), and only when
@@ -157,7 +169,8 @@ issue), `title` (`titolo`), `status`, and the keys of the registry that `project
 (`cartella`), `playbook`, `priority` (`priorita`), `wip`, `auto_defaults` (`default_automatici`), `repo`,
 `products` (`prodotti`, a list). `priority` and `wip` are the registry's strings. **The entry is open**
 (ADR 0001 §11): any other key of the block `<!-- regia:progetto -->`, written by hand, passes as data, with its
-name as it is; two keys that land on one name are an error.
+name as it is; two keys that land on one name are an error. `locations` (`sedi`) is the registry's line as it is
+written, `none` included; [`project set`](#project) gives the same key as a map.
 
 ### `project`
 
@@ -234,6 +247,8 @@ id of the signed comment with the reason, or null). **`task move`**: `task`, `fr
 `comments`, oldest first: `id`, `created_at` (`creato`), `role` (`firma`), `url`, `body`, `shortened`
 (`accorciato`: a worker's body is its first line). `role` is the role the comment's signature carries, and
 `titolare` for a comment with none: data, as the markers already published are (`conformita.md` M2, §8.4).
+With `--since`, `task show` adds `body_edited_at` (the instant of the body's last edit, or null) and
+`body_edited_after_since` (whether that edit is after the instant given).
 
 **`task archive-children`** moves the closed sub-issues of `--parent` under closed archive issues, children of the
 same parent with the label `archivio` and no project label, because GitHub counts the closed sub-issues in its cap
@@ -255,8 +270,9 @@ i-th archive issue to create, data), and after a run that wrote `created_contain
 `title`, `status`, `project`, `parent`, `unblocks`, `chain`, `cycle`, `external` (`esterno`, one step outside
 the perimeter)), `edges` (`archi`, pairs `[blocker, blocked]`), `nested` (`annidati`, edges between a parent and
 its child, in the note), `main_line` (`linea`), `inbox_hidden` (`inbox_fuori`), `truncated` (`tagliati`),
-`edges_lost` (`archi_persi`), `mermaid` (the diagram, or null). `command` is the prototype's command line, and
-`mermaid` quotes it: data, in the prototype's words, until the plan is ported.
+`edges_lost` (`archi_persi`), `mermaid` (the diagram, or null). `command` is the command line that drew the plan,
+and `mermaid` quotes it: through the facade the prototype's, in its words; natively the binary's, `regia plan --root N`
+or `--project X`, then `--mermaid`, then `--max-nodes N` when it is not 25.
 
 ### `comment`
 
@@ -276,9 +292,10 @@ starts the prototype in the caller's folder for it, which changes neither the si
 | Command | Prototype | Arguments | Exit |
 |---|---|---|---|
 | `setup` | `setup` | | 0; 1 |
-| `init`, `init plan` | `init`, `init piano` | `--owner` (GitHub's owner of the tracker, default the user of `gh`), `--repo`, `--project-title` (`--progetto-titolo`); natively `--desk-project` | 0; 1 the plan could not be computed |
-| `init derive` | `init ricava` | the same, `--destination` (`--destinazione`), `--overwrite` (`--sovrascrivi`) | 0; 1; 3 a different file at the destination; 4 the tracker is not ready |
-| `init apply` | `init applica` | the same, `--dry-run` (`--a-secco`); natively `--desk-project`, `--overwrite-skills` | 0; 1; 3, also a copy of the skill the installation did not write; 4, also a skill that cannot be rendered; 5 a write failed, a copy of the skill's too |
+| `init` | `init` | none | 0; 1 the plan could not be computed; 2 natively, any argument |
+| `init plan` | `init piano` | `--owner` (GitHub's owner of the tracker, default the user of `gh`), `--repo`, `--project-title` (`--progetto-titolo`); natively `--desk-project` | 0; 1 the plan could not be computed; 2 natively, a wrong argument |
+| `init derive` | `init ricava` | the same, `--destination` (`--destinazione`), `--overwrite` (`--sovrascrivi`) | 0; 1; 2 natively, a wrong argument; 3 a different file at the destination; 4 the tracker is not ready |
+| `init apply` | `init applica` | the same, `--dry-run` (`--a-secco`); natively `--desk-project`, `--overwrite-skills` | 0; 1; 2 natively, a wrong argument; 3, also a copy of the skill the installation did not write; 4, also a skill that cannot be rendered; 5 a write failed, a copy of the skill's too |
 
 `init` alone is `init plan` and takes no option. `--desk-project` and `--overwrite-skills` are the native engine's
 only (#885): the prototype installs no skill, and the facade refuses them on its way. The prototype's `init` exits with 2 on a wrong argument
@@ -399,10 +416,10 @@ One orchestrator at a time on a project.
 
 | Command | Prototype | Arguments | Exit |
 |---|---|---|---|
-| `lock acquire <project>` | `lock prendi` | `--holder`, `--ttl` (seconds) | 0; 3 busy |
-| `lock renew <project>` | `lock rinnova` | `--holder`, `--ttl` | 0; 3 someone else's or absent |
-| `lock release <project>` | `lock rilascia` | `--holder` | 0 (also when absent: `free`); 3 someone else's |
-| `lock status <project>` | `lock stato` | | 0 always |
+| `lock acquire <project>` | `lock prendi` | `--holder`, `--ttl` (seconds) | 0; 1 a wrong argument; 3 busy |
+| `lock renew <project>` | `lock rinnova` | `--holder`, `--ttl` | 0; 1 a wrong argument; 3 someone else's or absent |
+| `lock release <project>` | `lock rilascia` | `--holder` | 0 (also when absent: `free`); 1 a wrong argument; 3 someone else's |
+| `lock status <project>` | `lock stato` | | 0 whatever the lock; 1 a wrong argument |
 
 **Outcome** (`acquire`, `renew`, `release`; `step renew` too): `ok`, `status`, `reason` (`motivo`), `current`
 (`attuale`, the lock as it is, on a refusal), `project`, `holder` (`proprietario`), `taken_at` (`preso`),
@@ -420,10 +437,10 @@ of the lock when there is one, with the keys of the outcome.
 
 | Command | Prototype | Arguments | Exit |
 |---|---|---|---|
-| `lease acquire <task>` | `lease prendi` | `--project`, `--holder`, `--ttl` | 0; 3 busy |
-| `lease heartbeat <task>` | `lease battito` | `--holder`, `--ttl` (default: the ttl it was taken with) | 0; 3 someone else's or absent |
-| `lease release <task>` | `lease rilascia` | `--holder` | 0; 3 someone else's |
-| `lease list` | `lease list` | `--expired` (`--scadute`) | 0 |
+| `lease acquire <task>` | `lease prendi` | `--project`, `--holder`, `--ttl` | 0; 1 a wrong argument, a ttl that does not read; 3 busy |
+| `lease heartbeat <task>` | `lease battito` | `--holder`, `--ttl` (default: the ttl it was taken with) | 0; 1 a wrong argument; 3 someone else's or absent |
+| `lease release <task>` | `lease rilascia` | `--holder` | 0; 1 a wrong argument; 3 someone else's |
+| `lease list` | `lease list` | `--expired` (`--scadute`) | 0; 1 a wrong argument |
 
 **Outcome**: the lock's keys, plus `task` and `heartbeat_at` (`battito`). **List**: the views, each with
 `expired` and `expires_in_s`; a row that is not a JSON object lists with `unreadable: true`.
@@ -435,8 +452,8 @@ which tells the precheck what is new.
 
 | Command | Prototype | Arguments | Exit |
 |---|---|---|---|
-| `step start` | `passo inizio` | `--project`, `--holder` (default: the session id; at `start` only, a generated one), `--ttl` (default 1800) | 0; **3 when another orchestrator holds the lock** |
-| `step renew` | `passo rinnova` | `--project`, `--holder`, `--ttl` | 0; 3 |
+| `step start` | `passo inizio` | `--project`, `--holder` (default: the session id; at `start` only, a generated one), `--ttl` (default 1800) | 0; 1 a wrong argument; **3 when another orchestrator holds the lock** |
+| `step renew` | `passo rinnova` | `--project`, `--holder`, `--ttl` | 0; 1 a wrong argument; 3 |
 | `step finish` | `passo fine` | `--project`, `--holder`, `--file` (repeatable), `--folder` (`--cartella`), `--no-push`, `--reports-processed` (`--report-elaborati`, zero or more names) | 0, also when the checks or the dossier failed; 3 someone else's lock; 1 no step open |
 
 **`step start`**: `ok`, `project`, `status`, `holder`, `holder_generated` (`proprietario_generato`), `t` (when
@@ -494,13 +511,16 @@ The prototype's `controlla`: the commitments left outside the tracker, read only
 `warnings` (`avvisi`). **A finding**: `check` (`controllo`), `project`, `where` (`dove`), `text` (`testo`),
 `why` (`perche`), `url`. **Check ids**: `state-without-issue`, `state-lines-removed`,
 `open-questions-without-issue`, `remaining-unreconciled`, `comment-after-close`, `decision-without-flag`,
-`inbox-stale`, `approved-never-started`, `in-progress-stalled`, `project-field`.
+`inbox-stale`, `approved-never-started`, `in-progress-stalled`, `project-field`. Six more reach `check` from the
+prototype, through the facade: `report-fields`, `credential-in-evidence`, `harness-missing`, `harness-claude-md`,
+`harness-path`, `harness-stale`. The native `check` and `step finish` do not run those six yet; the native brief
+lists them in `not_ported`.
 
 **Native (#448).** The binary answers `check` itself where the routing says so, with the same keys; the findings'
-`text` and `why` and the `warnings` are the prototype's sentences, as through the facade. Two checks came after #442,
-and their ids are **new proposals** for #223: `absolute-path` (`percorso-assoluto`, #283 of the dossier: an absolute
-path of the machine in `stato.md`, a report or the decisions) and `decisions-over-cap` (`decisioni-oltre-tetto`, #36:
-`decisioni.md` past its cap). The thresholds are the prototype's `policies/controlli.yaml` while a dossier is there,
+`text` and `why` and the `warnings` are the prototype's sentences, as through the facade. Two checks came later, and
+their ids were ratified on 23 December 2026: `absolute-path` (`percorso-assoluto`: an absolute path of the machine in
+`stato.md`, a report or the decisions) and `decisions-over-cap` (`decisioni-oltre-tetto`: `decisioni.md` past its
+cap). The thresholds are the prototype's `policies/controlli.yaml` while a dossier is there,
 else the product's defaults, the same values; a file that does not read gives the defaults and says why on stderr.
 `step finish` runs the same checks, the state file of HEAD against the disk, and its `checks` are no longer
 `unavailable` for want of a port.
@@ -518,7 +538,7 @@ the sentences are data of `formats/checks_v1.toml`.
 ### `path`
 
 The prototype's `percorso` (#530 of the dossier): where a reference of the dossier is, for an agent that must not
-join paths by hand. Read only. **New, with names proposed for #223** (#448).
+join paths by hand. Read only. Its names were ratified on 23 December 2026.
 
 | Command | Prototype | Arguments | Exit |
 |---|---|---|---|
@@ -536,7 +556,7 @@ What is left of Claude's and Codex's windows, read only.
 
 | Command | Prototype | Arguments | Exit |
 |---|---|---|---|
-| `budget` | `budget` | `--cache`, `--min-interval` (`--min-intervallo`, seconds, default 300), `--account` | 0 always |
+| `budget` | `budget` | `--cache`, `--min-interval` (`--min-intervallo`, seconds, default 300), `--account` | 0, also with an unknown value or the probes off; 1 an error, and `--account` with no prototype; 2 a wrong argument |
 
 **Output**: `generated` (`generato`), `provider` (keyed by provider), `cache` (with `--cache`). **A provider**:
 `provider`, `status`, `plan` (`piano`), `windows` (`finestre`, keyed by window), `reason`, `token`, and from the
@@ -566,6 +586,37 @@ ratified on 14/11 with the rest. Where the native output differs from the protot
 credentials follow `CLAUDE_CONFIG_DIR` and `CODEX_HOME` when `REGIA_CLAUDE_CREDENTIALS` and `REGIA_CODEX_AUTH`
 are not set; on macOS Claude reads `unknown` without reading its credentials; and the text form, without
 `--json`, prints the contract's keys as `key: value` lines.
+
+### `policy`
+
+The budget policy: the thresholds of the automatic work, the caps of Proposals and this machine's local override.
+Native only: the prototype has it in a script of its own, which the facade does not start, so the table has no line
+for it.
+
+| Command | Prototype | Arguments | Exit |
+|---|---|---|---|
+| `policy show` | `politica_budget.py politica` | | 0; 1 an error; 2 a wrong argument |
+| `policy set <key=value>…` | `politica_budget.py imposta` | `--until`, `--note` | 0; 1 an error; 2 an override it does not write, or a wrong argument |
+| `policy reset` | `politica_budget.py azzera` | | 0, also with no override; 1 an error; 2 a wrong argument |
+| `policy proposals` | `politica_budget.py proposte` | `--project` (required) | 0; 1 an error of the tracker or of its configuration; 2 an unknown project, or a wrong argument |
+
+The policy comes from the dossier's policy file while there is a dossier (`REGIA_HOME`), else from the product's
+defaults, the same values, and the local override from the state folder, where the prototype's precheck reads it too.
+The clock is `REGIA_NOW`'s. `--json` is for `show` and `proposals`; `set` and `reset` print the policy in use as text.
+
+**`policy show`**: `automatic_max_pct` (the automatic work starts below this share of Claude's 5-hour window),
+`backfill_max_pct` (the same for the steps started only by new ideas in Inbox), `open_per_project` and
+`new_per_week` (the caps of Proposals), the switches `proposal_caps`, `backfill` and `drain`, `source` (`file`,
+`default`, `file+local`, `default+local`), `reason` (why the policy file could not be used, or null), and with an
+override `local`: `status` (`active`, `expired`, `unreadable`, `ignored`), `until`, `values`, `note`, `set_at`.
+
+**`policy set`** takes `key=value` pairs with the keys of the JSON (`automatic_max_pct=80`, `backfill=off`) and
+writes the override whole, over the values in use. `--until` takes `12h`, `3d`, a date `YYYY-MM-DD` (to the end of
+that day, local time) or an ISO 8601 instant; without it the override keeps the expiry of the values in use. Values
+that do not fit, alone or with the file, write nothing: one line on stderr, exit 2. **`policy reset`** removes the
+override and says whether there was one. **`policy proposals`**, read only, for the orchestrator: `project`, `open`
+(how many Proposals of the project are open), `open_cap`, `open_numbers`, `new_7_days`, `new_7_days_cap`,
+`new_numbers`, `caps`, `room_left` (whether a new Proposal fits), `policy`.
 
 ### `compact-decisions`
 
@@ -611,6 +662,22 @@ Opens now the chat of the dailies in Orca, with the prompt, folder, model and ad
 same rule of one chat waiting, the same cursor `avvia-giornalieri`, the same exit codes, and the chat only in the
 agents' app, never in a session with nobody in front of it. Where the group `writes` routes to the prototype, the
 prototype answers.
+
+### `workers`
+
+The workers of the agents' app (Orca) on the tasks given, read only: when each dispatch in progress last wrote,
+whether it waits for a person, whether it is blocked, and whether its session stopped it. Native only, as `policy`.
+
+| Command | Prototype | Arguments | Exit |
+|---|---|---|---|
+| `workers --task <n>…` | `worker_orca.py` | `--task` (one or more numbers, required), `--dispatch` | 0, also for a task with no worker; 1 the agents' app does not answer; 2 a wrong argument |
+
+**Output** with `--json`: `silence_minutes` and `block_minutes` (the two thresholds), and `tasks`, one per number
+asked: `task`, `worker` (`read`, `none`, `unreadable`), `in_progress` (how many dispatches), and from the dispatch that
+wrote last `minutes`, `waiting`, `silent`, `blocked` (`open-call`, `waiting-for-person`, or null) and `cause`
+(`session-limit`, `billing`, or null); then `dispatches`, one per dispatch: `n`, `readable`, `minutes`, `waiting`,
+`activity`, `silent`, `blocked`, `cause`. `--dispatch` adds to each `dispatch_id` and `run_id`, the ids that the app's
+`worker-stop --dispatch` and `worker-show` ask for; without it the output holds no id of the app.
 
 ## Names with no Python equivalent
 
@@ -721,8 +788,7 @@ in `fixtures/moviola-consolidate/CASES.md`.
 
 ### `moviola due`, `moviola collect`, `moviola record` and `moviola commit`
 
-**Proposed**, provisional for the gate of the names (#223, ✋C): the names #492 used to write its code, listed in its
-report («Nomi nuovi»). The prototype's `python -m tools.moviola due`, `raccogli` and `registra milestone|direzione|annulla`,
+**Ratified** on 23 December 2026, with the map of names. The prototype's `python -m tools.moviola due`, `raccogli` and `registra milestone|direzione|annulla`,
 and the chronicler's commit of the moviola alone, which the prototype's chronicler makes by hand (phase 7 of
 `skills/regia/references/cronista.md`). Subcommands of the binary with no line in the facade table, as
 [`moviola consolidate`](#moviola-consolidate). Each prints its JSON always, with no `--json`.
@@ -771,22 +837,47 @@ a milestone not found, an undo refused); 2 a wrong argument, the parser's. The w
 `.regia/moviola/.write.lock`, from their read to their write; a second one waits up to 30 seconds, then fails. The
 cases, and what differs from the prototype, are in `fixtures/moviola-write/CASES.md`.
 
+### `self-update`
+
+Replaces this command line with the one of the newest release, once its signature verifies. The prototype has no
+updater.
+
+| Name | Prototype | Meaning |
+|---|---|---|
+| `self-update` | none | the command |
+| `--check` | none | only says whether a newer version is there: nothing is downloaded |
+| `--json` | none | the answer as JSON |
+
+It reads the latest public release with no token and no `gh`, and checks the signature with the key the binary was
+built with. A copy of the command line that came with the app is the app's to update: there the command stops with an
+error. **Output** with `--json`, provisional names: `current` (this version), `available` (the newer version, or
+null), `installed` (whether it replaced the command line).
+
+Exit: 0, also when nothing is newer; 1 an error (no release for this system, a signature that does not verify, a
+copy that came with the app, the network); 2 a wrong argument.
+
 ### `agents show` and `launch`
 
 The names #460 (F19) chose to write its code, in its report: `.regia/report/2026-11-10-460-servizi-agenti.md`
 of the dossier, section «Nomi nuovi». Provisional then, ratified on 14/11 (#223) with D3 A and D2 B. The table has
 no line for them: `crates/regia-facade/table/agents.toml`, if it comes, is #460's.
 
-- `agents show --role <role> [--json]`: who serves a role. **Roles**: `replanning`, `scouting_and_reading`,
+- `agents show --role <role> [--writer <service>] [--json]`: who serves a role. `--writer` names the service that
+  wrote the work under review (`claude`, `codex`), the principal without it. **Roles**: `replanning`, `scouting_and_reading`,
   `synthesis_and_maps`, `writing`, `code`, `experiments_and_probes`, `chronicler`, `reconnaissance`,
   `adversarial_review`, `second_implementation`. **Output**: `role`, `service`, `tier` (`light`, `standard`,
   `deep`), `model`, `effort`, `surface`, `deadline_minutes`, `clean_context`, `diversity` (`not_required`,
   `met`, `degraded`), `fallback` (`service`, `tier`, `model`, `effort`, `clean_context`).
-- `launch`: starts a session. **Receipt**: `surface` (`cli`, `dry`; the prototype's `adapter`), `service`,
+- `launch --project <id> --folder <dir> --prompt-file <file> | --prompt <text> [--surface <surface>] [--service <service>] [--model <model>] [--effort <effort>] [--json]`:
+  starts a session and returns once it is open, with one of the two prompts, never both. `--surface` is `cli`,
+  `orca`, `auto` or `dry`, the settings' surface without it, else `cli`; `--service`, `--model` and `--effort` default
+  to the principal and the service's own defaults. **Receipt**: `surface` (`cli`, `dry`; the prototype's `adapter`), `service`,
   `model`, `effort`, `session`, `transcript`, `transcript_exists`, `pid`, `log`, `started`, `prompt_file`,
   `resume`, `warnings`, and `request` on a dry run. A surface with an id of its own for the session adds
   `host_session` (D2 B: a neutral key, the surface's id stays only in `--surface` and `agents.toml`), `workspace`,
   `visible` and `marker`. The receipt is always JSON: `--json` is accepted and ignored (D3 A).
+
+Exit: 0; 1 an error (settings that do not read, a launch that failed); 2 a wrong argument. The same for both.
 
 ## The ratified names
 
@@ -823,11 +914,67 @@ holds, and the owner ratified it on 14/11 (#223).
 | `moviola esporta` | `moviola export` | `moviola dump` | the history as a document |
 | `moviola consolida` | `moviola consolidate`, **decided** (#491, Decision A) | `moviola aggregate`; `--folder <dir>` as in `moviola export` | the prototype word for word, as `esporta` → `export`, and the word of the moviola's contract; the prototype has no `--folder`, which comes when it is needed |
 
+## Differences from the prototype
+
+The product is checked against the prototype on recorded cases, and differs from it on purpose in the points below,
+each accepted as revisable: changing one goes through the gate of the contract. A section above that states its own
+differences keeps them: [`brief`](#brief) (the native brief), [`budget`](#budget), [`setup` and
+`init`](#setup-and-init); so do the cases of the moviola's commands, in `fixtures/moviola-export/CASES.md`,
+`fixtures/moviola-consolidate/CASES.md` and `fixtures/moviola-write/CASES.md`.
+
+**Tracker reads and the plan.**
+
+- **Status options the configuration does not bind.** Through the facade the prototype fails only on the statuses it
+  prints. Natively `task list` and `plan` resolve the status of every issue, and an unknown option stops them with 1;
+  `projects` and `task show` resolve only what they print, so an unknown option elsewhere does not stop the list. Why:
+  an unknown option is an error (ADR 0001, section 5), and the graph reads every status.
+- **`task show --since`.** The prototype's `fromisoformat` takes the compact forms and the week dates too. The product
+  takes the extended ISO 8601 forms: a date, or a date and a time after `T` or a space, seconds and fraction optional,
+  an offset `Z`, `±hh:mm` or `±hhmm`. Why: one reader of instants for the whole product, which no caller of the compact
+  forms needs.
+- **The number of `task show`.** The prototype's `int()` takes Unicode digits; the product refuses them with 1. Why:
+  an issue number is ASCII digits everywhere else in the product.
+- **`plan --root` and `--max-nodes` past a 64-bit integer.** The prototype takes them; the product exits with 1,
+  `invalid int value`. With such a root the prototype exits with 1 too: the issue does not exist.
+- **An external node with no project label.** In the tree the prototype writes `[None]`, the product `[?]`; in the
+  diagram both write `?`. Why: the product has no `None`, and writes an unknown value as the diagram does.
+- **`plan`'s warnings on stderr.** The prototype writes a line per cycle, per number and per pair; the product writes
+  the catalog's words, one line per cycle, one for the dependencies read in part and one for the children waiting for
+  their parent. Why: they are text for a person; the comparison counts whether they are there.
+
+**The controller.**
+
+- **`--launcher fake` resumes nothing.** The prototype's `--lancio finto` resumes a suspended session for real. The
+  product marks the attempt with no process: after two attempts the failed resumes count 2, and from the third round
+  the session is among those to resume. Why: a fake launcher starts no process, a resume included.
+- **`--shadow` and the sessions allowed to resume.** Where the live controller would resume a session of the opt-in
+  file, the shadow reads it as an agents' app that does not answer, and decides to wait for it. Why: the shadow has no
+  chat host; it is the one known case where the shadow does not decide as the live controller does.
+- **The errors of the scheduled operations' configuration**, in the round's line of `controller.log` (the key
+  `operazioni_config`): English sentences in the product, Italian in the prototype. Why: the product's sentences come
+  from its catalog.
+
+**The app's moviola**, which reads the files the prototype's viewer reads.
+
+- **Closed lists and types.** A direction's kind, health or status outside its closed list, or a value of the wrong
+  type (a task number as a string), makes the file unreadable, with the file and the line; the prototype passes them to
+  its viewer as they are. Why: the moviola's writers refuse them already, so such a file was written by hand.
+- **Keys the contract does not name** do not reach the view; the prototype passes every key.
+- **Text.** Titles and texts are normalized, and a title is one line of 200 characters at most; ids stay as written.
+  The prototype passes them as they are.
+- **Links.** A link on the way to the moviola's files is refused; the prototype follows it. Why: a link could lead the
+  app outside the dossier.
+- **The registry of projects** comes from the tracker, through `gh`; the prototype's viewer reads a file or a folder,
+  with no network.
+- **`project_url`.** One that is not a string is null; the prototype passes it as it is.
+- **The time range** is new: the prototype's view has none. With a range, a milestone whose `ts` does not read is an
+  error.
+
 ## Known limits
 
 - **A legacy `events` cursor.** The prototype still reads an `events` cursor written as a bare ISO string, the
   form before #406. The table expects an object, so `step start --json` on such a cursor would exit 1 after the
   lock is taken. No writer of today writes the string form; the fixtures do not hold one.
 - **The fixtures' instant.** Every case is recorded and checked at `2026-01-10T09:00:00Z` with local time UTC:
-  the prototype through `crates/regia-conformance/oracle/fixed_now.py`, the product through `REGIA_NOW`, which
-  no native command reads yet.
+  the prototype through `crates/regia-conformance/oracle/fixed_now.py`, the product through `REGIA_NOW`
+  ([Variables](#variables)).
