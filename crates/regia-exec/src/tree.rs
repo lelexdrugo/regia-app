@@ -15,7 +15,7 @@ mod windows {
     use std::os::windows::process::CommandExt;
     use std::process::{Child, Command};
 
-    use windows_sys::Win32::Foundation::{ERROR_NO_MORE_ITEMS, ERROR_SUCCESS};
+    use windows_sys::Win32::Foundation::{ERROR_NO_MORE_ITEMS, ERROR_NOT_FOUND, ERROR_SUCCESS};
     use windows_sys::Win32::System::Diagnostics::ProcessSnapshotting::{
         HPSS, HPSSWALK, PSS_CAPTURE_THREADS, PSS_THREAD_ENTRY, PSS_THREAD_FLAGS_TERMINATED,
         PSS_WALK_THREADS, PssCaptureSnapshot, PssFreeSnapshot, PssWalkMarkerCreate,
@@ -238,7 +238,8 @@ mod windows {
                     size,
                 )
             };
-            if code == ERROR_NO_MORE_ITEMS {
+            // The second is the answer of a snapshot that found no thread at all.
+            if matches!(code, ERROR_NO_MORE_ITEMS | ERROR_NOT_FOUND) {
                 return Ok(threads);
             }
             check(code)?;
@@ -470,16 +471,17 @@ mod windows {
                     .stdin(Stdio::null())
                     .stdout(Stdio::null())
                     .stderr(Stdio::null());
-                command.spawn().expect("the program starts")
+                let child = command.spawn().expect("the program starts");
+                // It ends the program if an assertion fails: nothing else ends a suspended one.
+                let watched = Watched::open(child.id());
+                (child, watched)
             };
             let adoptions: [fn(&Child) -> std::io::Result<()>; 2] = [
                 |child| Tree::adopt(child).map(drop),
                 |child| Tree::adopt_detached(child).map(drop),
             ];
             for adopt in adoptions {
-                let mut child = start();
-                // It ends the program if an assertion fails: nothing else ends a suspended one.
-                let _watched = Watched::open(child.id());
+                let (mut child, _watched) = start();
                 let threads = threads_of(&child).expect("the threads are read");
                 assert_eq!(threads.len(), 1, "a program that never ran has one thread");
                 // SAFETY: OpenThread takes plain values; the handle it returns is owned from here, and
@@ -497,17 +499,18 @@ mod windows {
                 );
                 child.kill().expect("a suspended program can be killed");
                 child.wait().expect("the program is reaped");
-
-                let mut child = start();
-                child.kill().expect("a suspended program can be killed");
-                child.wait().expect("the program is reaped");
-                adopt(&child).expect_err("an ended program does not start");
-                let threads = threads_of(&child).expect("the threads are read");
-                assert!(
-                    threads.is_empty(),
-                    "an ended program has no thread to start"
-                );
             }
+
+            let (mut child, _watched) = start();
+            child.kill().expect("a suspended program can be killed");
+            child.wait().expect("the program is reaped");
+            assert!(Tree::adopt(&child).is_err(), "an ended program started");
+            // The job refuses an ended program first; a detached start goes on without its job, up to
+            // the threads.
+            let error = Tree::adopt_detached(&child)
+                .map(drop)
+                .expect_err("an ended program does not start");
+            assert!(error.to_string().contains("no thread to start"), "{error}");
         }
 
         /// #460/V9: a session started with `spawn_detached` by a caller in a job that allows
