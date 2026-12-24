@@ -150,6 +150,17 @@ fn text_facts(command: &str, python: &str) -> Vec<String> {
             .lines()
             .map(|line| format!("{} *", line.split_whitespace().next().unwrap_or_default()))
             .collect(),
+        // `lock <project>: rinnovato, scade <until> (tra <n> s)`.
+        "lock renew" => {
+            let rest = python.split_once(", scade ").unwrap_or_default().1;
+            let (until, rest) = rest.split_once(" (tra ").unwrap_or_default();
+            let seconds = rest.split_once(" s)").map_or("", |(seconds, _)| seconds);
+            vec![
+                "status: renewed".to_owned(),
+                format!("expires_at: {until}"),
+                format!("expires_in_s: {seconds}"),
+            ]
+        }
         "step start" | "lease acquire" | "lock acquire" => {
             let mut lines = python.lines();
             let first = lines.next().unwrap_or_default();
@@ -889,79 +900,294 @@ fn the_prototype_under_a_held_transaction_answers_as_the_product() {
     );
 }
 
-/// The lock's writes record a line each in the sessions' log, with the prototype's words for the command and
-/// the project as given, before they run and also when they refuse; `lock status`, a read, records nothing,
-/// and neither does a ttl the prototype's parser refuses (`ATTIVITA_REGISTRATA`, `_registra_attivita`).
-#[test]
-fn the_lock_s_writes_record_a_line_each() {
-    let dir = prepare_state_dir("native-lock-activity");
-    let responses = Case::named("status-free").responses_path();
-    let commands: [(&[&str], i32); 6] = [
-        (
-            &["lock", "acquire", "alpha", "--holder", "x", "--ttl", "60"],
-            0,
-        ),
-        (
-            &["lock", "acquire", "alpha", "--holder", "y", "--ttl", "60"],
-            3,
-        ),
-        (
-            &["lock", "acquire", "alpha", "--holder", "y", "--ttl", "soon"],
-            1,
-        ),
-        (&["lock", "status", "alpha"], 0),
-        (
-            &["lock", "renew", "alpha", "--holder", "x", "--ttl", "60"],
-            0,
-        ),
-        (&["lock", "release", "alpha", "--holder", "x"], 0),
-    ];
-    for (args, exit) in commands {
-        let argv: Vec<String> = args.iter().map(|arg| (*arg).to_owned()).collect();
-        let (launch, _) = fixture_for_rust(
-            harness::launch(&regia_binary(), &argv, &dir),
-            &responses,
-            &dir,
-        );
-        let output = launch
-            .env("CLAUDE_CODE_SESSION_ID", "claude-1")
-            .run()
-            .expect("run regia");
-        assert_eq!(
-            output.status.code(),
-            Some(exit),
-            "{args:?}: {}",
-            String::from_utf8_lossy(&output.stderr)
-        );
-    }
-    let mut summary: Vec<Value> = fs::read_dir(dir.join("dichiarazioni"))
-        .expect("the sessions' log")
+/// The line a command leaves in the log: the prototype's words for it and the project, `None` when the line has none.
+type Expected<'a> = Option<(&'a str, Option<&'a str>)>;
+
+/// What each of the `lock`, `lease` and `step` commands did in a state folder: its exit, its stdout, its stderr.
+type Ran = (Option<i32>, String, String);
+
+/// The product's binary on the state folder `dir`, in the session `claude-1`, on the tracker of `responses`.
+fn product_in(dir: &Path, responses: &Path, args: &[&str]) -> Ran {
+    let argv: Vec<String> = args.iter().map(|arg| (*arg).to_owned()).collect();
+    let (launch, _) =
+        fixture_for_rust(harness::launch(&regia_binary(), &argv, dir), responses, dir);
+    let output = launch
+        .env("CLAUDE_CODE_SESSION_ID", "claude-1")
+        .run()
+        .expect("run regia");
+    (
+        output.status.code(),
+        String::from_utf8_lossy(&output.stdout).into_owned(),
+        String::from_utf8_lossy(&output.stderr).into_owned(),
+    )
+}
+
+/// The lines of the sessions' log in `dir`, each as a JSON object.
+fn log_events(dir: &Path) -> Vec<Value> {
+    fs::read_dir(dir.join("dichiarazioni"))
+        .into_iter()
+        .flatten()
         .flat_map(|entry| {
             fs::read_to_string(entry.expect("a log file").path())
                 .expect("a log file")
                 .lines()
-                .map(str::to_owned)
-                .collect::<Vec<_>>()
+                .map(|line| serde_json::from_str(line).expect("a JSON line"))
+                .collect::<Vec<Value>>()
         })
-        .map(|line| {
-            let event: Value = serde_json::from_str(&line).expect("a JSON line");
-            json!([
-                event["comando"],
-                event["progetto"],
-                event.get("task").cloned().unwrap_or(Value::Null),
-                event["sessione"]
-            ])
+        .collect()
+}
+
+/// The commands and projects of the log's lines, sorted; a line with no project has `None`.
+fn log_summary(dir: &Path) -> Vec<(String, Option<String>)> {
+    let mut summary: Vec<(String, Option<String>)> = log_events(dir)
+        .iter()
+        .map(|event| {
+            (
+                event["comando"].as_str().expect("a command").to_owned(),
+                event
+                    .get("progetto")
+                    .map(|project| project.as_str().expect("a project is a text").to_owned()),
+            )
         })
         .collect();
-    summary.sort_by_key(Value::to_string);
-    let line = |command: &str| json!([command, "alpha", null, "claude-1"]);
-    assert_eq!(
-        summary,
-        [
-            line("lock prendi"),
-            line("lock prendi"),
-            line("lock rilascia"),
-            line("lock rinnova")
-        ]
+    summary.sort();
+    summary
+}
+
+/// The lock's writes record a line each in the sessions' log, with the prototype's words for the command and
+/// the project as given, before they run and also when they refuse; `lock status`, a read, records nothing,
+/// and neither does a ttl the prototype's parser refuses (`ATTIVITA_REGISTRATA`, `_registra_attivita`). What
+/// float() reads is read: a `_` between digits, infinity, not a number and a negative number, which is a value
+/// and not an option, all record a line even when the command then fails. A project that is empty is no
+/// project in the line, and one that is not valid is the text as given (#647/D1–D4).
+#[test]
+fn the_lock_s_writes_record_a_line_each() {
+    let dir = prepare_state_dir("native-lock-activity");
+    let responses = Case::named("status-free").responses_path();
+    // Each command with its exit and the line it leaves: the prototype's words and the project, `None` when
+    // the line has none.
+    let commands: [(&[&str], i32, Expected); 17] = [
+        (
+            &["lock", "acquire", "alpha", "--holder", "x", "--ttl", "60"],
+            0,
+            Some(("lock prendi", Some("alpha"))),
+        ),
+        (
+            &["lock", "acquire", "alpha", "--holder", "y", "--ttl", "60"],
+            3,
+            Some(("lock prendi", Some("alpha"))),
+        ),
+        (
+            &["lock", "acquire", "alpha", "--holder", "y", "--ttl", "soon"],
+            1,
+            None,
+        ),
+        (&["lock", "status", "alpha"], 0, None),
+        (
+            &["lock", "renew", "alpha", "--holder", "x", "--ttl", "60"],
+            0,
+            Some(("lock rinnova", Some("alpha"))),
+        ),
+        // Refused: the lock is x's.
+        (
+            &["lock", "renew", "alpha", "--holder", "y", "--ttl", "60"],
+            3,
+            Some(("lock rinnova", Some("alpha"))),
+        ),
+        (
+            &["lock", "release", "alpha", "--holder", "y"],
+            3,
+            Some(("lock rilascia", Some("alpha"))),
+        ),
+        (
+            &["lock", "release", "alpha", "--holder", "x"],
+            0,
+            Some(("lock rilascia", Some("alpha"))),
+        ),
+        // D1: float() reads the underscore.
+        (
+            &[
+                "lock", "acquire", "alpha", "--holder", "x", "--ttl", "1_800",
+            ],
+            0,
+            Some(("lock prendi", Some("alpha"))),
+        ),
+        // D2: infinity and not a number read; the lock is x's, so renewing it by infinity is an error, and by
+        // not a number, as another holder, a refusal.
+        (
+            &["lock", "renew", "alpha", "--holder", "x", "--ttl", "inf"],
+            1,
+            Some(("lock rinnova", Some("alpha"))),
+        ),
+        (
+            &["lock", "renew", "alpha", "--holder", "y", "--ttl", "nan"],
+            3,
+            Some(("lock rinnova", Some("alpha"))),
+        ),
+        // D3: a negative number is the value of `--ttl`; the prototype refuses it after it recorded the line.
+        (
+            &["lock", "acquire", "alpha", "--holder", "x", "--ttl", "-5"],
+            1,
+            Some(("lock prendi", Some("alpha"))),
+        ),
+        (
+            &["lock", "renew", "alpha", "--holder", "x", "--ttl", "-5"],
+            1,
+            Some(("lock rinnova", Some("alpha"))),
+        ),
+        // A project that is not valid is recorded as given.
+        (
+            &["lock", "acquire", "BAD", "--holder", "x", "--ttl", "60"],
+            1,
+            Some(("lock prendi", Some("BAD"))),
+        ),
+        // D4: an empty project is no project in the line.
+        (
+            &["lock", "acquire", "", "--holder", "x", "--ttl", "60"],
+            1,
+            Some(("lock prendi", None)),
+        ),
+        (
+            &["lock", "release", "", "--holder", "x"],
+            1,
+            Some(("lock rilascia", None)),
+        ),
+        (
+            &["lock", "renew", "", "--holder", "x", "--ttl", "60"],
+            1,
+            Some(("lock rinnova", None)),
+        ),
+    ];
+    let mut expected = Vec::new();
+    for (args, exit, line) in commands {
+        let (code, _, stderr) = product_in(&dir, &responses, args);
+        assert_eq!(code, Some(exit), "{args:?}: {stderr}");
+        if let Some((command, project)) = line {
+            expected.push((command.to_owned(), project.map(str::to_owned)));
+        }
+    }
+    expected.sort();
+    assert_eq!(log_summary(&dir), expected);
+    assert!(
+        log_events(&dir)
+            .iter()
+            .all(|event| event["sessione"] == "claude-1"),
+        "each line has the session"
     );
+}
+
+/// The line is written before the command runs, not after: under a transaction held beyond the wait, the
+/// command waits three seconds and then refuses, and the line is in the log by then, seconds before the end.
+/// The lines sorted by their text would not tell (#647/D6).
+#[test]
+fn the_lock_s_line_is_written_before_the_run() {
+    for (case, command) in [
+        ("acquire-busy", "lock prendi"),
+        ("renew-own", "lock rinnova"),
+        ("release-own", "lock rilascia"),
+    ] {
+        let run_label = format!("native-held-line-{case}");
+        let (run, took) = held(&run_label, &Case::named(case), |_| {
+            vec![("CLAUDE_CODE_SESSION_ID".to_owned(), "claude-1".into())]
+        });
+        let ended = std::time::SystemTime::now();
+        assert!(
+            took >= Duration::from_millis(2900),
+            "{case}: the busy wait was not waited out: {took:?}"
+        );
+        let files: Vec<PathBuf> = fs::read_dir(run.state.join("dichiarazioni"))
+            .unwrap_or_else(|error| panic!("{case}: no log ({}): {error}", run.stderr))
+            .map(|entry| entry.expect("a log file").path())
+            .collect();
+        assert_eq!(files.len(), 1, "{case}: one log file");
+        let line = fs::read_to_string(&files[0]).expect("the log");
+        assert_eq!(line.lines().count(), 1, "{case}: {line}");
+        assert!(line.contains(command), "{case}: {line}");
+        let written = fs::metadata(&files[0])
+            .and_then(|meta| meta.modified())
+            .expect("the log's time");
+        let before_the_end = ended.duration_since(written).unwrap_or_default();
+        assert!(
+            before_the_end >= Duration::from_millis(1500),
+            "{case}: the line was written {before_the_end:?} before the end of a wait of {took:?}: after the run, not before"
+        );
+    }
+}
+
+/// The caller's own lock or lease and a ttl that cannot be added to an instant: infinity or not a number read
+/// as seconds and are refused where the expiry is worked out, after the holder is looked at. For the holder
+/// it is an error, exit 1, and the lock or lease stays as it was; the prototype's own is a traceback with the
+/// same exit (`OverflowError`, `ValueError` out of `timedelta`). Another holder's gets its refusal first, exit 3,
+/// which the recorded cases show (#647/D2).
+#[test]
+fn a_ttl_with_no_expiry_is_an_error_on_the_callers_own_lock_and_lease() {
+    let dir = prepare_state_dir("native-ttl-no-expiry");
+    let responses = Case::named("status-free").responses_path();
+    let take = |args: &[&str]| {
+        let (code, _, stderr) = product_in(&dir, &responses, args);
+        assert_eq!(code, Some(0), "{args:?}: {stderr}");
+    };
+    take(&["lock", "acquire", "alpha", "--holder", "x", "--ttl", "60"]);
+    take(&[
+        "lease",
+        "acquire",
+        "7",
+        "--project",
+        "alpha",
+        "--holder",
+        "x",
+        "--ttl",
+        "60",
+    ]);
+    let before = state_rows(&dir);
+    for ttl in ["inf", "nan", "1e999", "Infinity"] {
+        for args in [
+            vec!["lock", "renew", "alpha", "--holder", "x", "--ttl", ttl],
+            vec!["lock", "acquire", "alpha", "--holder", "x", "--ttl", ttl],
+            vec!["lease", "heartbeat", "7", "--holder", "x", "--ttl", ttl],
+            vec![
+                "step",
+                "renew",
+                "--project",
+                "alpha",
+                "--holder",
+                "x",
+                "--ttl",
+                ttl,
+            ],
+        ] {
+            let (code, stdout, stderr) = product_in(&dir, &responses, &args);
+            assert_eq!(code, Some(1), "{args:?}\nstdout: {stdout}");
+            assert!(!stderr.trim().is_empty(), "{args:?}: says why");
+            assert_eq!(
+                json_diff(&state_rows(&dir), &before),
+                Vec::<String>::new(),
+                "{args:?}: nothing written"
+            );
+        }
+    }
+    // Another holder's: refused before the expiry is looked at, as the prototype decides.
+    for args in [
+        vec!["lock", "renew", "alpha", "--holder", "y", "--ttl", "inf"],
+        vec![
+            "step",
+            "renew",
+            "--project",
+            "alpha",
+            "--holder",
+            "y",
+            "--ttl",
+            "nan",
+        ],
+        vec!["lease", "heartbeat", "7", "--holder", "y", "--ttl", "inf"],
+        vec!["lock", "renew", "beta", "--holder", "y", "--ttl", "inf"],
+        vec!["lease", "heartbeat", "8", "--holder", "y", "--ttl", "inf"],
+    ] {
+        let (code, stdout, stderr) = product_in(&dir, &responses, &args);
+        assert_eq!(
+            code,
+            Some(3),
+            "{args:?}\nstdout: {stdout}\nstderr: {stderr}"
+        );
+    }
 }

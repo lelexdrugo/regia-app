@@ -1,0 +1,23 @@
+{
+  "_note": "Synthetic. Without --json a refusal prints RIFIUTATO and the reason; no lock to renew, exit 3.",
+  "exit": 3,
+  "args": [
+    "lock",
+    "renew",
+    "alpha",
+    "--holder",
+    "worker-a",
+    "--ttl",
+    "60"
+  ],
+  "python": [
+    "lock",
+    "rinnova",
+    "alpha",
+    "--proprietario",
+    "worker-a",
+    "--ttl",
+    "60"
+  ],
+  "state_after": true
+}

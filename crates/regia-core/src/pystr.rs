@@ -55,6 +55,62 @@ pub fn split_lines(text: &str) -> Vec<&str> {
     lines
 }
 
+/// A whole number as Python's `int()` reads one: blanks around it, a sign, `_` between digits.
+pub fn python_int(text: &str) -> Option<i64> {
+    let text = strip(text);
+    let (negative, digits) = match text.strip_prefix('-') {
+        Some(rest) => (true, rest),
+        None => (false, text.strip_prefix('+').unwrap_or(text)),
+    };
+    if !well_formed_digits(digits, |c| c.is_ascii_digit()) {
+        return None;
+    }
+    let value: i64 = digits.replace('_', "").parse().ok()?;
+    Some(if negative { -value } else { value })
+}
+
+/// Digits with `_` only between two of them.
+fn well_formed_digits(text: &str, digit: impl Fn(char) -> bool) -> bool {
+    !text.is_empty()
+        && !text.starts_with('_')
+        && !text.ends_with('_')
+        && !text.contains("__")
+        && text.chars().all(|c| digit(c) || c == '_')
+}
+
+/// A number as Python's `float()` reads one: blanks around it, a sign, a fraction, an exponent, `_`
+/// between digits, and the words of infinity and of not a number in any case.
+pub fn python_float(text: &str) -> Option<f64> {
+    let text = strip(text);
+    let unsigned = text.strip_prefix(['+', '-']).unwrap_or(text);
+    let word = unsigned.to_ascii_lowercase();
+    if ["inf", "infinity", "nan"].contains(&word.as_str()) {
+        return text.parse().ok();
+    }
+    let (mantissa, exponent) = match unsigned.find(['e', 'E']) {
+        Some(at) => (&unsigned[..at], Some(&unsigned[at + 1..])),
+        None => (unsigned, None),
+    };
+    let (whole, fraction) = mantissa
+        .split_once('.')
+        .map_or((mantissa, None), |(whole, fraction)| {
+            (whole, Some(fraction))
+        });
+    let part = |part: &str| part.is_empty() || well_formed_digits(part, |c| c.is_ascii_digit());
+    let mantissa_ok = part(whole)
+        && fraction.is_none_or(part)
+        && !(whole.is_empty() && fraction.is_none_or(str::is_empty));
+    let exponent_ok = exponent.is_none_or(|exponent| {
+        well_formed_digits(exponent.strip_prefix(['+', '-']).unwrap_or(exponent), |c| {
+            c.is_ascii_digit()
+        })
+    });
+    if !(mantissa_ok && exponent_ok) {
+        return None;
+    }
+    text.replace('_', "").parse().ok()
+}
+
 /// The class of `\s` in a pattern of the prototype, for the `regex` crate.
 pub const SPACE: &str = r"[\s\x1C-\x1F]";
 
@@ -96,5 +152,35 @@ mod tests {
             !is_space('\u{200b}'),
             "a zero-width space is not whitespace in Python"
         );
+    }
+
+    #[test]
+    fn numbers_read_as_python_reads_them() {
+        assert_eq!(python_int("+1_000"), Some(1000));
+        assert_eq!(python_int(" -7 "), Some(-7));
+        assert_eq!(python_int("1.0"), None);
+        assert_eq!(python_int("_1"), None);
+        assert_eq!(python_int("1__0"), None);
+        assert_eq!(python_int(""), None);
+        for (text, value) in [
+            ("1_0.5", 10.5),
+            ("1_800", 1800.0),
+            (".5", 0.5),
+            ("5.", 5.0),
+            ("-1E2", -100.0),
+            (" 7 ", 7.0),
+            ("1e1_0", 1e10),
+        ] {
+            assert_eq!(python_float(text), Some(value), "{text}");
+        }
+        assert!(python_float("nan").is_some_and(f64::is_nan));
+        assert!(python_float("+NaN").is_some_and(f64::is_nan));
+        assert_eq!(python_float("-Infinity"), Some(f64::NEG_INFINITY));
+        assert_eq!(python_float("INF"), Some(f64::INFINITY));
+        for bad in [
+            "", ".", "e5", "1e", "1_", "_1", "1__0", "x", "1 0", "0x10", "infinit",
+        ] {
+            assert_eq!(python_float(bad), None, "{bad:?}");
+        }
     }
 }

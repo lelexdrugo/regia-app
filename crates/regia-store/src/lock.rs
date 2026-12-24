@@ -381,8 +381,9 @@ impl Store {
                 return Ok(Decision::Exit(Exit::Foreign(doc)));
             }
             let keys = &format().lock;
+            let expires = expiry(now, ttl)?;
             doc.insert(keys.ttl_s.clone(), ttl.to_json());
-            doc.insert(keys.expires_at.clone(), expiry(now, ttl)?.into());
+            doc.insert(keys.expires_at.clone(), expires.into());
             doc.insert(keys.renewed_at.clone(), now.to_iso().into());
             Ok(Decision::Write(doc, Written::Renewed))
         })?;

@@ -10,13 +10,13 @@ use regia_core::{
 };
 use regia_store::WallTime;
 
-use super::args::python_int;
 use super::budget::{self, BudgetSource, Streak};
 use super::cursor::{self, Since};
 use super::line::{Json, Reason};
 use super::series;
 use super::v1::format;
 use super::{DossierRequest, DossierWarning, Fault, Issue, Options, Sources, Verdict};
+use regia_core::pystr::python_int;
 
 /// The statuses of an active project's Objective.
 const ACTIVE: [Status; 3] = [Status::Approved, Status::InProgress, Status::Decision];

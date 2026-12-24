@@ -1,0 +1,28 @@
+{
+  "_note": "Synthetic. A ttl written with an underscore reads as float() reads it: worker-a takes the lease of #7 for 1800 seconds.",
+  "args": [
+    "lease",
+    "acquire",
+    "7",
+    "--project",
+    "alpha",
+    "--holder",
+    "worker-a",
+    "--ttl",
+    "1_800",
+    "--json"
+  ],
+  "python": [
+    "--json",
+    "lease",
+    "prendi",
+    "7",
+    "--progetto",
+    "alpha",
+    "--proprietario",
+    "worker-a",
+    "--ttl",
+    "1_800"
+  ],
+  "state_after": true
+}

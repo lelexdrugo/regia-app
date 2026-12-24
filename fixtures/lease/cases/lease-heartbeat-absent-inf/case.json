@@ -1,0 +1,25 @@
+{
+  "_note": "Synthetic. No lease on #7 and a ttl of infinity: refused as absent, exit 3, before the expiry is worked out.",
+  "exit": 3,
+  "args": [
+    "lease",
+    "heartbeat",
+    "7",
+    "--holder",
+    "worker-a",
+    "--ttl",
+    "inf",
+    "--json"
+  ],
+  "python": [
+    "--json",
+    "lease",
+    "battito",
+    "7",
+    "--proprietario",
+    "worker-a",
+    "--ttl",
+    "inf"
+  ],
+  "state_after": true
+}

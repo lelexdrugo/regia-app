@@ -1,0 +1,37 @@
+{
+  "_note": "Synthetic. Without --json the renewal of the caller's own valid lock prints a line.",
+  "args": [
+    "lock",
+    "renew",
+    "alpha",
+    "--holder",
+    "worker-a",
+    "--ttl",
+    "60"
+  ],
+  "python": [
+    "lock",
+    "rinnova",
+    "alpha",
+    "--proprietario",
+    "worker-a",
+    "--ttl",
+    "60"
+  ],
+  "state": [
+    {
+      "kind": "lock",
+      "key": "alpha",
+      "doc": {
+        "progetto": "alpha",
+        "proprietario": "worker-a",
+        "preso": "2026-01-10T08:55:00.000+00:00",
+        "ttl_s": 600,
+        "scade": "2026-01-10T09:05:00.000+00:00",
+        "al_posto_di": null,
+        "rubato_il": null
+      }
+    }
+  ],
+  "state_after": true
+}

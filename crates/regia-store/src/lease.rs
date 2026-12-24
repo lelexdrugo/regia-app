@@ -148,9 +148,10 @@ impl Store {
                     }
                 }
             };
+            let expires = expiry(now, ttl)?;
             doc.insert(keys.ttl_s.clone(), written);
             doc.insert(keys.heartbeat_at.clone(), now.to_iso().into());
-            doc.insert(keys.expires_at.clone(), expiry(now, ttl)?.into());
+            doc.insert(keys.expires_at.clone(), expires.into());
             Ok(Decision::Write(doc, Written::Heartbeat))
         })?;
         Ok(self.outcome(kind, &key, transition))
