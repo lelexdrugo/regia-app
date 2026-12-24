@@ -1,0 +1,30 @@
+{
+  "_note": "Synthetic (#920). #4 from alpha to beta, under beta's Objective #2, which has 89 sub-issues before the write: below 90: no warning. Below the cap tracker.json has no field «Progetto», so its mirror is a warning on stderr too.",
+  "scenario": "tracker",
+  "args": [
+    "task",
+    "move",
+    "4",
+    "--project",
+    "beta"
+  ],
+  "python": [
+    "task",
+    "sposta",
+    "4",
+    "--progetto",
+    "beta"
+  ],
+  "gh_calls": true,
+  "gh": {
+    "issues": {
+      "2": {
+        "id": "ISSUE_2",
+        "state": "OPEN",
+        "subIssues": {
+          "totalCount": 89
+        }
+      }
+    }
+  }
+}

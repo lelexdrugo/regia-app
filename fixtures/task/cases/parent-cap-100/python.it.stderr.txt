@@ -1,0 +1,1 @@
+errore: #5 ha già 100 sotto-issue, il tetto di GitHub (100): scegli un altro padre; nulla è stato cambiato. Per liberare posti: `regia task archivia-figli --padre 5`

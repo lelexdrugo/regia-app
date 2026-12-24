@@ -235,7 +235,13 @@ waits out the tracker's limits, up to four attempts. A dry run writes nothing, n
 twice, three seconds apart, because the Project's workflows can rewrite it (`conformita.md` T10, T11).
 
 `task new`, `task parent` and `task move` count the parent's sub-issues before any write, and refuse a parent
-at GitHub's cap of 100 (#505). `task parent` does nothing when the task is a child of that parent already
+at GitHub's cap of 100 (#505), closed sub-issues included. From 90 to 99 sub-issues, counted before the write, they
+warn on stderr and go on, as the prototype has since #624; `--json` and stdout do not change. A parent the task has
+already is not counted, and gets no warning. The warning and the refusal name `task archive-children --parent <n>`
+only on a machine where it runs, a dossier with the prototype's entry point and an interpreter for it, whatever
+`REGIA_ENGINE` says; elsewhere they say that the closed sub-issues count too, and to choose another parent (#920).
+The warning's words are the catalog's; the refusal's are not, as before. The app's idea refuses a full Objective
+with the same words, and has no warning. `task parent` does nothing when the task is a child of that parent already
 (#512/V1); otherwise it sends `replaceParent`, as the prototype has since #624: a task with another parent,
 open or closed, changes parent, and a task with none gets one. `task move` replaces the parent too. With the field `Progetto` configured,
 `task new` writes its value after the status, and `task move` after the parent (see `project`).

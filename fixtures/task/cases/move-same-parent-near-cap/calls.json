@@ -1,0 +1,16 @@
+[
+  {
+    "argv": [
+      "issue",
+      "edit",
+      "6",
+      "--repo",
+      "example/tracker",
+      "--add-label",
+      "progetto:beta",
+      "--remove-label",
+      "progetto:alpha"
+    ],
+    "stdin": null
+  }
+]

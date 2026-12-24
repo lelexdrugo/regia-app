@@ -1,0 +1,1 @@
+avviso: #5 ha 90 sotto-issue su 100 (il tetto di GitHub): libera posti con `regia task archivia-figli --padre 5`
