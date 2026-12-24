@@ -1,5 +1,6 @@
 //! The threat model's checks on the app's own files (dossier, `docs/app/architettura/modello-minacce.md`, §6):
-//! V01 the capabilities, V02 the three lists of commands, V05 `tauri.conf.json`, V08 no markup from strings in
+//! V01 the capabilities, V02 the three lists of commands, V05 `tauri.conf.json` and the release configuration
+//! fused over it (what `release.yml` passes with `--config`), V08 no markup from strings in
 //! the frontend, V27 no devtools in a release build, V28 no listener on the webview's events. Each check returns
 //! the problems it finds, so that every test can also show its check failing on an altered copy.
 
@@ -563,6 +564,12 @@ fn config_problems(conf: &Value) -> Vec<String> {
         if window.get("url").is_some() {
             problems.push("the window names a url".to_owned());
         }
+        if window
+            .get("devtools")
+            .is_some_and(|value| value != &json!(false))
+        {
+            problems.push("the window turns the devtools on".to_owned());
+        }
     }
     problems.extend(updater_problems(&conf["plugins"]["updater"]));
     problems
@@ -616,7 +623,10 @@ fn v05_tauri_conf_has_the_exact_csp_and_the_safe_switches() {
 #[test]
 fn v05_fails_on_each_alteration_of_the_configuration() {
     let conf = read_json(&app_dir().join("tauri.conf.json"));
-    let alterations: [Alteration; 20] = [
+    let alterations: [Alteration; 21] = [
+        ("devtools on", |c| {
+            c["app"]["windows"][0]["devtools"] = json!(true)
+        }),
         ("downgrades", |c| {
             c["plugins"]["updater"]["allowDowngrades"] = json!(true)
         }),
@@ -685,6 +695,509 @@ fn v05_fails_on_each_alteration_of_the_configuration() {
         alter(&mut altered);
         assert!(!config_problems(&altered).is_empty(), "V05 misses {name}");
     }
+}
+
+// V05 on the release configuration ----------------------------------------------------------------------
+
+/// What the release configuration may add to `tauri.conf.json`, as JSON pointers to the leaves it sets, each with
+/// its reason. Any other key, new or overriding, fails V05 until someone adds it here with the reason it is safe.
+const RELEASE_ADDITIONS: [(&str, &str); 1] = [(
+    "/bundle/externalBin",
+    "the CLI beside the app: release.yml copies it to binaries/ first, and the package carries it next to the app",
+)];
+
+fn release_additions() -> Vec<&'static str> {
+    RELEASE_ADDITIONS.iter().map(|(path, _)| *path).collect()
+}
+
+/// JSON Merge Patch (RFC 7396): an object merges key by key, `null` deletes the key, and anything else (an array
+/// too) replaces. It is what the Tauri CLI does with every `--config`: `load_config` in
+/// `crates/tauri-cli/src/helpers/config.rs` of tauri-cli 2.12.4, the version `TAURI_CLI` pins in release.yml,
+/// folds the files together and applies the result with `json_patch::merge`, the RFC's algorithm.
+fn merge_patch(target: &mut Value, patch: &Value) {
+    let Value::Object(patch) = patch else {
+        *target = patch.clone();
+        return;
+    };
+    if !target.is_object() {
+        *target = json!({});
+    }
+    if let Value::Object(object) = target {
+        for (key, value) in patch {
+            if value.is_null() {
+                object.remove(key);
+            } else {
+                merge_patch(object.entry(key.clone()).or_insert(Value::Null), value);
+            }
+        }
+    }
+}
+
+/// The JSON pointers a patch sets: every leaf, where a leaf is a scalar, an array, a `null` or an empty object.
+fn leaves(patch: &Value, at: &str, out: &mut Vec<String>) {
+    match patch {
+        Value::Object(map) if !map.is_empty() => {
+            for (key, value) in map {
+                leaves(value, &format!("{at}/{key}"), out);
+            }
+        }
+        _ => out.push(at.to_owned()),
+    }
+}
+
+/// The `--config` arguments of every `tauri build` in a workflow, one list per invocation, in order. A shell
+/// line may continue with a backslash; what follows a bare `--` goes to cargo, whose `--config` is another thing.
+/// Both `--config=file` and `--config file` are read; a `-c file` is kept as the text `-c file`, which is no file,
+/// so it fails the check and tells the author to spell it out.
+fn tauri_builds(workflow: &str) -> Vec<Vec<String>> {
+    let mut lines = Vec::new();
+    let mut pending = String::new();
+    for line in workflow.lines() {
+        match line.trim_end().strip_suffix('\\') {
+            Some(head) => {
+                pending.push_str(head);
+                pending.push(' ');
+            }
+            None => {
+                pending.push_str(line);
+                lines.push(std::mem::take(&mut pending));
+            }
+        }
+    }
+    let mut builds = Vec::new();
+    for line in lines
+        .iter()
+        .filter(|line| !line.trim_start().starts_with('#'))
+    {
+        let tokens: Vec<&str> = line
+            .split_whitespace()
+            .map(|token| token.trim_matches(['"', '\'']))
+            .collect();
+        let Some(cli) = tokens
+            .iter()
+            .position(|token| matches!(*token, "$TAURI_CLI" | "${TAURI_CLI}"))
+        else {
+            continue;
+        };
+        if tokens.get(cli + 1) != Some(&"build") {
+            continue;
+        }
+        let mut configs = Vec::new();
+        let mut rest = tokens[cli + 2..].iter();
+        while let Some(token) = rest.next() {
+            if *token == "--" {
+                break;
+            } else if *token == "--config" {
+                configs.push(rest.next().unwrap_or(&"").to_string());
+            } else if *token == "-c" {
+                configs.push(format!("-c {}", rest.next().unwrap_or(&"")));
+            } else if let Some(file) = token.strip_prefix("--config=") {
+                configs.push(file.to_owned());
+            }
+        }
+        builds.push(configs);
+    }
+    builds
+}
+
+/// V05 on one fused configuration: the files merged over the base in the order the CLI takes them, no key set
+/// that `allowed` does not name, and the same checks as the base on the result. The second check also catches a
+/// key that a `null` deletes, which the first sees only as a leaf.
+fn fused_problems(base: &Value, patches: &[(String, Value)], allowed: &[&str]) -> Vec<String> {
+    let mut fused = base.clone();
+    let mut problems = Vec::new();
+    for (name, patch) in patches {
+        let mut paths = Vec::new();
+        leaves(patch, "", &mut paths);
+        for path in paths {
+            if !allowed.contains(&path.as_str()) {
+                problems.push(format!(
+                    "{name} sets {path:?}, which is not one of the declared additions (RELEASE_ADDITIONS)"
+                ));
+            }
+        }
+        merge_patch(&mut fused, patch);
+    }
+    problems.extend(
+        config_problems(&fused)
+            .into_iter()
+            .map(|problem| format!("the fused configuration: {problem}")),
+    );
+    problems
+}
+
+/// V05 on what the release builds: each `tauri build` of the workflow, with the files its `--config` names, read
+/// through `files` (`None` when the name is no file of the repo). Nothing here names a file: a new `--config`
+/// enters the check by being written in release.yml.
+fn release_config_problems(
+    workflow: &str,
+    base: &Value,
+    allowed: &[&str],
+    files: &dyn Fn(&str) -> Option<String>,
+) -> Vec<String> {
+    let mut problems = Vec::new();
+    let builds = tauri_builds(workflow);
+    if builds.is_empty() {
+        problems.push(
+            "the workflow has no `tauri build` through $TAURI_CLI: the release is not checked"
+                .to_owned(),
+        );
+    }
+    let code: Vec<&str> = workflow
+        .lines()
+        .filter(|line| !line.trim_start().starts_with('#'))
+        .collect();
+    let spelled: usize = code
+        .iter()
+        .map(|line| line.matches("--config").count())
+        .sum();
+    let found: usize = builds.iter().map(Vec::len).sum();
+    if spelled != found {
+        problems.push(format!(
+            "the workflow spells --config {spelled} times and {found} of them belong to a `tauri build` before `--`"
+        ));
+    }
+    if code.iter().any(|line| line.contains("TAURI_CONFIG")) {
+        problems.push(
+            "the workflow sets TAURI_CONFIG, a configuration this check does not read".to_owned(),
+        );
+    }
+    for configs in &builds {
+        let mut patches = Vec::new();
+        for name in configs {
+            match files(name).map(|text| serde_json::from_str::<Value>(&text)) {
+                None => problems.push(format!(
+                    "the config argument `{name}` is not a file of the repo (relative to app/src-tauri; `-c` is not read, spell `--config <file>`), so the release cannot be checked"
+                )),
+                Some(Err(error)) => problems.push(format!("{name} is not JSON: {error}")),
+                Some(Ok(patch)) => patches.push((name.clone(), patch)),
+            }
+        }
+        problems.extend(fused_problems(base, &patches, allowed));
+    }
+    problems.sort();
+    problems.dedup();
+    problems
+}
+
+/// The CLI also merges, without any `--config`, the file of the platform it builds on (`tauri.linux.conf.json`,
+/// `Tauri.windows.toml`...) and a second form of the base: a file like that, which no `--config` names, would reach
+/// the package unseen.
+fn stray_config_problems(names: &[String], declared: &[String]) -> Vec<String> {
+    names
+        .iter()
+        .filter(|name| {
+            let lower = name.to_ascii_lowercase();
+            lower.starts_with("tauri.")
+                && (lower.contains(".conf.") || lower.ends_with(".toml"))
+                && name.as_str() != "tauri.conf.json"
+                && !declared.contains(name)
+        })
+        .map(|name| format!("{name} is a Tauri configuration that no --config names: the CLI merges it on its own"))
+        .collect()
+}
+
+fn release_workflow() -> String {
+    read(&app_dir().join("../../.github/workflows/release.yml"))
+}
+
+fn repo_file(name: &str) -> Option<String> {
+    fs::read_to_string(app_dir().join(name)).ok()
+}
+
+#[test]
+fn v05_the_release_configuration_fused_has_the_same_guarantees() {
+    let base = read_json(&app_dir().join("tauri.conf.json"));
+    let workflow = release_workflow();
+    let builds = tauri_builds(&workflow);
+    assert!(
+        builds.iter().any(|configs| !configs.is_empty()),
+        "release.yml passes no --config: V05 on the release has nothing to read, or the parser lost it"
+    );
+    assert_eq!(
+        release_config_problems(&workflow, &base, &release_additions(), &repo_file),
+        Vec::<String>::new()
+    );
+    let names: Vec<String> = fs::read_dir(app_dir())
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
+        .collect();
+    assert_eq!(
+        stray_config_problems(&names, &builds.concat()),
+        Vec::<String>::new()
+    );
+}
+
+/// A key as `tauri signer generate` writes its public half, so a valid key that is not the owner's.
+fn another_key() -> String {
+    use base64::Engine;
+    let pair = minisign::KeyPair::generate_unencrypted_keypair().unwrap();
+    base64::engine::general_purpose::STANDARD.encode(pair.pk.to_box().unwrap().to_string())
+}
+
+/// A change to the release file, and whether the fused configuration's own checks must catch it even with the
+/// keys it sets declared (a key made valid, or a key that is simply not declared, is the list's to catch).
+type ReleaseAlteration = (&'static str, fn(&mut Value), bool);
+
+const RELEASE_ALTERATIONS: [ReleaseAlteration; 13] = [
+    (
+        "a relaxed policy only in the release file",
+        |r| {
+            r["app"]["security"]["csp"] =
+                json!(CSP.replace("script-src 'self'", "script-src 'self' 'unsafe-inline'"))
+        },
+        true,
+    ),
+    (
+        "https images only in the release file",
+        |r| {
+            r["app"]["security"]["csp"] =
+                json!(CSP.replace("img-src 'self'", "img-src 'self' https:"))
+        },
+        true,
+    ),
+    (
+        "devtools on",
+        |r| r["app"]["windows"] = json!([{ "label": "main", "create": false, "devtools": true }]),
+        true,
+    ),
+    (
+        "no window at all",
+        |r| r["app"]["windows"] = json!([]),
+        true,
+    ),
+    (
+        "another update key",
+        |r| r["plugins"]["updater"]["pubkey"] = json!(another_key()),
+        false,
+    ),
+    (
+        "updates off by an empty key",
+        |r| r["plugins"]["updater"]["pubkey"] = json!(""),
+        false,
+    ),
+    (
+        "downgrades",
+        |r| r["plugins"]["updater"]["allowDowngrades"] = json!(true),
+        true,
+    ),
+    (
+        "unsigned versions",
+        |r| r["plugins"]["updater"]["requireSignedVersion"] = json!(false),
+        true,
+    ),
+    (
+        "a key the list does not declare",
+        |r| r["bundle"]["resources"] = json!(["../secrets"]),
+        false,
+    ),
+    (
+        "a sidecar's neighbour the list does not declare",
+        |r| r["bundle"]["createUpdaterArtifacts"] = json!(true),
+        false,
+    ),
+    (
+        "the policy deleted with null",
+        |r| r["app"]["security"]["csp"] = Value::Null,
+        true,
+    ),
+    (
+        "the updater deleted with null",
+        |r| r["plugins"]["updater"] = Value::Null,
+        true,
+    ),
+    (
+        "the frozen prototype deleted with null",
+        |r| r["app"]["security"]["freezePrototype"] = Value::Null,
+        true,
+    ),
+];
+
+fn problems_of_release_file(release: &Value, allowed: &[&str]) -> Vec<String> {
+    let base = read_json(&app_dir().join("tauri.conf.json"));
+    let text = release.to_string();
+    release_config_problems(&release_workflow(), &base, allowed, &|_| Some(text.clone()))
+}
+
+/// The release file as it is, read through the workflow's own first `--config`.
+fn release_file() -> Value {
+    let workflow = release_workflow();
+    let name = tauri_builds(&workflow)
+        .concat()
+        .into_iter()
+        .next()
+        .expect("release.yml names a --config");
+    read_json(&app_dir().join(name))
+}
+
+#[test]
+fn v05_fails_on_each_alteration_of_the_release_configuration() {
+    let release = release_file();
+    // The file as it is passes, so that every failure below is the alteration's.
+    assert_eq!(
+        problems_of_release_file(&release, &release_additions()),
+        Vec::<String>::new()
+    );
+    for (name, alter, _) in RELEASE_ALTERATIONS {
+        let mut altered = release.clone();
+        alter(&mut altered);
+        assert!(
+            !problems_of_release_file(&altered, &release_additions()).is_empty(),
+            "V05 misses {name} in the release file"
+        );
+    }
+}
+
+#[test]
+fn v05_checks_the_fused_configuration_apart_from_the_list_of_additions() {
+    let release = release_file();
+    for (name, alter, by_the_fused_checks) in RELEASE_ALTERATIONS {
+        if !by_the_fused_checks {
+            continue;
+        }
+        let mut altered = release.clone();
+        alter(&mut altered);
+        // With every key the file sets declared, only the fused configuration's own checks are left.
+        let mut paths = Vec::new();
+        leaves(&altered, "", &mut paths);
+        let declared: Vec<&str> = paths.iter().map(String::as_str).collect();
+        assert!(
+            !problems_of_release_file(&altered, &declared).is_empty(),
+            "the fused configuration's checks miss {name}"
+        );
+    }
+}
+
+#[test]
+fn v05_reads_every_config_of_the_workflow_and_fails_on_one_it_cannot_read() {
+    let base = read_json(&app_dir().join("tauri.conf.json"));
+    let release = r#"{ "bundle": { "externalBin": ["binaries/regia"] } }"#;
+    let loose = r#"{ "app": { "security": { "csp": "default-src *" } } }"#;
+    let files = |name: &str| match name {
+        "a.json" => Some(release.to_owned()),
+        "b.json" | "extra.json" => Some(loose.to_owned()),
+        _ => None,
+    };
+    let check =
+        |workflow: &str| release_config_problems(workflow, &base, &release_additions(), &files);
+    let build = |arguments: &str| {
+        format!("        npx --yes \"$TAURI_CLI\" build --ci {arguments} -- --locked\n")
+    };
+
+    assert_eq!(check(&build("--config a.json")), Vec::<String>::new());
+    assert_eq!(
+        check("npx --yes \"$TAURI_CLI\" build --ci \\\n  --config a.json\n"),
+        Vec::<String>::new()
+    );
+    assert_eq!(check(&build("--config=a.json")), Vec::<String>::new());
+    for (name, workflow) in [
+        ("a file that does not exist", build("--config missing.json")),
+        (
+            "a configuration written inline",
+            build("--config '{\"app\":{}}'"),
+        ),
+        (
+            "a file of the repo that loosens the policy",
+            build("--config=extra.json"),
+        ),
+        (
+            "a second file, found from the workflow",
+            build("--config a.json --config b.json"),
+        ),
+        ("the short flag", build("-c a.json")),
+        (
+            "a build with no tauri build",
+            "run: cargo build --release\n".to_owned(),
+        ),
+        (
+            "TAURI_CONFIG",
+            format!(
+                "env:\n  TAURI_CONFIG: x\nrun: |\n{}",
+                build("--config a.json")
+            ),
+        ),
+        (
+            "a --config that is not tauri's",
+            "npx --yes \"$TAURI_CLI\" build --config a.json -- --config foo\n".to_owned(),
+        ),
+    ] {
+        assert!(!check(&workflow).is_empty(), "V05 misses {name}");
+    }
+
+    let names: Vec<String> = [
+        "tauri.conf.json",
+        "tauri.release.conf.json",
+        "tauri.linux.conf.json",
+        "Tauri.windows.toml",
+        "Cargo.toml",
+        "build.rs",
+    ]
+    .map(str::to_owned)
+    .into();
+    assert_eq!(
+        stray_config_problems(&names, &["tauri.release.conf.json".to_owned()]).len(),
+        2
+    );
+}
+
+/// RFC 7396, appendix A: the merge the check runs is the one the CLI runs.
+#[test]
+fn v05_the_merge_is_json_merge_patch() {
+    let cases = [
+        (json!({"a": "b"}), json!({"a": "c"}), json!({"a": "c"})),
+        (
+            json!({"a": "b"}),
+            json!({"b": "c"}),
+            json!({"a": "b", "b": "c"}),
+        ),
+        (json!({"a": "b"}), json!({"a": null}), json!({})),
+        (
+            json!({"a": "b", "b": "c"}),
+            json!({"a": null}),
+            json!({"b": "c"}),
+        ),
+        (json!({"a": ["b"]}), json!({"a": "c"}), json!({"a": "c"})),
+        (json!({"a": "c"}), json!({"a": ["b"]}), json!({"a": ["b"]})),
+        (
+            json!({"a": {"b": "c"}}),
+            json!({"a": {"b": "d", "c": null}}),
+            json!({"a": {"b": "d"}}),
+        ),
+        (
+            json!({"a": [{"b": "c"}]}),
+            json!({"a": [1]}),
+            json!({"a": [1]}),
+        ),
+        (json!(["a", "b"]), json!(["c", "d"]), json!(["c", "d"])),
+        (json!({"a": "b"}), json!(["c"]), json!(["c"])),
+        (json!({"a": "foo"}), json!(null), json!(null)),
+        (json!({"a": "foo"}), json!("bar"), json!("bar")),
+        (
+            json!({"e": null}),
+            json!({"a": 1}),
+            json!({"e": null, "a": 1}),
+        ),
+        (
+            json!([1, 2]),
+            json!({"a": "b", "c": null}),
+            json!({"a": "b"}),
+        ),
+        (
+            json!({}),
+            json!({"a": {"bb": {"ccc": null}}}),
+            json!({"a": {"bb": {}}}),
+        ),
+    ];
+    for (target, patch, expected) in cases {
+        let mut merged = target.clone();
+        merge_patch(&mut merged, &patch);
+        assert_eq!(merged, expected, "{target} patched with {patch}");
+    }
+    // The real pair: the release file changes the base, so the merge did something.
+    let base = read_json(&app_dir().join("tauri.conf.json"));
+    let mut fused = base.clone();
+    merge_patch(&mut fused, &release_file());
+    assert_ne!(fused, base);
 }
 
 // V08 ----------------------------------------------------------------------------------------------------
