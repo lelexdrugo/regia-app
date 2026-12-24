@@ -99,7 +99,8 @@ fn nothing_is_made_before_the_yes() {
     ] {
         assert!(asked.contains(named), "{named}: {asked}");
     }
-    assert!(!asked.contains("Orca"), "no host on this machine: {asked}");
+    let host = en().message("first-confirm-host");
+    assert!(!asked.contains(&host), "no host on this machine: {asked}");
 
     let yes = Answer::new(true);
     let answer = step(&sessions, &start(), &yes);
@@ -272,9 +273,27 @@ fn a_run_that_stopped_goes_on_from_what_it_made() {
         "the window says it is there"
     );
 
-    // The same words again, a moment later: the ten minutes' rule answers the same idea.
-    step(&sessions, &FirstProjectStep::Look, &yes);
-    assert!(step(&sessions, &start(), &yes).idea.unwrap().again);
+    // Back on the screen, with a list that is late: this app made the project, so nothing is made again, and the start
+    // is refused. The same words, left again a moment later, answer the same idea.
+    let view = step(&sessions, &FirstProjectStep::Look, &yes).view;
+    let desks = fake
+        .calls()
+        .iter()
+        .filter(|call| *call == "make desk")
+        .count();
+    assert_eq!((view.standing, desks), (FirstStanding::Exists, 1));
+    let none = Picks(None, Mutex::default());
+    let asks = Asks {
+        confirm: yes.as_ref(),
+        picker: &none,
+    };
+    let refused = sessions.first_step(&start(), Some("desk"), &asks, &en());
+    assert_eq!(refused.unwrap_err(), en().message("first-unread"));
+    let words = fake.words.lock().unwrap().clone();
+    let again = sessions
+        .leave("desk", &words, true, yes.as_ref(), &en())
+        .unwrap();
+    assert!(again.again);
     assert_eq!(fake.ideas.load(Ordering::SeqCst), 1);
 }
 
@@ -402,7 +421,7 @@ fn a_host_that_does_not_know_the_folder_leaves_the_session_to_the_terminal() {
     );
     assert!(calls[4].starts_with("host claude: "), "{calls:?}");
     assert!(
-        yes.asked.lock().unwrap()[0].contains("in Orca"),
+        yes.asked.lock().unwrap()[0].contains(&en().message("first-confirm-host")),
         "the window says it"
     );
 

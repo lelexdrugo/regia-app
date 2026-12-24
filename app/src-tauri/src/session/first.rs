@@ -177,6 +177,8 @@ pub struct First {
     ready: bool,
     /// What the screen shows, which a yes is about.
     shown: Option<Shown>,
+    /// This run of the app has made the first project and left its idea: there is a project, whatever a late list says.
+    done: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -283,6 +285,9 @@ impl Sessions {
             return Ok(nothing(FirstStanding::DeskUnusable, Some(name)));
         };
         let mut first = lock(&self.first);
+        if first.done {
+            return Ok(nothing(FirstStanding::Exists, Some(name)));
+        }
         let folder = match (&first.chosen, self.machine.home()) {
             (Some(chosen), _) => chosen.clone(),
             (None, Some(home)) => proposed_folder(&home, desk.as_str()),
@@ -416,8 +421,11 @@ impl Sessions {
         ) {
             Err(reason) => Ok(stopped(Some(made), true, reason, warnings)),
             Ok(idea) => {
-                // Done: a new look finds the project on the tracker, and makes nothing.
-                *lock(&self.first) = First::default();
+                // Done: from here on there is a project, also for a tracker's list that does not show it yet.
+                *lock(&self.first) = First {
+                    done: true,
+                    ..First::default()
+                };
                 let shown = Shown {
                     plan: DeskPlan::Complete {
                         number: made.number,
