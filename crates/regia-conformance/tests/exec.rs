@@ -23,8 +23,24 @@ const PROBE: &str = env!("CARGO_BIN_EXE_probe");
 const FAKE_GH: &str = env!("CARGO_BIN_EXE_fake-gh");
 const STORE_PROBE: &str = env!("CARGO_BIN_EXE_store-probe");
 
-/// How long the probe lives in `tree` mode (`LIFE` in `src/bin/probe.rs`).
-const PROBE_LIFE: Duration = Duration::from_secs(120);
+/// The probe's life in `tree` mode while the test measures, with no deadline, how long the grandchild takes to
+/// start: long, because nothing races it there.
+const MEASURE_LIFE: Duration = Duration::from_secs(600);
+
+/// How long that measurement may last before the test fails: not a deadline the grandchild races, only a bound that
+/// keeps a broken probe from hanging the test.
+const MEASURE_LIMIT: Duration = Duration::from_secs(300);
+
+/// The longest deadline an attempt gets.
+const LONGEST_DEADLINE: Duration = Duration::from_secs(600);
+
+/// The probe's life in a run with `deadline`: four times the deadline, so that the deadline is the only way out of
+/// the run, and never under two minutes. A short life would race a starved parent: with a deadline of 2 s and a
+/// life of 8 s, a parent that wakes too late finds the probe ended by itself and the run `Ok`. Two minutes is also
+/// how long a run that ignored its deadline takes to fail the test.
+fn life_with(deadline: Duration) -> Duration {
+    (deadline * 4).max(Duration::from_secs(120))
+}
 
 /// The hostile values of V11.
 const HOSTILE: [&str; 16] = [
@@ -761,39 +777,42 @@ fn the_harness_keeps_the_allow_list_and_ends_a_driven_run() {
 
 /// Rule 6: on the deadline the whole tree dies, grandchild included.
 ///
-/// The probe in `tree` mode does not end before two minutes, far past any deadline here, so the deadline is the
-/// only way out of the run: nothing races it, and the outcome is `TimedOut` or the run is wrong. A run that
-/// ignored the deadline returns when the probe ends, and fails the test then, instead of hanging it until the
-/// job's own limit (#657). Two things in this test did race, on a machine too busy to start two processes inside
-/// the deadline (#648: reproduced by running the test at idle priority beside busy processes):
+/// The probe in `tree` mode lives four times the deadline and never under two minutes ([`life_with`]), so the
+/// deadline is the only way out of the run: nothing races it, and the outcome is `TimedOut` or the run is wrong. A
+/// run that ignored the deadline returns when the probe ends, and fails the test then, instead of hanging it until
+/// the job's own limit (#657). Two things in this test did race, on a machine too busy to start two processes
+/// inside the deadline (#648: reproduced by running the test at idle priority beside busy processes):
 ///
 /// - The grandchild may not have started when the deadline kills the tree, and a fixed deadline lost that race
 ///   on a starved machine even at 32 s. The probe now says when the grandchild has started: it creates its ready
 ///   file after the grandchild's first beat. `regia-exec` counts a deadline from the launch, so the test first
 ///   measures, with no deadline to race, how long the signal takes on the machine as it is, and gives the run
 ///   twice that, and never less than two seconds. An attempt without the signal has nothing to say about the
-///   grandchild and is made again with a deadline twice as long, up to half the probe's life.
+///   grandchild and is made again with a deadline twice as long, up to [`LONGEST_DEADLINE`]. The measurement has no
+///   deadline to race, so its probe lives [`MEASURE_LIFE`] and the test waits for the signal up to
+///   [`MEASURE_LIMIT`], a bound that only keeps it from hanging: half of a fixed two-minute life was too short for
+///   a starved machine (#657, round 2).
 /// - A bound on the elapsed time (the old `< 10 s`) measures how busy the machine is. What the deadline owes
 ///   is not to return early, and that is checked exactly.
 #[test]
 fn a_deadline_kills_the_whole_tree() {
     let dir = scratch("tree");
-    let tree = |beat: &Path, ready: &Path| {
+    let tree = |beat: &Path, ready: &Path, life: Duration| {
         probe_as(Program::Orca)
             .launch(Args::new(), &dir)
             .env("REGIA_PROBE_MODE", "tree")
             .env("REGIA_PROBE_BEAT", beat)
             .env("REGIA_PROBE_READY", ready)
+            .env("REGIA_PROBE_LIFE_MS", life.as_millis().to_string())
     };
     let ready = dir.join("ready-measure");
     let started = Instant::now();
-    let measured =
-        harness::start(tree(&dir.join("beat-measure"), &ready)).expect("the probe starts");
+    let measured = harness::start(tree(&dir.join("beat-measure"), &ready, MEASURE_LIFE))
+        .expect("the probe starts");
     while !ready.exists() {
         assert!(
-            started.elapsed() < PROBE_LIFE / 2,
-            "the grandchild never started, in {:?} with no deadline",
-            PROBE_LIFE / 2
+            started.elapsed() < MEASURE_LIMIT,
+            "the grandchild never started, in {MEASURE_LIMIT:?} with no deadline"
         );
         std::thread::sleep(Duration::from_millis(10));
     }
@@ -805,7 +824,7 @@ fn a_deadline_kills_the_whole_tree() {
         let beat = dir.join(format!("beat-{}", deadline.as_millis()));
         let ready = dir.join(format!("ready-{}", deadline.as_millis()));
         let started = Instant::now();
-        let outcome = tree(&beat, &ready)
+        let outcome = tree(&beat, &ready, life_with(deadline))
             .limits(Limits {
                 timeout: deadline,
                 ..Limits::default()
@@ -823,7 +842,7 @@ fn a_deadline_kills_the_whole_tree() {
             break beat;
         }
         assert!(
-            deadline * 2 <= PROBE_LIFE / 2,
+            deadline * 2 <= LONGEST_DEADLINE,
             "the grandchild never started, in a deadline of {deadline:?} (it took {took:?} with none)"
         );
         deadline *= 2;

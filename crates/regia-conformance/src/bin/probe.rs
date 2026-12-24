@@ -3,9 +3,10 @@
 //! test sets by name, asks for something else:
 //!
 //! - `tree`: start a grandchild in `beat` mode, wait for its first beat, then create the file named by
-//!   `REGIA_PROBE_READY`, the signal that the grandchild runs, and sleep until [`LIFE`] has passed, far past
-//!   any deadline a test gives it: a run that ignored its deadline then returns, and fails its test instead of
-//!   hanging it (#657), and the end of the run kills the grandchild;
+//!   `REGIA_PROBE_READY`, the signal that the grandchild runs, and sleep until its life has passed: the
+//!   milliseconds in `REGIA_PROBE_LIFE_MS`, or [`LIFE`] without it. The test makes the life far longer than any
+//!   deadline it gives: a run that ignored its deadline then returns, and fails its test instead of hanging it
+//!   (#657), and the end of the run kills the grandchild;
 //! - `beat`: append a byte to the file named by `REGIA_PROBE_BEAT` every 50 ms, without end;
 //! - `flood`: write to stdout without end.
 
@@ -19,14 +20,24 @@ use std::time::{Duration, Instant};
 const MODE: &str = "REGIA_PROBE_MODE";
 const BEAT: &str = "REGIA_PROBE_BEAT";
 const READY: &str = "REGIA_PROBE_READY";
+const LIFE_MS: &str = "REGIA_PROBE_LIFE_MS";
 
-/// How long `tree` lives.
+/// How long `tree` lives when `REGIA_PROBE_LIFE_MS` does not say.
 const LIFE: Duration = Duration::from_secs(120);
+
+/// The life of `tree`: `REGIA_PROBE_LIFE_MS`, or [`LIFE`].
+fn life() -> Duration {
+    std::env::var(LIFE_MS)
+        .ok()
+        .and_then(|ms| ms.parse().ok())
+        .map_or(LIFE, Duration::from_millis)
+}
 
 fn main() {
     match std::env::var(MODE).unwrap_or_default().as_str() {
         "tree" => {
             let born = Instant::now();
+            let life = life();
             let exe = std::env::current_exe().expect("own path");
             let beat = std::env::var_os(BEAT).expect("REGIA_PROBE_BEAT");
             let ready = std::env::var_os(READY).expect("REGIA_PROBE_READY");
@@ -37,13 +48,13 @@ fn main() {
             )
             .expect("the grandchild starts");
             let beaten = || Path::new(&beat).metadata().is_ok_and(|beat| beat.len() > 0);
-            while !beaten() && born.elapsed() < LIFE {
+            while !beaten() && born.elapsed() < life {
                 std::thread::sleep(Duration::from_millis(10));
             }
             if beaten() {
                 std::fs::write(&ready, b"").expect("the signal");
             }
-            std::thread::sleep(LIFE.saturating_sub(born.elapsed()));
+            std::thread::sleep(life.saturating_sub(born.elapsed()));
         }
         "beat" => {
             let path = std::env::var_os(BEAT).expect("REGIA_PROBE_BEAT");
