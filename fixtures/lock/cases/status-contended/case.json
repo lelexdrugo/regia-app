@@ -1,0 +1,17 @@
+{
+  "_note": "Synthetic. Another process holds a write transaction on the state database beyond the wait: lock status fails closed, busy and unreadable, with exit 0.",
+  "args": [
+    "lock",
+    "status",
+    "alpha",
+    "--json"
+  ],
+  "python": [
+    "--json",
+    "lock",
+    "stato",
+    "alpha"
+  ],
+  "state_after": true,
+  "database_held": true
+}

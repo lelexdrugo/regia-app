@@ -5,7 +5,9 @@
 //! its calls to `gh`, reads included. The prototype is not modified and the real
 //! tracker is never read: a scenario's URLs must come back, or
 //! recording stops, and so does an exit code other than the case's or an argv other than the one it
-//! expects. `--family` records only the families named, so a slice leaves the others' files alone.
+//! expects. Nothing of the machine is kept: a traceback is stored without its frames, and recording
+//! stops before it writes any other absolute path ([`recording`]). `--family` records only the families
+//! named, so a slice leaves the others' files alone.
 //!
 //!     cargo run -p regia-conformance --bin record -- --dossier <path> [--python <interpreter>] [--family <name>]…
 
@@ -15,9 +17,10 @@ use std::path::{Path, PathBuf};
 
 use regia_conformance::{
     Case, FIXTURE_NOW, FIXTURE_TODAY, SYNTHETIC_URLS, dossier_after, fixed_now_driver,
-    fixture_for_python, fixtures_dir, foreign_urls, foreign_urls_in_tree, git_double_env, lf,
-    log_var, place_args, placed_responses, prepare_case_state, prepare_dossier, read_json,
-    state_rows, unplace_json, unplace_text, writes_of_run, written_files,
+    fixture_for_python, fixtures_dir, foreign_urls, foreign_urls_in_tree, git_double_env,
+    hold_database, lf, log_var, place_args, placed_responses, prepare_case_state, prepare_dossier,
+    read_json, recording, release_database, state_rows, unplace_json, unplace_text, workspace_root,
+    writes_of_run, written_files,
 };
 use regia_core::{TrackerBinding, TrackerConfigV1};
 use regia_exec::git::{self, CommitField};
@@ -527,10 +530,23 @@ fn git_output(dossier: &Path, args: Args) -> String {
     String::from_utf8_lossy(&output.stdout).trim().to_owned()
 }
 
-fn write_json(path: &Path, value: &Value) {
-    let text = serde_json::to_string_pretty(value).expect("json");
-    fs::write(path, format!("{text}\n"))
-        .unwrap_or_else(|error| panic!("{}: {error}", path.display()));
+fn json_text(value: &Value) -> String {
+    format!("{}\n", serde_json::to_string_pretty(value).expect("json"))
+}
+
+/// Stops the recording if `content`, the file `name` of a case, holds a path of the machine.
+fn refuse_machine_paths(name: &str, content: &str, machine: &[PathBuf]) {
+    let found = recording::machine_paths_in_content(content, machine);
+    assert!(
+        found.is_empty(),
+        "{name}: would hold a path of the machine {found:?}"
+    );
+}
+
+fn write_json(path: &Path, value: &Value, machine: &[PathBuf]) {
+    let text = json_text(value);
+    refuse_machine_paths(&path.display().to_string(), &text, machine);
+    replace(path, Some(&text));
 }
 
 fn main() {
@@ -571,6 +587,13 @@ fn main() {
     let driver = fixed_now_driver().display().to_string();
     let script = prototype.script.display().to_string();
     let owner_url = format!("https://github.com/{}/", config.owner);
+    // The folders no file may name, whatever their root: the home, this workspace and the prototype's.
+    let machine: Vec<PathBuf> = [std::env::var_os("USERPROFILE"), std::env::var_os("HOME")]
+        .into_iter()
+        .flatten()
+        .map(PathBuf::from)
+        .chain([workspace_root(), dossier.clone()])
+        .collect();
 
     let mut families = BTreeSet::new();
     let cases: Vec<Case> = Case::all()
@@ -586,6 +609,7 @@ fn main() {
         write_json(
             &case.responses_path(),
             &case_responses(&case, &config, &binding),
+            &machine,
         );
 
         let state = prepare_case_state(&format!("record-{}", case.name), &case);
@@ -651,7 +675,11 @@ fn main() {
                 launch = launch.env(&name, value);
             }
         }
+        let holder = case.spec.database_held.then(|| hold_database(&state));
         let output = launch.run().expect("run the prototype");
+        if let Some(holder) = holder {
+            release_database(holder);
+        }
         let stderr = String::from_utf8_lossy(&output.stderr).into_owned();
         assert_eq!(
             output.status.code(),
@@ -667,6 +695,9 @@ fn main() {
             "{}: the fake gh was not called",
             case.name
         );
+        // A traceback names the machine's folders and the prototype's lines: kept in its one form.
+        let stderr = recording::without_traceback(&stderr)
+            .unwrap_or_else(|error| panic!("{}: {error}: {stderr}", case.name));
         // A write can name the dossier's folder too: the registry of a project new is one.
         let writes: Vec<Value> = match &folder {
             Some(folder) => writes_of_run(&state)
@@ -703,30 +734,6 @@ fn main() {
             ),
             None => (parsed, text, stderr),
         };
-        replace(&case.dir.join("python.it.json"), parsed);
-        replace_text(
-            &case.dir.join("python.it.txt"),
-            (!json).then(|| lf(&text)).as_deref(),
-        );
-        replace_text(
-            &case.dir.join("python.it.stderr.txt"),
-            Some(lf(&stderr)).filter(|text| !text.is_empty()).as_deref(),
-        );
-        replace(
-            &case.dir.join("calls.json"),
-            (!writes.is_empty()).then(|| Value::Array(writes.clone())),
-        );
-        replace(
-            &case.dir.join("dossier.json"),
-            case.spec
-                .dossier
-                .as_ref()
-                .and_then(|spec| dossier_after(&state, spec)),
-        );
-        replace(
-            &case.dir.join("state.json"),
-            case.spec.state_after.then(|| state_rows(&state)),
-        );
         let written = (!case.spec.written.is_empty()).then(|| {
             let folder = folder
                 .as_ref()
@@ -739,23 +746,57 @@ fn main() {
             );
             files
         });
-        replace(&case.dir.join("written.json"), written);
-        replace(
-            &case.dir.join("tracker_after.json"),
-            case.spec.tracker_after.then(|| {
-                let path = state.join("tracker.json");
-                Value::String(
-                    fs::read_to_string(&path)
-                        .unwrap_or_else(|error| panic!("{}: {error}", path.display())),
-                )
-            }),
-        );
-        replace(
-            &case.dir.join("gh_calls.json"),
-            case.spec
-                .gh_calls
-                .then(|| json!(calls.lines().collect::<Vec<_>>())),
-        );
+        let tracker_after = case.spec.tracker_after.then(|| {
+            let path = state.join("tracker.json");
+            Value::String(
+                fs::read_to_string(&path)
+                    .unwrap_or_else(|error| panic!("{}: {error}", path.display())),
+            )
+        });
+        // Everything the case is about to keep, checked whole before any of it is written.
+        let files = [
+            ("python.it.json", parsed.as_ref().map(json_text)),
+            ("python.it.txt", (!json).then(|| lf(&text))),
+            (
+                "python.it.stderr.txt",
+                Some(lf(&stderr)).filter(|text| !text.is_empty()),
+            ),
+            (
+                "calls.json",
+                (!writes.is_empty()).then(|| json_text(&Value::Array(writes.clone()))),
+            ),
+            (
+                "dossier.json",
+                case.spec
+                    .dossier
+                    .as_ref()
+                    .and_then(|spec| dossier_after(&state, spec))
+                    .as_ref()
+                    .map(json_text),
+            ),
+            (
+                "state.json",
+                case.spec
+                    .state_after
+                    .then(|| json_text(&state_rows(&state))),
+            ),
+            ("written.json", written.as_ref().map(json_text)),
+            ("tracker_after.json", tracker_after.as_ref().map(json_text)),
+            (
+                "gh_calls.json",
+                case.spec
+                    .gh_calls
+                    .then(|| json_text(&json!(calls.lines().collect::<Vec<_>>()))),
+            ),
+        ];
+        for (name, content) in &files {
+            if let Some(content) = content {
+                refuse_machine_paths(&format!("{}: {name}", case.name), content, &machine);
+            }
+        }
+        for (name, content) in files {
+            replace(&case.dir.join(name), content.as_deref());
+        }
         // What the case keeps on disk, its inputs too: a scenario's title that no output prints is in the
         // responses, and goes wherever the repo goes.
         let held = foreign_urls_in_tree(&case.dir, &[URL_PREFIX, &owner_url])
@@ -763,6 +804,13 @@ fn main() {
         assert!(
             held.is_empty(),
             "{}: holds a foreign URL {held:?}",
+            case.name
+        );
+        let paths = recording::machine_paths_in_tree(&case.dir, &machine)
+            .unwrap_or_else(|error| panic!("{}: {error}", case.name));
+        assert!(
+            paths.is_empty(),
+            "{}: holds a path of the machine {paths:?}",
             case.name
         );
         println!(
@@ -787,7 +835,7 @@ fn main() {
         "now": FIXTURE_NOW,
     });
     for family in families {
-        write_json(&family.join("RECORDED.json"), &recorded);
+        write_json(&family.join("RECORDED.json"), &recorded, &machine);
         // The whole family, its scenarios and RECORDED.json too: the cases were scanned one by one above.
         let held = foreign_urls_in_tree(&family, &SYNTHETIC_URLS)
             .unwrap_or_else(|error| panic!("{error}"));
@@ -796,28 +844,25 @@ fn main() {
             "{}: holds a foreign URL {held:?}",
             family.display()
         );
+        let paths = recording::machine_paths_in_tree(&family, &machine)
+            .unwrap_or_else(|error| panic!("{error}"));
+        assert!(
+            paths.is_empty(),
+            "{}: holds a path of the machine {paths:?}",
+            family.display()
+        );
     }
 }
 
-/// `value` as the file's content, or no file: a recording leaves nothing of the previous one.
-fn replace(path: &Path, value: Option<Value>) {
-    match value {
-        Some(value) => write_json(path, &value),
-        None => remove(path),
-    }
-}
-
-fn replace_text(path: &Path, text: Option<&str>) {
+/// `text` as the file's content, or no file: a recording leaves nothing of the previous one.
+fn replace(path: &Path, text: Option<&str>) {
     match text {
         Some(text) => {
             fs::write(path, text).unwrap_or_else(|error| panic!("{}: {error}", path.display()))
         }
-        None => remove(path),
-    }
-}
-
-fn remove(path: &Path) {
-    if path.exists() {
-        fs::remove_file(path).unwrap_or_else(|error| panic!("{}: {error}", path.display()));
+        None if path.exists() => {
+            fs::remove_file(path).unwrap_or_else(|error| panic!("{}: {error}", path.display()));
+        }
+        None => {}
     }
 }
