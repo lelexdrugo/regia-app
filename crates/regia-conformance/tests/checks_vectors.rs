@@ -481,7 +481,7 @@ fn port(name: &str, args: &Value, file: &str, index: usize) -> Value {
             let product_exists: Vec<_> = product_paths.iter().map(|paths| move |path: &str| paths.contains(path)).collect();
             let products: Vec<ProductHarness> = product_values.iter().zip(&product_exists).map(|(product, exists)| product_harness(product, exists)).collect();
             let harness_inputs = (!harness.is_null()).then(|| HarnessInputs {
-                dossier: (!dossier.is_null()).then(|| DossierHarness { agents: dossier_agents.as_deref(), claude: dossier_claude.as_deref(), exists: &dossier_exists }),
+                dossier: (!dossier.is_null()).then_some(DossierHarness { agents: dossier_agents.as_deref(), claude: dossier_claude.as_deref(), exists: &dossier_exists }),
                 products: &products,
             });
             let inputs = ProjectInputs {
