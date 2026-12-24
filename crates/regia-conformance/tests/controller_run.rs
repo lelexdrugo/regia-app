@@ -232,11 +232,10 @@ impl Fixture {
         fs::create_dir_all(&probes).unwrap();
         let probe = bin_dir().join(format!("probe{}", std::env::consts::EXE_SUFFIX));
         for program in ["claude", "codex", "orca"] {
-            fs::copy(
+            regia_conformance::place_fake(
                 &probe,
-                probes.join(format!("{program}{}", std::env::consts::EXE_SUFFIX)),
-            )
-            .unwrap();
+                &probes.join(format!("{program}{}", std::env::consts::EXE_SUFFIX)),
+            );
         }
         let (orca, orca_log) = fake_orca(&run);
         Fixture {
