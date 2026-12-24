@@ -376,7 +376,16 @@ fn what_the_file_refuses_and_what_it_reads() {
     );
     assert_eq!(
         refused("[budget]\ndrain = \"on\"\n"),
-        "`budget.drain` is on or off: '\"on\"'"
+        "`budget.drain` is true or false: \"on\""
+    );
+    // A broken section of the checks drops the budget's too: the file never applies in half.
+    let half = Policy::of_files(
+        None,
+        &text("[budget]\nautomatic_max_pct = 60\n\n[checks]\ninbox_days = 0\n"),
+    );
+    assert_eq!(
+        (half.automatic_max_pct, half.user.map(|user| user.status)),
+        (75.0, Some(UserStatus::Unreadable))
     );
     assert_eq!(
         refused("[checks]\ninbox_days = 0\n"),

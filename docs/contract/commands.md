@@ -629,7 +629,7 @@ and `new_per_week` (whole numbers, at least 1) and `drain` (`true` or `false`); 
 (see `check`). A key it leaves out keeps the default. The layers, from the bottom: the defaults; the dossier's file
 while the prototype is here, which replaces them whole, or else the user's file, key by key; the override, until it
 expires. While the prototype is here the user's file is not applied. The file is refused whole, and the defaults
-apply in full, when it is not UTF-8 or not TOML, has a section or key it does not have, a value of the wrong type or
+apply in full, when it is not UTF-8 or not TOML, has an unknown section or key, a value of the wrong type or
 out of range, a backfill above the automatic threshold (its values over the defaults: `automatic_max_pct = 40`
 alone is refused, the default backfill being 50), or when the system does not let it be read; then `reason` says why,
 naming no folder. No command stops for it, and an absent file changes no output.

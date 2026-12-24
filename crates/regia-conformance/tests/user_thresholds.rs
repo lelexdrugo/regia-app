@@ -534,6 +534,17 @@ fn the_user_s_thresholds_are_read_alike_by_every_program() {
         (&json!("file"), &json!("default"))
     );
     assert_eq!(started["motivo"], "pronti", "{started}");
+    // A file that does not read gives the precheck the defaults, and its line says why.
+    let unread = decision("user-thresholds-decision-folder", User::Folder);
+    let why = unread["payload"]["politica_motivo"]
+        .as_str()
+        .unwrap_or_default();
+    assert!(
+        unread["payload"]["politica"] == "default"
+            && unread["motivo"] == "pronti"
+            && why.starts_with("the file does not read: "),
+        "{unread}"
+    );
     if cfg!(target_os = "macos") {
         assert_eq!(stopped["motivo"], "pronti", "{stopped}");
     } else {
