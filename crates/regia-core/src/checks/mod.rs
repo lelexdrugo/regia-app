@@ -8,6 +8,7 @@
 mod dispatches;
 mod paths;
 mod remaining;
+mod reports;
 mod state;
 mod tracker;
 
@@ -32,6 +33,7 @@ pub use remaining::{
     classify_destination, closed_issues_needed, read_reconciliations, read_report,
     remaining_unreconciled,
 };
+pub use reports::{report_fields, report_fields_from};
 pub use state::{open_questions, segments, state_lines_removed, state_without_issue};
 pub use tracker::{
     CommentedIssue, approved_never_started, comment_role, comments_after_close,
@@ -53,6 +55,7 @@ struct Format {
     why: BTreeMap<String, String>,
     thresholds_reasons: BTreeMap<String, String>,
     warnings: BTreeMap<String, String>,
+    report_fields: reports::ReportFields,
 }
 
 /// The files a check reads, relative to a project's folder; the thresholds' file, to the prototype's.
@@ -227,12 +230,13 @@ pub enum CheckId {
     InProgressStalled,
     ProjectField,
     AbsolutePath,
+    ReportFields,
     DecisionsOverCap,
     DispatchOutOfScope,
 }
 
 impl CheckId {
-    pub const ALL: [CheckId; 13] = [
+    pub const ALL: [CheckId; 14] = [
         CheckId::StateWithoutIssue,
         CheckId::StateLinesRemoved,
         CheckId::OpenQuestionsWithoutIssue,
@@ -244,6 +248,7 @@ impl CheckId {
         CheckId::InProgressStalled,
         CheckId::ProjectField,
         CheckId::AbsolutePath,
+        CheckId::ReportFields,
         CheckId::DecisionsOverCap,
         CheckId::DispatchOutOfScope,
     ];
@@ -262,6 +267,7 @@ impl CheckId {
             CheckId::InProgressStalled => "in-progress-stalled",
             CheckId::ProjectField => "project-field",
             CheckId::AbsolutePath => "absolute-path",
+            CheckId::ReportFields => "report-fields",
             CheckId::DecisionsOverCap => "decisions-over-cap",
             CheckId::DispatchOutOfScope => "dispatch-out-of-scope",
         }
@@ -810,6 +816,8 @@ pub fn check_project(
             project,
             None,
         ));
+        // The same reports: the date of `report-fields` is later, so they hold all of them.
+        out.extend(report_fields(absolute.reports, project, None));
     }
     if let Some(state) = inputs.state {
         out.extend(state_without_issue(

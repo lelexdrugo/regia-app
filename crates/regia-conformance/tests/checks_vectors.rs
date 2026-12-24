@@ -281,8 +281,7 @@ fn thresholds(value: &Value) -> Thresholds {
 
 /// The checks of #894 not yet ported, by the contract's id: their findings are left out of the prototype's answers
 /// until each is ported, one at a time, and this list is empty.
-const PENDING: [&str; 6] = [
-    "report-fields",
+const PENDING: [&str; 5] = [
     "credential-in-evidence",
     "harness-missing",
     "harness-claude-md",
@@ -393,7 +392,8 @@ fn port(name: &str, args: &Value, file: &str, index: usize) -> Value {
         }
         "data_roma" => checks::rome_date(args["s"].as_str()).map_or(Value::Null, |date| json!({"$date": date.format("%Y-%m-%d").to_string()})),
         // Not yet ported (`PENDING`).
-        "report_campi" | "credenziale_in_prove" | "harness_dossier" | "harness_prodotto" => json!([]),
+        "credenziale_in_prove" | "harness_dossier" | "harness_prodotto" => json!([]),
+        "report_campi" => findings(&checks::report_fields(&texts(&args["report"]), &s("progetto"), args["dal"].as_str())),
         "controlla_progetto" => {
             let issues: Option<Vec<Task>> = args["issues"].as_array().map(|items| items.iter().map(task).collect());
             let comments = (!args["commenti"].is_null()).then(|| commented(&args["commenti"]));

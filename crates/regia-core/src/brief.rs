@@ -33,8 +33,7 @@ pub const CODEX_TOKEN: &str = "codex_token";
 /// section of the commitments outside the tracker lacks their findings, so the brief names each in
 /// [`Brief::not_ported`] as `outside_tracker:<id>`. The ids are ratified, in section 10.4 of the dossier's map of
 /// names.
-pub const CHECKS_NOT_PORTED: [&str; 6] = [
-    "report-fields",
+pub const CHECKS_NOT_PORTED: [&str; 5] = [
     "credential-in-evidence",
     "harness-missing",
     "harness-claude-md",
@@ -510,16 +509,15 @@ mod tests {
         );
     }
 
-    /// The brief names the six checks it does not run, in the prototype's order, as `outside_tracker:<id>`; the
-    /// check of the dispatches out of scope runs, and is not among them.
+    /// The brief names the checks it does not run, as `outside_tracker:<id>`, and none it runs.
     #[test]
     fn the_checks_not_ported_are_declared() {
         let declared = not_ported();
-        assert_eq!(declared.len(), 6);
-        assert_eq!(declared[0], "outside_tracker:report-fields");
-        assert_eq!(declared[5], "outside_tracker:harness-stale");
-        let run = format!("{OUTSIDE_TRACKER}:{}", CheckId::DispatchOutOfScope.id());
-        assert!(!declared.contains(&run), "{declared:?}");
+        assert_eq!(declared.len(), CHECKS_NOT_PORTED.len());
+        for check in CheckId::ALL {
+            let run = format!("{OUTSIDE_TRACKER}:{}", check.id());
+            assert!(!declared.contains(&run), "{declared:?}");
+        }
     }
 
     #[test]

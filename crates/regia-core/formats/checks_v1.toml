@@ -102,6 +102,9 @@ other_entry = '^[-*+][{s}]'
 end = '''[^{s}`'"<>|*?()\[\]{},;]*'''
 absolute = '(?<![{w}/\\])[A-Za-z]:[\\/]{end}|(?<![{w}/.~:$%>}\-])/(?:[A-Za-z]|home|Users|tmp|var|mnt|opt)/{end}|(?<![{w}\\])\\\\[{w}.$-]+\\{end}'
 bare_root = '^(?:[A-Za-z]:[\\/]?|/(?:[A-Za-z]|home|Users|tmp|var|mnt|opt)/?|\\\\[{w}.$-]+\\?)$'
+# `report-campi`: a key of the first level of a report's front matter, and a name dated as a report's.
+report_key = '^([A-Za-z_][{w}-]*):(?:[ \t]+(.*))?\n?$'
+report_date = '^\d{4}-\d{2}-\d{2}'
 
 # The sentences of the findings. `{name}` is a value the check fills in.
 [why]
@@ -143,7 +146,51 @@ open_fence_text = "recinzione aperta"
 open_fence = "recinzione mai chiusa: il resto del file non è controllato"
 over_cap_text = "{path} ha {count} caratteri"
 over_cap = "supera il tetto di {cap}: `regia compatta-decisioni --progetto {project}` sposta le voci più vecchie in un archivio"
+unreadable_text = "frontmatter illeggibile"
+front_matter_missing = "manca il frontmatter (il file non comincia con «---»)"
+front_matter_unclosed = "il frontmatter non si chiude (manca la seconda riga «---»)"
+yaml_not_a_key = "YAML non valido: la riga {n} non è «chiave: valore»"
+yaml_indented = "YAML non valido: la riga {n} è indentata prima di ogni chiave"
+yaml_repeated = "YAML non valido: la chiave «{key}» è ripetuta (righe {first} e {line})"
+yaml_field = "YAML non valido: «{key}» (riga {line}): {error}"
+yaml_item = "YAML non valido: un elemento di «{key}» (riga {line}): {error}"
+yaml_escape = "sequenza di escape non valida fra virgolette doppie (un percorso di Windows va fra apici o con `/`)"
+yaml_unclosed = "virgolette non chiuse"
+yaml_after_quote = "testo dopo la virgoletta di chiusura"
+yaml_brackets = "parentesi non chiuse"
+yaml_reserved = "carattere riservato a inizio valore"
+yaml_colon = "«: » dentro un valore non quotato (va fra virgolette)"
+missing_text = "manca «{field}»"
+always = "campo obbligatorio di ogni report (contratti.md, «Report del worker»)"
+outcome_hint = " (c'è `esito:`: il campo si chiama `tipo`)"
+type_not_allowed_text = "«tipo: {value}» non ammesso"
+allowed = "ammessi: {values}"
+of_type = "campo obbligatorio di un report `{kind}`"
+remaining_hint = " (con `resta: nessuno` se non resta nulla)"
+stop_reason_not_allowed_text = "«stop_reason: {value}» non ammesso"
 dispatch_out_of_scope = "Dispatch di Orca in_progress da {age} giorni (soglia {days}), senza «regia #N» nel titolo: lo chiude il titolare, o il passo solo su sua conferma"
+
+# `report-campi`: the fields of the worker's report (contratti.md, «Report del worker»), in the reports whose name is
+# dated from `from` (a constant of the prototype, not a threshold): those of every report, `always`, the type first;
+# those of each type; the types and the stop reasons allowed; the values that count as none; and what may follow a
+# backslash between double quotes (YAML 1.1), `x`, `u` and `U` with two, four and eight hexadecimal digits.
+[report_fields]
+from = "2026-11-26"
+types = ["done", "gate", "proposal", "failed"]
+stop_reasons = ["runtime_error", "blocked", "budget_exhausted", "falsified", "stop_rule", "no_viable_branch", "decision_needed", "objective_met", "other"]
+always = ["tipo", "task", "riassunto", "round", "sottoagenti"]
+type_field = "tipo"
+outcome_field = "esito"
+stop_reason = "stop_reason"
+remaining = "resta"
+empty = ["", "null", "~", "[]", "{}"]
+valid_escapes = "0abt\tnvfre \"/\\N_LPxuU"
+
+[report_fields.by_type]
+done = ["resta"]
+gate = ["stop_reason", "domanda", "opzioni", "consiglio", "se_silenzio"]
+failed = ["stop_reason", "causa", "ripresa"]
+proposal = ["relazione", "bozza_spec"]
 
 # The thresholds' file, when its values do not apply.
 [thresholds_reasons]
