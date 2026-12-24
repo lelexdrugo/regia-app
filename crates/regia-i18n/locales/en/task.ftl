@@ -32,3 +32,13 @@ task-parent-already = is already a sub-issue of #{ $parent }
 task-parent-set = is now a sub-issue of #{ $parent }
 task-moved-from = project { $project }
 task-moved-parent = sub-issue of #{ $parent }
+
+## `task new`, `task parent`, `task move`, when the parent has from 90 to 99 sub-issues before the write: a warning on
+## stderr, and the command goes on. `warning: #<parent> has <count> sub-issues of <cap> (GitHub's cap): <tail>`, the
+## tail naming the command that frees room when it runs on this machine, else saying that the closed ones count.
+
+task-cap-warning = warning:
+task-cap-count = has { $count } sub-issues
+task-cap-of = of { $cap } (GitHub's cap)
+task-cap-archive = free room with `{ $command }`
+task-cap-no-archive = the closed ones count too: choose another parent soon

@@ -1,0 +1,28 @@
+{
+  "_note": "Synthetic (#920). #6 is a sub-issue of #5 already, and #5 has 95 sub-issues: nothing is done, with no count of #5's sub-issues and so no warning.",
+  "scenario": "tracker",
+  "args": [
+    "task",
+    "parent",
+    "6",
+    "5"
+  ],
+  "python": [
+    "task",
+    "padre",
+    "6",
+    "5"
+  ],
+  "gh_calls": true,
+  "gh": {
+    "issues": {
+      "5": {
+        "id": "ISSUE_5",
+        "state": "OPEN",
+        "subIssues": {
+          "totalCount": 95
+        }
+      }
+    }
+  }
+}

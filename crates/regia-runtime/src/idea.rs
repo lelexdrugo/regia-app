@@ -13,20 +13,19 @@ use std::io::Write as _;
 use std::path::{Path, PathBuf};
 
 use regia_core::{
-    ConfigFile, FieldError, Maturity, Mirror, Registry, Status, Task, Tracker, TrackerBinding,
-    TrackerConfigV1, TrackerError, TrackerLabels, V1Error, config_file, created_issue_number,
+    ConfigFile, FieldError, Maturity, Mirror, ParentFull, ParentRoom, Registry, Status, Task,
+    Tracker, TrackerBinding, TrackerConfigV1, TrackerError, TrackerLabels, V1Error,
+    archive_children_command, config_file, created_issue_number,
 };
+use regia_exec::{Pin, Program};
 use regia_github::GhTracker;
-use regia_identity::{config_dir, state_dir};
+use regia_identity::{BIN_NAME, config_dir, state_dir};
 
 /// The most the owner's words may weigh, in bytes: well under GitHub's cap on a body.
 pub const MAX_IDEA_BYTES: usize = 16 * 1024;
 
 /// The most a title takes from the first line, in characters.
 pub const TITLE_CHARS: usize = 80;
-
-/// The sub-issues GitHub lets an issue have, closed ones included, as the CLI counts them.
-const SUB_ISSUE_CAP: u64 = 100;
 
 #[derive(Debug, thiserror::Error)]
 pub enum IdeaError {
@@ -41,10 +40,9 @@ pub enum IdeaError {
     TooLong,
     #[error("unknown project '{0}': create it with `project new`")]
     UnknownProject(String),
-    #[error(
-        "#{parent} has {count} sub-issues already, GitHub's cap ({SUB_ISSUE_CAP}): choose another parent; nothing was changed"
-    )]
-    ParentFull { parent: u64, count: u64 },
+    /// The Objective is at GitHub's cap of sub-issues: the words of the CLI's refusal (`regia_core::sub_issues`).
+    #[error(transparent)]
+    ParentFull(#[from] ParentFull),
     /// The issue exists: what failed came after it, and it is not created again. The folder of its project, as for
     /// [`Left::folder`], so a session can still open on it.
     #[error("#{number} was created, then: {reason}")]
@@ -183,6 +181,16 @@ fn not_found(number: u64) -> TrackerError {
     TrackerError::Refused(format!("issue #{number} not found"))
 }
 
+/// The command that frees room under a full `parent`, if it runs on this machine, as the CLI decides it: the
+/// prototype's entry point in the dossier (`tools/regia.py`, which the facade looks for) and an interpreter for it.
+/// This crate does not depend on the facade, so the two conditions are repeated here.
+fn archive_children(parent: u64) -> Option<String> {
+    let dossier = crate::dossier_dir()?;
+    let runs =
+        dossier.join("tools").join("regia.py").is_file() && Pin::resolve(Program::Python).is_ok();
+    runs.then(|| archive_children_command(BIN_NAME, parent))
+}
+
 /// The idea on `tracker`, call for call as the CLI's `task new --project <project> --title <title> --body <text>`.
 /// `file` is where the mirror writes the field's ids back.
 ///
@@ -209,8 +217,13 @@ pub fn leave_on(
     let count = tracker
         .sub_issue_count(parent)?
         .ok_or_else(|| not_found(parent))?;
-    if count >= SUB_ISSUE_CAP {
-        return Err(IdeaError::ParentFull { parent, count });
+    if ParentRoom::of(count) == ParentRoom::Full {
+        return Err(ParentFull {
+            parent,
+            count,
+            archive: archive_children(parent),
+        }
+        .into());
     }
     let names = TrackerLabels::new(tracker);
     let labels = [

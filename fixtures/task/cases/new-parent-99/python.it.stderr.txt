@@ -1,0 +1,2 @@
+avviso: #1 ha 99 sotto-issue su 100 (il tetto di GitHub): libera posti con `regia task archivia-figli --padre 1`
+avviso: campo «Progetto» non scritto (il campo «Progetto» non è in tracker.json (progetto_field_id, progetto_options)); l'etichetta progetto:alpha resta la fonte, `regia progetto riempi` lo riallinea

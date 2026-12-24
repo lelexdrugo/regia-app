@@ -1,0 +1,49 @@
+{
+  "_note": "Synthetic (#920). A task of alpha under its Objective #1, which has 90 sub-issues before the write: from 90 to 99: a warning on stderr with the count before the write, and the command goes on. tracker.json has no field «Progetto», so its mirror is a warning on stderr.",
+  "scenario": "tracker",
+  "args": [
+    "task",
+    "new",
+    "--project",
+    "alpha",
+    "--title",
+    "a task near the cap"
+  ],
+  "python": [
+    "task",
+    "new",
+    "--progetto",
+    "alpha",
+    "--titolo",
+    "a task near the cap"
+  ],
+  "gh_calls": true,
+  "gh": {
+    "cli": {
+      "issue create": "https://tracker.invalid/issues/9\n"
+    },
+    "issues": {
+      "1": {
+        "id": "ISSUE_1",
+        "state": "OPEN",
+        "subIssues": {
+          "totalCount": 90
+        }
+      },
+      "9": {
+        "id": "ISSUE_9",
+        "state": "OPEN",
+        "subIssues": {
+          "totalCount": 0
+        }
+      }
+    },
+    "nodes": {
+      "ISSUE_9": {
+        "projectItems": {
+          "nodes": []
+        }
+      }
+    }
+  }
+}

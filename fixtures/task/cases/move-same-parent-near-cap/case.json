@@ -1,0 +1,34 @@
+{
+  "_note": "Synthetic (#920). #6 from alpha to beta under #5, its parent already, which has 95 sub-issues: no count of #5's sub-issues and so no warning; the labels change, and no addSubIssue. The mirror of the field is a warning on stderr.",
+  "scenario": "tracker",
+  "args": [
+    "task",
+    "move",
+    "6",
+    "--project",
+    "beta",
+    "--parent",
+    "5"
+  ],
+  "python": [
+    "task",
+    "sposta",
+    "6",
+    "--progetto",
+    "beta",
+    "--padre",
+    "5"
+  ],
+  "gh_calls": true,
+  "gh": {
+    "issues": {
+      "5": {
+        "id": "ISSUE_5",
+        "state": "OPEN",
+        "subIssues": {
+          "totalCount": 95
+        }
+      }
+    }
+  }
+}

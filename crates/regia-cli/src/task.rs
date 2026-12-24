@@ -19,12 +19,15 @@ use std::time::Duration;
 use clap::Parser;
 use clap::builder::PossibleValuesParser;
 use regia_core::{
-    FieldIds, IssueState, Maturity, SignatureRole, Status, Task, Tracker, TrackerBinding,
-    TrackerConfigV1, TrackerError, TrackerLabels, comment_id, created_issue_number,
-    project_of_labels, sign,
+    FieldIds, IssueState, Maturity, ParentFull, ParentRoom, SUB_ISSUE_CAP, SignatureRole, Status,
+    Task, Tracker, TrackerBinding, TrackerConfigV1, TrackerError, TrackerLabels,
+    archive_children_command, comment_id, created_issue_number, project_of_labels, sign,
 };
+use regia_facade::PythonPrototype;
 use regia_github::GhTracker;
 use regia_i18n::Catalog;
+use regia_identity::{BIN_NAME, env_var};
+use regia_runtime::dossier_dir;
 use serde_json::json;
 
 use crate::clock::Clock;
@@ -244,7 +247,7 @@ fn parent(args: &ParentArgs, catalog: &Catalog) -> Result<u8, String> {
         );
         return Ok(0);
     }
-    check_parent_cap(&tracker, parent, current)?;
+    check_parent_cap(&tracker, parent, current, catalog)?;
     link_sub_issue(&tracker, parent, number, true)?;
     println!(
         "#{number} {}",
@@ -284,7 +287,7 @@ fn move_task(args: &MoveArgs, catalog: &Catalog) -> Result<u8, String> {
         None => objective.number,
     };
     let old = task.project.clone();
-    check_parent_cap(&tracker, parent, task.parent)?;
+    check_parent_cap(&tracker, parent, task.parent, catalog)?;
     let remove = old
         .as_deref()
         .filter(|old| !old.is_empty() && *old != project)
@@ -474,15 +477,14 @@ fn link_sub_issue(
         .map_err(tracker_error)
 }
 
-/// The sub-issues GitHub lets an issue have, closed ones included (#505 of the dossier).
-const SUB_ISSUE_CAP: u64 = 100;
-
-/// An error if `parent` is at the cap of sub-issues, before any write. The parent the issue has already
-/// adds no child, and is not counted.
+/// An error if `parent` is at GitHub's cap of sub-issues, before any write; from the warning's count on, a warning
+/// on stderr, and the command goes on (#505 and #624 of the dossier). The count is the one before the write, as the
+/// prototype's. The parent the issue has already adds no child, and is not counted.
 fn check_parent_cap(
     tracker: &dyn Tracker,
     parent: u64,
     current: Option<u64>,
+    catalog: &Catalog,
 ) -> Result<(), String> {
     if current == Some(parent) {
         return Ok(());
@@ -491,12 +493,51 @@ fn check_parent_cap(
         .sub_issue_count(parent)
         .map_err(tracker_error)?
         .ok_or_else(|| not_found(parent))?;
-    if count >= SUB_ISSUE_CAP {
-        return Err(format!(
-            "#{parent} has {count} sub-issues already, GitHub's cap ({SUB_ISSUE_CAP}): choose another parent; nothing was changed"
-        ));
+    match ParentRoom::of(count) {
+        ParentRoom::Free => Ok(()),
+        ParentRoom::Near => {
+            eprintln!(
+                "{}",
+                near_cap_warning(parent, count, archive_children(parent), catalog)
+            );
+            Ok(())
+        }
+        ParentRoom::Full => Err(ParentFull {
+            parent,
+            count,
+            archive: archive_children(parent),
+        }
+        .to_string()),
     }
-    Ok(())
+}
+
+/// The warning of a parent near the cap, in the catalog's words: the warning's mark, the parent, its count of the cap,
+/// then how to free room, as the prototype's line.
+fn near_cap_warning(parent: u64, count: u64, archive: Option<String>, catalog: &Catalog) -> String {
+    let tail = match archive {
+        Some(command) => catalog.message_with("task-cap-archive", "command", &command),
+        None => catalog.message("task-cap-no-archive"),
+    };
+    format!(
+        "{} #{parent} {} {}: {tail}",
+        catalog.message("task-cap-warning"),
+        catalog.message_with("task-cap-count", "count", &count.to_string()),
+        catalog.message_with("task-cap-of", "cap", &SUB_ISSUE_CAP.to_string()),
+    )
+}
+
+/// The command that frees room under `parent`, if it runs on this machine: `task archive-children` is the
+/// prototype's only, so it runs where the facade finds the prototype in the dossier and an interpreter for it. The
+/// variable that forces an engine plays no part: it is for checks, and the machine is what counts.
+fn archive_children(parent: u64) -> Option<String> {
+    let prototype = PythonPrototype::find(
+        dossier_dir().as_deref(),
+        std::env::var(env_var("PYTHON")).ok(),
+    )?;
+    prototype
+        .interpreter()
+        .is_ok()
+        .then(|| archive_children_command(BIN_NAME, parent))
 }
 
 /// The open issues, resolved without their statuses: a write needs their labels and links only.
@@ -548,7 +589,7 @@ fn new(args: &NewArgs, catalog: &Catalog) -> Result<u8, String> {
         Some(parent) => issue_number(parent)?,
         None => objective.number,
     };
-    check_parent_cap(&tracker, parent, None)?;
+    check_parent_cap(&tracker, parent, None, catalog)?;
     let body = match args.body_file.as_deref().filter(|file| !file.is_empty()) {
         Some(file) => read_text(file)?,
         None => args.body.clone(),

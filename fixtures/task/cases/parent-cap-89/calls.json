@@ -1,0 +1,10 @@
+[
+  {
+    "arguments": "input:{issueId:$p,subIssueId:$c,replaceParent:true}",
+    "mutation": "addSubIssue",
+    "variables": {
+      "c": "ISSUE_4",
+      "p": "ISSUE_5"
+    }
+  }
+]

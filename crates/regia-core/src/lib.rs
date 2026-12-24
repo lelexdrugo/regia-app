@@ -25,6 +25,7 @@ pub mod pystr;
 pub mod reads;
 pub mod reference;
 pub mod registry;
+pub mod sub_issues;
 pub mod text;
 pub mod tracker;
 pub mod v1;
@@ -71,6 +72,9 @@ pub use reads::{BodyEdit, ListOptions, ListedTask, ShownTask, task_list};
 pub use reference::{NotAPathForm, Reference, ReferenceKind, Unresolved, data_root, resolve};
 pub use registry::{
     EntryError, Registry, full_repo, project_entry, registry_key, registry_marker, registry_with,
+};
+pub use sub_issues::{
+    ParentFull, ParentRoom, SUB_ISSUE_CAP, SUB_ISSUE_WARNING, archive_children_command,
 };
 pub use text::{Normalized, normalize, normalize_document, normalize_title};
 pub use tracker::{
