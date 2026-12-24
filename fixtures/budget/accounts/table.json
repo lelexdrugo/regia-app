@@ -1,0 +1,155 @@
+{
+  "_note": "Synthetic cases of Claude's accounts (#898): the same folders and the same answers for the prototype, through crates/regia-conformance/oracle/budget_accounts_record.py, and for the product, through tests/budget_accounts.rs. Tokens are canaries, organizations and plans are invented. A folder is the default one, a profile (with the prototype's variables of the tests), or, with `home`, the folder of the environment's variable and the profiles of the launch surface's data folder. `in` says where the organization is written: the credentials, the identity file beside them (for the default folder in the home, the home's), or nowhere. An answer is the endpoint's body, or the HTTP status it fails with.",
+  "now": 1794362400,
+  "threshold": 75,
+  "cases": [
+    {
+      "name": "decision-95-10",
+      "note": "Acceptance 3: the default account at 10 % and a profile at 95 %: the worst is the second, the gate at 75 closes and names it. The seven-day window comes from the default one. Extra usage off at the endpoint and on in the local file.",
+      "folders": [
+        {"where": "default", "token": "canary-account-a1-never-printed", "plan": "pro", "organization": "0000000a-1111-4111-8111-00000000000a", "in": "identity", "expires_in_s": 3600, "extra_usage_local": true},
+        {"where": "profile", "name": "p-b", "token": "canary-account-b1-never-printed", "plan": "enterprise", "organization": "0000000b-2222-4222-8222-00000000000b", "in": "credentials", "expires_in_s": 7200}
+      ],
+      "answers": {
+        "canary-account-a1-never-printed": {"five_hour": {"utilization": 10.0, "resets_at": "2026-11-11T05:30:00+00:00"}, "seven_day": {"utilization": 30.0, "resets_at": "2026-11-16T09:00:00+00:00"}, "extra_usage": {"is_enabled": false, "monthly_limit": null}},
+        "canary-account-b1-never-printed": {"five_hour": {"utilization": 95.0, "resets_at": "2026-11-11T04:10:00+00:00"}, "seven_day": {"utilization": 20.0, "resets_at": "2026-11-17T01:00:00+00:00"}}
+      }
+    },
+    {
+      "name": "tie",
+      "note": "Two accounts at the same use in both windows: the worst is the first, the default one.",
+      "folders": [
+        {"where": "default", "token": "canary-account-a2-never-printed", "plan": "pro", "organization": "0000000a-1111-4111-8111-00000000000a", "in": "identity", "expires_in_s": 3600},
+        {"where": "profile", "name": "p-b", "token": "canary-account-b2-never-printed", "plan": "enterprise", "organization": "0000000b-2222-4222-8222-00000000000b", "in": "identity", "expires_in_s": 3600}
+      ],
+      "answers": {
+        "canary-account-a2-never-printed": {"five_hour": {"utilization": 50.0, "resets_at": "2026-11-11T05:30:00+00:00"}, "seven_day": {"utilization": 50.0, "resets_at": "2026-11-16T09:00:00+00:00"}},
+        "canary-account-b2-never-printed": {"five_hour": {"utilization": 50.0, "resets_at": "2026-11-11T03:00:00+00:00"}, "seven_day": {"utilization": 50.0, "resets_at": "2026-11-16T10:00:00+00:00"}}
+      }
+    },
+    {
+      "name": "one-expired",
+      "note": "A profile whose token expired is not in use: left out of the worst, with the note, and never asked.",
+      "folders": [
+        {"where": "default", "token": "canary-account-a3-never-printed", "plan": "pro", "organization": "0000000a-1111-4111-8111-00000000000a", "in": "identity", "expires_in_s": 3600},
+        {"where": "profile", "name": "p-b", "token": "canary-account-b3-never-printed", "plan": "enterprise", "organization": "0000000b-2222-4222-8222-00000000000b", "in": "identity", "expires_in_s": -60}
+      ],
+      "answers": {
+        "canary-account-a3-never-printed": {"five_hour": {"utilization": 30.0, "resets_at": "2026-11-11T05:30:00+00:00"}, "seven_day": {"utilization": 30.0, "resets_at": "2026-11-16T09:00:00+00:00"}},
+        "canary-account-b3-never-printed": {"five_hour": {"utilization": 99.0, "resets_at": "2026-11-11T05:30:00+00:00"}, "seven_day": {"utilization": 99.0, "resets_at": "2026-11-16T09:00:00+00:00"}}
+      }
+    },
+    {
+      "name": "valid-unreadable-429",
+      "note": "A profile with a valid token that the endpoint refuses with a 429: the aggregate is unknown and the reason names it, though the default one reads 30 %.",
+      "folders": [
+        {"where": "default", "token": "canary-account-a4-never-printed", "plan": "pro", "organization": "0000000a-1111-4111-8111-00000000000a", "in": "identity", "expires_in_s": 3600},
+        {"where": "profile", "name": "p-b", "token": "canary-account-b4-never-printed", "plan": "enterprise", "organization": "0000000b-2222-4222-8222-00000000000b", "in": "identity", "expires_in_s": 3600}
+      ],
+      "answers": {
+        "canary-account-a4-never-printed": {"five_hour": {"utilization": 30.0, "resets_at": "2026-11-11T05:30:00+00:00"}, "seven_day": {"utilization": 30.0, "resets_at": "2026-11-16T09:00:00+00:00"}},
+        "canary-account-b4-never-printed": {"http": 429}
+      }
+    },
+    {
+      "name": "default-expired",
+      "note": "The default folder's token expired: unknown, with the reason the token wake-up starts from, and the default is not asked; the profile is read.",
+      "folders": [
+        {"where": "default", "token": "canary-account-a5-never-printed", "plan": "pro", "organization": "0000000a-1111-4111-8111-00000000000a", "in": "identity", "expires_in_s": -60},
+        {"where": "profile", "name": "p-b", "token": "canary-account-b5-never-printed", "plan": "enterprise", "organization": "0000000b-2222-4222-8222-00000000000b", "in": "identity", "expires_in_s": 3600}
+      ],
+      "answers": {
+        "canary-account-a5-never-printed": {"five_hour": {"utilization": 1.0, "resets_at": "2026-11-11T05:30:00+00:00"}, "seven_day": {"utilization": 1.0, "resets_at": "2026-11-16T09:00:00+00:00"}},
+        "canary-account-b5-never-printed": {"five_hour": {"utilization": 20.0, "resets_at": "2026-11-11T05:30:00+00:00"}, "seven_day": {"utilization": 20.0, "resets_at": "2026-11-16T09:00:00+00:00"}}
+      }
+    },
+    {
+      "name": "default-absent",
+      "note": "No credentials in the default folder: unknown, as before; the profile is read all the same.",
+      "folders": [
+        {"where": "default", "credentials": "absent"},
+        {"where": "profile", "name": "p-b", "token": "canary-account-b6-never-printed", "plan": "enterprise", "organization": "0000000b-2222-4222-8222-00000000000b", "in": "identity", "expires_in_s": 3600}
+      ],
+      "answers": {
+        "canary-account-b6-never-printed": {"five_hour": {"utilization": 20.0, "resets_at": "2026-11-11T05:30:00+00:00"}, "seven_day": {"utilization": 20.0, "resets_at": "2026-11-16T09:00:00+00:00"}}
+      }
+    },
+    {
+      "name": "same-org-first-expired",
+      "note": "Two folders of the same organization, the first one (the default) expired: one account, read once with the valid token of the second.",
+      "folders": [
+        {"where": "default", "token": "canary-account-a7-never-printed", "plan": "pro", "organization": "0000000a-1111-4111-8111-00000000000a", "in": "identity", "expires_in_s": -60},
+        {"where": "profile", "name": "p-a", "token": "canary-account-a7-copy-never-printed", "plan": "pro", "organization": "0000000a-1111-4111-8111-00000000000a", "in": "credentials", "expires_in_s": 3600}
+      ],
+      "answers": {
+        "canary-account-a7-never-printed": {"five_hour": {"utilization": 1.0, "resets_at": "2026-11-11T05:30:00+00:00"}, "seven_day": {"utilization": 1.0, "resets_at": "2026-11-16T09:00:00+00:00"}},
+        "canary-account-a7-copy-never-printed": {"five_hour": {"utilization": 50.0, "resets_at": "2026-11-11T05:30:00+00:00"}, "seven_day": {"utilization": 40.0, "resets_at": "2026-11-16T09:00:00+00:00"}}
+      }
+    },
+    {
+      "name": "no-7d",
+      "note": "An account read without the seven-day window: that window of the aggregate is unknown and names it; the five-hour one is the worst's.",
+      "folders": [
+        {"where": "default", "token": "canary-account-a8-never-printed", "plan": "pro", "organization": "0000000a-1111-4111-8111-00000000000a", "in": "identity", "expires_in_s": 3600},
+        {"where": "profile", "name": "p-b", "token": "canary-account-b8-never-printed", "plan": "enterprise", "organization": "0000000b-2222-4222-8222-00000000000b", "in": "identity", "expires_in_s": 3600}
+      ],
+      "answers": {
+        "canary-account-a8-never-printed": {"five_hour": {"utilization": 30.0, "resets_at": "2026-11-11T05:30:00+00:00"}, "seven_day": {"utilization": 30.0, "resets_at": "2026-11-16T09:00:00+00:00"}},
+        "canary-account-b8-never-printed": {"five_hour": {"utilization": 60.0, "resets_at": "2026-11-11T04:00:00+00:00"}}
+      }
+    },
+    {
+      "name": "org-unreadable",
+      "note": "A profile whose identity file does not read, with no organization in its credentials: an account of its own, with no organization; it is the worst, so the gate names no account.",
+      "folders": [
+        {"where": "default", "token": "canary-account-a9-never-printed", "plan": "pro", "organization": "0000000a-1111-4111-8111-00000000000a", "in": "identity", "expires_in_s": 3600},
+        {"where": "profile", "name": "p-c", "token": "canary-account-c9-never-printed", "plan": "enterprise", "in": "none", "identity": "garbled", "expires_in_s": 3600}
+      ],
+      "answers": {
+        "canary-account-a9-never-printed": {"five_hour": {"utilization": 20.0, "resets_at": "2026-11-11T05:30:00+00:00"}, "seven_day": {"utilization": 20.0, "resets_at": "2026-11-16T09:00:00+00:00"}},
+        "canary-account-c9-never-printed": {"five_hour": {"utilization": 60.0, "resets_at": "2026-11-11T05:00:00+00:00"}, "seven_day": {"utilization": 10.0, "resets_at": "2026-11-16T09:00:00+00:00"}}
+      }
+    },
+    {
+      "name": "profile-credentials-garbled",
+      "note": "A profile whose credentials file is there and does not read: unknown, never ignored.",
+      "folders": [
+        {"where": "default", "token": "canary-account-a10-never-printed", "plan": "pro", "organization": "0000000a-1111-4111-8111-00000000000a", "in": "identity", "expires_in_s": 3600},
+        {"where": "profile", "name": "p-b", "credentials": "garbled"}
+      ],
+      "answers": {
+        "canary-account-a10-never-printed": {"five_hour": {"utilization": 20.0, "resets_at": "2026-11-11T05:30:00+00:00"}, "seven_day": {"utilization": 20.0, "resets_at": "2026-11-16T09:00:00+00:00"}}
+      }
+    },
+    {
+      "name": "home-folders",
+      "note": "Without the variables of the tests: the default folder in the home, its organization in the home's identity file; the environment's folder; the launch surface's profiles, one with credentials, one never signed in, one of the default's organization (not read again), and a file beside them.",
+      "home": true,
+      "folders": [
+        {"where": "default", "token": "canary-account-a11-never-printed", "plan": "pro", "organization": "0000000a-1111-4111-8111-00000000000a", "in": "identity", "expires_in_s": 3600, "extra_usage_local": false},
+        {"where": "environment", "token": "canary-account-b11-never-printed", "plan": "enterprise", "organization": "0000000b-2222-4222-8222-00000000000b", "in": "identity", "expires_in_s": 3600},
+        {"where": "orca", "name": "p-one", "token": "canary-account-c11-never-printed", "plan": "pro", "organization": "0000000c-3333-4333-8333-00000000000c", "in": "credentials", "expires_in_s": 3600},
+        {"where": "orca", "name": "p-two", "credentials": "absent"},
+        {"where": "orca", "name": "p-zero", "token": "canary-account-a11-copy-never-printed", "plan": "pro", "organization": "0000000a-1111-4111-8111-00000000000a", "in": "identity", "expires_in_s": 3600}
+      ],
+      "answers": {
+        "canary-account-a11-never-printed": {"five_hour": {"utilization": 20.0, "resets_at": "2026-11-11T05:30:00+00:00"}, "seven_day": {"utilization": 20.0, "resets_at": "2026-11-16T09:00:00+00:00"}},
+        "canary-account-b11-never-printed": {"five_hour": {"utilization": 70.0, "resets_at": "2026-11-11T03:30:00+00:00"}, "seven_day": {"utilization": 10.0, "resets_at": "2026-11-16T09:00:00+00:00"}},
+        "canary-account-c11-never-printed": {"five_hour": {"utilization": 40.0, "resets_at": "2026-11-11T05:30:00+00:00"}, "seven_day": {"utilization": 50.0, "resets_at": "2026-11-15T09:00:00+00:00"}},
+        "canary-account-a11-copy-never-printed": {"five_hour": {"utilization": 99.0, "resets_at": "2026-11-11T05:30:00+00:00"}, "seven_day": {"utilization": 99.0, "resets_at": "2026-11-16T09:00:00+00:00"}}
+      }
+    },
+    {
+      "name": "home-environment-is-default",
+      "note": "The environment's variable names the default folder itself, and no launch surface's data folder: one folder, read once.",
+      "home": true,
+      "environment_is_default": true,
+      "folders": [
+        {"where": "default", "token": "canary-account-a12-never-printed", "plan": "pro", "organization": "0000000a-1111-4111-8111-00000000000a", "in": "credentials", "expires_in_s": 3600}
+      ],
+      "answers": {
+        "canary-account-a12-never-printed": {"five_hour": {"utilization": 25.0, "resets_at": "2026-11-11T05:30:00+00:00"}, "seven_day": {"utilization": 25.0, "resets_at": "2026-11-16T09:00:00+00:00"}}
+      }
+    }
+  ]
+}

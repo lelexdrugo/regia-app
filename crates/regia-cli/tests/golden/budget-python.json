@@ -20,7 +20,43 @@
      "reset": "2026-11-11T22:00+00:00",
      "reset_tra_s": 72000
     }
-   }
+   },
+   "peggiore": {
+    "organizzazione": null,
+    "piano": "max",
+    "origine": "default"
+   },
+   "peggiore_7d": {
+    "organizzazione": null,
+    "piano": "max",
+    "origine": "default"
+   },
+   "account": [
+    {
+     "organizzazione": null,
+     "piano": "max",
+     "origine": "default",
+     "stato": "ok",
+     "uso_extra_locale": null,
+     "finestre": {
+      "5h": {
+       "stato": "ok",
+       "usato_pct": 14.0,
+       "residuo_pct": 86.0,
+       "reset": "2026-11-11T06:40+00:00",
+       "reset_tra_s": 16800
+      },
+      "7d": {
+       "stato": "ok",
+       "usato_pct": 58.0,
+       "residuo_pct": 42.0,
+       "reset": "2026-11-11T22:00+00:00",
+       "reset_tra_s": 72000
+      }
+     },
+     "uso_extra": null
+    }
+   ]
   },
   "codex": {
    "provider": "codex",
