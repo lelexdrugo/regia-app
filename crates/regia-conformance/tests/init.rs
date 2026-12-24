@@ -2039,3 +2039,51 @@ fn a_copy_installed_with_the_prototype_stays_the_same_without_regia_home() {
     assert_eq!(tree(&copy_of(&state, "claude")), installed);
     let _ = fs::remove_dir_all(&state);
 }
+
+/// `init derive` takes `--desk-project`, with the meaning it has for `init apply`: the value the plan renders the skill
+/// with. On the complete fake tracker, without the prototype, it derives the configuration and says nothing against the
+/// option; the skill's item is the plan's.
+#[test]
+fn derive_takes_the_desk_project_as_apply_does() {
+    let state = prepare_state_dir("native-derive-desk");
+    let file = state.join("responses.json");
+    fs::write(&file, responses_of("init-apply-complete").to_string()).unwrap();
+    let args: Vec<String> = [
+        "init",
+        "derive",
+        "--owner",
+        "example",
+        "--repo",
+        "tracker",
+        "--project-title",
+        "Fixture",
+        "--overwrite",
+        "--desk-project",
+        "desk",
+        "--json",
+    ]
+    .map(str::to_owned)
+    .to_vec();
+    let (launch, _) = fixture_for_rust(
+        regia_exec::harness::launch(&regia_binary(), &args, &state),
+        &file,
+        &state,
+    );
+    let output = launch
+        .env(&env_var("LANG"), "it")
+        .without(&prototype_env_var("HOME"))
+        .run()
+        .expect("run regia");
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert_eq!(output.status.code(), Some(0), "{stderr}");
+    let printed: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(printed["outcome"], "written", "{printed}");
+    let skill = printed["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|item| item["item"] == format!("skill:{PROTOTYPE_NAME}"))
+        .expect("the skill's item");
+    assert_eq!(skill["action"], "install", "{skill}");
+    let _ = fs::remove_dir_all(&state);
+}

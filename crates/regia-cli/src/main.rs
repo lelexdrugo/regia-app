@@ -788,10 +788,9 @@ mod tests {
             ServiceId::Claude
         );
         assert!(parse(&["agents", "show", "--role", "adversarial_review", "--json"]).is_ok());
-        assert!(
-            parse(&["agents", "show", "--role", "nobody"]).is_err()
-                && parse(&["agents", "show"]).is_err()
-        );
+        assert!(parse(&["agents", "show", "--role", "nobody"]).is_err());
+        // Without a role it lists every role and the rules.
+        assert!(parse(&["agents", "show"]).is_ok() && parse(&["agents", "show", "--json"]).is_ok());
         assert!(parse(&["agents", "show", "--role", "code", "--writer", "gemini"]).is_err());
     }
 
