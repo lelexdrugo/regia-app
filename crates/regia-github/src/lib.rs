@@ -864,42 +864,91 @@ mod tests {
 
     /// Difference 1 of #595: a call takes a place among the running ones, as every call to `gh` does, writes
     /// included, because they all go through `envelope_through`. With one place, held here, the call does not
-    /// start until it is given back. The wait for "it did not start" can only pass too soon on a slow machine,
-    /// never fail for it.
+    /// start until it is given back.
+    ///
+    /// What the test watches is the tracker's log of its calls (#941, as `a_write_waits_for_a_place` does): the call is
+    /// `asked` before it waits for a place and `started` once it has one, just before its launch. A call that did not
+    /// wait would be `started` a few instructions after `asked`, in its own thread; the test lets that thread run first
+    /// while it starts and joins `TURNS` threads of its own, each making a whole call on a tracker with a free place, so
+    /// the time it gives grows with the load instead of being 50 ms. Then the call starts only after the place is given
+    /// back, by the log's instants. The thread of the call is not a scoped one: a call that never ends fails the test at
+    /// `LIVENESS` instead of holding it for ever.
     #[test]
     fn a_call_waits_for_a_place_and_gives_it_back() {
-        use std::sync::mpsc;
-        use std::time::Duration;
+        use std::sync::{Arc, mpsc};
+        use std::time::{Duration, Instant};
 
-        let tracker = tracker(1);
-        let place = tracker.calls.start();
+        /// The whole calls the test makes on a free tracker while the call could run without its place.
+        const TURNS: usize = 20;
+        /// How long the test waits for the call to be asked, and then to run: only for a call that never does.
+        const LIVENESS: Duration = Duration::from_secs(300);
+
+        let held = Arc::new(tracker(1));
+        let place = held.calls.start();
         let (started, hear) = mpsc::channel();
-        std::thread::scope(|scope| {
-            let call = scope.spawn(|| {
-                tracker.envelope_through("query{x}", &Map::new(), None, |body, limit| {
-                    assert_eq!(limit, None, "without a deadline, regia-exec's own limit");
-                    started.send(body).unwrap();
-                    Ok(reply(true, r#"{"data":null}"#, ""))
-                })
-            });
-            assert!(
-                hear.recv_timeout(Duration::from_millis(50)).is_err(),
-                "the call ran without a place"
-            );
-            drop(place);
-            let body = hear.recv().expect("the call runs once it has a place");
-            assert_eq!(
-                serde_json::from_str::<Value>(&body).unwrap(),
-                json!({"query": "query{x}", "variables": {}})
-            );
-            assert_eq!(call.join().unwrap().unwrap(), json!({"data": null}));
+        let caller = Arc::clone(&held);
+        let call = std::thread::spawn(move || {
+            caller.envelope_through("query{x}", &Map::new(), None, |body, limit| {
+                assert_eq!(limit, None, "without a deadline, regia-exec's own limit");
+                started.send(body).unwrap();
+                Ok(reply(true, r#"{"data":null}"#, ""))
+            })
         });
+        let waiting = || held.log.records().into_iter().next();
+        let since = Instant::now();
+        while waiting().is_none() {
+            assert!(since.elapsed() < LIVENESS, "the call was never asked");
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        let free = tracker(1);
+        for _ in 0..TURNS {
+            std::thread::scope(|scope| {
+                scope
+                    .spawn(|| {
+                        free.envelope_through("query{x}", &Map::new(), None, |_, _| {
+                            Ok(reply(true, r#"{"data":null}"#, ""))
+                        })
+                    })
+                    .join()
+                    .expect("a call on a free tracker")
+                    .expect("its answer");
+            });
+        }
+        assert_eq!(
+            free.log
+                .records()
+                .iter()
+                .filter(|call| call.started.is_some())
+                .count(),
+            TURNS,
+            "the calls with a free place started"
+        );
+        let asked = waiting().expect("the call was asked");
+        assert!(
+            asked.started.is_none() && hear.try_recv().is_err(),
+            "the call ran without a place: {asked:?}"
+        );
+        let released = Instant::now();
+        drop(place);
+        let body = hear
+            .recv_timeout(LIVENESS)
+            .expect("the call runs once it has a place");
+        let began = waiting().and_then(|call| call.started);
+        assert!(
+            began.is_some_and(|began| began >= released),
+            "the call started before its place was given back: {began:?}, given back at {released:?}"
+        );
+        assert_eq!(
+            serde_json::from_str::<Value>(&body).unwrap(),
+            json!({"query": "query{x}", "variables": {}})
+        );
+        assert_eq!(call.join().unwrap().unwrap(), json!({"data": null}));
         // The place was given back, even by a call whose launch failed: taking it again would wait for ever otherwise.
-        let failed = tracker.envelope_through("q", &Map::new(), None, |_, _| {
+        let failed = held.envelope_through("q", &Map::new(), None, |_, _| {
             Err(TrackerError::Unavailable("down".to_owned()))
         });
         assert!(matches!(failed, Err(TrackerError::Unavailable(_))));
-        drop(tracker.calls.start());
+        drop(held.calls.start());
     }
 
     /// #912: a call with a deadline gives `gh` what is left of it, at most sixty seconds; with a second or less left it
