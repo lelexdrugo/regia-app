@@ -453,7 +453,7 @@ which tells the precheck what is new.
 
 | Command | Prototype | Arguments | Exit |
 |---|---|---|---|
-| `step start` | `passo inizio` | `--project`, `--holder` (default: the session id; at `start` only, a generated one), `--ttl` (default 1800) | 0; 1 a wrong argument; **3 when another orchestrator holds the lock** |
+| `step start` | `passo inizio` | `--project`, `--holder` (default: the session id; at `start` only, a generated one), `--ttl` (default 1800) | 0; **3 when another orchestrator holds the lock** |
 | `step renew` | `passo rinnova` | `--project`, `--holder`, `--ttl` | 0; 1 a wrong argument; 3 |
 | `step finish` | `passo fine` | `--project`, `--holder`, `--file` (repeatable), `--folder` (`--cartella`), `--no-push`, `--reports-processed` (`--report-elaborati`, zero or more names) | 0, also when the checks or the dossier failed; 3 someone else's lock; 1 no step open |
 
