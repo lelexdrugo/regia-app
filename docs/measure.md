@@ -27,7 +27,7 @@ From the root of the clone, build the app as it ships, with the feature that let
 (cd app/ui && npm ci --ignore-scripts && npm run build)
 cargo build --release --locked -p regia-cli
 cargo build --release --locked -p regia-app --features measure
-cargo build --locked -p regia-conformance --bins
+cargo build --locked -p regia-cli -p regia-conformance --bins
 ```
 
 In PowerShell, the first line is `Push-Location app\ui; npm ci --ignore-scripts; npm run build; Pop-Location`.

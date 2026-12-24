@@ -68,6 +68,8 @@ fn get_app_info(
     sessions: State<'_, Sessions>,
     setup: State<'_, setup::Setup>,
 ) -> AppInfo {
+    #[cfg(feature = "measure")]
+    measure::slow_page();
     AppInfo {
         product_name: regia_identity::PRODUCT_NAME.to_owned(),
         version: env!("CARGO_PKG_VERSION").to_owned(),
@@ -103,8 +105,6 @@ fn get_brief(
     machine: State<'_, MachineRead>,
     programs: State<'_, Programs>,
 ) -> Result<BriefView, String> {
-    #[cfg(feature = "measure")]
-    measure::slow_brief();
     // The first brief waits for the owner's answer about the programs it starts (threat model T06), at most ten
     // minutes: after a no, it hears why its read was refused.
     programs.wait_settled(std::time::Duration::from_secs(600));
@@ -114,6 +114,8 @@ fn get_brief(
     });
     let mut view = brief_view(read, &store)?;
     view.done_today = decisions.today();
+    #[cfg(feature = "measure")]
+    measure::slow_brief();
     Ok(view)
 }
 

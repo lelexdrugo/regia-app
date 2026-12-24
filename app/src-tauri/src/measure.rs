@@ -52,18 +52,8 @@ pub fn measure_mark(mark: Mark) {
     write(mark.word());
 }
 
-/// First of all in `main`: the ballast and the delay a sanity check asked for, then the build's profile, which says
-/// whether the numbers are those of the app as it ships. The delay holds the time the ballast takes to be written, a
-/// few hundred milliseconds on a busy machine, so the start is late by what was asked and no more.
+/// First of all in `main`: the build's profile, which says whether the numbers are those of the app as it ships.
 pub fn start() {
-    let late = Instant::now() + Duration::from_millis(handicap("MEASURE_SLOW_START_MS"));
-    let bytes = handicap("MEASURE_BALLAST_MB") * 1_000_000;
-    if bytes > 0 {
-        let size = usize::try_from(bytes).expect("a ballast that fits in memory");
-        // Written, so the system gives the pages, and never freed.
-        std::hint::black_box(Box::leak(vec![0x5a_u8; size].into_boxed_slice()));
-    }
-    std::thread::sleep(late.saturating_duration_since(Instant::now()));
     write(if cfg!(debug_assertions) {
         "started-debug"
     } else {
@@ -71,7 +61,23 @@ pub fn start() {
     });
 }
 
-/// Before the brief is read: the delay a sanity check asked for.
+/// In the first answer the page waits for: the ballast and the delay a sanity check asked for. The delay holds the time
+/// the ballast takes to be written, so the page is late by what was asked and no more. It is not at the start of
+/// `main`: on Windows a process that sleeps before it has a window then starts slower too, by some hundred
+/// milliseconds, and the amount would not be a known one.
+pub fn slow_page() {
+    let late = Instant::now() + Duration::from_millis(handicap("MEASURE_SLOW_PAGE_MS"));
+    let bytes = handicap("MEASURE_BALLAST_MB") * 1_000_000;
+    if bytes > 0 {
+        let size = usize::try_from(bytes).expect("a ballast that fits in memory");
+        // Written, so the system gives the pages, and never freed.
+        std::hint::black_box(Box::leak(vec![0x5a_u8; size].into_boxed_slice()));
+    }
+    std::thread::sleep(late.saturating_duration_since(Instant::now()));
+}
+
+/// Once the brief is read, before the page has it: the delay a sanity check asked for. Before the read it would slow the
+/// read too, for the same reason.
 pub fn slow_brief() {
     std::thread::sleep(Duration::from_millis(handicap("MEASURE_SLOW_BRIEF_MS")));
 }
