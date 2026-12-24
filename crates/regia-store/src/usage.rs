@@ -1080,39 +1080,44 @@ mod tests {
         );
     }
 
-    /// An aggregate of Claude's in format v1 as the prototype writes it (#804 of the dossier): three accounts, the
-    /// worst of each window and the note. Organizations and plans are invented.
-    fn prototype_aggregate() -> Value {
-        json!({
-            "provider": "claude", "stato": "ok", "piano": "pro",
-            "finestre": {
-                "5h": {"stato": "ok", "usato_pct": 95.0, "residuo_pct": 5.0, "reset": "2026-01-10T13:40+00:00", "reset_tra_s": 16800},
-                "7d": {"stato": "ok", "usato_pct": 60.0, "residuo_pct": 40.0, "reset": "2026-01-15T09:00+00:00", "reset_tra_s": 432000}},
-            "peggiore": {"organizzazione": "0000000b", "piano": "pro", "origine": "orca"},
-            "peggiore_7d": {"organizzazione": "0000000a", "piano": "enterprise", "origine": "default"},
-            "account": [
-                {"organizzazione": "0000000a", "piano": "enterprise", "origine": "default", "stato": "ok", "uso_extra_locale": true,
-                 "finestre": {"5h": {"stato": "ok", "usato_pct": 10.0, "residuo_pct": 90.0, "aperta": false, "reset": null, "reset_tra_s": null},
-                              "7d": {"stato": "ok", "usato_pct": 60.0, "residuo_pct": 40.0, "reset": "2026-01-15T09:00+00:00", "reset_tra_s": 432000}},
-                 "uso_extra": null},
-                {"organizzazione": "0000000b", "piano": "pro", "origine": "orca", "stato": "ok", "uso_extra_locale": null,
-                 "finestre": {"5h": {"stato": "ok", "usato_pct": 95.0, "residuo_pct": 5.0, "reset": "2026-01-10T13:40+00:00", "reset_tra_s": 16800},
-                              "7d": {"stato": "sconosciuto", "motivo": "campo assente nella risposta"}},
-                 "uso_extra": false},
-                {"organizzazione": null, "piano": null, "origine": "ambiente", "stato": "non_in_uso", "uso_extra_locale": null,
-                 "motivo": "non in uso (token scaduto)"}],
-            "nota": "account ? (?) non in uso (token scaduto), escluso dal massimo"
-        })
+    /// What the prototype read on the synthetic cases of #898 (`fixtures/budget/accounts`), in format v1: its
+    /// aggregates of Claude's accounts, as its cache stores them.
+    fn prototype_readings() -> Vec<(String, Value)> {
+        let recorded: Value = serde_json::from_str(include_str!(
+            "../../../fixtures/budget/accounts/python.json"
+        ))
+        .unwrap();
+        recorded["cases"]
+            .as_object()
+            .unwrap()
+            .iter()
+            .map(|(name, case)| (name.clone(), case["reading"].clone()))
+            .collect()
+    }
+
+    fn prototype_reading(name: &str) -> ProviderUsage {
+        let (_, stored) = prototype_readings()
+            .into_iter()
+            .find(|(case, _)| case == name)
+            .unwrap();
+        ProviderUsage::from_v1("claude", &stored).unwrap()
     }
 
     /// #898, Acceptance 2: what the prototype stores, the product reads whole and stores back the same, accounts,
-    /// worst and note included; and its JSON has the contract's names.
+    /// worst and note included, on every case; and its JSON has the contract's names.
     #[test]
     fn the_accounts_of_a_prototype_s_reading_round_trip() {
-        let stored = prototype_aggregate();
-        let usage = ProviderUsage::from_v1("claude", &stored).expect("a reading");
-        let accounts = usage.accounts.as_ref().expect("its accounts");
-        assert_eq!(accounts.accounts.len(), 3);
+        for (name, stored) in prototype_readings() {
+            let usage = ProviderUsage::from_v1("claude", &stored).expect("a reading");
+            assert!(usage.accounts.is_some(), "{name}: its accounts");
+            assert_eq!(
+                usage.to_v1(),
+                Some(stored),
+                "{name}: nothing lost, nothing added"
+            );
+        }
+        let decision = prototype_reading("decision-95-10");
+        let accounts = decision.accounts.as_ref().unwrap();
         assert_eq!(
             accounts
                 .worst
@@ -1120,45 +1125,52 @@ mod tests {
                 .and_then(|worst| worst.organization.as_deref()),
             Some("0000000b")
         );
-        assert_eq!(accounts.accounts[2].status, AccountStatus::NotInUse);
         assert!(accounts.accounts[0].id.is_default());
-        assert_eq!(usage.to_v1(), Some(stored), "nothing lost, nothing added");
-        let english = serde_json::to_value(&usage).unwrap();
-        assert_eq!(english["worst"]["origin"], "orca");
+        let english = serde_json::to_value(&decision).unwrap();
+        assert_eq!(english["worst"]["plan"], "enterprise");
         assert_eq!(english["worst_7d"]["organization"], "0000000a");
-        assert_eq!(english["accounts"][1]["windows"]["7d"]["status"], "unknown");
-        assert_eq!(english["accounts"][2]["status"], "not_in_use");
-        assert_eq!(english["accounts"][1]["extra_usage"], false);
-        assert!(english["accounts"][2].get("extra_usage").is_none());
-        assert!(english["accounts"][2].get("windows").is_none());
-        assert_eq!(
-            english["note"],
-            "account ? (?) non in uso (token scaduto), escluso dal massimo"
-        );
+        assert_eq!(english["accounts"][0]["extra_usage"], false);
+        assert_eq!(english["accounts"][0]["extra_usage_local"], true);
+        assert_eq!(english["accounts"][1]["windows"]["5h"]["used_pct"], 95.0);
+        let expired = serde_json::to_value(prototype_reading("one-expired")).unwrap();
+        assert_eq!(expired["accounts"][1]["status"], "not_in_use");
+        assert!(expired["accounts"][1].get("extra_usage").is_none());
+        assert!(expired["accounts"][1].get("windows").is_none());
+        assert!(expired["note"].as_str().unwrap().contains("0000000b"));
         // A reading of before the accounts has none, and stores none.
         let old = ProviderUsage::unknown("claude", None, "timeout", None);
         assert_eq!(old.accounts, None);
-        assert!(old.to_v1().unwrap().get("account").is_none());
+        assert!(old.to_v1().unwrap().as_object().unwrap().len() < stored_keys());
+    }
+
+    /// The keys of a reading with accounts, at least: provider, status, plan, windows and the account list.
+    fn stored_keys() -> usize {
+        prototype_reading("tie")
+            .to_v1()
+            .unwrap()
+            .as_object()
+            .unwrap()
+            .len()
     }
 
     /// The prototype's `_componi`: from the cache each open window's distance to its reset is counted again, the
     /// accounts' too.
     #[test]
     fn the_resets_are_counted_again_for_every_account() {
-        let mut usage = ProviderUsage::from_v1("claude", &prototype_aggregate()).unwrap();
-        usage.count_resets_from(crate::WallTime::parse_iso("2026-01-10T13:00:00Z").unwrap());
+        let mut usage = prototype_reading("decision-95-10");
+        usage.count_resets_from(crate::WallTime::parse_iso("2026-11-11T03:00:00Z").unwrap());
         let worst = &usage.accounts.as_ref().unwrap().accounts[1];
         assert!(matches!(
             worst.window("5h"),
             Some(Window::Open {
-                reset_in_s: 2400,
+                reset_in_s: 4200,
                 ..
             })
         ));
         assert!(matches!(
             usage.window("7d"),
             Some(Window::Open {
-                reset_in_s: 417_600,
+                reset_in_s: 453_600,
                 ..
             })
         ));
@@ -1168,7 +1180,7 @@ mod tests {
     /// use) is not covered by it; the default folder's failure and an account the valid one read are.
     #[test]
     fn an_account_the_valid_reading_did_not_read_is_not_covered() {
-        let valid = ProviderUsage::from_v1("claude", &prototype_aggregate()).unwrap();
+        let valid = prototype_reading("decision-95-10");
         let valid = valid.accounts.as_ref();
         let failed = |organization: Option<&str>, origin: AccountOrigin| Accounts {
             accounts: vec![Account {

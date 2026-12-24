@@ -506,7 +506,7 @@ fn two_accounts(profile: Option<Option<f64>>, default_ok: bool, now: WallTime) -
     usage
 }
 
-/// #898, D1 of #804 (`test_la_cache_non_copre_con_un_massimo_vecchio_un_account_che_prima_non_c_era`): the valid
+/// #898, D1 of #804 (the prototype's test of the case of #725): the valid
 /// reading is the default's alone, because the profile was not in use; the profile comes back but cannot be read. The
 /// cache must not serve the old worst without it: Claude reads unknown. The control: the default's own failure is
 /// tolerated as before, with the valid reading and the failure of the update.

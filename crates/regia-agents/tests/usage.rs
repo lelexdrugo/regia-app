@@ -726,3 +726,80 @@ fn after_a_reading_no_file_of_the_app_holds_a_canary() {
         assert_no_canary(&text);
     }
 }
+
+/// #898, Acceptance 5 (threat model §3.12, point 5): the folders read since #804 of the dossier, the environment's
+/// folder and a profile of the launch surface, with their credentials and identity files locked by the system. With
+/// the probes refused none is opened and nothing is asked; the control: with the consent the same locked files read as
+/// unreadable, and the reading names the profile without its token or its path.
+#[test]
+fn with_the_probes_refused_the_new_folders_stay_unopened() {
+    let home = Home::new("refused-new-folders");
+    let user = home.dir.join("user");
+    let (environment, profile) = (
+        home.dir.join("environment"),
+        home.dir
+            .join("orca")
+            .join("claude-profiles")
+            .join("p-locked")
+            .join("home"),
+    );
+    let mut locks = Vec::new();
+    for folder in [user.join(".claude"), environment.clone(), profile.clone()] {
+        std::fs::create_dir_all(&folder).unwrap();
+        let credentials = folder.join(".credentials.json");
+        std::fs::write(
+            &credentials,
+            json!({"claudeAiOauth": {"accessToken": CLAUDE_CANARY, "expiresAt": (NOW + 3600) * 1000, "subscriptionType": "pro"}}).to_string(),
+        )
+        .unwrap();
+        std::fs::write(folder.join(".claude.json"), "{}").unwrap();
+        if folder != user.join(".claude") {
+            locks.push(Locked::new(&credentials));
+            locks.push(Locked::new(&folder.join(".claude.json")));
+        }
+    }
+    let home_variable = if cfg!(windows) { "USERPROFILE" } else { "HOME" };
+    let env = || {
+        Env::from_pairs([
+            (home_variable, user.as_os_str()),
+            ("CLAUDE_CONFIG_DIR", environment.as_os_str()),
+            ("REGIA_ORCA_DATI", home.dir.join("orca").as_os_str()),
+        ])
+    };
+    let endpoints = Recorded::new();
+    let refused = UsageProbes::new(ProbeConsent::Refused, env(), endpoints.clone())
+        .with_clock(clock())
+        .on_platform(Platform::Other)
+        .claude();
+    assert_eq!(refused.status, UsageStatus::ProbeOff);
+    assert!(endpoints.calls().is_empty(), "nothing is asked");
+    let granted = UsageProbes::new(ProbeConsent::Granted, env(), endpoints.clone())
+        .with_clock(clock())
+        .on_platform(Platform::Other)
+        .claude();
+    assert_eq!(granted.status, UsageStatus::Unknown);
+    let accounts = granted.accounts.as_ref().unwrap();
+    assert_eq!(
+        accounts
+            .accounts
+            .iter()
+            .map(|account| (account.id.origin.as_deref(), account.reason.as_deref()))
+            .collect::<Vec<_>>(),
+        [
+            (Some("default"), None),
+            (
+                Some("ambiente"),
+                Some("the profile's credentials cannot be read")
+            ),
+            (
+                Some("orca"),
+                Some("the profile's credentials cannot be read")
+            ),
+        ],
+        "with the consent the locked files are tried, and do not read"
+    );
+    let text = format!("{}{granted:?}", serde_json::to_string(&granted).unwrap());
+    assert_no_canary(&text);
+    assert!(!text.contains(&home.dir.display().to_string()) && !text.contains("p-locked"));
+    drop(locks);
+}

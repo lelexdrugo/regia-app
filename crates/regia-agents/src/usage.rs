@@ -673,7 +673,7 @@ fn same_file(path: &Path) -> String {
     }
 }
 
-/// What a folder holds, read locally with no network (the prototype's `_voce_cartella`): the account it is, its token
+/// What a folder holds, read locally with no network, as the prototype reads it: the account it is, its token
 /// and whether it expired, or why it does not read. It holds the token and the whole organization: it does not
 /// print, and stays in this module.
 struct Entry {
