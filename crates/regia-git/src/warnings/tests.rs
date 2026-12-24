@@ -210,8 +210,41 @@ fn request(projects: &[DossierProject], in_progress: &BTreeSet<u64>) -> Warnings
     }
 }
 
+/// How long a test lets one call of git take: `regia-exec`'s own limit, `git::TIMEOUT`. The product gives each call
+/// `call_timeout_s` (10 s), and a machine so loaded that one call of git takes longer would make a test that reads real
+/// repos fail with `GitFailed` where the product has no defect. What a test proves of the product's deadline it proves
+/// with `dossier_warnings` and a spent deadline, or with a fake that times out, never with a real git that is slow.
+const PATIENCE: Duration = Duration::from_secs(120);
+
+/// The user's git, each call within [`PATIENCE`] and no caller's deadline: [`Calls`] without the product's own 10 s.
+struct Patient {
+    git: Result<Git, String>,
+}
+
+impl Patient {
+    fn new() -> Patient {
+        Patient {
+            git: Git::resolve().map_err(|error| error.to_string()),
+        }
+    }
+}
+
+impl Runner for Patient {
+    fn run(&self, folder: &Path, args: Args) -> Run {
+        match &self.git {
+            Ok(git) => git.run_within(folder, args, None, PATIENCE),
+            Err(error) => Run {
+                code: NOT_RUN,
+                stdout: String::new(),
+                stderr: format!("git cannot run: {error}"),
+            },
+        }
+    }
+}
+
+/// The warnings of `projects` on the real git, as [`dossier_warnings`] reads them but without the product's 10 s a call.
 fn run(projects: &[DossierProject], in_progress: &BTreeSet<u64>) -> Vec<Warning> {
-    dossier_warnings(&request(projects, in_progress))
+    warnings(&Patient::new(), &request(projects, in_progress))
 }
 
 fn problems(warnings: &[Warning]) -> Vec<Problem> {
@@ -229,7 +262,7 @@ type Fake<'a> = dyn Fn(&Path, &[String]) -> Option<Run> + 'a;
 /// The user's git, with the calls a test watches: every call seen, by its folder and words, and an answer in place
 /// of git's for those `fake` picks.
 struct Spy<'a> {
-    real: Calls,
+    real: Patient,
     seen: RefCell<Vec<(PathBuf, Vec<String>)>>,
     fake: Box<Fake<'a>>,
 }
@@ -237,10 +270,7 @@ struct Spy<'a> {
 impl<'a> Spy<'a> {
     fn new(fake: impl Fn(&Path, &[String]) -> Option<Run> + 'a) -> Spy<'a> {
         Spy {
-            real: Calls {
-                git: Git::resolve().map_err(|error| error.to_string()),
-                deadline: None,
-            },
+            real: Patient::new(),
             seen: RefCell::default(),
             fake: Box::new(fake),
         }
