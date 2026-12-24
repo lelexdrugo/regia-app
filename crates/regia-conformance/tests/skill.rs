@@ -181,13 +181,8 @@ const EXIT_DECLARATIONS: [(&str, &str, u8, Subject); 14] = [
 ];
 
 /// Rows of the table of chat commands whose two forms are not as many, by a fragment of the row, with the counts and
-/// the reason.
-const UNEVEN_PHRASES: [(&str, usize, usize, &str); 1] = [(
-    "\"new idea for X, let's talk about it\"",
-    3,
-    4,
-    "«parliamone» and «ne parliamo» are both \"let's talk about it\", which the first English phrase holds",
-)];
+/// the reason. None today: the row «parliamone» once had one English phrase for two Italian ones.
+const UNEVEN_PHRASES: &[(&str, usize, usize, &str)] = &[];
 
 /// The title of the section of SKILL.md with the table of chat commands.
 const CHAT_COMMANDS: &str = "## 2. Chat commands";

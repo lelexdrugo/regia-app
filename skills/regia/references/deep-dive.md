@@ -101,4 +101,4 @@ If new branches come out of the session, they become Proposals: the task does no
 - **Independent critique.** For a new project and for L tasks, if the budget allows: a different model critiques the deep dive before the Proposal.
 - **Who judges.** The owner approves the Proposal, but the fourth question stands: something external to both proves the result.
 
-Source of the four questions: the public essay "How to be more ambitious: a tutorial for humans with models" (October 2026).
+Source of the four questions: Felix Rieseberg, "How to be more ambitious: A tutorial for humans with models" (13 October 2026), https://felixrieseberg.com/how-to-be-more-ambitious-a-tutorial-for-humans-with-models/
