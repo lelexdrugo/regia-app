@@ -34,6 +34,8 @@ use regia_identity::{config_dir_var, env_var, prototype_env_var};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
+pub mod in_threads;
+
 /// Read by the fake `gh`: the responses file to answer from.
 pub fn responses_var() -> String {
     env_var("FAKE_GH_RESPONSES")

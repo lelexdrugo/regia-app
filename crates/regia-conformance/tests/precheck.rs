@@ -49,8 +49,10 @@
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant, SystemTime};
 
+use regia_conformance::in_threads::in_threads;
 use regia_conformance::{
     FIXTURE_NOW, GitDouble, StateRow, fixture_for_python, fixture_for_rust, fixtures_root,
     git_double_env, log_var, read_json, state_rows, workspace_root, write_state, writes_of_run,
@@ -1955,7 +1957,8 @@ fn recording(case: &Case) -> Vec<Value> {
 
 /// Acceptance 1, 2 and 3: on every tick of every run of every case the product prints the line the
 /// prototype printed, and writes nothing but its detector's rows, which hold the same series and digests as
-/// the prototype's.
+/// the prototype's. Each run is on folders of its own, so the runs share a few threads (#905); the failures
+/// come back in the order of the cases, of their runs and of their ticks.
 #[test]
 fn every_precheck_case_natively_gives_the_prototype_s_line() {
     let cases = cases();
@@ -1963,66 +1966,93 @@ fn every_precheck_case_natively_gives_the_prototype_s_line() {
         cases.len() >= 20,
         "the cases of test_precheck.py and of #406 are missing"
     );
-    let mut failures = Vec::new();
-    for case in &cases {
-        let recorded = recording(case);
+    // The binaries first, once: a build that failed would be tried again by every run.
+    bin_dir();
+    let recordings: Vec<Vec<Value>> = cases.iter().map(recording).collect();
+    // Every run of every case, with the recorded line of its first tick.
+    let mut runs = Vec::new();
+    for (at, case) in cases.iter().enumerate() {
         let ticks: usize = case.file.runs.iter().map(|run| ticks_of(run).len()).sum();
         assert_eq!(
-            recorded.len(),
+            recordings[at].len(),
             ticks,
             "{}: one recorded line per tick",
             case.name
         );
-        let mut next = 0;
+        let mut first = 0;
         for (index, run) in case.file.runs.iter().enumerate() {
-            run_ticks(case, index, run, "rust", |state, responses, now, tick| {
-                let before = (!run.database_garbage).then(|| rows_besides_the_detector(state));
-                let ran = product(state, responses, &run.args, run, now, GRANTED);
-                let mut diff = differences(&ran, &recorded[next]);
-                if let Some(before) = before
-                    && rows_besides_the_detector(state) != before
-                {
-                    diff.push(
-                        "the product wrote the state besides its detector's rows, or a probe ran"
-                            .to_owned(),
-                    );
-                }
-                if !run.database_garbage
-                    && recorded[next]
-                        .get("detector")
-                        .is_some_and(|rows| *rows != detector_rows(state))
-                {
-                    diff.push(format!(
-                        "the detector's rows:
-  rust   {}
-  python {}",
-                        detector_rows(state),
-                        recorded[next]["detector"]
-                    ));
-                }
-                if !writes_of_run(state).is_empty() {
-                    diff.push("the product wrote the tracker".to_owned());
-                }
-                if !diff.is_empty() {
-                    let note = tick
-                        .note
-                        .clone()
-                        .or_else(|| run.note.clone())
-                        .unwrap_or_default();
-                    failures.push(format!(
-                        "{} run {index} tick {next} ({note}):
-{}",
-                        case.name,
-                        diff.join(
-                            "
-"
-                        )
-                    ));
-                }
-                next += 1;
-            });
+            runs.push((at, index, first));
+            first += ticks_of(run).len();
         }
     }
+    let ran = AtomicUsize::new(0);
+    let outcomes = in_threads(&runs, |&(at, index, first)| {
+        ran.fetch_add(1, Ordering::SeqCst);
+        let (case, recorded, run) = (&cases[at], &recordings[at], &cases[at].file.runs[index]);
+        let mut failures = Vec::new();
+        let mut next = first;
+        run_ticks(case, index, run, "rust", |state, responses, now, tick| {
+            let before = (!run.database_garbage).then(|| rows_besides_the_detector(state));
+            let ran = product(state, responses, &run.args, run, now, GRANTED);
+            let mut diff = differences(&ran, &recorded[next]);
+            if let Some(before) = before
+                && rows_besides_the_detector(state) != before
+            {
+                diff.push(
+                    "the product wrote the state besides its detector's rows, or a probe ran"
+                        .to_owned(),
+                );
+            }
+            if !run.database_garbage
+                && recorded[next]
+                    .get("detector")
+                    .is_some_and(|rows| *rows != detector_rows(state))
+            {
+                diff.push(format!(
+                    "the detector's rows:
+  rust   {}
+  python {}",
+                    detector_rows(state),
+                    recorded[next]["detector"]
+                ));
+            }
+            if !writes_of_run(state).is_empty() {
+                diff.push("the product wrote the tracker".to_owned());
+            }
+            if !diff.is_empty() {
+                let note = tick
+                    .note
+                    .clone()
+                    .or_else(|| run.note.clone())
+                    .unwrap_or_default();
+                failures.push(format!(
+                    "{} run {index} tick {next} ({note}):
+{}",
+                    case.name,
+                    diff.join(
+                        "
+"
+                    )
+                ));
+            }
+            next += 1;
+        });
+        failures
+    });
+    assert_eq!(
+        ran.load(Ordering::SeqCst),
+        runs_on_disk(),
+        "every run of every case on disk, once"
+    );
+    let failures: Vec<String> = runs
+        .iter()
+        .zip(outcomes)
+        .flat_map(|(&(at, index, _), outcome)| {
+            outcome.unwrap_or_else(|panic| {
+                vec![format!("{} run {index}: panicked: {panic}", cases[at].name)]
+            })
+        })
+        .collect();
     assert!(
         failures.is_empty(),
         "{}",
@@ -2032,6 +2062,20 @@ fn every_precheck_case_natively_gives_the_prototype_s_line() {
 "
         )
     );
+}
+
+/// The runs of the cases on disk, counted from the case files as JSON, apart from the parse the test runs on.
+fn runs_on_disk() -> usize {
+    let root = fixtures_root().join("precheck").join("events");
+    fs::read_dir(&root)
+        .unwrap_or_else(|error| panic!("{}: {error}", root.display()))
+        .map(|entry| entry.expect("a case").path())
+        .filter(|path| path.is_dir())
+        .map(|dir| {
+            let file: Value = read_json(&dir.join("case.json"));
+            file["runs"].as_array().map_or(0, Vec::len)
+        })
+        .sum()
 }
 
 /// The prototype prints the recorded line on every tick, and writes the recorded detector's rows; with the
