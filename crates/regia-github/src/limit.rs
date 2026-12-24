@@ -74,42 +74,78 @@ impl Drop for Place<'_> {
 #[cfg(test)]
 mod tests {
     use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::sync::{Arc, mpsc};
     use std::thread;
     use std::time::{Duration, Instant};
 
     use super::*;
 
-    /// Twenty calls ask at once for three places: never more than three run, and all twenty do.
+    /// What the twenty calls of [`no_more_than_the_maximum_run_at_once`] share.
+    #[derive(Default)]
+    struct Count {
+        asked: AtomicUsize,
+        running: AtomicUsize,
+        highest: AtomicUsize,
+        done: AtomicUsize,
+    }
+
+    /// Twenty calls ask at once for three places: never more than three run, the three are all used, and all
+    /// twenty run.
+    ///
+    /// The first calls in keep their places until three are in and all twenty have asked, so a fourth place would
+    /// be taken, and once one has left the rest do not wait. Nothing in this waits on a clock (#657): the old wait
+    /// of at most two seconds ran out on a busy machine before the third call was in. A cap below three would
+    /// keep the first ones waiting for ever, so the calls run on threads of their own and a watchdog fails the
+    /// test instead.
     #[test]
     fn no_more_than_the_maximum_run_at_once() {
-        let calls = Calls::new(3);
-        let running = AtomicUsize::new(0);
-        let highest = AtomicUsize::new(0);
-        let done = AtomicUsize::new(0);
-        thread::scope(|scope| {
-            for _ in 0..20 {
-                scope.spawn(|| {
-                    let _place = calls.start();
-                    let now = running.fetch_add(1, Ordering::SeqCst) + 1;
-                    highest.fetch_max(now, Ordering::SeqCst);
-                    // The first ones stay until three are in, so that a fourth that got in would show; a machine too slow to
-                    // start three threads in two seconds gives up waiting, and the cap is still checked.
-                    let waited = Instant::now();
-                    while running.load(Ordering::SeqCst) < 3
-                        && done.load(Ordering::SeqCst) == 0
-                        && waited.elapsed() < Duration::from_secs(2)
-                    {
-                        thread::yield_now();
-                    }
-                    thread::sleep(Duration::from_millis(5));
-                    running.fetch_sub(1, Ordering::SeqCst);
-                    done.fetch_add(1, Ordering::SeqCst);
+        let calls = Arc::new(Calls::new(3));
+        let held: Vec<Place<'_>> = (0..3)
+            .map(|_| calls.start_until(Instant::now()).expect("a free place"))
+            .collect();
+        assert!(
+            calls.start_until(Instant::now()).is_none(),
+            "a fourth place, with three held"
+        );
+        drop(held);
+        let count = Arc::new(Count::default());
+        let (ended, end) = mpsc::channel();
+        for _ in 0..20 {
+            let (calls, count, ended) = (Arc::clone(&calls), Arc::clone(&count), ended.clone());
+            thread::spawn(move || {
+                count.asked.fetch_add(1, Ordering::SeqCst);
+                let place = calls.start();
+                let now = count.running.fetch_add(1, Ordering::SeqCst) + 1;
+                count.highest.fetch_max(now, Ordering::SeqCst);
+                while count.done.load(Ordering::SeqCst) == 0
+                    && (count.running.load(Ordering::SeqCst) < 3
+                        || count.asked.load(Ordering::SeqCst) < 20)
+                {
+                    thread::yield_now();
+                }
+                // A moment more, for a fourth that got in to show; it can only make a defect easier to see.
+                thread::sleep(Duration::from_millis(50));
+                // Out of the count before the place is given back, so that the next one in never counts four.
+                count.running.fetch_sub(1, Ordering::SeqCst);
+                drop(place);
+                count.done.fetch_add(1, Ordering::SeqCst);
+                let _ = ended.send(());
+            });
+        }
+        drop(ended);
+        for call in 1..=20 {
+            end.recv_timeout(Duration::from_secs(120))
+                .unwrap_or_else(|_| {
+                    panic!(
+                        "only {} calls of 20 ended, {} of them in at once at most",
+                        call - 1,
+                        count.highest.load(Ordering::SeqCst)
+                    )
                 });
-            }
-        });
-        assert_eq!(done.load(Ordering::SeqCst), 20);
+        }
+        assert_eq!(count.done.load(Ordering::SeqCst), 20);
         assert_eq!(
-            highest.load(Ordering::SeqCst),
+            count.highest.load(Ordering::SeqCst),
             3,
             "the three places were all used, and never a fourth"
         );

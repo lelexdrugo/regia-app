@@ -50,6 +50,7 @@ use std::fs::OpenOptions;
 use std::io::{Read, Write};
 use std::path::PathBuf;
 use std::process::ExitCode;
+use std::time::{SystemTime, UNIX_EPOCH};
 
 use regia_conformance::{
     FAKE_GH_SIDECAR, log_var, mutation_call, project_query, read_json, responses_var, writes_var,
@@ -145,6 +146,24 @@ fn append(path: Option<&PathBuf>, line: &str) -> Result<(), String> {
         .map_err(|error| error.to_string())
 }
 
+/// A call's line to the calls log, and the instant it was written to `stamps.jsonl` beside the log, in microseconds
+/// since the epoch (#657): a test reads from them when each call came, without the time its fixture took to build, and
+/// a status written twice shows the pause between the two writes.
+fn log_call(fixture: &Fixture, line: &str) -> Result<(), String> {
+    let at = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_err(|error| error.to_string())?
+        .as_micros();
+    append(fixture.log.as_ref(), line)?;
+    let Some(log) = fixture.log.as_ref() else {
+        return Ok(());
+    };
+    append(
+        Some(&log.with_file_name("stamps.jsonl")),
+        &json!({"call": line, "at_us": at}).to_string(),
+    )
+}
+
 fn read_stdin() -> Result<String, String> {
     let mut body = String::new();
     std::io::stdin()
@@ -233,7 +252,7 @@ fn subcommand(args: &[String], responses: &Value, fixture: &Fixture) -> Result<R
             None
         };
         if let Some(absent) = absent_label(&argv, responses, fixture) {
-            append(fixture.log.as_ref(), &words)?;
+            log_call(fixture, &words)?;
             return Ok(Reply::Fail(format!("'{absent}' not found\n"), 1));
         }
         append(
@@ -241,7 +260,7 @@ fn subcommand(args: &[String], responses: &Value, fixture: &Fixture) -> Result<R
             &json!({"argv": argv, "stdin": stdin}).to_string(),
         )?;
     }
-    append(fixture.log.as_ref(), &words)?;
+    log_call(fixture, &words)?;
     if words == "issue view" {
         // `gh issue view <n> --json labels`: the labels of that issue, as `gh` prints them.
         let view = &responses["views"][args.get(2).map_or("", String::as_str)];
@@ -278,7 +297,7 @@ fn answer(args: &[String]) -> Result<Reply, String> {
     }
     // A tracker that does not answer: every call fails, as `gh` does without a network.
     if let Some(error) = responses["fail"]["error"].as_str() {
-        append(fixture.log.as_ref(), "api fail")?;
+        log_call(&fixture, "api fail")?;
         let code = responses["fail"]["exit"]
             .as_u64()
             .and_then(|code| u8::try_from(code).ok())
@@ -308,7 +327,7 @@ fn answer(args: &[String]) -> Result<Reply, String> {
             .collect();
         let line = json!({"mutation": name, "variables": variables, "arguments": arguments});
         append(fixture.writes.as_ref(), &line.to_string())?;
-        append(fixture.log.as_ref(), &format!("mutation {name}"))?;
+        log_call(&fixture, &format!("mutation {name}"))?;
         if let Some(message) = refusal(&responses["mutation_errors"][&name], &variables) {
             return Ok(Reply::Out(
                 json!({"data": null, "errors": [{"message": message}]}).to_string(),
@@ -445,7 +464,7 @@ fn answer(args: &[String]) -> Result<Reply, String> {
         // of `gh` with its exit code, or of GraphQL with its `errors`.
         let owner = &responses["owner"];
         if let Some(error) = owner["error"].as_str() {
-            append(fixture.log.as_ref(), "owner")?;
+            log_call(&fixture, "owner")?;
             let code = owner["exit"]
                 .as_u64()
                 .and_then(|code| u8::try_from(code).ok())
@@ -453,7 +472,7 @@ fn answer(args: &[String]) -> Result<Reply, String> {
             return Ok(Reply::Fail(error.to_owned(), code));
         }
         if owner["errors"].is_array() {
-            append(fixture.log.as_ref(), "owner")?;
+            log_call(&fixture, "owner")?;
             return Ok(Reply::Out(
                 json!({"data": null, "errors": owner["errors"]}).to_string(),
             ));
@@ -473,11 +492,11 @@ fn answer(args: &[String]) -> Result<Reply, String> {
     // A call the fixture makes hang, by its kind (#912): logged as it starts, then answered only after the seconds the
     // fixture gives, as a `gh` that does not come back would be. A caller with a deadline stops it before.
     if let Some(seconds) = responses["hang"][&kind].as_f64() {
-        append(fixture.log.as_ref(), &format!("{kind} hang"))?;
+        log_call(&fixture, &format!("{kind} hang"))?;
         std::thread::sleep(std::time::Duration::from_secs_f64(seconds));
     }
     let projected = project_query(&query, &page)?;
-    append(fixture.log.as_ref(), &kind)?;
+    log_call(&fixture, &kind)?;
     serde_json::to_string(&json!({ "data": projected }))
         .map(Reply::Out)
         .map_err(|error| error.to_string())
@@ -606,7 +625,7 @@ fn rest(args: &[String], responses: &Value, fixture: &Fixture) -> Result<Reply, 
             &json!({"argv": normalized(args), "stdin": null}).to_string(),
         )?;
     }
-    append(fixture.log.as_ref(), &format!("api {key}"))?;
+    log_call(fixture, &format!("api {key}"))?;
     let answer = &responses["rest"][&key];
     if answer.is_null()
         && method == "GET"
