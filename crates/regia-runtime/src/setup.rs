@@ -8,6 +8,20 @@
 //!
 //! `derive` anchors the app to the tracker it derives, in the app's configuration folder (threat model T08, V17), when
 //! it writes this machine's configuration, with no destination given and not in a dry run.
+//!
+//! The guided setup's state and actions are in [`guide`]: the six steps the app shows, read only, and the three writes
+//! it makes, each one a value of a closed list.
+
+mod consent;
+mod guide;
+mod replay;
+
+pub use guide::{
+    ActError, Acted, Action, DeskProject, Missing, Place, SetupState, Step, StepId, act, act_with,
+    read_state, read_state_with,
+};
+// The parameters of two actions, so a caller needs no other crate to name them.
+pub use regia_agents::{ProbeConsent, ServiceId};
 
 use std::fs;
 use std::io::{self, Write};
@@ -28,6 +42,57 @@ use serde_json::Value;
 use crate::dossier_dir;
 
 include!(concat!(env!("OUT_DIR"), "/skills.rs"));
+
+/// The folders of a machine that the setup reads and writes: the home that holds the agents' copies of the skill, the
+/// state folder of the local configuration, the configuration folder of the anchor and of the agents' settings, and the
+/// folder of the regia system while the prototype exists. [`Machine::detect`] finds this machine's as every command
+/// finds them; a test gives its own.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Machine {
+    pub home: Option<PathBuf>,
+    pub state_dir: Option<PathBuf>,
+    pub config_dir: Option<PathBuf>,
+    pub regia_home: Option<PathBuf>,
+}
+
+impl Machine {
+    /// This machine's folders, from the environment, as every command reads them.
+    #[must_use]
+    pub fn detect() -> Machine {
+        Machine {
+            home: home(),
+            state_dir: state_dir(),
+            config_dir: config_dir(),
+            regia_home: dossier_dir(),
+        }
+    }
+
+    /// The local configuration of the state folder, where every command looks for it first.
+    ///
+    /// # Errors
+    ///
+    /// No state folder.
+    pub fn local_config(&self) -> Result<PathBuf, String> {
+        let dir = self
+            .state_dir
+            .as_deref()
+            .ok_or_else(|| format!("no state folder: set {}", prototype_env_var("RUNTIME")))?;
+        Ok(local_config_file(dir))
+    }
+
+    /// The anchor of the app's configuration folder, where `derive` anchors the app to the tracker it derives.
+    ///
+    /// # Errors
+    ///
+    /// No configuration folder.
+    pub fn anchor(&self) -> Result<PathBuf, String> {
+        let dir = self
+            .config_dir
+            .as_deref()
+            .ok_or_else(|| format!("no configuration folder: set {}", config_dir_var()))?;
+        Ok(anchor_file(dir))
+    }
+}
 
 /// A plan computed against this machine's `gh`, with the calls it made.
 #[derive(Debug, Clone)]
@@ -79,15 +144,37 @@ pub fn plan_options(
     desk: Option<&str>,
     catalog: &Catalog,
 ) -> PlanOptions {
+    plan_options_on(
+        &Machine::detect(),
+        owner,
+        repo,
+        project_title,
+        desk,
+        catalog,
+    )
+}
+
+/// [`plan_options`] on `machine`'s home and folder of the regia system.
+fn plan_options_on(
+    machine: &Machine,
+    owner: Option<String>,
+    repo: Option<String>,
+    project_title: Option<String>,
+    desk: Option<&str>,
+    catalog: &Catalog,
+) -> PlanOptions {
     PlanOptions {
         owner,
         repo: repo.unwrap_or_else(default_repo),
         project_title: project_title.unwrap_or_else(default_project_title),
         writes: false,
         skills: embedded_skills(),
-        home: home(),
+        home: machine.home.clone(),
         values: SkillValues {
-            regia_home: dossier_dir().map(|dossier| dossier.to_string_lossy().into_owned()),
+            regia_home: machine
+                .regia_home
+                .as_ref()
+                .map(|dossier| dossier.to_string_lossy().into_owned()),
             desk_project: desk.map(str::to_owned),
             ..SkillValues::default()
         },
@@ -174,9 +261,7 @@ pub fn home() -> Option<PathBuf> {
 ///
 /// No state folder on this system.
 pub fn default_destination() -> Result<PathBuf, String> {
-    let dir = state_dir()
-        .ok_or_else(|| format!("no state folder: set {}", prototype_env_var("RUNTIME")))?;
-    Ok(local_config_file(&dir))
+    Machine::detect().local_config()
 }
 
 /// What `derive` did with the local configuration. Each but the first holds the destination as Python's `pathlib`
@@ -208,17 +293,28 @@ pub fn derive(
     overwrite: bool,
     dry_run: bool,
 ) -> Result<Derived, String> {
+    derive_on(&Machine::detect(), plan, given, overwrite, dry_run)
+}
+
+/// [`derive`] on `machine`'s folders.
+fn derive_on(
+    machine: &Machine,
+    plan: &Plan,
+    given: Option<&str>,
+    overwrite: bool,
+    dry_run: bool,
+) -> Result<Derived, String> {
     let Some(config) = plan.local_config() else {
         return Ok(Derived::NotReady);
     };
     let destination = match given {
         Some(given) => PathBuf::from(given),
-        None => default_destination()?,
+        None => machine.local_config()?,
     };
     // The anchor is this machine's: only the configuration of its state folder moves it. A destination given is a
     // file for another machine, and leaves the anchor as it is (#456/V21); a dry run writes nothing.
     let anchor = if given.is_none() && !dry_run {
-        Some(anchor_destination()?)
+        Some(machine.anchor()?)
     } else {
         None
     };
@@ -246,13 +342,6 @@ pub fn derive(
         write_anchor(anchor, &config)?;
     }
     Ok(Derived::Written(shown))
-}
-
-/// The anchor of the app's configuration folder, where `derive` anchors the app to the tracker it derives.
-fn anchor_destination() -> Result<PathBuf, String> {
-    let dir =
-        config_dir().ok_or_else(|| format!("no configuration folder: set {}", config_dir_var()))?;
-    Ok(anchor_file(&dir))
 }
 
 /// The anchor of `config` at `path`, written as the configuration is: whole or not at all.
