@@ -5,6 +5,7 @@
   import { onMount, tick } from "svelte";
 
   import type { BudgetChange, LeversView, PolicyView } from "../../lib/bindings";
+  import { moment } from "../../lib/brief";
   import type { Catalog } from "../../lib/i18n";
   import { type LeversSource, usedOf } from "../../lib/levers";
 
@@ -21,6 +22,8 @@
 
   type Choice = "keep" | "never" | "12h" | "1d" | "3d" | "7d";
   const CHOICES: Choice[] = ["keep", "never", "12h", "1d", "3d", "7d"];
+  /** The choices that set a new end, from now. */
+  const DURATIONS: Choice[] = ["12h", "1d", "3d", "7d"];
 
   let view = $state<LeversView | null>(null);
   let failed = $state<string | null>(null);
@@ -39,6 +42,8 @@
 
   let policy = $derived(view?.policy ?? null);
   let timed = $derived(policy?.local?.state === "active" && policy.local.until !== null);
+  /** An override that holds now, with values: a new end alone keeps them, and its note. */
+  let inUse = $derived(policy?.local?.state === "active" && policy.local.levers.length > 0);
 
   function fill(next: PolicyView): void {
     form = {
@@ -84,7 +89,9 @@
 
   let pending = $derived(policy ? change(policy) : {});
   let valid = $derived(pct(form.automatic) && (!form.backfillOn || pct(form.backfill)) && (!form.caps || (count(form.open) && count(form.week))));
-  let savable = $derived(policy !== null && valid && (Object.keys(pending).length > 0 || (form.expiry === "never" && timed)));
+  let savable = $derived(
+    policy !== null && valid && (Object.keys(pending).length > 0 || (form.expiry === "never" && timed) || (inUse && DURATIONS.includes(form.expiry))),
+  );
 
   async function save(): Promise<void> {
     if (!policy) return;
@@ -119,7 +126,9 @@
     if (!local) return strings.message("settings-budget-override-none");
     switch (local.state) {
       case "active":
-        return local.until ? strings.message("settings-budget-override-until", { until: local.until }) : strings.message("settings-budget-override-unbounded");
+        return local.until
+          ? strings.message("settings-budget-override-until", { until: moment(local.until, strings) ?? local.until })
+          : strings.message("settings-budget-override-unbounded");
       case "expired":
         return strings.message("settings-budget-override-expired");
       case "ignored":

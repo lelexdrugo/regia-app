@@ -15,6 +15,7 @@
   import LanguageSwitch from "../shell/LanguageSwitch.svelte";
   import Budget from "./settings/Budget.svelte";
   import Dailies from "./settings/Dailies.svelte";
+  import Github from "./settings/Github.svelte";
   import Programs from "./settings/Programs.svelte";
   import Projects from "./settings/Projects.svelte";
   import Services from "./settings/Services.svelte";
@@ -123,6 +124,8 @@
         <Dailies {strings} source={levers} ondrawn={onsettled} />
       {:else if area === "programs"}
         <Programs {strings} source={levers} ondrawn={onsettled} />
+      {:else if area === "github"}
+        <Github {strings} source={levers} ondrawn={onsettled} />
       {/if}
     </div>
   {:else}

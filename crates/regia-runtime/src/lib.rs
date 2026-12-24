@@ -17,6 +17,7 @@ pub mod console;
 pub mod dailies;
 pub mod daily;
 pub mod decision;
+pub mod github;
 pub mod idea;
 pub mod levers;
 mod moviola;

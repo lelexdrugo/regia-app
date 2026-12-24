@@ -308,7 +308,16 @@ function consoleOf(data: string, params: URLSearchParams): ConsoleSource {
     brief && params.get("cause") === "other"
       ? { ...brief, to_open: brief.to_open.map((open) => ({ ...open, reason: "another cause" })), to_resume: brief.to_resume.map((stop) => ({ ...stop, reason: "another cause" })) }
       : brief;
-  let feed: ConsoleFeedView = { ...found, warnings };
+  // refused=1 adds the starts the check refused (invented paths): one that a caller turned into an absence, the remote
+  // of git, and the host of the chats, whose work went on with claude -p.
+  const refused: ConsoleFeedView["refused"] =
+    params.get("refused") === "1"
+      ? [
+          { program: "git", change: "new", at: "2026-12-23T08:15:00Z", path: "D:\\tools\\git\\cmd\\git.exe", from: null },
+          { program: "orca", change: "moved", at: "2026-12-23T09:40:00Z", path: "D:\\tools\\orca\\orca.exe", from: "E:\\old\\orca\\orca.exe" },
+        ]
+      : [];
+  let feed: ConsoleFeedView = { ...found, warnings, refused };
   const yes = params.get("confirm") === "yes";
   window.harnessActed = [];
   const NEXT: Record<ControllerAction, ControllerStateView | null> = { start: "on", resume: "on", pause: "paused", stop: "off", round: null };
@@ -370,7 +379,7 @@ let mounts = 0;
 function parts(route: string) {
   const [path = "", query = ""] = route.replace(/^#\/?/, "").split("?");
   const params = new URLSearchParams(query);
-  const fixture = ["data", "lang", "dir", "density", "save", "help", "quota", "sort", "theme", "notes", "list", "text", "confirm", "cause", "login", "update", "memo", "decide", "machine", "phases", "host", "busy", "principal", "ideafail", "tabs", "inbox", "lines", "levers", "dailies", "programs"].map((name) => params.get(name)).join("&");
+  const fixture = ["data", "lang", "dir", "density", "save", "help", "quota", "sort", "theme", "notes", "list", "text", "confirm", "cause", "login", "update", "memo", "decide", "machine", "phases", "host", "busy", "principal", "ideafail", "tabs", "inbox", "lines", "levers", "dailies", "programs", "dailiesfile", "github", "refused"].map((name) => params.get(name)).join("&");
   return { view: path.split("/")[0] ?? "", query, params, fixture };
 }
 

@@ -169,7 +169,7 @@ impl BudgetLever {
 #[cfg_attr(test, derive(ts_rs::TS))]
 pub struct OverrideView {
     pub state: OverrideState,
-    /// When it ends, local time to the minute; none when it does not end.
+    /// When it ends, as an instant in UTC that the view shows in this computer's time; none when it does not end.
     pub until: Option<String>,
     pub note: Option<String>,
     /// The values it changes.
@@ -212,8 +212,8 @@ impl PolicyView {
                 .and_then(serde_json::Value::as_str)
                 .and_then(|until| regia_core::policy::instant(until, &chrono::Local))
                 .map(|at| {
-                    at.with_timezone(&chrono::Local)
-                        .format("%Y-%m-%d %H:%M")
+                    at.with_timezone(&chrono::Utc)
+                        .format("%Y-%m-%dT%H:%M:%SZ")
                         .to_string()
                 }),
             note: local
@@ -588,7 +588,9 @@ impl Levers {
         })
     }
 
-    /// `set_budget_levers`: checked first, then `policy set`, the expiry dropped, or `policy reset`.
+    /// `set_budget_levers`: checked first, then `policy set`, the expiry dropped, or `policy reset`. A new expiry
+    /// alone holds over an override in use: its values and its note stay as they are, and only the end changes, as
+    /// `policy set` of a value in use with `--until` writes it.
     pub fn set_budget(&self, change: &BudgetChange) -> Result<PolicyView, String> {
         let pairs = change.pairs();
         let until = change.until.as_deref().filter(|until| !until.is_empty());
@@ -608,9 +610,17 @@ impl Levers {
             let (_, policy) = sources.reset().map_err(refused)?;
             return Ok(PolicyView::of(&policy));
         }
+        // Only an override that holds now has values to keep: one that ended, or that does not apply, is none.
+        let in_use = sources.policy().local.is_some_and(|local| {
+            local.status == LocalStatus::Active
+                && local
+                    .values
+                    .as_ref()
+                    .is_some_and(|values| !values.is_empty())
+        });
         let policy = match (change.expiry.unwrap_or_default(), until) {
             (Expiry::Keep, None) if !pairs.is_empty() => sources.set(&pairs, None, note),
-            (Expiry::Until, Some(until)) if !pairs.is_empty() => {
+            (Expiry::Until, Some(until)) if !pairs.is_empty() || in_use => {
                 sources.set(&pairs, Some(until), note)
             }
             (Expiry::Never, None) => sources.set_without_expiry(&pairs, note),

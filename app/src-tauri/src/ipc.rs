@@ -541,6 +541,22 @@ mod console_views {
         pub projects: ProjectsView,
         /// The tracker's Project, when the configuration names one.
         pub project_url: Option<String>,
+        /// The starts the check of the confirmed programs refused since the app started, the last of each program,
+        /// in the programs' order: a caller that turned one into an absence (no remote, a fallback to another way
+        /// of working) does not hide it.
+        pub refused: Vec<RefusedView>,
+    }
+
+    /// A start the check refused: the program, what changed since the owner's yes, when (UTC), the path it would
+    /// have started, and the confirmed one when that was another.
+    #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+    #[cfg_attr(test, derive(ts_rs::TS))]
+    pub struct RefusedView {
+        pub program: String,
+        pub change: crate::programs::ProgramChange,
+        pub at: String,
+        pub path: String,
+        pub from: Option<String>,
     }
 }
 
@@ -1236,7 +1252,10 @@ pub(crate) mod tests {
     use ts_rs::{Config, TS};
 
     use super::*;
-    use crate::dailies::{DailiesChange, DailiesConfigured, DailiesStart, DailiesView};
+    use crate::dailies::{
+        DailiesChange, DailiesConfigured, DailiesFileView, DailiesStart, DailiesView, FileState,
+    };
+    use crate::github::{AccountState, GithubView, TrackerState};
     use crate::levers::{
         BudgetChange, BudgetLever, CandidateView, Expiry, JobsView, LeversView, OverrideState,
         OverrideView, PolicySource, PolicyView, ProjectLeversSetView, ProjectLeversView, Service,
@@ -1314,6 +1333,7 @@ pub(crate) mod tests {
             ProjectCardView::decl(&config),
             ProjectsView::decl(&config),
             ConsoleFeedView::decl(&config),
+            RefusedView::decl(&config),
             Document::decl(&config),
             Block::decl(&config),
             Inline::decl(&config),
@@ -1361,12 +1381,17 @@ pub(crate) mod tests {
             DailiesView::decl(&config),
             DailiesChange::decl(&config),
             DailiesStart::decl(&config),
+            FileState::decl(&config),
+            DailiesFileView::decl(&config),
             ProgramState::decl(&config),
             ProgramChange::decl(&config),
             ProgramView::decl(&config),
             ProgramsView::decl(&config),
             ProgramsOutcome::decl(&config),
             ProgramsAnswer::decl(&config),
+            AccountState::decl(&config),
+            TrackerState::decl(&config),
+            GithubView::decl(&config),
         ];
         let mut out = HEADER.to_owned();
         for declaration in declarations {

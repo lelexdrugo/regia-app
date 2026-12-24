@@ -284,7 +284,15 @@ warnings: ControllerView | null, projects: ProjectsView,
 /**
  * The tracker's Project, when the configuration names one.
  */
-project_url: string | null, };
+project_url: string | null, 
+/**
+ * The starts the check of the confirmed programs refused since the app started, the last of each program,
+ * in the programs' order: a caller that turned one into an absence (no remote, a fallback to another way
+ * of working) does not hide it.
+ */
+refused: Array<RefusedView>, };
+
+export type RefusedView = { program: string, change: ProgramChange, at: string, path: string, from: string | null, };
 
 export type Document = { blocks: Array<Block>, 
 /**
@@ -594,7 +602,7 @@ export type BudgetLever = "automatic_max_pct" | "backfill_max_pct" | "open_per_p
 
 export type OverrideView = { state: OverrideState, 
 /**
- * When it ends, local time to the minute; none when it does not end.
+ * When it ends, as an instant in UTC that the view shows in this computer's time; none when it does not end.
  */
 until: string | null, note: string | null, 
 /**
@@ -674,6 +682,14 @@ export type DailiesChange = { hour: number, minute: number, days: Array<number>,
 
 export type DailiesStart = { "outcome": "launched", session: string | null, } | { "outcome": "held_by_previous", launched_at: string, closing_file: string, } | { "outcome": "unavailable", reason: string, } | { "outcome": "launch_failed", reason: string, };
 
+export type FileState = "no_home" | "no_repo" | "clean" | "uncommitted" | "unknown";
+
+export type DailiesFileView = { 
+/**
+ * Relative to the home: never where the home is.
+ */
+file: string | null, state: FileState, };
+
 export type ProgramState = "confirmed" | "to_confirm" | "not_found";
 
 export type ProgramChange = "new" | "moved" | "replaced";
@@ -701,3 +717,33 @@ unreadable: boolean, };
 export type ProgramsOutcome = "nothing" | "confirmed" | "declined";
 
 export type ProgramsAnswer = { outcome: ProgramsOutcome, programs: ProgramsView, };
+
+export type AccountState = "signed_in" | "signed_out" | "refused" | "missing" | "unconfirmed" | "late" | "failed";
+
+export type TrackerState = "configured" | "not_configured" | "unreadable";
+
+export type GithubView = { account: AccountState, 
+/**
+ * The account's login, when gh is signed in.
+ */
+login: string | null, 
+/**
+ * What changed since the owner confirmed gh, when it is not confirmed.
+ */
+change: ProgramChange | null, 
+/**
+ * The seconds the command waited, for the late account's sentence.
+ */
+wait_s: number, tracker: TrackerState, 
+/**
+ * `owner/repo` of the tracker, on one line.
+ */
+repo: string | null, 
+/**
+ * The Project's page as the configuration names it: its title is not known to the app.
+ */
+project_url: string | null, 
+/**
+ * Why the configuration does not read, in the app's language.
+ */
+reason: string | null, };

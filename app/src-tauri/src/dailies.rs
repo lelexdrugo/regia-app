@@ -9,6 +9,9 @@
 //!   confirmation of the system.
 //! - `start_dailies`: the CLI's `dailies start`, through the same function, never forced: over a chat still open it
 //!   opens nothing.
+//! - `get_dailies_file`: whether the configuration's file is committed in the home's git. A save from the app leaves
+//!   it changed, and the app does not commit it; the area says so. Its own command, asked once the form is drawn, so
+//!   the form never waits on git, whose read has a deadline of its own.
 
 use std::sync::Arc;
 
@@ -88,6 +91,56 @@ impl DailiesView {
     }
 }
 
+/// Whether the configuration's file is committed in the home's git.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub enum FileState {
+    /// No regia's home, or no configuration's file in it.
+    NoHome,
+    /// The home is no repo of its own: nothing to commit, and no error.
+    NoRepo,
+    Clean,
+    /// Changed since its last commit, or never committed: the area says so, with what to do.
+    Uncommitted,
+    /// git did not answer within its deadline, did not start, or is not confirmed: nothing is said.
+    Unknown,
+}
+
+/// The configuration's file of the dailies' schedule, as git names it in the home, and whether it is committed.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub struct DailiesFileView {
+    /// Relative to the home: never where the home is.
+    pub file: Option<String>,
+    pub state: FileState,
+}
+
+impl DailiesFileView {
+    fn of(read: Option<(String, regia_runtime::dailies::FileState)>) -> DailiesFileView {
+        use regia_runtime::dailies::FileState as Read;
+        match read {
+            None => DailiesFileView {
+                file: None,
+                state: FileState::NoHome,
+            },
+            Some((file, state)) => DailiesFileView {
+                file: Some(crate::ipc::line(&file)),
+                state: match state {
+                    Read::NoRepo => FileState::NoRepo,
+                    Read::Clean => FileState::Clean,
+                    Read::Uncommitted => FileState::Uncommitted,
+                    Read::Unknown => FileState::Unknown,
+                },
+            },
+        }
+    }
+}
+
+/// The deadline of the git read of the configuration's file: a local `git status` of one file.
+#[cfg(not(any(test, feature = "smoke")))]
+const FILE_DEADLINE: std::time::Duration = std::time::Duration::from_secs(5);
+
 /// A new schedule, as the webview asks it.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -161,6 +214,8 @@ pub trait DailiesSource: Send + Sync {
     fn host(&self) -> bool;
     fn set(&self, schedule: &DailiesSchedule) -> Result<bool, String>;
     fn start(&self) -> Result<Started, String>;
+    /// The configuration's file, as git names it in the home, and whether it is committed; `None` without a home.
+    fn file(&self) -> Option<(String, regia_runtime::dailies::FileState)>;
 }
 
 /// This machine's: the regia's home of this process, its state folder, the chats' host, through `regia-runtime`.
@@ -183,6 +238,10 @@ impl DailiesSource for MachineDailies {
 
     fn start(&self) -> Result<Started, String> {
         regia_runtime::dailies::start(false).map_err(|error| error.to_string())
+    }
+
+    fn file(&self) -> Option<(String, regia_runtime::dailies::FileState)> {
+        regia_runtime::dailies::file_state(FILE_DEADLINE)
     }
 }
 
@@ -211,6 +270,10 @@ impl DailiesSource for UnwiredDailies {
     fn start(&self) -> Result<Started, String> {
         Err("this run starts nothing".to_owned())
     }
+
+    fn file(&self) -> Option<(String, regia_runtime::dailies::FileState)> {
+        None
+    }
 }
 
 /// The dailies' chat, managed by Tauri.
@@ -235,12 +298,22 @@ impl DailiesChat {
     pub fn start(&self) -> Result<DailiesStart, String> {
         self.source.start().map(DailiesStart::of)
     }
+
+    pub fn file(&self) -> DailiesFileView {
+        DailiesFileView::of(self.source.file())
+    }
 }
 
 /// The schedule, the last chat and the host. Off the main thread: it reads the state database.
 #[tauri::command(async)]
 pub fn get_dailies_schedule(dailies: State<'_, DailiesChat>) -> Result<DailiesView, String> {
     dailies.view()
+}
+
+/// Whether the configuration's file is committed. Off the main thread: git, within its deadline.
+#[tauri::command(async)]
+pub fn get_dailies_file(dailies: State<'_, DailiesChat>) -> DailiesFileView {
+    dailies.file()
 }
 
 /// The dailies entry's hour, days and switch, then the view read again.
@@ -302,6 +375,26 @@ mod tests {
             extra.is_err(),
             "a field the change does not know is refused"
         );
+    }
+
+    /// The file is named relative to the home, on one line; each state of the read is its own, and no home is none.
+    #[test]
+    fn the_file_s_view_names_it_relative_to_the_home() {
+        use regia_runtime::dailies::FileState as Read;
+        for (read, state) in [
+            (Read::NoRepo, FileState::NoRepo),
+            (Read::Clean, FileState::Clean),
+            (Read::Uncommitted, FileState::Uncommitted),
+            (Read::Unknown, FileState::Unknown),
+        ] {
+            let view = DailiesFileView::of(Some(("config/controller.json".to_owned(), read)));
+            assert_eq!(
+                (view.file.as_deref(), view.state),
+                (Some("config/controller.json"), state)
+            );
+        }
+        let none = DailiesChat::new(Arc::new(UnwiredDailies)).file();
+        assert_eq!((none.file, none.state), (None, FileState::NoHome));
     }
 
     #[test]

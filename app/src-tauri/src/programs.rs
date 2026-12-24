@@ -46,6 +46,16 @@ pub enum ProgramChange {
     Replaced,
 }
 
+impl ProgramChange {
+    pub fn of(change: &Change) -> ProgramChange {
+        match change {
+            Change::New => ProgramChange::New,
+            Change::Moved { .. } => ProgramChange::Moved,
+            Change::Replaced => ProgramChange::Replaced,
+        }
+    }
+}
+
 /// One program of the area: its name, where it is, its state, and its last refused start since the app started.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[cfg_attr(test, derive(ts_rs::TS))]
@@ -185,6 +195,12 @@ impl Programs {
             .unwrap_or_else(|| Arc::new(Native { app: app.clone() }))
     }
 
+    /// The starts the check refused since the app turned it on, the last one of each program: what the console
+    /// shows, without surveying the programs.
+    pub fn refused(&self) -> Vec<programs::Refused> {
+        programs::refused(&self.source.refusals())
+    }
+
     /// Whether the questions go to the system's dialog, which waits for the owner.
     pub fn asks_the_system(&self) -> bool {
         self.confirm.is_none()
@@ -281,9 +297,7 @@ impl Programs {
 }
 
 fn instant(refusal: &Refusal) -> String {
-    chrono::DateTime::<chrono::Utc>::from(refusal.at)
-        .format("%Y-%m-%dT%H:%M:%SZ")
-        .to_string()
+    programs::utc(refusal.at)
 }
 
 fn row(item: &Seen, refusals: &[Refusal]) -> ProgramView {

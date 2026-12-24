@@ -4,7 +4,8 @@
   // opens nothing over a chat still open, and nothing without the host on this machine.
   import { onMount, tick } from "svelte";
 
-  import type { DailiesStart, DailiesView } from "../../lib/bindings";
+  import type { DailiesFileView, DailiesStart, DailiesView } from "../../lib/bindings";
+  import { moment } from "../../lib/brief";
   import type { Catalog } from "../../lib/i18n";
   import type { LeversSource } from "../../lib/levers";
 
@@ -19,6 +20,8 @@
 
   const DAYS = [0, 1, 2, 3, 4, 5, 6];
   let view = $state<DailiesView | null>(null);
+  /** Whether the configuration's file is committed: its own read, after the form's. */
+  let file = $state<DailiesFileView | null>(null);
   let failed = $state<string | null>(null);
   let time = $state("09:00");
   let days = $state<number[]>([]);
@@ -28,6 +31,8 @@
   let started: { kind: "idle" | "done" | "failed"; text: string } = $state({ kind: "idle", text: "" });
 
   const pad = (value: number) => String(value).padStart(2, "0");
+  /** An instant of the core, in UTC, as this computer's time in the app's language; as written if it is not one. */
+  const local = (instant: string) => moment(instant, strings) ?? instant;
 
   function take(read: DailiesView): void {
     view = read;
@@ -36,11 +41,19 @@
     active = read.active ?? true;
   }
 
+  /** The file's state, read again; a read that fails says nothing of the file. */
+  async function readFile(): Promise<void> {
+    file = await source.dailiesFile().catch(() => null);
+  }
+
   onMount(() => {
+    // The form first, then git: the form never waits on it. Drawn once both are in.
     source
       .dailies()
       .then(take)
       .catch((error: unknown) => (failed = String(error)))
+      .then(() => tick())
+      .then(() => readFile())
       .finally(() => void tick().then(() => ondrawn?.()));
   });
 
@@ -69,6 +82,7 @@
     try {
       take(await source.setDailies({ hour: at.hour, minute: at.minute, days: [...days].sort(), active }));
       saved = { kind: "saved", text: strings.message("settings-dailies-saved") };
+      await readFile();
     } catch (error) {
       saved = { kind: "failed", text: strings.message("settings-dailies-save-failed", { reason: String(error) }) };
     } finally {
@@ -81,7 +95,7 @@
       case "launched":
         return { kind: "done", text: strings.message("settings-dailies-launched") };
       case "held_by_previous":
-        return { kind: "failed", text: strings.message("settings-dailies-held", { launched: outcome.launched_at, file: outcome.closing_file }) };
+        return { kind: "failed", text: strings.message("settings-dailies-held", { launched: local(outcome.launched_at), file: outcome.closing_file }) };
       case "unavailable":
         return { kind: "failed", text: strings.message("settings-dailies-unavailable", { reason: outcome.reason }) };
       case "launch_failed":
@@ -150,6 +164,9 @@
             <span class="warning">{saved.text}</span>
           {/if}
         </p>
+        {#if file?.state === "uncommitted" && file.file}
+          <p class="warning" data-file="uncommitted">{strings.message("settings-dailies-uncommitted", { file: file.file })}</p>
+        {/if}
       {:else}
         <p class="note">
           {strings.message(`settings-dailies-${view.configured.replace("_", "-")}`, { reason: view.reason ?? "" })}
@@ -159,7 +176,7 @@
       {#if !view.host}
         <p class="note">{strings.message("settings-dailies-no-host")}</p>
       {:else if view.open}
-        <p class="warning">{strings.message("settings-dailies-open", { launched: view.last_launched ?? "", file: view.closing_file ?? "" })}</p>
+        <p class="warning">{strings.message("settings-dailies-open", { launched: local(view.last_launched ?? ""), file: view.closing_file ?? "" })}</p>
       {/if}
       <button type="button" class="btn" disabled={busy || !view.host || view.open} onclick={start}>
         {strings.message("settings-dailies-start")}

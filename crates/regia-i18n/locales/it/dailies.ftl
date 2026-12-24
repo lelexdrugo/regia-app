@@ -37,3 +37,4 @@ settings-dailies-held = Nessuna chat aperta: quella del { $launched } non ha anc
 settings-dailies-unavailable = Orca non ha risposto: nessuna chat aperta, e quella di oggi resta «da aprire» nel brief. ({ $reason })
 settings-dailies-launch-failed = Il lancio è caduto dopo l'effetto, la chat potrebbe esserci già: guarda in Orca prima di riprovare. ({ $reason })
 settings-dailies-start-failed = La chat non si è aperta: { $reason }
+settings-dailies-uncommitted = { $file } ha modifiche non committate: chiedi alla regia un checkpoint, o committalo tu. L'app non lo committa.

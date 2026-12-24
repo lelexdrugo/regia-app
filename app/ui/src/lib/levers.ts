@@ -4,8 +4,10 @@
 import type {
   BudgetChange,
   DailiesChange,
+  DailiesFileView,
   DailiesStart,
   DailiesView,
+  GithubView,
   LeversView,
   PolicyView,
   ProgramsAnswer,
@@ -24,9 +26,13 @@ export interface LeversSource {
   dailies: () => Promise<DailiesView>;
   setDailies: (change: DailiesChange) => Promise<DailiesView>;
   startDailies: () => Promise<DailiesStart>;
+  /** Whether the configuration's file is committed: asked once the form is drawn, so the form never waits on git. */
+  dailiesFile: () => Promise<DailiesFileView>;
   /** The programs the app starts, and the system's question for those to confirm. */
   programs: () => Promise<ProgramsView>;
   confirmPrograms: () => Promise<ProgramsAnswer>;
+  /** The GitHub area: the account gh signed in with, and the tracker of the configuration. */
+  github: () => Promise<GithubView>;
 }
 
 /** The share of `service`'s 5-hour window used, when its probes read it; none otherwise. */

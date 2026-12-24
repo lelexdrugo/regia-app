@@ -172,7 +172,7 @@ export const keyboard = {
     // the choice alone, then saved by its button, which the core confirms; a project's wip saves only with its button.
     await fresh(page, harness, "#/settings/services?data=demo&levers=on&lang=en");
     const areas = (await all(page, "link")).map((node) => node.name);
-    check("the settings' areas are links", ["General", "Agent services", "Projects", "Budget", "Dailies' chat", "Programs"].every((name) => areas.includes(name)), areas.join(", "));
+    check("the settings' areas are links", ["General", "Agent services", "Projects", "Budget", "Dailies' chat", "Programs", "GitHub"].every((name) => areas.includes(name)), areas.join(", "));
     await focus(page, await find(page, "radio", "claude"));
     await page.press("ArrowRight");
     await sleep(150);

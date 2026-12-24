@@ -37,6 +37,8 @@
     "allow-set-dailies-schedule",
     "allow-start-dailies",
     "allow-get-programs",
-    "allow-confirm-programs"
+    "allow-confirm-programs",
+    "allow-get-dailies-file",
+    "allow-get-github"
   ]
 }
