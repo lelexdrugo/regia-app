@@ -24,6 +24,7 @@ mod state_file;
 mod step;
 mod time;
 mod usage;
+mod user_thresholds;
 mod v1;
 mod work;
 
@@ -65,6 +66,9 @@ pub use time::{Precision, WallTime};
 pub use usage::{
     Account, AccountId, AccountOrigin, AccountStatus, Accounts, CacheInfo, NO_DATA, ProviderUsage,
     Reading, Served, TokenState, TokenStatus, UsageStatus, Window, round_to_tenth,
+};
+pub use user_thresholds::{
+    USER_THRESHOLDS_FILE, UserThresholds, read_user_thresholds, user_thresholds,
 };
 pub use work::{WorkCleaned, WorkError, WorkPolicy, clean_work, work_folder};
 

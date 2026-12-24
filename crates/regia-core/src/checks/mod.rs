@@ -22,6 +22,7 @@ use serde::Deserialize;
 use serde::ser::{Serialize, SerializeMap, Serializer};
 
 use crate::model::{Status, Task};
+use crate::policy::UserFile;
 use crate::pystr;
 
 pub use dispatches::{Dispatch, dispatches_out_of_scope, out_of_scope_days, out_of_scope_project};
@@ -422,6 +423,85 @@ impl Thresholds {
             _ if key == keys.brief_max => &mut self.brief_max,
             _ if key == keys.decisions_cap => &mut self.decisions_cap,
             _ => return None,
+        })
+    }
+
+    /// These thresholds with the values the user's file sets over them.
+    #[must_use]
+    pub fn with_values(mut self, values: &ThresholdValues) -> Thresholds {
+        for (slot, value) in [
+            (&mut self.inbox_days, values.inbox_days),
+            (&mut self.approved_days, values.approved_days),
+            (&mut self.in_progress_days, values.in_progress_days),
+            (&mut self.comment_window_days, values.comment_window_days),
+            (&mut self.brief_max, values.brief_max),
+            (&mut self.decisions_cap, values.decisions_cap),
+        ] {
+            if let Some(value) = value {
+                *slot = value;
+            }
+        }
+        self
+    }
+
+    /// The thresholds of the user's file `name` as it was read (ADR 0003), `Ok(None)` when there is none: its values
+    /// over the defaults. A file that does not read, its budget's section included, gives the defaults in full, and
+    /// says why without the file's folder.
+    pub fn of_user(
+        name: &str,
+        read: &Result<Option<Vec<u8>>, std::io::Error>,
+    ) -> (Thresholds, Option<String>) {
+        let detail = match read {
+            Ok(None) => return (Thresholds::defaults(), None),
+            Ok(Some(bytes)) => match UserFile::parse(bytes) {
+                Ok(file) => return (Thresholds::defaults().with_values(&file.checks), None),
+                Err(error) => error.to_string(),
+            },
+            Err(error) => error.kind().to_string(),
+        };
+        (
+            Thresholds::defaults(),
+            Some(format!(
+                "{name} does not read ({}): the defaults apply",
+                crate::policy::cut(&detail)
+            )),
+        )
+    }
+}
+
+/// The checks' thresholds the user's file sets (ADR 0003): one it leaves out keeps the default.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct ThresholdValues {
+    pub inbox_days: Option<u64>,
+    pub approved_days: Option<u64>,
+    pub in_progress_days: Option<u64>,
+    pub comment_window_days: Option<u64>,
+    pub brief_max: Option<u64>,
+    pub decisions_cap: Option<u64>,
+}
+
+impl ThresholdValues {
+    /// The keys of the file's section, in the order of the thresholds: the prototype's words one by one, the unit
+    /// last.
+    pub const KEYS: [&'static str; 6] = [
+        "inbox_days",
+        "approved_days",
+        "in_progress_stalled_days",
+        "comment_window_days",
+        "brief_max_findings",
+        "decisions_cap_chars",
+    ];
+
+    /// The value of the file's key `key`; `None` for a key the section does not have.
+    pub fn slot(&mut self, key: &str) -> Option<&mut Option<u64>> {
+        let index = Self::KEYS.iter().position(|name| *name == key)?;
+        Some(match index {
+            0 => &mut self.inbox_days,
+            1 => &mut self.approved_days,
+            2 => &mut self.in_progress_days,
+            3 => &mut self.comment_window_days,
+            4 => &mut self.brief_max,
+            _ => &mut self.decisions_cap,
         })
     }
 }
