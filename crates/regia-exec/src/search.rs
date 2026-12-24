@@ -6,8 +6,8 @@ use std::env;
 use std::ffi::OsStr;
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::time::SystemTime;
 
+use crate::confirmed::Fingerprint;
 use crate::{Args, ExecError, Launch, Program};
 
 /// Where programs are looked for, in order: the absolute folders of `PATH`, then
@@ -147,24 +147,6 @@ fn executable(path: &Path) -> bool {
     }
 }
 
-/// What a pinned file looked like. Size and modification time catch a replaced file; they are a
-/// tripwire, not a defence against a process of the same user, which could restore both (§4).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-struct Fingerprint {
-    len: u64,
-    modified: Option<SystemTime>,
-}
-
-impl Fingerprint {
-    fn of(path: &Path) -> Option<Fingerprint> {
-        let meta = fs::metadata(path).ok()?;
-        meta.is_file().then(|| Fingerprint {
-            len: meta.len(),
-            modified: meta.modified().ok(),
-        })
-    }
-}
-
 /// A program at an absolute path, and what its file looked like when it was resolved.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Pin {
@@ -222,6 +204,11 @@ impl Pin {
 
     pub fn path(&self) -> &Path {
         &self.path
+    }
+
+    /// What its file looked like when it was resolved: what a confirmation keeps (`crate::confirmed`).
+    pub fn fingerprint(&self) -> Fingerprint {
+        self.seen
     }
 
     /// Whether this program runs through `cmd.exe`, as npm's `codex.cmd` does: it reads its arguments

@@ -3,6 +3,8 @@
 //!
 //! - **Which program:** a closed list, [`Program`], each at an absolute path resolved once and
 //!   pinned with what its file looked like ([`Pin`]). A changed file is refused (T06).
+//! - **Which file:** in the app, only the file the owner confirmed, at its confirmed path ([`confirmed`]): off by
+//!   default, so the CLI starts what it always started.
 //! - **Arguments:** [`Args`] takes literals of the code and the typed values of this crate, never a
 //!   `String`. Options are `--name=value`; values never start with a dash (T04).
 //! - **Environment:** built from an allow-list per program, not inherited (T03, T22).
@@ -15,6 +17,7 @@ use std::fmt;
 use std::path::PathBuf;
 use std::time::Duration;
 
+pub mod confirmed;
 mod run;
 mod search;
 pub mod terminal;
@@ -52,6 +55,22 @@ impl Program {
         Program::Orca,
         Program::Terminal,
     ];
+
+    /// The programs the owner confirms in the app (threat model T06): all but the system's terminal, whose own
+    /// confirmation is not in this version. The agent a terminal starts is one of these, and is checked as it opens.
+    pub const GUARDED: [Program; 6] = [
+        Program::Gh,
+        Program::Git,
+        Program::Python,
+        Program::Claude,
+        Program::Codex,
+        Program::Orca,
+    ];
+
+    /// Whether it is one of [`Program::GUARDED`].
+    pub fn guarded(self) -> bool {
+        Program::GUARDED.contains(&self)
+    }
 
     pub fn name(self) -> &'static str {
         match self {
@@ -154,6 +173,12 @@ pub enum ExecError {
     NotAFile { program: Program, path: PathBuf },
     #[error("{program} at {} changed after it was resolved: it will not start until the new file is confirmed", path.display())]
     Changed { program: Program, path: PathBuf },
+    #[error("{program} at {} is not confirmed ({change}): it will not start until the owner confirms it in the app's settings", path.display())]
+    Unconfirmed {
+        program: Program,
+        path: PathBuf,
+        change: confirmed::Change,
+    },
     #[error(
         "{0} is a .cmd or .bat file, and an argument outside [A-Za-z0-9._:/=-] cannot reach it safely"
     )]

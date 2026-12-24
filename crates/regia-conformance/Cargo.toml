@@ -75,3 +75,7 @@ proptest = { version = "1", default-features = false, features = ["std"] }
 # The controller's tick, in process, for its cases and the traces of #436 (#467).
 regia-agents.workspace = true
 regia-controller = { path = "../regia-controller" }
+# The crates that start a program in the app, reached as the app reaches them, with the check of the confirmed programs
+# on (`tests/confirmed_programs.rs`).
+regia-git.workspace = true
+regia-update.workspace = true
