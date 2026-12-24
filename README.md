@@ -68,6 +68,7 @@ The full method, with all ten principles, is on the [website](https://regia.gsca
 - **The moviola.** Replay a project the way an editor runs film: the milestones, the forks, the reviews that changed course, and the options dropped, with their reasons.
 - **Your quota at a glance.** How much of your Claude and Codex usage windows is left, read only after you consent.
 - **The `regia` command line.** The interface the agents work through: the brief, the plan as a tree, the budget and its policy, the agents assigned to each role, the launch of an agent session on a step, and the resident controller that starts each round.
+- **The agents' playbook.** The instructions every agent follows, for planning, doing, reviewing and reporting, in [`skills/regia/`](skills/regia/SKILL.md). `regia init apply` installs it where Claude Code and Codex look for their skills.
 - **English and Italian**, with a light and a dark look and two densities.
 - **Signed updates.** The app and the command line update themselves from this repository's releases, with no account needed, after checking the signature of every download. Settings has a **Check for updates** button.
 
@@ -79,7 +80,6 @@ The full method, with all ten principles, is on the [website](https://regia.gsca
 - **The control room.** Turn the controller on and off from the app, see what moves tonight, and set each project's pace and the usage limit.
 - **The moviola writes itself.** A chronicler builds each project's history from the reports the agents leave.
 - **The complete brief.** Next to the queue: the controller's state, your projects' working folders, and commitments written somewhere other than the plan.
-- **The agents' playbook.** The instructions every agent follows, for planning, doing, reviewing and reporting, published in this repository.
 
 ### Coming to the app later
 
@@ -103,7 +103,7 @@ Every piece of feedback is welcome: a bug, a question, a feature you would like,
 
 Take the file for your system from the [latest release](https://github.com/lelexdrugo/regia-app/releases): the setup `.exe` on Windows, the `.dmg` on macOS, the `.AppImage`, `.deb` or `.rpm` on Linux, or the command-line archive for your platform. Releases numbered 0.0.x are previews: they show where the app is today, and the list above says what comes next.
 
-**What you need.** A GitHub account, with the [GitHub CLI](https://cli.github.com/) `gh` signed in (`gh auth login`), and a Claude Code or Codex subscription. The app reads your tracker: a private GitHub repository for the issues plus a GitHub Project with a Status field. Until the guided setup arrives, `regia init` lists what your machine and your tracker already have and what is missing. Without a tracker, try the [sample in your browser](https://regia.gscaffidi.ovh/#try): a sample project, with invented data.
+**What you need.** A GitHub account, with the [GitHub CLI](https://cli.github.com/) `gh` signed in (`gh auth login`), and a Claude Code or Codex subscription. The app reads your tracker: a private GitHub repository for the issues plus a GitHub Project with a Status field. Until the guided setup arrives, `regia init` lists what your machine and your tracker already have and what is missing, and `regia init apply` creates it: the tracker, and the agents' playbook in the folders where Claude Code and Codex look for skills. The playbook still points to the author's own setup, the Python prototype regia grew from, which is not published yet: installing the playbook and some of its steps need that folder, so the whole cycle does not run on your own projects yet. Without a tracker, try the [sample in your browser](https://regia.gscaffidi.ovh/#try): a sample project, with invented data.
 
 **The binaries are not code-signed yet.** Windows and macOS warn you the first time you open them:
 
