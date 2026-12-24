@@ -929,13 +929,19 @@ mod tests {
             task_number("-7").is_err() && task_number("x").is_err() && task_number("7.0").is_err()
         );
         assert_eq!(seconds(" 900 ").map(Ttl::as_secs_f64), Ok(900.0));
+        assert_eq!(seconds("1_800").map(Ttl::as_secs_f64), Ok(1800.0));
         assert!(
             seconds("0").is_err()
                 && seconds("-1").is_err()
-                && seconds("inf").is_err()
-                && seconds("nan").is_err()
                 && seconds("x").is_err()
+                && seconds("1__0").is_err()
+                && seconds("_1").is_err()
         );
+        // Infinity and not a number read, as in the prototype, which refuses them where it works out the
+        // expiry (the store's `TtlOutOfRange`), after it has looked at who holds the lock.
+        assert!(seconds("inf").is_ok_and(|ttl| ttl.as_secs_f64().is_infinite()));
+        assert!(seconds(" NaN ").is_ok_and(|ttl| ttl.as_secs_f64().is_nan()));
+        assert!(reads_as_seconds("1_800") && reads_as_seconds("-5") && !reads_as_seconds("1__0"));
         assert_eq!(step_ttl(None).map(Ttl::as_secs_f64), Ok(1800.0));
     }
 
