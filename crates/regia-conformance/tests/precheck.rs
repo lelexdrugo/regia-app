@@ -2519,6 +2519,9 @@ const HUNG_DEADLINE_S: u64 = 10;
 const HUNG_MARGIN_S: u64 = 20;
 /// How long the fake `gh` sleeps on the hung call, from the moment it logs it, before it answers.
 const HUNG_SLEEP_S: u64 = 60;
+/// How many runs a kind gets when the hung call is never made: on a loaded machine the reads before it can take the whole
+/// deadline, and such a run proves nothing about a hung read. A run where the call is made is never run again.
+const HUNG_ATTEMPTS: u32 = 3;
 // A read that waited for the fake's answer would end at least this long after the call: the bound stays well below it.
 const _: () = assert!(HUNG_DEADLINE_S + HUNG_MARGIN_S + 20 <= HUNG_SLEEP_S);
 
@@ -2544,42 +2547,54 @@ fn a_read_that_hangs_ends_by_the_tick_s_deadline() {
         .into_iter()
         .enumerate()
     {
-        let (state, responses, run) =
-            product_run(&format!("precheck-hung-{index}"), issues.clone(), json!({}));
-        let mut answers: Value = read_json(&responses);
-        answers["hang"] = json!({kind: HUNG_SLEEP_S});
-        fs::write(
-            &responses,
-            serde_json::to_string_pretty(&answers).expect("JSON"),
-        )
-        .expect("the responses");
-        let args = ["--scadenza-s".to_owned(), HUNG_DEADLINE_S.to_string()];
-        // Where the fake `gh` of the run logs its calls (`fixture_for_rust`), checked against the path it gives below.
-        let calls_log = state.join("fake-gh").join("calls.log");
-        let hung = format!("{kind} hang");
-        let over = AtomicBool::new(false);
-        let begun = Instant::now();
-        let (seen, ended, (ran, log)) = std::thread::scope(|scope| {
-            let watcher = scope.spawn(|| {
-                loop {
-                    let calls = fs::read_to_string(&calls_log).unwrap_or_default();
-                    if calls.lines().any(|line| line == hung) {
-                        return Some(Instant::now());
+        let mut attempt = 0;
+        let (state, ran, calls, seen, ended, begun) = loop {
+            attempt += 1;
+            let (state, responses, run) =
+                product_run(&format!("precheck-hung-{index}"), issues.clone(), json!({}));
+            let mut answers: Value = read_json(&responses);
+            answers["hang"] = json!({kind: HUNG_SLEEP_S});
+            fs::write(
+                &responses,
+                serde_json::to_string_pretty(&answers).expect("JSON"),
+            )
+            .expect("the responses");
+            let args = ["--scadenza-s".to_owned(), HUNG_DEADLINE_S.to_string()];
+            // Where the fake `gh` of the run logs its calls (`fixture_for_rust`), checked against the path it gives below.
+            let calls_log = state.join("fake-gh").join("calls.log");
+            let hung = format!("{kind} hang");
+            let over = AtomicBool::new(false);
+            let begun = Instant::now();
+            let (seen, ended, (ran, log)) = std::thread::scope(|scope| {
+                let watcher = scope.spawn(|| {
+                    loop {
+                        let calls = fs::read_to_string(&calls_log).unwrap_or_default();
+                        if calls.lines().any(|line| line == hung) {
+                            return Some(Instant::now());
+                        }
+                        if over.load(Ordering::SeqCst) {
+                            return None;
+                        }
+                        std::thread::sleep(Duration::from_millis(20));
                     }
-                    if over.load(Ordering::SeqCst) {
-                        return None;
-                    }
-                    std::thread::sleep(Duration::from_millis(20));
-                }
+                });
+                let ran = product_logged(&state, &responses, &args, &run, FIXTURE_NOW, GRANTED);
+                let ended = Instant::now();
+                over.store(true, Ordering::SeqCst);
+                (watcher.join().expect("the watcher"), ended, ran)
             });
-            let ran = product_logged(&state, &responses, &args, &run, FIXTURE_NOW, GRANTED);
-            let ended = Instant::now();
-            over.store(true, Ordering::SeqCst);
-            (watcher.join().expect("the watcher"), ended, ran)
-        });
-        assert_eq!(log, calls_log, "the fake's log");
-        let calls = fs::read_to_string(&log).unwrap_or_default();
-        let seen = seen.unwrap_or_else(|| panic!("{kind}: the hung call was made: {calls}"));
+            assert_eq!(log, calls_log, "the fake's log");
+            let calls = fs::read_to_string(&log).unwrap_or_default();
+            match seen {
+                Some(seen) => break (state, ran, calls, seen, ended, begun),
+                // The reads before the hung one took the whole deadline: the run says nothing of a hung read (#941).
+                None if attempt < HUNG_ATTEMPTS => {
+                    eprintln!("{kind}: the hung call was not made, attempt {attempt}: {calls}");
+                    let _ = fs::remove_dir_all(&state);
+                }
+                None => panic!("{kind}: the hung call was made, in {attempt} attempts: {calls}"),
+            }
+        };
         assert!(
             seen <= ended,
             "{kind}: the hung call was seen only after the precheck ended: {calls}"
