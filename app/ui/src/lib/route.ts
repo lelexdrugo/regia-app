@@ -17,10 +17,18 @@ export type SettingsArea = (typeof SETTINGS_AREAS)[number];
 export const SETUP_STEPS = ["welcome", "tools", "github", "tracker", "services", "finish"] as const;
 export type SetupStepId = (typeof SETUP_STEPS)[number];
 
+/** What the setup's room shows: a step, or the first project (#846), the way out of the last step that is no step of
+ * its own. */
+export type SetupPage = SetupStepId | "first";
+const SETUP_PAGES: readonly SetupPage[] = [...SETUP_STEPS, "first"];
+
+/** «Leave an idea» as the first project hands over to it: there is a project already, and the box is on. */
+export const IDEA_FROM_SETUP = "#/idea?from=setup";
+
 export interface Route {
   section: Section;
-  /** Only for the guided setup: the step shown. */
-  step: SetupStepId | null;
+  /** Only for the guided setup: the step shown, or the first project. */
+  step: SetupPage | null;
   /** Only for the settings: the area shown. */
   area: SettingsArea | null;
   /** Only for the moviola: the project whose lanes are shown, or none for the portfolio. */
@@ -38,6 +46,8 @@ export interface Route {
   task: number | null;
   /** Only for a session (#478): where it was opened from (`?from=`), or none. */
   from: From | null;
+  /** Only for an idea: the first project handed over to it (#846). */
+  handed: boolean;
 }
 
 /** A project's id, or a milestone's, as the app's commands accept one (app/src-tauri/src/moviola.rs); anything else
@@ -59,7 +69,7 @@ export function parse(hash: string): Route {
   const [first, second, third] = path.split("/");
   const section: Section = known(SECTIONS, first) ? first : "brief";
   const area = section === "settings" ? (known(SETTINGS_AREAS, second) ? second : SETTINGS_AREAS[0]) : null;
-  const step = section === "setup" ? (known(SETUP_STEPS, second) ? second : SETUP_STEPS[0]) : null;
+  const step = section === "setup" ? (known(SETUP_PAGES, second) ? second : SETUP_STEPS[0]) : null;
   const project = section === "moviola" && second !== undefined && PROJECT.test(second) ? second : null;
   const moment = project !== null && third !== undefined && PROJECT.test(third) ? third : null;
   const params = new URLSearchParams(search);
@@ -67,7 +77,8 @@ export function parse(hash: string): Route {
   const lane = only("lane");
   const task = (section === "brief" || section === "daily" || section === "session") && second !== undefined && TASK.test(second) ? Number(second) : null;
   const from = section === "session" && known(FROMS, params.get("from") ?? undefined) ? (params.get("from") as From) : null;
-  return { section, step, area, project, moment, query: only("q"), filters: only("filters"), hide: only("hide"), lane: lane !== null && PROJECT.test(lane) ? lane : null, task, from };
+  const handed = section === "idea" && params.get("from") === "setup";
+  return { section, step, area, project, moment, query: only("q"), filters: only("filters"), hide: only("hide"), lane: lane !== null && PROJECT.test(lane) ? lane : null, task, from, handed };
 }
 
 export function href(section: Section): string {
@@ -105,8 +116,8 @@ export function backHref(from: From | null, number: number): string {
   }
 }
 
-/** A step of the guided setup. */
-export function setupHref(step: SetupStepId): string {
+/** A step of the guided setup, or the first project. */
+export function setupHref(step: SetupPage): string {
   return `#/setup/${step}`;
 }
 
@@ -126,6 +137,7 @@ export function same(a: Route, b: Route): boolean {
     a.hide === b.hide &&
     a.lane === b.lane &&
     a.task === b.task &&
-    a.from === b.from
+    a.from === b.from &&
+    a.handed === b.handed
   );
 }

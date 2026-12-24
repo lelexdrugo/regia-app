@@ -87,7 +87,6 @@ The full method, with all ten principles, is on the [website](https://regia.gsca
 - **The sweep.** On request, an agent rereads a period's chats and brings back the commitments that never reached the plan.
 - **Ideas on spare quota.** At times you choose, regia looks for new ideas for your projects and leaves them in the inbox, waiting for your direction.
 - **More agents.** GitHub Copilot, Antigravity and other tools you pay for, by subscription or API key, next to Claude Code and Codex.
-- **A guided first project.** Your first project set up through a short conversation with your agent, instead of from scratch.
 - **Feedback from inside the app**, with guided issue templates.
 
 ### Ideas we are exploring

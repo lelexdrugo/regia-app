@@ -89,6 +89,7 @@ export function sessionsOf(params: URLSearchParams): SessionSource {
         folder: true,
         busy: number === busy,
         deepen: number === inbox,
+        refused: params.get("refused") === "1" ? "Orca did not take it" : null,
         record: records.filter((one) => one.number === number).at(-1) ?? null,
       }),
     open: (number, mode) => {

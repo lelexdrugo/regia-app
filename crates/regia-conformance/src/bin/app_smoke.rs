@@ -15,7 +15,9 @@
 //! `app/ui/src/lib/smoke.ts`): the plan's items, by id and outcome, are `regia init plan`'s on the same fake `gh`;
 //! then what each run writes, and what it must not. Each run also opens the guided demo on a sample project from
 //! the setup's last step (#845), walks its tour and leaves it: the webview counts the commands the app asked the
-//! core for in between, which must be none, so the demo neither writes nor calls `gh`.
+//! core for in between, which must be none, so the demo neither writes nor calls `gh`. A run that ends the setup also
+//! opens the first project (#846) from there: the screen names the tracker and a folder under the run's home, the start
+//! gets a no from the system's window, and no write follows, on the tracker or on the disk.
 //!
 //!     cargo run -p regia-conformance --bin app-smoke
 
@@ -568,6 +570,15 @@ fn holds_a_file(dir: &Path) -> bool {
     })
 }
 
+/// `responses` with a tracker that lists no issue yet, for the first project's look: the repo is the one the setup makes.
+fn with_an_empty_tracker(mut responses: Value) -> Value {
+    responses["issue_pages"] = json!([{"repository": {"issues": {
+        "nodes": [], "pageInfo": {"endCursor": null, "hasNextPage": false}
+    }}}]);
+    responses["expect"] = json!({"o": "example", "r": default_repo()});
+    responses
+}
+
 /// One run of the guided setup: `init plan` on the same fake `gh`, then the app on a computer with no configuration,
 /// then the checks of `name`. What the run did, or what went wrong.
 fn setup_run(name: &str, language: Language) -> Result<String, String> {
@@ -579,6 +590,7 @@ fn setup_run(name: &str, language: Language) -> Result<String, String> {
         _ => json!({}),
     };
     let no_gh = name == "nogh";
+    let responses = with_an_empty_tracker(responses);
     // `init plan` first, in a folder of its own, with the desk project the setup suggests in this language.
     let desk = Catalog::new(language).message("setup-desk-suggested");
     let (cli_state, cli_responses) = setup_state(&format!("{label}-cli"), &responses);
@@ -645,6 +657,23 @@ fn setup_run(name: &str, language: Language) -> Result<String, String> {
             "the demo walked {walked} steps, asked {} and came back to {}",
             demo["asked"], demo["back"]
         ));
+    }
+    // The first project (#846): offered only once every step is done; a no writes nothing.
+    let first = &setup["first"];
+    let done = !no_gh && name != "noscope";
+    let said = |key: &str| first[key].as_str().unwrap_or_default().to_owned();
+    if first["offered"] != done {
+        problems.push(format!("the first project is offered {}", first["offered"]));
+    }
+    let folder = PathBuf::from(said("folder"));
+    if done
+        && (said("standing") != "ready"
+            || said("ended") != "declined"
+            || !said("plan").contains(&format!("example/{}", default_repo()))
+            || !folder.starts_with(&state)
+            || folder.exists())
+    {
+        problems.push(format!("the first project: {first}"));
     }
     if word("controller") != "off" {
         problems.push(format!("the controller is {}", word("controller")));

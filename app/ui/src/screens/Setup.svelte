@@ -9,9 +9,10 @@
   import type { Catalog } from "../lib/i18n";
   import type { LeversSource } from "../lib/levers";
   import type { Look } from "../lib/look";
-  import { SETUP_STEPS, type SetupStepId, setupHref } from "../lib/route";
-  import { ghCommand, itemsIn, leftToTheCommandLine, missingText, reasons, type SetupSource, stepOf } from "../lib/setup";
+  import { SETUP_STEPS, type SetupPage, type SetupStepId, setupHref } from "../lib/route";
+  import { DESK_MAX, ghCommand, itemsIn, leftToTheCommandLine, missingText, reasons, type SetupSource, stepOf } from "../lib/setup";
   import LanguageSwitch from "../shell/LanguageSwitch.svelte";
+  import FirstProject from "./FirstProject.svelte";
   import Programs from "./settings/Programs.svelte";
   import Services from "./settings/Services.svelte";
 
@@ -19,7 +20,8 @@
     strings: Catalog;
     catalogFor: (language: LanguageTag) => Catalog;
     product: string;
-    step: SetupStepId;
+    /** The step, or the first project (#846), which the last step opens. */
+    step: SetupPage;
     look: Look;
     onlook: (change: Partial<Look>) => void;
     onlanguage: (language: LanguageTag) => void;
@@ -58,9 +60,14 @@
   /** What the status line says to a screen reader: that a read or a write is under way, then how it ended. */
   let announce = $state("");
 
-  const at = $derived(SETUP_STEPS.indexOf(step));
+  /** The three answers of the first project: kept here, so a way back to the last step loses no word. */
+  let first = $state({ work: "", delegate: "", name: "" });
+
+  /** The step the rail marks: the first project belongs to the last one. */
+  const railStep = $derived<SetupStepId>(step === "first" ? "finish" : step);
+  const at = $derived(SETUP_STEPS.indexOf(railStep));
   const ghFound = $derived(programs === null ? null : programs.programs.some((row) => row.name === "gh" && row.state !== "not_found"));
-  const current = $derived(stepOf(view, step));
+  const current = $derived(stepOf(view, railStep));
   /** A read or a write is under way: the step stays on the page, and its actions wait. */
   const busy = $derived(reading || running !== null);
   /** The plan on the screen was read with another desk project than the field now holds. */
@@ -103,6 +110,8 @@
         if (!deskTyped) desk = strings.message("setup-desk-suggested");
         next = await source.status(desk);
       }
+      // An id no project can have, in the skill's copies: said, never replaced. The field waits for the owner's own.
+      if (next.desk_unusable !== null && !deskTyped) desk = "";
       view = next;
       failed = null;
       announce = strings.message("setup-read-done");
@@ -114,9 +123,12 @@
     }
   }
 
-  async function arrive(to: SetupStepId): Promise<void> {
+  async function arrive(to: SetupPage): Promise<void> {
     said = null;
     announce = "";
+    if (to === "first") {
+      return; // It reads the tracker itself, and says when it has drawn.
+    }
     if (READS.includes(to) && view === null && !reading) {
       await read(null);
     }
@@ -345,6 +357,8 @@
             <a class="btn primary" data-primary href={setupHref("github")}>{strings.message("setup-next")}</a>
           {/if}
         </footer>
+      {:else if step === "first"}
+        <FirstProject {strings} {source} bind:answers={first} say={(text) => (announce = text)} {onsettled} />
       {:else}
         {#if step === "github"}
           <h1 tabindex="-1">{strings.message("setup-github-title")}</h1>
@@ -411,10 +425,13 @@
               {/if}
             </footer>
           {:else if step === "tracker"}
-            {#if view.needs_desk || view.desk !== null}
+            {#if view.needs_desk || view.desk !== null || view.desk_unusable !== null}
               <section class="field-group" aria-labelledby="setup-desk">
+                {#if view.desk_unusable !== null}
+                  <p class="warning" data-desk-unusable>{strings.message("setup-desk-unusable", { desk: view.desk_unusable })}</p>
+                {/if}
                 <label id="setup-desk" class="field-label" for="setup-desk-id">{strings.message("setup-desk-label")}</label>
-                <input id="setup-desk-id" class="field" type="text" maxlength="64" spellcheck="false" autocomplete="off" readonly={busy} bind:value={desk} onchange={changeDesk} aria-describedby="setup-desk-help" />
+                <input id="setup-desk-id" class="field" type="text" maxlength={DESK_MAX} spellcheck="false" autocomplete="off" readonly={busy} bind:value={desk} onchange={changeDesk} aria-describedby="setup-desk-help" />
                 <p class="note" id="setup-desk-help">{strings.message("setup-desk-help")}</p>
               </section>
             {/if}
@@ -576,6 +593,8 @@
                 <button type="button" class="btn" data-demo-open onclick={() => openDemo()}>{strings.message("demo-open")}</button>
               {/if}
               {#if current?.done}
+                <!-- The first project (#846): not the primary either, and only once everything it writes with is set. -->
+                <a class="btn" data-first-open href={setupHref("first")}>{strings.message("first-open")}</a>
                 <a class="btn primary" data-primary href="#/brief">{strings.message("setup-finish-go")}</a>
               {:else}
                 <button type="button" class="btn primary" data-primary disabled>{strings.message("setup-finish-go")}</button>
@@ -584,7 +603,7 @@
           {/if}
         {/if}
       {/if}
-      {#if canLeave}
+      {#if canLeave && step !== "first"}
         <!-- The way out before the end, after the step's own way on: quiet, and in the main column, which stays wide. -->
         <p class="setup-leave">
           <a href="#/brief" aria-describedby="setup-leave-help">{strings.message("setup-leave")}</a>

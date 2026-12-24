@@ -120,6 +120,55 @@ fn nothing_is_made_before_the_yes() {
     );
 }
 
+/// A yes that looks, when it is asked, at what the machine was asked for before it.
+struct Watching(Arc<Fake>, Mutex<Vec<String>>);
+
+impl Confirm for Watching {
+    fn confirm(&self, _: &str, _: &str) -> bool {
+        *self.1.lock().unwrap() = self.0.calls();
+        true
+    }
+
+    fn tell(&self, _: &str, _: &str) {}
+}
+
+/// Acceptance 3, the control: what was asked of the machine before the question is the look alone; a path that makes the
+/// desk and then asks, as the altered one here, is caught by the same watch.
+#[test]
+fn a_path_that_writes_before_the_question_is_caught() {
+    let before = |name: &str, early: bool| {
+        let (fake, sessions, _) = stand(name);
+        let none = Picks(None, Mutex::default());
+        let watching = Watching(Arc::clone(&fake), Mutex::default());
+        let asks = Asks {
+            confirm: &watching,
+            picker: &none,
+        };
+        let run = |step| {
+            sessions
+                .first_step(step, Some("desk"), &asks, &en())
+                .unwrap()
+        };
+        let folder = run(&FirstProjectStep::Look).view.folder.unwrap();
+        if early {
+            let desk = DeskProject::parse("desk").unwrap();
+            let plan = DeskPlan::Create { folder };
+            sessions
+                .machine
+                .ready(&desk, &plan, &en(), &mut |_| {})
+                .unwrap();
+        }
+        assert_eq!(run(&start()).outcome, FirstOutcome::Done);
+        let calls = watching.1.lock().unwrap().clone();
+        calls
+            .into_iter()
+            .filter(|call| call != "look")
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(before("watched", false), Vec::<String>::new());
+    assert_eq!(before("watched-early", true), ["make desk"], "NOT CAUGHT");
+}
+
 /// The webview sends the three answers and nothing else: a folder with them is refused, and so is a step not on the list.
 #[test]
 fn the_webview_sends_no_path() {
