@@ -902,9 +902,15 @@ pub fn open_session<R: Runtime>(
     app: AppHandle<R>,
     sessions: State<'_, Sessions>,
     store: State<'_, Store>,
+    programs: State<'_, crate::programs::Programs>,
     task_ref: u32,
     mode: SessionMode,
 ) -> Result<SessionRecordView, String> {
+    // An agent replaced since the last question is asked about first (threat model T06).
+    programs.before_gesture(
+        programs.confirm_of(&app).as_ref(),
+        &Catalog::new(store.load().speaks()),
+    );
     let confirm = confirm_of(&sessions, app);
     sessions.open_task(
         number(task_ref)?,

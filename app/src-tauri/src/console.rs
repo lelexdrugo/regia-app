@@ -617,9 +617,17 @@ pub fn set_controller_state<R: Runtime>(
     app: AppHandle<R>,
     host: State<'_, ControllerHost>,
     store: State<'_, Store>,
+    programs: State<'_, crate::programs::Programs>,
     action: ControllerAction,
 ) -> Result<ControllerStatusView, String> {
     let catalog = Catalog::new(store.load().speaks());
+    if matches!(
+        action,
+        ControllerAction::Start | ControllerAction::Resume | ControllerAction::Round
+    ) {
+        // A program replaced since the last question is asked about before the controller starts (threat model T06).
+        programs.before_gesture(programs.confirm_of(&app).as_ref(), &catalog);
+    }
     let confirm: Arc<dyn Confirm> = host
         .confirm_override()
         .unwrap_or_else(|| Arc::new(Native { app: app.clone() }));

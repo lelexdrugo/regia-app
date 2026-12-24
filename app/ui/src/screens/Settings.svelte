@@ -3,7 +3,7 @@
   // radio buttons, so the arrow keys move within it; whether the system opens the app at login (#481), a checkbox.
   // Each saves itself. Then the updates (#834): the version, and «Check for updates», or «Restart to update» when a
   // newer release is ready, the same offer as the notice in the corner. The other areas, one link each above:
-  // the agents' services and principal, the projects' levers, the budget's, the dailies' chat.
+  // the agents' services and principal, the projects' levers, the budget's, the dailies' chat, the programs.
   import { tick } from "svelte";
 
   import type { Density, Direction, HostTabs, LanguageTag, Settings as Saved, SettingsChange, UpdateCheck } from "../lib/bindings";
@@ -15,6 +15,7 @@
   import LanguageSwitch from "../shell/LanguageSwitch.svelte";
   import Budget from "./settings/Budget.svelte";
   import Dailies from "./settings/Dailies.svelte";
+  import Programs from "./settings/Programs.svelte";
   import Projects from "./settings/Projects.svelte";
   import Services from "./settings/Services.svelte";
 
@@ -120,6 +121,8 @@
         <Budget {strings} source={levers} onchanged={onlevers} ondrawn={onsettled} />
       {:else if area === "dailies"}
         <Dailies {strings} source={levers} ondrawn={onsettled} />
+      {:else if area === "programs"}
+        <Programs {strings} source={levers} ondrawn={onsettled} />
       {/if}
     </div>
   {:else}

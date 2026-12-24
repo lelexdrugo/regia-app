@@ -9,6 +9,8 @@ import type {
   DailiesChange,
   DailiesStart,
   DailiesView,
+  ProgramsAnswer,
+  ProgramsView,
   ClosedView,
   ConsoleFeedView,
   ControllerAction,
@@ -193,6 +195,16 @@ export function getDailiesSchedule(): Promise<DailiesView> {
 
 export function setDailiesSchedule(change: DailiesChange): Promise<DailiesView> {
   return invoke<DailiesView>("set_dailies_schedule", { change });
+}
+
+/** The programs the app starts: their paths, as the core resolved them, their state and their last refusal. */
+export function getPrograms(): Promise<ProgramsView> {
+  return invoke<ProgramsView>("get_programs");
+}
+
+/** The system's question for every program to confirm; the core answers the area again. */
+export function confirmPrograms(): Promise<ProgramsAnswer> {
+  return invoke<ProgramsAnswer>("confirm_programs");
 }
 
 /** Opens the dailies' chat now, never over one still open. */

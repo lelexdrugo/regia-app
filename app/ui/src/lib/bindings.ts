@@ -673,3 +673,31 @@ host: boolean, state_error: string | null, };
 export type DailiesChange = { hour: number, minute: number, days: Array<number>, active: boolean, };
 
 export type DailiesStart = { "outcome": "launched", session: string | null, } | { "outcome": "held_by_previous", launched_at: string, closing_file: string, } | { "outcome": "unavailable", reason: string, } | { "outcome": "launch_failed", reason: string, };
+
+export type ProgramState = "confirmed" | "to_confirm" | "not_found";
+
+export type ProgramChange = "new" | "moved" | "replaced";
+
+export type ProgramView = { name: string, path: string | null, state: ProgramState, change: ProgramChange | null, 
+/**
+ * The confirmed path, when it is another one.
+ */
+from: string | null, 
+/**
+ * Why it was not found.
+ */
+missing: string | null, 
+/**
+ * The last refused start, as an instant in UTC.
+ */
+refused_at: string | null, };
+
+export type ProgramsView = { programs: Array<ProgramView>, 
+/**
+ * The confirmations' file does not read: everything is asked again.
+ */
+unreadable: boolean, };
+
+export type ProgramsOutcome = "nothing" | "confirmed" | "declined";
+
+export type ProgramsAnswer = { outcome: ProgramsOutcome, programs: ProgramsView, };
