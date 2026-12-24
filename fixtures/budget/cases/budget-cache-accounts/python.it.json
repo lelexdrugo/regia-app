@@ -28,7 +28,7 @@
           },
           "organizzazione": "00000001",
           "origine": "default",
-          "piano": "max",
+          "piano": "pro",
           "stato": "ok",
           "uso_extra": true,
           "uso_extra_locale": false
@@ -51,8 +51,8 @@
             }
           },
           "organizzazione": "00000002",
-          "origine": "ambiente",
-          "piano": "pro",
+          "origine": "orca",
+          "piano": "enterprise",
           "stato": "ok",
           "uso_extra": null,
           "uso_extra_locale": true
@@ -60,8 +60,8 @@
         {
           "motivo": "non in uso (token scaduto)",
           "organizzazione": "00000003",
-          "origine": "orca",
-          "piano": "team",
+          "origine": "ambiente",
+          "piano": "pro",
           "stato": "non_in_uso",
           "uso_extra_locale": null
         }
@@ -84,18 +84,18 @@
           "usato_pct": 60.0
         }
       },
-      "nota": "account 00000003 (team) non in uso (token scaduto), escluso dal massimo",
+      "nota": "account 00000003 (pro) non in uso (token scaduto), escluso dal massimo",
       "peggiore": {
         "organizzazione": "00000001",
         "origine": "default",
-        "piano": "max"
+        "piano": "pro"
       },
       "peggiore_7d": {
         "organizzazione": "00000002",
-        "origine": "ambiente",
-        "piano": "pro"
+        "origine": "orca",
+        "piano": "enterprise"
       },
-      "piano": "max",
+      "piano": "pro",
       "provider": "claude",
       "stato": "ok"
     },

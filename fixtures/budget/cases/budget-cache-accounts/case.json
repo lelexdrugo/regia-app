@@ -25,7 +25,7 @@
             "valido": {
               "provider": "claude",
               "stato": "ok",
-              "piano": "max",
+              "piano": "pro",
               "finestre": {
                 "5h": {
                   "stato": "ok",
@@ -44,18 +44,18 @@
               },
               "peggiore": {
                 "organizzazione": "00000001",
-                "piano": "max",
+                "piano": "pro",
                 "origine": "default"
               },
               "peggiore_7d": {
                 "organizzazione": "00000002",
-                "piano": "pro",
-                "origine": "ambiente"
+                "piano": "enterprise",
+                "origine": "orca"
               },
               "account": [
                 {
                   "organizzazione": "00000001",
-                  "piano": "max",
+                  "piano": "pro",
                   "origine": "default",
                   "stato": "ok",
                   "uso_extra_locale": false,
@@ -80,8 +80,8 @@
                 },
                 {
                   "organizzazione": "00000002",
-                  "piano": "pro",
-                  "origine": "ambiente",
+                  "piano": "enterprise",
+                  "origine": "orca",
                   "stato": "ok",
                   "uso_extra_locale": true,
                   "finestre": {
@@ -104,20 +104,20 @@
                 },
                 {
                   "organizzazione": "00000003",
-                  "piano": "team",
-                  "origine": "orca",
+                  "piano": "pro",
+                  "origine": "ambiente",
                   "stato": "non_in_uso",
                   "uso_extra_locale": null,
                   "motivo": "non in uso (token scaduto)"
                 }
               ],
-              "nota": "account 00000003 (team) non in uso (token scaduto), escluso dal massimo"
+              "nota": "account 00000003 (pro) non in uso (token scaduto), escluso dal massimo"
             },
             "valido_il": "2026-01-10T08:58:00.000+00:00",
             "ultimo": {
               "provider": "claude",
               "stato": "ok",
-              "piano": "max",
+              "piano": "pro",
               "finestre": {
                 "5h": {
                   "stato": "ok",
@@ -136,18 +136,18 @@
               },
               "peggiore": {
                 "organizzazione": "00000001",
-                "piano": "max",
+                "piano": "pro",
                 "origine": "default"
               },
               "peggiore_7d": {
                 "organizzazione": "00000002",
-                "piano": "pro",
-                "origine": "ambiente"
+                "piano": "enterprise",
+                "origine": "orca"
               },
               "account": [
                 {
                   "organizzazione": "00000001",
-                  "piano": "max",
+                  "piano": "pro",
                   "origine": "default",
                   "stato": "ok",
                   "uso_extra_locale": false,
@@ -172,8 +172,8 @@
                 },
                 {
                   "organizzazione": "00000002",
-                  "piano": "pro",
-                  "origine": "ambiente",
+                  "piano": "enterprise",
+                  "origine": "orca",
                   "stato": "ok",
                   "uso_extra_locale": true,
                   "finestre": {
@@ -196,14 +196,14 @@
                 },
                 {
                   "organizzazione": "00000003",
-                  "piano": "team",
-                  "origine": "orca",
+                  "piano": "pro",
+                  "origine": "ambiente",
                   "stato": "non_in_uso",
                   "uso_extra_locale": null,
                   "motivo": "non in uso (token scaduto)"
                 }
               ],
-              "nota": "account 00000003 (team) non in uso (token scaduto), escluso dal massimo"
+              "nota": "account 00000003 (pro) non in uso (token scaduto), escluso dal massimo"
             }
           },
           "codex": {

@@ -2098,10 +2098,10 @@ mod tests {
             table
                 .translate_output(
                     "budget",
-                    &json!({"piano": "max", "organizzazione": "0000abcd"})
+                    &json!({"piano": "pro", "organizzazione": "0000abcd"})
                 )
                 .unwrap(),
-            json!({"plan": "max", "organization": "0000abcd"})
+            json!({"plan": "pro", "organization": "0000abcd"})
         );
         let unknown = json!({"piano": null, "organizzazione": null, "motivo": "credenziali Claude non leggibili"});
         assert_eq!(
@@ -2151,27 +2151,27 @@ mod tests {
     #[test]
     fn budget_translates_claude_s_accounts() {
         let python = json!({"generato": "t", "provider": {"claude": {
-            "provider": "claude", "stato": "ok", "piano": "max",
+            "provider": "claude", "stato": "ok", "piano": "pro",
             "finestre": {"5h": {"stato": "ok", "usato_pct": 54.0, "residuo_pct": 46.0, "reset": "r", "reset_tra_s": 60}},
             "account": [
-                {"organizzazione": "00000001", "piano": "max", "origine": "default", "stato": "ok", "uso_extra_locale": true,
+                {"organizzazione": "00000001", "piano": "pro", "origine": "default", "stato": "ok", "uso_extra_locale": true,
                  "uso_extra": false, "finestre": {"5h": {"stato": "ok", "usato_pct": 54.0, "residuo_pct": 46.0}}},
-                {"organizzazione": "00000002", "piano": "team", "origine": "profilo", "stato": "non_in_uso",
-                 "uso_extra_locale": null, "motivo": "token scaduto"},
+                {"organizzazione": "00000002", "piano": "enterprise", "origine": "ambiente", "stato": "non_in_uso",
+                 "uso_extra_locale": null, "motivo": "a reason of the test"},
             ],
-            "peggiore": {"organizzazione": "00000001", "piano": "max", "origine": "default"},
-            "nota": "account 00000002 (team) non in uso, escluso dal massimo",
+            "peggiore": {"organizzazione": "00000001", "piano": "pro", "origine": "default"},
+            "nota": "account 00000002 (enterprise) left out, a note of the test",
         }}});
         let table = Table::embedded();
         let english = table.translate_output("budget", &python).unwrap();
         let claude = &english["provider"]["claude"];
         assert_eq!(
             claude["accounts"][0],
-            json!({"organization": "00000001", "plan": "max", "origin": "default", "status": "ok", "extra_usage_local": true,
+            json!({"organization": "00000001", "plan": "pro", "origin": "default", "status": "ok", "extra_usage_local": true,
                    "extra_usage": false, "windows": {"5h": {"status": "ok", "used_pct": 54.0, "remaining_pct": 46.0}}})
         );
         assert_eq!(claude["accounts"][1]["status"], "not_in_use");
-        assert_eq!(claude["accounts"][1]["reason"], "token scaduto");
+        assert_eq!(claude["accounts"][1]["reason"], "a reason of the test");
         assert_eq!(claude["worst"]["origin"], "default");
         assert!(claude["note"].as_str().unwrap().contains("00000002"));
         let unknown = json!({"provider": {"claude": {"account": [{"stato": "boh"}]}}});
