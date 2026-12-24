@@ -2513,18 +2513,29 @@ fn product_run(label: &str, issues: Value, run: Value) -> (PathBuf, PathBuf, Run
     (state, responses, run)
 }
 
-/// The deadline of the hung reads' runs, and the margin they are given past it: the kill of the hung `gh`, the
-/// precheck's end and a loaded machine (#912).
+/// The deadline of the hung reads' runs (#912), and the margin past it of the time from the moment the fake `gh` logs the
+/// hung call to the precheck's end (#941): the kill of the hung `gh`, the precheck's end and exit, on a loaded machine.
 const HUNG_DEADLINE_S: u64 = 10;
-const HUNG_MARGIN_S: u64 = 5;
+const HUNG_MARGIN_S: u64 = 20;
+/// How long the fake `gh` sleeps on the hung call, from the moment it logs it, before it answers.
+const HUNG_SLEEP_S: u64 = 60;
+// A read that waited for the fake's answer would end at least this long after the call: the bound stays well below it.
+const _: () = assert!(HUNG_DEADLINE_S + HUNG_MARGIN_S + 20 <= HUNG_SLEEP_S);
 
 /// #912, Acceptance 3: a read of the tracker that hangs ends by the tick's deadline. The fake `gh` logs the call and then
 /// sleeps a minute before answering, on a page of the list, on the walk of its cursors, or on the comments of the issue
-/// in Decision, which the tick reads (no cursor: nothing is stale). With a deadline of 10 s the precheck ends within it
-/// and a margin of 5 s, as the tracker's error, as the prototype's `_gh_chiuso` stops its `gh` there. Before #912 the
-/// call ran for `regia-exec`'s two minutes and the precheck came back after the sleep: the negative control.
+/// in Decision, which the tick reads (no cursor: nothing is stale). With a deadline of 10 s the precheck ends as the
+/// tracker's error, as the prototype's `_gh_chiuso` stops its `gh` there. Before #912 the call ran for `regia-exec`'s two
+/// minutes and the precheck came back after the sleep: the negative control.
+///
+/// The time is measured from the moment a thread of the test sees the hung call in the fake's log, not from the launch
+/// of the precheck (#941): on a loaded machine the start of the precheck and of each `gh` before the hung one took
+/// seconds that have nothing to do with the deadline, and `regia-exec` counts a run's limit only once its process has
+/// started. From the call the deadline leaves at most 10 s, and a read that waited for the answer would take 60 s.
 #[test]
 fn a_read_that_hangs_ends_by_the_tick_s_deadline() {
+    use std::sync::atomic::AtomicBool;
+
     let issues = json!([
         {"n": 1, "status": "Approvato", "objective": true},
         {"n": 2, "status": "Decisione"}
@@ -2536,20 +2547,54 @@ fn a_read_that_hangs_ends_by_the_tick_s_deadline() {
         let (state, responses, run) =
             product_run(&format!("precheck-hung-{index}"), issues.clone(), json!({}));
         let mut answers: Value = read_json(&responses);
-        answers["hang"] = json!({kind: 60});
+        answers["hang"] = json!({kind: HUNG_SLEEP_S});
         fs::write(
             &responses,
             serde_json::to_string_pretty(&answers).expect("JSON"),
         )
         .expect("the responses");
         let args = ["--scadenza-s".to_owned(), HUNG_DEADLINE_S.to_string()];
+        // Where the fake `gh` of the run logs its calls (`fixture_for_rust`), checked against the path it gives below.
+        let calls_log = state.join("fake-gh").join("calls.log");
+        let hung = format!("{kind} hang");
+        let over = AtomicBool::new(false);
         let begun = Instant::now();
-        let (ran, log) = product_logged(&state, &responses, &args, &run, FIXTURE_NOW, GRANTED);
-        let took = begun.elapsed();
+        let (seen, ended, (ran, log)) = std::thread::scope(|scope| {
+            let watcher = scope.spawn(|| {
+                loop {
+                    let calls = fs::read_to_string(&calls_log).unwrap_or_default();
+                    if calls.lines().any(|line| line == hung) {
+                        return Some(Instant::now());
+                    }
+                    if over.load(Ordering::SeqCst) {
+                        return None;
+                    }
+                    std::thread::sleep(Duration::from_millis(20));
+                }
+            });
+            let ran = product_logged(&state, &responses, &args, &run, FIXTURE_NOW, GRANTED);
+            let ended = Instant::now();
+            over.store(true, Ordering::SeqCst);
+            (watcher.join().expect("the watcher"), ended, ran)
+        });
+        assert_eq!(log, calls_log, "the fake's log");
         let calls = fs::read_to_string(&log).unwrap_or_default();
+        let seen = seen.unwrap_or_else(|| panic!("{kind}: the hung call was made: {calls}"));
         assert!(
-            calls.lines().any(|line| line == format!("{kind} hang")),
-            "the hung call was made: {calls}"
+            seen <= ended,
+            "{kind}: the hung call was seen only after the precheck ended: {calls}"
+        );
+        let took = ended - seen;
+        // The two times, for whoever runs the test with --nocapture on a loaded machine.
+        eprintln!(
+            "{kind}: ended {took:?} after the hung call, {:?} after the launch",
+            ended - begun
+        );
+        assert!(
+            took < Duration::from_secs(HUNG_DEADLINE_S + HUNG_MARGIN_S),
+            "{kind}: the precheck ended {took:?} after the hung call ({:?} after its launch), past its deadline of \
+             {HUNG_DEADLINE_S} s and the margin of {HUNG_MARGIN_S} s",
+            ended - begun
         );
         let (last, _) = outcome_of(&ran.stdout);
         let line: Value =
@@ -2558,10 +2603,6 @@ fn a_read_that_hangs_ends_by_the_tick_s_deadline() {
             (line["outcome"].as_str(), line["motivo"].as_str()),
             (Some("error"), Some("tracker")),
             "{kind}: {last}"
-        );
-        assert!(
-            took < Duration::from_secs(HUNG_DEADLINE_S + HUNG_MARGIN_S),
-            "{kind}: the precheck took {took:?}, past its deadline of {HUNG_DEADLINE_S} s and the margin of {HUNG_MARGIN_S} s"
         );
         let _ = fs::remove_dir_all(&state);
     }
