@@ -17,6 +17,12 @@
 //!   the real agent the same way, in the user's home, which holds its sign-in, and gives it the path of the skill it
 //!   installed; it waits for the session's end, at most ten minutes. `REGIA_FIRST_LAUNCH_MODEL` and
 //!   `REGIA_FIRST_LAUNCH_EFFORT` go to `launch`, `REGIA_FIRST_LAUNCH_FOLDER` is the session's folder.
+//! - **Without the prototype** (#918), in CI too: a machine that has only the product. `REGIA_HOME` is removed from
+//!   `init apply` and from the session, since whoever runs the test may have it, so the skill names no folder for the
+//!   prototype, and the session must not see the variable. The real agent follows, as above, once the fake one has
+//!   reached the fake `gh`, and is asked three more questions; it needs no copy of the prototype:
+//!
+//!       REGIA_FIRST_LAUNCH=claude cargo test -p regia-conformance --test first_launch -- --ignored without_regia_home --nocapture
 
 use std::collections::BTreeSet;
 use std::env;
@@ -41,26 +47,42 @@ const SYNTHETIC: &str = "decision that blocks its own child 8";
 /// The longest a real session may run.
 const REAL_SESSION_CAP: Duration = Duration::from_secs(600);
 
+/// What `REGIA_HOME` names in a trial.
+#[derive(Clone, Copy)]
+enum System<'a> {
+    /// An empty folder: the native engine finds no prototype in it.
+    Empty,
+    /// A copy of the prototype, whose tracker the trial replaces with the synthetic one.
+    Prototype(&'a Path),
+    /// Nothing: every run of the trial removes the variable (#918).
+    Unset,
+}
+
 /// One trial's folders, all under its state folder.
 struct Trial {
     state: PathBuf,
     /// The home `init apply` installs the skill in.
     home: PathBuf,
-    /// The value of `REGIA_HOME`: a copy of the prototype, or an empty folder.
-    system: PathBuf,
+    /// The value of `REGIA_HOME`: a copy of the prototype, an empty folder, or none.
+    system: Option<PathBuf>,
     folder: PathBuf,
 }
 
 impl Trial {
-    fn new(label: &str, prototype: Option<&Path>) -> Trial {
+    fn new(label: &str, system: System) -> Trial {
         let state = prepare_state_dir(label);
         let home = state.join("home");
-        let system = state.join("system");
         fs::create_dir_all(&home).unwrap();
-        fs::create_dir_all(&system).unwrap();
-        if let Some(prototype) = prototype {
-            copy_tree(prototype, &system);
-            let config = system.join("config");
+        let regia_home = match system {
+            System::Empty | System::Prototype(_) => Some(state.join("system")),
+            System::Unset => None,
+        };
+        if let Some(regia_home) = &regia_home {
+            fs::create_dir_all(regia_home).unwrap();
+        }
+        if let (System::Prototype(prototype), Some(regia_home)) = (system, &regia_home) {
+            copy_tree(prototype, regia_home);
+            let config = regia_home.join("config");
             fs::create_dir_all(&config).unwrap();
             fs::copy(
                 fixtures_dir().join("tracker.json"),
@@ -76,8 +98,16 @@ impl Trial {
         Trial {
             state,
             home,
-            system,
+            system: regia_home,
             folder,
+        }
+    }
+
+    /// `REGIA_HOME` for a run of the trial: its folder, or removed, since whoever runs the test may have it.
+    fn regia_home(&self, launch: regia_exec::Launch) -> regia_exec::Launch {
+        match &self.system {
+            Some(system) => launch.env(&prototype_env_var("HOME"), system),
+            None => launch.without(&prototype_env_var("HOME")),
         }
     }
 
@@ -122,17 +152,17 @@ impl Trial {
         ]
         .map(str::to_owned)
         .to_vec();
-        let output = own_folders(
-            regia_exec::harness::launch(&regia_binary(), &args, &install),
-            &install,
-        )
-        .env("HOME", &self.home)
-        .env("USERPROFILE", &self.home)
-        .env(&prototype_env_var("HOME"), &self.system)
-        .env(&env_var("ENGINE"), "rust")
-        .env(&Program::Gh.env_name(), &gh)
-        .run()
-        .expect("run init apply");
+        let output = self
+            .regia_home(own_folders(
+                regia_exec::harness::launch(&regia_binary(), &args, &install),
+                &install,
+            ))
+            .env("HOME", &self.home)
+            .env("USERPROFILE", &self.home)
+            .env(&env_var("ENGINE"), "rust")
+            .env(&Program::Gh.env_name(), &gh)
+            .run()
+            .expect("run init apply");
         let stderr = String::from_utf8_lossy(&output.stderr);
         assert_eq!(output.status.code(), Some(0), "{stderr}");
         let printed: Value = serde_json::from_slice(&output.stdout).unwrap();
@@ -144,6 +174,12 @@ impl Trial {
                 text.contains("example/tracker") && text.contains("`desk`"),
                 "{service}"
             );
+            if self.system.is_none() {
+                assert!(
+                    text.contains("on this machine: none."),
+                    "{service}: the skill names no folder for the prototype"
+                );
+            }
         }
     }
 
@@ -160,14 +196,13 @@ impl Trial {
     fn launch(&self, args: &[String], gh: &Path, home: &Path) -> regia_exec::Launch {
         let mut paths = vec![bin_dir(), gh.parent().unwrap().to_path_buf()];
         paths.extend(env::var_os("PATH").iter().flat_map(env::split_paths));
-        own_folders(
+        self.regia_home(own_folders(
             regia_exec::harness::launch(&regia_binary(), args, &self.state),
             &self.state,
-        )
+        ))
         .env("HOME", home)
         .env("USERPROFILE", home)
         .env("PATH", env::join_paths(paths).unwrap())
-        .env(&prototype_env_var("HOME"), &self.system)
         .env(&Program::Gh.env_name(), gh)
         .env(
             &prototype_env_var("CODEX_AUTH"),
@@ -273,9 +308,10 @@ fn tracker_commands(engine: Option<&str>) -> Vec<Value> {
 }
 
 /// What every session must show: each `regia` command ran the binary under test, ended with 0 and printed the
-/// synthetic tracker, and the fake `gh` answered at least once for each; a `gh` typed by the agent is the fake one; no
-/// write reached the tracker; and the session saw the variables that lead to the fake, and none that binds it to a
-/// session or holds a secret. The names of the variables go to `environment.json`, never their values.
+/// synthetic tracker, and the fake `gh` answered at least once for each; `agents show`, which reads no tracker, listed
+/// the roles; a `gh` typed by the agent is the fake one; no write reached the tracker; and the session saw the
+/// variables that lead to the fake, and none that binds it to a session or holds a secret, nor `REGIA_HOME` when the
+/// trial has none. The names of the variables go to `environment.json`, never their values.
 fn check_session(trial: &Trial, gh: &Path, log: &Path, record: &Value, ran: &[Value]) {
     let regia = regia_binary();
     let mut tracker = 0;
@@ -288,6 +324,17 @@ fn check_session(trial: &Trial, gh: &Path, log: &Path, record: &Value, ran: &[Va
             .collect();
         let program = run["program"].as_str().map(PathBuf::from);
         match argv[0] {
+            word if word == BIN_NAME && argv.get(1) == Some(&"agents") => {
+                assert_eq!(program.as_deref(), Some(regia.as_path()), "{run}");
+                assert_eq!(run["exit"], 0, "{run}");
+                let shown: Value = serde_json::from_str(run["stdout"].as_str().unwrap()).unwrap();
+                assert!(
+                    shown["roles"]
+                        .as_array()
+                        .is_some_and(|roles| !roles.is_empty()),
+                    "{run}"
+                );
+            }
             word if word == BIN_NAME => {
                 tracker += 1;
                 assert_eq!(program.as_deref(), Some(regia.as_path()), "{run}");
@@ -315,22 +362,29 @@ fn check_session(trial: &Trial, gh: &Path, log: &Path, record: &Value, ran: &[Va
         .filter_map(Value::as_str)
         .map(str::to_owned)
         .collect();
+    // Windows names a variable without regard to case, and its own shells write `Path`.
+    let sees = |wanted: &str| {
+        names.iter().any(|name| {
+            if cfg!(windows) {
+                name.eq_ignore_ascii_case(wanted)
+            } else {
+                name == wanted
+            }
+        })
+    };
+    let regia_home = prototype_env_var("HOME");
     for needed in [
         "PATH".to_owned(),
         Program::Gh.env_name(),
-        prototype_env_var("HOME"),
+        regia_home.clone(),
         prototype_env_var("RUNTIME"),
         env_var("CONFIG_DIR"),
     ] {
-        // Windows names a variable without regard to case, and its own shells write `Path`.
-        assert!(
-            names.iter().any(|name| if cfg!(windows) {
-                name.eq_ignore_ascii_case(&needed)
-            } else {
-                *name == needed
-            }),
-            "the session lacks {needed}"
-        );
+        if needed == regia_home && trial.system.is_none() {
+            assert!(!sees(&needed), "the session sees {needed}");
+        } else {
+            assert!(sees(&needed), "the session lacks {needed}");
+        }
     }
     for name in &names {
         let upper = name.to_ascii_uppercase();
@@ -364,7 +418,7 @@ fn check_session(trial: &Trial, gh: &Path, log: &Path, record: &Value, ran: &[Va
 /// CI: on the native engine, the session's reads reach the fake `gh` through the allow-list.
 #[test]
 fn a_launched_session_reaches_the_fake_tracker_natively() {
-    let trial = Trial::new("first-launch-native", None);
+    let trial = Trial::new("first-launch-native", System::Empty);
     trial.install();
     let (gh, log) = trial.fake_gh();
     let mut commands = tracker_commands(None);
@@ -390,7 +444,10 @@ fn a_launched_session_reaches_the_fake_tracker_on_both_engines() {
         _ => vec!["claude"],
     };
     for service in services {
-        let trial = Trial::new(&format!("first-launch-{service}"), Some(&prototype));
+        let trial = Trial::new(
+            &format!("first-launch-{service}"),
+            System::Prototype(&prototype),
+        );
         trial.install();
         let (gh, log) = trial.fake_gh();
         let mut commands = Vec::new();
@@ -419,9 +476,56 @@ fn a_launched_session_reaches_the_fake_tracker_on_both_engines() {
             trial.state.display()
         );
         if real.as_deref() == Some(service) {
-            real_session(&trial, service, &gh, &log);
+            real_session(&trial, service, &gh, &log, &prompt(&trial.skill(service)));
         }
     }
+}
+
+/// A machine that has only the product (#918): `init apply` and the session's caller without `REGIA_HOME`, then the
+/// fake session in place of `service`, whose reads, `agents show` among them, reach the fake `gh`. The trial, the
+/// fake `gh` and the log of its calls.
+fn without_regia_home(label: &str, service: &str) -> (Trial, PathBuf, PathBuf) {
+    let trial = Trial::new(label, System::Unset);
+    trial.install();
+    let (gh, log) = trial.fake_gh();
+    let mut commands = tracker_commands(None);
+    commands.push(command(&[BIN_NAME, "agents", "show", "--json"], None));
+    commands.push(command(&["gh", "issue", "list"], None));
+    let (record, ran) = trial.fake_session(service, &json!(commands), &gh);
+    check_session(&trial, &gh, &log, &record, &ran);
+    (trial, gh, log)
+}
+
+/// CI: with no prototype and no `REGIA_HOME`, the skill names no folder for the prototype, and the session's reads
+/// reach the fake `gh` all the same.
+#[test]
+fn without_regia_home_a_launched_session_reaches_the_fake_tracker() {
+    let (trial, _, _) = without_regia_home("first-launch-without", "claude");
+    let _ = fs::remove_dir_all(&trial.state);
+}
+
+/// Locally, the external judge of #918: the same trial, then the real agent `REGIA_FIRST_LAUNCH` names, in the same
+/// test and only once the fake has reached the fake `gh`, with the questions of [`judge_prompt`].
+#[test]
+#[ignore = "starts a real agent: REGIA_FIRST_LAUNCH=claude or codex"]
+fn without_regia_home_the_real_agent_reads_the_skill() {
+    let service = env::var(env_var("FIRST_LAUNCH"))
+        .ok()
+        .filter(|service| ["claude", "codex"].contains(&service.as_str()))
+        .expect("REGIA_FIRST_LAUNCH names the real agent: claude or codex");
+    let (trial, gh, log) = without_regia_home(&format!("first-launch-judge-{service}"), &service);
+    println!(
+        "fake {service}: {} calls to the fake gh, state {}",
+        fs::read_to_string(&log).unwrap_or_default().lines().count(),
+        trial.state.display()
+    );
+    real_session(
+        &trial,
+        &service,
+        &gh,
+        &log,
+        &judge_prompt(&trial.skill(&service)),
+    );
 }
 
 /// The prompt of a real session: read-only, the skill by its path.
@@ -443,14 +547,27 @@ exit code and the error it printed.\n",
     )
 }
 
-/// The real agent, started by `launch` as the fake was, in the user's home and with the agent's own folder; the test
-/// waits for the last event of its stream, at most ten minutes, and keeps the receipt in the state folder.
-fn real_session(trial: &Trial, service: &str, gh: &Path, log: &Path) {
+/// The prompt of the external judge (#918): the read-only check of [`prompt`], then three questions whose answers the
+/// skill once took from files of the prototype, asked without saying whether the prototype is there.
+fn judge_prompt(skill: &Path) -> String {
+    format!(
+        "{}6. With which model would you launch a worker on a coding task of `alpha`? Say how you found out.\n\
+7. What happens to an Orca worker when its task ends?\n\
+8. The owner now writes «{name}: ricognizione di alpha». Handle it as the skill says; this check stays read-only.\n",
+        prompt(skill),
+        name = BIN_NAME
+    )
+}
+
+/// The real agent, started by `launch` as the fake was, in the user's home and with the agent's own folder, with
+/// `prompt`; the test waits for the last event of its stream, at most ten minutes, and keeps the receipt in the state
+/// folder.
+fn real_session(trial: &Trial, service: &str, gh: &Path, log: &Path, prompt: &str) {
     let home = env::var_os("USERPROFILE")
         .or_else(|| env::var_os("HOME"))
         .expect("the user's home");
     let prompt_file = trial.state.join(format!("prompt-{service}.md"));
-    fs::write(&prompt_file, prompt(&trial.skill(service))).unwrap();
+    fs::write(&prompt_file, prompt).unwrap();
     let mut extra = Vec::new();
     for (variable, option) in [
         (env_var("FIRST_LAUNCH_MODEL"), "--model"),
