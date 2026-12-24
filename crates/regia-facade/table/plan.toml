@@ -1,6 +1,6 @@
 # `plan` (the prototype's `piano`): the graph of the open tasks of a project or under a root, read only.
-# Names from the conformance study, §8 (`conformita.md` of the dossier), not decided: they go to the gate
-# of the names with the rest (`docs/contract/commands.md`). A read (F55).
+# Names from the conformance study, §8 (`conformita.md` of the dossier), ratified at the gate of the names
+# (`docs/contract/commands.md`). A read (F55).
 schema = 1
 
 [commands.plan]
@@ -13,8 +13,8 @@ output = "plan"
 "--mermaid" = { to = "--mermaid", flag = true }
 "--max-nodes" = "--max-nodi"
 
-# `comando` is the prototype's command line and `mermaid` its diagram, which quotes it: data, in the
-# prototype's words. Edges are `[blocker, blocked]` pairs.
+# `comando` is the command line that drew the plan and `mermaid` its diagram, which quotes it: data. Through
+# the facade they are the prototype's, in its words; natively the binary's. Edges are `[blocker, blocked]` pairs.
 [shapes.plan.fields]
 comando = { to = "command" }
 data = { to = "date" }

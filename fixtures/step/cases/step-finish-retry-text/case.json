@@ -1,5 +1,5 @@
 {
-  "_note": "Synthetic. As step-finish-retry, in text: the dossier's line says the push was retried (Q6 of the conformance study). The dossier has an AGENTS.md and a CLAUDE.md with the line @AGENTS.md on disk, not committed, so the prototype's checks harness-mancante and harness-claude-md, which the product does not run yet, find nothing here (#878).",
+  "_note": "Synthetic. As step-finish-retry, in text: the dossier's line says the push was retried (Q6 of the conformance study). The dossier has an AGENTS.md and a CLAUDE.md with the line @AGENTS.md on disk, not committed, so the checks harness-mancante and harness-claude-md find nothing here (#878).",
   "scenario": "tracker",
   "args": [
     "step",
