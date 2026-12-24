@@ -60,6 +60,7 @@ fn app() -> App<MockRuntime> {
         crate::decide::tests::quiet(),
         crate::daily::Dailies::new(std::sync::Arc::new(crate::daily::tests::Notes::default())),
         crate::session::tests::quiet(),
+        crate::programs::tests::quiet(),
     )
     .build(tauri::generate_context!())
     .expect("the mock app")

@@ -3099,6 +3099,7 @@ dependencies = [
  "chrono",
  "minisign",
  "regia-core",
+ "regia-exec",
  "regia-i18n",
  "regia-identity",
  "regia-runtime",
