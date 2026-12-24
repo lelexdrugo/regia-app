@@ -261,7 +261,7 @@ The release study is in the dossier. In short:
 | Harness | Translates the recorded Python output in the test, through the CLI's own table, section 12 |
 | Format v2 | The complete v1 inventory is in the dossier's study (`inventario-formati-v1.md`). Its map to v2 names is a proposal with open rows; `migrate` and those rows stay with their sub-issue |
 | Skill in the dossier | After the move, `skills/` keeps a short pointer to the product; the Italian text stays in git history. Nothing changes before the gate |
-| Owner's policies | Product defaults compiled in; the owner's choices in user settings, in the configuration folder, outside the binary and this repo. While the Python runs, `policies/` of the dossier stays authoritative. `models.yaml` splits as in section 6. `budget.yaml` and `controlli.yaml` follow the same pattern: defaults plus user thresholds, *not designed in detail*. **`gates.yaml` is different: a user setting can add a gate but never remove one of the product's** |
+| Owner's policies | Product defaults compiled in; the owner's choices in user settings, in the configuration folder, outside the binary and this repo. While the Python runs, `policies/` of the dossier stays authoritative. `models.yaml` splits as in section 6. `budget.yaml` and `controlli.yaml` follow the same pattern: defaults plus user thresholds, *not designed in detail* (ADR 0003 designs them). **`gates.yaml` is different: a user setting can add a gate but never remove one of the product's** |
 
 ## Alternatives rejected
 
