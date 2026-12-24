@@ -381,21 +381,26 @@ fn prototype_run(home: &Path, case: &Case, dir: &Path) -> (Option<i32>, String) 
 }
 
 /// The calls: the prototype, run on each case of a ported write, calls `gh` as the product does, reads
-/// included, in the same order, and writes the same.
+/// included, in the same order, and writes the same. Every case runs, and the test lists all those that differ,
+/// as the live test of the facade does: a difference in one case hides none of the others (#454/V5 of the dossier).
 #[test]
 #[ignore = "needs a copy of the prototype in REGIA_HOME"]
 fn the_prototype_calls_gh_as_the_product_does_on_each_write_case() {
     let home = prototype();
-    for case in cases() {
-        let dir = prepare_case_state(&format!("python-calls-{}", case.name), &case);
-        let (exit, stderr) = prototype_run(&home, &case, &dir);
-        assert_eq!(
-            exit,
-            Some(i32::from(case.spec.exit)),
-            "{}: {stderr}",
-            case.name
-        );
-        let rust = native(&format!("native-calls-{}", case.name), &case);
+    let cases = cases();
+    let mut differ = Vec::new();
+    for case in &cases {
+        let dir = prepare_case_state(&format!("python-calls-{}", case.name), case);
+        let (exit, stderr) = prototype_run(&home, case, &dir);
+        let mut diff = Vec::new();
+        if exit != Some(i32::from(case.spec.exit)) {
+            diff.push(format!(
+                "exit: python {exit:?}, recorded {}; stderr: {}",
+                case.spec.exit,
+                stderr.trim()
+            ));
+        }
+        let rust = native(&format!("native-calls-{}", case.name), case);
         let python = gh_calls(&dir, "python-calls.log");
         let rust_calls: Vec<String> = gh_calls(&rust.state, "fake-gh/calls.log")
             .into_iter()
@@ -404,11 +409,34 @@ fn the_prototype_calls_gh_as_the_product_does_on_each_write_case() {
                     && !(call.starts_with("api GET repos/") && call.contains("/labels?"))
             })
             .collect();
-        assert_eq!(rust_calls, python, "{}: the calls", case.name);
-        let writes = json_diff(
-            &Value::Array(rust.writes.clone()),
-            &Value::Array(writes_of_run(&dir)),
+        if rust_calls != python {
+            diff.push(format!("calls: rust {rust_calls:?}, python {python:?}"));
+        }
+        diff.extend(
+            json_diff(
+                &Value::Array(rust.writes.clone()),
+                &Value::Array(writes_of_run(&dir)),
+            )
+            .into_iter()
+            .map(|line| format!("writes {line}")),
         );
-        assert_eq!(writes, Vec::<String>::new(), "{}: the writes", case.name);
+        if diff.is_empty() {
+            println!(
+                "{}: exit {exit:?}, {} calls, {} writes, as the product",
+                case.name,
+                python.len(),
+                rust.writes.len()
+            );
+        } else {
+            differ.push(format!("case {}:\n{}", case.name, diff.join("\n")));
+        }
     }
+    assert!(
+        differ.is_empty(),
+        "{} of {} cases differ from the prototype:\n{}",
+        differ.len(),
+        cases.len(),
+        differ.join("\n\n")
+    );
+    println!("{} cases, as the product", cases.len());
 }

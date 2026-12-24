@@ -1,0 +1,112 @@
+{
+  "cache": {
+    "da_cache": true,
+    "eta_tentativo_s": 120,
+    "min_intervallo_s": 300
+  },
+  "generato": "2026-01-10T08:58:00+00:00",
+  "provider": {
+    "claude": {
+      "account": [
+        {
+          "finestre": {
+            "5h": {
+              "reset": "2026-01-10T13:40+00:00",
+              "reset_tra_s": 16800,
+              "residuo_pct": 85.0,
+              "stato": "ok",
+              "usato_pct": 15.0
+            },
+            "7d": {
+              "aperta": false,
+              "reset": null,
+              "reset_tra_s": null,
+              "residuo_pct": 59.0,
+              "stato": "ok",
+              "usato_pct": 41.0
+            }
+          },
+          "organizzazione": "00000001",
+          "origine": "default",
+          "piano": "pro",
+          "stato": "ok",
+          "uso_extra": true,
+          "uso_extra_locale": false
+        },
+        {
+          "finestre": {
+            "5h": {
+              "reset": "2026-01-10T11:00+00:00",
+              "reset_tra_s": 7200,
+              "residuo_pct": 90.0,
+              "stato": "ok",
+              "usato_pct": 10.0
+            },
+            "7d": {
+              "reset": "2026-01-15T09:00+00:00",
+              "reset_tra_s": 432000,
+              "residuo_pct": 40.0,
+              "stato": "ok",
+              "usato_pct": 60.0
+            }
+          },
+          "organizzazione": "00000002",
+          "origine": "orca",
+          "piano": "enterprise",
+          "stato": "ok",
+          "uso_extra": null,
+          "uso_extra_locale": true
+        },
+        {
+          "motivo": "non in uso (token scaduto)",
+          "organizzazione": "00000003",
+          "origine": "ambiente",
+          "piano": "pro",
+          "stato": "non_in_uso",
+          "uso_extra_locale": null
+        }
+      ],
+      "da_cache": true,
+      "eta_s": 120,
+      "finestre": {
+        "5h": {
+          "reset": "2026-01-10T13:40+00:00",
+          "reset_tra_s": 16800,
+          "residuo_pct": 85.0,
+          "stato": "ok",
+          "usato_pct": 15.0
+        },
+        "7d": {
+          "reset": "2026-01-15T09:00+00:00",
+          "reset_tra_s": 432000,
+          "residuo_pct": 40.0,
+          "stato": "ok",
+          "usato_pct": 60.0
+        }
+      },
+      "nota": "account 00000003 (pro) non in uso (token scaduto), escluso dal massimo",
+      "peggiore": {
+        "organizzazione": "00000001",
+        "origine": "default",
+        "piano": "pro"
+      },
+      "peggiore_7d": {
+        "organizzazione": "00000002",
+        "origine": "orca",
+        "piano": "enterprise"
+      },
+      "piano": "pro",
+      "provider": "claude",
+      "stato": "ok"
+    },
+    "codex": {
+      "da_cache": true,
+      "eta_s": null,
+      "finestre": {},
+      "motivo": "token Codex assente",
+      "piano": null,
+      "provider": "codex",
+      "stato": "sconosciuto"
+    }
+  }
+}

@@ -115,6 +115,9 @@ fn cases() -> Vec<Case> {
     let mut cases = Case::of_family("project-writes");
     cases.extend(Case::of_family("project-root"));
     cases.extend(RECORDED_BEFORE.iter().map(|name| Case::named(name)));
+    // A relative `--folder`, recorded through the facade, which makes it absolute against the caller's folder: natively
+    // too the registry names the dossier whole, and the scaffold is listed under it (#908/V4 of the dossier).
+    cases.push(Case::named("project-new-relative-folder"));
     cases
 }
 

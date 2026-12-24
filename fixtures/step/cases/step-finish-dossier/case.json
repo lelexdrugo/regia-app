@@ -1,5 +1,5 @@
 {
-  "_note": "Synthetic. worker-a closes its step on a dossier repo: the events cursor, the lock released, the checks of the state against HEAD, and the state and journal committed and pushed with the step's t in the message.",
+  "_note": "Synthetic. worker-a closes its step on a dossier repo: the events cursor, the lock released, the checks of the state against HEAD, and the state and journal committed and pushed with the step's t in the message. The dossier has an AGENTS.md and a CLAUDE.md with the line @AGENTS.md on disk, not committed, so the prototype's checks harness-mancante and harness-claude-md, which the product does not run yet, find nothing here (#878).",
   "scenario": "tracker",
   "args": [
     "step",
@@ -64,7 +64,9 @@
     },
     "changes": {
       ".regia/stato.md": "# Alpha\n\n- ✋ da fare: reread the plan\n",
-      ".regia/journal/2026-01-10.md": "The step of the 10th.\n"
+      ".regia/journal/2026-01-10.md": "The step of the 10th.\n",
+      "AGENTS.md": "# The dossier of a test case\n\nSynthetic: the plan lives in the tracker.\n",
+      "CLAUDE.md": "@AGENTS.md\n"
     }
   }
 }

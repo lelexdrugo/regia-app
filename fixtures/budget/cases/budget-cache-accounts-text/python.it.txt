@@ -1,0 +1,5 @@
+Claude account pro · org 00000001 · default: 5h 15% usato · reset 13:40 (tra 4 h 40 min)  |  7g 41% usato · finestra non aperta (si apre al primo messaggio)  |  uso extra attivo (il file locale dice non attivo)
+Claude account enterprise · org 00000002 · profilo Orca: 5h 10% usato · reset 11:00 (tra 2 h 00 min)  |  7g 60% usato · reset 15/01 09:00 (tra 5 g 0 h)  |  uso extra attivo (dal file locale)
+Claude account pro · org 00000003 · cartella dell'ambiente: non in uso (token scaduto)
+Claude peggiore (il freno guarda questo): pro org 00000001 · 5h 15% usato  |  7g 60% usato (enterprise org 00000002)  [account 00000003 (pro) non in uso (token scaduto), escluso dal massimo]  [dato di 2 min fa]
+Codex: sconosciuto (token Codex assente)

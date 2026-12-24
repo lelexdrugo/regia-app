@@ -1,5 +1,5 @@
 {
-  "_note": "Synthetic. In text, with no findings: the line of the checks says `0 voci` and lists nothing (#701).",
+  "_note": "Synthetic. In text, with no findings: the line of the checks says `0 voci` and lists nothing (#701). The dossier has an AGENTS.md and a CLAUDE.md with the line @AGENTS.md on disk, not committed, so the prototype's checks harness-mancante and harness-claude-md, which the product does not run yet, find nothing here (#878).",
   "scenario": "empty",
   "args": [
     "step",
@@ -59,6 +59,10 @@
     "files": {
       ".regia/stato.md": "# Alpha\n\nState before.\n",
       ".regia/decisioni.md": "# Decisions\n"
+    },
+    "changes": {
+      "AGENTS.md": "# The dossier of a test case\n\nSynthetic: the plan lives in the tracker.\n",
+      "CLAUDE.md": "@AGENTS.md\n"
     }
   }
 }

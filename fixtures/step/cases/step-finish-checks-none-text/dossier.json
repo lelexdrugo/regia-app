@@ -5,5 +5,8 @@
   "remote": [
     "9bf0fcff305ec10dc1e7d8dd39be4552291a44f5 fixture: the dossier before the run"
   ],
-  "status": []
+  "status": [
+    "?? AGENTS.md",
+    "?? CLAUDE.md"
+  ]
 }

@@ -3213,6 +3213,7 @@ name = "regia-facade"
 version = "0.0.7"
 dependencies = [
  "regia-exec",
+ "regia-identity",
  "serde",
  "serde_json",
  "thiserror 2.0.21",
