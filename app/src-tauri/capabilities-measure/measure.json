@@ -1,0 +1,7 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "measure",
+  "description": "Only compiled in with the measure feature: see build.rs. measure_mark takes one word of a closed list, and the core writes it with its instant for app-measure.",
+  "windows": ["main"],
+  "permissions": ["allow-measure-mark"]
+}

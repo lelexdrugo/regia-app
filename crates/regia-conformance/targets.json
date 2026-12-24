@@ -1,0 +1,8 @@
+{
+  "about": "The thresholds of the app's targets, T1 to T4 and T7 of the dossier's docs/app/piano/traguardi.md, and how many times each is taken. app-measure and release.yml read them here and nowhere else. A MB is 1,000,000 bytes.",
+  "T1": { "max_ms": 900, "runs": 10 },
+  "T2": { "max_ms": 8000, "runs": 5 },
+  "T3": { "max_mb": 300, "after_s": 60, "max_growth_percent": 10, "growth_after_s": 3600 },
+  "T4": { "max_mb": { "-setup.exe": 10, ".dmg": 30, ".deb": 15, ".AppImage": 120 } },
+  "T7": { "max_ms": 50, "runs": 10 }
+}

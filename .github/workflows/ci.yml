@@ -7,7 +7,8 @@ name: ci
 # WebKitGTK or WKWebView with one job alone. Spike branches trigger nothing. The supply-chain, MSRV
 # and release jobs run on Linux only: they read the lockfiles or build for the same targets. The format
 # job reads no dependency and builds nothing: it runs first by being quick, and `only: format` runs it
-# alone, which is how a change to the check is tried without waiting for a build.
+# alone, which is how a change to the check is tried without waiting for a build. `only: measure` runs the app's
+# measures (docs/measure.md) on Linux and macOS, by hand and in no other choice: a runner's numbers are no reference.
 on:
   push:
     branches: [main]
@@ -24,9 +25,9 @@ on:
   workflow_dispatch:
     inputs:
       only:
-        description: "all: every job, with macOS. linux or macos: that engine's smoke leg alone. format: the rustfmt check alone."
+        description: "all: every job, with macOS. linux or macos: that engine's smoke leg alone. format: the rustfmt check alone. measure: app-measure on Linux and macOS, alone."
         type: choice
-        options: [all, linux, macos, format]
+        options: [all, linux, macos, format, measure]
         default: all
 
 # Queued, never cancelled: each pushed commit gets its verdict.
@@ -45,7 +46,7 @@ jobs:
   # needs no build, so it fails in under a minute, before the build and the tests have started.
   format:
     name: cargo fmt --check
-    if: github.event_name == 'push' || inputs.only != 'macos'
+    if: github.event_name == 'push' || (inputs.only != 'macos' && inputs.only != 'measure')
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
@@ -280,6 +281,63 @@ jobs:
             2>&1 | tee "$RUNNER_TEMP/precheck.log"
           grep -q "test result: ok. 2 passed;" "$RUNNER_TEMP/precheck.log" || { echo "not the two cases this step asks for"; exit 1; }
 
+  # The app as it ships with its `measure` feature, on a synthetic tracker: the runner has no account that reads a real
+  # one. It proves that the tool runs in each engine and sees a known slowdown there; its numbers are not a reference.
+  measure:
+    name: ${{ matrix.os }} (app-measure)
+    if: github.event_name == 'workflow_dispatch' && inputs.only == 'measure'
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-15]
+    env:
+      CARGO_PROFILE_DEV_DEBUG: "0"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - name: System packages for Tauri
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev build-essential curl wget file libxdo-dev libssl-dev \
+            libayatana-appindicator3-dev librsvg2-dev xvfb
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+      - name: The frontend the app embeds
+        working-directory: app/ui
+        run: npm ci --ignore-scripts && npm run build
+      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
+        with:
+          toolchain: stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - name: The app and the CLI as they ship, the app without the feature first, then the tool
+        run: |
+          cargo build --release --locked -p regia-cli -p regia-app
+          mkdir -p target/without
+          cp target/release/regia-app target/without/
+          cargo build --release --locked -p regia-app --features measure
+          cargo build --locked -p regia-conformance --bins
+      - name: The feature's call is in the build for measuring and not in the other
+        run: |
+          grep -aq measure_mark target/release/regia-app
+          if grep -aq measure_mark target/without/regia-app; then exit 1; fi
+      - name: Every target but the packages, the tool's sanity check, and what the feature costs
+        shell: bash
+        run: |
+          run() { if [ "$RUNNER_OS" = Linux ]; then xvfb-run -a -s "-screen 0 1920x1080x24" "$@"; else "$@"; fi; }
+          {
+            run ./target/debug/app-measure --fixture --only T1,T2,T3,T7
+            echo
+            run ./target/debug/app-measure --sanity
+            echo
+            run ./target/debug/app-measure --against target/without/regia-app
+          } | tee measures.md
+          cat measures.md >> "$GITHUB_STEP_SUMMARY"
+
   supply-chain:
     name: cargo deny, cargo audit and npm audit
     if: github.event_name == 'push' || inputs.only == 'all'
@@ -353,6 +411,12 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
       - name: Build the CLI and the app as they ship
         run: cargo build --release --locked -p regia-cli -p regia-app
+      - name: The build for measuring is not what ships
+        run: |
+          if grep -aq measure_mark target/release/regia-app; then
+            echo "the release build has the call of the measure feature"
+            exit 1
+          fi
       - name: No devtools in the release graph (V27)
         run: |
           cargo tree --locked -p regia-app -e normal,build,features -i tauri --target all > tauri-features.txt

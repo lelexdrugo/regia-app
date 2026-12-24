@@ -5,6 +5,9 @@ compile_error!(
     "the smoke feature lets the webview write a file and quit the app: never in a release build"
 );
 
+#[cfg(all(feature = "smoke", feature = "measure"))]
+compile_error!("smoke and measure are two builds: a smoke run is not the app as it ships");
+
 mod console;
 mod controller;
 mod dailies;
@@ -13,6 +16,8 @@ mod decide;
 mod github;
 mod ipc;
 mod levers;
+#[cfg(feature = "measure")]
+mod measure;
 mod moviola;
 mod navigation;
 mod programs;
@@ -98,6 +103,8 @@ fn get_brief(
     machine: State<'_, MachineRead>,
     programs: State<'_, Programs>,
 ) -> Result<BriefView, String> {
+    #[cfg(feature = "measure")]
+    measure::slow_brief();
     // The first brief waits for the owner's answer about the programs it starts (threat model T06), at most ten
     // minutes: after a no, it hears why its read was refused.
     programs.wait_settled(std::time::Duration::from_secs(600));
@@ -232,12 +239,14 @@ fn open_main_window<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<()> {
     let config = config.expect("tauri.conf.json declares the main window");
     let direction = app.state::<Store>().load().direction;
     let origin = AppOrigin::current();
-    WebviewWindowBuilder::from_config(app, &config)?
+    let window = WebviewWindowBuilder::from_config(app, &config)?
         .background_color(direction.ground())
         .theme(Some(direction.theme()))
         .on_navigation(move |url| origin.allows(url))
-        .on_new_window(|_, _| NewWindowResponse::Deny)
-        .build()?;
+        .on_new_window(|_, _| NewWindowResponse::Deny);
+    #[cfg(feature = "measure")]
+    let window = window.initialization_script(measure::SCRIPT);
+    window.build()?;
     Ok(())
 }
 
@@ -539,7 +548,50 @@ fn builder<R: Runtime>(builder: tauri::Builder<R>, state: Managed) -> tauri::Bui
         smoke::smoke_corpus,
         smoke::smoke_capture
     ]);
-    #[cfg(not(feature = "smoke"))]
+    #[cfg(feature = "measure")]
+    let builder = builder.invoke_handler(tauri::generate_handler![
+        get_app_info,
+        check_for_update,
+        install_update,
+        get_brief,
+        moviola::list_projects,
+        moviola::get_timeline,
+        moviola::get_snapshot,
+        moviola::get_story,
+        get_settings,
+        set_settings,
+        console::get_controller_status,
+        console::set_controller_state,
+        console::get_console_feed,
+        decide::get_task,
+        decide::decide_gate,
+        decide::copy_context_pack,
+        daily::get_daily,
+        daily::close_daily,
+        get_machine_sections,
+        session::leave_idea,
+        session::first::run_first_project_step,
+        session::get_session,
+        session::open_session,
+        session::get_session_transcript,
+        session::stop_session,
+        session::list_sessions,
+        levers::get_levers,
+        levers::get_project_levers,
+        levers::set_project_levers,
+        levers::set_budget_levers,
+        dailies::get_dailies_schedule,
+        dailies::set_dailies_schedule,
+        dailies::start_dailies,
+        dailies::get_dailies_file,
+        programs::get_programs,
+        programs::confirm_programs,
+        github::get_github,
+        setup::get_setup_status,
+        setup::run_setup_step,
+        measure::measure_mark
+    ]);
+    #[cfg(not(any(feature = "smoke", feature = "measure")))]
     let builder = builder.invoke_handler(tauri::generate_handler![
         get_app_info,
         check_for_update,
@@ -637,6 +689,8 @@ fn main() {
     let programs = programs_of_this_machine();
     #[cfg(feature = "smoke")]
     smoke::start_watchdog();
+    #[cfg(feature = "measure")]
+    measure::start();
     let store = Store::new(settings_dir());
     let mut context = tauri::generate_context!();
     settings::draw_first_paint(&mut context, store.clone());
@@ -666,9 +720,12 @@ fn main() {
             eprintln!("console: {error}");
         }
         tray::refresh(app.handle());
-        // The end of work of the regia's workers in the host app (R06), a reading a minute; never in a smoke run.
+        // The end of work of the regia's workers in the host app (R06), a reading a minute; never in a smoke run, nor
+        // in a measured one: it can change what the host app shows, and a measure only reads.
         #[cfg(not(feature = "smoke"))]
-        session::watch_end_of_work(app.handle().clone());
+        if !cfg!(feature = "measure") {
+            session::watch_end_of_work(app.handle().clone());
+        }
         Ok(())
     })
     .on_window_event(close_to_tray)
@@ -1189,6 +1246,9 @@ mod acl {
         if !cfg!(feature = "smoke") {
             refused.push(("smoke_report", json!({ "report": {} })));
             refused.push(("smoke_capture", json!({ "view": "brief" })));
+        }
+        if !cfg!(feature = "measure") {
+            refused.push(("measure_mark", json!({ "mark": "page" })));
         }
         for (command, args) in refused {
             assert_refused(invoke(&window, command, args, origin()), command);

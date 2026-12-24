@@ -11,6 +11,10 @@ publish.workspace = true
 # Test only: the webview reports what it rendered and the app exits, after rendering the core's hostile
 # corpus (threat model V07). Never in a release build.
 smoke = ["regia-core/corpus"]
+# The build `app-measure` (regia-conformance) measures: the page says when it is there and when the brief is, and a run can
+# slow the app down on purpose. A release build may have it, unlike `smoke`, since what is measured is the app as it
+# ships; a package never does (`build.rs`, `tests/security.rs`).
+measure = []
 
 [build-dependencies]
 tauri-build.workspace = true

@@ -179,7 +179,8 @@ fn admitted_commands() -> Vec<&'static str> {
 }
 
 /// Only `main.json` is compiled into a release build: `build.rs` reads `capabilities/*.json` without
-/// recursion, and the smoke capability lives one folder down.
+/// recursion, and the smoke capability lives one folder down. The measure build's is in a folder of its own beside
+/// `capabilities`, where the patterns of the other two builds do not look.
 #[test]
 fn v01_one_capability_covers_the_window_and_it_stays_minimal() {
     let directory = app_dir().join("capabilities");
@@ -221,6 +222,14 @@ fn v01_one_capability_covers_the_window_and_it_stays_minimal() {
             "core:event:allow-unlisten"
         ]
     );
+
+    let measure = read_json(&app_dir().join("capabilities-measure/measure.json"));
+    assert_eq!(
+        capability_problems(&measure, &["measure_mark"]),
+        Vec::<String>::new(),
+        "capabilities-measure/measure.json"
+    );
+    assert_eq!(strings(&measure["permissions"]), ["allow-measure-mark"]);
 }
 
 #[test]
@@ -330,77 +339,51 @@ fn sorted(mut names: Vec<String>) -> Vec<String> {
     names
 }
 
-fn command_list_problems(
-    build: &str,
-    main: &str,
-    capability: &Value,
-    smoke_capability: &Value,
-) -> Vec<String> {
+/// The commands of each build in its three places: the list in `build.rs`, the handlers in `main.rs`, and the
+/// capability that grants them. A release build has `COMMANDS` alone; the smoke and the measure build add their own,
+/// each granted by a capability only that build compiles.
+fn command_list_problems(s: &Sources) -> Vec<String> {
     let mut problems = Vec::new();
-    let release = sorted(build_list(build, "COMMANDS"));
-    let smoke_only = sorted(build_list(build, "SMOKE_COMMANDS"));
-    let mut smoke = release.clone();
-    smoke.extend(smoke_only.iter().cloned());
-    let smoke = sorted(smoke);
-
-    let handlers: Vec<Vec<String>> = handler_lists(main).into_iter().map(sorted).collect();
-    if !handlers.contains(&release) {
-        problems.push(format!(
-            "no generate_handler! registers exactly {release:?}: {handlers:?}"
-        ));
-    }
-    if !handlers.contains(&smoke) {
-        problems.push(format!(
-            "no generate_handler! registers exactly {smoke:?}: {handlers:?}"
-        ));
-    }
-    if handlers.len() != 2 {
+    let release = sorted(build_list(&s.build, "COMMANDS"));
+    let handlers: Vec<Vec<String>> = handler_lists(&s.main).into_iter().map(sorted).collect();
+    if handlers.len() != 3 {
         problems.push(format!(
             "{} generate_handler! lists, not one per build",
             handlers.len()
         ));
     }
-    let granted = sorted(
-        strings(&capability["permissions"])
-            .into_iter()
-            .map(str::to_owned)
-            .collect(),
-    );
-    let expected = sorted(
-        release
-            .iter()
-            .map(|command| permission_of(command))
-            .collect(),
-    );
-    if granted
-        .iter()
-        .filter(|permission| !CORE_PERMISSIONS.contains(&permission.as_str()))
-        .cloned()
-        .collect::<Vec<_>>()
-        != expected
-    {
+    if !handlers.contains(&release) {
         problems.push(format!(
-            "main.json grants {granted:?}, build.rs declares {expected:?}"
+            "no generate_handler! registers exactly {release:?}: {handlers:?}"
         ));
     }
-    let smoke_granted = sorted(
-        strings(&smoke_capability["permissions"])
-            .into_iter()
-            .filter(|permission| !CORE_PERMISSIONS.contains(permission))
-            .map(str::to_owned)
-            .collect(),
-    );
-    if smoke_granted
-        != sorted(
-            smoke_only
-                .iter()
-                .map(|command| permission_of(command))
+    for (name, list, capability) in [
+        ("main.json", "COMMANDS", &s.capability),
+        ("smoke.json", "SMOKE_COMMANDS", &s.smoke),
+        ("measure.json", "MEASURE_COMMANDS", &s.measure),
+    ] {
+        let own = sorted(build_list(&s.build, list));
+        if list != "COMMANDS" {
+            let all = sorted([release.clone(), own.clone()].concat());
+            if !handlers.contains(&all) {
+                problems.push(format!(
+                    "no generate_handler! registers exactly {all:?}: {handlers:?}"
+                ));
+            }
+        }
+        let granted = sorted(
+            strings(&capability["permissions"])
+                .into_iter()
+                .filter(|permission| !CORE_PERMISSIONS.contains(permission))
+                .map(str::to_owned)
                 .collect(),
-        )
-    {
-        problems.push(format!(
-            "smoke.json grants {smoke_granted:?}, build.rs declares {smoke_only:?}"
-        ));
+        );
+        let expected = sorted(own.iter().map(|command| permission_of(command)).collect());
+        if granted != expected {
+            problems.push(format!(
+                "{name} grants {granted:?}, build.rs declares {expected:?}"
+            ));
+        }
     }
     for command in &release {
         if !admitted_commands().contains(&command.as_str()) {
@@ -412,11 +395,13 @@ fn command_list_problems(
     problems
 }
 
+#[derive(Clone)]
 struct Sources {
     build: String,
     main: String,
     capability: Value,
     smoke: Value,
+    measure: Value,
 }
 
 fn sources() -> Sources {
@@ -426,59 +411,56 @@ fn sources() -> Sources {
         main: read(&dir.join("src/main.rs")),
         capability: read_json(&dir.join("capabilities/main.json")),
         smoke: read_json(&dir.join("capabilities/smoke/smoke.json")),
+        measure: read_json(&dir.join("capabilities-measure/measure.json")),
     }
 }
 
 #[test]
 fn v02_build_rs_the_handlers_and_the_capability_list_the_same_commands() {
-    let s = sources();
-    assert_eq!(
-        command_list_problems(&s.build, &s.main, &s.capability, &s.smoke),
-        Vec::<String>::new()
-    );
+    assert_eq!(command_list_problems(&sources()), Vec::<String>::new());
 }
 
 #[test]
 fn v02_fails_when_one_list_drifts() {
-    let s = sources();
-    let main_with_extra = s
-        .main
-        .replacen("generate_handler![", "generate_handler![read_file, ", 1);
-    let build_without_brief = s.build.replacen(", \"get_brief\"", "", 1);
-    assert_ne!(
-        build_without_brief, s.build,
-        "the alteration must change build.rs"
-    );
-    let mut capability_with_extra = s.capability.clone();
-    capability_with_extra["permissions"]
-        .as_array_mut()
-        .unwrap()
-        .push(json!("allow-get-daily"));
-    let mut smoke_with_extra = s.smoke.clone();
-    smoke_with_extra["permissions"]
-        .as_array_mut()
-        .unwrap()
-        .push(json!("allow-get-brief"));
-    let cases = [
-        (
-            "a handler no capability allows",
-            command_list_problems(&s.build, &main_with_extra, &s.capability, &s.smoke),
-        ),
-        (
-            "a command build.rs forgot",
-            command_list_problems(&build_without_brief, &s.main, &s.capability, &s.smoke),
-        ),
-        (
-            "a permission with no handler",
-            command_list_problems(&s.build, &s.main, &capability_with_extra, &s.smoke),
-        ),
-        (
-            "a smoke grant of a release command",
-            command_list_problems(&s.build, &s.main, &s.capability, &smoke_with_extra),
-        ),
+    let grant = |capability: &mut Value, permission: &str| {
+        capability["permissions"]
+            .as_array_mut()
+            .unwrap()
+            .push(json!(permission));
+    };
+    let alterations: [(&str, &dyn Fn(&mut Sources)); 6] = [
+        ("a handler no capability allows", &|s| {
+            s.main = s
+                .main
+                .replacen("generate_handler![", "generate_handler![read_file, ", 1);
+        }),
+        ("a command build.rs forgot", &|s| {
+            let without = s.build.replacen(", \"get_brief\"", "", 1);
+            assert_ne!(without, s.build, "the alteration must change build.rs");
+            s.build = without;
+        }),
+        ("a permission with no handler", &|s| {
+            grant(&mut s.capability, "allow-get-daily");
+        }),
+        ("a smoke grant of a release command", &|s| {
+            grant(&mut s.smoke, "allow-get-brief");
+        }),
+        ("a measure grant of a release command", &|s| {
+            grant(&mut s.measure, "allow-get-brief");
+        }),
+        ("the measure's mark among the release's commands", &|s| {
+            s.build = s
+                .build
+                .replacen("\"get_app_info\"", "\"get_app_info\", \"measure_mark\"", 1);
+        }),
     ];
-    for (name, problems) in cases {
-        assert!(!problems.is_empty(), "V02 misses {name}");
+    for (name, alter) in alterations {
+        let mut altered = sources();
+        alter(&mut altered);
+        assert!(
+            !command_list_problems(&altered).is_empty(),
+            "V02 misses {name}"
+        );
     }
 }
 
@@ -1727,4 +1709,192 @@ fn v26_the_fake_confirmations_are_not_in_a_release_build() {
             .is_empty(),
         "V26 misses an unguarded fake"
     );
+}
+
+// The measure feature ------------------------------------------------------------------------------------
+
+/// The call only a build with the `measure` feature holds, as text in its binary: release.yml looks for it in every
+/// binary it packages, and `app-measure` in the one it is asked to measure.
+const MEASURE_CALL: &str = "measure_mark";
+
+/// What decides whether a package has the `measure` feature.
+#[derive(Clone)]
+struct Packaging {
+    app: toml::Table,
+    /// The other manifests of the workspace, its root included.
+    others: Vec<(String, toml::Table)>,
+    /// `tauri.conf.json` and the files the release adds.
+    configs: Vec<(String, Value)>,
+    workflow: String,
+    build: String,
+    script: String,
+}
+
+fn packaging() -> Packaging {
+    let root = app_dir().join("../..");
+    let (workspace, app) = manifests();
+    let mut others = vec![("Cargo.toml".to_owned(), workspace)];
+    for entry in fs::read_dir(root.join("crates")).unwrap() {
+        let manifest = entry.unwrap().path().join("Cargo.toml");
+        others.push((
+            manifest.display().to_string(),
+            toml::from_str(&read(&manifest)).unwrap(),
+        ));
+    }
+    let workflow = release_workflow();
+    let mut configs = vec!["tauri.conf.json".to_owned()];
+    configs.extend(tauri_builds(&workflow).concat());
+    configs.sort();
+    configs.dedup();
+    Packaging {
+        app,
+        others,
+        configs: configs
+            .into_iter()
+            .map(|name| (name.clone(), read_json(&app_dir().join(name))))
+            .collect(),
+        workflow,
+        build: read(&app_dir().join("build.rs")),
+        script: read(&app_dir().join("src/measure.js")),
+    }
+}
+
+/// Every way the feature could reach a package: another feature that brings it, a manifest that asks for it, the
+/// features Tauri's configuration hands to cargo, and the workflow's own words. Then the two barriers: `build.rs`
+/// refuses it under the Tauri CLI, and each job that builds a package looks for its call in the binary.
+fn measure_in_a_package(p: &Packaging) -> Vec<String> {
+    let mut problems = Vec::new();
+    let features = p.app["features"].as_table().unwrap();
+    if !features.contains_key("measure") {
+        problems.push("the app has no feature measure: this check reads nothing".to_owned());
+    }
+    for (name, brings) in features {
+        if brings.as_array().is_some_and(|items| {
+            items
+                .iter()
+                .any(|item| item.as_str().is_some_and(|item| item == "measure"))
+        }) {
+            problems.push(format!("the app's feature {name} brings measure"));
+        }
+    }
+    for (file, manifest) in &p.others {
+        if manifest.to_string().contains("regia-app") {
+            problems.push(format!("{file} names the app: it could turn measure on"));
+        }
+    }
+    for (file, config) in &p.configs {
+        if !config["build"]["features"].is_null() {
+            problems.push(format!(
+                "{file} hands features to cargo: {}",
+                config["build"]["features"]
+            ));
+        }
+    }
+    let code: Vec<&str> = p
+        .workflow
+        .lines()
+        .filter(|line| !line.trim_start().starts_with('#'))
+        .collect();
+    for line in &code {
+        let mut words = line.split(|c: char| !(c.is_ascii_alphanumeric() || c == '_' || c == '-'));
+        if words.any(|word| word == "measure" || word == "--all-features") {
+            problems.push(format!("release.yml: {}", line.trim()));
+        }
+    }
+    let looks = code
+        .iter()
+        .filter(|line| line.contains(&format!("grep -aq {MEASURE_CALL} ")))
+        .count();
+    let builds = tauri_builds(&p.workflow).len();
+    if looks != builds || builds == 0 {
+        problems.push(format!(
+            "{looks} of the {builds} jobs that package look for {MEASURE_CALL} in the binary"
+        ));
+    }
+    if !p.script.contains(&format!("\"{MEASURE_CALL}\"")) {
+        problems.push(format!(
+            "measure.js does not call {MEASURE_CALL}: nothing would be found"
+        ));
+    }
+    if !p.build.contains(
+        "if feature(\"MEASURE\") && std::env::var_os(\"TAURI_CONFIG\").is_some() {\n        panic!(",
+    ) {
+        problems.push("build.rs does not refuse the feature under the Tauri CLI".to_owned());
+    }
+    problems
+}
+
+#[test]
+fn the_measure_feature_never_reaches_a_package() {
+    assert_eq!(measure_in_a_package(&packaging()), Vec::<String>::new());
+}
+
+#[test]
+fn a_package_with_the_measure_feature_is_seen_on_each_way_in() {
+    let build = "--config tauri.release.conf.json -- --locked";
+    let alterations: [(&str, &dyn Fn(&mut Packaging)); 12] = [
+        ("a default feature", &|p| {
+            p.app["features"]
+                .as_table_mut()
+                .unwrap()
+                .insert("default".into(), vec!["measure"].into());
+        }),
+        ("a feature that brings it", &|p| {
+            p.app["features"]
+                .as_table_mut()
+                .unwrap()
+                .insert("extra".into(), vec!["measure"].into());
+        }),
+        ("another manifest", &|p| {
+            p.others[1].1.insert(
+                "features".into(),
+                toml::toml! { on = ["regia-app/measure"] }.into(),
+            );
+        }),
+        ("the base configuration", &|p| {
+            p.configs[0].1["build"]["features"] = json!(["measure"]);
+        }),
+        ("the release configuration", &|p| {
+            p.configs.last_mut().unwrap().1["build"] = json!({ "features": ["measure"] });
+        }),
+        ("the Tauri CLI's flag", &|p| {
+            p.workflow = p
+                .workflow
+                .replacen(build, &format!("--features measure {build}"), 1);
+        }),
+        ("the Tauri CLI's flag, joined", &|p| {
+            p.workflow = p
+                .workflow
+                .replacen(build, &format!("--features=measure {build}"), 1);
+        }),
+        ("cargo's flag, after the two dashes", &|p| {
+            p.workflow = p
+                .workflow
+                .replacen(build, &format!("{build} -F smoke,measure"), 1);
+        }),
+        ("every feature", &|p| {
+            p.workflow = p
+                .workflow
+                .replacen(build, &format!("{build} --all-features"), 1);
+        }),
+        ("a job that does not look in its binary", &|p| {
+            p.workflow = p
+                .workflow
+                .replacen(&format!("grep -aq {MEASURE_CALL} "), "true ", 1);
+        }),
+        ("a call renamed in the script alone", &|p| {
+            p.script = p.script.replace(MEASURE_CALL, "say");
+        }),
+        ("no barrier in build.rs", &|p| {
+            p.build = p.build.replace("TAURI_CONFIG", "OTHER");
+        }),
+    ];
+    for (name, alter) in alterations {
+        let mut altered = packaging();
+        alter(&mut altered);
+        assert!(
+            !measure_in_a_package(&altered).is_empty(),
+            "the check misses {name}"
+        );
+    }
 }
