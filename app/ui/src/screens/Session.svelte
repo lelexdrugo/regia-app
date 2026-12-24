@@ -134,6 +134,8 @@
       .view(task)
       .then(async (found) => {
         view = found;
+        // The session asked for with the idea did not open: why, above the other ways.
+        refused = found.refused;
         await read();
       })
       .catch((error: unknown) => (failure = String(error)))

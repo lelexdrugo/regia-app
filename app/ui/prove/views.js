@@ -85,6 +85,14 @@ export const VIEWS = [
   "#/setup/tools?data=demo&case=nogh&programs=nogh",
   "#/setup/github?data=demo&case=worst",
   "#/setup/welcome?data=demo&density=comfortable",
+  // The last step with everything set, and the desk no project can have; the first project (#846) in each case of the
+  // core's answer, with the host app, and where it hands over: the idea with its line, the session with a reason.
+  "#/setup/finish?data=demo&done=yes",
+  "#/setup/tracker?data=demo&case=unusable",
+  ...["new", "there", "nodesk", "unusable", "error", "worst"].map((first) => `#/setup/first?data=demo&first=${first}`),
+  "#/setup/first?data=demo&first=worst&host=1",
+  "#/idea?data=demo&from=setup",
+  "#/session/9?data=demo&inbox=9&host=1&refused=1",
   // The guided demo (#845): each step of its tour on its screen with the sample project's data, the bar above it, and
   // a screen of the person's own data, which the demo leaves out, at the last step.
   "#/brief?data=demo&tour=brief",

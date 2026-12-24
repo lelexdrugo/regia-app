@@ -2151,6 +2151,10 @@ a.qrow-title {
   border-color: var(--accent);
 }
 
+.idea-handed {
+  max-width: 72ch;
+}
+
 .idea-actions,
 .session-actions {
   display: flex;
@@ -2542,6 +2546,63 @@ a.qrow-title {
   border-radius: var(--radius-control);
 }
 
+/* The first project (#846): the three questions, what will be created and where, and how it ended. */
+.first-form {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  max-width: 72ch;
+}
+
+.setup .first-form .field {
+  max-width: none;
+}
+
+.first-plan {
+  display: grid;
+  grid-template-columns: minmax(12ch, max-content) minmax(0, 1fr);
+  gap: 8px 16px;
+  margin: 6px 0 0;
+  max-width: 82ch;
+}
+
+.first-plan dt {
+  font-weight: 500;
+}
+
+.first-plan dd {
+  margin: 0;
+}
+
+.first-path {
+  display: block;
+  font-family: var(--font-mono);
+  overflow-wrap: anywhere;
+}
+
+.first-choose {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+  margin-top: 6px;
+}
+
+.first-ended:focus-visible {
+  outline: 2px solid var(--accent);
+}
+
+.first-ended p {
+  margin: 0 0 6px;
+}
+
+.first-raw {
+  margin: 6px 0 0;
+  padding: 0;
+  list-style: none;
+  overflow-wrap: anywhere;
+}
+
 .promises {
   display: flex;
   flex-direction: column;
@@ -2745,6 +2806,15 @@ a.qrow-title {
 @media (max-width: 900px) {
   .setup {
     grid-template-columns: 52px minmax(0, 1fr);
+  }
+
+  .first-plan {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 2px;
+  }
+
+  .first-plan dd {
+    margin-bottom: 8px;
   }
 
   .setup-side {

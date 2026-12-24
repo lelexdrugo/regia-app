@@ -443,7 +443,7 @@
     {:else if route.section === "settings"}
       <Settings strings={words} {catalogFor} {look} {saving} {login} {updates} {host} {tabs} onlook={changeLook} onlanguage={changeLanguage} onlogin={changeLogin} ontabs={changeTabs} area={route.area ?? "general"} setup={setupSource !== null} {levers} {save} onlevers={readQuota} ondemo={demo ? openDemo : null} onsettled={drawn} />
     {:else if route.section === "idea"}
-      <Idea strings={words} source={sources.sessionSource} onsettled={drawn} />
+      <Idea strings={words} source={sources.sessionSource} handed={route.handed} onsettled={drawn} />
     {:else if route.section === "session" && route.task !== null}
       {#key `${route.task}-${route.from}`}
         <Session strings={words} source={sources.sessionSource} task={route.task} from={route.from} onsettled={drawn} />

@@ -46,6 +46,7 @@ import {
   getPrograms,
   confirmPrograms,
   getSetupStatus,
+  runFirstProjectStep,
   runSetupStep,
 } from "./lib/ipc";
 import { draw } from "./lib/look";
@@ -107,7 +108,7 @@ async function start(): Promise<void> {
         list: listSessions,
       },
       host: info.host,
-      setupSource: { status: getSetupStatus, run: runSetupStep },
+      setupSource: { status: getSetupStatus, run: runSetupStep, first: runFirstProjectStep },
       configured: info.configured,
       // The guided demo (#845): opened by a click only, on the sample project, with no command of the app.
       demo: sampleDemo,

@@ -19,6 +19,8 @@ import type {
   ControllerStatusView,
   DailyView,
   DoneView,
+  FirstProjectAnswer,
+  FirstProjectStep,
   IdeaView,
   LeversView,
   MachineSectionsView,
@@ -251,4 +253,10 @@ export function getSetupStatus(desk: string | null = null): Promise<SetupView> {
 /** A step of the setup: one value of a closed list. What it would write is asked first in the system's own window. */
 export function runSetupStep(step: SetupStep): Promise<SetupAnswer> {
   return invoke<SetupAnswer>("run_setup_step", { step_id: step });
+}
+
+/** A step of the first project (#846): the look at the tracker, the system's folder picker, or the start with the three
+ * answers, whose writes the system's own window asks about first. Rejects with the core's error, as text. */
+export function runFirstProjectStep(step: FirstProjectStep): Promise<FirstProjectAnswer> {
+  return invoke<FirstProjectAnswer>("run_first_project_step", { step });
 }

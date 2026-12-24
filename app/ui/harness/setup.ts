@@ -2,7 +2,7 @@
 // machine: `clean` (the default: the tools and gh signed in, nothing on GitHub, the skill to install), `signedout` (gh
 // not signed in until «Check again»), `nogh`, `noscope` (the token without `project`), `existing` (the tracker has
 // everything, only this computer's configuration to write), `login` (gh signed in as another account than the
-// tracker's owner), `other` (the configured tracker is another Project), `different` (this computer's configuration
+// tracker's owner), `unusable` (the installed skill names a desk no project can have), `other` (the configured tracker is another Project), `different` (this computer's configuration
 // names another tracker), `unconfirmed` (gh not confirmed), `desk` (no installed copy gives the desk project), `error`
 // (the read fails), `worst` (long names and reasons everywhere). The system's window says no unless `confirm=yes`, as
 // the console's fixture does. `delay=<ms>` makes each read and each step take that long, so a proof can look at the
@@ -10,6 +10,7 @@
 // details the core words in English, are in setup.json.
 import type { ProbesAnswer, SetupAnswer, SetupItemView, SetupMissing, SetupPlaceView, SetupStep, SetupStepName, SetupStepView, SetupView } from "../src/lib/bindings";
 import type { SetupSource } from "../src/lib/setup";
+import { firstOf } from "./first";
 import file from "./setup.json";
 
 declare global {
@@ -72,6 +73,7 @@ function viewOf(kind: string, machine: Machine, desk: string | null): SetupView 
     probes: machine.probes,
     desk,
     needs_desk: false,
+    desk_unusable: kind === "unusable" && desk === null ? "Desk_1" : null,
   };
   const welcome = step("welcome", []);
   if (kind === "nogh" || kind === "unconfirmed") {
@@ -145,7 +147,13 @@ export function setupOf(params: URLSearchParams): SetupSource {
   window.harnessSetupRuns = [];
   window.harnessSetupReads = [];
   let reads = 0;
+  // At the end from the start, for the way out of the last step (`done=yes`).
+  if (params.get("done") === "yes") {
+    machine.applied = true;
+    machine.probes = "refused";
+  }
   return {
+    first: firstOf(params),
     status: (given) => {
       window.harnessSetupReads?.push(given);
       reads += 1;

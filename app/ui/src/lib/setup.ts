@@ -1,14 +1,19 @@
 // The guided setup (#483): what the screens ask of the core, and the words of what a step misses. The core reads the
 // state and keeps it; the screens only say it, and send one value of a closed list for each write.
 
-import type { SetupAnswer, SetupItemView, SetupMissing, SetupStep, SetupStepName, SetupStepView, SetupView } from "./bindings";
+import type { FirstProjectAnswer, FirstProjectStep, SetupAnswer, SetupItemView, SetupMissing, SetupStep, SetupStepName, SetupStepView, SetupView } from "./bindings";
 import type { Catalog } from "./i18n";
 
 /** The setup's commands: the app's, or the harness's fixtures. */
 export interface SetupSource {
   status: (desk: string | null) => Promise<SetupView>;
   run: (step: SetupStep) => Promise<SetupAnswer>;
+  /** A step of the first project (#846): the look, the folder, the start. */
+  first: (step: FirstProjectStep) => Promise<FirstProjectAnswer>;
 }
+
+/** The longest id a desk project can have, as the core takes it (`DeskProject::MAX`). */
+export const DESK_MAX = 41;
 
 export function stepOf(view: SetupView | null, id: SetupStepName): SetupStepView | null {
   return view?.steps.find((step) => step.id === id) ?? null;

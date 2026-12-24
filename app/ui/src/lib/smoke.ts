@@ -481,6 +481,7 @@ async function setupSmoke(strings: Catalog): Promise<void> {
     (status) => status.state,
     (error: unknown) => `no answer: ${String(error)}`,
   );
+  const first = await firstSmoke();
   const demo = await demoSmoke();
   let end = location.hash;
   const go = document.querySelector<HTMLAnchorElement>('.setup-foot a[data-primary][href="#/brief"]');
@@ -501,8 +502,36 @@ async function setupSmoke(strings: Catalog): Promise<void> {
     },
     { name: "no uncaught error", ok: uncaught.length === 0, detail: uncaught.join(" | ") },
   ];
-  const setup = { items, applied, probes, steps, controller, end, demo };
+  const setup = { items, applied, probes, steps, controller, end, first, demo };
   await invoke("smoke_report", { report: { language: strings.language, setup, checks, user_agent: navigator.userAgent } });
+}
+
+/**
+ * The first project in the real app (#846), from the setup's last step, which offers it only once every step is done:
+ * the look at the run's own tracker, the first answer, and the start, whose system's window a smoke run's core answers
+ * no. What the screen says would be made, and how the start ended; app-smoke checks that nothing was written.
+ */
+async function firstSmoke(): Promise<{ offered: boolean; standing: string; plan: string; folder: string; ended: string }> {
+  const opener = document.querySelector<HTMLAnchorElement>("[data-first-open]");
+  if (!opener) return { offered: false, standing: "", plan: "", folder: "", ended: "" };
+  opener.click();
+  const data = (name: string, key: string): string => document.querySelector<HTMLElement>(`[data-first-${name}]`)?.dataset[key] ?? "";
+  const words = (selector: string): string => document.querySelector<HTMLElement>(selector)?.innerText ?? "";
+  await until(() => data("standing", "firstStanding") !== "" || document.querySelector(".setup-col .warning") !== null, 60_000);
+  const standing = data("standing", "firstStanding") || words(".setup-col .warning");
+  const plan = words(".first-plan");
+  const folder = words(".first-path");
+  const field = document.querySelector<HTMLTextAreaElement>("#first-work");
+  if (field) {
+    field.value = "A newsletter for the neighbourhood";
+    field.dispatchEvent(new Event("input", { bubbles: true }));
+    await until(() => document.querySelector('button[data-primary]:not([aria-disabled="true"])') !== null, 5_000);
+    document.querySelector<HTMLButtonElement>("button[data-primary]")?.click();
+    await until(() => data("ended", "firstEnded") !== "", 60_000);
+  }
+  const ended = data("ended", "firstEnded");
+  await toStep("finish");
+  return { offered: true, standing, plan, folder, ended };
 }
 
 /** The setup's last step, where the guided demo opens and comes back to. */

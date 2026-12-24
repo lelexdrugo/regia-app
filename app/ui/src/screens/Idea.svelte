@@ -4,7 +4,7 @@
   // session opens on it. The words are the owner's: the core writes them as they are, the first line as the title.
   // The draft stays on this computer until the idea is left (#551/V10). Esc leaves the field; g and ? typed in it stay
   // words (the shell's keyboard, App.svelte).
-  import { onMount, tick } from "svelte";
+  import { onMount, tick, untrack } from "svelte";
 
   import type { IdeaView } from "../lib/bindings";
   import type { Catalog } from "../lib/i18n";
@@ -15,11 +15,13 @@
   interface Props {
     strings: Catalog;
     source: SessionSource;
+    /** The first project handed over (#846): there is a project already, so the box is on and a line says why. */
+    handed?: boolean;
     /** Called once the projects, or their error, are in the DOM. */
     onsettled?: () => void;
   }
 
-  let { strings, source, onsettled }: Props = $props();
+  let { strings, source, handed = false, onsettled }: Props = $props();
 
   /** The most the core takes, in bytes of UTF-8. */
   const MAX_BYTES = 16 * 1024;
@@ -28,7 +30,7 @@
   let failure: string | null = $state(null);
   let project = $state("");
   let text = $state("");
-  let discuss = $state(false);
+  let discuss = $state(untrack(() => handed));
   let sending = $state(false);
   let left: IdeaView | null = $state(null);
   let refused: string | null = $state(null);
@@ -76,7 +78,7 @@
         project = draft && ids.includes(draft.project) ? draft.project : (ids[0] ?? "");
         if (draft) {
           text = draft.text;
-          discuss = draft.discuss;
+          discuss = draft.discuss || handed;
         }
       })
       .catch((error: unknown) => (failure = String(error)))
@@ -115,6 +117,7 @@
       </div>
     </section>
   {:else if projects}
+    {#if handed}<p class="note idea-handed">{strings.message("first-exists")}</p>{/if}
     <div class="idea-form" role="group" aria-label={strings.message("idea-title")}>
       <div class="idea-field">
         <label for="idea-project">{strings.message("idea-project")}</label>
