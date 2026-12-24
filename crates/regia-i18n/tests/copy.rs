@@ -45,10 +45,11 @@ fn messages(source: &str) -> Vec<(String, String)> {
                 value.push('\n');
                 value.push_str(line.trim());
             }
-        } else if let Some((id, value)) = line.split_once(" = ") {
-            if !id.starts_with('#') && !id.contains(' ') {
-                out.push((id.to_owned(), value.to_owned()));
-            }
+        } else if let Some((id, value)) = line.split_once(" = ")
+            && !id.starts_with('#')
+            && !id.contains(' ')
+        {
+            out.push((id.to_owned(), value.to_owned()));
         }
     }
     out

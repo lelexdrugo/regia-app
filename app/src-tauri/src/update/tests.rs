@@ -54,13 +54,17 @@ const BASE: &str = "https://api.github.test";
 fn app() -> App<MockRuntime> {
     crate::builder(
         mock_builder(),
-        Store::new(None),
-        Moviola::default(),
-        crate::Console::quiet(),
-        crate::decide::tests::quiet(),
-        crate::daily::Dailies::new(std::sync::Arc::new(crate::daily::tests::Notes::default())),
-        crate::session::tests::quiet(),
-        crate::programs::tests::quiet(),
+        crate::Managed {
+            store: Store::new(None),
+            moviola: Moviola::default(),
+            console: crate::Console::quiet(),
+            decisions: crate::decide::tests::quiet(),
+            dailies: crate::daily::Dailies::new(std::sync::Arc::new(
+                crate::daily::tests::Notes::default(),
+            )),
+            sessions: crate::session::tests::quiet(),
+            programs: crate::programs::tests::quiet(),
+        },
     )
     .build(tauri::generate_context!())
     .expect("the mock app")

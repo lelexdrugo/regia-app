@@ -445,12 +445,8 @@ impl Console {
     }
 }
 
-/// The updater plugin is registered for the core alone: no capability grants `updater:*`, so the ACL refuses
-/// its four commands to the webview (threat model §3.9), and `update.rs` calls it from Rust. Its default
-/// version comparator stays: none is set, so a lower or equal version is never offered (§3.10 point 5). The
-/// autostart plugin likewise: no capability grants `autostart:*` (V03), and `set_settings` calls it from Rust.
-fn builder<R: Runtime>(
-    builder: tauri::Builder<R>,
+/// The state the app manages, the host's and the commands': what `builder` hands to Tauri.
+struct Managed {
     store: Store,
     moviola: Moviola,
     console: Console,
@@ -458,7 +454,22 @@ fn builder<R: Runtime>(
     dailies: Dailies,
     sessions: Sessions,
     programs: Programs,
-) -> tauri::Builder<R> {
+}
+
+/// The updater plugin is registered for the core alone: no capability grants `updater:*`, so the ACL refuses
+/// its four commands to the webview (threat model §3.9), and `update.rs` calls it from Rust. Its default
+/// version comparator stays: none is set, so a lower or equal version is never offered (§3.10 point 5). The
+/// autostart plugin likewise: no capability grants `autostart:*` (V03), and `set_settings` calls it from Rust.
+fn builder<R: Runtime>(builder: tauri::Builder<R>, state: Managed) -> tauri::Builder<R> {
+    let Managed {
+        store,
+        moviola,
+        console,
+        decisions,
+        dailies,
+        sessions,
+        programs,
+    } = state;
     let builder = builder
         .manage(store)
         .manage(programs)
@@ -626,13 +637,15 @@ fn main() {
     settings::draw_first_paint(&mut context, store.clone());
     let app = builder(
         tauri::Builder::default(),
-        store,
-        Moviola::default(),
-        Console::of_this_machine(),
-        decisions_of_this_machine(),
-        dailies_of_this_machine(),
-        sessions_of_this_machine(),
-        programs,
+        Managed {
+            store,
+            moviola: Moviola::default(),
+            console: Console::of_this_machine(),
+            decisions: decisions_of_this_machine(),
+            dailies: dailies_of_this_machine(),
+            sessions: sessions_of_this_machine(),
+            programs,
+        },
     )
     .setup(|app| {
         #[cfg(feature = "smoke")]
@@ -839,13 +852,15 @@ mod acl {
     ) -> WebviewWindow<MockRuntime> {
         let app = builder(
             mock_builder(),
-            store,
-            moviola,
-            console,
-            decisions,
-            dailies,
-            sessions,
-            crate::programs::tests::quiet(),
+            Managed {
+                store,
+                moviola,
+                console,
+                decisions,
+                dailies,
+                sessions,
+                programs: crate::programs::tests::quiet(),
+            },
         )
         .build(tauri::generate_context!())
         .expect("the mock app");

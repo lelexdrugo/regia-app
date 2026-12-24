@@ -2301,7 +2301,7 @@ mod tests {
     /// more, and the result holds no id of Orca; a task without a known title is a candidate.
     #[test]
     fn the_unclaimed_dispatches_read_as_the_prototype_s_reader_reads_them() {
-        assert!(5 > WORKER_LIST_PAGES);
+        const { assert!(5 > WORKER_LIST_PAGES) };
         let mut orca = Unclaimed::new();
         let found = orca.read().unwrap();
         assert_eq!(titles(&found), ["Draft operator B", "lesson review"]);

@@ -9,6 +9,7 @@ use std::path::Path;
 use regia_agents::{Policy, ProbeConsent, SETTINGS_FILE, Settings as AgentSettings};
 
 use super::write_atomically;
+use crate::agents::with_top_key;
 
 /// The key of the answer in the settings.
 const KEY: &str = "probes";
@@ -19,41 +20,6 @@ fn spelled(consent: ProbeConsent) -> &'static str {
         ProbeConsent::Granted => "granted",
         ProbeConsent::Refused => "refused",
     }
-}
-
-/// Whether `line` sets the top-level key [`KEY`]: the key bare or quoted, then `=`.
-fn sets_key(line: &str) -> bool {
-    let line = line.trim_start();
-    [KEY.to_owned(), format!("\"{KEY}\""), format!("'{KEY}'")]
-        .iter()
-        .any(|key| {
-            line.strip_prefix(key.as_str())
-                .is_some_and(|rest| rest.trim_start().starts_with('='))
-        })
-}
-
-/// What follows a quoted value on its line, a comment for instance: kept when the value is one plain string.
-fn after_value(line: &str) -> &str {
-    let Some((_, value)) = line.split_once('=') else {
-        return "";
-    };
-    let value = value.trim_start();
-    let Some(quote) = value.chars().next().filter(|c| *c == '"' || *c == '\'') else {
-        return "";
-    };
-    let body = &value[1..];
-    let mut escaped = false;
-    for (at, c) in body.char_indices() {
-        if quote == '"' && c == '\\' && !escaped {
-            escaped = true;
-            continue;
-        }
-        if c == quote && !escaped {
-            return &body[at + 1..];
-        }
-        escaped = false;
-    }
-    ""
 }
 
 /// `text`, the content of `agents.toml`, with the answer `consent`; `None` when the file already says it.
@@ -71,28 +37,7 @@ pub(super) fn with_probes(text: &str, consent: ProbeConsent) -> Result<Option<St
     if settings.probes == Some(consent) {
         return Ok(None);
     }
-    let newline = if text.contains("\r\n") { "\r\n" } else { "\n" };
-    let line = format!("{KEY} = \"{}\"", spelled(consent));
-    let lines: Vec<&str> = text.split_inclusive('\n').collect();
-    let top = lines
-        .iter()
-        .position(|line| line.trim_start().starts_with('['))
-        .unwrap_or(lines.len());
-    let edited = match lines[..top].iter().position(|line| sets_key(line)) {
-        Some(at) => {
-            let old = lines[at];
-            let content = old.trim_end_matches(['\r', '\n']);
-            let ending = &old[content.len()..];
-            let indent = &content[..content.len() - content.trim_start().len()];
-            let rest = after_value(content);
-            format!(
-                "{}{indent}{line}{rest}{ending}{}",
-                lines[..at].concat(),
-                lines[at + 1..].concat()
-            )
-        }
-        None => format!("{line}{newline}{text}"),
-    };
+    let edited = with_top_key(text, KEY, spelled(consent));
     // The edit is read back: the old file with the one key changed, or it is not written.
     table.insert(
         KEY.to_owned(),

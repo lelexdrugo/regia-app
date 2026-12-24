@@ -18,9 +18,9 @@ use std::path::{Component, Path, PathBuf};
 
 use clap::Parser;
 use regia_core::{
-    BaseLabel, NotRealigned, ObjectiveWords, ProductsLine, ProjectLever, Realigned, Registry,
-    ScaffoldValues, SignatureRole, Status, Task, Tracker, TrackerBinding, TrackerConfigV1,
-    TrackerLabels, base_labels, comment_id, created_issue_number, default_playbook, locations_list,
+    NotRealigned, ObjectiveWords, ProductsLine, ProjectLever, Realigned, Registry, ScaffoldValues,
+    SignatureRole, Status, Task, Tracker, TrackerBinding, TrackerConfigV1, TrackerLabels,
+    base_labels, comment_id, created_issue_number, default_playbook, locations_list,
     no_locations_word, no_products_word, objective_body, products_list, project_of_labels, pystr,
     realign_products, registry_key, registry_key_count, registry_marker, registry_with,
     repo_argument, scaffold_agents, scaffold_claude, scaffold_files, scaffold_folder,
@@ -32,6 +32,7 @@ use regia_git::{FirstPush, Git, LinkError, Linked, PushStep};
 use regia_github::{GhTracker, repo_url};
 use regia_i18n::Catalog;
 use regia_identity::PROTOTYPE_NAME;
+use regia_runtime::setup::label_words_of;
 use serde_json::json;
 
 use crate::clock::Clock;
@@ -144,22 +145,13 @@ fn setup(catalog: &Catalog) -> Result<u8, String> {
     let config = crate::tracker_config()?;
     let tracker = GhTracker::new(&config);
     for label in base_labels() {
-        let (name, description) = label_words(catalog, &label);
+        let (name, description) = label_words_of(catalog, &label);
         tracker
             .create_label(&name, &label.color, &description)
             .map_err(tracker_error)?;
     }
     println!("{}", catalog.message("setup-labels-ready"));
     Ok(0)
-}
-
-/// The name and the description of a base label in `catalog`'s language, by its id (`labels.ftl`).
-pub(crate) fn label_words(catalog: &Catalog, label: &BaseLabel) -> (String, String) {
-    let key = label.id.replace(':', "-");
-    (
-        catalog.message(&format!("label-{key}-name")),
-        catalog.message(&format!("label-{key}-description")),
-    )
 }
 
 /// The tracker's configuration, its binding, and the tracker it names.
@@ -1031,12 +1023,12 @@ mod tests {
         .unwrap();
         for label in base_labels() {
             assert_eq!(
-                label_words(&it, &label),
+                label_words_of(&it, &label),
                 (label.name.clone(), label.description.clone()),
                 "{}",
                 label.id
             );
-            let (name, description) = label_words(&en, &label);
+            let (name, description) = label_words_of(&en, &label);
             assert_eq!(name, label.id, "the English name is the id");
             assert_ne!(
                 description, label.description,
@@ -1056,8 +1048,8 @@ mod tests {
         }
         let session = &base_labels()[4];
         assert!(
-            binding.is_session_label(&label_words(&en, session).0)
-                && binding.is_session_label(&label_words(&it, session).0)
+            binding.is_session_label(&label_words_of(&en, session).0)
+                && binding.is_session_label(&label_words_of(&it, session).0)
         );
     }
 }

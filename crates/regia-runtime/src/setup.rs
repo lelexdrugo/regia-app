@@ -33,11 +33,11 @@ use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use regia_core::base_labels;
 use regia_core::init::{
     Applied, InitError, InitReads, LabelWords, LocalConfig, Placeholders, Plan, PlanOptions, Skill,
     SkillValues, default_project_title, default_repo, new_project_statuses,
 };
+use regia_core::{BaseLabel, base_labels};
 use regia_core::{anchor_file, local_config_file};
 use regia_github::GhInit;
 use regia_i18n::{Catalog, Language};
@@ -197,22 +197,24 @@ pub fn label_words(catalog: &Catalog) -> LabelWords {
     let words = |catalog: &Catalog| {
         base_labels()
             .iter()
-            .map(|label| {
-                let key = label.id.replace(':', "-");
-                (
-                    label.id.clone(),
-                    (
-                        catalog.message(&format!("label-{key}-name")),
-                        catalog.message(&format!("label-{key}-description")),
-                    ),
-                )
-            })
+            .map(|label| (label.id.clone(), label_words_of(catalog, label)))
             .collect()
     };
     LabelWords {
         english: words(&Catalog::new(Language::En)),
         user: words(catalog),
     }
+}
+
+/// The name and the description of one base label in `catalog`'s language, by its id (`labels.ftl`): the words `setup`
+/// creates it with, and the ones of [`label_words`].
+#[must_use]
+pub fn label_words_of(catalog: &Catalog, label: &BaseLabel) -> (String, String) {
+    let key = label.id.replace(':', "-");
+    (
+        catalog.message(&format!("label-{key}-name")),
+        catalog.message(&format!("label-{key}-description")),
+    )
 }
 
 /// The words a dry run answers its writes with, in `catalog`'s language: the ids a write would give.

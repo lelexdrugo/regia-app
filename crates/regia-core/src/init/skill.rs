@@ -310,9 +310,12 @@ pub fn check(
     })
 }
 
+/// What is known of an installed copy of a skill: its files by path, and the record of its installation, if any.
+type CopyFacts = (BTreeMap<String, Vec<u8>>, Option<Record>);
+
 fn copy_check(
     destination: &Path,
-    facts: Option<(BTreeMap<String, Vec<u8>>, Option<Record>)>,
+    facts: Option<CopyFacts>,
     rendered: Option<&BTreeMap<String, Vec<u8>>>,
     source: &str,
     values: &SkillValues,
