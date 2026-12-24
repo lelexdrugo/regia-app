@@ -423,35 +423,82 @@ mod tests {
     }
 
     /// Difference 1 of #595: a write takes a place among the running calls, as a read does. The `gh` here is
-    /// this test binary, which fails at once on `api graphql --input=-` (a run that fails is enough): with the
-    /// only place held, `request` does not start it until the place is given back. The wait for "it did not
-    /// answer" can only pass too soon on a slow machine, never fail for it.
+    /// this test binary, which fails on `api graphql --input=-` (a run that fails is enough): with the only place
+    /// held, `request` does not start it until the place is given back.
+    ///
+    /// What the test watches is the tracker's log of its calls, not the run of `gh` (#941): the call is `asked` before
+    /// it waits for a place and `started` once it has one, just before `gh` starts. A write that did not wait would be
+    /// `started` a few instructions after `asked`, in its own thread; the test lets that thread run first while it
+    /// starts and joins `TURNS` threads of its own, each making a whole call on a tracker with a free place, so the
+    /// time it gives grows with the load instead of being a fixed number of seconds. Then the write starts only after
+    /// the place is given back, by the log's instants. The run of `gh` itself, which on a loaded machine took more than
+    /// the minute this test used to give it, is waited for only to see the write end as the tracker unavailable:
+    /// `LIVENESS` is past `regia-exec`'s own two minutes on a run, so it can only run out for a write that never ran.
     #[test]
     fn a_write_waits_for_a_place() {
-        use std::sync::mpsc;
-        use std::time::Duration;
+        use std::sync::{Arc, mpsc};
+        use std::time::{Duration, Instant};
 
-        let tracker = crate::tests::tracker_running_this_binary(1);
+        /// The whole calls the test makes on a free tracker while the write could run without its place.
+        const TURNS: usize = 20;
+        /// How long the test waits for the write's end once it has started: only for a write that never ends.
+        const LIVENESS: Duration = Duration::from_secs(300);
+
+        let tracker = Arc::new(crate::tests::tracker_running_this_binary(1));
         let place = tracker.calls.start();
         let (done, hear) = mpsc::channel();
-        std::thread::scope(|scope| {
-            scope.spawn(|| {
-                done.send(tracker.request(REOPEN, tracker.issue_variables(1)))
-                    .unwrap()
-            });
-            assert!(
-                hear.recv_timeout(Duration::from_millis(1500)).is_err(),
-                "the write ran without a place"
-            );
-            drop(place);
-            let result = hear
-                .recv_timeout(Duration::from_secs(60))
-                .expect("the write runs once it has a place");
-            assert!(
-                matches!(result, Err(TrackerError::Unavailable(ref text)) if text.starts_with("gh api graphql: ")),
-                "{result:?}"
-            );
+        let writer = Arc::clone(&tracker);
+        // Not a scoped thread: a write that never ends fails the test at LIVENESS instead of holding it for ever.
+        std::thread::spawn(move || {
+            let _ = done.send(writer.request(REOPEN, writer.issue_variables(1)));
         });
+        let write = || tracker.log.records().into_iter().next();
+        while write().is_none() {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        let free = crate::tests::tracker(1);
+        for _ in 0..TURNS {
+            std::thread::scope(|scope| {
+                scope
+                    .spawn(|| {
+                        free.envelope_through("query{x}", &Map::new(), None, |_, _| {
+                            Ok(crate::tests::reply(true, r#"{"data":null}"#, ""))
+                        })
+                    })
+                    .join()
+                    .expect("a call on a free tracker")
+                    .expect("its answer");
+            });
+        }
+        assert_eq!(
+            free.log
+                .records()
+                .iter()
+                .filter(|call| call.started.is_some())
+                .count(),
+            TURNS,
+            "the calls with a free place started"
+        );
+        let waiting = write().expect("the write was asked");
+        assert!(
+            waiting.started.is_none() && hear.try_recv().is_err(),
+            "the write ran without a place: {waiting:?}"
+        );
+        let released = Instant::now();
+        drop(place);
+        let result = hear
+            .recv_timeout(LIVENESS)
+            .expect("the write ends once it has a place");
+        let started = write().and_then(|call| call.started);
+        assert!(
+            started.is_some_and(|started| started >= released),
+            "the write started before its place was given back: {started:?}, given back at {released:?}"
+        );
+        // Its `gh` failed, or `regia-exec` stopped it at its own limit on a starved machine: unavailable either way.
+        assert!(
+            matches!(result, Err(TrackerError::Unavailable(_))),
+            "{result:?}"
+        );
     }
 
     /// The first field of a mutation and its arguments without blanks, as the conformance harness reads them.
