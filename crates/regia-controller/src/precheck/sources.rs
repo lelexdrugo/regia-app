@@ -26,7 +26,7 @@ use regia_github::GhTracker;
 use regia_identity::{config_dir, prototype_env_var, state_dir};
 use regia_store::{
     CursorName, LeaseEntry, LockStatus, ManualClock, ProjectId, ProviderUsage, Store, ViewField,
-    WallTime, read_state_file, reports_folder,
+    WallTime, read_state_file, reports_folder, user_thresholds,
 };
 use serde_json::{Map, Value, json};
 
@@ -848,13 +848,15 @@ impl LiveSources {
         Ok(reports)
     }
 
-    /// The prototype's `carica`: the dossier's file, else the defaults, and the override of the state
-    /// folder, in the machine's time zone. A state folder that does not resolve has no override.
+    /// The prototype's `carica`: the dossier's file, else the user's file of the configuration folder over
+    /// the defaults (ADR 0003), and the override of the state folder, in the machine's time zone. A state
+    /// folder that does not resolve has no override.
     fn read_policy(&self) -> Policy {
-        let file = match dossier_dir() {
-            Some(dossier) => Policy::from_file(std::fs::read(dossier.join(file_path()))),
-            None => Policy::defaults(),
-        };
+        let user = user_thresholds().map_or(Ok(None), |file| file.read);
+        let file = Policy::of_files(
+            dossier_dir().map(|dossier| std::fs::read(dossier.join(file_path()))),
+            &user,
+        );
         let Some(folder) = &self.state else {
             return file;
         };

@@ -14,6 +14,8 @@
 //!   `levers_cross` compares the override's bytes. The override has one expiry for all its values; a change without an
 //!   expiry keeps the one in use, as `policy set` does. [`PolicySources::set_without_expiry`] is `policy reset`
 //!   followed by `policy set` of every value in use: the CLI's way to drop an expiry and keep the values.
+//! - **The policy's files** are read here once for the CLI and the app: the dossier's while the prototype is here, and
+//!   the user's `thresholds.toml` of the configuration folder (ADR 0003), which `regia-core` puts over the defaults.
 
 use std::fmt::Display;
 use std::path::PathBuf;
@@ -29,7 +31,8 @@ use regia_github::GhTracker;
 use regia_i18n::Catalog;
 use regia_identity::{config_dir, state_dir};
 use regia_store::{
-    ProjectId, default_folder, read_state_file, remove_state_file, write_state_file,
+    ProjectId, USER_THRESHOLDS_FILE, default_folder, read_state_file, read_user_thresholds,
+    remove_state_file, write_state_file,
 };
 
 use crate::clock::Now;
@@ -386,25 +389,66 @@ pub fn pair(lever: Lever, value: LeverValue) -> String {
     format!("{}={value}", lever.id())
 }
 
-/// Where the policy is read from: the dossier's file, if there is a dossier, the state folder that holds the local
-/// override, and the instant with its time zone. The CLI's own sources of `policy` (`regia-cli`'s `policy.rs`).
+/// The policy's files (ADR 0003): the dossier's, while the prototype is here, and the configuration folder, whose
+/// `thresholds.toml` holds the user's values.
+#[derive(Debug, Clone, Default)]
+pub struct PolicyFiles {
+    /// The dossier's policy file, while the prototype is here: then the only source of the values.
+    pub dossier: Option<PathBuf>,
+    /// The configuration folder.
+    pub config: Option<PathBuf>,
+}
+
+impl PolicyFiles {
+    /// This machine's: the dossier's file when `REGIA_HOME` names the prototype, and the configuration folder, which
+    /// `REGIA_CONFIG_DIR` moves.
+    #[must_use]
+    pub fn of_this_machine() -> PolicyFiles {
+        PolicyFiles {
+            dossier: dossier_dir().map(|dir| dir.join(policy::file_path())),
+            config: config_dir(),
+        }
+    }
+
+    /// Where the user's file is, or would be.
+    #[must_use]
+    pub fn user_file(&self) -> Option<PathBuf> {
+        self.config
+            .as_ref()
+            .map(|config| config.join(USER_THRESHOLDS_FILE))
+    }
+
+    /// The policy of the two files, without the override.
+    #[must_use]
+    pub fn policy(&self) -> Policy {
+        let user = self
+            .config
+            .as_deref()
+            .map_or(Ok(None), |config| read_user_thresholds(config).read);
+        Policy::of_files(self.dossier.as_ref().map(std::fs::read), &user)
+    }
+}
+
+/// Where the policy is read from: its files, the state folder that holds the local override, and the instant with its
+/// time zone. Without files, the product's defaults, and nothing is read but the override. The CLI's sources of
+/// `policy` too (`regia-cli`'s `policy.rs`).
 #[derive(Debug, Clone)]
 pub struct PolicySources<Tz: TimeZone> {
-    pub file: Option<PathBuf>,
+    pub file: Option<PolicyFiles>,
     pub folder: PathBuf,
     pub now: DateTime<Utc>,
     pub zone: Tz,
 }
 
 impl PolicySources<chrono::Local> {
-    /// This machine's: the dossier's policy file, the state folder, `REGIA_NOW`'s clock in the machine's time zone.
+    /// This machine's: the policy's files, the state folder, `REGIA_NOW`'s clock in the machine's time zone.
     ///
     /// # Errors
     ///
     /// A state folder the store refuses, or a `REGIA_NOW` that is not an instant.
     pub fn of_this_machine() -> Result<PolicySources<chrono::Local>, String> {
         Ok(PolicySources {
-            file: dossier_dir().map(|dir| dir.join(policy::file_path())),
+            file: Some(PolicyFiles::of_this_machine()),
             folder: default_folder().map_err(|error| error.to_string())?,
             now: Now::read()?.utc(),
             zone: chrono::Local,
@@ -416,13 +460,18 @@ impl<Tz: TimeZone> PolicySources<Tz>
 where
     Tz::Offset: Display,
 {
-    /// The policy file alone; without a dossier, the product's defaults.
+    /// The policy's files alone, without the override; without files, the product's defaults.
     #[must_use]
     pub fn file_policy(&self) -> Policy {
-        match &self.file {
-            Some(path) => Policy::from_file(std::fs::read(path)),
-            None => Policy::defaults(),
-        }
+        self.file
+            .as_ref()
+            .map_or_else(Policy::defaults, PolicyFiles::policy)
+    }
+
+    /// Where the user's file is, or would be.
+    #[must_use]
+    pub fn user_file(&self) -> Option<PathBuf> {
+        self.file.as_ref().and_then(PolicyFiles::user_file)
     }
 
     fn local(&self) -> (Values, Option<regia_core::Local>) {
