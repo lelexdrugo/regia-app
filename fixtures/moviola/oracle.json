@@ -32,6 +32,22 @@
    "al": "2026-10-18T08:00:00Z"
   },
   {
+   "id": "delta",
+   "milestone": 1,
+   "direzioni": 0,
+   "salute": "in salute",
+   "ultima": {
+    "id": "01JCD100000000000000000000",
+    "ts": "2026-10-22T08:00:00Z",
+    "tipo": "milestone",
+    "titolo": "Delta cites what is no path",
+    "direzione": "principale"
+   },
+   "dal": "2026-10-22T08:00:00Z",
+   "al": "2026-10-22T08:00:00Z",
+   "titolo": "Delta, which cites what is no path"
+  },
+  {
    "id": "gamma",
    "milestone": 0,
    "direzioni": 0,
@@ -795,6 +811,103 @@
    "direzioni": [],
    "aggregati": [],
    "snapshot": {}
+  },
+  "delta": {
+   "progetto": "delta",
+   "project_url": null,
+   "milestones": [
+    {
+     "schema": "moviola.milestone/v0",
+     "id": "01JCD100000000000000000000",
+     "ts": "2026-10-22T08:00:00Z",
+     "progetto": "delta",
+     "tipo": "milestone",
+     "direzione": "principale",
+     "genitori": [],
+     "titolo": "Delta cites what is no path",
+     "salute": "in salute",
+     "rif": {
+      "issue": [],
+      "commit": [],
+      "report": [
+       ".regia/report/2026-10-22-31-present.md",
+       "https://example.com/runs/42",
+       "python tools/check.py --all",
+       ".regia/report",
+       ""
+      ]
+     },
+     "processo": {
+      "round": 1,
+      "controlli": [],
+      "difetti": {
+       "trovati": null,
+       "chiusi": null
+      }
+     },
+     "autore": {
+      "ruolo": "cronista",
+      "agente": "claude",
+      "modello": "claude-sonnet-5-5",
+      "sessione": "ctx_synthetic"
+     },
+     "snapshot": "snapshot/01JCD100000000000000000000.json",
+     "link": {
+      "issue": [],
+      "commit": [],
+      "report": [
+       {
+        "testo": ".regia/report/2026-10-22-31-present.md",
+        "percorso": "<root>/projects/delta/.regia/report/2026-10-22-31-present.md",
+        "tipo": "relativo",
+        "esiste": true
+       },
+       {
+        "testo": "https://example.com/runs/42",
+        "percorso": null,
+        "tipo": "non-percorso",
+        "esiste": false
+       },
+       {
+        "testo": "python tools/check.py --all",
+        "percorso": null,
+        "tipo": "non-percorso",
+        "esiste": false
+       },
+       {
+        "testo": ".regia/report",
+        "percorso": "<root>/projects/delta/.regia/report",
+        "tipo": "relativo",
+        "esiste": true
+       },
+       {
+        "testo": "",
+        "percorso": null,
+        "tipo": "relativo",
+        "esiste": false
+       }
+      ],
+      "pagina": "/p/delta/snapshot/01JCD100000000000000000000.html"
+     }
+    }
+   ],
+   "direzioni": [],
+   "aggregati": [],
+   "snapshot": {
+    "01JCD100000000000000000000": {
+     "schema": "moviola.snapshot/v0",
+     "id": "01JCD100000000000000000000",
+     "progetto": "delta",
+     "ts": "2026-10-22T08:00:00Z",
+     "cambiato": [
+      "One report was cited four other ways."
+     ],
+     "decisioni_aperte": [],
+     "rischi": [],
+     "direzione": "Keep the main line.",
+     "prossimo": "Read the references."
+    }
+   }
   }
  },
  "remotes": [

@@ -14,6 +14,11 @@
    "id": "gamma",
    "folder": "projects/gamma",
    "title": ""
+  },
+  {
+   "id": "delta",
+   "folder": "projects/delta",
+   "title": "Delta, which cites what is no path"
   }
  ],
  "links": {
@@ -34,6 +39,12 @@
    "repo": "",
    "project_url": "",
    "remote": ""
+  },
+  "delta": {
+   "owner": null,
+   "repo": null,
+   "project_url": null,
+   "remote": null
   }
  },
  "remotes": [
