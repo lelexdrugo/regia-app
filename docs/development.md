@@ -22,7 +22,7 @@ This page is for people who want to work on regia's code. To install or build th
 | `crates/regia-conformance` | Dev only: the harness that compares the CLI with the reference implementation |
 | `crates/regia-moviola-bench` | Dev only: the window the project-history viewer's bench runs in |
 | `app/` | The Tauri 2 app and its static frontend |
-| `fixtures/brief/` | Synthetic scenarios and the expected answers for them |
+| `fixtures/` | Synthetic cases and the expected answers for them, one folder per family of commands |
 | `docs/contract/commands.md` | The CLI's English names: commands, arguments, JSON keys, exit codes |
 | `docs/adr/` | Architecture decisions, starting from [0001](adr/0001-product-architecture.md) |
 
@@ -50,7 +50,9 @@ The conformance test needs no network and no credentials: it runs on committed f
 
 regia's command line was ported from the system its author runs every day, and that system is the reference the port is checked against. A fixture case in `fixtures/brief/cases/` holds what the tracker answered and what the reference printed. The test runs the real `regia` binary against the same answers through a fake `gh`, passes the reference's output through the facade table, and requires an empty diff. Object key order does not count; array order does.
 
-Fixtures are recorded locally and committed, because CI cannot reach the reference. Due dates count from today, so every fixture is recorded and checked on one fixed day, `FIXTURE_TODAY` in `crates/regia-conformance/src/lib.rs`, and the product reads the day from `REGIA_TODAY`. Fixtures are synthetic on purpose, because this repo is public. Never record real titles, names or URLs into them; `fixtures_are_synthetic` checks the obvious ones.
+The other commands have their families too, each a folder of `fixtures/` with its cases in `cases/<case>/`: the tracker's reads and writes, `setup` and `init`, the state and dossier commands, the budget, the controller, the moviola. A case can hold the state before the run and after it, a dossier, the arguments of every write the fake `gh` received, and REST answers besides GraphQL. The product starts the fake `gh` by the absolute path in `REGIA_GH`, while the reference finds it first on `PATH`. Each run has its own state folder, which is also its home (`HOME`, `USERPROFILE`) and holds the app's configuration folder, so no run reads the machine's. Bodies are compared with LF line ends. `REGIA_ENGINE=rust` runs a command in the binary even where the reference would answer, and `REGIA_ENGINE=python` through the facade; in CI, where the reference is not, `fake-python` stands in for its interpreter and replays what it printed.
+
+Fixtures are recorded locally and committed, because CI cannot reach the reference. Due dates count from today, so every fixture is recorded and checked on one fixed day, `FIXTURE_TODAY` in `crates/regia-conformance/src/lib.rs`, and the product reads the day from `REGIA_TODAY`. Locks, leases and steps read the time too, so every case also runs at one fixed instant, `FIXTURE_NOW`, which the product reads from `REGIA_NOW`. Fixtures are synthetic on purpose, because this repo is public. Never record real titles, names or URLs into them; `fixtures_are_synthetic` checks the obvious ones.
 
 ## Releases
 

@@ -151,6 +151,18 @@ cargo build --release -p regia-cli
 .\target\release\regia.exe init --json   # reads only: what your machine and your tracker have, and what is missing
 ```
 
+The agents call the command line by its name, `regia`, so put it on your `PATH`.
+`cargo install --locked --path crates/regia-cli` builds it and copies it into `~/.cargo/bin`, which the Rust installer
+already added to your `PATH`. With the command-line archive of a release, put its `regia` in a folder on your `PATH`.
+
+Every command that reads your tracker finds it in a file, `tracker.json`: the tracker's repository (`owner`, `repo`),
+its GitHub Project (`project_number`, `project_id`, `project_url`), and the ids of the Project's Status field and of
+each of its options (`status_field_id`, `status_options`). You do not write it by hand: `regia init apply`, after it
+has created what your tracker lacks, writes it, and so does `regia init derive` for a tracker that has everything
+already. It lives in regia's state folder: `%LOCALAPPDATA%\regia` on Windows, `~/.local/state/regia` on Linux and
+macOS (`$XDG_STATE_HOME/regia` when that variable is set), or the folder the variable `REGIA_RUNTIME` names. Without
+it, a command that needs the tracker stops with `no tracker config: looked in …`, followed by the path it tried.
+
 The desktop app embeds a frontend that you build first:
 
 ```sh
