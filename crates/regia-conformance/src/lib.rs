@@ -896,11 +896,12 @@ fn fake_gh_dir() -> PathBuf {
         fs::create_dir_all(&dir).expect("fake gh folder");
         let source = bin_dir().join(format!("fake-gh{suffix}"));
         let scratch = dir.join(format!("gh-{}{suffix}", std::process::id()));
-        fs::copy(&source, &scratch).unwrap_or_else(|error| panic!("{}: {error}", source.display()));
-        // Another process may be running the current copy; that copy is just as good.
-        if fs::rename(&scratch, dir.join(format!("gh{suffix}"))).is_err() {
-            let _ = fs::remove_file(&scratch);
-        }
+        place_fake(&source, &scratch);
+        // Another process may be running the current fake: on Windows the rename then fails, and that fake is just as
+        // good. On Linux a rename over another link to the same file succeeds and does nothing, so the scratch name
+        // stays; it goes either way.
+        let _ = fs::rename(&scratch, dir.join(format!("gh{suffix}")));
+        let _ = fs::remove_file(&scratch);
         dir
     })
     .clone()

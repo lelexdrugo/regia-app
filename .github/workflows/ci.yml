@@ -71,7 +71,8 @@ jobs:
       # The root disk is this job's limit on Linux (#610): the image leaves about 13 GB of its 72 free, and the
       # build and the tests took more. What the image brings and the job never uses goes, about 26 GB: .NET,
       # Android, Haskell, CodeQL and the Docker images. It goes while the next steps run, and the build waits
-      # for it. A sample of the free space every five seconds gives the job's lowest, in its last step.
+      # for it. A sample of the free space every five seconds gives the job's lowest, in its last step. The sampling
+      # starts once the room is made, as the build's wait does: begun before, its lowest was the space at the start.
       - name: Room on the disk, from what the runner's image brings and this job never uses (Linux)
         if: runner.os == 'Linux'
         run: |
@@ -79,7 +80,8 @@ jobs:
           nohup bash -c 'sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/.ghcup \
             /opt/hostedtoolcache/CodeQL; sudo docker image prune --all --force > /dev/null; touch "$RUNNER_TEMP/room"' \
             > "$RUNNER_TEMP/room.log" 2>&1 &
-          nohup bash -c 'while :; do echo "$(date -u +%T) $(df -B1M --output=avail / | tail -1)"; sleep 5; done' \
+          nohup bash -c 'for second in $(seq 600); do [ -e "$RUNNER_TEMP/room" ] && break; sleep 1; done
+            while :; do echo "$(date -u +%T) $(df -B1M --output=avail / | tail -1)"; sleep 5; done' \
             > "$RUNNER_TEMP/free.log" 2>&1 &
       # ImageMagick's `import` takes app-smoke's screenshots of the moviola's views on the X display (#597).
       - name: System packages for Tauri

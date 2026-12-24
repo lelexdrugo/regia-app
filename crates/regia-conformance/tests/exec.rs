@@ -11,7 +11,7 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use proptest::prelude::*;
-use regia_conformance::{bin_dir, workspace_root};
+use regia_conformance::{bin_dir, place_fake, workspace_root};
 use regia_exec::git::{self, CommitField};
 use regia_exec::{
     AbsolutePath, Args, DossierPath, Effort, ExecError, GitRef, Launch, Limits, ModelId, Pin,
@@ -492,7 +492,8 @@ fn a_planted_gh_never_runs() {
         ["real", "dossier/tools", "later", "cwd"].map(|name| dir.join(name));
     for folder in [&real, &dossier_tools, &later, &cwd] {
         fs::create_dir_all(folder).unwrap();
-        fs::copy(PROBE, folder.join(&exe)).unwrap();
+        // On Linux the four share the probe's file, which reports the path it was started by.
+        place_fake(Path::new(PROBE), &folder.join(&exe));
     }
     let path = std::env::join_paths([
         PathBuf::from("."),
@@ -519,8 +520,9 @@ fn a_planted_gh_never_runs() {
         report["cwd"]
     );
 
-    // Another binary, of another size, in place of the pinned one.
-    fs::copy(FAKE_GH, real.join(&exe)).unwrap();
+    // Another binary, of another size, in place of the pinned one: a new file, never written into the placed one,
+    // which on Linux is the probe's own file.
+    place_fake(Path::new(FAKE_GH), &real.join(&exe));
     assert_ne!(
         fs::metadata(PROBE).unwrap().len(),
         fs::metadata(real.join(&exe)).unwrap().len()
