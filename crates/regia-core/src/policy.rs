@@ -114,6 +114,9 @@ pub enum PolicyError {
     NotWhole { name: String, value: String },
     #[error("`{name}` is out of range: {value}")]
     OutOfRange { name: String, value: String },
+    /// A switch of the user's file, which is TOML: only `true` or `false`.
+    #[error("`{name}` is true or false: {value}")]
+    NotABoolean { name: String, value: String },
     #[error("`{name}` is on or off: '{value}'")]
     NotASwitch { name: String, value: String },
     #[error("the backfill threshold is above the automatic work's")]
@@ -965,7 +968,7 @@ fn budget_values(keys: &toml::Table) -> Result<BudgetValues, PolicyError> {
         let name = format!("{BUDGET}.{key}");
         match Lever::parse(key) {
             _ if key == DRAIN => {
-                values.drain = Some(value.as_bool().ok_or_else(|| PolicyError::NotASwitch {
+                values.drain = Some(value.as_bool().ok_or_else(|| PolicyError::NotABoolean {
                     name: name.clone(),
                     value: value.to_string(),
                 })?);

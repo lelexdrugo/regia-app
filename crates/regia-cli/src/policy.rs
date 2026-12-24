@@ -235,7 +235,8 @@ fn user_line(policy: &Policy, user_file: Option<&Path>, catalog: &Catalog) -> Op
                 .map(|(lever, value)| pair(lever, value))
                 .collect();
             if let Some(drain) = values.drain {
-                set.push(format!("drain={}", if drain { "on" } else { "off" }));
+                // The file's own word: `drain` is no key of `policy set`.
+                set.push(format!("drain={drain}"));
             }
             if !set.is_empty() {
                 line.push_str(&format!(" ({})", set.join(", ")));
