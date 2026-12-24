@@ -322,7 +322,15 @@ fn check_session(trial: &Trial, gh: &Path, log: &Path, record: &Value, ran: &[Va
         prototype_env_var("RUNTIME"),
         env_var("CONFIG_DIR"),
     ] {
-        assert!(names.contains(&needed), "the session lacks {needed}");
+        // Windows names a variable without regard to case, and its own shells write `Path`.
+        assert!(
+            names.iter().any(|name| if cfg!(windows) {
+                name.eq_ignore_ascii_case(&needed)
+            } else {
+                *name == needed
+            }),
+            "the session lacks {needed}"
+        );
     }
     for name in &names {
         let upper = name.to_ascii_uppercase();
