@@ -41,6 +41,22 @@ fn write(dir: &Path, relative: &str, text: &str) {
     fs::write(path, text).unwrap();
 }
 
+/// A script `name` in `dir` that a process of this test run may start at once (#617). On Linux a file this process
+/// writes is open for writing in it until the write ends, and a process that another test's thread starts in that
+/// instant inherits the descriptor until its own `exec`: running the script then fails with "text file busy". So the
+/// file that is run is never written here: `dir` is made a repo for a moment, the script goes in its index with the
+/// executable bit, and git writes the file back, in its own process. Elsewhere a file is a file, written as it is.
+fn executable(dir: &Path, name: &str, text: &str) {
+    write(dir, name, text);
+    #[cfg(unix)]
+    {
+        git(dir, &["init", "-q"], &[]);
+        git(dir, &["add", "--chmod=+x", "--"], &[name]);
+        fs::remove_file(dir.join(name)).unwrap();
+        git(dir, &["checkout-index", "--force", "--"], &[name]);
+    }
+}
+
 fn state_file() -> String {
     named_files()[0].as_str().to_owned()
 }
@@ -555,12 +571,7 @@ fn a_detached_head_commits_nothing() {
 fn a_hook_that_refuses_the_commit_is_an_outcome() {
     let repo = Repo::new();
     let hooks = repo.root.join("hooks");
-    write(&hooks, "pre-commit", "#!/bin/sh\necho no >&2\nexit 1\n");
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        fs::set_permissions(hooks.join("pre-commit"), fs::Permissions::from_mode(0o755)).unwrap();
-    }
+    executable(&hooks, "pre-commit", "#!/bin/sh\necho no >&2\nexit 1\n");
     git(
         &repo.work,
         &["config", "core.hooksPath"],
