@@ -10,7 +10,8 @@
 //!
 //! The tracker's list may be late: with no `issue_pages_after`, the fake never lists the Objective just made. The idea
 //! then goes where the creation said the project is, with the same calls, and a run that stopped after the Objective
-//! goes on from it: one Objective, one idea.
+//! goes on from it: one Objective, one idea. The app makes the project's folder before anything on the tracker, the one
+//! step that is not the CLI's: a folder that cannot be made leaves nothing there.
 //!
 //! Each case has a state folder of its own, and they share a few threads: a call of the fake is a process, and a run
 //! makes some thirty.
@@ -295,7 +296,11 @@ fn stopped(remembers: bool) -> Outcome {
     let first = app(&state, &refused, &["make", &shown, WORDS]);
     assert_eq!(first["stopped"], OBJECTIVE, "{first}");
     assert!(first["reason"].to_string().contains("refused"), "{first}");
-    assert_eq!((created(&state), folder.exists()), ((1, 0), false));
+    assert_eq!(created(&state), (1, 0));
+    assert!(
+        folder.is_dir() && files(&folder).is_empty(),
+        "no scaffold yet"
+    );
     let answers = responses(&state, (!remembers).then_some(folder.as_path()), None);
     let number = OBJECTIVE.to_string();
     // Without the memory, the folder a new desk would have is another: the registry's is the one that counts.
@@ -324,11 +329,20 @@ fn stopped(remembers: bool) -> Outcome {
     outcome(&state, &folder, 0)
 }
 
-/// The tracker got the desk after the owner saw there was none: nothing is written.
-fn changed() {
+/// Nothing is written on the tracker when it got the desk after the owner saw there was none, nor when the folder cannot
+/// be made: a file is where one of its parents would be.
+fn stopped_before_the_tracker() {
     let state = prepare_state_dir("first-changed");
     let folder = state.join("desk");
     let path = responses(&state, None, None);
+    let blocked = state.join("a-file").join("desk");
+    fs::write(state.join("a-file"), "not a folder").expect("the file");
+    let made = app(
+        &state,
+        &path,
+        &["make", &blocked.display().to_string(), WORDS],
+    );
+    assert!(made["error"].to_string().contains("a-file"), "{made}");
     let mut answers: Value = read_json(&path);
     answers["issue_pages"][0]["repository"]["issues"]["nodes"] =
         json!([objective(3, DESK, &folder)]);
@@ -347,7 +361,7 @@ fn the_first_project_makes_the_cli_s_calls_and_goes_on_from_where_it_stopped() {
         "cli",
         "app",
         "app, late list",
-        "changed",
+        "stopped before the tracker",
     ];
     let mut outcomes = in_threads(&cases, |case| match *case {
         "cli" => Some(by_the_cli()),
@@ -356,7 +370,7 @@ fn the_first_project_makes_the_cli_s_calls_and_goes_on_from_where_it_stopped() {
         "stopped" => Some(stopped(true)),
         "stopped, started again" => Some(stopped(false)),
         _ => {
-            changed();
+            stopped_before_the_tracker();
             None
         }
     })

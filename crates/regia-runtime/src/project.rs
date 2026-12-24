@@ -581,7 +581,9 @@ pub fn look(
 
 /// The desk on this machine's tracker, as `plan` showed it to the owner: made as `project new` makes a project, reads
 /// included, or finished from its Objective on. The list is read again first, as `project new` reads it: when it no
-/// longer says what the owner saw, nothing is written.
+/// longer says what the owner saw, nothing is written. A new desk's folder is made before anything on the tracker, the
+/// one step `project new` does not take: a folder that cannot be made stops here, and the owner can choose another, which
+/// an Objective whose registry names it would not allow.
 ///
 /// # Errors
 ///
@@ -623,7 +625,11 @@ pub fn ready_desk(
         products: None,
     };
     let number = match (plan, listed) {
-        (DeskPlan::Create { .. }, None) => create(on, &mut file, &new, catalog, warn)?.number,
+        (DeskPlan::Create { folder }, None) => {
+            fs::create_dir_all(folder)
+                .map_err(|error| ProjectError::Refused(format!("{folder}: {error}")))?;
+            create(on, &mut file, &new, catalog, warn)?.number
+        }
         (DeskPlan::Create { .. }, Some(_)) => return Err(ProjectError::Changed),
         // Listed or not yet: the Objective was made a moment ago, or the look read it.
         (DeskPlan::Complete { number, .. }, listed) => {
@@ -651,10 +657,11 @@ pub fn add_to_host(folder: &Path) -> Result<(), String> {
 }
 
 /// The folder the app proposes for the project `id` under `home`: one of its own in the app's folder there, with a
-/// number after its name when that one already holds something.
+/// number after its name when that one already holds something. In the home itself when a file has the app's name there.
 #[must_use]
 pub fn proposed_folder(home: &Path, id: &str) -> PathBuf {
-    free_folder(&home.join(BIN_NAME), id)
+    let own = home.join(BIN_NAME);
+    free_folder(if own.is_file() { home } else { &own }, id)
 }
 
 /// The folder of the project `id` where the owner chose `chosen`: that one when it is empty or not there yet; else a new
@@ -953,6 +960,10 @@ mod tests {
             chosen_folder(&own.join("desk"), "desk"),
             own.join("desk").join("desk")
         );
+        let taken = root.join("taken");
+        fs::create_dir_all(&taken).unwrap();
+        fs::write(taken.join(BIN_NAME), "a file with the app's name").unwrap();
+        assert_eq!(proposed_folder(&taken, "desk"), taken.join("desk"));
         assert!(registry_folder(&empty).is_some());
         assert!(registry_folder(Path::new("relative/desk")).is_none());
         assert!(registry_folder(&root.join("a\nb")).is_none());

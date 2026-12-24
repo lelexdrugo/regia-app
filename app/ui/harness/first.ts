@@ -2,7 +2,7 @@
 // what the core finds: `new` (the default: a tracker with no project), `there` (the desk is on the tracker, its folder
 // is not here), `exists` (a project is there), `nodesk`, `unusable` (a desk's id no project can have), `error` (the
 // tracker does not answer), `worst` (long names and an unbreakable path). `stop=project|folder|idea` stops the first
-// start there, and the next goes on; `warn=1` makes it with a warning; `picked=none` closes the folder's window. The
+// start there, and the next goes on; `desk=<id>` names the desk project and its folder; `warn=1` makes it with a warning; `picked=none` closes the folder's window. The
 // system's window says no unless `confirm=yes`, and `host=1` has the host app, as elsewhere in the harness. `delay=<ms>`
 // makes each step take that long. `first=eager` is the proof's control: it makes the project on the look.
 import type { FirstProjectAnswer, FirstProjectStep, FirstProjectView } from "../src/lib/bindings";
@@ -24,12 +24,13 @@ export function firstOf(params: URLSearchParams): (step: FirstProjectStep) => Pr
   const delay = Math.max(0, Number(params.get("delay") ?? 0) || 0);
   let stop = params.get("stop");
   const worst = kind === "worst";
+  const desk = params.get("desk") ?? "desk";
   const view: FirstProjectView = {
     standing: kind === "exists" ? "exists" : kind === "nodesk" ? "no_desk" : kind === "unusable" ? "desk_unusable" : "ready",
-    desk: kind === "nodesk" ? null : kind === "unusable" ? "Desk_1" : worst ? "the-longest-name-a-desk-project-can-have-1" : "desk",
+    desk: kind === "nodesk" ? null : kind === "unusable" ? "Desk_1" : worst ? "the-longest-name-a-desk-project-can-have-1" : desk,
     tracker: worst ? "an-organization-with-a-very-long-name/a-tracker-with-a-very-long-name-too" : "example/tracker",
     project: kind === "there" ? 20 : null,
-    folder: worst ? WORST_PATH : "C:\\Users\\anna\\regia\\desk",
+    folder: worst ? WORST_PATH : `C:\\Users\\anna\\regia\\${desk}`,
     folder_ready: false,
     host: params.get("host") === "1",
   };
