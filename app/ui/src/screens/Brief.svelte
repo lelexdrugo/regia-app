@@ -35,12 +35,15 @@
     task?: number | null;
     /** The harness's negative control of the memo's layout (prove/limits.js). */
     fieldsFirst?: boolean;
+    /** The guided demo's tour (#845): a decision lands back on the queue, where «Done today» shows it, and not on the
+     * next task, which another step of the tour explains. */
+    stay?: boolean;
     /** Called once the queue and the second phase's answer, or the brief's error, are in the DOM, and the memo when one
      * is open. */
     onsettled?: () => void;
   }
 
-  let { strings, load, loadMachine, decisions, task = null, fieldsFirst = false, onsettled }: Props = $props();
+  let { strings, load, loadMachine, decisions, task = null, fieldsFirst = false, stay = false, onsettled }: Props = $props();
 
   type State = { kind: "loading" } | { kind: "ready"; brief: BriefView; read: Date } | { kind: "failed"; reason: string };
   let view: State = $state({ kind: "loading" });
@@ -133,6 +136,9 @@
   }
 
   function remaining(besides: number): number | null {
+    if (stay) {
+      return null;
+    }
     return order.find((entry) => entry.number !== besides && decisions.held(entry.number) === null)?.number ?? null;
   }
 

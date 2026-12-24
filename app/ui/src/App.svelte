@@ -421,7 +421,7 @@
     {#if open && (route.section === "settings" || route.section === "setup" || route.section === "session")}
       <DemoAside strings={words} onexit={exitDemo} onsettled={drawn} />
     {:else if route.section === "brief"}
-      <Brief strings={words} load={sources.load} loadMachine={sources.loadMachine} {decisions} task={route.task} fieldsFirst={memoFieldsFirst} onsettled={drawn} />
+      <Brief strings={words} load={sources.load} loadMachine={sources.loadMachine} {decisions} task={route.task} fieldsFirst={memoFieldsFirst} stay={open !== null && !open.tour.skipped} onsettled={drawn} />
     {:else if route.section === "daily"}
       <Daily strings={words} source={sources.dailySource} {decisions} {discussed} task={route.task} onsettled={drawn} />
     {:else if route.section === "moviola"}

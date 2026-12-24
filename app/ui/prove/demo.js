@@ -121,10 +121,12 @@ async function walk(page, harness, route, en, sample, { leave = "exit", act = tr
       await sleep(150);
       seen.copy = await toast(page);
       await click(page, "button", en["proposal-approve"]);
-      await until(page, `location.hash === "#/brief/7"`, 3000);
+      // During the tour a decision lands back on the brief, where «Done today» shows it.
+      seen.approved = await until(page, `location.hash === "#/brief" && document.querySelector('[data-done="8"]') !== null`, 3000);
     } else if (id === "decision") {
       await clickSelector(page, 'input[name="memo-choice"][value="B"]');
       await click(page, "button", format(en["memo-confirm"], { choice: "B" }));
+      seen.landed = await until(page, `location.hash === "#/brief" && document.querySelector('[data-done="7"]') !== null`, 3000);
       // Written only after its eight seconds: the source's answer is what this waits for.
       await until(page, `document.querySelector('[data-done="7"]')?.dataset.state === "written"`, 12_000);
       seen.decided = await page.evaluate(`document.querySelector('[data-done="7"]')?.dataset.state ?? null`);
@@ -144,6 +146,8 @@ async function walk(page, harness, route, en, sample, { leave = "exit", act = tr
       await click(page, "button", en["demo-next"]);
       await reached(page, "console");
     } else if (id === "idea") {
+      // The person's own draft is not the demo's: the field starts empty.
+      seen.draftShown = await page.evaluate(`document.getElementById("idea-text")?.value ?? null`);
       await page.evaluate(`document.getElementById("idea-text")?.focus()`);
       await page.send("Input.insertText", { text: "A stall for the garden's honey" });
       await click(page, "button", en["idea-submit"]);
@@ -204,12 +208,11 @@ async function keys(page, harness, route, en) {
     stops.push(named(await focused(page)));
     rings.push(await ring(page));
     if (STEPS[index] === "decision") {
-      // The memo's own keys: a digit chooses, Enter confirms, and the memo moves on to the task still waiting, the
-      // Proposal, which this walk left undecided: the Decision is held in its seconds.
+      // The memo's own keys: a digit chooses, Enter confirms, and the tour's brief shows it in «Done today».
       await page.press("2");
       await page.press("Enter");
-      const moved = await until(page, `location.hash === "#/brief/8"`, 3000);
-      stops.push(moved ? "decided" : `not decided, at ${await hash(page)}`);
+      const landed = await until(page, `location.hash === "#/brief" && document.querySelector('[data-done="7"]') !== null`, 3000);
+      stops.push(landed ? "decided" : `not decided, at ${await hash(page)}`);
     }
   }
   const exit = await tabTo(page, "button", en["demo-exit"]);
@@ -242,18 +245,25 @@ export const demo = {
     const quietSetup = !(await page.evaluate(`!!document.querySelector("[data-demo-bar]")`));
     check("the demo never opens by itself, on Settings nor on the setup's last step", quietSettings && quietSetup);
 
-    // Acceptance 1 and 2, from Settings › General.
+    // Acceptance 1 and 2, from Settings › General, with a draft of the person's own idea on this computer, which the
+    // demo must neither show nor replace.
     const settings = "#/settings?data=demo&lang=en";
+    const draft = JSON.stringify({ project: "alpha", text: "My own idea, not the demo's", discuss: false });
+    await page.evaluate(`localStorage.setItem("idea-draft", ${JSON.stringify(draft)})`);
     const walked = await walk(page, harness, settings, en, sample);
+    const draftAfter = await page.evaluate(`localStorage.getItem("idea-draft")`);
+    await page.evaluate(`localStorage.removeItem("idea-draft")`);
     check("Settings › General opens the demo, at its first step on the brief, with the focus on the step's words", walked.opened && walked.steps[0] === "brief" && walked.heading === stepName(0, "brief"), `${walked.opened} · ${walked.steps[0]} · ${walked.heading}`);
     check("the brief shows the sample project, not the harness's fixtures", walked.row === walked.rowExpected, `${walked.row}`);
     check("every step of the tour is reached, each on its screen with the sample's data", walked.steps.join(",") === STEPS.join(","), `${walked.steps.join(" → ")}${walked.stop ? ` · ${walked.stop}` : ""}`);
     check("copying for a chat says it is not available in the demo", walked.copy.includes(en["demo-unavailable"]), walked.copy);
+    check("during the tour the Proposal approved and the Decision confirmed each land on the brief, in «Done today»", walked.approved === true && walked.landed === true, `${walked.approved} · ${walked.landed}`);
     check("the Decision taken in the demo is written in «Done today», after its seconds", walked.decided === "written", String(walked.decided));
     check("closing the dailies, which writes a note, says it is not available in the demo", (walked.close ?? "").includes(en["daily-close-failed"]) && (walked.close ?? "").includes(en["demo-unavailable"]), walked.close ?? "");
     check("the console's pause changes the demo's own state", walked.paused === "paused", String(walked.paused));
     check("Settings, during the demo, says it is not part of it", walked.aside === true);
     check("an idea left in the demo goes to the sample's Inbox, as the next number", walked.idea.includes("#17"), walked.idea);
+    check("the person's own draft of an idea is neither shown in the demo nor replaced by it", walked.draftShown === "" && draftAfter === draft, `${JSON.stringify(walked.draftShown)} · ${draftAfter === draft ? "kept" : draftAfter}`);
     check("through the whole tour the demo asks the core for nothing, the Decision included", walked.invoked.length === 0, walked.invoked.join(", ") || "none");
     check("through the whole tour the demo calls none of the harness's own sources", walked.outer === 0, String(walked.outer));
     check("«Exit the demo» goes back to the same address, the bar gone, the focus on the control that opened it", walked.back === settings && !walked.bar && walked.focus === `button ${JSON.stringify(en["demo-open"])}`, `${walked.back} · bar ${walked.bar} · ${walked.focus}`);
