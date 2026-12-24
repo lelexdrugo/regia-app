@@ -143,7 +143,7 @@ console-reason = { $name ->
     [new_activity-answers] hai risposto a una decisione
     [new_activity-inbox] ci sono idee nuove nell'Inbox
     [new_activity-leases] alcune prenotazioni di task sono scadute
-    [new_activity-backlog] ci sono idee da formulare
+    [new_activity-backlog] ci sono idee da trasformare in proposte
     [new_activity-silent_workers] un worker tace
     [idle-no_event] niente di nuovo dall'ultimo giro
     [idle-busy] un passo è già in corso
@@ -166,6 +166,15 @@ console-row-action = { $name ->
     [skipped_suspended] saltato: sospeso
     [postponed] rinviato: il giro ha raggiunto il suo limite di passi
     [launch_error] l'avvio non è riuscito
+   *[other] nelle parole del controller
+}
+console-step-state = { $name ->
+    [launched] in corso
+    [alive] in corso
+    [finished] finito
+    [suspended] sospeso finché la sua quota non riparte
+    [resuming] in ripresa
+    [to_resume] fermato, da riprendere a mano
    *[other] nelle parole del controller
 }
 console-journal = { $action ->

@@ -296,6 +296,32 @@
     },
     "started": "2026-11-12T07:15:10Z",
     "updated": "2026-11-12T08:30:00Z"
+   },
+   {
+    "project": "beta",
+    "service": "codex",
+    "model": null,
+    "effort": "high",
+    "surface": "cli",
+    "state": {
+     "name": "suspended",
+     "word": "sospesa"
+    },
+    "started": "2026-11-12T06:40:00Z",
+    "updated": "2026-11-12T07:05:00Z"
+   },
+   {
+    "project": "gamma",
+    "service": "claude",
+    "model": "opus",
+    "effort": null,
+    "surface": null,
+    "state": {
+     "name": null,
+     "word": "quarantena"
+    },
+    "started": null,
+    "updated": null
    }
   ],
   "locks": [

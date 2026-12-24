@@ -13,7 +13,7 @@ first-idea-delegate = Che cosa vorrei delegare:
 
 ## La finestra del sistema, prima di scrivere qualsiasi cosa.
 
-first-confirm-title = Creare il tuo primo progetto?
+first-confirm-title = Creare la scrivania e la tua prima idea?
 first-confirm-intro = Se dici di sì, l'app crea:
 first-confirm-project = • su GitHub, nel tuo tracker privato { $repo }, la tua scrivania: il progetto «{ $desk }», dove le idee restano finché non diventano un progetto loro
 first-confirm-project-there = • su GitHub, ciò che manca al progetto «{ $desk }»: c'è già, come #{ $n }
@@ -21,7 +21,7 @@ first-confirm-folder = • su questo computer, la cartella { $path }
 first-confirm-idea = • su GitHub, nell'Inbox della scrivania, la tua idea «{ $title }»
 first-confirm-host = • in Orca, quella cartella, aggiunta ai workspace
 first-confirm-after = Poi si apre la conversazione con l'agente. Se dici di no, non viene scritto niente.
-first-folder-pick = Scegli la cartella del progetto
+first-folder-pick = Scegli la cartella della scrivania
 
 ## Perché un passo non è avvenuto.
 
@@ -32,14 +32,14 @@ first-folder-unusable = L'app non può usare quella cartella: il suo percorso ha
 
 ## La schermata: tre domande, e che cosa verrà creato prima che l'utente dica di sì.
 
-first-open = Progetto iniziale
-first-title = Il tuo primo progetto
-first-lead = Bastano poche parole. Diventano un'idea sulla tua scrivania, e da lì parte una conversazione con l'agente: insieme le date la forma di un progetto, una domanda alla volta.
+first-open = Scrivi la tua prima idea
+first-title = La tua prima idea
+first-lead = Bastano poche parole. Diventano la prima idea sulla tua scrivania, dove le idee restano finché non diventano un progetto. Poi si apre una conversazione con un agente: insieme decidete come farne un progetto, una domanda alla volta.
 first-work = A che cosa vorresti lavorare?
 first-work-hint = Scrivi come viene: le tue parole restano come sono.
 first-delegate = Che cosa vorresti delegare?
-first-name = Come si chiama?
-first-name-hint = È il titolo dell'idea. Se non lo scrivi, il titolo è la prima riga di ciò a cui vorresti lavorare.
+first-name = Che titolo dai all'idea?
+first-name-hint = Se non lo scrivi, il titolo è la prima riga di ciò a cui vorresti lavorare.
 first-optional = facoltativo
 first-plan-title = Che cosa verrà creato
 first-plan-title-there = Che cosa c'è già e che cosa verrà creato
@@ -50,7 +50,7 @@ first-plan-folder = Su questo computer
 first-plan-folder-text = Questa cartella, con i file che gli agenti leggono e scrivono:
 first-plan-folder-ready = Questa cartella, che è pronta:
 first-plan-idea = Su GitHub, nell'Inbox della scrivania
-first-plan-idea-text = La tua idea, con le parole che scrivi qui. Nella conversazione decidi quale progetto diventa.
+first-plan-idea-text = La tua idea, con le parole che scrivi qui.
 first-plan-host = In Orca
 first-plan-host-text = La cartella viene aggiunta ai workspace, perché la conversazione si apre lì.
 first-plan-terminal = Poi
@@ -71,9 +71,9 @@ first-declined = Non è stato creato niente: nella finestra del sistema non c'è
 first-changed = Non è stato creato niente: nel frattempo il tracker è cambiato. Ecco com'è adesso.
 first-failed = Non è stato creato niente: { $reason }
 first-stopped = Si è fermato a metà. Le tue parole sono ancora qui, e se riprovi niente viene creato due volte.
-first-stopped-nothing = Si è fermato prima di creare il progetto. Le tue parole sono ancora qui.
-first-done-project = Il progetto «{ $desk }» è sul tracker, come #{ $n }.
-first-todo-project = Il progetto non è stato creato.
+first-stopped-nothing = Si è fermato prima di creare la scrivania. Le tue parole sono ancora qui.
+first-done-project = La tua scrivania, il progetto «{ $desk }», è sul tracker, come #{ $n }.
+first-todo-project = La scrivania non è stata creata.
 first-done-folder = La cartella è pronta.
 first-todo-folder = La cartella non è pronta.
 first-todo-idea = La tua idea non è ancora nell'Inbox.

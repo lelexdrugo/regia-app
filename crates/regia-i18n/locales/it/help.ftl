@@ -5,9 +5,9 @@ words-title = Glossario
 words-gate-term = Gate
 words-gate = Una decisione che passa sempre da te: il lavoro si ferma finché non rispondi.
 words-chain-term = Catena
-words-chain = Quanti passi di lavoro, uno dopo l'altro, aspettano questa decisione.
+words-chain = La fila più lunga di task che aspettano uno dopo l'altro, a partire da quello che vedi. Nel brief la striscia accanto a un task è lunga quanto la sua catena, e accende un fotogramma per ogni task approvato che aspetta.
 words-unblocks-term = Sblocca
-words-unblocks = Quanti task possono partire subito dopo la tua risposta. Nella striscia sono i fotogrammi accesi.
+words-unblocks = Quanti task approvati aspettano quello che vedi, direttamente o attraverso un altro.
 words-moviola-term = Moviola
 words-moviola = La storia dei progetti su una linea del tempo. Il nome viene dalla macchina con cui si rivede la pellicola.
 words-dailies-term = Giornalieri
@@ -25,7 +25,7 @@ words-worker = Un agente al lavoro su un task.
 words-round-term = Round
 words-round = Un tentativo di un worker su un task.
 words-lock-term = Lock
-words-lock = Il segno che un orchestratore è al lavoro su un progetto: ce n'è uno alla volta.
+words-lock = Il segno che un posto è preso: un solo orchestratore alla volta su ogni progetto, e un solo controller su questo computer. Un lock rimasto indietro scade da solo.
 words-fallback-term = Ripiego
 words-fallback = Il servizio che parte quando il principale non può.
 keys-close = Chiudi
@@ -59,3 +59,10 @@ words-session-term = ctx_…
 words-session = L'identificativo della sessione di un agente, come ctx_8f21c0a7: quella che tiene un lock, o che ha scritto un report.
 words-behalf-term = --on-behalf-of-owner
 words-behalf = Il segno sul commento che porta la tua decisione: lo firma come tuo, e il controller lo prende come tua risposta.
+
+## #949: two words the first readers of the app found with no explanation.
+
+words-proposal-term = Proposta
+words-proposal = Un lavoro nuovo che un agente suggerisce, con le sue ragioni. Non comincia finché non lo approvi.
+words-permissions-term = Modalità dei permessi
+words-permissions = Che cosa gli agenti possono fare su questo computer senza chiedertelo. Quelli che avvia il controller non chiedono approvazioni: possono leggere e modificare ogni file che puoi toccare tu, eseguire qualunque programma e usare la rete. Per questo l'app ti chiede il consenso prima che il controller parta per la prima volta.

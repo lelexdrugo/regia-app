@@ -326,11 +326,17 @@
         {#if feed.steps.length > 0}
           <ul class="mini">
             {#each feed.steps as step, index (index)}
+              {@const state = step.state ? said("console-step-state", step.state, strings) : null}
               <li>
                 <span class="mini-head">
                   <span class="project" data-raw>{step.project ?? ""}</span>
                   <span class="mono" data-raw>{[step.service, step.model, step.effort].filter(Boolean).join(" · ")}</span>
-                  <span class="mono" data-raw>{step.state?.word ?? ""}</span>
+                  {#if state}
+                    <span data-step-state={step.state?.name ?? ""}>
+                      {state.text}
+                      {#if state.raw}<span class="mono" data-raw>{state.raw}</span>{/if}
+                    </span>
+                  {/if}
                 </span>
                 {#if step.started}
                   <span class="mini-detail">

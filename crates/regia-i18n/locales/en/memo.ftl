@@ -63,3 +63,11 @@ memo-copy-failed = Not copied: the system's clipboard did not answer.
 memo-next = Next
 memo-discuss-copy = Let's discuss it: copy for a chat
 memo-discussed = Copied for a chat. It stays in the queue.
+
+## A Proposal's own words (#949): its work has not started, so nothing restarts; and what a Decision's memo calls done so
+## far is, in a Proposal, the plan and what it costs.
+
+proposal-will = What your answer does
+proposal-will-start = the work can start (state { $state })
+proposal-will-close = nothing starts, and the task closes (state { $state })
+proposal-fact = What it involves

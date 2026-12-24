@@ -504,12 +504,33 @@ h1 {
   white-space: nowrap;
 }
 
-.qrow-chain {
-  margin-left: auto;
+/* What a task unblocks (#949): a button that looks like the words it says, since a press shows the rest of its measures
+   under the row, which a pointer has on hover. The padding makes it 24 px tall, the margins keep the row's height. */
+.qrow-measure {
+  margin: -4px 0 -4px auto;
+  padding: 4px 0;
   display: inline-flex;
   align-items: center;
   gap: 6px;
+  border: 0;
+  border-radius: var(--radius-control);
+  background: none;
+  color: inherit;
+  font: inherit;
   white-space: nowrap;
+  cursor: help;
+}
+
+.qrow-measure > .faint {
+  text-decoration: underline dotted;
+  text-underline-offset: 3px;
+}
+
+.qrow-why {
+  margin: 2px 0 0;
+  max-width: 62ch;
+  color: var(--muted);
+  font-size: var(--fs-small);
 }
 
 .pill {

@@ -5,9 +5,9 @@ words-title = Glossary
 words-gate-term = Gate
 words-gate = A decision that always goes through you: work stops until you answer.
 words-chain-term = Chain
-words-chain = How many steps of work, one after another, wait for this decision.
+words-chain = The longest line of tasks that wait one after another, starting with the one you see. The strip beside a task in the brief is as long as its chain, and lights one frame for each approved task that waits.
 words-unblocks-term = Unblocks
-words-unblocks = How many tasks can start right after your answer. In the strip they are the lit frames.
+words-unblocks = How many approved tasks wait for the one you see, directly or through another.
 words-moviola-term = Moviola
 words-moviola = The story of the projects on a timeline. The name comes from the machine used to review film.
 words-dailies-term = Dailies
@@ -25,7 +25,7 @@ words-worker = An agent working on a task.
 words-round-term = Round
 words-round = One attempt by a worker on a task.
 words-lock-term = Lock
-words-lock = The sign that an orchestrator is working on a project: one at a time.
+words-lock = The sign that a place is taken: one orchestrator at a time on each project, and one controller on this computer. A lock left behind expires by itself.
 words-fallback-term = Fallback
 words-fallback = The service that takes over when the main one can't.
 keys-close = Close
@@ -59,3 +59,10 @@ words-session-term = ctx_…
 words-session = The identifier of an agent's session, such as ctx_8f21c0a7: the one that holds a lock, or wrote a report.
 words-behalf-term = --on-behalf-of-owner
 words-behalf = The mark on the comment that carries your decision: it signs the comment as yours, and the controller takes it as your answer.
+
+## #949: two words the first readers of the app found with no explanation.
+
+words-proposal-term = Proposal
+words-proposal = New work that an agent suggests, with its reasons. Nothing starts until you approve it.
+words-permissions-term = Permission mode
+words-permissions = What the agents may do on this computer without asking you. The ones the controller starts ask for no approval: they can read and change every file you can, run any program and use the network. That's why the app asks for your consent before the controller starts for the first time.

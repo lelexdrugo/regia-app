@@ -1,6 +1,6 @@
 <script lang="ts">
   // «Leave an idea» (#478, R13): a project, the owner's words, and «Let's discuss it». By default the idea goes to the
-  // project's Inbox in one go, and the orchestrator formulates it later; with the box the issue comes first, then a
+  // project's Inbox in one go, and an agent turns it into a proposal later; with the box the issue comes first, then a
   // session opens on it. The words are the owner's: the core writes them as they are, the first line as the title.
   // The draft stays on this computer until the idea is left (#551/V10). Esc leaves the field; g and ? typed in it stay
   // words (the shell's keyboard, App.svelte).

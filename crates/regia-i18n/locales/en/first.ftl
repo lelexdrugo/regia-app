@@ -13,7 +13,7 @@ first-idea-delegate = What I'd like to hand over:
 
 ## The system's window before anything is written.
 
-first-confirm-title = Create your first project?
+first-confirm-title = Create your desk and your first idea?
 first-confirm-intro = If you say yes, the app creates:
 first-confirm-project = • on GitHub, in your private tracker { $repo }, your desk: the project «{ $desk }», where ideas stay until they become a project of their own
 first-confirm-project-there = • on GitHub, what the project «{ $desk }» still lacks: it is there already, as #{ $n }
@@ -21,7 +21,7 @@ first-confirm-folder = • on this computer, the folder { $path }
 first-confirm-idea = • on GitHub, in the desk's Inbox, your idea «{ $title }»
 first-confirm-host = • in Orca, that folder, added to the workspaces
 first-confirm-after = Then the conversation with the agent opens. If you say no, nothing is written.
-first-folder-pick = Choose the project's folder
+first-folder-pick = Choose your desk's folder
 
 ## Why a step did not happen.
 
@@ -32,14 +32,14 @@ first-folder-unusable = The app can't use that folder: its path has a character 
 
 ## The screen: three questions, and what will be created before the owner says yes.
 
-first-open = First project
-first-title = Your first project
-first-lead = A few words are enough. They become an idea on your desk, and a conversation with the agent starts from there: together you shape it into a project, one question at a time.
+first-open = Write your first idea
+first-title = Your first idea
+first-lead = A few words are enough. They become the first idea on your desk, where ideas stay until they become a project. Then a conversation with an agent opens: together you work out how to make it a project, one question at a time.
 first-work = What would you like to work on?
 first-work-hint = Write it as it comes: your words stay as they are.
 first-delegate = What would you like to hand over?
-first-name = What is it called?
-first-name-hint = It's the idea's title. Without one, the title is the first line of what you'd like to work on.
+first-name = What would you call the idea?
+first-name-hint = It's the idea's title. If you leave it empty, the title is the first line of what you'd like to work on.
 first-optional = optional
 first-plan-title = What will be created
 first-plan-title-there = What is there already, and what will be created
@@ -50,7 +50,7 @@ first-plan-folder = On this computer
 first-plan-folder-text = This folder, with the files the agents read and write:
 first-plan-folder-ready = This folder, which is ready:
 first-plan-idea = On GitHub, in the desk's Inbox
-first-plan-idea-text = Your idea, with the words you write here. In the conversation you decide what project it becomes.
+first-plan-idea-text = Your idea, with the words you write here.
 first-plan-host = In Orca
 first-plan-host-text = The folder is added to the workspaces, because the conversation opens there.
 first-plan-terminal = Then
@@ -71,9 +71,9 @@ first-declined = Nothing created: the system's window had no yes.
 first-changed = Nothing created: the tracker changed in the meantime. Here is how it is now.
 first-failed = Nothing created: { $reason }
 first-stopped = It stopped half way. Your words are still here, and nothing is created twice when you try again.
-first-stopped-nothing = It stopped before creating the project. Your words are still here.
-first-done-project = The project «{ $desk }» is on the tracker, as #{ $n }.
-first-todo-project = The project is not created.
+first-stopped-nothing = It stopped before creating your desk. Your words are still here.
+first-done-project = Your desk, the project «{ $desk }», is on the tracker, as #{ $n }.
+first-todo-project = Your desk is not created.
 first-done-folder = The folder is ready.
 first-todo-folder = The folder is not ready.
 first-todo-idea = Your idea is not in the Inbox yet.

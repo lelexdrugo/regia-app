@@ -186,9 +186,9 @@ moviola-word-badges = ✓ un controllo riuscito, ? un controllo non concluso, D3
 moviola-word-undeclared-term = Non dichiarato
 moviola-word-undeclared = Un valore che nessuno ha scritto. Il palco non disegna nulla, il fotogramma dice «non dichiarato»: non vuol dire mai zero.
 moviola-word-lanes-term = Corsie
-moviola-word-lanes = Una per ogni direzione che il progetto ha preso. Una linea piena è ancora aperta, una tratteggiata è stata abbandonata, una punteggiata è rientrata nella linea principale.
+moviola-word-lanes = Le righe della linea del tempo: la linea principale, e una per ogni altra direzione che il progetto ha provato. Lungo una riga, una linea piena è ancora aperta, una tratteggiata è stata abbandonata, una punteggiata è rientrata nella linea principale. Le curve tenui fra due righe mostrano dove una direzione è partita e dove è rientrata.
 moviola-word-playhead-term = Testina
-moviola-word-playhead = La linea ambra con la sua ora: la data che stai leggendo. Trascinala sul palco o sul nastro.
+moviola-word-playhead = La linea ambra con la sua data e la sua ora: il punto della storia in cui sei. «Alla testina», sotto le corsie, dice com'era il progetto in quel momento. Trascinala sulle corsie o lungo le date sotto, oppure usa il cursore.
 moviola-word-joint-term = Giunta
 moviola-word-joint = ✂ sul nastro: giorni senza momenti, tagliati come in un montaggio.
 

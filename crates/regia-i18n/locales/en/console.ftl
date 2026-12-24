@@ -143,7 +143,7 @@ console-reason = { $name ->
     [new_activity-answers] you answered a decision
     [new_activity-inbox] new ideas are in the Inbox
     [new_activity-leases] some task reservations expired
-    [new_activity-backlog] ideas wait to be formulated
+    [new_activity-backlog] ideas wait to be turned into proposals
     [new_activity-silent_workers] a worker went silent
     [idle-no_event] nothing new since the last run
     [idle-busy] a step is already running
@@ -166,6 +166,15 @@ console-row-action = { $name ->
     [skipped_suspended] skipped: suspended
     [postponed] postponed: the run reached its limit of steps
     [launch_error] couldn't start
+   *[other] in the controller's words
+}
+console-step-state = { $name ->
+    [launched] running
+    [alive] running
+    [finished] finished
+    [suspended] suspended until its quota resets
+    [resuming] resuming
+    [to_resume] stopped, to resume by hand
    *[other] in the controller's words
 }
 console-journal = { $action ->

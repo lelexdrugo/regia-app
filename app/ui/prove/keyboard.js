@@ -27,8 +27,9 @@ const GO = [
   ["b", "#/brief", "Brief"],
 ];
 
-/** The words #439/D31 found missing from the help, with the two it asked to tell apart, by their catalog ids. */
-const D31 = ["decision", "gate", "memo", "chronicler", "idle", "project", "precheck", "session", "behalf"].map(
+/** The words #439/D31 found missing from the help, with the two it asked to tell apart, and the two the app's first
+ * readers found unexplained (#949), by their catalog ids. */
+const D31 = ["decision", "gate", "memo", "chronicler", "idle", "project", "precheck", "session", "behalf", "proposal", "permissions"].map(
   (word) => `words-${word}-term`,
 );
 
@@ -172,7 +173,7 @@ export const keyboard = {
     check("? opens the help, a modal dialog named Keyboard", opened.dialog?.modal === true && titled, named(opened.dialog));
     check("the focus is inside the help", opened.focus?.role === "button" && opened.focus.name === "Close", named(opened.focus));
     check("the help's words have their meanings", opened.terms.length > 0 && opened.terms.length === opened.definitions, `${opened.terms.length} terms, ${opened.definitions} definitions`);
-    check("the help has #439/D31's words, in English", missing(opened.terms, "en").length === 0, JSON.stringify(missing(opened.terms, "en")));
+    check("the help has #439/D31's words and #949's, in English", missing(opened.terms, "en").length === 0, JSON.stringify(missing(opened.terms, "en")));
     // The moviola's part (#487): the prototype's guide in the page, made again as the help's section.
     const signs = ["kinds", "health", "rings", "badges", "undeclared", "lanes", "playhead", "joint"].map((w) => catalogs.en[`moviola-word-${w}-term`]);
     const moviolaKeys = await page.evaluate(`[...document.querySelectorAll("dialog kbd")].map((k) => k.textContent)`);
@@ -187,7 +188,7 @@ export const keyboard = {
     await fresh(page, harness, "#/brief?data=demo&lang=it");
     const inItalian = await help(page);
     const italianMissing = missing(inItalian.terms, "it");
-    check("the help has #439/D31's words, in Italian", italianMissing.length === 0, JSON.stringify(italianMissing));
+    check("the help has #439/D31's words and #949's, in Italian", italianMissing.length === 0, JSON.stringify(italianMissing));
     await page.press("Escape");
 
     // Tab from the top: the skip link first, then the sidebar in order, a ring on every stop. The language is chosen

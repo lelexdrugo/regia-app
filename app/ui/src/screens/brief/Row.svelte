@@ -1,7 +1,9 @@
 <script lang="ts">
   // A task of the queue: its number, its status where a group mixes them, its due mark, its title, its project, and
-  // the strip of the work it holds up. The title and the project are written by others: they are text, in elements
-  // marked data-raw (app/ui/README.md). The row says where it is in the core's list, for app-smoke (lib/smoke.ts).
+  // the strip of the work it holds up with what it unblocks, in plain words (#949). That measure is a button: the rest
+  // of the core's measures is on hover, in the button's description for a screen reader, and under the row at a press.
+  // The title and the project are written by others: they are text, in elements marked data-raw (app/ui/README.md). The
+  // row says where it is in the core's list, for app-smoke (lib/smoke.ts).
   import { due, frames, measure, type Ranked } from "../../lib/brief";
   import type { Catalog } from "../../lib/i18n";
   import { taskHref } from "../../lib/route";
@@ -19,6 +21,7 @@
   let mark = $derived(due(task, strings));
   let strip = $derived(frames(task));
   let measured = $derived(measure(task, strings));
+  let explained = $state(false);
 </script>
 
 <li class="qrow" data-section={row.section} data-number={task.number} data-rank={row.rank}>
@@ -42,19 +45,19 @@
         <span class="project" data-raw title={task.project}>{task.project}</span>
       {/if}
       {#if measured}
-        <span
-          class="qrow-chain"
-          title={strip ? strings.message("queue-chain-title", { unlocks: task.unblocks ?? 0, chain: task.chain ?? 0 }) : null}
-        >
+        <button type="button" class="qrow-measure" aria-expanded={explained} title={measured.why} onclick={() => (explained = !explained)}>
           {#if strip}
             <span class="frames" aria-hidden="true">
               {#each strip.lit as lit, index (index)}<i class:lit></i>{/each}
               {#if strip.more > 0}<span class="more">+{strip.more}</span>{/if}
             </span>
           {/if}
-          <span class="faint">{measured}</span>
-        </span>
+          <span class="faint">{measured.text}</span>
+        </button>
       {/if}
     </span>
+  {/if}
+  {#if measured && explained}
+    <p class="qrow-why">{measured.why}</p>
   {/if}
 </li>

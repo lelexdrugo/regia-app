@@ -13,6 +13,8 @@ export async function tree(page) {
     .map((node) => ({
       role: node.role?.value ?? "",
       name: node.name?.value ?? "",
+      description: node.description?.value ?? "",
+      expanded: property(node, "expanded"),
       focused: property(node, "focused") === true,
       checked: property(node, "checked"),
       level: property(node, "level"),

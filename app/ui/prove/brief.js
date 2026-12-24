@@ -4,14 +4,18 @@
 // block says its state; `data-brief` marks the first brief on screen; Retry reads again; hostile text stays text.
 // Two phases (#450): the queue shows while the sections of this machine are still out, and says so; a second phase
 // that fails leaves the queue; when it comes, its blocks are below the queue, and the queue and the focus stay put.
+// A measure is in plain words on the row (#949), and the rest of it reaches whoever asks: on hover, as the description
+// of its button, and under the row with a press, from the keyboard too.
 // The negative controls: the same fixture sorted by number, as a view that orders would show it; the prototype's
 // stopped line with its one cause; a page that draws the blocks it does not read; the control
 // page, which has no brief at all; a view that waits for the second phase to draw anything, and loses everything when
-// it fails, as the brief in one read; a queue that moved and lost the focus.
+// it fails, as the brief in one read; a queue that moved and lost the focus; the command line's short words on the rows;
+// a measure whose explanation is on hover only, as it was before #949.
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
-import { format, messages } from "./messages.js";
+import { format, messages, speaker } from "./messages.js";
+import { focused, named } from "./roles.js";
 import { open, show } from "./views.js";
 
 /** The page as the checks read it: each row with its list and place, each group, each warning, the marker. */
@@ -22,6 +26,8 @@ const READ = `(() => {
     number: Number(row.dataset.number),
     rank: Number(row.dataset.rank),
     text: text(row),
+    measure: row.querySelector(".qrow-measure") ? text(row.querySelector(".qrow-measure > .faint")) : null,
+    why: row.querySelector(".qrow-measure")?.title ?? null,
   }));
   const groups = [...document.querySelectorAll("section.qgroup")].map((group) => ({
     heading: text(group.querySelector("h2")),
@@ -78,6 +84,38 @@ function order(page, brief) {
   const shown = page.groups.map((group) => group.rows).filter((list) => list.length > 0);
   if (JSON.stringify(shown) !== JSON.stringify(expected)) problems.push(`groups ${JSON.stringify(shown)} for ${JSON.stringify(expected)}`);
   return problems;
+}
+
+/** What each row says of its measure, and the rest of it for whoever asks (#949): `[number, text, why]`. */
+function measured(rows, wanted) {
+  return wanted.flatMap(([number, text, why]) => [
+    ...(rows[number]?.measure === text ? [] : [`#${number} says "${rows[number]?.measure}" for "${text}"`]),
+    ...(rows[number]?.why === why ? [] : [`#${number} explains "${rows[number]?.why}" for "${why}"`]),
+  ]);
+}
+
+/**
+ * The rest of a row's measure without a mouse (#949): Tab from the task's title reaches the measure, a button named by
+ * what the row says and described by the rest, with its ring; Enter shows the rest under the row, and takes it away.
+ */
+async function byKeys(page, number, text, why) {
+  const row = `li[data-number="${number}"]`;
+  const shown = () => page.evaluate(`document.querySelector('${row} .qrow-why')?.textContent ?? null`);
+  await page.evaluate(`document.querySelector('${row} a.qrow-title')?.focus()`);
+  await page.press("Tab");
+  const stop = await focused(page);
+  const ring = await page.evaluate(`(() => { const style = getComputedStyle(document.activeElement); return style.outlineStyle !== "none" && parseFloat(style.outlineWidth) >= 1; })()`);
+  const before = await shown();
+  await page.press("Enter");
+  const open = { text: await shown(), expanded: (await focused(page))?.expanded };
+  await page.press("Enter");
+  const after = await shown();
+  return [
+    ...(stop?.role === "button" && stop.name === text ? [] : [`Tab from the title reaches ${named(stop)}`]),
+    ...(stop?.description === why ? [] : [`described by "${stop?.description}"`]),
+    ...(ring ? [] : ["no ring"]),
+    ...(before === null && open.text === why && open.expanded === true && after === null ? [] : [`Enter shows "${open.text}", expanded ${open.expanded}, then "${after}"`]),
+  ];
 }
 
 /** Every warning of the controller shows the cause the fixture gives it, in its own line. */
@@ -171,6 +209,7 @@ export const brief = {
   async run({ ui, page, harness }) {
     const fixtures = JSON.parse(readFileSync(join(ui, "harness/brief.json"), "utf8"));
     const errors = page.consoleErrors.length;
+    await page.send("Accessibility.enable");
     const results = [];
     const check = (name, problems) => results.push([name, problems]);
     const read = async (route) => {
@@ -185,24 +224,45 @@ export const brief = {
     }
 
     // The due marks and the measures, as the core gave them, in both languages.
+    let shortWords = [];
+    let hoverOnly = [];
     for (const language of ["en", "it"]) {
       const words = messages(ui, language);
-      const rows = Object.fromEntries((await read(`#/brief?data=demo&lang=${language}`)).rows.map((row) => [row.number, row.text]));
+      const say = speaker(ui, language);
+      const seen = Object.fromEntries((await read(`#/brief?data=demo&lang=${language}`)).rows.map((row) => [row.number, row]));
+      const rows = Object.fromEntries(Object.entries(seen).map(([number, row]) => [number, row.text]));
       const wanted = [
         [101, format(words["queue-due"], { day: day("2026-11-13", language) })],
         [102, format(words["queue-overdue"], { day: day("2026-11-09", language) })],
         [121, format(words["queue-due"], { day: day("2026-11-12", language) })],
-        [101, `${format(words["queue-unlocks-total"], { n: 3, total: 5 })} · ${format(words["queue-chain"], { n: 4 })}`],
-        [102, `${format(words["queue-unlocks"], { n: 1 })} · ${format(words["queue-chain"], { n: 2 })}`],
-        [103, `${format(words["queue-unlocks-total"], { n: 0, total: 2 })} · ${format(words["queue-chain"], { n: 2 })}`],
-        [131, words["queue-cycle"]],
       ];
+      // Of 5 tasks that wait for #101 the core counts 3 approved, and the longest chain is 4 with it; none of #103's 2 is.
+      const measures = [
+        [101, say("brief-unblocks", { n: 3 }), say("brief-unblocks-why", { n: 3, more: 2, chain: 4 })],
+        [102, say("brief-unblocks", { n: 1 }), say("brief-unblocks-why", { n: 1, more: 0, chain: 2 })],
+        [103, say("brief-unblocks-later", { more: 2 }), say("brief-unblocks-later-why", { more: 2, chain: 2 })],
+        [131, words["queue-cycle"], words["brief-cycle-why"]],
+      ];
+      check(`demo, ${language}: each measure in plain words, the rest of it for whoever asks`, measured(seen, measures));
+      if (language === "en") {
+        check("demo: the rest of a measure from the keyboard and to a screen reader", await byKeys(page, ...measures[0]));
+        shortWords = measured({ 101: { measure: `${format(words["queue-unlocks-total"], { n: 3, total: 5 })} · ${format(words["queue-chain"], { n: 4 })}`, why: null } }, measures.slice(0, 1));
+        // The rows as they were before #949: the same words and the same title, in elements no key reaches.
+        await page.evaluate(`document.querySelectorAll(".qrow-measure").forEach((button) => {
+          const plain = document.createElement("span");
+          plain.className = button.className;
+          plain.title = button.title;
+          plain.textContent = button.textContent;
+          button.replaceWith(plain);
+        })`);
+        hoverOnly = await byKeys(page, ...measures[0]);
+      }
       const problems = wanted.filter(([number, text]) => !rows[number]?.includes(text)).map(([number, text]) => `#${number} lacks "${text}"`);
-      // A date far away is not marked, and a task that unblocks nothing has no measure, as in the CLI's text.
+      // A date far away is not marked, and a task that unblocks nothing has no measure.
       const far = format(words["queue-due"], { day: day("2026-12-20", language) });
       if (rows[104]?.includes(far)) problems.push("#104 is marked, and its date is far");
-      if (rows[112]?.includes(format(words["queue-unlocks"], { n: 0 }))) problems.push("#112 has a measure, and unblocks nothing");
-      check(`demo, ${language}: the due marks and the measures`, problems);
+      if (seen[112]?.measure !== null) problems.push("#112 has a measure, and unblocks nothing");
+      check(`demo, ${language}: the due marks`, problems);
     }
 
     // #439/D16: the cause of each warning is its own.
@@ -274,6 +334,8 @@ export const brief = {
     // The negative controls, each with its check.
     const controls = [
       ["a view that orders by number", order(await read("#/brief?data=worst&lang=en&sort=number"), fixtures.worst)],
+      ["the command line's short words on the rows", shortWords],
+      ["a measure whose explanation is on hover only", hoverOnly],
       ["the prototype's stopped line, one cause for all", causes(await read("#/stopped?data=worst&lang=en"), fixtures.worst)],
       ["a page that draws the blocks it does not read", unported({ groups: Object.values(headings).map((heading) => ({ heading })) }, fixtures.one, headings)],
       ["the control page: no marker", (await read("#/control?data=planted&lang=en")).marker === null ? ["no marker"] : []],

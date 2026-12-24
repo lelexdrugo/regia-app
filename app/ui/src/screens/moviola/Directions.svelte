@@ -7,7 +7,7 @@
   // between them keeps the names a screen reader reads in words, not glued (#490, seen in the tree of UI Automation).
   import type { Catalog } from "../../lib/i18n";
   import { type LaneCard, laneCards, type Model } from "../../lib/moviola/model";
-  import { LANE_ID, timecode } from "../../lib/moviola/text";
+  import { LANE_ID, laneName, timecode } from "../../lib/moviola/text";
 
   interface Props {
     strings: Catalog;
@@ -61,7 +61,12 @@
           </button>
           <span class="sr">,&nbsp;</span>
           <p class="lane-facts faint">
-            <span class="mono" data-raw>{lane.id}</span>
+            <!-- The lane's name on the stage: the main line's id is a word of the format, never shown (#949). -->
+            {#if lane.id === main}
+              <span class="mono">{laneName(strings, model, lane)}</span>
+            {:else}
+              <span class="mono" data-raw>{lane.id}</span>
+            {/if}
             <span aria-hidden="true">·</span><span class="sr">,&nbsp;</span>
             <span>{strings.message("moviola-direction-count", { n: lane.nodes.length })}</span>
           </p>

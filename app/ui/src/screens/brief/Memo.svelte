@@ -89,6 +89,16 @@
     return strings.message(`state-${status}`);
   }
 
+  /** What the new state does, in the words of the task's own: a Proposal's work has not started, so it does not restart
+   * (#949). */
+  function move(status: NonNullable<PlanView["status"]>): string {
+    const closes = status === "discarded";
+    if (proposal) {
+      return closes ? "proposal-will-close" : "proposal-will-start";
+    }
+    return closes ? "memo-will-close" : "memo-will-restart";
+  }
+
   /** The plan's lines: the comment as the core writes it, the reason after it, then the status. */
   function writes(plan: PlanView | null | undefined, reason: string): { comment: string | null; status: string | null } {
     if (!plan) {
@@ -96,8 +106,7 @@
     }
     const said = reason.trim();
     const comment = plan.comment === null ? null : said === "" ? plan.comment : `${plan.comment}\n\n${said}`;
-    const status = plan.status === null ? null : strings.message(plan.status === "discarded" ? "memo-will-close" : "memo-will-restart", { state: stateName(plan.status) });
-    return { comment, status };
+    return { comment, status: plan.status === null ? null : strings.message(move(plan.status), { state: stateName(plan.status) }) };
   }
 
   let planned = $derived.by(() => {
@@ -233,7 +242,7 @@
 {#snippet fields(task: TaskDetailView)}
   {@const memo = task.memo}
   {#if memo}
-    {#each [["memo-context", memo.context], ["memo-fact", memo.fact], ["memo-gaps", memo.gaps], ["memo-criterion", memo.criterion], ["memo-proofs", memo.proofs]] as [label, text] (label)}
+    {#each [["memo-context", memo.context], [proposal ? "proposal-fact" : "memo-fact", memo.fact], ["memo-gaps", memo.gaps], ["memo-criterion", memo.criterion], ["memo-proofs", memo.proofs]] as [label, text] (label)}
       {#if text}
         <section class="memo-field">
           <h3>{strings.message(label ?? "")}</h3>
@@ -274,7 +283,7 @@
       <button type="button" class="btn" onclick={() => judge("discard")}>{strings.message("proposal-discard")}</button>
     </div>
     <div class="memo-writes">
-      <h3>{strings.message("memo-will-write")}</h3>
+      <h3>{strings.message("proposal-will")}</h3>
       {#if task.approve?.status}<p>{strings.message("proposal-approve")}: {writes(task.approve, "").status}</p>{/if}
       {#if task.discard?.status}<p>{strings.message("proposal-discard")}: {writes(task.discard, "").status}</p>{/if}
     </div>

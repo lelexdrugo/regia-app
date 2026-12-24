@@ -2,8 +2,9 @@
 // the rounds and the owner's actions newest first, in the order they happened, each saying who did it: a new entry
 // goes on top and nothing else moves, and a filter keeps one or the other (N19); the count of failures shows only
 // them, at one click (N20); a round says what it did and why in the catalog's words, and a word the catalog does not
-// know as the controller wrote it (N21); the quota says what is left and when it resets, and «not measured» when the
-// probes are refused, never a missing value (N11); a project's card shows its dossier (N1); the warnings are the
+// know as the controller wrote it (N21), a step's state too (#949); the quota says what is left and when it resets,
+// and «not measured» when the probes are refused, never a missing value (N11); a project's card shows its dossier
+// (N1); the warnings are the
 // brief's, with the same causes (#476/V11); each state has its buttons, and an action goes through the system's
 // window, whose no starts nothing; hostile text stays text. Each check has its negative control: the same check on a
 // page that must fail it.
@@ -30,6 +31,7 @@ const READ = `(() => {
       text: text(entry),
     })),
     failures: console_?.querySelector("button[data-failures]")?.dataset.failures ?? null,
+    steps: inside("[data-step-state]").map(text),
     warnings: inside("[data-warnings] .alert").map(text),
     briefWarnings: console_ ? [] : [...document.querySelectorAll(".alert")].map(text),
     providers: inside("li[data-provider]").map((provider) => ({
@@ -128,6 +130,19 @@ function inWords(ui, language, page, demo) {
     [48, reasons["idle-budget"]],
   ];
   return wanted.filter(([number, text]) => !text || !shown[number]?.includes(text)).map(([number, text]) => `round ${number} lacks "${text}"`);
+}
+
+/** #949: each step's state in the catalog's words, one it does not know as the controller wrote it; and a word of the
+ * catalog for every state the controller's format has. */
+function stepsInWords(ui, language, page, demo) {
+  const words = variants(ui, language, "console-step-state");
+  const format_ = readFileSync(join(ui, "../../crates/regia-controller/formats/controller_v1.toml"), "utf8");
+  const states = [...(format_.split("[registry.states]")[1]?.split("\n[")[0] ?? "").matchAll(/^(\w+) = "/gm)].map((match) => match[1]);
+  return [
+    ...(states.length > 0 ? [] : ["no state in the controller's format"]),
+    ...states.filter((name) => !words[name]).map((name) => `no word for «${name}»`),
+    ...same(page.steps, demo.steps.map(({ state }) => (state.name ? words[state.name] : `${words["other"]} ${state.word}`)), "the steps' states"),
+  ];
 }
 
 /** N11: the 5-hour window says what is left and when it resets, with its meter; the week not open says so. */
@@ -233,6 +248,9 @@ export const console_ = {
     const italian = await read("#/console?data=demo&lang=it");
     check("demo, it: each round in the catalog's words, an unknown word as written", inWords(ui, "it", italian, demo));
     control("the rounds of the English page in the Italian words", inWords(ui, "it", first, demo));
+    check("demo, en: each step's state in the catalog's words, an unknown word as written", stepsInWords(ui, "en", first, demo));
+    check("demo, it: each step's state in the catalog's words, an unknown word as written", stepsInWords(ui, "it", italian, demo));
+    control("the format's own word for a step's state", stepsInWords(ui, "en", { steps: demo.steps.map(({ state }) => state.word) }, demo));
 
     // N11: what is left, its meter and when it resets; «not measured» when the probes are refused, no missing value.
     check("demo: the 5-hour window says what is left and when it resets, with its meter", leftAndReset(first, en));

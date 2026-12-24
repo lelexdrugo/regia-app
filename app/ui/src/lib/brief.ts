@@ -43,24 +43,31 @@ export function finding(brief: BriefView, strings: Catalog): string {
   return strings.message("brief-finding", { n: brief.waiting_on_owner.length, top: String(top.task.number), unlocks: top.task.unblocks ?? 0 });
 }
 
+/** What a row says of the graph's measures, and the rest of them, for whoever asks (#949). */
+export interface Measure {
+  text: string;
+  why: string;
+}
+
 /**
- * The graph's measure, as the prototype's CLI writes it after each task: "in a cycle", or what the task
- * unblocks with the total next to it when the total is larger, and the chain; nothing when nothing is downstream.
+ * The graph's measure in plain words (#949): what the task unblocks, or "in a cycle"; nothing when nothing is
+ * downstream. The rest goes in `why`: the approved work that waits, directly or through another task, the tasks not
+ * approved yet, and the longest chain, the task itself included, as the core counts them. The CLI writes the same
+ * measures after each task in its own short words, which the app does not use.
  */
-export function measure(task: TaskView, strings: Catalog): string | null {
+export function measure(task: TaskView, strings: Catalog): Measure | null {
   if (task.cycle) {
-    return strings.message("queue-cycle");
+    return { text: strings.message("queue-cycle"), why: strings.message("brief-cycle-why") };
   }
-  const unblocks = task.unblocks ?? 0;
-  const total = task.unblocks_total ?? unblocks;
-  if (total === 0) {
+  if (measureless(task)) {
     return null;
   }
-  const what =
-    total === unblocks
-      ? strings.message("queue-unlocks", { n: unblocks })
-      : strings.message("queue-unlocks-total", { n: unblocks, total });
-  return `${what} · ${strings.message("queue-chain", { n: task.chain ?? 0 })}`;
+  const n = task.unblocks ?? 0;
+  const more = Math.max(0, (task.unblocks_total ?? n) - n);
+  const chain = task.chain ?? 0;
+  return n === 0
+    ? { text: strings.message("brief-unblocks-later", { more }), why: strings.message("brief-unblocks-later-why", { more, chain }) }
+    : { text: strings.message("brief-unblocks", { n }), why: strings.message("brief-unblocks-why", { n, more, chain }) };
 }
 
 /** The strip: one frame per step of the chain, eight at most, lit for what the answer unblocks at once. */

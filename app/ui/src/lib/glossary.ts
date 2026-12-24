@@ -1,6 +1,7 @@
 // The help's two tables: the keys this version has, and the words the app shows, with what each one means. The
 // words are the UX prototype's, with those #439/D31 found missing (memo, chronicler, idle, Project, precheck, a
-// session's identifier, the flag that signs as the owner) and the difference between a Decision and a gate.
+// session's identifier, the flag that signs as the owner) and the difference between a Decision and a gate; and with
+// the two the first readers of the app found with no explanation (#949): the Proposal and the permission mode.
 
 /** A key's description, and the keys as they are typed. */
 export const KEYS: readonly [string, string][] = [
@@ -11,6 +12,7 @@ export const KEYS: readonly [string, string][] = [
 
 /** Each word's term and its meaning, in the order a newcomer meets them. */
 export const GLOSSARY: readonly [string, string][] = [
+  ["words-proposal-term", "words-proposal"],
   ["words-decision-term", "words-decision"],
   ["words-gate-term", "words-gate"],
   ["words-memo-term", "words-memo"],
@@ -28,6 +30,7 @@ export const GLOSSARY: readonly [string, string][] = [
   ["words-precheck-term", "words-precheck"],
   ["words-worker-term", "words-worker"],
   ["words-round-term", "words-round"],
+  ["words-permissions-term", "words-permissions"],
   ["words-session-term", "words-session"],
   ["words-lock-term", "words-lock"],
   ["words-behalf-term", "words-behalf"],

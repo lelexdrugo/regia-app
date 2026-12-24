@@ -79,7 +79,6 @@ brief-done-declined = non confermata: niente scritto
 brief-done-changed = cambiata nel frattempo: niente scritto, rileggila
 brief-done-deferred = ai prossimi giornalieri
 brief-stopped-link = Vedi la console
-queue-chain-title = Sblocca subito { $unlocks } task; la catena di lavoro che aspetta è lunga { $chain }
 brief-empty-title = La coda è vuota
 brief-empty-body = Agenti al lavoro: { $running }. Task pronti: { $ready }. Quando serve una tua scelta, compare qui con un consiglio.
 brief-empty-console = Guarda la console
@@ -126,3 +125,27 @@ dossier-no-upstream = il branch non ha un upstream
 dossier-detached = HEAD staccato: nessun branch
 dossier-git-failed = git non ha risposto
 dossier-on-branch = sul branch
+
+## A task's measure in the app's own words (#949): on the row what it unblocks, and on hover or with a press the rest of what
+## the core measures. `$n` is the approved work that waits for the task, directly or through another; `$more` the tasks that
+## wait and are not approved yet; `$chain` the longest line of tasks that wait one for another, this one included. The
+## command line keeps its short words: queue-unlocks, queue-unlocks-total and queue-chain.
+
+brief-unblocks = sblocca { $n } task
+brief-unblocks-why = { $n ->
+        [one] Un task approvato aspetta questo.
+       *[other] { $n } task approvati aspettano questo, direttamente o attraverso un altro.
+    }{ $more ->
+        [0] {""}
+        [one] {" "}Un altro aspetta, ma non è ancora approvato.
+       *[other] {" "}Altri { $more } aspettano, ma non sono ancora approvati.
+    } La striscia è lunga quanto la catena più lunga: { $chain } task uno dopo l'altro, a partire da questo.
+brief-unblocks-later = { $more ->
+        [one] sblocca { $more } task non ancora approvato
+       *[other] sblocca { $more } task non ancora approvati
+    }
+brief-unblocks-later-why = { $more ->
+        [one] Un task aspetta questo, ma non è ancora approvato.
+       *[other] { $more } task aspettano questo, ma nessuno è ancora approvato.
+    } La striscia è lunga quanto la catena più lunga: { $chain } task uno dopo l'altro, a partire da questo.
+brief-cycle-why = Questo task e altri si aspettano a vicenda, quindi nessuno può partire. Togli sul tracker uno dei legami fra loro.

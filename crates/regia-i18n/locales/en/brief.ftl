@@ -81,7 +81,6 @@ brief-done-declined = not confirmed: nothing written
 brief-done-changed = changed meanwhile: nothing written, read it again
 brief-done-deferred = to the next dailies
 brief-stopped-link = See the console
-queue-chain-title = Unblocks { $unlocks } tasks right away; the chain of work waiting is { $chain } long
 brief-empty-title = The queue is empty
 brief-empty-body = Agents at work: { $running }. Tasks ready: { $ready }. When a choice of yours is needed, it appears here with a recommendation.
 brief-empty-console = Open the console
@@ -128,3 +127,30 @@ dossier-no-upstream = the branch has no upstream
 dossier-detached = HEAD is detached: no branch
 dossier-git-failed = git did not answer
 dossier-on-branch = on the branch
+
+## A task's measure in the app's own words (#949): on the row what it unblocks, and on hover or with a press the rest of what
+## the core measures. `$n` is the approved work that waits for the task, directly or through another; `$more` the tasks that
+## wait and are not approved yet; `$chain` the longest line of tasks that wait one for another, this one included. The
+## command line keeps its short words: queue-unlocks, queue-unlocks-total and queue-chain.
+
+brief-unblocks = { $n ->
+        [one] unblocks { $n } task
+       *[other] unblocks { $n } tasks
+    }
+brief-unblocks-why = { $n ->
+        [one] One approved task waits for this one.
+       *[other] { $n } approved tasks wait for this one, directly or through another.
+    }{ $more ->
+        [0] {""}
+        [one] {" "}One more waits, but it isn't approved yet.
+       *[other] {" "}{ $more } more wait, but they aren't approved yet.
+    } The strip is as long as the longest chain: { $chain } tasks one after another, starting with this one.
+brief-unblocks-later = { $more ->
+        [one] unblocks { $more } task not approved yet
+       *[other] unblocks { $more } tasks not approved yet
+    }
+brief-unblocks-later-why = { $more ->
+        [one] One task waits for this one, but it isn't approved yet.
+       *[other] { $more } tasks wait for this one, but none of them is approved yet.
+    } The strip is as long as the longest chain: { $chain } tasks one after another, starting with this one.
+brief-cycle-why = This task and others wait for one another, so none of them can start. Remove one of the links between them on the tracker.
