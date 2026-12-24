@@ -797,6 +797,20 @@ impl<R: tauri::Runtime> Confirm for Native<R> {
     }
 }
 
+/// A smoke run's answer to the question about its programs: yes, so the fixture's own programs start there, with the
+/// check on, and no window opens (`app-smoke`).
+#[cfg(feature = "smoke")]
+pub struct Agree;
+
+#[cfg(feature = "smoke")]
+impl Confirm for Agree {
+    fn confirm(&self, _title: &str, _text: &str) -> bool {
+        true
+    }
+
+    fn tell(&self, _title: &str, _text: &str) {}
+}
+
 /// A smoke run's answer: always no, so the controller never starts there (`app-smoke`, no launch before consent).
 #[cfg(feature = "smoke")]
 pub struct Refuse;

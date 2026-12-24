@@ -9,6 +9,9 @@ import type {
   DailiesChange,
   DailiesStart,
   DailiesView,
+  ProgramView,
+  ProgramsAnswer,
+  ProgramsView,
   JobsView,
   LeversView,
   PolicyView,
@@ -118,6 +121,33 @@ function dailiesOf(state: string): DailiesView {
   };
 }
 
+/** Invented paths, never a machine's. */
+function programsOf(state: string): ProgramsView {
+  const row = (name: string, path: string | null, rest: Partial<ProgramView> = {}): ProgramView => ({
+    name,
+    path,
+    state: path ? "confirmed" : "not_found",
+    change: null,
+    from: null,
+    missing: path ? null : `${name} not found: install it, or set REGIA_${name.toUpperCase()} to its absolute path`,
+    refused_at: null,
+    ...rest,
+  });
+  const confirmed = state === "confirmed";
+  const long = "D:\\tools\\a-folder-with-a-very-long-name-that-goes-on-and-on-and-on-1234567890\\été‹U+202E›\\bin\\claude.exe";
+  return {
+    unreadable: state === "unreadable",
+    programs: [
+      row("gh", "D:\\tools\\gh\\gh.exe"),
+      row("git", "D:\\tools\\git\\cmd\\git.exe", confirmed ? {} : { state: "to_confirm", change: "moved", from: "E:\\old\\git\\git.exe" }),
+      row("python", null),
+      row("claude", state === "worst" ? long : "D:\\tools\\claude\\claude.exe", confirmed ? {} : { state: "to_confirm", change: "replaced", refused_at: "2026-12-23T08:15:00Z" }),
+      row("codex", "D:\\tools\\npm\\codex.cmd", confirmed || state === "mixed" ? {} : { state: "to_confirm", change: "new" }),
+      row("orca", state === "unreadable" ? "D:\\tools\\orca\\orca.exe" : null, state === "unreadable" ? { state: "to_confirm", change: "new" } : {}),
+    ],
+  };
+}
+
 export function leversOf(params: URLSearchParams): LeversSource {
   const state = params.get("levers") ?? "off";
   const principal: Service = params.get("principal") === "codex" ? "codex" : "claude";
@@ -127,6 +157,10 @@ export function leversOf(params: URLSearchParams): LeversSource {
   // last chat has no closing file yet), `nohost` (the host is not on this machine), `nohome` (no configuration),
   // `error` (the state does not read).
   const dailiesState = params.get("dailies") ?? "on";
+  // `programs=` picks the programs: `mixed` (the default: one moved, one replaced and refused), `confirmed`, `unreadable`
+  // (the file does not read: everything found is asked again), `worst` (every one to confirm, a long path), `error`.
+  const programsState = params.get("programs") ?? "mixed";
+  let programsView = programsOf(programsState);
   let dailiesView = dailiesOf(dailiesState);
   const view = (): LeversView => {
     const others: Service[] = one ? [] : [principal === "claude" ? "codex" : "claude"];
@@ -182,6 +216,14 @@ export function leversOf(params: URLSearchParams): LeversSource {
     setDailies: (change: DailiesChange): Promise<DailiesView> => {
       dailiesView = { ...dailiesView, hour: change.hour, minute: change.minute, days: change.days, active: change.active };
       return Promise.resolve(dailiesView);
+    },
+    programs: () => (programsState === "error" ? Promise.reject("the programs do not read") : Promise.resolve(programsView)),
+    confirmPrograms: (): Promise<ProgramsAnswer> => {
+      programsView = {
+        unreadable: false,
+        programs: programsView.programs.map((row) => (row.state === "to_confirm" ? { ...row, state: "confirmed", change: null, from: null } : row)),
+      };
+      return Promise.resolve({ outcome: "confirmed", programs: programsView });
     },
     startDailies: (): Promise<DailiesStart> => {
       if (!dailiesView.host) return Promise.resolve({ outcome: "unavailable", reason: "orca: not found" });

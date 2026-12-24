@@ -14,6 +14,7 @@ mod ipc;
 mod levers;
 mod moviola;
 mod navigation;
+mod programs;
 mod session;
 mod settings;
 #[cfg(feature = "smoke")]
@@ -48,6 +49,7 @@ use crate::ipc::{AppInfo, BriefView, MachineSectionsView, UpdateCheck};
 use crate::levers::Levers;
 use crate::moviola::Moviola;
 use crate::navigation::AppOrigin;
+use crate::programs::Programs;
 use crate::session::Sessions;
 use crate::settings::{Login, Settings, SettingsChange, Store};
 
@@ -87,7 +89,11 @@ fn get_brief(
     store: State<'_, Store>,
     decisions: State<'_, Decisions>,
     machine: State<'_, MachineRead>,
+    programs: State<'_, Programs>,
 ) -> Result<BriefView, String> {
+    // The first brief waits for the owner's answer about the programs it starts (threat model T06), at most ten
+    // minutes: after a no, it hears why its read was refused.
+    programs.wait_settled(std::time::Duration::from_secs(600));
     let read = load_queue(&BriefOptions::default()).map(|(brief, reader)| {
         machine.keep(reader);
         brief
@@ -400,9 +406,11 @@ fn builder<R: Runtime>(
     decisions: Decisions,
     dailies: Dailies,
     sessions: Sessions,
+    programs: Programs,
 ) -> tauri::Builder<R> {
     let builder = builder
         .manage(store)
+        .manage(programs)
         .manage(moviola)
         .manage(console.host)
         .manage(console.reads)
@@ -453,6 +461,8 @@ fn builder<R: Runtime>(
         dailies::get_dailies_schedule,
         dailies::set_dailies_schedule,
         dailies::start_dailies,
+        programs::get_programs,
+        programs::confirm_programs,
         smoke::smoke_report,
         smoke::smoke_corpus,
         smoke::smoke_capture
@@ -490,7 +500,9 @@ fn builder<R: Runtime>(
         levers::set_budget_levers,
         dailies::get_dailies_schedule,
         dailies::set_dailies_schedule,
-        dailies::start_dailies
+        dailies::start_dailies,
+        programs::get_programs,
+        programs::confirm_programs
     ]);
     builder
 }
@@ -531,7 +543,21 @@ fn hides_on_close(label: &str, icon: bool, keeps_running: bool) -> bool {
     label == "main" && icon && keeps_running
 }
 
+/// The programs of this machine, with the check of `regia-exec` on from here: a smoke run's keep their
+/// confirmations in the run's own folder, and its question says yes, so its fixture's programs start.
+#[cfg(not(feature = "smoke"))]
+fn programs_of_this_machine() -> Programs {
+    Programs::of_this_machine(settings_dir())
+}
+
+#[cfg(feature = "smoke")]
+fn programs_of_this_machine() -> Programs {
+    Programs::of_this_machine(settings_dir()).with_confirm(Arc::new(controller::Agree))
+}
+
 fn main() {
+    // First of all: from here on only a program the owner confirmed starts in this process (threat model T06).
+    let programs = programs_of_this_machine();
     #[cfg(feature = "smoke")]
     smoke::start_watchdog();
     let store = Store::new(settings_dir());
@@ -545,11 +571,14 @@ fn main() {
         decisions_of_this_machine(),
         dailies_of_this_machine(),
         sessions_of_this_machine(),
+        programs,
     )
     .setup(|app| {
         #[cfg(feature = "smoke")]
         smoke::start_pings(app.handle().clone());
         open_main_window(app.handle())?;
+        // The question about the programs to confirm, modal on the window; the controller below does not wait for it.
+        programs::ask_at_start(app.handle());
         // A smoke run shows no icon in the tray: it proves the webview, alone.
         #[cfg(not(feature = "smoke"))]
         tray::build(app.handle())?;
@@ -755,6 +784,7 @@ mod acl {
             decisions,
             dailies,
             sessions,
+            crate::programs::tests::quiet(),
         )
         .build(tauri::generate_context!())
         .expect("the mock app");
