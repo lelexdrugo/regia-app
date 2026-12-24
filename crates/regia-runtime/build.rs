@@ -53,8 +53,10 @@ fn main() {
         .collect();
     assert!(!folders.is_empty(), "no skill in {}", skills.display());
     let mut out = String::from(
-        "/// The skills of the workspace's `skills/`: each folder's name, and its files by path relative to it with `/`.\n\
-         const EMBEDDED_SKILLS: &[(&str, &[(&str, &[u8])])] = &[\n",
+        "/// A file of a skill: its path relative to the skill's folder with `/`, and its bytes.\n\
+         type SkillFile = (&'static str, &'static [u8]);\n\
+         /// The skills of the workspace's `skills/`: each folder's name, and its files.\n\
+         const EMBEDDED_SKILLS: &[(&str, &[SkillFile])] = &[\n",
     );
     for folder in folders {
         let name = folder

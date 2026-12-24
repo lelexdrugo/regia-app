@@ -857,7 +857,7 @@ mod tests {
         refused(&format!("o/a={root}/x/../.."), "leaves the root");
         refused(&format!("o/a={root}/../x"), "leaves the root");
         refused(&format!("a b={root}/x"), "repo 'a b'");
-        refused(&format!("a b=home/x"), "unknown alias");
+        refused("a b=home/x", "unknown alias");
         assert!(
             !leaves_the_root("/../x"),
             "nothing is above a leading slash"

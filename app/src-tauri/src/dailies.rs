@@ -421,9 +421,6 @@ mod tests {
             (Some(9), Some(0), 5)
         );
         assert!(view.open && view.host);
-        assert!(matches!(
-            DailiesChat::new(Arc::new(UnwiredDailies)).start(),
-            Err(_)
-        ));
+        assert!(DailiesChat::new(Arc::new(UnwiredDailies)).start().is_err());
     }
 }

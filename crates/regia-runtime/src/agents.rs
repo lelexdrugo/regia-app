@@ -114,13 +114,13 @@ pub fn candidates(settings: &AgentSettings) -> Vec<ServiceId> {
     enabled
 }
 
-/// Whether `line` sets the top-level key `principal`: the key bare or quoted, then `=`.
-fn sets_principal(line: &str) -> bool {
+/// Whether `line` sets the top-level key `key`: the key bare or quoted, then `=`.
+fn sets_key(line: &str, key: &str) -> bool {
     let line = line.trim_start();
-    ["principal", "\"principal\"", "'principal'"]
+    [key.to_owned(), format!("\"{key}\""), format!("'{key}'")]
         .iter()
-        .any(|key| {
-            line.strip_prefix(key)
+        .any(|spelling| {
+            line.strip_prefix(spelling.as_str())
                 .is_some_and(|rest| rest.trim_start().starts_with('='))
         })
 }
@@ -154,6 +154,35 @@ fn after_value(line: &str) -> &str {
     ""
 }
 
+/// `text`, the content of `agents.toml`, with the top-level key `key` set to the string `value`: the line that sets it
+/// rewritten in place, its indent, line ending and trailing comment kept, or a line added at the top of the file; every
+/// other byte is kept. The caller reads the edit back before it writes it. The one copy of this edit, for the principal
+/// here and for the answer to the usage probes in `setup::consent`.
+pub(crate) fn with_top_key(text: &str, key: &str, value: &str) -> String {
+    let newline = if text.contains("\r\n") { "\r\n" } else { "\n" };
+    let line = format!("{key} = \"{value}\"");
+    let lines: Vec<&str> = text.split_inclusive('\n').collect();
+    let top = lines
+        .iter()
+        .position(|line| is_header(line))
+        .unwrap_or(lines.len());
+    match lines[..top].iter().position(|line| sets_key(line, key)) {
+        Some(at) => {
+            let old = lines[at];
+            let content = old.trim_end_matches(['\r', '\n']);
+            let ending = &old[content.len()..];
+            let indent = &content[..content.len() - content.trim_start().len()];
+            let rest = after_value(content);
+            format!(
+                "{}{indent}{line}{rest}{ending}{}",
+                lines[..at].concat(),
+                lines[at + 1..].concat()
+            )
+        }
+        None => format!("{line}{newline}{text}"),
+    }
+}
+
 /// `text`, the content of `agents.toml`, with the principal `service`: the line that sets it rewritten, or a line
 /// added at the top of the file. `None` when the file already says it.
 ///
@@ -170,34 +199,7 @@ pub fn with_principal(text: &str, service: ServiceId) -> Result<Option<String>, 
     if settings.principal == Some(service) {
         return Ok(None);
     }
-    let newline = if text.contains("\r\n") { "\r\n" } else { "\n" };
-    let line = format!("principal = \"{}\"", service.id());
-    let lines: Vec<&str> = text.split_inclusive('\n').collect();
-    let top = lines
-        .iter()
-        .position(|line| is_header(line))
-        .unwrap_or(lines.len());
-    let at = lines[..top].iter().position(|line| sets_principal(line));
-    let edited = match at {
-        Some(at) => {
-            let old = lines[at];
-            let ending = if old.ends_with("\r\n") {
-                "\r\n"
-            } else if old.ends_with('\n') {
-                "\n"
-            } else {
-                ""
-            };
-            let content = old.trim_end_matches(['\r', '\n']);
-            let indent = &content[..content.len() - content.trim_start().len()];
-            let rest = after_value(content);
-            let mut out: String = lines[..at].concat();
-            out.push_str(&format!("{indent}{line}{rest}{ending}"));
-            out.push_str(&lines[at + 1..].concat());
-            out
-        }
-        None => format!("{line}{newline}{text}"),
-    };
+    let edited = with_top_key(text, "principal", service.id());
     // The edit is read back: the old file with the one key changed, or it is not written.
     table.insert(
         "principal".to_owned(),

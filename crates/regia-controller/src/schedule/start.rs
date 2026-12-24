@@ -116,7 +116,9 @@ fn cursor(name: &str) -> Result<CursorName, StartError> {
 }
 
 /// The objects of the two cursors the rule reads: the dailies' entry of the operations, and the last start by hand.
-fn cursors(store: &Store) -> Result<(Map<String, Value>, Map<String, Value>), StartError> {
+type Cursors = (Map<String, Value>, Map<String, Value>);
+
+fn cursors(store: &Store) -> Result<Cursors, StartError> {
     let c = &words().cursor;
     let state = |error: regia_store::StoreError| StartError::State(error.to_string());
     let lock = reserved()?;

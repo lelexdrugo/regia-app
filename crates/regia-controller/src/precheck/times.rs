@@ -81,7 +81,9 @@ impl Times {
     pub(crate) fn line(&self, deadline_s: f64, calls: &[CallRecord]) -> Value {
         let total_s = self.started.elapsed().as_secs_f64();
         let reads = self.reads.borrow();
-        let mut phases: BTreeMap<&str, (u64, f64, f64, BTreeMap<&str, u64>)> = BTreeMap::new();
+        /// A phase's reads: how many, the seconds summed, the longest, and the count by outcome.
+        type Phase<'a> = (u64, f64, f64, BTreeMap<&'a str, u64>);
+        let mut phases: BTreeMap<&str, Phase> = BTreeMap::new();
         for read in reads.iter() {
             let entry = phases.entry(read.phase).or_default();
             entry.0 += 1;
