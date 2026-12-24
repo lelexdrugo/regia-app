@@ -17,10 +17,11 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::time::{Duration, Instant};
 
-use regia_agents::{Env, LaunchSurface, ServiceId};
+use regia_agents::{Env, LaunchSurface, ServiceId, SurfaceKind};
 use regia_conformance::{
-    SESSION_VARIABLES, app_config_dir, bin_dir, fake_gh_for_run, fixture_for_rust,
+    SESSION_VARIABLES, app_config_dir, bin_dir, fake_gh_for_run, fixture_for_rust, place_fake,
     prepare_state_dir, read_json, regia_binary, workspace_root,
 };
 use regia_exec::confirmed::{self, Change, Confirmed};
@@ -36,6 +37,9 @@ use regia_runtime::programs::{self, Asked, Standing};
 use serde_json::{Value, json};
 
 const PROBE: &str = env!("CARGO_BIN_EXE_probe");
+
+/// The stand-in for an agent that opens a session, as `claude -p` does.
+const FAKE_SESSION: &str = env!("CARGO_BIN_EXE_fake-session");
 
 static LOCK: Mutex<()> = Mutex::new(());
 
@@ -625,7 +629,11 @@ fn a_refusal_its_caller_turns_into_an_absence_is_in_the_console_s_rows() {
     let state = prepare_state_dir("confirmed-console");
     let bin = state.join("bin");
     no_program_variables();
-    let claude = probe_in(&bin, "claude");
+    // claude is the fake that opens a session, as `claude -p` does: the probe ends without one, and the launch would
+    // fail after its effect instead of going on.
+    fs::create_dir_all(&bin).unwrap();
+    let claude = bin.join(exe("claude"));
+    place_fake(Path::new(FAKE_SESSION), &claude);
     let agent = Pin::at(Program::Claude, &claude).unwrap();
     confirmed::require([Confirmed::of(&agent)]);
 
@@ -638,9 +646,12 @@ fn a_refusal_its_caller_turns_into_an_absence_is_in_the_console_s_rows() {
         regia_agents::Orca::new(Env::of_this_process())
             .with_pin(Pin::at(Program::Orca, &host).unwrap())
             .with_state(state.join("steps")),
-        regia_agents::Cli::new(Env::of_this_process())
-            .with_pin(ServiceId::Claude, agent.clone())
-            .with_state(state.join("steps")),
+        // The fake writes its transcript under the agent's folder, which it requires: one of this test.
+        regia_agents::Cli::new(
+            Env::of_this_process().with("CLAUDE_CONFIG_DIR", state.join("claude-home")),
+        )
+        .with_pin(ServiceId::Claude, agent.clone())
+        .with_state(state.join("steps")),
     );
     let request =
         regia_agents::LaunchRequest::new(ServiceId::Claude, "console-refused", &state, "a step")
@@ -648,6 +659,18 @@ fn a_refusal_its_caller_turns_into_an_absence_is_in_the_console_s_rows() {
     let receipt = auto
         .launch(&request)
         .expect("the work goes on with claude -p");
+    assert_eq!(
+        (receipt.surface, receipt.session.is_some()),
+        (SurfaceKind::Cli, true),
+        "{receipt:?}"
+    );
+    // The fake ends once it has written its results: waited for, so that nothing of it outlives the test.
+    let results = bin.join("results.json");
+    let deadline = Instant::now() + Duration::from_secs(60);
+    while !results.is_file() {
+        assert!(Instant::now() < deadline, "the fake session did not end");
+        std::thread::sleep(Duration::from_millis(100));
+    }
     assert!(
         receipt
             .warnings
