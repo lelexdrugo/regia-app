@@ -274,15 +274,10 @@ fn decision_entries(
         .collect()
 }
 
-/// `_decisioni_sul_prodotto`: the entries of the decisions after the day `after` that are on the product `repo` and
-/// change a rule, the most recent first. On the product: the entry says its name, the part after `/`, as a word in any
-/// case; or the project has one product and the entry cites `AGENTS.md`.
-fn decisions_on_product(
-    repo: &str,
-    decisions: &[(String, Option<String>)],
-    products: usize,
-    after: &str,
-) -> Vec<(String, String, usize, String)> {
+/// Whether the text of an entry is on the product `repo` and changes a rule. On the product: the entry says its name,
+/// the part after `/`, as a word in any case; or the project has one product and the entry cites `AGENTS.md`. The
+/// change of a rule is looked for last: it is by far the slowest, and most entries are not on the product (#948).
+fn changes_a_rule_of(repo: &str, products: usize) -> impl Fn(&str) -> bool {
     let name = repo.rsplit('/').next().unwrap_or(repo);
     let word = pystr::WORD;
     let name = fancy_regex::Regex::new(&format!(
@@ -290,14 +285,24 @@ fn decisions_on_product(
         regex::escape(name)
     ))
     .expect("an escaped name is a valid pattern");
+    move |text| {
+        (name.is_match(text).unwrap_or(false) || (products == 1 && found("agents_cited", text)))
+            && found("rule_change", text)
+    }
+}
+
+/// `_decisioni_sul_prodotto`: the entries of the decisions after the day `after` that are on the product `repo` and
+/// change a rule, the most recent first.
+fn decisions_on_product(
+    repo: &str,
+    decisions: &[(String, Option<String>)],
+    products: usize,
+    after: &str,
+) -> Vec<(String, String, usize, String)> {
+    let changes = changes_a_rule_of(repo, products);
     let mut out: Vec<_> = decision_entries(decisions)
         .into_iter()
-        .filter(|(date, _, _, text)| {
-            date.as_str() > after
-                && found("rule_change", text)
-                && (name.is_match(text).unwrap_or(false)
-                    || (products == 1 && found("agents_cited", text)))
-        })
+        .filter(|(date, _, _, text)| date.as_str() > after && changes(text))
         .collect();
     out.sort_by(|a, b| b.0.cmp(&a.0));
     out
@@ -310,8 +315,10 @@ pub fn harness_can_be_stale(
     decisions: &[(String, Option<String>)],
     products: usize,
 ) -> bool {
-    // Every day comes after the empty one.
-    !decisions_on_product(repo, decisions, products, "").is_empty()
+    let changes = changes_a_rule_of(repo, products);
+    decision_entries(decisions)
+        .iter()
+        .any(|(_, _, _, text)| changes(text))
 }
 
 /// `harness_prodotto`: the product's `AGENTS.md` missing; a path it cites that does not exist in the clone; stale, an
