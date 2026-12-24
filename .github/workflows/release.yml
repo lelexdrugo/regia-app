@@ -109,6 +109,15 @@ jobs:
           cp target/release/regia.exe "app/src-tauri/binaries/regia-$TARGET.exe"
           cd app/src-tauri
           npx --yes "$TAURI_CLI" build --ci --bundles nsis --config tauri.release.conf.json -- --locked
+      # The feature is for measuring (app/src-tauri/Cargo.toml): its call must not be in what ships.
+      - name: The app in the package is not the build for measuring
+        run: |
+          binary=target/release/regia-app.exe
+          test -s "$binary"
+          if grep -aq measure_mark "$binary"; then
+            echo "::error::the packaged app has the call of the build for measuring"
+            exit 1
+          fi
       # The setup is also the updater's package; the bare CLI is what `regia self-update` downloads.
       - name: The packages, the CLI's archive and the bare CLI
         run: |
@@ -198,6 +207,15 @@ jobs:
             target/aarch64-apple-darwin/release/regia target/x86_64-apple-darwin/release/regia
           cd app/src-tauri
           npx --yes "$TAURI_CLI" build --ci --target universal-apple-darwin --bundles app,dmg --config tauri.release.conf.json -- --locked
+      # The feature is for measuring (app/src-tauri/Cargo.toml): its call must not be in what ships.
+      - name: The app in the package is not the build for measuring
+        run: |
+          binary=target/universal-apple-darwin/release/bundle/macos/regia.app/Contents/MacOS/regia-app
+          test -s "$binary"
+          if grep -aq measure_mark "$binary"; then
+            echo "::error::the packaged app has the call of the build for measuring"
+            exit 1
+          fi
       - name: The packages, the CLI's archive, the app's archive for the updater and the bare CLI
         run: |
           bundle=target/universal-apple-darwin/release/bundle
@@ -283,6 +301,15 @@ jobs:
           cp target/release/regia app/src-tauri/binaries/regia-x86_64-unknown-linux-gnu
           cd app/src-tauri
           npx --yes "$TAURI_CLI" build --ci --bundles deb,rpm,appimage --config tauri.release.conf.json -- --locked
+      # The feature is for measuring (app/src-tauri/Cargo.toml): its call must not be in what ships.
+      - name: The app in the package is not the build for measuring
+        run: |
+          binary=target/release/regia-app
+          test -s "$binary"
+          if grep -aq measure_mark "$binary"; then
+            echo "::error::the packaged app has the call of the build for measuring"
+            exit 1
+          fi
       - name: The packages, the CLI's archive and the bare CLI
         run: |
           bundle=target/release/bundle
@@ -337,6 +364,11 @@ jobs:
     env:
       VERSION: ${{ needs.verify.outputs.version }}
     steps:
+      # One file of the repo: the targets' thresholds, which app-measure reads too.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          sparse-checkout: crates/regia-conformance/targets.json
+          sparse-checkout-cone-mode: false
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           path: dist
@@ -364,9 +396,9 @@ jobs:
             echo "| Package | Bytes | MiB | Target |"
             echo "|---|---|---|---|"
             for file in *; do
-              case "$file" in
-                *-setup.exe) target=10 ;; *.dmg) target=30 ;; *.deb) target=15 ;; *.AppImage) target=120 ;; *) target= ;;
-              esac
+              target=$(jq -r --arg file "$file" \
+                '.T4.max_mb | to_entries[] | select(.key as $end | $file | endswith($end)) | .value' \
+                ../crates/regia-conformance/targets.json)
               bytes=$(stat -c %s "$file")
               mib=$(awk -v b="$bytes" 'BEGIN { printf "%.2f", b / 1048576 }')
               echo "| $file | $bytes | $mib | ${target:+$target MB} |"

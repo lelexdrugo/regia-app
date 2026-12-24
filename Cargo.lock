@@ -3142,6 +3142,7 @@ name = "regia-conformance"
 version = "0.0.7"
 dependencies = [
  "chrono",
+ "libc",
  "proptest",
  "regia-agents",
  "regia-controller",
@@ -3158,6 +3159,7 @@ dependencies = [
  "serde",
  "serde_json",
  "toml 1.1.8+spec-1.1.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
