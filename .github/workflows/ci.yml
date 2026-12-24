@@ -2,8 +2,8 @@ name: ci
 
 # The repo is public, so its jobs on GitHub's standard runners are not billed. A push to main that
 # touches the build runs Linux and Windows. macOS runs only by hand, as it did when the repo was private
-# and its minutes cost about ten times Linux's: one job that builds what app-smoke and the budget's
-# checks start, and nothing else. A run by hand can also pick a single engine (`only`), to check
+# and its minutes cost about ten times Linux's: one job that runs app-smoke, the usage probes' tests and
+# the budget, the controller crate's tests and two cases of the precheck, and nothing else. A run by hand can also pick a single engine (`only`), to check
 # WebKitGTK or WKWebView with one job alone. Spike branches trigger nothing. The supply-chain, MSRV
 # and release jobs run on Linux only: they read the lockfiles or build for the same targets. The format
 # job reads no dependency and builds nothing: it runs first by being quick, and `only: format` runs it
