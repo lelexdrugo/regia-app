@@ -1,14 +1,15 @@
-//! What the tests of the surfaces share: a scratch folder under `target/` with the fake agent copied
-//! as `claude`, `codex` and `orca`, a work folder, a state folder, and the surfaces pinned to the
-//! fakes, so that no test can reach a real agent or a real Orca. A surface without a pin, such as
-//! the Orca surface for its wake-up, gets an empty search ([`Trial::nowhere`]) in the tests.
+//! What the tests of the surfaces share: a scratch folder under `target/` with the fake agent placed
+//! as `claude`, `codex` and `orca` ([`place_fake`]), a work folder, a state folder, and the surfaces
+//! pinned to the fakes, so that no test can reach a real agent or a real Orca. A surface without a
+//! pin, such as the Orca surface for its wake-up, gets an empty search ([`Trial::nowhere`]) in the
+//! tests.
 
 #![allow(dead_code)]
 
 use std::collections::BTreeMap;
 use std::ffi::OsString;
 use std::fs;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use regia_agents::{
@@ -36,10 +37,29 @@ pub fn fake() -> PathBuf {
         .find(|fake| fake.is_file())
         .unwrap_or_else(|| {
             panic!(
-                "examples/{name} not found above {}: `cargo test` builds the examples, `cargo test --test <name>` alone does not (add --examples)",
+                "examples/{name} not found above {}: `cargo test` builds the examples, `cargo test --test <name>` alone does not; run `cargo build -p regia-agents --examples --locked` first",
                 test.display()
             )
         })
+}
+
+/// The fake at `target`, under another name. On Linux a hard link: a copy holds the new file open for
+/// writing, and a process that another test's thread starts in that instant inherits it until its own
+/// exec, so running the copy fails with "text file busy" (`ETXTBSY`). A file system without hard
+/// links, and every other system, gets a copy.
+pub fn place_fake(target: &Path) {
+    let source = fake();
+    // A link left by an earlier run: a copy over it would write into the fake it shares.
+    let _ = fs::remove_file(target);
+    #[cfg(target_os = "linux")]
+    match fs::hard_link(&source, target) {
+        Ok(()) => return,
+        Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {
+            panic!("{}: {error}", target.display())
+        }
+        Err(_) => {}
+    }
+    fs::copy(&source, target).unwrap_or_else(|error| panic!("{}: {error}", source.display()));
 }
 
 pub struct Trial {
@@ -64,9 +84,8 @@ impl Trial {
         for folder in [&trial.bin, &trial.folder, &trial.state] {
             fs::create_dir_all(folder).expect("a scratch folder");
         }
-        let fake = fake();
         for name in ["claude", "codex", "orca"] {
-            fs::copy(&fake, trial.bin.join(exe(name))).expect("a copy of the fake");
+            place_fake(&trial.bin.join(exe(name)));
         }
         // Where the agents that the fake Orca's app starts write their sessions.
         fs::write(
