@@ -2,8 +2,8 @@
 
 keys-title = Keyboard
 words-title = Glossary
-words-chain-term = Chain
-words-chain = The longest line of tasks that wait one after another, starting with the one you see. In the brief the small blocks beside a task draw it: one for each task, and the first, filled, is the task you see.
+words-chain-term = Longest line
+words-chain = The tasks that wait one after another, starting with the one you see. In the brief they are the small blocks beside a task, eight at most: the first, filled, is the task you see.
 words-unblocks-term = Unblocks
 words-unblocks = How many approved tasks wait for the one you see, directly or through another.
 words-moviola-term = Moviola
@@ -13,7 +13,7 @@ words-dailies = The daily review: what happened, then the questions one at a tim
 words-dossier-term = Dossier
 words-dossier = A project's folder on this computer, with the notes and the reports the agents keep there.
 words-offtracker-term = Possibly forgotten
-words-offtracker = What the app finds that looks forgotten: a commitment written in a note with no task, an idea that hasn't moved for weeks, a file that seems to hold a password. They are hints, and can be wrong.
+words-offtracker = What the app finds that looks forgotten: a commitment written in a note with no task, an idea in the Inbox for over a week, a file that seems to hold a password or a secret key. They are hints, and can be wrong.
 words-orchestrator-term = Orchestrator
 words-orchestrator = The agent that re-plans a project and starts the others.
 words-controller-term = Controller

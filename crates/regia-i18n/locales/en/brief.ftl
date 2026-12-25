@@ -151,7 +151,7 @@ brief-unblocks-why = { $n ->
         [0] {""}
         [one] {" "}One more task waits, and isn't counted because it isn't approved yet.
        *[other] {" "}{ $more } more tasks wait, and aren't counted because they aren't approved yet.
-    } The small blocks beside “unblocks” draw the longest line of tasks that wait one after another, a block for each: the first, filled, is this task.
+    } The small blocks beside “unblocks” draw the longest line of tasks that wait one after another, eight at most: the first, filled, is this task.
 brief-unblocks-later = { $more ->
         [one] unblocks { $more } task not approved yet
        *[other] unblocks { $more } tasks not approved yet
@@ -159,7 +159,7 @@ brief-unblocks-later = { $more ->
 brief-unblocks-later-why = { $more ->
         [one] One task waits for this one, but it isn't approved yet.
        *[other] { $more } tasks wait for this one, but none of them is approved yet.
-    } The small blocks beside “unblocks” draw the longest line of tasks that wait one after another, a block for each: the first, filled, is this task.
+    } The small blocks beside “unblocks” draw the longest line of tasks that wait one after another, eight at most: the first, filled, is this task.
 brief-cycle-why = This task and others wait for one another, so none of them can start. Remove one of the links between them on the tracker.
 
 ## What the checks behind «Off the tracker» could not look at (#932), one message a cause: what was skipped, and what may be

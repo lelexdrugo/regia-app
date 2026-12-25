@@ -28,7 +28,7 @@
   import { cardOf, legendOf } from "../../lib/moviola/card";
   import { type GroupsShown, type Pointed, Stage, type ViewRange } from "../../lib/moviola/stage";
   import { listText, type ListMode } from "../../lib/moviola/listbox";
-  import { day, dayKey, HEALTH_ID, KIND_ID, laneName, laneState, legendWords, signWords, stateWords, timecode } from "../../lib/moviola/text";
+  import { day, dayKey, directionName, HEALTH_ID, KIND_ID, laneName, laneState, legendWords, signWords, stateWords, timecode } from "../../lib/moviola/text";
   import type { MoviolaSource, Snapshot } from "../../lib/moviola/types";
   import { href } from "../../lib/route";
   import AtDate, { type Decisions } from "./AtDate.svelte";
@@ -182,7 +182,11 @@
   function names(catalog: Catalog, model: Model): Names {
     return {
       kind: (node) => catalog.message(KIND_ID[node.milestone.kind]),
-      lane: (node) => laneName(catalog, model, model.lanes[node.lane] as Model["lanes"][number]),
+      // By both its names, the short one of its row and the one the card gives: either finds its moments.
+      lane: (node) => {
+        const lane = model.lanes[node.lane] as Model["lanes"][number];
+        return `${laneName(catalog, model, lane)} ${directionName(catalog, model, lane)}`;
+      },
     };
   }
 
@@ -341,7 +345,7 @@
       sidecars.set(id, { kind: "loading" });
       source.snapshot(project, id).then(
         (answer) => {
-          const got: Decisions = { kind: "ready", list: answer?.open_decisions ?? [] };
+          const got: Decisions = answer ? { kind: "ready", list: answer.open_decisions ?? [] } : { kind: "unwritten" };
           sidecars.set(id, got);
           if (at?.last?.milestone.id === id) decisions = got;
         },

@@ -167,22 +167,22 @@ moviola-pack-note = Il testo è selezionato: copialo e incollalo in una chat.
 ## La parte della moviola nell'aiuto su ? (#487): i suoi tasti e i segni del palco, come li aveva la guida del prototipo.
 
 moviola-help-title = La moviola
-moviola-keys-arrows = Sul palco: il momento prima o dopo
-moviola-keys-lanes = Sul palco: il momento più vicino nella riga sopra o sotto
-moviola-keys-ends = Sul palco: il primo o l'ultimo momento
-moviola-keys-zoom = Sul palco: avvicina, allontana, tutta la storia
+moviola-keys-arrows = Sulla linea del tempo: il momento prima o dopo
+moviola-keys-lanes = Sulla linea del tempo: il momento più vicino nella riga sopra o sotto
+moviola-keys-ends = Sulla linea del tempo: il primo o l'ultimo momento
+moviola-keys-zoom = Sulla linea del tempo: avvicina, allontana, tutta la storia
 moviola-keys-enter = Nella ricerca: apre il primo momento trovato
-moviola-keys-escape = Svuota la ricerca; sul palco o nel fotogramma, deseleziona il momento
+moviola-keys-escape = Svuota la ricerca; sulla linea del tempo o nel fotogramma, deseleziona il momento
 moviola-word-kinds-term = I sette tipi
 moviola-word-kinds = Un cerchio pieno è un traguardo, un rombo una decisione presa, un quadrato ambra una decisione che aspetta te, un triangolo rosso un problema, un cerchio tratteggiato un'esplorazione, una punta di freccia un rientro nella linea principale, una croce una direzione abbandonata.
 moviola-word-health-term = Andamento del progetto
-moviola-word-health = Come andava il progetto in quel momento: procede, a rischio, o aspetta te. Gli ultimi due hanno un alone attorno al segno. Riguarda il progetto intero: i difetti del singolo momento sono scritti accanto al suo segno.
+moviola-word-health = Come andava il progetto in quel momento: procede, a rischio, o aspetta te. Gli ultimi due hanno un alone attorno al segno. Parla del progetto intero, non di quel solo momento.
 moviola-word-rings-term = Anelli
 moviola-word-rings = Un anello per ogni round di ciascun task che il momento cita, sopra e sotto il segno; tratteggiato quando il task non dichiara il round. Il lavoro in parallelo allarga la riga.
 moviola-word-badges-term = Accanto al segno
 moviola-word-badges = ✓ un controllo riuscito, ? un controllo non concluso, 1/3 un difetto chiuso su tre trovati, ?/3 tre difetti trovati, e nessuno ha dichiarato quanti sono stati chiusi.
 moviola-word-undeclared-term = Non dichiarato
-moviola-word-undeclared = Un valore che nessuno ha scritto: non vuol dire mai zero. Il fotogramma dice «non dichiarato». Il palco non lo disegna, tranne il «?» di ?/3.
+moviola-word-undeclared = Un valore che nessuno ha scritto: non vuol dire mai zero. Si legge «non dichiarato», oppure «?» come in ?/3, o si vede come un anello tratteggiato.
 moviola-word-lanes-term = Direzioni
 moviola-word-lanes = Le strade che il progetto ha preso, una per riga della linea del tempo: la linea principale, e ogni altra che ha provato. Lungo una riga, una linea piena è una direzione che nessuno ha chiuso, una tratteggiata è stata abbandonata, una punteggiata è rientrata nella linea principale. Le curve tenui fra due righe mostrano dove una direzione è partita e dove è rientrata.
 moviola-word-playhead-term = Testina
@@ -232,7 +232,7 @@ moviola-at-decisions-reading = caricamento delle note…
 moviola-at-decisions-failed = impossibile leggere le note
 moviola-directions = Direzioni
 moviola-direction-main-title = Linea principale
-moviola-direction-main = La linea del progetto: le altre direzioni se ne staccano e vi rientrano.
+moviola-direction-main = La linea del progetto: le altre direzioni partono da qui, e alcune vi rientrano.
 moviola-direction-count = { $n ->
         [one] un momento
        *[other] { $n } momenti
@@ -267,7 +267,7 @@ moviola-list-waiting = { $n ->
     }
 moviola-list-level-groups = Da lontano: i momenti sono disegnati in gruppi per direzione, e l'elenco va di gruppo in gruppo.
 moviola-list-level-detail = Da vicino: ogni momento è disegnato, e l'elenco va da un momento all'altro nel tempo.
-moviola-keys-pages = Sul palco: dieci momenti indietro o avanti; da lontano, il gruppo prima o dopo
+moviola-keys-pages = Sulla linea del tempo: dieci momenti indietro o avanti; da lontano, il gruppo prima o dopo
 moviola-text-title = La storia come testo
 moviola-text-loading = Sto leggendo la storia…
 moviola-text-failed = Impossibile leggere la storia:

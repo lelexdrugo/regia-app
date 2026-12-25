@@ -12,7 +12,7 @@
   import type { Frame, Notes, Run } from "../../lib/moviola/frame";
   import type { Model } from "../../lib/moviola/model";
   import { localDay, pack, packReferences, packSummary, type PackWords, sidecarPath } from "../../lib/moviola/pack";
-  import { HEALTH_ID, KIND_ID, LANE_ID, laneName, timecode } from "../../lib/moviola/text";
+  import { HEALTH_ID, KIND_ID, LANE_ID, directionName, timecode } from "../../lib/moviola/text";
   import type { Check, ModelUse, Snapshot, Tokens } from "../../lib/moviola/types";
 
   interface Props {
@@ -147,7 +147,7 @@
   <h2 id="moviola-frame-title" data-raw>{frame.node.milestone.title}</h2>
   <!-- Each with its name, as on the card of the moment: a status alone does not say of what (#619). -->
   <p class="frame-tags">
-    <span><span class="faint">{strings.message("moviola-card-direction")}</span> <span class="pill neutral" data-raw>{laneName(strings, model, frame.lane)}</span></span>
+    <span><span class="faint">{strings.message("moviola-card-direction")}</span> <span data-raw>{directionName(strings, model, frame.lane)}</span></span>
     <span><span class="faint">{strings.message("moviola-health")}</span> <span class="pill {TONE[frame.node.milestone.health]}">{strings.message(HEALTH_ID[frame.node.milestone.health])}</span> <span class="faint">{strings.message("moviola-at-then")}</span></span>
   </p>
   {#if packText !== null}

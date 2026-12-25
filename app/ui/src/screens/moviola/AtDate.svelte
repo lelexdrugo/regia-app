@@ -1,6 +1,6 @@
 <script lang="ts" module>
-  /** The open decisions of the last moment's notes: no moment yet, still coming, read, or refused. */
-  export type Decisions = { kind: "none" } | { kind: "loading" } | { kind: "ready"; list: string[] } | { kind: "failed" };
+  /** The open decisions of the last moment's notes: no moment yet, still coming, read, no notes written, or refused. */
+  export type Decisions = { kind: "none" } | { kind: "loading" } | { kind: "ready"; list: string[] } | { kind: "unwritten" } | { kind: "failed" };
 </script>
 
 <script lang="ts">
@@ -51,7 +51,7 @@
   data-after={state.after}
   data-open={state.open.map((lane) => lane.id).join(",")}
   data-undeclared={undeclared.map((lane) => lane.id).join(",")}
-  data-decisions={decisions.kind === "ready" ? decisions.list.length : decisions.kind}
+  data-decisions={decisions.kind === "ready" ? decisions.list.length : decisions.kind === "unwritten" ? 0 : decisions.kind}
 >
   <div class="at-head">
     <h2 id="moviola-at">{strings.message("moviola-at")}</h2>
@@ -97,6 +97,10 @@
         <span class="faint">{strings.message("moviola-at-decisions-reading")}</span>
       {:else if decisions.kind === "failed"}
         <span class="faint">{strings.message("moviola-at-decisions-failed")}</span>
+      {:else if decisions.kind === "unwritten"}
+        <span class="faint">{strings.message("moviola-notes-none")}</span>
+      {:else if decisions.kind === "none"}
+        <span class="faint">{strings.message("moviola-at-none")}</span>
       {:else}
         <span class="faint">{strings.message("moviola-at-decisions-none")}</span>
       {/if}
