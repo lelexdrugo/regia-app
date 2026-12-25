@@ -13,6 +13,8 @@
   // where those blocks will be, so neither the queue nor the focus moves; if it fails, the line says so and the queue
   // stays. `data-machine` on the screen is its marker. The block of what is off the tracker is drawn also with nothing in
   // it when a check behind it did not run, and says which (#932): no block means that every check ran and found nothing.
+  // Where reading again may be enough, one Retry for the block asks that second phase alone (#952): what was drawn stays
+  // until the answer, the button that asked included, so neither the queue nor the focus moves.
   import { onMount, tick, untrack } from "svelte";
 
   import type { BriefView, DossierView, MachineSectionsView, OutsideTrackerView } from "../lib/bindings";
@@ -59,7 +61,12 @@
     | { kind: "ready"; sections: MachineSectionsView }
     | { kind: "failed"; reason: string };
   let machine: Machine = $state({ kind: "idle" });
-  let machineMarker: MachineMarker = $derived.by(() => machine.kind);
+  /** The second phase is read once more, at the owner's Retry: the blocks drawn stay until its answer (#952). */
+  let again = $state(false);
+  /** When a Retry last left something not looked at: with the same words on screen, it says that it was tried. */
+  let tried: Date | null = $state(null);
+  let machineMarker: MachineMarker = $derived.by(() => (again ? "checking" : machine.kind));
+  let screen: HTMLElement | undefined = $state();
   /** Each read of the queue's number: a second phase's answer counts only for the read it follows. */
   let reads = 0;
 
@@ -78,6 +85,8 @@
     const mine = ++reads;
     view = { kind: "loading" };
     machine = { kind: "idle" };
+    again = false;
+    tried = null;
     try {
       view = { kind: "ready", brief: await load(), read: new Date() };
       machine = { kind: "checking" };
@@ -91,9 +100,12 @@
     }
   }
 
-  /** The second phase, for the read `mine`: its answer fills the blocks below the queue, and nothing above them. */
+  /** The second phase, for the read `mine`: its answer fills the blocks below the queue, and nothing above them. Read
+   * again, it takes the place of what is drawn only once it is in. */
   async function readMachine(mine: number): Promise<void> {
-    machine = { kind: "checking" };
+    if (!again) {
+      machine = { kind: "checking" };
+    }
     let answer: Machine;
     try {
       answer = { kind: "ready", sections: await loadMachine() };
@@ -103,9 +115,26 @@
     if (mine !== reads) {
       return;
     }
+    const asked = again && onRetry();
+    tried = again && (answer.kind === "failed" || (answer.kind === "ready" && incomplete(answer.sections))) ? new Date() : null;
     machine = answer;
+    again = false;
     await tick();
+    if (asked && !onRetry()) {
+      refocus();
+    }
     settle();
+  }
+
+  function onRetry(): boolean {
+    return document.activeElement?.matches("[data-retry]") ?? false;
+  }
+
+  /** The Retry that held the focus went with what it was for: the focus goes to the one drawn now, if any, else to the
+   * heading of its block, else to the screen's, and nothing scrolls. */
+  function refocus(): void {
+    const next = ["[data-retry]", "#brief-offtracker", "h1"].map((selector) => screen?.querySelector<HTMLElement>(selector)).find(Boolean);
+    next?.focus({ preventScroll: true });
   }
 
   // Another memo, or back to the queue: the memo says when it has drawn; the queue is drawn already.
@@ -179,7 +208,10 @@
 
   /** Retry of the second phase alone: the queue stays as it is, and the core reads the rest of the same read again. */
   function retryMachine(): void {
-    void readMachine(reads);
+    if (!again) {
+      again = true;
+      void readMachine(reads);
+    }
   }
 
   function dossierLine(warning: DossierView): string {
@@ -211,7 +243,14 @@
   </section>
 {/snippet}
 
-<div class="screen" data-brief={marker} data-machine={machineMarker} aria-busy={view.kind === "loading"}>
+<!-- Not disabled while it waits: a disabled button would lose the focus (#952). -->
+{#snippet retry()}
+  <button type="button" class="btn" data-retry aria-disabled={again ? "true" : undefined} onclick={retryMachine}>
+    {strings.message(again ? "brief-unchecked-again" : "error-retry")}
+  </button>
+{/snippet}
+
+<div class="screen" data-brief={marker} data-machine={machineMarker} aria-busy={view.kind === "loading"} bind:this={screen}>
   {#if task !== null}
     {#key task}
       <Memo
@@ -317,8 +356,9 @@
         <p>
           <span>{strings.message("brief-checking-failed")}</span>
           <span data-raw>{machine.reason}</span>
+          {#if tried}<span data-tried>{strings.message("brief-unchecked-still", { when: clock(tried, strings) })}</span>{/if}
         </p>
-        <button type="button" class="btn" onclick={retryMachine}>{strings.message("error-retry")}</button>
+        {@render retry()}
       </div>
     {:else if view.kind === "ready" && machine.kind === "ready"}
       {@const sections = machine.sections}
@@ -351,11 +391,17 @@
         {@const projects = outside(sections)}
         <section class="qgroup">
           <header class="qgroup-head">
-            <h2>{strings.message("brief-offtracker")}</h2>
+            <h2 id="brief-offtracker" tabindex="-1">{strings.message("brief-offtracker")}</h2>
             {#if incomplete(sections)}<span class="pill neutral">{strings.message("brief-unchecked-tag")}</span>{/if}
             {#if projects.length > 0}<span class="count">{count(projects.reduce((sum, [, entry]) => sum + entry.total, 0))}</span>{/if}
           </header>
           {#if sections.unchecked.length > 0}<Unchecked {strings} unchecked={sections.unchecked} />{/if}
+          {#if incomplete(sections)}
+            <div class="unchecked-again">
+              {@render retry()}
+              <span class="faint" role="status" data-tried>{tried ? strings.message("brief-unchecked-still", { when: clock(tried, strings) }) : ""}</span>
+            </div>
+          {/if}
           {#if projects.length > 0}
           <ul class="mini">
               {#each projects as [project, entry] (project)}

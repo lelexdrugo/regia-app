@@ -6,9 +6,10 @@
 // their count, and the finished ones counted apart in a closed list (#932); the quota says what is left and when it resets,
 // and «not measured» when the probes are refused, never a missing value (N11); a project's card shows its dossier
 // (N1); the warnings are the
-// brief's, with the same causes (#476/V11); each state has its buttons, and an action goes through the system's
-// window, whose no starts nothing; hostile text stays text. Each check has its negative control: the same check on a
-// page that must fail it.
+// brief's, with the same causes (#476/V11); what is in use says by whom and until when, and the
+// console has none of the words the demo's tour uses for its own steps (#952); each state has its buttons, and an
+// action goes through the system's window, whose no starts nothing; hostile text stays text. Each check has its
+// negative control: the same check on a page that must fail it.
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
@@ -56,6 +57,8 @@ const READ = `(() => {
       problems: [...card.querySelectorAll("[data-dossier]")].map((line) => line.dataset.dossier),
       text: text(card),
     }])),
+    places: inside("li[data-lock]").map(text),
+    bar: document.querySelector("[data-demo-bar]")?.innerText ?? "",
     status: text(console_?.querySelector("[role=status]")),
     alert: text(console_?.querySelector("[role=alert]")),
     buttons: inside("button").map(text),
@@ -176,6 +179,38 @@ function atWork(page, feed, say) {
   ];
 }
 
+/** #952: why one alone uses it, then each lock that is not free as a person says it: what is in use, by whom, until when. */
+function places(page, feed, say) {
+  const wanted = feed.locks.filter((lock) => lock.state !== "free");
+  return [
+    ...(page.all.includes(say("console-locks-note")) ? [] : ["it does not say why there is one alone"]),
+    ...same(page.places.length, wanted.length, "what is in use"),
+    ...wanted.flatMap((lock, index) => {
+      const place = lock.controller ? say("console-lock-controller") : `${say("console-lock-project")} ${lock.project}`;
+      // The controller this app runs is its own; a project's is an agent's, with its name.
+      const own = lock.controller && feed.status.state === "on";
+      const state = lock.state !== "held" ? lock.state : own ? "own" : lock.controller ? "held" : "agent";
+      const who = `${place} ${say("console-lock-state", { state })} ${own ? "" : (lock.holder ?? "")}`.trim();
+      const until = lock.state === "held" ? say("console-lock-expires", { in: "§" }).split("§") : [];
+      return [who, ...until].filter((part) => !page.places[index]?.includes(part.trim())).map((part) => `"${page.places[index]}" lacks "${part}"`);
+    }),
+  ];
+}
+
+/** #952: the words the demo's tour has for its steps and for itself, which stand for nothing else in the console: read in
+ * the whole catalog of the console, the system's window included. */
+function ofTheTour(ui, language, text) {
+  const words = messages(ui, language);
+  const own = [words["demo-step"].split(" ")[0], words["demo-skip"].split(" ").at(-1)];
+  return own.filter((word) => new RegExp(`(?<!\\p{L})${word}s?(?!\\p{L})`, "iu").test(text)).map((word) => `says «${word}»`);
+}
+
+/** The console's catalog in `language`, without its comments. */
+function spokenBy(ui, language) {
+  const source = readFileSync(join(ui, "../../crates/regia-i18n/locales", language, "console.ftl"), "utf8");
+  return source.split("\n").filter((line) => !line.startsWith("#")).map((line) => line.replace(/^[a-z][\w-]* = /, "")).join("\n");
+}
+
 /** N11: the 5-hour window says what is left and when it resets, with its meter; the week not open says so. */
 function leftAndReset(page, en) {
   const claude = page.providers.find((provider) => provider.name === "claude");
@@ -287,6 +322,17 @@ export const console_ = {
     check("demo, en: only the steps not finished are at work, the finished ones counted apart", atWork(first, demo, speaker(ui, "en")));
     check("demo, it: only the steps not finished are at work, the finished ones counted apart", atWork(italian, demo, speaker(ui, "it")));
     control("a console that counts every step of the registry", atWork(first, { steps: demo.steps.map((step) => ({ ...step, finished: false })) }, speaker(ui, "en")));
+
+    // #952: what is in use, by whom and until when, and no word of the demo's tour.
+    check("demo, en: what is in use, by whom and until when", places(first, demo, speaker(ui, "en")));
+    check("demo, it: what is in use, by whom and until when", places(italian, demo, speaker(ui, "it")));
+    check("blocked: the controller in use by another says whose it is", places(await read("#/console?data=blocked&lang=en"), fixtures.blocked, speaker(ui, "en")));
+    control("a lock as the console said it before, a state beside an id", places({ ...first, places: demo.locks.filter((lock) => lock.state !== "free").map((lock) => `${lock.project} ${lock.state} ${lock.holder}`) }, demo, speaker(ui, "en")));
+    for (const language of ["en", "it"]) {
+      const toured = await read(`#/console?data=demo&tour=console&lang=${language}`);
+      check(`${language}: the console has none of the tour's words, the system's window included`, ofTheTour(ui, language, `${toured.all}\n${spokenBy(ui, language)}`));
+      control(`${language}: the tour's own bar read as the console's`, ofTheTour(ui, language, toured.bar));
+    }
 
     // N11: what is left, its meter and when it resets; «not measured» when the probes are refused, no missing value.
     check("demo: the 5-hour window says what is left and when it resets, with its meter", leftAndReset(first, en));

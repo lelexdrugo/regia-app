@@ -11,7 +11,7 @@
 
   import type { ConsoleFeedView, ControllerAction, ControllerStatusView, DossierView, SessionRecordView } from "../lib/bindings";
   import { clock, moment, problem } from "../lib/brief";
-  import { type ConsoleSource, duration, ENDED_SHOWN, PAGE, REFRESH_MS, said, stepsOf } from "../lib/console";
+  import { type ConsoleSource, duration, ENDED_SHOWN, inUse, PAGE, REFRESH_MS, said, stepsOf } from "../lib/console";
   import type { Catalog } from "../lib/i18n";
   import { sessionHref } from "../lib/route";
   import type { RefusedView } from "../lib/bindings";
@@ -413,19 +413,23 @@
       {/if}
 
       <section class="qgroup" aria-labelledby="console-locks">
+        <!-- A lock, in a person's words (#952): what one alone can use, who is using it and until when. -->
         <header class="qgroup-head"><h2 id="console-locks">{strings.message("console-locks")}</h2></header>
+        <p class="note">{strings.message("console-locks-note")}</p>
         {#if feed.locks.some((lock) => lock.state !== "free")}
           <ul class="mini">
             {#each feed.locks.filter((lock) => lock.state !== "free") as lock (lock.project)}
+              {@const use = inUse(lock, status)}
               <li data-lock={lock.state}>
                 <span class="mini-head">
                   {#if lock.controller}
                     <span>{strings.message("console-lock-controller")}</span>
                   {:else}
-                    <span class="project" data-raw>{lock.project}</span>
+                    <span>{strings.message("console-lock-project")}</span>
+                    <span class="project" data-raw title={lock.project}>{lock.project}</span>
                   {/if}
-                  <span>{strings.message("console-lock-state", { state: lock.state })}</span>
-                  {#if lock.holder}<span class="mono" data-raw>{lock.holder}</span>{/if}
+                  <span>{strings.message("console-lock-state", { state: use.state })}</span>
+                  {#if use.holder}<span class="mono" data-raw>{use.holder}</span>{/if}
                 </span>
                 {#if lock.expires_in_s !== null && lock.state === "held"}
                   <span class="mini-detail">{strings.message("console-lock-expires", { in: duration(lock.expires_in_s, strings) })}</span>

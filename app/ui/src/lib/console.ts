@@ -2,7 +2,7 @@
 // their order and their failures are the core's (app/src-tauri/src/console.rs). This turns the controller's names
 // into the catalog's plain words (N21), puts the controller's rounds and the owner's actions in the order they
 // happened (N19), and says the quota as what is left and when it resets (N11).
-import type { ConsoleFeedView, ControllerAction, ControllerStatusView, JournalView, RoundView, StepView, WindowView, WordView } from "./bindings";
+import type { ConsoleFeedView, ControllerAction, ControllerStatusView, JournalView, LockRowView, RoundView, StepView, WindowView, WordView } from "./bindings";
 import type { Catalog } from "./i18n";
 
 /** The console's commands: the app's, or the harness's fixtures. */
@@ -116,6 +116,20 @@ export function stepsOf(feed: ConsoleFeedView): { open: StepView[]; ended: StepV
     open: feed.steps.filter((step) => !step.finished),
     ended: ended.sort((a, b) => (time(a.updated) === time(b.updated) ? 0 : time(a.updated) > time(b.updated) ? -1 : 1)),
   };
+}
+
+/**
+ * How a lock reads (#952): what it is on is in use by this app, whose own controller is on, by an agent for a project, or by
+ * whoever the core names; the last two with their name beside, which is the holder's as written.
+ */
+export function inUse(lock: LockRowView, status: ControllerStatusView): { state: string; holder: string | null } {
+  if (lock.state !== "held") {
+    return { state: lock.state, holder: lock.holder };
+  }
+  if (lock.controller && status.state === "on") {
+    return { state: "own", holder: null };
+  }
+  return { state: !lock.holder ? "unnamed" : lock.controller ? "held" : "agent", holder: lock.holder };
 }
 
 /** A length of time, in days, hours and minutes, the largest two. */

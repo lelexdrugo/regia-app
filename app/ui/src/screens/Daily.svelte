@@ -378,7 +378,11 @@
 
         <section class="qgroup daily-close">
           <header class="qgroup-head"><h2>{strings.message("daily-close-title")}</h2></header>
-          <p>{strings.message("daily-close-note", { name: daily.note, local: local(daily.opened) })}</p>
+          <p>{strings.message("daily-close-note")}</p>
+          <details class="daily-note">
+            <summary>{strings.message("daily-close-where")}</summary>
+            <p class="note">{strings.message("daily-close-file", { name: daily.note, local: local(daily.opened) })}</p>
+          </details>
           {#if !daily.home}
             <p class="note" role="status">{strings.message("daily-close-home")}</p>
           {:else if busy > 0}

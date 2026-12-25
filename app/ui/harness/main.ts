@@ -256,7 +256,8 @@ let held: (() => void)[] = [];
  * The brief's second phase for the address (#450): the fixture's dossiers and commitments outside the tracker, at
  * once; `machine=hold` waits until the proof calls `window.harnessRelease()`; `machine=error` is the command's
  * rejection. `unchecked=<cause>,…` adds what a check could not look at (#932), by its cause, `all` for each of them;
- * `offtracker=none` leaves the block with no finding.
+ * `offtracker=none` leaves the block with no finding. `again=<kind>` is what a Retry gets (#952), once the proof calls
+ * `window.harnessRelease()`: `clean`, every check run; `same`, the same answer; `error`, the command's rejection.
  */
 function machine(data: string, params: URLSearchParams): () => Promise<MachineSectionsView> {
   const kind = params.get("machine");
@@ -264,7 +265,8 @@ function machine(data: string, params: URLSearchParams): () => Promise<MachineSe
     // The queue never reads: nobody asks.
     return () => new Promise<MachineSectionsView>(() => {});
   }
-  if (kind === "error") {
+  const again = params.get("again");
+  if (kind === "error" && again === null) {
     return () => Promise.reject(fixtures.error);
   }
   const sections = (): MachineSectionsView => {
@@ -273,7 +275,7 @@ function machine(data: string, params: URLSearchParams): () => Promise<MachineSe
     const unchecked = Object.values(fixtures.unchecked).filter(({ cause }) => asked.includes(cause) || asked.includes("all"));
     return { dossier: view.dossier, outside_tracker: params.get("offtracker") === "none" ? {} : view.outside_tracker, unchecked };
   };
-  if (kind === "hold") {
+  if (kind === "hold" || again !== null) {
     // A new mount's: what an earlier one left waiting is nobody's now.
     held = [];
     window.harnessRelease = () => {
@@ -281,6 +283,14 @@ function machine(data: string, params: URLSearchParams): () => Promise<MachineSe
       held = [];
       for (const answer of waiting) answer();
     };
+    if (again !== null) {
+      let asks = 0;
+      const later = (): Promise<MachineSectionsView> =>
+        new Promise((resolve, reject) =>
+          held.push(() => (again === "error" ? reject(fixtures.error) : resolve(again === "clean" ? { ...sections(), unchecked: [] } : sections()))),
+        );
+      return () => (asks++ > 0 ? later() : kind === "error" ? Promise.reject(fixtures.error) : Promise.resolve(sections()));
+    }
     return () => new Promise<MachineSectionsView>((resolve) => held.push(() => resolve(sections())));
   }
   return () => Promise.resolve(sections());
@@ -450,7 +460,7 @@ let mounts = 0;
 function parts(route: string) {
   const [path = "", query = ""] = route.replace(/^#\/?/, "").split("?");
   const params = new URLSearchParams(query);
-  const fixture = ["data", "lang", "dir", "density", "save", "help", "quota", "sort", "theme", "notes", "list", "text", "confirm", "cause", "login", "update", "memo", "decide", "machine", "phases", "unchecked", "offtracker", "host", "busy", "principal", "ideafail", "tabs", "inbox", "lines", "levers", "dailies", "programs", "dailiesfile", "github", "refused", "case", "delay", "configured", "tour", "demo", "tourfocus"].map((name) => params.get(name)).join("&");
+  const fixture = ["data", "lang", "dir", "density", "save", "help", "quota", "sort", "theme", "notes", "list", "text", "confirm", "cause", "login", "update", "memo", "decide", "machine", "phases", "unchecked", "offtracker", "again", "host", "busy", "principal", "ideafail", "tabs", "inbox", "lines", "levers", "dailies", "programs", "dailiesfile", "github", "refused", "case", "delay", "configured", "tour", "demo", "tourfocus"].map((name) => params.get(name)).join("&");
   return { view: path.split("/")[0] ?? "", query, params, fixture };
 }
 

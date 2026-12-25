@@ -65,17 +65,28 @@ The product's own words. Use these, and only these, for these things.
 | English | Italiano | Meaning |
 |---|---|---|
 | brief | brief | the queue of what waits for you |
-| decision | decisione | a task that needs your choice (a "gate" inside the team) |
+| project | progetto | what you work on, with its tasks, its folder and its story; never GitHub's Project, which is the tracker's board |
+| tracker | tracker | the place on GitHub where the app keeps every task: the issues of a repository, and the board of their states |
+| Inbox | Inbox | the list where new ideas arrive, in your own words |
+| desk | scrivania | the app's place for ideas that aren't a project yet; on screen it is never called a project |
+| decision | decisione | a question only you can answer, which the task waits for (a "gate" inside the team, never on screen) |
 | proposal | proposta | new work an agent suggests: nothing starts until you approve it |
 | moviola | moviola | a project's history, replayed |
 | moment | momento | one point in the moviola |
 | console | console | what runs on its own: the controller and its log |
 | controller | controller | the part that starts agents' work on its own |
+| run | giro | one look of the controller for work, every few minutes |
+| in use | in uso | what one alone can have at a time: the controller of a computer, the orchestrator of a project |
+| note | nota | what closing the dailies saves, and the next dailies start from |
+| tour | visita | the guided demo's walk through the screens, one step (passo) after another |
 | task | task | one unit of work in the tracker |
-| tracker | tracker | the GitHub issues and Project regia reads |
 | update | aggiornamento | a new version of the app |
 
-Words to keep off the screen unless the person has a reason to know them: *round*, *lock*, *precheck*, *chronicler*, *slice*, *not ported*, *token*, *manifest*, *signature*. If a screen needs one, explain it in the help, once.
+Words to keep off the screen unless the person has a reason to know them: *round*, *lock*, *gate*, *dossier*, *commit*, *push*, *precheck*, *chronicler*, *slice*, *not ported*, *token*, *manifest*, *signature*. If a screen needs one, explain it in the help, once.
+
+A *step* is one of the setup's or of the tour's. What the controller starts on a project is an agent: "an agent started", never "step started".
+
+When a word of the product first appears on a screen a newcomer sees, half a sentence says what it is: "the Inbox, the list where new ideas arrive".
 
 ## Before and after
 
@@ -86,6 +97,9 @@ Words to keep off the screen unless the person has a reason to know them: *round
 | This version does not read the controller's warnings yet. | *(no block)* |
 | Couldn't check: GitHub limits how often a computer without an account may ask: try again within the hour | Couldn't check for updates. Try again later. |
 | This is the latest version. | You're up to date. |
+| written | your answer is on the tracker |
+| open-day held orchestrator, expires in 25 min | Project open-day in use by the agent orchestrator. Free again in 25 min, or later if the work goes on. |
+| Closing writes the note in the dossier and commits it alone. | The button saves a note of these dailies. It changes no task and no other file. |
 | It applies to the app at once, without reloading. The command line still follows the system's language. | *(no note)* |
 
 ## Checks

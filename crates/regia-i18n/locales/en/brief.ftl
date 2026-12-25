@@ -72,13 +72,13 @@ brief-done-choice = { $outcome ->
         [words] answered in your words
        *[option] chose { $choice }
     }
-brief-done-writing = writing
-brief-done-written = written
+brief-done-writing = sending your answer to the tracker…
+brief-done-written = your answer is on the tracker
 brief-done-waiting = waiting
-brief-done-partial = comment written, state not: see the tracker
-brief-done-failed = not written
-brief-done-declined = not confirmed: nothing written
-brief-done-changed = changed meanwhile: nothing written, read it again
+brief-done-partial = your answer is on the tracker, but the task's state didn't change: check it there
+brief-done-failed = your answer didn't reach the tracker
+brief-done-declined = not confirmed: nothing went to the tracker
+brief-done-changed = the task changed meanwhile, so nothing went to the tracker: read it again
 brief-done-deferred = to the next dailies
 brief-stopped-link = See the console
 brief-empty-title = The queue is empty
@@ -147,8 +147,8 @@ brief-unblocks-why = { $n ->
        *[other] { $n } approved tasks wait for this one, directly or through another.
     }{ $more ->
         [0] {""}
-        [one] {" "}One more waits, but it isn't approved yet.
-       *[other] {" "}{ $more } more wait, but they aren't approved yet.
+        [one] {" "}One more waits, and isn't counted because it isn't approved yet.
+       *[other] {" "}{ $more } more wait, and aren't counted because they aren't approved yet.
     } The strip draws the longest chain: the lit frame is this task, { $after ->
         [one] the other one follows it.
        *[other] the other { $after } follow it one after another.
@@ -169,11 +169,14 @@ brief-cycle-why = This task and others wait for one another, so none of them can
 ## What the checks behind «Off the tracker» could not look at (#932), one message a cause: what was skipped, and what may be
 ## missing from the list below. What the source said is shown under it, as text of others.
 
-brief-unchecked-thresholds = Your limits for these checks couldn't be read, so the standard ones apply. This list may be longer or shorter than you expect.
+brief-unchecked-thresholds = Your limits for these checks couldn't be read, so the standard ones apply: more or fewer items than you expect may show up here. To go back to yours, correct the file you wrote them in (its name is below), then open the brief again.
 brief-unchecked-checks = The tracker didn't answer, so none of these checks ran. Nothing is listed here, but that doesn't mean all is in order.
 brief-unchecked-host = Orca, the app your agents work in, didn't answer, so one check was skipped. Jobs left open there for over a week, with no task on the tracker, may be missing from this list.
-brief-unchecked-git = Git couldn't read the project folders, so part of the checks on them was skipped. Files that seem to hold a password, and to-dos deleted from a project's notes, may be missing from this list.
+brief-unchecked-git = Git couldn't read the project folders, so some checks on them were skipped. What may be missing from this list: files that seem to hold a password, to-dos deleted from a project's notes, and agents' instructions that still need updating after a newer decision.
 brief-unchecked-closed-tasks = The closed tasks couldn't be read, so one check was skipped. Work that the reports leave to do may be missing from this list.
 brief-unchecked-tag = not fully checked
 brief-unchecked-project = project
+brief-unchecked-reason = technical reason:
 brief-unchecked-reservations = The app couldn't read which tasks have an agent on them, so one check was skipped. Tasks in progress that have stalled may be missing from this list.
+brief-unchecked-again = Checking again…
+brief-unchecked-still = Checked again at { $when }: still incomplete.

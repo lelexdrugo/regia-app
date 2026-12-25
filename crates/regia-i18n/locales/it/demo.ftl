@@ -2,14 +2,14 @@
 
 demo-open = Guarda un progetto d'esempio
 demo-setting = Progetto d'esempio
-demo-setting-help = Un giro guidato dell'app su un progetto d'esempio con dati inventati. Non si scrive niente, e nessun agente parte.
+demo-setting-help = Una visita guidata dell'app su un progetto d'esempio con dati inventati. Non si scrive niente, e nessun agente parte.
 demo-bar = Demo
 demo-sample = Dati d'esempio
 demo-step = Passo { $n } di { $total }: { $title }
 demo-back = Indietro
 demo-next = Avanti
-demo-skip = Salta il giro
-demo-resume = Riprendi il giro
+demo-skip = Salta la visita
+demo-resume = Riprendi la visita
 demo-exploring = Stai esplorando un progetto d'esempio con dati inventati.
 demo-exit = Esci dalla demo
 demo-unavailable = Non disponibile nella demo.
@@ -26,6 +26,6 @@ demo-text-daily = Una volta al giorno, i giornalieri ti raccontano che cosa è s
 demo-step-moviola = La moviola
 demo-text-moviola = La moviola ripercorre la storia del progetto su una linea del tempo. Scegli un momento per leggere che cosa è successo e perché.
 demo-step-console = La console
-demo-text-console = La console mostra ciò che gira da solo: il controller che fa partire il lavoro degli agenti, i suoi giri e la quota che resta.
+demo-text-console = La console mostra ciò che lavora da solo: il controller, che ogni pochi minuti cerca del lavoro e fa partire gli agenti, che cosa ha fatto e la quota che resta.
 demo-step-idea = Un'idea
-demo-text-idea = Scrivi un'idea con parole tue: va nell'Inbox, e un agente la trasforma in una proposta per te. Il giro finisce qui: esplora pure, o esci dalla demo.
+demo-text-idea = Scrivi un'idea con parole tue: va nell'Inbox, dove arrivano le idee nuove, e un agente la trasforma in una proposta per te. La visita finisce qui: esplora pure, o esci dalla demo.

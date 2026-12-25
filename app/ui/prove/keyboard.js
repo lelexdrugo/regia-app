@@ -27,9 +27,9 @@ const GO = [
   ["b", "#/brief", "Brief"],
 ];
 
-/** The words #439/D31 found missing from the help, with the two it asked to tell apart, and the two the app's first
- * readers found unexplained (#949), by their catalog ids. */
-const D31 = ["decision", "gate", "memo", "chronicler", "idle", "project", "precheck", "session", "behalf", "proposal", "permissions"].map(
+/** The words #439/D31 found missing from the help, those the app's first readers found unexplained (#949), and the two
+ * the screens name most (#952), by their catalog ids. */
+const D31 = ["decision", "memo", "chronicler", "idle", "project", "precheck", "session", "behalf", "proposal", "permissions", "tracker", "inbox"].map(
   (word) => `words-${word}-term`,
 );
 

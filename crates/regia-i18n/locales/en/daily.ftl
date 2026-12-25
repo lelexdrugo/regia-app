@@ -53,7 +53,7 @@ daily-end-applied = Applied
 daily-end-none = No answer applied.
 daily-end-left = In the queue for next time
 daily-end-nothing = Nothing: you've emptied the queue.
-daily-end-file = The record
+daily-end-file = The note
 daily-loading = Reading the story since last time…
 daily-error-lead = The dailies could not be read:
 daily-since-week = { $n ->
@@ -62,8 +62,8 @@ daily-since-week = { $n ->
     }
 daily-story-since = since { $when }
 daily-changed = { $n ->
-        [one] { $n } issue changed
-       *[other] { $n } issues changed
+        [one] { $n } task changed
+       *[other] { $n } tasks changed
     }
 daily-decisions = { $n ->
         [one] { $n } decision recorded
@@ -75,27 +75,29 @@ daily-unread-folder = its folder is not on this computer.
 daily-about = What it's about:
 daily-about-none = Neither the spec nor a report says more.
 daily-discussed = to discuss
-daily-last = That was the last question. The story and the closing are on the dailies' page.
+daily-last = That was the last question. To close the dailies, go back to the story.
 daily-col-project = Project
 daily-col-waiting = Waiting for you
 daily-col-ready = Ready
 daily-col-running = In progress
-daily-close-title = Closing
-daily-close = Close and write the note
-daily-close-note = Closing writes the note { $name } in the dossier and commits it alone: nothing else is written. Its name is the minute the dailies opened, in UTC ({ $local } on this computer). The next story starts from it.
-daily-close-home = No dossier is known on this computer, so the note has nowhere to go.
+daily-close-title = Close the dailies
+daily-close = Close and save the note
+daily-close-note = The button saves a note of these dailies, with your answers and what you left for next time: on this computer, and in the online copy of the notes' folder, if it has one. It changes no task and no other file. Next time, “What happened” starts from this note.
+daily-close-file = In the folder of the notes, as the file { $name }: its name is the minute you opened the dailies, in UTC ({ $local } on this computer). Git keeps it in the folder's history, and sends it to the online copy.
+daily-close-where = Where the note goes
+daily-close-home = This computer has no folder for the notes, so the dailies can't be closed here.
 daily-close-wait = { $n ->
-        [one] One decision is still in its seconds or being written. Closing waits for it, so the note says what was written.
-       *[other] { $n } decisions are still in their seconds or being written. Closing waits for them, so the note says what was written.
+        [one] One of your answers is still on its way to the tracker. You can close as soon as it gets there, so the note includes it.
+       *[other] { $n } of your answers are still on their way to the tracker. You can close as soon as they get there, so the note includes them.
     }
-daily-closing = Writing the note…
-daily-close-failed = The note was not written:
+daily-closing = Saving the note…
+daily-close-failed = The note wasn't saved:
 daily-read-again = Read the dailies again
 daily-end-commit = Commit
-daily-end-pushed = Written, committed alone and pushed. The next story starts from here.
-daily-end-local = Written and committed alone. The push did not go: { $reason }
-daily-end-noremote = Written and committed alone. The dossier has nowhere to push it.
-daily-end-nothing-new = Written. Git found nothing new to commit.
-daily-end-unavailable = Written, but not committed: { $reason }
-daily-end-text = The note as written
+daily-end-pushed = Saved on this computer and in the online copy. Next time, “What happened” starts from this note.
+daily-end-local = Saved on this computer. It didn't reach the online copy: { $reason }
+daily-end-noremote = Saved on this computer. The notes' folder has no online copy to send it to.
+daily-end-nothing-new = Saved. Git found nothing new to record.
+daily-end-unavailable = Saved, but Git didn't record it: { $reason }
+daily-end-text = Read the note
 daily-new = Open the next dailies
