@@ -9,7 +9,7 @@
   // after one that worked keeps what was shown, and says so. `data-console` marks the first read on screen.
   import { onMount, tick } from "svelte";
 
-  import type { ConsoleFeedView, ControllerAction, ControllerStatusView, DossierView, SessionRecordView } from "../lib/bindings";
+  import type { AgentView, ConsoleFeedView, ControllerAction, ControllerStatusView, DossierView, SessionRecordView } from "../lib/bindings";
   import { clock, moment, problem } from "../lib/brief";
   import { type ConsoleSource, duration, ENDED_SHOWN, inUse, PAGE, REFRESH_MS, said, stepsOf } from "../lib/console";
   import type { Catalog } from "../lib/i18n";
@@ -132,6 +132,11 @@
     return problem(warning.problem, warning.ahead, strings);
   }
 
+  /** An agent as the machine names it: its service, its model and its effort, the ones it has. */
+  function named(agent: AgentView): string {
+    return [agent.service, agent.model, agent.effort].filter(Boolean).join(" · ");
+  }
+
   /** A refused start in a sentence: the program, when in this computer's time, and what changed. */
   function refusedLine(row: RefusedView): string {
     const why = strings.message(`settings-programs-change-${row.change}`, { from: row.from ?? "" });
@@ -223,11 +228,17 @@
               {/each}
             </ul>
           </details>
+          <!-- The agent at work is the one the controller started with (#954): the settings change only the next start's. -->
           {#if status.agent}
-            <p class="note">
-              {strings.message("console-agent")}
-              <span class="mono" data-raw>{[status.agent.service, status.agent.model, status.agent.effort].filter(Boolean).join(" · ")}</span>
+            <p class="note" data-agent="now">{strings.message("console-agent")} <span class="mono" data-raw>{named(status.agent)}</span></p>
+          {/if}
+          {#if status.next_agent}
+            {@const changed = status.agent !== null && status.state === "on"}
+            <p class="note" data-agent="next">
+              {changed ? strings.message("console-agent-chosen") : strings.message("console-agent-next", { state: status.state })}
+              <span class="mono" data-raw>{named(status.next_agent)}</span>
             </p>
+            {#if changed}<p class="note" data-agent="how">{strings.message("console-agent-apply")}</p>{/if}
           {/if}
           <p class="note">{strings.message("console-close-note")}</p>
           {#if feed.project_url}

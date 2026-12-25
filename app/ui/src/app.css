@@ -751,6 +751,14 @@ h1 {
   vertical-align: bottom;
 }
 
+/* What the source said, in a program's own words (#954): there for who asks, closed until then. */
+.unchecked-details summary {
+  width: fit-content;
+  color: var(--muted);
+  font-size: var(--fs-small);
+  cursor: pointer;
+}
+
 /* The numbers under their headings, which a browser centres by default. */
 .daily-table th,
 .daily-table td {

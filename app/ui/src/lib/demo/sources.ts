@@ -3,7 +3,7 @@
 // opening's memory (a decision is «written», the controller pauses, an idea is left), or is refused as not
 // available in the demo: copying for a chat, closing the dailies, which writes a note in the person's folder, and a
 // session, which starts an agent. Each opening starts from the sample anew, the same for everyone.
-import type { BriefView, ConsoleFeedView, ControllerAction, ControllerStateView, IdeaView, JournalView, MachineSectionsView } from "../bindings";
+import type { BriefView, ConsoleFeedView, ControllerAction, ControllerStateView, ControllerStatusView, IdeaView, JournalView, MachineSectionsView } from "../bindings";
 import type { ConsoleSource } from "../console";
 import type { DailySource } from "../daily.svelte";
 import type { DecisionSource } from "../decisions.svelte";
@@ -36,6 +36,13 @@ export type DemoFactory = (language: () => string) => DemoSources;
 
 /** What the controller's actions leave, as the core's state would after the system's yes: the demo asks nothing. */
 const NEXT: Record<ControllerAction, ControllerStateView | null> = { start: "on", resume: "on", pause: "paused", stop: "off", round: null };
+
+/** The status once an action moved the controller to `state`, as the core gives it (#954): a start takes the agent the
+ * settings name, and with none at work that one is the next start's. The harness's console moves with it too. */
+export function movedTo(status: ControllerStatusView, state: ControllerStateView): ControllerStatusView {
+  const chosen = status.next_agent ?? status.agent;
+  return { ...status, state, ...(state === "on" ? { agent: chosen, next_agent: null } : { agent: null, next_agent: chosen }) };
+}
 
 /** The sample project's sources, for one opening of the demo. */
 export const sampleDemo: DemoFactory = (language) => {
@@ -106,7 +113,8 @@ export const sampleDemo: DemoFactory = (language) => {
     act: async (action) => {
       const current = feed ?? sample().feed;
       const entry: JournalView = { t: instant(Date.now()), action, outcome: "done", detail: null, consent: false };
-      const status = { ...current.status, state: NEXT[action] ?? current.status.state, blocked_by: null, error: null };
+      const to = NEXT[action];
+      const status = { ...(to ? movedTo(current.status, to) : current.status), blocked_by: null, error: null };
       feed = { ...current, status, journal: [...current.journal, entry] };
       return status;
     },

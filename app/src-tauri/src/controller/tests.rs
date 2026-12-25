@@ -6,9 +6,12 @@ use std::path::Path;
 use std::sync::atomic::AtomicUsize;
 
 use regia_i18n::Language;
-use regia_runtime::console::{ManualClock, Sleep, WallTime};
+use regia_runtime::console::{Folders, ManualClock, Precheck, PrecheckRun, Sleep, WallTime};
 
 use super::*;
+
+/// The agents' settings, in the stand's configuration folder.
+const AGENTS: &str = "agents.toml";
 
 /// The resident's wait, on the test's clock: each slice moves the clock instead of the time.
 struct ClockSleep {
@@ -26,10 +29,54 @@ impl Sleep for ClockSleep {
     }
 }
 
-/// The engine of these tests: `Dry`, an idle precheck, no project, the test's clock.
+/// A precheck that finds nothing to do until `work` is set, and then a project with a task ready at every round.
+struct Queue {
+    work: Arc<AtomicBool>,
+}
+
+/// The project of [`Queue`], in the stand's folder.
+const PROJECT: &str = "alpha";
+
+impl Precheck for Queue {
+    fn run(&self, projects: &[String], timeout_s: f64) -> PrecheckRun {
+        if !self.work.load(Ordering::SeqCst) {
+            return rt::IdlePrecheck.run(projects, timeout_s);
+        }
+        let p = |path: &str| {
+            rt::format_word("precheck", path)
+                .unwrap_or_else(|| panic!("the precheck's format has no {path}"))
+        };
+        let ready = |keys: [&str; 2]| {
+            serde_json::json!({
+                p(keys[0]): p("outcomes.new_activity.word"),
+                p(keys[1]): p("outcomes.new_activity.reasons.ready"),
+            })
+        };
+        let mut entry = ready(["project.outcome", "project.reason"]);
+        entry[p("project.id")] = PROJECT.into();
+        let mut line = ready(["line.keys.outcome", "line.keys.reason"]);
+        line[p("line.keys.exit")] = 0.into();
+        line[p("line.keys.payload")] = serde_json::json!({ p("payload.projects"): [entry] });
+        PrecheckRun::from_output(Some(0), &line.to_string())
+    }
+}
+
+/// The registry of [`Queue`]'s project.
+struct OneFolder(PathBuf);
+
+impl Folders for OneFolder {
+    fn folders(&self) -> Result<std::collections::BTreeMap<String, Option<String>>, String> {
+        let folder = self.0.display().to_string();
+        Ok([(PROJECT.to_owned(), Some(folder))].into())
+    }
+}
+
+/// The engine of these tests: `Dry`, a precheck with nothing to do until told otherwise, the test's clock, and the
+/// agents' settings of the stand's own file, the defaults without one.
 pub struct Stand {
     pub folder: PathBuf,
     pub clock: ManualClock,
+    work: Arc<AtomicBool>,
 }
 
 impl Stand {
@@ -42,7 +89,31 @@ impl Stand {
         Stand {
             folder,
             clock: ManualClock::new(WallTime::now(), 1000.0, "rust/test"),
+            work: Arc::default(),
         }
+    }
+
+    /// Writes `text` as the agents' settings, as the settings' screen or the owner's editor does.
+    pub fn choose(&self, text: &str) {
+        fs::create_dir_all(self.prefs()).unwrap();
+        fs::write(self.prefs().join(AGENTS), text).unwrap();
+    }
+
+    /// The project has work from now on: the next round starts an agent on it. The service, the model and the effort
+    /// the log says it started with, once it did, for at most five seconds of the test's time.
+    pub fn first_launch(&self) -> Option<rt::LaunchSeen> {
+        self.work.store(true, Ordering::SeqCst);
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while Instant::now() < deadline {
+            let launched = rt::rounds(&self.state(), 10_000)
+                .into_iter()
+                .find_map(|round| round.launched.into_iter().next());
+            if launched.is_some() {
+                return launched;
+            }
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        None
     }
 
     pub fn state(&self) -> PathBuf {
@@ -97,8 +168,10 @@ impl Engine for Stand {
         let mut spec = ResidentSpec::new(folder, Wiring::Dry, Arc::clone(&stop), console);
         spec.rounds = rounds;
         spec.home = None;
-        spec.precheck = Some(Arc::new(rt::IdlePrecheck));
-        spec.folders = Some(Arc::new(rt::NoFolders));
+        spec.precheck = Some(Arc::new(Queue {
+            work: Arc::clone(&self.work),
+        }));
+        spec.folders = Some(Arc::new(OneFolder(self.folder.clone())));
         spec.clock = Some(self.clock.clone());
         spec.sleep = Some(Arc::new(ClockSleep {
             clock: self.clock.clone(),
@@ -108,7 +181,7 @@ impl Engine for Stand {
     }
 
     fn settings(&self) -> Result<AgentSettings, String> {
-        Ok(AgentSettings::default())
+        AgentSettings::load(&self.prefs()).map_err(|error| error.to_string())
     }
 
     fn store(&self, folder: &Path) -> Result<rt::Store, String> {

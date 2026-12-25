@@ -283,8 +283,12 @@ mod console_views {
         pub error: Option<String>,
         /// Minutes between two rounds.
         pub minutes: u64,
-        /// The agent of a step, as the policy assigns it; `null` when the settings do not read.
+        /// The agent of the controller at work, the one it started with: the settings may name another by now (#954).
+        /// `null` when none is at work; a round asked for, or one that ends before a stop, is at work.
         pub agent: Option<AgentView>,
+        /// The agent the settings give now, which the next start takes: `null` when the controller at work has it
+        /// already, and when the settings do not read.
+        pub next_agent: Option<AgentView>,
     }
 
     #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -1285,7 +1289,7 @@ mod daily_views {
 pub(crate) mod tests {
     use std::path::PathBuf;
 
-    use regia_core::checks::{UncheckedCause, UncheckedPlace};
+    use regia_core::checks::{UncheckedCause, UncheckedPlace, UncheckedWhy};
     use regia_core::markdown::{Block, Document, Inline, corpus};
     use regia_core::{LinkRefusal, LinkTarget, parse_document};
     use ts_rs::{Config, TS};
@@ -1358,6 +1362,7 @@ pub(crate) mod tests {
             OutsideTrackerItemView::decl(&config),
             MachineSectionsView::decl(&config),
             UncheckedCause::decl(&config),
+            UncheckedWhy::decl(&config),
             Unchecked::decl(&config),
             UncheckedPlace::decl(&config),
             ControllerStatusView::decl(&config),
@@ -1941,7 +1946,7 @@ pub(crate) mod tests {
         assert_eq!(second.dossier[0].problem, DossierProblem::NotPushed);
         assert_eq!(
             serde_json::to_value(&second).unwrap()["unchecked"],
-            serde_json::json!([{"cause": "git", "places": [{"project": "beta", "reason": null}]}])
+            serde_json::json!([{"cause": "git", "places": [{"project": "beta", "why": null, "reason": null}]}])
         );
         assert!(
             MachineSectionsView::from(&MachineSections::default())

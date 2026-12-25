@@ -877,6 +877,9 @@ fn the_url_scan_sees_a_foreign_host_wherever_it_is() {
 /// The variable that makes [`second_phase_in_this_process`] run, and the start of its line: without it, it does nothing.
 const SECOND_PHASE: &str = "REGIA_SECOND_PHASE";
 
+/// The variable that has the same process check the programs it starts as the app does: every one confirmed, but git.
+const GIT_UNCONFIRMED: &str = "REGIA_SECOND_PHASE_GIT_UNCONFIRMED";
+
 /// The app's two phases in this process, and on one line what the second gives of the checks: what did not run, and how
 /// many findings the section outside the tracker has. Run by [`second_phase`], never by hand.
 #[test]
@@ -884,6 +887,14 @@ const SECOND_PHASE: &str = "REGIA_SECOND_PHASE";
 fn second_phase_in_this_process() {
     if std::env::var_os(SECOND_PHASE).is_none() {
         return;
+    }
+    if std::env::var_os(GIT_UNCONFIRMED).is_some() {
+        use regia_exec::{Pin, Program, confirmed};
+        let others = Program::GUARDED
+            .into_iter()
+            .filter(|program| *program != Program::Git);
+        let pins = others.filter_map(|program| Pin::resolve(program).ok());
+        confirmed::require(pins.map(|pin| confirmed::Confirmed::of(&pin)));
     }
     let (_, reader) =
         regia_runtime::load_queue(&regia_core::BriefOptions::default()).expect("the queue reads");
@@ -1016,6 +1027,228 @@ fn causes(answer: &Value) -> Vec<(&str, Places<'_>)> {
             )
         })
         .collect()
+}
+
+/// A folder outside every repo, this workspace's included, as a project's is: git looks for a repo in the folders above
+/// too. Removed at the end.
+struct Outside(PathBuf);
+
+impl Outside {
+    fn new(label: &str) -> Outside {
+        let dir = std::env::temp_dir().join(format!("{label}-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        Outside(dir)
+    }
+
+    /// [`every_check`]'s dossier, whole and with its repo, in this folder: the tracker's `answers` name it from now on.
+    fn dossier(&self, label: &str, dossier: &Path, answers: &mut Value) -> PathBuf {
+        let spec = every_check(&format!("{label}-outside"))
+            .spec
+            .dossier
+            .unwrap();
+        let moved = prepare_dossier(&self.0, &spec);
+        name_folder(answers, dossier, &moved);
+        moved
+    }
+}
+
+impl Drop for Outside {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+
+/// The project's folder in the tracker's `answers`, `from`, named `to`.
+fn name_folder(answers: &mut Value, from: &Path, to: &Path) {
+    match answers {
+        Value::String(text) => {
+            *text = text.replace(&from.display().to_string(), &to.display().to_string());
+        }
+        Value::Array(list) => list
+            .iter_mut()
+            .for_each(|value| name_folder(value, from, to)),
+        Value::Object(map) => map
+            .values_mut()
+            .for_each(|value| name_folder(value, from, to)),
+        _ => {}
+    }
+}
+
+fn git(dir: &Path, args: &[&str]) -> String {
+    let pin = regia_exec::Pin::resolve(regia_exec::Program::Git).expect("git");
+    let args: Vec<String> = args.iter().map(|arg| (*arg).to_owned()).collect();
+    let output = regia_exec::harness::program(&pin, &args, dir)
+        .run()
+        .expect("git runs");
+    let said = String::from_utf8_lossy(&output.stderr);
+    assert!(output.status.success(), "git {args:?}: {said}");
+    String::from_utf8_lossy(&output.stdout).trim().to_owned()
+}
+
+/// A second version of the dossier's state file, committed, and the commit that has the one before.
+fn state_twice(dossier: &Path) -> String {
+    let file = &regia_core::checks::files().state;
+    let text = fs::read_to_string(dossier.join(file)).unwrap();
+    fs::write(dossier.join(file), format!("{text}\nOne more line.\n")).unwrap();
+    git(dossier, &["add", "--", file]);
+    git(dossier, &["commit", "-q", "-m", "fixture: the state again"]);
+    let commits = git(dossier, &["log", "-2", "--format=%H", "--", file]);
+    commits.lines().nth(1).expect("two versions").to_owned()
+}
+
+/// A clone of `source` that left the older versions of its files on its remote, at an address where nobody answers.
+fn partial_clone(state: &Path, source: &Path) -> PathBuf {
+    let clone = state.join("partial-clone");
+    git(source, &["config", "uploadpack.allowFilter", "true"]);
+    let path = source.display().to_string().replace('\\', "/");
+    let from = format!("file:///{}", path.trim_start_matches('/'));
+    let to = clone.display().to_string();
+    git(
+        state,
+        &[
+            "clone",
+            "-q",
+            "--filter=blob:none",
+            "--config=core.autocrlf=false",
+            &from,
+            &to,
+        ],
+    );
+    let nobody = std::net::TcpListener::bind("127.0.0.1:0").and_then(|port| port.local_addr());
+    let url = format!("git://{}/made-up.git", nobody.unwrap());
+    git(&clone, &["remote", "set-url", "origin", &url]);
+    clone
+}
+
+/// Why git did not read, where it is one a person can do something about (#954): each condition is a real one, and it
+/// reaches the app by its own type, for which the catalogs have a sentence of its own that says what to do; what is none
+/// of them has no reason, however close it looks, and keeps the sentence of the cause alone.
+#[test]
+fn why_git_did_not_read_reaches_the_app_only_when_it_is_known() {
+    use regia_exec::Program;
+
+    let project = regia_core::checks::out_of_scope_project();
+    let quiet = json!({"worker_list": [{"scope": {"source": "all"}, "workers": [], "page": {"hasMore": false}}]});
+    let quiet = &quiet;
+    let (never, emptied) = (Outside::new("why-never"), Outside::new("why-emptied"));
+    let (never, emptied) = (&never, &emptied);
+    let runs = std::thread::scope(|scope| {
+        [
+            scope.spawn(|| {
+                second_phase("why-missing", |state, _, _| {
+                    vec![agents_app(state, quiet), missing(Program::Git)]
+                })
+            }),
+            scope.spawn(|| {
+                second_phase("why-unconfirmed", |state, _, _| {
+                    vec![
+                        agents_app(state, quiet),
+                        (GIT_UNCONFIRMED.to_owned(), "1".into()),
+                    ]
+                })
+            }),
+            // A folder with no repo, and one whose repo lost the file git starts from.
+            scope.spawn(|| {
+                second_phase("why-never", |state, dossier, answers| {
+                    let moved = never.dossier("why-never", dossier, answers);
+                    fs::remove_dir_all(moved.join(".git")).unwrap();
+                    vec![agents_app(state, quiet)]
+                })
+            }),
+            scope.spawn(|| {
+                second_phase("why-emptied", |state, dossier, answers| {
+                    let moved = emptied.dossier("why-emptied", dossier, answers);
+                    fs::remove_file(moved.join(".git/HEAD")).unwrap();
+                    vec![agents_app(state, quiet)]
+                })
+            }),
+            scope.spawn(|| {
+                second_phase("why-remote", |state, dossier, answers| {
+                    state_twice(dossier);
+                    let clone = partial_clone(state, dossier);
+                    name_folder(answers, dossier, &clone);
+                    vec![agents_app(state, quiet)]
+                })
+            }),
+            // The same content missing where no remote promised it, and a file where the repo was: git fails, and why is
+            // not one of those.
+            scope.spawn(|| {
+                second_phase("why-lost", |state, dossier, _| {
+                    let before = state_twice(dossier);
+                    let file = &regia_core::checks::files().state;
+                    let content = git(dossier, &["rev-parse", &format!("{before}:{file}")]);
+                    let (folder, name) = content.split_at(2);
+                    let object = dossier.join(".git/objects").join(folder).join(name);
+                    let mut writable = fs::metadata(&object).unwrap().permissions();
+                    #[allow(clippy::permissions_set_readonly_false)]
+                    writable.set_readonly(false);
+                    fs::set_permissions(&object, writable).unwrap();
+                    fs::remove_file(object).unwrap();
+                    vec![agents_app(state, quiet)]
+                })
+            }),
+            scope.spawn(|| {
+                second_phase("why-unknown", |state, dossier, _| {
+                    fs::remove_dir_all(dossier.join(".git")).unwrap();
+                    fs::write(dossier.join(".git"), "no repo here").unwrap();
+                    vec![agents_app(state, quiet)]
+                })
+            }),
+        ]
+        .map(|run| run.join().expect("a run"))
+    });
+    let found: Vec<Value> = runs
+        .iter()
+        .map(|answer| answer["unchecked"].clone())
+        .collect();
+    let whys: Vec<(Option<&str>, Option<&str>)> = found
+        .iter()
+        .map(|unchecked| {
+            let entries = unchecked.as_array().unwrap();
+            assert_eq!(entries.len(), 1, "one cause: {unchecked}");
+            assert_eq!(entries[0]["cause"], "git", "{unchecked}");
+            let places = entries[0]["places"].as_array().unwrap();
+            assert_eq!(places.len(), 1, "one place: {unchecked}");
+            assert!(
+                places[0]["reason"].is_string(),
+                "with git's words, or the error's: {unchecked}"
+            );
+            (places[0]["project"].as_str(), places[0]["why"].as_str())
+        })
+        .collect();
+    assert_eq!(
+        whys,
+        [
+            (None, Some("program_missing")),
+            (None, Some("program_unconfirmed")),
+            (Some(project), Some("not_a_repo")),
+            (Some(project), Some("not_a_repo")),
+            (Some(project), Some("remote_silent")),
+            (Some(project), None),
+            (Some(project), None),
+        ],
+        "{found:?}"
+    );
+    for language in [regia_i18n::Language::En, regia_i18n::Language::It] {
+        let catalog = regia_i18n::Catalog::new(language);
+        let say = |id: &str| {
+            let text = catalog.message(id);
+            assert_ne!(text, id, "{language:?} has no sentence for {id}");
+            text
+        };
+        let mut said: std::collections::BTreeSet<String> = whys
+            .iter()
+            .filter_map(|(_, why)| *why)
+            .map(|why| say(&format!("brief-unchecked-git-{}", why.replace('_', "-"))))
+            .collect();
+        said.insert(say("brief-unchecked-git"));
+        assert_eq!(
+            said.len(),
+            5,
+            "{language:?}: a sentence each, and the cause's own"
+        );
+    }
 }
 
 /// Every cause that keeps a check from running reaches the app by its type, with what the source said, and only that

@@ -399,6 +399,149 @@ fn the_status_names_the_mode_and_the_holder() {
     host.stop().unwrap();
 }
 
+const FIRST: &str =
+    "principal = \"claude\"\n\n[roles.replanning]\nmodel = \"model-one\"\neffort = \"high\"\n";
+const SECOND: &str =
+    "principal = \"codex\"\n\n[roles.replanning]\nmodel = \"model-two\"\neffort = \"medium\"\n";
+
+fn agent(service: &str, model: &str, effort: &str) -> Option<AgentView> {
+    Some(AgentView {
+        service: service.to_owned(),
+        model: Some(model.to_owned()),
+        effort: Some(effort.to_owned()),
+    })
+}
+
+/// The agent the console shows at work, and the one it shows for the next start.
+fn agents(host: &ControllerHost) -> (Option<AgentView>, Option<AgentView>) {
+    let view = status_view(host, &host.status());
+    (view.agent, view.next_agent)
+}
+
+/// #954 acceptance 1: the console names the agent the controller started with, also once the settings name another,
+/// which it shows beside it; off, it shows the one of the settings alone, for the next start; and once it is turned off
+/// and on again the new one is at work and there is no other. The agent of a round is the one the console named.
+#[test]
+fn the_console_names_the_agent_at_work_and_beside_it_the_one_chosen_since() {
+    let stand = Arc::new(Stand::new("console-agent"));
+    let host = stand.host();
+    let yes = Answer::new(true);
+    let english = Catalog::new(regia_i18n::Language::En);
+    let first = agent("claude", "model-one", "high");
+    let second = agent("codex", "model-two", "medium");
+
+    stand.choose(FIRST);
+    assert_eq!(agents(&host), (None, first.clone()), "off");
+    host.start(yes.as_ref(), &english).unwrap();
+    assert_eq!(agents(&host), (first.clone(), None), "on, as chosen");
+
+    stand.choose(SECOND);
+    assert_eq!(
+        agents(&host),
+        (first.clone(), second.clone()),
+        "on, and the settings name another since"
+    );
+    let launched = stand.first_launch().expect("a round starts an agent");
+    assert_eq!(
+        agent(
+            launched.agent.as_deref().unwrap(),
+            launched.model.as_deref().unwrap(),
+            launched.effort.as_deref().unwrap()
+        ),
+        first,
+        "the agent that starts after the change is the one the console names"
+    );
+    for (text, changed) in [
+        (
+            FIRST.replace("claude", "codex"),
+            ("codex", "model-one", "high"),
+        ),
+        (
+            FIRST.replace("model-one", "model-two"),
+            ("claude", "model-two", "high"),
+        ),
+        (FIRST.replace("high", "low"), ("claude", "model-one", "low")),
+    ] {
+        stand.choose(&text);
+        let (service, model, effort) = changed;
+        assert_eq!(
+            agents(&host),
+            (first.clone(), agent(service, model, effort)),
+            "one of the three is enough"
+        );
+    }
+    stand.choose(FIRST);
+    assert_eq!(agents(&host), (first.clone(), None), "chosen back");
+    stand.choose("principal = 3\n");
+    assert_eq!(
+        agents(&host),
+        (first, None),
+        "settings that do not read name no other"
+    );
+
+    stand.choose(SECOND);
+    host.stop().unwrap();
+    assert!(host.idle(Duration::from_secs(5)));
+    assert_eq!(agents(&host), (None, second.clone()), "off again");
+    host.start(yes.as_ref(), &english).unwrap();
+    assert_eq!(agents(&host), (second, None), "on again: only the new one");
+    host.quit();
+}
+
+/// Each way a controller can start makes a new one, which reads the settings then (#954): the resume after a pause, the
+/// round asked for, whose agent is at work while the controller is off, and the app's start.
+#[test]
+fn every_start_of_the_controller_takes_the_agent_chosen_by_then() {
+    let stand = Arc::new(Stand::new("console-agent-starts"));
+    let host = stand.host();
+    let yes = Answer::new(true);
+    let english = Catalog::new(regia_i18n::Language::En);
+    let first = agent("claude", "model-one", "high");
+    let second = agent("codex", "model-two", "medium");
+
+    stand.choose(FIRST);
+    host.start(yes.as_ref(), &english).unwrap();
+    stand.choose(SECOND);
+    host.pause().unwrap();
+    let view = status_view(&host, &host.status());
+    assert_eq!(
+        (view.state, view.next_agent),
+        (ControllerStateView::Paused, second.clone()),
+        "paused, the next start's is the one chosen"
+    );
+    assert!(host.idle(Duration::from_secs(5)));
+    assert_eq!(
+        agents(&host),
+        (None, second.clone()),
+        "paused, none at work"
+    );
+    host.resume(None, &english).unwrap();
+    assert_eq!(agents(&host), (second.clone(), None), "resumed");
+    host.stop().unwrap();
+    assert!(host.idle(Duration::from_secs(5)));
+
+    stand.choose(FIRST);
+    let round = host.round(yes.as_ref(), &english).unwrap();
+    let shown = status_view(&host, &round);
+    if shown.round {
+        assert_eq!(
+            (shown.state, shown.agent, shown.next_agent),
+            (ControllerStateView::Off, first.clone(), None),
+            "a round asked for, with its own agent"
+        );
+    }
+    assert!(host.idle(Duration::from_secs(5)));
+    assert_eq!(agents(&host), (None, first.clone()), "and off after it");
+
+    host.start(yes.as_ref(), &english).unwrap();
+    host.quit();
+    stand.choose(SECOND);
+    let again = stand.host();
+    again.boot().unwrap();
+    assert_eq!(agents(&again), (second, None), "the app's start");
+    again.quit();
+}
+
 /// A start the check of the confirmed programs refused reaches the feed through the programs' source, as the app's
 /// command reads it: the program, what changed, the path, and when, in UTC; with none, the feed has none.
 #[test]

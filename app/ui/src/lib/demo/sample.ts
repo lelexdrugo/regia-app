@@ -392,6 +392,7 @@ export function sampleOf(language: string, now: number): Sample {
       error: null,
       minutes: 15,
       agent: { service: "claude", model: "opus", effort: "high" },
+      next_agent: null,
     },
     rounds: [
       round(0, 95, true, "new_activity.reports"),

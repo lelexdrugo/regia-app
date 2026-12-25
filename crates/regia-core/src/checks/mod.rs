@@ -50,7 +50,7 @@ pub use tracker::{
     CommentedIssue, approved_never_started, comment_role, comments_after_close,
     decision_without_flag, in_progress_stalled, inbox_stale, project_field,
 };
-pub use unchecked::{Unchecked, UncheckedCause, UncheckedPlace};
+pub use unchecked::{Unchecked, UncheckedCause, UncheckedPlace, UncheckedWhy};
 
 const FORMAT: &str = include_str!("../../formats/checks_v1.toml");
 /// The product's copy of the prototype's thresholds' file: the defaults.

@@ -23,6 +23,7 @@ import type {
   SettingsChange,
   Unchecked,
   UncheckedCause,
+  UncheckedPlace,
 } from "../src/lib/bindings";
 import type { ConsoleSource } from "../src/lib/console";
 import DocumentView from "../src/lib/content/Document.svelte";
@@ -33,7 +34,7 @@ import type { MoviolaSource, ProjectSummary, Snapshot, Timeline } from "../src/l
 import { benchList, type ListBench } from "./bench";
 import { dailyOf } from "./daily";
 import { decisionsOf } from "./decisions";
-import { type DemoFactory, sampleDemo } from "../src/lib/demo/sources";
+import { type DemoFactory, movedTo, sampleDemo } from "../src/lib/demo/sources";
 import { sessionsOf } from "./session";
 import { SECTIONS } from "../src/lib/route";
 import { Updates } from "../src/lib/updates.svelte";
@@ -168,6 +169,8 @@ const documents = documentsFile as unknown as (Source & { document: Document })[
 const fixtures = briefs as unknown as Record<"demo" | "worst" | "empty" | "one", BriefView> & {
   /** What a check could not look at (#932), an entry a cause, for `unchecked=`. */
   unchecked: Record<UncheckedCause, Unchecked>;
+  /** Where git did not read for a reason the core knows (#954), for `why=`. */
+  whys: UncheckedPlace[];
   error: string;
 };
 const BRIEFS: Record<string, BriefView> = { demo: fixtures.demo, worst: fixtures.worst, empty: fixtures.empty, one: fixtures.one };
@@ -256,7 +259,9 @@ let held: (() => void)[] = [];
  * The brief's second phase for the address (#450): the fixture's dossiers and commitments outside the tracker, at
  * once; `machine=hold` waits until the proof calls `window.harnessRelease()`; `machine=error` is the command's
  * rejection. `unchecked=<cause>,…` adds what a check could not look at (#932), by its cause, `all` for each of them;
- * `offtracker=none` leaves the block with no finding. `again=<kind>` is what a Retry gets (#952), once the proof calls
+ * `why=<why>,…` gives git's entry the places of the reasons the core knows (#954) in place of its own, `all` every one of
+ * them and its own; `details=open` opens what the source said. `offtracker=none` leaves the block with no finding.
+ * `again=<kind>` is what a Retry gets (#952), once the proof calls
  * `window.harnessRelease()`: `clean`, every check run; `same`, the same answer; `error`, the command's rejection.
  */
 function machine(data: string, params: URLSearchParams): () => Promise<MachineSectionsView> {
@@ -272,7 +277,11 @@ function machine(data: string, params: URLSearchParams): () => Promise<MachineSe
   const sections = (): MachineSectionsView => {
     const view = fixtureOf(data);
     const asked = params.get("unchecked")?.split(",") ?? [];
-    const unchecked = Object.values(fixtures.unchecked).filter(({ cause }) => asked.includes(cause) || asked.includes("all"));
+    const whys = params.get("why")?.split(",") ?? [];
+    const known = fixtures.whys.filter(({ why }) => whys.includes("all") || (why !== null && whys.includes(why)));
+    const unchecked = Object.values(fixtures.unchecked)
+      .filter(({ cause }) => asked.includes(cause) || asked.includes("all"))
+      .map((entry) => (entry.cause === "git" && known.length > 0 ? { ...entry, places: whys.includes("all") ? [...known, ...entry.places] : known } : entry));
     return { dossier: view.dossier, outside_tracker: params.get("offtracker") === "none" ? {} : view.outside_tracker, unchecked };
   };
   if (kind === "hold" || again !== null) {
@@ -400,7 +409,9 @@ function consoleOf(data: string, params: URLSearchParams): ConsoleSource {
           { program: "orca", change: "moved", at: "2026-12-23T09:40:00Z", path: "D:\\tools\\orca\\orca.exe", from: "E:\\old\\orca\\orca.exe" },
         ]
       : [];
-  let feed: ConsoleFeedView = { ...found, warnings, refused };
+  // agent=changed: the settings name another agent since the controller started (#954).
+  const status = params.get("agent") === "changed" ? { ...found.status, next_agent: { service: "codex", model: "gpt-5-codex", effort: "medium" } } : found.status;
+  let feed: ConsoleFeedView = { ...found, status, warnings, refused };
   const yes = params.get("confirm") === "yes";
   window.harnessActed = [];
   const NEXT: Record<ControllerAction, ControllerStateView | null> = { start: "on", resume: "on", pause: "paused", stop: "off", round: null };
@@ -408,9 +419,9 @@ function consoleOf(data: string, params: URLSearchParams): ConsoleSource {
     window.harnessActed?.push(action);
     const asked = action === "start" || action === "resume" || action === "round";
     const done = !asked || yes;
-    const state = done ? (NEXT[action] ?? feed.status.state) : feed.status.state;
+    const to = done ? NEXT[action] : null;
     const entry: JournalView = { t: new Date().toISOString(), action, outcome: done ? "done" : "not_confirmed", detail: null, consent: done && asked && feed.status.consent_at === null };
-    const status = { ...feed.status, state, blocked_by: null, error: null, consent_at: entry.consent ? entry.t : feed.status.consent_at };
+    const status = { ...(to ? movedTo(feed.status, to) : feed.status), blocked_by: null, error: null, consent_at: entry.consent ? entry.t : feed.status.consent_at };
     feed = { ...feed, status, journal: [...feed.journal, entry] };
     return Promise.resolve(status);
   };
@@ -452,6 +463,9 @@ function strings(language: string): Catalog {
 
 /** The address the shell has drawn, read when it says so: after its own navigation, the address is a new one. */
 function settle(): void {
+  if (new URLSearchParams(location.hash.split("?")[1]).get("details") === "open") {
+    for (const detail of document.querySelectorAll("details")) detail.open = true;
+  }
   document.documentElement.dataset["settled"] = location.hash;
 }
 
@@ -462,7 +476,7 @@ let mounts = 0;
 function parts(route: string) {
   const [path = "", query = ""] = route.replace(/^#\/?/, "").split("?");
   const params = new URLSearchParams(query);
-  const fixture = ["data", "lang", "dir", "density", "save", "help", "quota", "sort", "theme", "notes", "list", "text", "confirm", "cause", "login", "update", "memo", "decide", "machine", "phases", "unchecked", "offtracker", "again", "host", "busy", "principal", "ideafail", "tabs", "inbox", "lines", "levers", "dailies", "programs", "dailiesfile", "github", "refused", "case", "delay", "configured", "tour", "demo", "tourfocus"].map((name) => params.get(name)).join("&");
+  const fixture = ["data", "lang", "dir", "density", "save", "help", "quota", "sort", "theme", "notes", "list", "text", "confirm", "cause", "login", "update", "memo", "decide", "machine", "phases", "unchecked", "why", "details", "agent", "offtracker", "again", "host", "busy", "principal", "ideafail", "tabs", "inbox", "lines", "levers", "dailies", "programs", "dailiesfile", "github", "refused", "case", "delay", "configured", "tour", "demo", "tourfocus"].map((name) => params.get(name)).join("&");
   return { view: path.split("/")[0] ?? "", query, params, fixture };
 }
 

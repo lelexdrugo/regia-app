@@ -6,7 +6,8 @@
 // their count, and the finished ones counted apart in a closed list (#932); the quota says what is left and when it resets,
 // and «not measured» when the probes are refused, never a missing value (N11); a project's card shows its dossier
 // (N1); the warnings are the
-// brief's, with the same causes (#476/V11); what is in use says by whom and until when, and the
+// brief's, with the same causes (#476/V11); the agent named is the one the controller started with, and beside it the one
+// the settings name since, with what to do about it (#954); what is in use says by whom and until when, and the
 // console has none of the words the demo's tour uses for its own steps (#952); each state has its buttons, and an
 // action goes through the system's window, whose no starts nothing; hostile text stays text. Each check has its
 // negative control: the same check on a page that must fail it.
@@ -58,6 +59,7 @@ const READ = `(() => {
       text: text(card),
     }])),
     places: inside("li[data-lock]").map(text),
+    agents: inside("[data-agent]").map((line) => [line.dataset.agent, text(line)]),
     bar: document.querySelector("[data-demo-bar]")?.innerText ?? "",
     status: text(console_?.querySelector("[role=status]")),
     alert: text(console_?.querySelector("[role=alert]")),
@@ -197,6 +199,18 @@ function places(page, feed, say) {
   ];
 }
 
+/** #954: the agent the controller at work started with, the one the settings name for the next start, and, on with both,
+ * what makes the new one take effect: each on its own line, and no other. */
+function agentsSaid(page, { state, agent, next_agent: next }, say) {
+  const named = (of) => [of.service, of.model, of.effort].filter(Boolean).join(" · ");
+  const changed = agent !== null && next !== null && state === "on";
+  return same(page.agents, [
+    ...(agent ? [["now", `${say("console-agent")} ${named(agent)}`]] : []),
+    ...(next ? [["next", `${changed ? say("console-agent-chosen") : say("console-agent-next", { state })} ${named(next)}`]] : []),
+    ...(changed ? [["how", say("console-agent-apply")]] : []),
+  ], "the agents");
+}
+
 /** #952: the words the demo's tour has for its steps and for itself, which stand for nothing else in the console: read in
  * the whole catalog of the console, the system's window included. */
 function ofTheTour(ui, language, text) {
@@ -332,6 +346,26 @@ export const console_ = {
       const toured = await read(`#/console?data=demo&tour=console&lang=${language}`);
       check(`${language}: the console has none of the tour's words, the system's window included`, ofTheTour(ui, language, `${toured.all}\n${spokenBy(ui, language)}`));
       control(`${language}: the tour's own bar read as the console's`, ofTheTour(ui, language, toured.bar));
+    }
+
+    // #954: with which agent the controller works now, with which it will, and what makes a change take effect. On with the
+    // settings' own agent, on with another since, off, ending a round before a pause, blocked, and the longest names.
+    const since = { service: "codex", model: "gpt-5-codex", effort: "medium" };
+    for (const language of ["en", "it"]) {
+      const say = speaker(ui, language);
+      for (const data of ["demo", "empty", "paused", "blocked", "failed", "worst"]) {
+        check(`${data}, ${language}: the agent at work and the next start's`, agentsSaid(await read(`#/console?data=${data}&lang=${language}`), fixtures[data].status, say));
+      }
+      const changed = { ...demo.status, next_agent: since };
+      const page_ = await read(`#/console?data=demo&agent=changed&confirm=yes&lang=${language}`);
+      check(`${language}: on, with another agent in the settings: the one at work, the one chosen, and what to do`, agentsSaid(page_, changed, say));
+      control(`${language}: the agent of the settings taken for the one at work, as before #954`, agentsSaid({ agents: [["now", `${say("console-agent")} codex · gpt-5-codex · medium`]] }, changed, say));
+      const off = (await click(page, "stop", stateIs("off"))) && (await page.evaluate(READ));
+      const again = (await click(page, "start", stateIs("on"))) && (await page.evaluate(READ));
+      check(`${language}: turned off, the chosen one is the next start's; turned on again, it is the only one`, [
+        ...agentsSaid(off, { state: "off", agent: null, next_agent: since }, say),
+        ...agentsSaid(again, { state: "on", agent: since, next_agent: null }, say),
+      ]);
     }
 
     // N11: what is left, its meter and when it resets; «not measured» when the probes are refused, no missing value.

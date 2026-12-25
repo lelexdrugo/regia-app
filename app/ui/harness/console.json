@@ -22,7 +22,8 @@
     "service": "claude",
     "model": "opus",
     "effort": "high"
-   }
+   },
+   "next_agent": null
   },
   "rounds": [
    {
@@ -543,7 +544,8 @@
    "blocked_by": null,
    "error": null,
    "minutes": 15,
-   "agent": {
+   "agent": null,
+   "next_agent": {
     "service": "claude",
     "model": "opus",
     "effort": "high"
@@ -614,6 +616,11 @@
     "service": "claude",
     "model": "opus",
     "effort": "high"
+   },
+   "next_agent": {
+    "service": "codex",
+    "model": "gpt-5-codex",
+    "effort": "medium"
    }
   },
   "rounds": [
@@ -923,7 +930,8 @@
    "blocked_by": "regia-controller-4242-0badc0de",
    "error": null,
    "minutes": 15,
-   "agent": {
+   "agent": null,
+   "next_agent": {
     "service": "claude",
     "model": "opus",
     "effort": "high"
@@ -1158,7 +1166,8 @@
    "blocked_by": null,
    "error": "the state database is locked by another process",
    "minutes": 15,
-   "agent": {
+   "agent": null,
+   "next_agent": {
     "service": "claude",
     "model": "opus",
     "effort": "high"
@@ -1461,7 +1470,8 @@
    "blocked_by": null,
    "error": null,
    "minutes": 15,
-   "agent": {
+   "agent": null,
+   "next_agent": {
     "service": "claude",
     "model": "opus",
     "effort": "high"
@@ -1505,7 +1515,8 @@
    "blocked_by": null,
    "error": null,
    "minutes": 15,
-   "agent": {
+   "agent": null,
+   "next_agent": {
     "service": "claude",
     "model": "opus",
     "effort": "high"
@@ -1551,6 +1562,11 @@
    "minutes": 15,
    "agent": {
     "service": "historical-photo-archive-of-the-north-east-territorial-section-with-a-very-long-name",
+    "model": "<img src=x onerror=\"window.__pwned=1\"> <script>window.__pwned=1</script>",
+    "effort": null
+   },
+   "next_agent": {
+    "service": "another-historical-photo-archive-of-the-north-east-territorial-section-with-a-very-long-name",
     "model": "<img src=x onerror=\"window.__pwned=1\"> <script>window.__pwned=1</script>",
     "effort": null
    }

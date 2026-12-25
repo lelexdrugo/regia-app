@@ -11,6 +11,9 @@ export const VIEWS = [
   // What the checks behind «Off the tracker» could not look at (#932): every cause, over the findings and with none.
   "#/brief?data=worst&unchecked=all",
   "#/brief?data=empty&unchecked=all",
+  // Why git did not read, when the core knows it (#954), with what it said opened; and one alone, as a person meets it.
+  "#/brief?data=worst&unchecked=git&why=all&details=open",
+  ...["program_missing", "program_unconfirmed", "not_a_repo", "remote_silent"].map((why) => `#/brief?data=one&unchecked=git&why=${why}`),
   // The memo of a task (#477): a Decision with what it unblocks, a long irreversible one, a session's, a Proposal, and
   // a number the tracker does not have.
   ...["101", "104", "105", "102", "999"].map((task) => `#/brief/${task}?data=demo`),
@@ -66,6 +69,8 @@ export const VIEWS = [
   // The console (#481) in each state of its fixtures: off with the probes refused, paused, blocked by another holder
   // of the lock, failed, its sources still reading or unread, the worst case, and the first read waiting or refused.
   ...["empty", "paused", "blocked", "failed", "reading", "unread", "worst", "loading", "error"].map((data) => `#/console?data=${data}`),
+  // The settings name another agent than the one the controller started with (#954).
+  "#/console?data=demo&agent=changed",
   // The setting «open at login» on (#481).
   "#/settings?data=demo&login=on",
   // The levers: the agents' services with the probes refused, read, the settings broken, one service, codex the

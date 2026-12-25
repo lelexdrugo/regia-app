@@ -27,24 +27,24 @@ The app draws its pages in a different engine on each system, so each system nee
 
 ## The walk
 
-Each step names what should be said. The exact words vary by reader, and so does the order of name, role and place. What counts is that the meaning is there, said once.
+Each step names what should be said, in the app's English words, with «…» for what is left out: `prove/access.js` finds each of them in Chrome's accessibility tree, so a sentence changed in the app and not here fails there. The exact words vary by reader, and so does the order of name, role and place. What counts is that the meaning is there, said once.
 
 **alpha** (`#/moviola/alpha?data=demo&lang=en`, 7 moments)
 
-1. Tab until the stage: «The project's lanes: drag to move them, scroll to zoom, the arrow keys go from moment to moment», a list.
+1. Tab until the stage: «The project's timeline, one row for each direction: drag to move it, scroll to zoom, the arrow keys go from moment to moment.», a list.
 2. Home: the first moment, «Milestone, First synthetic step, Oct 14, …, main», its place (1 of 7) and that it is selected.
-3. Right arrow, three times: each moment in time order, each said once. The line under the stage and the panel at the playhead stay silent while the stage has the focus.
+3. Right arrow, three times: each moment in time order, each said once. The line under the stage and the panel «At this point of the story» stay silent while the stage has the focus.
 4. End, then Home: the last moment, then the first.
 5. Escape: the choice goes.
 6. Tab: «Previous moment», a button. Enter: the moment before is chosen, and the line under the stage says it once.
-7. With no moment chosen, the panel beside the stage lists the directions. Each card reads in words: «Main line, active, principale, 4 moments, …», not glued together.
-8. «The story as text», under the panel at the playhead, is a disclosure: Enter opens it. Then browse it as a document: a heading «In time order» with a list of 7, then a heading «Direction: …» for each direction, with its state, why it opened, and its moments.
+7. With no moment chosen, the panel beside the stage lists the directions. Each card reads in words: «Main line, active, main, 4 moments, …», not glued together.
+8. «The story as text», under the panel «At this point of the story», is a disclosure: Enter opens it. It is one text, the one the command line exports, so browse it line by line: the line «## Timeline» with the 7 moments in time order after it, then a line «## Direction: …» for each direction, with its state, why it opened, and its moments. The reader's list of headings doesn't have them.
 
 **x100** (`#/moviola/x100?data=demo&lang=en`, 2,700 moments)
 
 9. Tab to the stage, Home, then hold the Right arrow for a few seconds: one moment after another, «… 251 of 2700 …» and on. Nothing stops at 200.
 10. PageDown, then PageUp: ten moments on, then ten back.
-11. Press minus until the stage draws groups: «Zoomed out: the moments are drawn in groups by lane, and the list goes group by group.»
+11. Press minus until nothing more changes. On the way the stage goes from single moments to groups: «Zoomed out: the moments are drawn in groups by direction, and the list goes group by group.»
 12. Home, then Right: entering a group of several, its name once, then the moment and its place in the group. At 1280 pixels wide: «Group 1 of 400, 9 moments, main, Jul 1, … to Jul 5, …, Milestone: 5, …, 2 at risk», then «…, 2 of 9». The numbers follow the window's width.
 13. PageDown: the first moment of the next group. End: the last entry.
 14. 0: «Zoomed in: each moment is drawn, and the list goes from moment to moment in time.»

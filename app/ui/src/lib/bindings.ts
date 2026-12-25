@@ -172,9 +172,11 @@ unchecked: Array<Unchecked>, };
 
 export type UncheckedCause = "thresholds" | "checks" | "host" | "git" | "closed_tasks" | "reservations";
 
+export type UncheckedWhy = "program_missing" | "program_unconfirmed" | "not_a_repo" | "remote_silent";
+
 export type Unchecked = { cause: UncheckedCause, places: Array<UncheckedPlace>, };
 
-export type UncheckedPlace = { project: string | null, reason: string | null, };
+export type UncheckedPlace = { project: string | null, why: UncheckedWhy | null, reason: string | null, };
 
 export type ControllerStatusView = { state: ControllerStateView, 
 /**
@@ -206,9 +208,15 @@ error: string | null,
  */
 minutes: number, 
 /**
- * The agent of a step, as the policy assigns it; `null` when the settings do not read.
+ * The agent of the controller at work, the one it started with: the settings may name another by now (#954).
+ * `null` when none is at work; a round asked for, or one that ends before a stop, is at work.
  */
-agent: AgentView | null, };
+agent: AgentView | null, 
+/**
+ * The agent the settings give now, which the next start takes: `null` when the controller at work has it
+ * already, and when the settings do not read.
+ */
+next_agent: AgentView | null, };
 
 export type ControllerStateView = "off" | "on" | "paused" | "blocked" | "failed";
 

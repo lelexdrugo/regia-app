@@ -10,6 +10,9 @@
 //! - **Pause** asks the resident to stop between two rounds, and it releases the lock; **resume** starts a new
 //!   resident, which takes the lock under the same rule. While paused no resident exists, so no round runs.
 //! - **One round** runs a resident of a single round, when the controller is not on.
+//! - **The agent** is the resident's own, set when it is made (#954): each start, resume, round and app's start makes
+//!   a new one, which reads the settings then and never again. The status says which one is at work, from the resident
+//!   and not from the settings, which may name another by now.
 //! - **The journal** keeps what the owner did, appended and never rewritten (#439/D14): each action with its time and
 //!   how it ended.
 //! - **The native confirmation** (§3.8, V26) asks before anything starts at the webview's request. The tray's menu is
@@ -25,7 +28,8 @@ use std::time::{Duration, Instant};
 
 use regia_i18n::Catalog;
 use regia_runtime::console::{
-    self as rt, AgentSettings, Console, Exit, Notice, ResidentSpec, WORKER_PERMISSIONS, Wiring,
+    self as rt, AgentSettings, Console, Exit, Notice, ResidentSpec, StepAgent, WORKER_PERMISSIONS,
+    Wiring,
 };
 use serde::{Deserialize, Serialize};
 
@@ -150,6 +154,9 @@ pub struct Status {
     pub round: bool,
     /// A resident was asked to stop and finishes its round.
     pub stopping: bool,
+    /// The agent of the resident at work, the one it started with; `None` when none is, a round asked for and a round
+    /// that ends before a stop included.
+    pub agent: Option<StepAgent>,
     pub consent: Option<Consent>,
     pub ended: Option<Ended>,
     /// The resident's own problem: its log or state file not written.
@@ -239,6 +246,8 @@ impl Console for Notices {
 /// A resident on its thread.
 struct Running {
     round: bool,
+    /// What it starts its steps with, whatever the settings say after its start.
+    agent: StepAgent,
     stop: Arc<AtomicBool>,
     handle: JoinHandle<Exit>,
 }
@@ -449,10 +458,12 @@ impl ControllerHost {
             .lock()
             .ok()
             .and_then(|kept| kept.clone());
+        let agent = inner.running.as_ref().or(inner.stopping.as_ref());
         Status {
             state,
             round: running == Some(true),
             stopping: inner.stopping.is_some(),
+            agent: agent.map(|resident| resident.agent.clone()),
             consent,
             ended: inner.ended.clone(),
             problem,
@@ -544,12 +555,14 @@ impl ControllerHost {
                 return Ok(false);
             }
         };
+        let agent = rt::resident_agent(&resident);
         let handle = std::thread::Builder::new()
             .name("controller".to_owned())
             .spawn(move || resident.run())
             .map_err(|error| error.to_string())?;
         inner.running = Some(Running {
             round: rounds == 1,
+            agent,
             stop,
             handle,
         });

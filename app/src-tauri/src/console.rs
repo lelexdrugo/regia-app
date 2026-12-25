@@ -223,15 +223,12 @@ pub fn status_view(host: &ControllerHost, status: &Status) -> ControllerStatusVi
         Some(Ended::LockLost(error) | Ended::Failed(error)) => (None, Some(error.clone())),
         None => (None, None),
     };
-    let agent = host
+    // What the settings give now is the next start's, never the one's at work, which read them at its own (#954).
+    let next_agent = host
         .settings()
         .and_then(rt::step_agent)
         .ok()
-        .map(|(service, model, effort)| AgentView {
-            service,
-            model,
-            effort,
-        });
+        .filter(|chosen| status.agent.as_ref() != Some(chosen));
     ControllerStatusView {
         state,
         round: status.round,
@@ -247,7 +244,16 @@ pub fn status_view(host: &ControllerHost, status: &Status) -> ControllerStatusVi
         blocked_by,
         error: ended.or_else(|| status.problem.clone()),
         minutes: controller::minutes(),
-        agent,
+        agent: status.agent.as_ref().map(agent_view),
+        next_agent: next_agent.as_ref().map(agent_view),
+    }
+}
+
+fn agent_view(agent: &rt::StepAgent) -> AgentView {
+    AgentView {
+        service: agent.service.clone(),
+        model: agent.model.clone(),
+        effort: agent.effort.clone(),
     }
 }
 

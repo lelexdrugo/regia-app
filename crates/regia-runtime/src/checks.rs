@@ -13,7 +13,11 @@
 //! its cause ([`Unchecked`]), which the app's brief says in its own words. The second leaves out what is no check that
 //! did not run: the history of the states, which no run reads; the tracker's field for the project, when the tracker
 //! has none to compare; the app of agents, on a computer without it; and what the dossiers' warnings say already, a
-//! folder that is not there or is no repo and a product without its clone.
+//! folder that is not there and a product without its clone.
+//!
+//! Where git was the cause it also says why, when a person can do something about it (#954, [`UncheckedWhy`]): the
+//! program missing or not confirmed, a folder that is no repo, a remote that did not give an older version. The
+//! dossiers' warnings say that a folder is no repo too; here is what it cost, and the view says what to do.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
@@ -22,14 +26,14 @@ use jiff::{SignedDuration, Timestamp};
 use regia_core::checks::{
     self, AbsoluteInputs, CommentedIssue, Dispatch, DispatchesUnread, DossierHarness, Evidence,
     Finding, HarnessInputs, IssueFacts, ProductHarness, ProjectInputs, RemainingInputs, Thresholds,
-    Unchecked, UncheckedCause,
+    Unchecked, UncheckedCause, UncheckedWhy,
 };
 use regia_core::{
     IssueState, RawIssue, Registry, Status, Task, Tracker, TrackerBinding, TrackerConfigV1,
     V1Error, project_field_name, project_of_labels,
 };
-use regia_exec::{DossierPath, GitRef};
-use regia_git::{Git, Unlisted, is_repo};
+use regia_exec::{Args, DossierPath, ExecError, GitRef, Limits, Pin, Program, Text, confirmed};
+use regia_git::{Git, LOCAL_TIMEOUT, Unlisted, is_repo};
 use regia_github::GhTracker;
 use regia_store::{LeaseEntry, USER_THRESHOLDS_FILE, ViewField, user_thresholds};
 use serde_json::Value;
@@ -225,12 +229,80 @@ fn dossier_files(folder: &Path, from: &str) -> (Texts, Texts) {
     (reports, decisions)
 }
 
+/// The user's git, when it can start: the one of this computer, confirmed where the app asks for it, as every start of a
+/// program is checked. Otherwise why not, when a person can do something about it, and the error in its own words.
+fn startable_git() -> Result<Git, (Option<UncheckedWhy>, String)> {
+    Pin::resolve(Program::Git)
+        .and_then(|pin| confirmed::check(&pin).map(|()| Git::at(pin)))
+        .map_err(|error| {
+            let why = match error {
+                ExecError::NotFound { .. } | ExecError::NotAFile { .. } => {
+                    Some(UncheckedWhy::ProgramMissing)
+                }
+                ExecError::Unconfirmed { .. } => Some(UncheckedWhy::ProgramUnconfirmed),
+                _ => None,
+            };
+            (why, error.to_string())
+        })
+}
+
+/// Whether `folder` still has a repo of its own, for a git that did not find one: a `.git` that links to a repo
+/// elsewhere, which only git can judge, or a folder with all that git looks for in one. Without any of the three git
+/// takes it for no repo, whatever else is left in it.
+fn has_repo(folder: &Path) -> bool {
+    let git = folder.join(".git");
+    let entry = |name: &&str| git.join(name).symlink_metadata().is_ok();
+    is_repo(folder) && (!git.is_dir() || ["HEAD", "objects", "refs"].iter().all(entry))
+}
+
+/// Whether the version of `path` in the commit `rev`, which git just did not give, is on the repo's remote alone: a
+/// partial clone leaves the older versions there, and git asks for each one when it is read. By exit codes, and without
+/// asking the remote again: a remote of this repo promised what is missing, the commit has the file, and its content is
+/// not on this computer.
+fn only_on_the_remote(folder: &Path, rev: &GitRef, path: &DossierPath) -> bool {
+    let (Ok(pin), Ok(version)) = (
+        Pin::resolve(Program::Git),
+        Text::parse(&format!("{}:{}", rev.as_str(), path.as_str())),
+    ) else {
+        return false;
+    };
+    let code = |args: Args| {
+        let run = pin
+            .launch(args, folder)
+            .env("GIT_NO_LAZY_FETCH", "1")
+            .limits(Limits {
+                timeout: LOCAL_TIMEOUT,
+                ..Limits::default()
+            });
+        run.run().ok().and_then(|output| output.status.code())
+    };
+    let promised = Args::new()
+        .word("config")
+        .word("--get-regexp")
+        .word(r"^remote\..*\.promisor$");
+    let known = Args::new()
+        .word("rev-parse")
+        .word("--verify")
+        .word("--quiet")
+        .value(&version);
+    let here = Args::new().word("cat-file").word("-e").value(&version);
+    // 1 is git's answer for a content it does not have; any other failure is not that.
+    code(promised) == Some(0) && code(known) == Some(0) && code(here) == Some(1)
+}
+
+/// What git said when it did not give the state file before, and why, when it is known.
+#[derive(Debug)]
+struct PreviousUnread {
+    said: String,
+    why: Option<UncheckedWhy>,
+}
+
 /// The state file before, and what git said when there was a version to read and it did not read.
 fn previous_state(
     folder: &Path,
     mode: Mode,
     git: Option<&Git>,
-) -> (Option<String>, Option<String>) {
+) -> (Option<String>, Option<PreviousUnread>) {
     let (Some(git), Ok(state)) = (git, DossierPath::parse(&checks::files().state)) else {
         return (None, None);
     };
@@ -247,8 +319,9 @@ fn previous_state(
     let Some(before) = hashes.get(1) else {
         return (None, None);
     };
-    let run = match GitRef::parse(before) {
-        Ok(rev) => git.file_at(folder, &rev, &state),
+    let rev = GitRef::parse(before);
+    let run = match &rev {
+        Ok(rev) => git.file_at(folder, rev, &state),
         Err(error) => regia_git::Run {
             code: 1,
             stdout: String::new(),
@@ -258,7 +331,12 @@ fn previous_state(
     if run.ok() {
         return (Some(run.stdout), None);
     }
-    (None, Some(run.stderr.chars().take(80).collect()))
+    let remote = rev.is_ok_and(|rev| only_on_the_remote(folder, &rev, &state));
+    let unread = PreviousUnread {
+        said: run.stderr.chars().take(80).collect(),
+        why: remote.then_some(UncheckedWhy::RemoteSilent),
+    };
+    (None, Some(unread))
 }
 
 /// The live leases' tasks; why not, when the state database does not read.
@@ -413,7 +491,7 @@ struct StateFiles {
     questions: Option<String>,
     previous: Option<String>,
     /// What git said of the state file before, when it did not give it.
-    previous_error: Option<String>,
+    previous_error: Option<PreviousUnread>,
     /// The files of the evidence to look at, or why they could not be listed.
     evidence: Option<Result<Vec<Evidence>, EvidenceUnread>>,
 }
@@ -423,7 +501,7 @@ struct StateFiles {
 enum EvidenceUnread {
     /// There is no git: it holds for every dossier.
     NoGit,
-    /// The folder has no repo of its own, as the dossiers' warnings say.
+    /// The folder has no repo of its own, or only what is left of one.
     NotARepo,
     /// The folder has a repo, and git did not answer for it.
     NoAnswer,
@@ -619,7 +697,7 @@ fn read_evidence(folder: &Path, git: Option<&Git>) -> Result<Vec<Evidence>, Evid
         .changed_since_pushed(folder, &under)
         .map_err(|unlisted| match unlisted {
             Unlisted::NotListed => EvidenceUnread::NotListed,
-            Unlisted::NoRepo if is_repo(folder) => EvidenceUnread::NoAnswer,
+            Unlisted::NoRepo if has_repo(folder) => EvidenceUnread::NoAnswer,
             Unlisted::NoRepo => EvidenceUnread::NotARepo,
         })?;
     let limit = u64::try_from(checks::evidence_read_limit()).unwrap_or(u64::MAX);
@@ -758,12 +836,12 @@ fn compute_with(
         ));
     }
     let folders: Vec<Folder> = projects.iter().map(Folder::read).collect();
-    let git = Git::resolve()
-        .map_err(|error| {
+    let git = startable_git()
+        .map_err(|(why, reason)| {
             // Said once for every dossier, and only when there is one to look at with it.
             if folders.iter().any(|folder| folder.path.is_some()) {
-                let reason = error.to_string();
-                Unchecked::add(&mut unchecked, UncheckedCause::Git, None, Some(&reason));
+                let cause = UncheckedCause::Git;
+                Unchecked::add_because(&mut unchecked, cause, None, why, Some(&reason));
             }
         })
         .ok();
@@ -887,22 +965,21 @@ fn compute_with(
                 .unwrap_or_default(),
         );
         let project = folder.project.id.as_str();
-        if let Some(error) = &state.previous_error {
+        if let Some(PreviousUnread { said, why }) = &state.previous_error {
             warnings.push(checks::warning(
                 "previous_state_unread",
-                &[("project", project), ("error", error)],
+                &[("project", project), ("error", said)],
             ));
-            Unchecked::add(
-                &mut unchecked,
-                UncheckedCause::Git,
-                Some(project),
-                Some(error),
-            );
+            let cause = UncheckedCause::Git;
+            Unchecked::add_because(&mut unchecked, cause, Some(project), *why, Some(said));
         }
         if let Some(Err(unread)) = state.evidence {
             warnings.push(unread.warning(project));
-            if matches!(unread, EvidenceUnread::NoAnswer | EvidenceUnread::NotListed) {
-                Unchecked::add(&mut unchecked, UncheckedCause::Git, Some(project), None);
+            // Without git every dossier was said above, once.
+            if unread != EvidenceUnread::NoGit {
+                let why = (unread == EvidenceUnread::NotARepo).then_some(UncheckedWhy::NotARepo);
+                let cause = UncheckedCause::Git;
+                Unchecked::add_because(&mut unchecked, cause, Some(project), why, None);
             }
         }
         if needed_at == Some(index) {

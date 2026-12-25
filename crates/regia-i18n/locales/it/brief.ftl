@@ -171,3 +171,12 @@ brief-unchecked-reason = motivo tecnico:
 brief-unchecked-reservations = Impossibile leggere su quali task c'è un agente, quindi un controllo è saltato. Qui possono mancare task in corso rimasti fermi.
 brief-unchecked-again = Ricontrollo…
 brief-unchecked-still = Ricontrollato alle { $when }: ancora incompleto.
+
+## Why git did not read, when it is one the person can do something about (#954): what to do, under the sentence of the cause.
+## The projects it holds for, one or more, are named above it. What git said stays in the closed details.
+
+brief-unchecked-git-program-missing = Git non è su questo computer, o l'app non lo trova. Installalo da git-scm.com, poi premi Riprova.
+brief-unchecked-git-program-unconfirmed = L'app non avvia Git finché non confermi che è il programma che ti aspetti. Non l'hai ancora fatto, oppure Git è cambiato da allora, per esempio con un aggiornamento. Confermalo, poi torna al brief.
+brief-unchecked-git-not-a-repo = La cartella del progetto non è un repository Git, quindi Git non tiene la cronologia dei suoi file. Se lo era, ripristinala dalla sua copia online. Se non lo è mai stata, apri un terminale nella cartella e scrivi «git init». Poi premi Riprova.
+brief-unchecked-git-remote-silent = Su questo computer c'è solo una parte della cronologia del progetto: Git ha chiesto il resto al repository online e non l'ha avuto. Controlla la connessione, e di poter ancora aprire quel repository, poi premi Riprova.
+brief-unchecked-details = Dettagli tecnici

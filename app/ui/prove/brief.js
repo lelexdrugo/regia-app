@@ -62,7 +62,11 @@ const READ = `(() => {
     unchecked: [...document.querySelectorAll("[data-unchecked]")].map((line) => ({
       cause: line.dataset.unchecked,
       said: text(line.querySelector("p")),
-      raw: [...line.querySelectorAll("[data-raw]")].map(text),
+      where: [...line.querySelectorAll("[data-where]")].map((names) => [names.dataset.where, [...names.querySelectorAll("[data-raw]")].map(text)]),
+      todo: [...line.querySelectorAll("[data-why]")].map((said) => [said.dataset.why, text(said)]),
+      links: [...line.querySelectorAll("a")].map((link) => [text(link), link.getAttribute("href")]),
+      plain: [...line.querySelectorAll("[data-raw]")].filter((node) => !node.closest("details, [data-where]")).map(text),
+      details: [...line.querySelectorAll("details")].map((detail) => [text(detail.querySelector("summary")), detail.open, [...detail.querySelectorAll("p")].map((place) => [...place.querySelectorAll("[data-raw]")].map(text))]),
       block: text(line.closest("section.qgroup")?.querySelector("h2")),
       tag: text(line.closest("section.qgroup")?.querySelector(".qgroup-head .pill")),
       loud: line.closest("[role=alert], [role=status], dialog") !== null || line.querySelector(".alert-icon, .warning, button") !== null || [...line.querySelectorAll("*"), line].some((node) => getComputedStyle(node).color === negative),
@@ -158,17 +162,26 @@ function chains(rows, tasks) {
 }
 
 /** What a check could not look at (#932): a line for each entry of `wanted` and no other, in the block of what is off the
- * tracker, its cause in the catalog's words, its places as text of others, and nothing of an alarm. */
+ * tracker, its cause in the catalog's words, and nothing of an alarm. Under it, once for each reason the core gives (#954),
+ * the projects it holds for and what to do; a reason the core does not know has its projects alone. What the source said is
+ * in one closed detail, as text of others, but for the limits, whose sentence sends the reader to it. */
 function notLooked(page, wanted, words, headings) {
   return [
     ...(JSON.stringify(page.unchecked.map((line) => line.cause)) === JSON.stringify(wanted.map((entry) => entry.cause)) ? [] : [`lines ${JSON.stringify(page.unchecked.map((line) => line.cause))} for ${JSON.stringify(wanted.map((entry) => entry.cause))}`]),
     ...wanted.flatMap((entry) => {
       const line = page.unchecked.find((found) => found.cause === entry.cause);
       const said = words[`brief-unchecked-${entry.cause.replaceAll("_", "-")}`];
-      const raw = entry.places.flatMap((place) => [place.project, place.reason]).filter(Boolean);
+      const whys = [...new Set(entry.places.map((place) => place.why))];
+      const names = (why) => entry.places.filter((place) => place.why === why && place.project).map((place) => place.project);
+      const told = entry.places.filter((place) => place.reason);
+      const limits = entry.cause === "thresholds";
       return [
         ...(said && line?.said === said ? [] : [`${entry.cause}: "${line?.said}"`]),
-        ...(JSON.stringify(line?.raw) === JSON.stringify(raw) ? [] : [`${entry.cause}: the source's words ${JSON.stringify(line?.raw)}`]),
+        ...equal(line?.where, whys.filter((why) => names(why).length > 0).map((why) => [why ?? "", names(why)]), `${entry.cause}: the projects`),
+        ...equal(line?.todo, whys.filter(Boolean).map((why) => [why, words[`brief-unchecked-git-${why.replaceAll("_", "-")}`]]), `${entry.cause}: what to do`),
+        ...equal(line?.links, whys.includes("program_unconfirmed") ? [[words["console-refused-programs"], "#/settings/programs"]] : [], `${entry.cause}: where to do it`),
+        ...equal(line?.plain, limits ? told.map((place) => place.reason) : [], `${entry.cause}: the source's words in sight`),
+        ...equal(line?.details, limits || told.length === 0 ? [] : [[words["brief-unchecked-details"], false, told.map((place) => [place.project, place.reason].filter(Boolean))]], `${entry.cause}: the source's words, closed`),
         ...(line?.block === headings.outside_tracker ? [] : [`${entry.cause}: in the block «${line?.block}»`]),
         ...(line?.tag === (wanted.some(({ cause }) => cause !== "thresholds") ? words["brief-unchecked-tag"] : "") ? [] : [`${entry.cause}: the block's tag is «${line?.tag}»`]),
         ...(line?.loud === false ? [] : [`${entry.cause}: looks like an alarm`]),
@@ -456,6 +469,7 @@ export const brief = {
     // What a check could not look at (#932): each cause alone, over a block with findings and in one that has none, in both
     // languages; every cause together; and a brief with every check run, which says nothing.
     const causesOf = Object.values(fixtures.unchecked);
+    const swapped = [];
     for (const language of ["en", "it"]) {
       const words = messages(ui, language);
       const named = blockHeadings(ui, language);
@@ -466,6 +480,22 @@ export const brief = {
         }
         check(`${language}: ${entry.cause} not looked at is said where the findings are, or would be`, problems);
       }
+    }
+    // Why git did not read (#954), each reason alone and all of them with the ones the core does not know.
+    const because = (places) => [{ cause: "git", places }];
+    for (const language of ["en", "it"]) {
+      const words = messages(ui, language);
+      const named = blockHeadings(ui, language);
+      for (const why of [...new Set(fixtures.whys.map((place) => place.why))]) {
+        const places = fixtures.whys.filter((place) => place.why === why);
+        const seen = await read(`#/brief?data=one&unchecked=git&why=${why}&lang=${language}`);
+        check(`${language}: git, ${why}: what to do is said`, notLooked(seen, because(places), words, named));
+        const other = why === "not_a_repo" ? "remote_silent" : "not_a_repo";
+        swapped.push([`${language}: ${why} taken for ${other}`, notLooked(seen, because(places.map((place) => ({ ...place, why: other }))), words, named)]);
+      }
+      const both = [...fixtures.whys, ...fixtures.unchecked.git.places];
+      check(`${language}: git, every reason at once, and the ones the core does not know`, notLooked(await read(`#/brief?data=worst&unchecked=git&why=all&lang=${language}`), because(both), words, named));
+      swapped.push([`${language}: what the source said, opened at once`, notLooked(await read(`#/brief?data=worst&unchecked=git&why=all&details=open&lang=${language}`), because(both), words, named)]);
     }
     check("worst: every cause at once", notLooked(await read("#/brief?data=worst&unchecked=all&lang=en"), causesOf, messages(ui, "en"), headings));
     check("demo and empty: every check run, nothing said, and no block where nothing was found", [
@@ -566,6 +596,7 @@ export const brief = {
       ["a measure whose explanation is on hover only", hoverOnly],
       ["a strip that also counts what the answer unblocks", chains(twoCounts, everyTask(fixtures.demo))],
       ["a view that drops what was not looked at", dropped],
+      ...swapped,
       ["a check not run read as a brief in order", readAsFine],
       ["the blocks taken away while they are read again", stays(takenAway, words_)],
       ["a check that still does not run taken for one that ran", cleared(unchanged, "brief-offtracker")],

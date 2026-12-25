@@ -23,6 +23,7 @@ use regia_agents::{
     ChatHost, Cli, DryMessenger, Env, Https, LaunchSurface, Messenger, NoChatHost, Policy, Role,
     SurfaceKind, UsageProbes, chat_host, messenger,
 };
+use regia_controller::engine::Options;
 use regia_controller::engine::native::{NativePrecheck, Processes, TrackerFolders, random_id};
 use regia_controller::resident::{Config, HostPorts, Resident, StopSleep};
 use regia_controller::resume::{
@@ -258,26 +259,46 @@ pub fn state_folder() -> Result<PathBuf, String> {
 // name the app's controller and console call.
 pub use crate::agents::agent_settings;
 
-/// The agent of a step, as the policy assigns the `replanning` role: its service, model and effort.
+/// The agent of a step: its service, and the model and the effort it starts with.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StepAgent {
+    pub service: String,
+    pub model: Option<String>,
+    pub effort: Option<String>,
+}
+
+impl StepAgent {
+    fn of(options: &Options) -> StepAgent {
+        StepAgent {
+            service: options.service.id().to_owned(),
+            model: options
+                .model
+                .as_ref()
+                .map(|model| model.as_str().to_owned()),
+            effort: options.effort.map(|effort| effort.as_str().to_owned()),
+        }
+    }
+}
+
+/// The agent of a step under `settings`, as the policy assigns the `replanning` role: the one a resident made with
+/// them would start.
 ///
 /// # Errors
 ///
 /// A policy the settings make invalid.
-pub fn step_agent(
-    settings: AgentSettings,
-) -> Result<(String, Option<String>, Option<String>), String> {
+pub fn step_agent(settings: AgentSettings) -> Result<StepAgent, String> {
     let policy = Policy::new(settings).map_err(|error| error.to_string())?;
     let options = Config::new(PathBuf::new())
         .options
         .assigned(&policy.assign(Role::Replanning, None));
-    Ok((
-        options.service.id().to_owned(),
-        options
-            .model
-            .as_ref()
-            .map(|model| model.as_str().to_owned()),
-        options.effort.map(|effort| effort.as_str().to_owned()),
-    ))
+    Ok(StepAgent::of(&options))
+}
+
+/// The agent `resident` starts its steps with, from the options its ticks run on: they are set when it is made, so
+/// settings changed later do not change it (#954).
+#[must_use]
+pub fn resident_agent(resident: &Resident) -> StepAgent {
+    StepAgent::of(&resident.config().options)
 }
 
 /// The flag each service's workers start with, as `regia-exec` builds their command lines: the permission mode the

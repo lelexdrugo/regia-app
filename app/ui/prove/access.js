@@ -28,6 +28,54 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { messages, speaker } from "./messages.js";
+import { focus, tree } from "./roles.js";
+import { open } from "./views.js";
+
+/** What Chrome's tree says at the steps of the guide for a walk with a real screen reader (screen-readers.md, #954), on the
+ * pages it names. */
+async function heardOnTheWalk(page, harness) {
+  const heard = [];
+  const names = async () => heard.push(...(await tree(page)).map((node) => node.name));
+  const chosen = async () => {
+    const { text, pos, size, label } = await read(page);
+    heard.push(`${text}, ${pos} of ${size}`, label ?? "");
+  };
+  await fresh(page, harness, "#/moviola/alpha?data=demo&lang=en");
+  await names();
+  heard.push(...(await page.evaluate(`[...document.querySelectorAll("li.lane-card")].map((card) => {
+    const read = card.cloneNode(true);
+    for (const hidden of read.querySelectorAll("[aria-hidden=true]")) hidden.remove();
+    return read.textContent;
+  })`)));
+  await page.evaluate(`${CANVAS}.focus()`);
+  await key(page, "Home");
+  await chosen();
+  await fresh(page, harness, "#/moviola/alpha?data=demo&lang=en&text=open");
+  heard.push(...(await page.evaluate(`document.querySelector(".story-text pre")?.textContent ?? ""`)).split("\n"));
+  await fresh(page, harness, ROUTE);
+  await page.evaluate(`${CANVAS}.focus()`);
+  await key(page, "Home");
+  await chosen();
+  const level = () => page.evaluate(`document.getElementById("moviola-level").textContent`);
+  for (let times = 0; times < 40 && (await level()) === ""; times++) await page.press("-");
+  heard.push(await level());
+  // The guide's group of several is the first at the widest zoom.
+  for (let times = 0; times < 40; times++) await page.press("-");
+  await key(page, "Home");
+  await key(page, "ArrowRight");
+  await chosen();
+  await page.press("0");
+  await page.waitFor(`document.getElementById("moviola-level").dataset.said !== ${JSON.stringify(heard.at(-3))}`, 5_000).catch(() => {});
+  heard.push(await level());
+  return heard.map((text) => text.replace(/\s+/g, " ").replace(/ ,/g, ",").trim());
+}
+
+/** The sentences of `quotes` that nothing of `heard` says: «…» stands for what the guide leaves out, and a number for any
+ * other, as the groups follow the window's width. */
+function unheard(quotes, heard) {
+  const pattern = (quote) => new RegExp(quote.split("…").map((part) => part.trim().replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(/\d+/g, "\\d+")).join(".*"));
+  return quotes.filter((quote) => !heard.some((text) => pattern(quote).test(text)));
+}
 
 const ROUTE = "#/moviola/x100?data=demo&lang=en";
 const CANVAS = `document.querySelector(".stage canvas")`;
@@ -372,6 +420,36 @@ export const access = {
     check(`the list's option and the status line say what the pointer's card does, on ${card.of} moments in two languages`, card.missing.length === 0,
       card.missing.length ? card.missing.slice(0, 3).join("; ") : `«${card.sample}»`);
 
+    // What the guide of the walk quotes (#954), and a sentence it had until then, which the app no longer says.
+    const guide = readFileSync(join(ui, "screen-readers.md"), "utf8").split("## The walk")[1].split("\n## ")[0];
+    const quotes = [...guide.matchAll(/«([^»]*[^»…][^»]*)»/g)].map((match) => match[1]);
+    const walked = Date.now();
+    const heard = await heardOnTheWalk(page, harness);
+    const unsaid = unheard(quotes, heard);
+    check(`every sentence the guide of the walk quotes is said, ${quotes.length} of them`, quotes.length > 10 && unsaid.length === 0, `${unsaid.join(" | ")} ${((Date.now() - walked) / 1000).toFixed(1)} s`.trim());
+    const caughtGuide = unheard(["The project's lanes: drag to move them, scroll to zoom, the arrow keys go from moment to moment"], heard).length === 1;
+
+    // The brief and the console (#954). What to do about a check that did not run is read; what the source said is in a
+    // disclosure with its name, closed, and not in the tree until Enter opens it. The console reads the agent at work, then
+    // the one chosen since, then what to do, in this order.
+    await open(page, harness, "#/brief?data=one&unchecked=git&why=not_a_repo&lang=en");
+    const theDetail = (node) => node.role === "DisclosureTriangle" && node.name === en["brief-unchecked-details"];
+    const closedTree = await tree(page);
+    const holds = (nodes, text) => nodes.some((node) => node.name.includes(text));
+    const gitSaid = closedTree.find(theDetail);
+    if (gitSaid) {
+      await focus(page, gitSaid);
+      await page.press("Enter");
+    }
+    const openTree = await tree(page);
+    check("the brief: what to do is read, and what git said is in a closed disclosure that Enter opens",
+      holds(closedTree, en["brief-unchecked-git-not-a-repo"]) && gitSaid?.expanded === false && !holds(closedTree, "fatal:") && openTree.find(theDetail)?.expanded === true && holds(openTree, "fatal:"),
+      `${gitSaid?.name}: ${gitSaid?.expanded}, then ${openTree.find(theDetail)?.expanded}`);
+    await open(page, harness, "#/console?data=demo&agent=changed&lang=en");
+    const spokenLines = (await tree(page)).filter((node) => node.role === "StaticText").map((node) => node.name.trim());
+    const linesAt = [en["console-agent"], "claude · opus · high", en["console-agent-chosen"], "codex · gpt-5-codex · medium", en["console-agent-apply"]].map((text) => spokenLines.indexOf(text));
+    check("the console: the agent at work, the one chosen since and what to do are read in this order", linesAt.every((place, index) => place >= 0 && (index === 0 || place > linesAt[index - 1])), JSON.stringify(linesAt));
+
     // The negative controls: no list at all, and the spike's list of 200.
     await fresh(page, harness, `${ROUTE}&list=none`);
     const none = await walk(page, atDetail(expected), total);
@@ -385,10 +463,11 @@ export const access = {
     console.log(`negative control, the spike's list of 200: ${caughtCapped ? "caught" : "NOT CAUGHT"} (${capped.failure ?? "no failure"})`);
     console.log(`negative control, the story's text with its spaces collapsed: ${caughtStory ? "caught" : "NOT CAUGHT"}`);
     console.log(`negative control, the status line as it was before the card: ${card.caught ? "caught" : "NOT CAUGHT"}`);
+    console.log(`negative control, a sentence the guide quoted and the app no longer says: ${caughtGuide ? "caught" : "NOT CAUGHT"}`);
     console.log(`time: ${((Date.now() - started) / 1000).toFixed(1)} s`);
     const newErrors = page.consoleErrors.slice(errors);
     console.log(`errors in the console: ${newErrors.length}`);
     for (const error of [...new Set(newErrors)].slice(0, 10)) console.log(`  ${error}`);
-    return results.every(([, ok]) => ok) && caughtNone && caughtCapped && caughtStory && card.caught && newErrors.length === 0;
+    return results.every(([, ok]) => ok) && caughtNone && caughtCapped && caughtStory && card.caught && caughtGuide && newErrors.length === 0;
   },
 };

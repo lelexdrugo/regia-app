@@ -176,3 +176,12 @@ brief-unchecked-reason = technical reason:
 brief-unchecked-reservations = The app couldn't read which tasks have an agent on them, so one check was skipped. Tasks in progress that have stalled may be missing from this list.
 brief-unchecked-again = Checking again…
 brief-unchecked-still = Checked again at { $when }: still incomplete.
+
+## Why git did not read, when it is one the person can do something about (#954): what to do, under the sentence of the cause.
+## The projects it holds for, one or more, are named above it. What git said stays in the closed details.
+
+brief-unchecked-git-program-missing = Git isn't on this computer, or the app can't find it. Install it from git-scm.com, then press Retry.
+brief-unchecked-git-program-unconfirmed = The app won't start Git until you confirm it's the program you expect. You haven't yet, or Git has changed since then, for example with an update. Confirm it, then come back to the brief.
+brief-unchecked-git-not-a-repo = The project's folder isn't a Git repository, so Git keeps no history of its files. If it used to be one, restore it from its online copy. If it never was, open a terminal in the folder and type “git init”. Then press Retry.
+brief-unchecked-git-remote-silent = This computer has only part of the project's history: Git asked the online repository for the rest and didn't get it. Check your connection, and that you can still open that repository, then press Retry.
+brief-unchecked-details = Technical details

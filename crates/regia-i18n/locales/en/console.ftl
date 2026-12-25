@@ -70,6 +70,12 @@ console-consent-given = On { $when } you agreed that the controller's agents wor
 console-consent-missing = No consent yet: you'll be asked the first time you turn it on.
 console-mode = Permission mode: what the agents may do
 console-agent = When a project has work, it starts an agent with:
+console-agent-chosen = The settings now name another agent, which the controller isn't using yet:
+console-agent-apply = To make the change take effect, stop the controller and turn it on again.
+console-agent-next = { $state ->
+    [off] Next time you turn it on, it will start agents with:
+   *[other] When you resume it, it will start agents with:
+}
 console-close-note = While the controller is on or paused, closing the window doesn't stop it: the app stays in the notification area.
 console-loading = Loading the console…
 console-error = Couldn't read the console:
