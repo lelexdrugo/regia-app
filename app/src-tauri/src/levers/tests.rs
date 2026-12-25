@@ -242,7 +242,7 @@ fn the_summary_of_a_new_principal_says_what_changes() {
     let summary = principal_summary(&before, &after, &Ok(budget_refused()), 90.0, &catalog);
     for said in [
         "codex becomes the principal service, in place of claude.",
-        "The orchestrator works with codex; the writing goes to codex, the code to codex, review with another model to claude.",
+        "The orchestrator's work goes to codex, the writing to codex, the code to codex; review with another model goes to claude.",
         "Past its deadline of 20 minutes, the review now moves to codex, no longer to claude.",
         "The usage probes are off: the quota of codex is not measured.",
         "Above 90 % of Claude's 5-hour window no automatic work starts, whatever the principal.",

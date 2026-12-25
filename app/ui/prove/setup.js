@@ -172,9 +172,12 @@ export const setup = {
     const last = await text(page);
     check("the list and the last step speak the app's words: a name for each item, no command, option or document", rows.length > 0 && rawIds("name").length === 0 && last.includes(en["setup-item-views"]) && ![list, deskList, last].some(ofTheTerminal), rows.map((row) => row.name).join(", "));
     // The fixture copies the names the core takes from the catalog: a copy left behind would be read here as the app's.
-    const NAMES = { gh: "github", repo: "repo", project: "project", status: "status", progetto: "project-field", "skill:regia": "skill", "manuale:viste-del-project": "views" };
-    const behind = rows.filter((row) => NAMES[row.id] && row.name !== en[`setup-item-${NAMES[row.id]}`]);
-    check("the names in the fixture are the catalog's", behind.length === 0 && Object.keys(NAMES).every((id) => rows.some((row) => row.id === id)), behind.map((row) => row.name).join(", "));
+    const NAMES = { gh: "github", repo: "repo", project: "project", status: "status", "skill:regia": "skill", "manuale:viste-del-project": "views" };
+    // The one item left that is no label is the field of the projects: its id is a word of the format, as the core tells it.
+    const nameOf = (id) => NAMES[id] ?? (id.includes(":") ? null : "project-field");
+    const behind = rows.filter((row) => nameOf(row.id) && row.name !== en[`setup-item-${nameOf(row.id)}`]);
+    const worded = new Set(rows.map((row) => nameOf(row.id)).filter(Boolean));
+    check("the names in the fixture are the catalog's", behind.length === 0 && worded.size === Object.keys(NAMES).length + 1, behind.map((row) => row.name).join(", "));
     await fresh(page, harness, "#/setup/github?data=demo&lang=en&case=signedout");
     const missing = await text(page);
     check("what a step misses is said by the item's name", missing.includes(en["setup-item-github"]) && !missing.includes("Missing: gh."), missing);
