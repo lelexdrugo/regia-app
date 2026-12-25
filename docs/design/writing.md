@@ -105,7 +105,7 @@ When a word of the product first appears on a screen a newcomer sees, half a sen
 | written | your answer is on the tracker |
 | Health: healthy | Project status: on track |
 | `D3` | `?/3`, and a line that says "3 defects, not known how many closed" |
-| You consented to this permission mode on Dec 22. | On Dec 22 you agreed that the agents work without asking for your approval. |
+| You consented to this permission mode on Dec 22. | On Dec 22 you agreed that the controller's agents work without asking your permission, with access to your files, your programs and the network. |
 | open-day held orchestrator, expires in 25 min | Project open-day in use by the agent orchestrator. Free again when the work ends. |
 | Closing writes the note in the dossier and commits it alone. | The button saves a note of these dailies. It changes no task and writes no other file. |
 | It applies to the app at once, without reloading. The command line still follows the system's language. | *(no note)* |

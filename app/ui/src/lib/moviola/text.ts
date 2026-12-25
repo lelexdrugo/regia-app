@@ -49,6 +49,12 @@ export function laneName(strings: Catalog, model: Model, lane: Lane): string {
   return lane.id === model.timeline.main_direction ? strings.message("moviola-lane-main") : lane.id;
 }
 
+/** A direction as the card, the frame and the list of directions name it: its title, or its id when no record gives one.
+ * `laneName` is the short name its row has on the stage. */
+export function directionName(strings: Catalog, model: Model, lane: Lane): string {
+  return lane.id === model.timeline.main_direction ? strings.message("moviola-direction-main-title") : (lane.title ?? lane.id);
+}
+
 /** What a sign beside a moment means, in the help's words (#618, `significatoBadge`). Defects with nobody saying how many
  * were closed say so: that is not zero. */
 export function signWords(strings: Catalog, sign: Sign): string {

@@ -167,22 +167,22 @@ moviola-pack-note = The text is selected: copy it and paste it into a chat.
 ## The moviola's part of the help on ? (#487): its keys and the signs of its stage, as the prototype's guide had them.
 
 moviola-help-title = The moviola
-moviola-keys-arrows = On the stage: the moment before or after
-moviola-keys-lanes = On the stage: the nearest moment in the row above or below
-moviola-keys-ends = On the stage: the first or the last moment
-moviola-keys-zoom = On the stage: zoom in, zoom out, the whole story
+moviola-keys-arrows = On the timeline: the moment before or after
+moviola-keys-lanes = On the timeline: the nearest moment in the row above or below
+moviola-keys-ends = On the timeline: the first or the last moment
+moviola-keys-zoom = On the timeline: zoom in, zoom out, the whole story
 moviola-keys-enter = In the search: open the first moment found
-moviola-keys-escape = Clear the search; on the stage or in the frame, deselect the moment
+moviola-keys-escape = Clear the search; on the timeline or in the frame, deselect the moment
 moviola-word-kinds-term = The seven types
 moviola-word-kinds = A filled circle is a milestone, a diamond a decision made, an amber square a decision that waits for you, a red triangle a problem, a dashed circle an exploration, an arrowhead a return to the main line, a cross a direction abandoned.
 moviola-word-health-term = Project status
-moviola-word-health = How the project was doing at that moment: on track, at risk, or waiting for you. The last two have a halo around the mark. It's about the whole project: the defects of the single moment are written beside its mark.
+moviola-word-health = How the project was doing at that moment: on track, at risk, or waiting for you. The last two have a halo around the mark. It's about the whole project, not about that moment alone.
 moviola-word-rings-term = Rings
 moviola-word-rings = One ring per round of each task the moment names, above and below it; dashed when the task does not declare its round. Work in parallel makes the row wider.
 moviola-word-badges-term = Beside the mark
 moviola-word-badges = ✓ a check passed, ? a check did not conclude, 1/3 one defect closed of three found, ?/3 three defects found, and nobody declared how many were closed.
 moviola-word-undeclared-term = Not declared
-moviola-word-undeclared = A value nobody wrote: it never means zero. The frame says “not declared”. The stage draws nothing for it, but for the “?” of ?/3.
+moviola-word-undeclared = A value nobody wrote: it never means zero. It reads “not declared”, or “?” as in ?/3, or shows as a dashed ring.
 moviola-word-lanes-term = Directions
 moviola-word-lanes = The roads the project took, one for each row of the timeline: the main line, and every other it tried. Along a row, a solid line is a direction nobody closed, a dashed one was abandoned, a dotted one came back into the main line. The faint curves between two rows show where a direction left and where it came back.
 moviola-word-playhead-term = Playhead
@@ -232,7 +232,7 @@ moviola-at-decisions-reading = loading the notes…
 moviola-at-decisions-failed = couldn't read the notes
 moviola-directions = Directions
 moviola-direction-main-title = Main line
-moviola-direction-main = The project's line: the other directions leave it and come back to it.
+moviola-direction-main = The project's line: the other directions leave it, and some come back to it.
 moviola-direction-count = { $n ->
         [one] one moment
        *[other] { $n } moments
@@ -267,7 +267,7 @@ moviola-list-waiting = { $n ->
     }
 moviola-list-level-groups = Zoomed out: the moments are drawn in groups by direction, and the list goes group by group.
 moviola-list-level-detail = Zoomed in: each moment is drawn, and the list goes from moment to moment in time.
-moviola-keys-pages = On the stage: ten moments back or on; zoomed out, the group before or after
+moviola-keys-pages = On the timeline: ten moments back or on; zoomed out, the group before or after
 moviola-text-title = The story as text
 moviola-text-loading = Reading the story…
 moviola-text-failed = Couldn't read the story:

@@ -146,7 +146,7 @@ brief-unblocks-why = { $n ->
         [0] {""}
         [one] {" "}Un task in più aspetta, ma non è contato perché non è ancora approvato.
        *[other] {" "}{ $more } task in più aspettano, ma non sono contati perché non sono ancora approvati.
-    } I rettangolini accanto a «sblocca» disegnano la fila più lunga di task che si aspettano uno dopo l'altro, uno per task: il primo, pieno, è questo.
+    } I rettangolini accanto a «sblocca» disegnano la fila più lunga di task che aspettano uno dopo l'altro, al massimo otto: il primo, pieno, è questo.
 brief-unblocks-later = { $more ->
         [one] sblocca { $more } task non ancora approvato
        *[other] sblocca { $more } task non ancora approvati
@@ -154,7 +154,7 @@ brief-unblocks-later = { $more ->
 brief-unblocks-later-why = { $more ->
         [one] Un task aspetta questo, ma non è ancora approvato.
        *[other] { $more } task aspettano questo, ma nessuno è ancora approvato.
-    } I rettangolini accanto a «sblocca» disegnano la fila più lunga di task che si aspettano uno dopo l'altro, uno per task: il primo, pieno, è questo.
+    } I rettangolini accanto a «sblocca» disegnano la fila più lunga di task che aspettano uno dopo l'altro, al massimo otto: il primo, pieno, è questo.
 brief-cycle-why = Questo task e altri si aspettano a vicenda, quindi nessuno può partire. Togli sul tracker uno dei legami fra loro.
 
 ## What the checks behind «Off the tracker» could not look at (#932), one message a cause: what was skipped, and what may be

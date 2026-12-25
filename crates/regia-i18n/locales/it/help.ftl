@@ -2,8 +2,8 @@
 
 keys-title = Tastiera
 words-title = Glossario
-words-chain-term = Catena
-words-chain = La fila più lunga di task che aspettano uno dopo l'altro, a partire da quello che vedi. Nel brief la disegnano i rettangolini accanto a un task: uno per ogni task, e il primo, pieno, è il task che vedi.
+words-chain-term = Fila più lunga
+words-chain = I task che aspettano uno dopo l'altro, a partire da quello che vedi. Nel brief sono i rettangolini accanto a un task, al massimo otto: il primo, pieno, è il task che vedi.
 words-unblocks-term = Sblocca
 words-unblocks = Quanti task approvati aspettano quello che vedi, direttamente o attraverso un altro.
 words-moviola-term = Moviola
@@ -13,7 +13,7 @@ words-dailies = La rassegna quotidiana: che cosa è successo, poi le domande una
 words-dossier-term = Dossier
 words-dossier = La cartella di un progetto su questo computer, con le note e i report che gli agenti ci tengono.
 words-offtracker-term = Possibili dimenticanze
-words-offtracker = Ciò che l'app trova e che sembra dimenticato: un impegno scritto in una nota e senza un task, un'idea ferma da settimane, un file che sembra contenere una password. Sono indizi, e possono essere sbagliati.
+words-offtracker = Ciò che l'app trova e che sembra dimenticato: un impegno scritto in una nota e senza un task, un'idea nell'Inbox da più di una settimana, un file che sembra contenere una password o una chiave segreta. Sono indizi, e possono essere sbagliati.
 words-orchestrator-term = Orchestratore
 words-orchestrator = L'agente che ripianifica un progetto e fa partire gli altri.
 words-controller-term = Controller

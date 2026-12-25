@@ -66,7 +66,7 @@ console-resume = Resume
 console-round = Run now
 console-acting = Waiting for your answer in the system dialog…
 console-act-failed = The controller didn't respond:
-console-consent-given = On { $when } you agreed that the agents work without asking for your approval.
+console-consent-given = On { $when } you agreed that the controller's agents work without asking your permission, with access to your files, your programs and the network.
 console-consent-missing = No consent yet: you'll be asked the first time you turn it on.
 console-mode = Permission mode: what the agents may do
 console-agent = When a project has work, it starts an agent with:
@@ -198,7 +198,7 @@ console-journal-outcome = { $outcome ->
     [failed] Failed:
    *[done] Done.
 }
-console-journal-consent = You also agreed that the agents work without asking for your approval.
+console-journal-consent = You also agreed that the controller's agents work without asking your permission, with access to your files, your programs and the network.
 
 ## The sessions the app opened (#478, #439/D24): «Watch» shows the one at work, and offers no second one.
 

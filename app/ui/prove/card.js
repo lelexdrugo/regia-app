@@ -217,11 +217,19 @@ export async function cardInChrome({ ui, page, harness, m, fixture }) {
   let legendCaught = false;
   for (const language of ["it", "en"]) {
     const say = speaker(ui, language);
-    for (const { name, timeline, cards } of fixture.cases) {
+    for (const { name, timeline, cards, snapshots } of fixture.cases) {
       await fresh(`#/moviola/${name}?data=demo&lang=${language}`);
       const { model, place, at } = await story(timeline);
       const legend = legendWanted(cards).map((sign) => [sign.sign, sign.kind === "passed" ? say("moviola-legend-passed") : sign.kind === "unfinished" ? say("moviola-legend-unfinished")
         : sign.closed === null ? say("moviola-legend-found", { found: sign.found }) : say("moviola-legend-closed", { found: sign.found, closed: sign.closed })]);
+      // The decisions still open at the end of the story: the last moment's notes say them, or say there are none; a moment
+      // with no notes says neither.
+      const notes = snapshots[model.nodes.at(-1).milestone.id] ?? null;
+      const open = notes?.open_decisions ?? [];
+      const decisions = !notes ? say("moviola-notes-none") : open.length === 0 ? say("moviola-at-decisions-none") : say("moviola-at-decisions-count", { n: open.length, first: open[0] });
+      await page.waitFor(`document.querySelector(".at-date").dataset.decisions !== "loading"`, 5_000).catch(() => {});
+      const told = await page.evaluate(`[...document.querySelectorAll(".at-kv dd")].at(-1).textContent.trim()`);
+      if (!same(told, decisions)) wrong.push(`${language} ${name}: the open decisions say ${JSON.stringify(told)} for ${JSON.stringify(decisions)}`);
       const explained = await page.evaluate(LEGEND);
       if (!same(explained, legend)) wrong.push(`${language} ${name}: the legend says ${JSON.stringify(explained)} for ${JSON.stringify(legend)}`);
       if (legend.length === 4 && language === "en") {
@@ -491,8 +499,9 @@ export async function cardInChrome({ ui, page, harness, m, fixture }) {
 
   for (const [name, ok, detail] of checks) console.log(`${ok ? "ok " : "NO "} ${name}${detail ? `  → ${detail}` : ""}`);
   console.log(`negative control, the card without its health: ${caught ? "caught" : "NOT CAUGHT"} (${JSON.stringify(control)})`);
+  console.log(`negative control, the legend without its first sign: ${legendCaught ? "caught" : "NOT CAUGHT"}`);
   const newErrors = page.consoleErrors.slice(errors);
   console.log(`errors in the console: ${newErrors.length}`);
   for (const error of [...new Set(newErrors)].slice(0, 10)) console.log(`  ${error}`);
-  return checks.every(([, ok]) => ok) && caught && newErrors.length === 0;
+  return checks.every(([, ok]) => ok) && caught && legendCaught && newErrors.length === 0;
 }
