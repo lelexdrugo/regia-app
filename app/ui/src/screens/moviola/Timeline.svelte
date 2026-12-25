@@ -28,7 +28,7 @@
   import { cardOf } from "../../lib/moviola/card";
   import { type GroupsShown, type Pointed, Stage, type ViewRange } from "../../lib/moviola/stage";
   import { listText, type ListMode } from "../../lib/moviola/listbox";
-  import { day, dayKey, HEALTH_ID, KIND_ID, LANE_ID, laneName, signWords, stateWords, timecode } from "../../lib/moviola/text";
+  import { day, dayKey, HEALTH_ID, KIND_ID, laneName, laneState, signWords, stateWords, timecode } from "../../lib/moviola/text";
   import type { MoviolaSource, Snapshot } from "../../lib/moviola/types";
   import { href } from "../../lib/route";
   import AtDate, { type Decisions } from "./AtDate.svelte";
@@ -250,7 +250,7 @@
       day: (at) => day(catalog, at),
       timecode: (at) => timecode(catalog, at),
       laneName: (lane) => laneName(catalog, model, lane),
-      laneStatus: (lane) => catalog.message(LANE_ID[lane.status]),
+      laneStatus: (lane) => laneState(catalog, model, lane),
     };
   }
 

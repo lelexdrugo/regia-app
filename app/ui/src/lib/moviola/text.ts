@@ -63,6 +63,12 @@ export function stateWords(strings: Catalog, status: DirectionStatus | null): st
   return strings.message(status === null ? "moviola-direction-undeclared" : LANE_ID[status]);
 }
 
+/** The state of a lane, the same on the stage, in the filters, in the directions and on the card (#618): the main line is
+ * always active, a lane with no record says that nobody declared its state. */
+export function laneState(strings: Catalog, model: Model, lane: Lane): string {
+  return stateWords(strings, lane.recorded || lane.id === model.timeline.main_direction ? lane.status : null);
+}
+
 /** The prototype's L0 (`disegnaL0`): the projects with a story first, then the rest, each group in the core's order. */
 export function portfolioOrder(projects: readonly ProjectSummary[]): ProjectSummary[] {
   return [...projects].sort((a, b) => Number(a.milestones === 0) - Number(b.milestones === 0));

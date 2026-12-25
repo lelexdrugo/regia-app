@@ -7,7 +7,7 @@
   // between them keeps the names a screen reader reads in words, not glued (#490, seen in the tree of UI Automation).
   import type { Catalog } from "../../lib/i18n";
   import { type LaneCard, laneCards, type Model } from "../../lib/moviola/model";
-  import { LANE_ID, laneName, timecode } from "../../lib/moviola/text";
+  import { laneName, laneState, timecode } from "../../lib/moviola/text";
 
   interface Props {
     strings: Catalog;
@@ -57,7 +57,7 @@
               <span class="lane-name" data-raw>{lane.title ?? lane.id}</span>
             {/if}
             <span class="sr">,&nbsp;</span>
-            <span class="pill neutral">{strings.message(LANE_ID[lane.status])}</span>
+            <span class="pill neutral">{laneState(strings, model, lane)}</span>
           </button>
           <span class="sr">,&nbsp;</span>
           <p class="lane-facts faint">
