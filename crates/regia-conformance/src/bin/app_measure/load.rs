@@ -1,5 +1,5 @@
-//! How busy the machine was around a series: the processor's load just before and just after it, when none of the app's
-//! processes run, and the builds seen at any point of it.
+//! How busy others kept the machine around a series: the processor's load just before and just after it, when none of
+//! the app's processes run, and the builds seen at any point of it.
 
 use std::collections::BTreeSet;
 use std::fmt;
@@ -13,6 +13,22 @@ const BUSY_PERCENT: f64 = 20.0;
 
 const SAMPLE: Duration = Duration::from_millis(1500);
 
+/// How many samples a reading may take. The system goes on working for a few seconds after an app and its webview end,
+/// and that work is this tool's own: it fades, while a busy machine stays busy.
+const SAMPLES: usize = 5;
+
+/// The load others put on the processor: the first of a few samples in a row that is quiet, or the lowest of them.
+fn settled(mut sample: impl FnMut() -> Option<f64>) -> Option<f64> {
+    let mut lowest = f64::INFINITY;
+    for _ in 0..SAMPLES {
+        lowest = lowest.min(sample()?);
+        if lowest <= BUSY_PERCENT {
+            break;
+        }
+    }
+    Some(lowest)
+}
+
 pub struct Load {
     before: Option<f64>,
     after: Option<f64>,
@@ -22,7 +38,7 @@ pub struct Load {
 impl Load {
     pub fn start() -> Load {
         let mut load = Load {
-            before: system::processor_load(SAMPLE),
+            before: settled(|| system::processor_load(SAMPLE)),
             after: None,
             builds: BTreeSet::new(),
         };
@@ -36,7 +52,7 @@ impl Load {
     }
 
     pub fn end(mut self) -> Load {
-        self.after = system::processor_load(SAMPLE);
+        self.after = settled(|| system::processor_load(SAMPLE));
         self.look();
         self
     }
@@ -86,6 +102,24 @@ mod tests {
             after,
             builds: builds.iter().map(|name| (*name).to_owned()).collect(),
         }
+    }
+
+    /// What the app leaves behind fades, and is not the machine's load; a load that stays is.
+    #[test]
+    fn a_tail_is_not_a_busy_machine() {
+        let read = |samples: &[Option<f64>]| {
+            let mut left = samples.iter();
+            let load = settled(|| *left.next().expect("no more samples than there are"));
+            (load, left.len())
+        };
+        assert_eq!(
+            read(&[Some(48.0), Some(31.0), Some(4.0), Some(90.0)]),
+            (Some(4.0), 1)
+        );
+        assert_eq!(read(&[Some(3.0), Some(90.0)]), (Some(3.0), 1));
+        let busy = [70.0, 45.0, 52.0, 61.0, 80.0].map(Some);
+        assert_eq!(read(&busy), (Some(45.0), 0));
+        assert_eq!(read(&[Some(48.0), None]), (None, 0));
     }
 
     #[test]

@@ -62,9 +62,8 @@ pub fn start() {
 }
 
 /// In the first answer the page waits for: the ballast and the delay a sanity check asked for. The delay holds the time
-/// the ballast takes to be written, so the page is late by what was asked and no more. It is not at the start of
-/// `main`: on Windows a process that sleeps before it has a window then starts slower too, by some hundred
-/// milliseconds, and the amount would not be a known one.
+/// the ballast takes to be written, so the page is late by what was asked and no more. It is here and not at the start
+/// of `main`, so that the process, its window and its webview start as they do in any launch.
 pub fn slow_page() {
     let late = Instant::now() + Duration::from_millis(handicap("MEASURE_SLOW_PAGE_MS"));
     let bytes = handicap("MEASURE_BALLAST_MB") * 1_000_000;
@@ -76,8 +75,8 @@ pub fn slow_page() {
     std::thread::sleep(late.saturating_duration_since(Instant::now()));
 }
 
-/// Once the brief is read, before the page has it: the delay a sanity check asked for. Before the read it would slow the
-/// read too, for the same reason.
+/// Once the brief is read, before the page has it: the delay a sanity check asked for. The read itself is as in any
+/// launch.
 pub fn slow_brief() {
     std::thread::sleep(Duration::from_millis(handicap("MEASURE_SLOW_BRIEF_MS")));
 }

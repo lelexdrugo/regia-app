@@ -1,6 +1,6 @@
 //! `app-measure` on what needs no window: the sizes of the packages in a folder (T4) and the start of a command line
-//! (T7). T7's stand-in lives for a time this test chooses, so the tool is checked against a known answer, as its
-//! `--sanity` checks the app's. The launches of the app are checked by that option, by hand and in the CI's `measure`
+//! (T7). T7's stand-in is the tool itself, which lives for a time this test chooses: a known answer, as `--sanity` has
+//! one for the app. The launches of the app are checked by that option, by hand and in the CI's `measure`
 //! job: they need the app built in release.
 
 use std::fs;
@@ -107,17 +107,10 @@ fn the_packages_are_judged_by_their_size_alone() {
 /// end. With other counts than the method's it is no reference, whatever the machine is doing.
 #[test]
 fn a_command_line_of_a_known_length_measures_that_length() {
-    let dir = folder("command-line");
-    let (beat, ready) = (dir.join("beat"), dir.join("ready"));
     let output = tool(
-        &["--only", "T7", "--runs", "3", "--cli", PROBE],
-        &dir,
-        &[
-            ("REGIA_PROBE_MODE", "tree"),
-            ("REGIA_PROBE_LIFE_MS", "400"),
-            ("REGIA_PROBE_BEAT", &beat.display().to_string()),
-            ("REGIA_PROBE_READY", &ready.display().to_string()),
-        ],
+        &["--only", "T7", "--runs", "3", "--cli", TOOL],
+        &folder("command-line"),
+        &[("REGIA_MEASURE_STAND_IN_MS", "400")],
     );
     assert!(output.status.success(), "{:?}", output.status);
     let rows = rows(&output);

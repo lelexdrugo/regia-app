@@ -326,18 +326,46 @@ fn sum(family: &[Member]) -> Result<Footprint, String> {
     Ok(footprint)
 }
 
-/// T7's one run: from the start of the process to its end, in milliseconds.
-pub fn launch_cli(cli: &Path) -> Result<f64, String> {
+/// T7's one run: from the start of the process to its end, in milliseconds, as a shell starts it.
+#[cfg(not(windows))]
+pub fn time_cli(cli: &Path) -> Result<f64, String> {
+    let began = Instant::now();
+    check_cli(cli)?;
+    Ok(began.elapsed().as_secs_f64() * 1000.0)
+}
+
+/// T7's one run: from the start of the process to its end, in milliseconds, as a shell starts it. Not through
+/// [`check_cli`]: on Windows a run that `regia-exec` holds together (created suspended, put in a job, its threads
+/// listed) costs some forty milliseconds more than the program, nearly the whole threshold.
+#[cfg(windows)]
+pub fn time_cli(cli: &Path) -> Result<f64, String> {
+    static CHILDREN: std::sync::OnceLock<Option<system::Children>> = std::sync::OnceLock::new();
+    let children = CHILDREN
+        .get_or_init(system::Children::count)
+        .as_ref()
+        .ok_or("the system does not count this process's children")?;
+    let began = Instant::now();
+    regia_exec::harness::spawn_background(cli, &["--version"], &[])
+        .map_err(|error| format!("the command line did not start: {error}"))?;
+    while children.running().is_some_and(|running| running > 0) {
+        if began.elapsed() > LIMIT {
+            return Err("the command line did not end".to_owned());
+        }
+        std::thread::sleep(Duration::from_micros(200));
+    }
+    Ok(began.elapsed().as_secs_f64() * 1000.0)
+}
+
+/// The command line answers: once, before it is timed, and warm from then on.
+pub fn check_cli(cli: &Path) -> Result<(), String> {
     let folder = regia_exec::neutral_folder();
     let launch = regia_exec::harness::launch(cli, &["--version".to_owned()], &folder);
-    let began = Instant::now();
     let status = regia_exec::harness::start(launch)
         .and_then(regia_exec::harness::Running::finish)
         .map_err(|error| format!("the command line did not run: {error}"))?;
-    let ms = began.elapsed().as_secs_f64() * 1000.0;
     status
         .success()
-        .then_some(ms)
+        .then_some(())
         .ok_or(format!("the command line ended with {status}"))
 }
 
