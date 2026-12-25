@@ -996,8 +996,11 @@ fn second_phase(
     serde_json::from_str(line.1.trim()).expect("the answer is JSON")
 }
 
-/// The causes of `answer` and, for each, its places as `(project, the start of what the source said)`.
-fn causes(answer: &Value) -> Vec<(&str, Vec<(Option<&str>, Option<&str>)>)> {
+/// Where a cause was met: the project, and what the source said.
+type Places<'a> = Vec<(Option<&'a str>, Option<&'a str>)>;
+
+/// The causes of `answer`, each with its places.
+fn causes(answer: &Value) -> Vec<(&str, Places<'_>)> {
     answer["unchecked"]
         .as_array()
         .unwrap()
@@ -1100,30 +1103,29 @@ fn what_did_not_run_reaches_the_app_s_second_phase_by_its_cause() {
         "no app of agents, nothing to say: {no_app}"
     );
 
-    let one = |answer: &Value, cause: &str, place: Option<&str>, said: Option<&str>| {
+    let one = |answer: &Value, cause: &str, place: Option<&str>, said: &str| {
         let found = causes(answer);
         assert_eq!(found.len(), 1, "{cause}: one cause: {answer}");
         assert_eq!(found[0].0, cause, "{answer}");
         assert_eq!(found[0].1.len(), 1, "{cause}: one place: {answer}");
         let (at, reason) = found[0].1[0];
         assert_eq!(at, place, "{answer}");
-        match said {
-            Some(said) => assert!(reason.unwrap().contains(said), "{answer}"),
-            None => assert_eq!(reason, None, "{answer}"),
-        }
+        let reason = reason.unwrap_or_else(|| panic!("{cause}: no reason: {answer}"));
+        assert!(!reason.is_empty() && reason.contains(said), "{answer}");
     };
-    one(&app, "host", None, Some("runtime_unavailable"));
-    one(&git, "git", None, Some("git not found"));
-    one(&git_one, "git", Some(project), None);
+    one(&app, "host", None, "runtime_unavailable");
+    one(&git, "git", None, "git not found");
+    // Git's own words come from the dossier's warning, which the checks do not have.
+    one(&git_one, "git", Some(project), "gitfile");
     one(
         &thresholds,
         "thresholds",
         None,
-        Some(regia_store::USER_THRESHOLDS_FILE),
+        regia_store::USER_THRESHOLDS_FILE,
     );
-    one(&checks, "checks", None, Some(""));
-    one(&closed, "closed_tasks", None, Some(""));
-    one(&reservations, "reservations", None, Some(""));
+    one(&checks, "checks", None, "");
+    one(&closed, "closed_tasks", None, "");
+    one(&reservations, "reservations", None, "");
 
     let found = |answer: &Value| answer["found"].as_u64().unwrap();
     assert!(found(&none) > 0, "the case has findings: {none}");

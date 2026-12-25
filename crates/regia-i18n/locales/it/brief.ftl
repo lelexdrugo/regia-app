@@ -115,8 +115,8 @@ brief-controller-budget-since = Sconosciuto dal { $when }.
 brief-controller-open = Da aprire a mano, oggi:
 brief-controller-resume = Fermata, da riprendere a mano:
 brief-controller-held-next = { $dated ->
-        [no] La chat di prima è ancora aperta in Orca.
-       *[yes] La chat di prima ({ $when }) è ancora aperta in Orca.
+        [no] La chat di prima è ancora aperta: manca il suo file di chiusura.
+       *[yes] La chat di prima ({ $when }) è ancora aperta: manca il suo file di chiusura.
     } Chiudi quella, poi avvia tu quella di oggi: da sola non si apre.
 brief-controller-held-link = Avviala dalle impostazioni
 brief-why = Perché

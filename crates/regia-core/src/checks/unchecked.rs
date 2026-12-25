@@ -53,7 +53,6 @@ impl Unchecked {
         project: Option<&str>,
         reason: Option<&str>,
     ) {
-        let line = |text: &str| Some(normalize_title(text).text).filter(|text| !text.is_empty());
         let place = UncheckedPlace {
             project: project.and_then(line),
             reason: reason.and_then(line),
@@ -73,6 +72,22 @@ impl Unchecked {
             list[at].places.push(place);
         }
     }
+
+    /// Gives `reason` to the place of `project` that `cause` left without one in `list`: what another read of the same
+    /// source heard from it.
+    pub fn explain(list: &mut [Unchecked], cause: UncheckedCause, project: &str, reason: &str) {
+        let project = line(project);
+        list.iter_mut()
+            .filter(|entry| entry.cause == cause)
+            .flat_map(|entry| entry.places.iter_mut())
+            .filter(|place| place.reason.is_none() && place.project == project)
+            .for_each(|place| place.reason = line(reason));
+    }
+}
+
+/// A text on one line, capped, nothing hidden; none when it says nothing.
+fn line(text: &str) -> Option<String> {
+    Some(normalize_title(text).text).filter(|text| !text.is_empty())
 }
 
 #[cfg(test)]
@@ -100,6 +115,18 @@ mod tests {
                 {"cause": "host", "places": [{"project": null, "reason": "no answer‹U+202E›"}]},
                 {"cause": "closed_tasks", "places": []},
             ])
+        );
+        Unchecked::explain(&mut list, UncheckedCause::Git, "alpha", "no\nrepo");
+        Unchecked::explain(&mut list, UncheckedCause::Git, "beta", "another");
+        let reasons: Vec<Option<&str>> = list[0]
+            .places
+            .iter()
+            .map(|place| place.reason.as_deref())
+            .collect();
+        assert_eq!(
+            reasons,
+            [Some("no repo"), Some("fatal")],
+            "only the one without"
         );
     }
 }

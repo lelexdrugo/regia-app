@@ -254,7 +254,7 @@
     "thresholds": { "cause": "thresholds", "places": [{ "project": null, "reason": "thresholds.toml does not read (line 4: expected a number): the defaults apply" }] },
     "checks": { "cause": "checks", "places": [{ "project": null, "reason": "gh exited with 1: HTTP 502 from api.github.example.invalid" }] },
     "host": { "cause": "host", "places": [{ "project": null, "reason": "orca worker-list: did not finish within 8 s" }] },
-    "git": { "cause": "git", "places": [{ "project": "archive", "reason": null }, { "project": "notes", "reason": "fatal: bad object 41c02e7" }] },
+    "git": { "cause": "git", "places": [{ "project": "archive", "reason": "fatal: invalid gitfile format: /home/someone/projects/archive/.git" }, { "project": "notes", "reason": "fatal: bad object 41c02e7" }] },
     "closed_tasks": { "cause": "closed_tasks", "places": [{ "project": null, "reason": "gh exited with 1: <img src=x onerror=\"window.__pwned=1\"> <script>window.__pwned=1</script>" }] },
     "reservations": { "cause": "reservations", "places": [{ "project": "historical-photo-archive-of-the-north-east-territorial-section-with-a-very-long-name", "reason": "the state database is locked by another process, C:\\Users\\someone\\workspaces\\historical-photo-archive-of-the-north-east-territorial-section-with-a-very-long-name\\regia.db" }] }
   },

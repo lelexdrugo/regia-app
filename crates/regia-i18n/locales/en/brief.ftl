@@ -117,8 +117,8 @@ brief-controller-budget-since = Unknown since { $when }.
 brief-controller-open = To open by hand today:
 brief-controller-resume = Stopped, to resume by hand:
 brief-controller-held-next = { $dated ->
-        [no] The chat before it is still open in Orca.
-       *[yes] The chat before it ({ $when }) is still open in Orca.
+        [no] The chat before it is still open: its closing file is missing.
+       *[yes] The chat before it ({ $when }) is still open: its closing file is missing.
     } Close that one, then start today's yourself: it won't open on its own.
 brief-controller-held-link = Start it from the settings
 brief-why = Why

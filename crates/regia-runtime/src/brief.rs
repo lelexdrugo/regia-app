@@ -267,6 +267,19 @@ impl MachineReader {
                 .join()
                 .map(|warnings| warnings.into_iter().map(dossier_warning).collect())
                 .unwrap_or_default();
+            // The checks know that git did not read a dossier; what it said is in that dossier's own warning.
+            for warning in &sections.dossier {
+                let unread = matches!(
+                    warning.problem,
+                    DossierProblem::GitFailed | DossierProblem::NotARepo
+                );
+                if let (true, None, Some(project), Some(detail)) =
+                    (unread, &warning.repo, &warning.project, &warning.detail)
+                {
+                    let cause = UncheckedCause::Git;
+                    Unchecked::explain(&mut sections.unchecked, cause, project, detail);
+                }
+            }
             sections.standup = home().and_then(|home| last_standup(&home));
             (sections, notes)
         })
