@@ -69,6 +69,7 @@ The whole output of both commands. It holds times, sizes, the names of the packa
 - It only reads the tracker. The app runs with a state and a configuration of its own, under `target/`, so its controller is off and your own settings are not touched.
 - Each launch of the app asks GitHub for a newer release, as the app always does. Without an account GitHub answers 60 times an hour, so after a few runs that check fails. It changes none of the times.
 - A page counts as «there» when it is in the page's document, not when it is painted on the screen. A covered window paints nothing, and its times are still right.
+- On Windows, T1 and T2 hold the way the tool starts the app, which keeps its processes together so as to end them all: forty milliseconds at most. They err on the slow side. T7 is started as a shell starts it.
 - On T3, the memory is what each system calls the memory of a process alone: Private Bytes on Windows, `phys_footprint` on macOS, PSS on Linux, added over the app and its webview's processes.
 - The build for measuring leaves out one thing the app does once a minute, the reading of the host app's finished tabs, since that reading can close them.
 - Never give that build to anyone: rebuild without `--features measure`, or install a package. The packages never have the feature.

@@ -14,6 +14,8 @@ mod windows;
 #[cfg(windows)]
 use windows as own;
 
+#[cfg(windows)]
+pub use own::Children;
 pub use own::{MEMORY, machine, memory, window_shown};
 
 /// A process as the system lists it.

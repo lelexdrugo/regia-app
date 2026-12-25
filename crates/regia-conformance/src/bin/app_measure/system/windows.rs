@@ -6,11 +6,15 @@ use windows_sys::Win32::Foundation::{ERROR_SUCCESS, FILETIME, HWND, INVALID_HAND
 use windows_sys::Win32::System::Diagnostics::ToolHelp::{
     CreateToolhelp32Snapshot, PROCESSENTRY32W, Process32FirstW, Process32NextW, TH32CS_SNAPPROCESS,
 };
+use windows_sys::Win32::System::JobObjects::{
+    AssignProcessToJobObject, CreateJobObjectW, JOBOBJECT_BASIC_ACCOUNTING_INFORMATION,
+    JobObjectBasicAccountingInformation, QueryInformationJobObject,
+};
 use windows_sys::Win32::System::ProcessStatus::{GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS_EX};
 use windows_sys::Win32::System::Registry::{HKEY_LOCAL_MACHINE, RRF_RT_REG_SZ, RegGetValueW};
 use windows_sys::Win32::System::SystemInformation::{GlobalMemoryStatusEx, MEMORYSTATUSEX};
 use windows_sys::Win32::System::Threading::{
-    GetExitCodeProcess, GetProcessTimes, GetSystemTimes, OpenProcess,
+    GetCurrentProcess, GetExitCodeProcess, GetProcessTimes, GetSystemTimes, OpenProcess,
     PROCESS_QUERY_LIMITED_INFORMATION,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
@@ -103,6 +107,41 @@ pub fn memory(pid: u32) -> Option<u64> {
     let read =
         unsafe { GetProcessMemoryInfo(process.as_raw_handle(), (&raw mut counters).cast(), size) };
     (read != 0).then_some(counters.PrivateUsage as u64)
+}
+
+/// This process and what it starts from now on, counted by the system in a job of its own: whether a child still runs is
+/// one call, with no search through the machine's processes.
+pub struct Children(OwnedHandle);
+
+impl Children {
+    pub fn count() -> Option<Children> {
+        // SAFETY: the job's handle is owned from its creation, and the process's is the pseudo handle of this one.
+        unsafe {
+            let raw = CreateJobObjectW(std::ptr::null(), std::ptr::null());
+            if raw.is_null() {
+                return None;
+            }
+            let job = OwnedHandle::from_raw_handle(raw);
+            (AssignProcessToJobObject(job.as_raw_handle(), GetCurrentProcess()) != 0)
+                .then_some(Children(job))
+        }
+    }
+
+    /// How many run now, this process left out.
+    pub fn running(&self) -> Option<u32> {
+        let mut info = JOBOBJECT_BASIC_ACCOUNTING_INFORMATION::default();
+        // SAFETY: the job is open and owned by `self`, and the struct is the one this class fills, with its size.
+        let read = unsafe {
+            QueryInformationJobObject(
+                self.0.as_raw_handle(),
+                JobObjectBasicAccountingInformation,
+                (&raw mut info).cast(),
+                size_of::<JOBOBJECT_BASIC_ACCOUNTING_INFORMATION>() as u32,
+                std::ptr::null_mut(),
+            )
+        };
+        (read != 0).then(|| info.ActiveProcesses.saturating_sub(1))
+    }
 }
 
 /// Busy and total time of every processor since the start.

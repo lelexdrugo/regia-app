@@ -33,7 +33,7 @@ use std::time::Duration;
 
 use serde::Deserialize;
 
-use app::{Bench, CALL, Tracker, launch_cli};
+use app::{Bench, CALL, Tracker, check_cli, time_cli};
 use load::Load;
 use numbers::{mb, median, spread};
 use table::{Row, Verdict, judge};
@@ -373,9 +373,9 @@ impl Session {
         if self.options.asks("T7") {
             let what = "`regia --version`, start to end";
             rows.push(
-                match self.cli().and_then(|cli| launch_cli(&cli).map(|_| cli)) {
+                match self.cli().and_then(|cli| check_cli(&cli).map(|()| cli)) {
                     Ok(cli) => {
-                        self.timed("T7", what, &self.targets.t7, &[], &mut || launch_cli(&cli))
+                        self.timed("T7", what, &self.targets.t7, &[], &mut || time_cli(&cli))
                     }
                     Err(why) => Row::missing(
                         "T7",
@@ -603,9 +603,21 @@ fn run(options: Options) -> Result<ExitCode, String> {
     })
 }
 
+/// In this tool's own test of T7 it is also the command line that is timed: asked for its version with this variable
+/// set, it lives that many milliseconds and ends.
+fn stand_in() -> Option<u64> {
+    let asked = std::env::args().skip(1).eq(["--version".to_owned()]);
+    let ms = std::env::var(regia_identity::env_var("MEASURE_STAND_IN_MS")).ok()?;
+    ms.parse().ok().filter(|_| asked)
+}
+
 /// 0 when everything asked for was measured; 1 when a reference missed its threshold or the sanity check failed; 2
 /// when something could not be measured, or on an option that does not read.
 fn main() -> ExitCode {
+    if let Some(ms) = stand_in() {
+        std::thread::sleep(Duration::from_millis(ms));
+        return ExitCode::SUCCESS;
+    }
     let args = std::env::args().skip(1);
     if args.len() == 0 || std::env::args().any(|arg| arg == "--help") {
         println!("{USAGE}");
