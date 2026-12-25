@@ -286,7 +286,7 @@ mod console_views {
         /// The agent of the controller at work, the one it started with: the settings may name another by now (#954).
         /// `null` when none is at work; a round asked for, or one that ends before a stop, is at work.
         pub agent: Option<AgentView>,
-        /// The agent the settings give now, which the next start takes: `null` when the controller at work has it
+        /// The agent the settings give now, which the next start takes: `null` when the controller is on with it
         /// already, and when the settings do not read.
         pub next_agent: Option<AgentView>,
     }

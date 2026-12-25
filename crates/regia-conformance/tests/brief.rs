@@ -1131,8 +1131,8 @@ fn why_git_did_not_read_reaches_the_app_only_when_it_is_known() {
     let project = regia_core::checks::out_of_scope_project();
     let quiet = json!({"worker_list": [{"scope": {"source": "all"}, "workers": [], "page": {"hasMore": false}}]});
     let quiet = &quiet;
-    let (never, emptied) = (Outside::new("why-never"), Outside::new("why-emptied"));
-    let (never, emptied) = (&never, &emptied);
+    let outside = ["why-never", "why-emptied", "why-above"].map(Outside::new);
+    let [never, emptied, above] = &outside;
     let runs = std::thread::scope(|scope| {
         [
             scope.spawn(|| {
@@ -1171,8 +1171,8 @@ fn why_git_did_not_read_reaches_the_app_only_when_it_is_known() {
                     vec![agents_app(state, quiet)]
                 })
             }),
-            // The same content missing where no remote promised it, and a file where the repo was: git fails, and why is
-            // not one of those.
+            // The same content missing where a remote says it promises nothing; a file where the repo was, in the folder and
+            // in the one above it: git fails, and why is not one of those.
             scope.spawn(|| {
                 second_phase("why-lost", |state, dossier, _| {
                     let before = state_twice(dossier);
@@ -1185,6 +1185,15 @@ fn why_git_did_not_read_reaches_the_app_only_when_it_is_known() {
                     writable.set_readonly(false);
                     fs::set_permissions(&object, writable).unwrap();
                     fs::remove_file(object).unwrap();
+                    git(dossier, &["config", "remote.origin.promisor", "false"]);
+                    vec![agents_app(state, quiet)]
+                })
+            }),
+            scope.spawn(|| {
+                second_phase("why-above", |state, dossier, answers| {
+                    let moved = above.dossier("why-above", dossier, answers);
+                    fs::remove_dir_all(moved.join(".git")).unwrap();
+                    fs::write(above.0.join(".git"), "no repo here").unwrap();
                     vec![agents_app(state, quiet)]
                 })
             }),
@@ -1227,13 +1236,14 @@ fn why_git_did_not_read_reaches_the_app_only_when_it_is_known() {
             (Some(project), Some("remote_silent")),
             (Some(project), None),
             (Some(project), None),
+            (Some(project), None),
         ],
         "{found:?}"
     );
     for language in [regia_i18n::Language::En, regia_i18n::Language::It] {
         let catalog = regia_i18n::Catalog::new(language);
         let say = |id: &str| {
-            let text = catalog.message(id);
+            let text = catalog.message_with(id, "n", "1");
             assert_ne!(text, id, "{language:?} has no sentence for {id}");
             text
         };

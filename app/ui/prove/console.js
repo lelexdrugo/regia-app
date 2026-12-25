@@ -203,9 +203,9 @@ function places(page, feed, say) {
  * what makes the new one take effect: each on its own line, and no other. */
 function agentsSaid(page, { state, agent, next_agent: next }, say) {
   const named = (of) => [of.service, of.model, of.effort].filter(Boolean).join(" · ");
-  const changed = agent !== null && next !== null && state === "on";
+  const changed = next !== null && state === "on";
   return same(page.agents, [
-    ...(agent ? [["now", `${say("console-agent")} ${named(agent)}`]] : []),
+    ...(agent ? [["now", `${say(state === "on" ? "console-agent" : "console-agent-round")} ${named(agent)}`]] : []),
     ...(next ? [["next", `${changed ? say("console-agent-chosen") : say("console-agent-next", { state })} ${named(next)}`]] : []),
     ...(changed ? [["how", say("console-agent-apply")]] : []),
   ], "the agents");

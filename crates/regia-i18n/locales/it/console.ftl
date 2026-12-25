@@ -70,6 +70,7 @@ console-consent-given = Il { $when } hai accettato che gli agenti del controller
 console-consent-missing = Nessun consenso per ora: ti verrà chiesto alla prima accensione.
 console-mode = Modalità dei permessi: che cosa possono fare gli agenti
 console-agent = Quando un progetto ha del lavoro, fa partire un agente con:
+console-agent-round = Il giro in corso usa:
 console-agent-chosen = Nelle impostazioni ora c'è un altro agente, che il controller non usa ancora:
 console-agent-apply = Perché il cambio abbia effetto, ferma il controller e riaccendilo.
 console-agent-next = { $state ->

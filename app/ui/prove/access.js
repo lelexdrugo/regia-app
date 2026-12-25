@@ -443,7 +443,7 @@ export const access = {
     }
     const openTree = await tree(page);
     check("the brief: what to do is read, and what git said is in a closed disclosure that Enter opens",
-      holds(closedTree, en["brief-unchecked-git-not-a-repo"]) && gitSaid?.expanded === false && !holds(closedTree, "fatal:") && openTree.find(theDetail)?.expanded === true && holds(openTree, "fatal:"),
+      holds(closedTree, speaker(ui, "en")("brief-unchecked-git-not-a-repo", { n: 2 })) && gitSaid?.expanded === false && !holds(closedTree, "fatal:") && openTree.find(theDetail)?.expanded === true && holds(openTree, "fatal:"),
       `${gitSaid?.name}: ${gitSaid?.expanded}, then ${openTree.find(theDetail)?.expanded}`);
     await open(page, harness, "#/console?data=demo&agent=changed&lang=en");
     const spokenLines = (await tree(page)).filter((node) => node.role === "StaticText").map((node) => node.name.trim());

@@ -526,8 +526,8 @@ fn every_start_of_the_controller_takes_the_agent_chosen_by_then() {
     if shown.round {
         assert_eq!(
             (shown.state, shown.agent, shown.next_agent),
-            (ControllerStateView::Off, first.clone(), None),
-            "a round asked for, with its own agent"
+            (ControllerStateView::Off, first.clone(), first.clone()),
+            "a round asked for, with its own agent, and off after it"
         );
     }
     assert!(host.idle(Duration::from_secs(5)));

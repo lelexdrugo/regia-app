@@ -70,6 +70,7 @@ console-consent-given = On { $when } you agreed that the controller's agents wor
 console-consent-missing = No consent yet: you'll be asked the first time you turn it on.
 console-mode = Permission mode: what the agents may do
 console-agent = When a project has work, it starts an agent with:
+console-agent-round = The run in progress uses:
 console-agent-chosen = The settings now name another agent, which the controller isn't using yet:
 console-agent-apply = To make the change take effect, stop the controller and turn it on again.
 console-agent-next = { $state ->

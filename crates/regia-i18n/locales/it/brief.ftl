@@ -173,10 +173,17 @@ brief-unchecked-again = Ricontrollo…
 brief-unchecked-still = Ricontrollato alle { $when }: ancora incompleto.
 
 ## Why git did not read, when it is one the person can do something about (#954): what to do, under the sentence of the cause.
-## The projects it holds for, one or more, are named above it. What git said stays in the closed details.
+## The projects it holds for, `$n` of them, are named above it. What git said stays in the closed details.
 
-brief-unchecked-git-program-missing = Git non è su questo computer, o l'app non lo trova. Installalo da git-scm.com, poi premi Riprova.
-brief-unchecked-git-program-unconfirmed = L'app non avvia Git finché non confermi che è il programma che ti aspetti. Non l'hai ancora fatto, oppure Git è cambiato da allora, per esempio con un aggiornamento. Confermalo, poi torna al brief.
-brief-unchecked-git-not-a-repo = La cartella del progetto non è un repository Git, quindi Git non tiene la cronologia dei suoi file. Se lo era, ripristinala dalla sua copia online. Se non lo è mai stata, apri un terminale nella cartella e scrivi «git init». Poi premi Riprova.
-brief-unchecked-git-remote-silent = Su questo computer c'è solo una parte della cronologia del progetto: Git ha chiesto il resto al repository online e non l'ha avuto. Controlla la connessione, e di poter ancora aprire quel repository, poi premi Riprova.
+brief-unchecked-git-program-missing = Il motivo: Git non è su questo computer, o l'app non lo trova. Installalo da git-scm.com, poi premi Riprova.
+brief-unchecked-git-program-unconfirmed = Il motivo: l'app non avvia Git finché non confermi che è il programma che ti aspetti. Non l'hai ancora fatto, oppure Git è cambiato da allora, per esempio con un aggiornamento. Confermalo, poi torna qui.
+brief-unchecked-git-programs = Apri Impostazioni › Programmi
+brief-unchecked-git-not-a-repo = { $n ->
+        [one] Il motivo: la cartella di questo progetto non è un repository Git, quindi Git non tiene la cronologia dei suoi file. Se lo era, ripristinala dalla sua copia online. Se non lo è mai stata, apri un terminale nella cartella e scrivi «git init»: i file restano come sono. Poi premi Riprova.
+       *[other] Il motivo: le cartelle di questi progetti non sono repository Git, quindi Git non tiene la cronologia dei loro file. Per ciascuna: se lo era, ripristinala dalla sua copia online; se non lo è mai stata, apri un terminale nella cartella e scrivi «git init», e i file restano come sono. Poi premi Riprova.
+    }
+brief-unchecked-git-remote-silent = { $n ->
+        [one] Il motivo: su questo computer c'è solo una parte della cronologia di questo progetto. Git ha chiesto il resto al suo repository online e non l'ha avuto. Controlla la connessione, e di poter ancora aprire quel repository, poi premi Riprova.
+       *[other] Il motivo: su questo computer c'è solo una parte della cronologia di questi progetti. Git ha chiesto il resto ai loro repository online e non l'ha avuto. Controlla la connessione, e di poter ancora aprire quei repository, poi premi Riprova.
+    }
 brief-unchecked-details = Dettagli tecnici

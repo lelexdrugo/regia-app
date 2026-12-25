@@ -21,6 +21,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
+use std::time::Duration;
 
 use jiff::{SignedDuration, Timestamp};
 use regia_core::checks::{
@@ -33,7 +34,7 @@ use regia_core::{
     V1Error, project_field_name, project_of_labels,
 };
 use regia_exec::{Args, DossierPath, ExecError, GitRef, Limits, Pin, Program, Text, confirmed};
-use regia_git::{Git, LOCAL_TIMEOUT, Unlisted, is_repo};
+use regia_git::{Git, Unlisted};
 use regia_github::GhTracker;
 use regia_store::{LeaseEntry, USER_THRESHOLDS_FILE, ViewField, user_thresholds};
 use serde_json::Value;
@@ -246,38 +247,58 @@ fn startable_git() -> Result<Git, (Option<UncheckedWhy>, String)> {
         })
 }
 
-/// Whether `folder` still has a repo of its own, for a git that did not find one: a `.git` that links to a repo
-/// elsewhere, which only git can judge, or a folder with all that git looks for in one. Without any of the three git
-/// takes it for no repo, whatever else is left in it.
-fn has_repo(folder: &Path) -> bool {
+/// The deadline of a question asked only to say why another call of git failed.
+const WHY_TIMEOUT: Duration = Duration::from_secs(5);
+
+/// Git's exit code and answer to `args` in `folder`, asked only to say why another call failed: from this computer
+/// alone, never from a remote. `None` when git did not run or did not end.
+fn asked_why(folder: &Path, args: Args) -> Option<(i32, String)> {
+    let run = Pin::resolve(Program::Git)
+        .ok()?
+        .launch(args, folder)
+        .env("GIT_NO_LAZY_FETCH", "1")
+        .limits(Limits {
+            timeout: WHY_TIMEOUT,
+            ..Limits::default()
+        });
+    let output = run.run().ok()?;
+    let said = String::from_utf8_lossy(&output.stdout).into_owned();
+    Some((output.status.code()?, said))
+}
+
+/// Whether git gave nothing of `folder` because it is no repo, as far as that is certain: the folder has no `.git`, or
+/// one without what git looks for in it; no folder above has one, which git may have refused; and git itself, which ran
+/// and ended, says no. A `.git` that links to a repo elsewhere, or that cannot be looked at, is for git alone to judge.
+fn no_repo(folder: &Path) -> bool {
+    let absent = |path: &Path| {
+        path.symlink_metadata()
+            .is_err_and(|error| error.kind() == std::io::ErrorKind::NotFound)
+    };
+    let Ok(folder) = std::fs::canonicalize(folder) else {
+        return false;
+    };
     let git = folder.join(".git");
-    let entry = |name: &&str| git.join(name).symlink_metadata().is_ok();
-    is_repo(folder) && (!git.is_dir() || ["HEAD", "objects", "refs"].iter().all(entry))
+    let lost = |entry: &&str| absent(&git.join(entry));
+    let none = absent(&git) || (git.is_dir() && ["HEAD", "objects", "refs"].iter().any(lost));
+    none && folder
+        .ancestors()
+        .skip(1)
+        .all(|above| absent(&above.join(".git")))
+        && asked_why(&folder, Args::new().word("rev-parse").word("--git-dir"))
+            .is_some_and(|(code, _)| code == 128)
 }
 
 /// Whether the version of `path` in the commit `rev`, which git just did not give, is on the repo's remote alone: a
-/// partial clone leaves the older versions there, and git asks for each one when it is read. By exit codes, and without
-/// asking the remote again: a remote of this repo promised what is missing, the commit has the file, and its content is
+/// partial clone leaves the older versions there, and git asks for each one when it is read. By exit codes, without
+/// asking the remote again: a remote of this repo promises what is missing, the commit has the file, and its content is
 /// not on this computer.
 fn only_on_the_remote(folder: &Path, rev: &GitRef, path: &DossierPath) -> bool {
-    let (Ok(pin), Ok(version)) = (
-        Pin::resolve(Program::Git),
-        Text::parse(&format!("{}:{}", rev.as_str(), path.as_str())),
-    ) else {
+    let Ok(version) = Text::parse(&format!("{}:{}", rev.as_str(), path.as_str())) else {
         return false;
-    };
-    let code = |args: Args| {
-        let run = pin
-            .launch(args, folder)
-            .env("GIT_NO_LAZY_FETCH", "1")
-            .limits(Limits {
-                timeout: LOCAL_TIMEOUT,
-                ..Limits::default()
-            });
-        run.run().ok().and_then(|output| output.status.code())
     };
     let promised = Args::new()
         .word("config")
+        .word("--type=bool")
         .word("--get-regexp")
         .word(r"^remote\..*\.promisor$");
     let known = Args::new()
@@ -286,8 +307,11 @@ fn only_on_the_remote(folder: &Path, rev: &GitRef, path: &DossierPath) -> bool {
         .word("--quiet")
         .value(&version);
     let here = Args::new().word("cat-file").word("-e").value(&version);
-    // 1 is git's answer for a content it does not have; any other failure is not that.
-    code(promised) == Some(0) && code(known) == Some(0) && code(here) == Some(1)
+    asked_why(folder, promised)
+        .is_some_and(|(_, said)| said.lines().any(|line| line.ends_with(" true")))
+        && asked_why(folder, known).is_some_and(|(code, _)| code == 0)
+        // 1 is git's answer for a content it does not have; any other failure is not that.
+        && asked_why(folder, here).is_some_and(|(code, _)| code == 1)
 }
 
 /// What git said when it did not give the state file before, and why, when it is known.
@@ -503,7 +527,7 @@ enum EvidenceUnread {
     NoGit,
     /// The folder has no repo of its own, or only what is left of one.
     NotARepo,
-    /// The folder has a repo, and git did not answer for it.
+    /// Git did not answer for the folder, which may have a repo.
     NoAnswer,
     /// Git did not list the files.
     NotListed,
@@ -697,8 +721,8 @@ fn read_evidence(folder: &Path, git: Option<&Git>) -> Result<Vec<Evidence>, Evid
         .changed_since_pushed(folder, &under)
         .map_err(|unlisted| match unlisted {
             Unlisted::NotListed => EvidenceUnread::NotListed,
-            Unlisted::NoRepo if has_repo(folder) => EvidenceUnread::NoAnswer,
-            Unlisted::NoRepo => EvidenceUnread::NotARepo,
+            Unlisted::NoRepo if no_repo(folder) => EvidenceUnread::NotARepo,
+            Unlisted::NoRepo => EvidenceUnread::NoAnswer,
         })?;
     let limit = u64::try_from(checks::evidence_read_limit()).unwrap_or(u64::MAX);
     let files = names

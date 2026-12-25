@@ -56,9 +56,9 @@
           </p>
         {/if}
         {#if why}
-          <p data-why={why}>{strings.message(TO_DO[why])}</p>
+          <p data-why={why}>{strings.message(TO_DO[why], { n: projects.length })}</p>
           {#if why === "program_unconfirmed"}
-            <p><a href="#/settings/programs">{strings.message("console-refused-programs")}</a></p>
+            <p><a href="#/settings/programs">{strings.message("brief-unchecked-git-programs")}</a></p>
           {/if}
         {/if}
       {/each}

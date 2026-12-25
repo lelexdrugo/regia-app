@@ -230,10 +230,10 @@
           </details>
           <!-- The agent at work is the one the controller started with (#954): the settings change only the next start's. -->
           {#if status.agent}
-            <p class="note" data-agent="now">{strings.message("console-agent")} <span class="mono" data-raw>{named(status.agent)}</span></p>
+            <p class="note" data-agent="now">{strings.message(status.state === "on" ? "console-agent" : "console-agent-round")} <span class="mono" data-raw>{named(status.agent)}</span></p>
           {/if}
           {#if status.next_agent}
-            {@const changed = status.agent !== null && status.state === "on"}
+            {@const changed = status.state === "on"}
             <p class="note" data-agent="next">
               {changed ? strings.message("console-agent-chosen") : strings.message("console-agent-next", { state: status.state })}
               <span class="mono" data-raw>{named(status.next_agent)}</span>

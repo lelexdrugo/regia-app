@@ -228,7 +228,9 @@ pub fn status_view(host: &ControllerHost, status: &Status) -> ControllerStatusVi
         .settings()
         .and_then(rt::step_agent)
         .ok()
-        .filter(|chosen| status.agent.as_ref() != Some(chosen));
+        .filter(|chosen| {
+            status.state != controller::State::On || status.agent.as_ref() != Some(chosen)
+        });
     ControllerStatusView {
         state,
         round: status.round,

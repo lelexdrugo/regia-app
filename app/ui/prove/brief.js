@@ -161,6 +161,9 @@ function chains(rows, tasks) {
   });
 }
 
+/** A language's one-line messages by id, and `say` for the ones with variables. */
+const spokenBy = (ui, language) => ({ ...messages(ui, language), say: speaker(ui, language) });
+
 /** What a check could not look at (#932): a line for each entry of `wanted` and no other, in the block of what is off the
  * tracker, its cause in the catalog's words, and nothing of an alarm. Under it, once for each reason the core gives (#954),
  * the projects it holds for and what to do; a reason the core does not know has its projects alone. What the source said is
@@ -178,8 +181,8 @@ function notLooked(page, wanted, words, headings) {
       return [
         ...(said && line?.said === said ? [] : [`${entry.cause}: "${line?.said}"`]),
         ...equal(line?.where, whys.filter((why) => names(why).length > 0).map((why) => [why ?? "", names(why)]), `${entry.cause}: the projects`),
-        ...equal(line?.todo, whys.filter(Boolean).map((why) => [why, words[`brief-unchecked-git-${why.replaceAll("_", "-")}`]]), `${entry.cause}: what to do`),
-        ...equal(line?.links, whys.includes("program_unconfirmed") ? [[words["console-refused-programs"], "#/settings/programs"]] : [], `${entry.cause}: where to do it`),
+        ...equal(line?.todo, whys.filter(Boolean).map((why) => [why, words.say(`brief-unchecked-git-${why.replaceAll("_", "-")}`, { n: names(why).length })]), `${entry.cause}: what to do`),
+        ...equal(line?.links, whys.includes("program_unconfirmed") ? [[words["brief-unchecked-git-programs"], "#/settings/programs"]] : [], `${entry.cause}: where to do it`),
         ...equal(line?.plain, limits ? told.map((place) => place.reason) : [], `${entry.cause}: the source's words in sight`),
         ...equal(line?.details, limits || told.length === 0 ? [] : [[words["brief-unchecked-details"], false, told.map((place) => [place.project, place.reason].filter(Boolean))]], `${entry.cause}: the source's words, closed`),
         ...(line?.block === headings.outside_tracker ? [] : [`${entry.cause}: in the block «${line?.block}»`]),
@@ -471,7 +474,7 @@ export const brief = {
     const causesOf = Object.values(fixtures.unchecked);
     const swapped = [];
     for (const language of ["en", "it"]) {
-      const words = messages(ui, language);
+      const words = spokenBy(ui, language);
       const named = blockHeadings(ui, language);
       for (const entry of causesOf) {
         const problems = [];
@@ -484,7 +487,7 @@ export const brief = {
     // Why git did not read (#954), each reason alone and all of them with the ones the core does not know.
     const because = (places) => [{ cause: "git", places }];
     for (const language of ["en", "it"]) {
-      const words = messages(ui, language);
+      const words = spokenBy(ui, language);
       const named = blockHeadings(ui, language);
       for (const why of [...new Set(fixtures.whys.map((place) => place.why))]) {
         const places = fixtures.whys.filter((place) => place.why === why);
@@ -497,7 +500,7 @@ export const brief = {
       check(`${language}: git, every reason at once, and the ones the core does not know`, notLooked(await read(`#/brief?data=worst&unchecked=git&why=all&lang=${language}`), because(both), words, named));
       swapped.push([`${language}: what the source said, opened at once`, notLooked(await read(`#/brief?data=worst&unchecked=git&why=all&details=open&lang=${language}`), because(both), words, named)]);
     }
-    check("worst: every cause at once", notLooked(await read("#/brief?data=worst&unchecked=all&lang=en"), causesOf, messages(ui, "en"), headings));
+    check("worst: every cause at once", notLooked(await read("#/brief?data=worst&unchecked=all&lang=en"), causesOf, spokenBy(ui, "en"), headings));
     check("demo and empty: every check run, nothing said, and no block where nothing was found", [
       ...allLooked(demoPage, fixtures.demo, headings),
       ...allLooked(await read("#/brief?data=demo&offtracker=none&lang=en"), fixtures.empty, headings),
@@ -527,7 +530,7 @@ export const brief = {
     const silentHost = await read("#/brief?data=empty&unchecked=host&lang=en");
     const readAsFine = allLooked(silentHost, fixtures.empty, headings);
     await page.evaluate(`document.querySelectorAll("[data-unchecked]").forEach((line) => line.remove())`);
-    const dropped = notLooked(await page.evaluate(READ), [fixtures.unchecked.host], messages(ui, "en"), headings);
+    const dropped = notLooked(await page.evaluate(READ), [fixtures.unchecked.host], spokenBy(ui, "en"), headings);
     for (const data of ["one", "empty", "demo"]) {
       check(`${data}: no block for what is not read`, unported(await read(`#/brief?data=${data}&lang=en`), fixtures[data], headings));
     }

@@ -213,7 +213,7 @@ minutes: number,
  */
 agent: AgentView | null, 
 /**
- * The agent the settings give now, which the next start takes: `null` when the controller at work has it
+ * The agent the settings give now, which the next start takes: `null` when the controller is on with it
  * already, and when the settings do not read.
  */
 next_agent: AgentView | null, };
