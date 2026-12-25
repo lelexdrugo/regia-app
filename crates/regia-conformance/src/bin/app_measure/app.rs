@@ -66,9 +66,9 @@ pub enum Tracker {
 }
 
 pub struct Bench {
-    app: PathBuf,
+    /// The app's launch with everything but what changes from one to the next.
+    launch: Launch,
     tracker: Tracker,
-    responses: PathBuf,
     state: PathBuf,
 }
 
@@ -82,9 +82,8 @@ impl Bench {
     /// The folders of the run, emptied: its state, its configuration and its webview's data. They last for all its
     /// launches, so that the second launch is a warm one.
     pub fn new(app: PathBuf, tracker: Tracker) -> Result<Bench, String> {
-        let case = Case::named("core");
         let state = if matches!(tracker, Tracker::Fixture) {
-            prepare_case_state("app-measure", &case)
+            prepare_case_state("app-measure", &Case::named("core"))
         } else {
             let state = prepare_state_dir("app-measure");
             // The synthetic tracker would take the place of the real one, or of none.
@@ -94,10 +93,10 @@ impl Bench {
         };
         fs::write(state.join("no-input"), b"")
             .map_err(|error| format!("the run's state folder: {error}"))?;
+        let launch = launch_of(&app, &tracker, &state)?;
         Ok(Bench {
-            app,
+            launch,
             tracker,
-            responses: case.responses_path(),
             state,
         })
     }
@@ -107,41 +106,16 @@ impl Bench {
     }
 
     pub fn start(&self, handicaps: &[(&str, u64)]) -> Result<Run, String> {
-        self.start_app(&self.app, handicaps)
+        self.start_app(&self.launch, handicaps)
     }
 
-    fn start_app(&self, app: &Path, handicaps: &[(&str, u64)]) -> Result<Run, String> {
-        let bare = regia_exec::harness::launch(app, &[], &self.state);
-        let mut fake = None;
-        let mut launch = match &self.tracker {
-            Tracker::Fixture => {
-                let (launch, _) = fixture_for_rust(bare, &self.responses, &self.state);
-                fake = Some(
-                    self.state
-                        .join("fake-gh")
-                        .join(format!("gh{}", std::env::consts::EXE_SUFFIX)),
-                );
-                launch
-            }
-            Tracker::Real(home) => self
-                .on_this_machine(bare)
-                .env(&prototype_env_var("HOME"), home),
-            Tracker::None => self
-                .on_this_machine(bare)
-                .without(&prototype_env_var("HOME")),
-        };
-        self.confirm_the_programs(fake.as_deref())?;
+    fn start_app(&self, launch: &Launch, handicaps: &[(&str, u64)]) -> Result<Run, String> {
         let marks = self.state.join("marks.txt");
         let _ = fs::remove_file(&marks);
-        for name in HANDICAPS {
-            launch = launch.without(&env_var(name));
-        }
+        let mut launch = launch.clone().env(&env_var("MEASURE_OUT"), &marks);
         for (name, amount) in handicaps {
             launch = launch.env(&env_var(name), amount.to_string());
         }
-        launch = launch
-            .env(&env_var("MEASURE_OUT"), &marks)
-            .env("WEBVIEW2_USER_DATA_FOLDER", self.state.join("webview2"));
         let began = SystemTime::now();
         // What the app prints can name the tracker's things: it goes to a file nobody prints.
         let process = launch
@@ -158,36 +132,59 @@ impl Bench {
                 .join("lockfile"),
         })
     }
+}
 
-    /// The run's own state and configuration, on the machine's real clock and home: `gh` keeps its sign-in there, and
-    /// git its configuration.
-    fn on_this_machine(&self, bare: Launch) -> Launch {
-        let home = |first: &str, second: &str| {
-            std::env::var_os(first)
-                .or_else(|| std::env::var_os(second))
-                .unwrap_or_default()
-        };
-        own_folders(bare, &self.state)
-            .env("HOME", home("HOME", "USERPROFILE"))
-            .env("USERPROFILE", home("USERPROFILE", "HOME"))
-            .without(&env_var("TODAY"))
-            .without(&env_var("NOW"))
-            .without(&env_var("ENGINE"))
-    }
+/// `app` on `tracker`, in the run's own state and configuration. Once for all its launches: placing the fake `gh` anew
+/// before each would have the system's antivirus look at a new program while the brief waits for it.
+fn launch_of(app: &Path, tracker: &Tracker, state: &Path) -> Result<Launch, String> {
+    let bare = regia_exec::harness::launch(app, &[], state);
+    let mut fake = None;
+    let launch = match tracker {
+        Tracker::Fixture => {
+            let responses = Case::named("core").responses_path();
+            let gh = format!("gh{}", std::env::consts::EXE_SUFFIX);
+            fake = Some(state.join("fake-gh").join(gh));
+            fixture_for_rust(bare, &responses, state).0
+        }
+        Tracker::Real(home) => on_this_machine(bare, state).env(&prototype_env_var("HOME"), home),
+        Tracker::None => on_this_machine(bare, state).without(&prototype_env_var("HOME")),
+    };
+    confirm_the_programs(state, fake.as_deref())?;
+    // None of the handicaps comes from the shell.
+    let launch = HANDICAPS
+        .iter()
+        .fold(launch, |launch, name| launch.without(&env_var(name)));
+    Ok(launch.env("WEBVIEW2_USER_DATA_FOLDER", state.join("webview2")))
+}
 
-    /// The owner's yes to the programs the app starts, in the run's own configuration: without it the app asks with a
-    /// window of the system, and the brief waits for the answer. Before every launch, for the files as they are now.
-    fn confirm_the_programs(&self, gh: Option<&Path>) -> Result<(), String> {
-        let confirmed: Vec<Confirmed> = Program::GUARDED
-            .into_iter()
-            .filter_map(|program| match gh {
-                Some(fake) if program == Program::Gh => Pin::at(program, fake).ok(),
-                _ => Pin::resolve(program).ok(),
-            })
-            .map(|pin| Confirmed::of(&pin))
-            .collect();
-        regia_runtime::programs::write(&app_config_dir(&self.state), &confirmed)
-    }
+/// The run's own state and configuration, on the machine's real clock and home: `gh` keeps its sign-in there, and git
+/// its configuration.
+fn on_this_machine(bare: Launch, state: &Path) -> Launch {
+    let home = |first: &str, second: &str| {
+        std::env::var_os(first)
+            .or_else(|| std::env::var_os(second))
+            .unwrap_or_default()
+    };
+    own_folders(bare, state)
+        .env("HOME", home("HOME", "USERPROFILE"))
+        .env("USERPROFILE", home("USERPROFILE", "HOME"))
+        .without(&env_var("TODAY"))
+        .without(&env_var("NOW"))
+        .without(&env_var("ENGINE"))
+}
+
+/// The owner's yes to the programs the app starts, in the run's own configuration: without it the app asks with a
+/// window of the system, and the brief waits for the answer.
+fn confirm_the_programs(state: &Path, gh: Option<&Path>) -> Result<(), String> {
+    let confirmed: Vec<Confirmed> = Program::GUARDED
+        .into_iter()
+        .filter_map(|program| match gh {
+            Some(fake) if program == Program::Gh => Pin::at(program, fake).ok(),
+            _ => Pin::resolve(program).ok(),
+        })
+        .map(|pin| Confirmed::of(&pin))
+        .collect();
+    regia_runtime::programs::write(&app_config_dir(state), &confirmed)
 }
 
 /// The app, running. Dropped, it is killed with everything it started.
@@ -344,9 +341,10 @@ pub fn launch_cli(cli: &Path) -> Result<f64, String> {
         .ok_or(format!("the command line ended with {status}"))
 }
 
-/// What `--sanity` takes from the app, each from launches of its own: a second and 100 MB before its page, and a second
-/// before its brief.
-const SLOW_MS: u64 = 1000;
+/// What `--sanity` takes from the app, each from launches of its own: two seconds and 100 MB before its page, and two
+/// seconds before its brief. The delay is far above the noise of a series, which is some hundred milliseconds while
+/// something else is compiled.
+const SLOW_MS: u64 = 2000;
 const BALLAST_MB: u64 = 100;
 /// How far from the known amount the difference may fall.
 const TOLERANCE: f64 = 0.25;
@@ -383,6 +381,20 @@ pub fn sanity(session: &Session) -> Result<ExitCode, String> {
         load.look();
     }
     println!("load: {}", load.end());
+    for (name, series) in [
+        ("as it is", &plain),
+        ("its page late", &page),
+        ("its brief late", &brief),
+    ] {
+        let raw: Vec<String> = series
+            .iter()
+            .map(|[page, brief, memory]| format!("{page:.0}/{brief:.0}/{memory:.0}"))
+            .collect();
+        println!(
+            "raw, {name}, ms to the page / ms to the brief / MB: {}",
+            raw.join(" ")
+        );
+    }
     println!(
         "\n| The app with | Expected | Seen | Medians, n {runs} each | |\n|---|---|---|---|---|"
     );
@@ -434,11 +446,12 @@ pub fn against(session: &Session, other: &Path) -> Result<ExitCode, String> {
         return Err("--against takes an app built without the measure feature".to_owned());
     }
     let bench = Bench::new(session.app()?, Tracker::Fixture)?;
+    let other = launch_of(other, &bench.tracker, &bench.state)?;
     let calls = bench.state.join("fake-gh").join("calls.log");
-    let one = |app: &Path| -> Result<[Option<f64>; 2], String> {
+    let one = |launch: &Launch| -> Result<[Option<f64>; 2], String> {
         let _ = fs::remove_file(&calls);
         let began = Instant::now();
-        let mut run = bench.start_app(app, &[])?;
+        let mut run = bench.start_app(launch, &[])?;
         let mut seen = [None, None];
         let windows = system::window_shown(run.process.pid()).is_some();
         while seen[1].is_none() || (windows && seen[0].is_none()) {
@@ -458,19 +471,19 @@ pub fn against(session: &Session, other: &Path) -> Result<ExitCode, String> {
         run.stop()?;
         Ok(seen)
     };
-    one(&bench.app)?;
-    one(other)?;
+    one(&bench.launch)?;
+    one(&other)?;
     let runs = session.options.runs.unwrap_or(AGAINST_RUNS);
     let mut load = Load::start();
     let (mut without, mut with) = (Vec::new(), Vec::new());
     for turn in 0..runs {
         // Each goes first as often as the other.
         if turn % 2 == 0 {
-            without.push(one(other)?);
-            with.push(one(&bench.app)?);
+            without.push(one(&other)?);
+            with.push(one(&bench.launch)?);
         } else {
-            with.push(one(&bench.app)?);
-            without.push(one(other)?);
+            with.push(one(&bench.launch)?);
+            without.push(one(&other)?);
         }
         load.look();
     }
