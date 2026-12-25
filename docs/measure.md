@@ -19,6 +19,8 @@ The thresholds are in [`crates/regia-conformance/targets.json`](../crates/regia-
 
 On Windows with WSL, clone into the Linux home, not under `/mnt/c`. The app's window opens on the Windows desktop.
 
+On Linux, run it from a terminal of the desktop session. Where there is no session bus (`echo $DBUS_SESSION_BUS_ADDRESS` prints nothing), the app waits half a minute for its first page: put `dbus-run-session --` before the command.
+
 ## Run it
 
 From the root of the clone, build the app as it ships, with the feature that lets its page say when it is there:
@@ -38,7 +40,7 @@ Close what you can, plug a laptop in, and leave the machine alone until the comm
 ./target/debug/app-measure --home <folder of the dossier>
 ```
 
-On Windows it is `.\target\debug\app-measure.exe`. Then check the tool itself, which takes a minute:
+On Windows it is `.\target\debug\app-measure.exe`. Then check the tool itself, which takes two minutes:
 
 ```sh
 ./target/debug/app-measure --sanity
