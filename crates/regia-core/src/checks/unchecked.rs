@@ -1,0 +1,105 @@
+//! What the checks could not look at, typed (#932). The app's brief says it where the section outside the tracker
+//! would be, so that a section that is not there means «nothing to report» only when every check ran. The commands say
+//! it in the prototype's sentences, as before; here is the cause alone, never read back from those sentences, and the
+//! app has its own words for each. The type is made for the view, which sends it as it is.
+
+use serde::Serialize;
+
+use crate::text::normalize_title;
+
+/// Why a check did not run, or ran with less than it reads.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[serde(rename_all = "snake_case")]
+pub enum UncheckedCause {
+    /// The thresholds' file did not read: every check ran, with the defaults.
+    Thresholds,
+    /// None of the checks ran: the tracker did not give the recent comments, which one read gives to all.
+    Checks,
+    /// The app of agents is on this computer and did not answer: nobody looked at its dispatches.
+    Host,
+    /// Git is not on this computer, or did not answer: nobody looked at the files not pushed yet and at what the state
+    /// file said before.
+    Git,
+    /// The tracker did not give the closed tasks: nobody looked at what the reports leave to do.
+    ClosedTasks,
+    /// The state database did not give the reservations: nobody looked for the tasks in progress that stand still.
+    Reservations,
+}
+
+/// A cause, and where it was met: a cause is said once, whatever the projects it touched.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+pub struct Unchecked {
+    pub cause: UncheckedCause,
+    pub places: Vec<UncheckedPlace>,
+}
+
+/// A project the cause touched, `null` when it touched them all, and what the source said, as it came but on one line,
+/// capped, with nothing hidden: a text of others for the view.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+pub struct UncheckedPlace {
+    pub project: Option<String>,
+    pub reason: Option<String>,
+}
+
+impl Unchecked {
+    /// Adds to `list` that `cause` was met in `project`, or in all of them, with the source's `reason`: under the cause
+    /// when `list` has it already, and the same place once.
+    pub fn add(
+        list: &mut Vec<Unchecked>,
+        cause: UncheckedCause,
+        project: Option<&str>,
+        reason: Option<&str>,
+    ) {
+        let line = |text: &str| Some(normalize_title(text).text).filter(|text| !text.is_empty());
+        let place = UncheckedPlace {
+            project: project.and_then(line),
+            reason: reason.and_then(line),
+        };
+        let at = list
+            .iter()
+            .position(|known| known.cause == cause)
+            .unwrap_or_else(|| {
+                list.push(Unchecked {
+                    cause,
+                    places: Vec::new(),
+                });
+                list.len() - 1
+            });
+        let said = place.project.is_some() || place.reason.is_some();
+        if said && !list[at].places.contains(&place) {
+            list[at].places.push(place);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// One entry a cause, in the order they were met, the same place once, the source's text on one line.
+    #[test]
+    fn a_cause_is_said_once_with_every_place_it_was_met_in() {
+        let mut list = Vec::new();
+        Unchecked::add(&mut list, UncheckedCause::Git, Some("alpha"), None);
+        Unchecked::add(
+            &mut list,
+            UncheckedCause::Host,
+            None,
+            Some("no\nanswer\u{202E}"),
+        );
+        Unchecked::add(&mut list, UncheckedCause::Git, Some("beta"), Some("fatal"));
+        Unchecked::add(&mut list, UncheckedCause::Git, Some("alpha"), None);
+        Unchecked::add(&mut list, UncheckedCause::ClosedTasks, None, Some(" "));
+        assert_eq!(
+            serde_json::to_value(&list).unwrap(),
+            serde_json::json!([
+                {"cause": "git", "places": [{"project": "alpha", "reason": null}, {"project": "beta", "reason": "fatal"}]},
+                {"cause": "host", "places": [{"project": null, "reason": "no answer‹U+202E›"}]},
+                {"cause": "closed_tasks", "places": []},
+            ])
+        );
+    }
+}

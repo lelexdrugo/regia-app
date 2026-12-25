@@ -21,6 +21,8 @@ import type {
   MachineSectionsView,
   Settings,
   SettingsChange,
+  Unchecked,
+  UncheckedCause,
 } from "../src/lib/bindings";
 import type { ConsoleSource } from "../src/lib/console";
 import DocumentView from "../src/lib/content/Document.svelte";
@@ -164,6 +166,8 @@ const documents = documentsFile as unknown as (Source & { document: Document })[
 
 // Written by hand in the shape of ipc.rs's BriefView: JSON widens its enums to strings, so they are typed here, once.
 const fixtures = briefs as unknown as Record<"demo" | "worst" | "empty" | "one", BriefView> & {
+  /** What a check could not look at (#932), an entry a cause, for `unchecked=`. */
+  unchecked: Record<UncheckedCause, Unchecked>;
   error: string;
 };
 const BRIEFS: Record<string, BriefView> = { demo: fixtures.demo, worst: fixtures.worst, empty: fixtures.empty, one: fixtures.one };
@@ -251,7 +255,8 @@ let held: (() => void)[] = [];
 /**
  * The brief's second phase for the address (#450): the fixture's dossiers and commitments outside the tracker, at
  * once; `machine=hold` waits until the proof calls `window.harnessRelease()`; `machine=error` is the command's
- * rejection.
+ * rejection. `unchecked=<cause>,…` adds what a check could not look at (#932), by its cause, `all` for each of them;
+ * `offtracker=none` leaves the block with no finding.
  */
 function machine(data: string, params: URLSearchParams): () => Promise<MachineSectionsView> {
   const kind = params.get("machine");
@@ -264,7 +269,9 @@ function machine(data: string, params: URLSearchParams): () => Promise<MachineSe
   }
   const sections = (): MachineSectionsView => {
     const view = fixtureOf(data);
-    return { dossier: view.dossier, outside_tracker: view.outside_tracker };
+    const asked = params.get("unchecked")?.split(",") ?? [];
+    const unchecked = Object.values(fixtures.unchecked).filter(({ cause }) => asked.includes(cause) || asked.includes("all"));
+    return { dossier: view.dossier, outside_tracker: params.get("offtracker") === "none" ? {} : view.outside_tracker, unchecked };
   };
   if (kind === "hold") {
     // A new mount's: what an earlier one left waiting is nobody's now.
@@ -443,7 +450,7 @@ let mounts = 0;
 function parts(route: string) {
   const [path = "", query = ""] = route.replace(/^#\/?/, "").split("?");
   const params = new URLSearchParams(query);
-  const fixture = ["data", "lang", "dir", "density", "save", "help", "quota", "sort", "theme", "notes", "list", "text", "confirm", "cause", "login", "update", "memo", "decide", "machine", "phases", "host", "busy", "principal", "ideafail", "tabs", "inbox", "lines", "levers", "dailies", "programs", "dailiesfile", "github", "refused", "case", "delay", "configured", "tour", "demo", "tourfocus"].map((name) => params.get(name)).join("&");
+  const fixture = ["data", "lang", "dir", "density", "save", "help", "quota", "sort", "theme", "notes", "list", "text", "confirm", "cause", "login", "update", "memo", "decide", "machine", "phases", "unchecked", "offtracker", "host", "busy", "principal", "ideafail", "tabs", "inbox", "lines", "levers", "dailies", "programs", "dailiesfile", "github", "refused", "case", "delay", "configured", "tour", "demo", "tourfocus"].map((name) => params.get(name)).join("&");
   return { view: path.split("/")[0] ?? "", query, params, fixture };
 }
 

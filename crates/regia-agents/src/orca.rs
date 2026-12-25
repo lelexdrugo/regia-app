@@ -26,7 +26,7 @@ use std::time::{Duration, Instant, SystemTime};
 
 use chrono::DateTime;
 use regex::Regex;
-use regia_core::checks::Dispatch;
+use regia_core::checks::{Dispatch, DispatchesUnread};
 use regia_exec::{
     AbsolutePath, Args, Effort, ExecError, Limits, Pin, Program, Search, Text, neutral_folder, orca,
 };
@@ -1541,19 +1541,33 @@ impl OrcaWorkers {
     ///
     /// # Errors
     ///
-    /// When `orca` cannot be found, a call fails, or the deadline comes before the read ends.
-    pub fn read_unclaimed(&self, deadline: Instant) -> Result<Vec<Dispatch>, String> {
-        let pin = self.pin()?;
-        read_unclaimed(&mut orca_call(&pin), deadline)
+    /// When `orca` cannot be found, a call fails, or the deadline comes before the read ends: the first apart from the
+    /// others, by the search's own answer. A file named by the variable that is not there is not a computer without Orca.
+    pub fn read_unclaimed(&self, deadline: Instant) -> Result<Vec<Dispatch>, DispatchesUnread> {
+        let pin = self.resolved().map_err(|error| {
+            let reason = not_available(&error);
+            match error {
+                ExecError::NotFound { .. } => DispatchesUnread::NotInstalled(reason),
+                _ => DispatchesUnread::NoAnswer(reason),
+            }
+        })?;
+        read_unclaimed(&mut orca_call(&pin), deadline).map_err(DispatchesUnread::NoAnswer)
     }
 
     pub(crate) fn pin(&self) -> Result<Pin, String> {
+        self.resolved().map_err(|error| not_available(&error))
+    }
+
+    fn resolved(&self) -> Result<Pin, ExecError> {
         match &self.pin {
             Some(pin) => Ok(pin.clone()),
-            None => Pin::resolve(Program::Orca)
-                .map_err(|error| format!("orca is not available: {error}")),
+            None => Pin::resolve(Program::Orca),
         }
     }
+}
+
+fn not_available(error: &ExecError) -> String {
+    format!("orca is not available: {error}")
 }
 
 /// One call of the adapter on `orca` at `pin`: `orca orchestration <words> --json`, the `result` of its answer, or why
@@ -1627,8 +1641,9 @@ pub fn running_dispatches(
 ///
 /// # Errors
 ///
-/// When the app cannot be found, does not answer, or the deadline comes before the read ends.
-pub fn unclaimed_dispatches() -> Result<Vec<Dispatch>, String> {
+/// When the app cannot be found, does not answer, or the deadline comes before the read ends: the first apart, as a
+/// computer without the app has no dispatch to look at.
+pub fn unclaimed_dispatches() -> Result<Vec<Dispatch>, DispatchesUnread> {
     OrcaWorkers::new().read_unclaimed(Instant::now() + UNCLAIMED_DEADLINE)
 }
 

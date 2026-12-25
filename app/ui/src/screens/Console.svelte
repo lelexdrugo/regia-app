@@ -11,7 +11,7 @@
 
   import type { ConsoleFeedView, ControllerAction, ControllerStatusView, DossierView, SessionRecordView } from "../lib/bindings";
   import { clock, moment, problem } from "../lib/brief";
-  import { type ConsoleSource, duration, PAGE, REFRESH_MS, said } from "../lib/console";
+  import { type ConsoleSource, duration, ENDED_SHOWN, PAGE, REFRESH_MS, said, stepsOf } from "../lib/console";
   import type { Catalog } from "../lib/i18n";
   import { sessionHref } from "../lib/route";
   import type { RefusedView } from "../lib/bindings";
@@ -177,6 +177,7 @@
 
   {#if feed}
     {@const status = feed.status}
+    {@const steps = stepsOf(feed)}
     <div class="queue">
       <section class="qgroup" aria-labelledby="console-controller">
         <header class="qgroup-head">
@@ -318,14 +319,14 @@
         {/if}
       </section>
 
-      <section class="qgroup" aria-labelledby="console-steps">
+      <section class="qgroup" aria-labelledby="console-steps" data-steps={steps.open.length}>
         <header class="qgroup-head">
           <h2 id="console-steps">{strings.message("console-workers")}</h2>
-          {#if feed.steps.length > 0}<span class="count">{feed.steps.length}</span>{/if}
+          {#if steps.open.length > 0}<span class="count">{steps.open.length}</span>{/if}
         </header>
-        {#if feed.steps.length > 0}
+        {#if steps.open.length > 0}
           <ul class="mini">
-            {#each feed.steps as step, index (index)}
+            {#each steps.open as step, index (index)}
               {@const state = step.state ? said("console-step-state", step.state, strings) : null}
               <li>
                 <span class="mini-head">
@@ -349,6 +350,25 @@
           </ul>
         {:else}
           <p class="empty">{strings.message("console-workers-empty")}</p>
+        {/if}
+        {#if steps.ended.length > 0}
+          <details class="console-ended" data-ended={steps.ended.length}>
+            <summary>{strings.message("console-steps-ended", { n: steps.ended.length })}</summary>
+            <ul class="mini">
+              {#each steps.ended.slice(0, ENDED_SHOWN) as step, index (index)}
+                <li>
+                  <span class="mini-head">
+                    <span class="project" data-raw>{step.project ?? ""}</span>
+                    <span class="mono" data-raw>{[step.service, step.model, step.effort].filter(Boolean).join(" · ")}</span>
+                    {#if step.updated}<time data-raw datetime={step.updated}>{moment(step.updated, strings) ?? step.updated}</time>{/if}
+                  </span>
+                </li>
+              {/each}
+              {#if steps.ended.length > ENDED_SHOWN}
+                <li class="more-line">{strings.message("console-steps-ended-more", { n: steps.ended.length - ENDED_SHOWN })}</li>
+              {/if}
+            </ul>
+          </details>
         {/if}
       </section>
 

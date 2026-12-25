@@ -341,6 +341,14 @@ fn the_state_file_says_what_the_brief_says() {
             (c("budget.alarm"), json!(alarm)),
         ])
     };
+    let operation = |day: &str, outcome: &str| json!({ o("entry.day"): day, o("entry.outcome"): o(outcome), o("entry.open_since"): "2026-12-15T07:00:00Z" });
+    let held = || {
+        json!({
+            "held": operation("2026-12-16", "outcomes.previous_open"),
+            "held yesterday": operation("2026-12-15", "outcomes.previous_open"),
+            "opened": operation("2026-12-16", "outcomes.launched"),
+        })
+    };
     let status = |alarm: bool| {
         object(&[
             (c("status.last_round"), json!("2026-12-16T11:00:00Z")),
@@ -353,6 +361,7 @@ fn the_state_file_says_what_the_brief_says() {
                     entry("yesterday", "2026-12-15")
                 ]),
             ),
+            (c("status.operations"), held()),
         ])
     };
     fs::write(folder.join(c("resident.status")), status(true).to_string()).unwrap();
@@ -382,6 +391,28 @@ fn the_state_file_says_what_the_brief_says() {
         ["today"]
     );
     assert_eq!(
+        warnings.held_by_previous,
+        [HeldByPrevious {
+            name: "held".into(),
+            open_since: Some("2026-12-15T07:00:00Z".into())
+        }],
+        "today's chat held by the one before, as the brief has it (#932)"
+    );
+    let brief = brief_controller(
+        &folder,
+        at_noon("2026-12-16"),
+        chrono::NaiveDate::from_ymd_opt(2026, 12, 16).unwrap(),
+    )
+    .unwrap();
+    assert_eq!(
+        brief
+            .held_by_previous
+            .iter()
+            .map(|chat| (chat.name.as_str(), chat.open_since.as_str()))
+            .collect::<Vec<_>>(),
+        [("held", Some("2026-12-15T07:00:00Z"))]
+    );
+    assert_eq!(
         warnings.to_resume[0].how.as_deref(),
         Some("a fixture's way")
     );
@@ -398,6 +429,80 @@ fn the_state_file_says_what_the_brief_says() {
             .budget,
         None,
         "no alarm raised, no alarm said"
+    );
+}
+
+/// #949/V3, #932: the registry keeps a finished step for a week, as the controller saves it, so the reader gives it beside
+/// the ones at work, and tells them apart by the format's word; a step finished before that is gone.
+#[test]
+fn a_finished_step_stays_a_week_in_the_registry_and_is_told_apart() {
+    use regia_controller::engine::native::StoreSteps;
+    use regia_controller::engine::{LaunchedStep, StepReceipt, Steps as _};
+
+    const DAY: f64 = 86_400.0;
+    let now = 1_766_000_000.0;
+    let store = Store::at(folder("console-steps-finished")).unwrap();
+    let holder = Holder::new("the-steps-test").unwrap();
+    let ttl = Ttl::from_secs(600).unwrap();
+    assert!(
+        store
+            .acquire_lock(&reserved().unwrap(), &holder, ttl)
+            .unwrap()
+            .is_ok()
+    );
+    let registry = StoreSteps::new(store.clone(), holder);
+    registry.load().unwrap();
+    let receipt = StepReceipt {
+        adapter: "surface".to_owned(),
+        agent: "service".to_owned(),
+        model: None,
+        effort: None,
+        session: None,
+        transcript: None,
+        pid: None,
+        log: None,
+        started: true,
+        surface_session: None,
+        marker: None,
+    };
+    let launch = |project: &str, at: f64| {
+        let step = LaunchedStep {
+            project,
+            folder: "/fixture",
+            prompt: "",
+            receipt: &receipt,
+        };
+        registry.launched(&step, at).unwrap()
+    };
+    for (project, launched, finished) in [
+        ("long-ago", now - 9.0 * DAY, now - 8.0 * DAY),
+        ("ended-first", now - 2.0 * DAY, now - 1.9 * DAY),
+        ("ended-later", now - 1.0 * DAY, now - 0.9 * DAY),
+    ] {
+        let key = launch(project, launched);
+        registry.finished(&key, finished).unwrap();
+    }
+    launch("at-work", now);
+
+    let found = steps(&store).unwrap();
+    let of = |finished: bool| {
+        found
+            .iter()
+            .filter(|step| step.finished == finished)
+            .filter_map(|step| step.project.as_deref())
+            .collect::<BTreeSet<_>>()
+    };
+    assert_eq!(of(false), BTreeSet::from(["at-work"]));
+    assert_eq!(
+        of(true),
+        BTreeSet::from(["ended-first", "ended-later"]),
+        "the last week's, still in the registry"
+    );
+    let at_work = found.iter().find(|step| !step.finished).unwrap();
+    assert_eq!(
+        (at_work.started.as_deref(), at_work.updated.as_deref()),
+        (Some("2025-12-17T19:33:20Z"), Some("2025-12-17T19:33:20Z")),
+        "the controller's seconds as an instant"
     );
 }
 

@@ -18,6 +18,11 @@ outcome-idle = waiting
 outcome-failed = stopped
 console-workers = Agents at work
 console-workers-empty = No agents at work.
+console-steps-ended = { $n ->
+    [one] Finished in the last seven days: { $n } agent
+   *[other] Finished in the last seven days: { $n } agents
+}
+console-steps-ended-more = … and { $n } more
 console-watch = Watch
 console-budget = Quota
 console-budget-five = 5-hour window

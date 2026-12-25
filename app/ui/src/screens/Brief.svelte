@@ -11,7 +11,8 @@
   // Two phases (#450): the queue comes first, with what the controller left; the dossiers and the commitments outside
   // the tracker come after, from a second answer, below the queue. Until it comes a line says what is being checked,
   // where those blocks will be, so neither the queue nor the focus moves; if it fails, the line says so and the queue
-  // stays. `data-machine` on the screen is its marker.
+  // stays. `data-machine` on the screen is its marker. The block of what is off the tracker is drawn also with nothing in
+  // it when a check behind it did not run, and says which (#932): no block means that every check ran and found nothing.
   import { onMount, tick, untrack } from "svelte";
 
   import type { BriefView, DossierView, MachineSectionsView, OutsideTrackerView } from "../lib/bindings";
@@ -22,6 +23,7 @@
   import Controller from "./brief/Controller.svelte";
   import Memo from "./brief/Memo.svelte";
   import Row from "./brief/Row.svelte";
+  import Unchecked from "./brief/Unchecked.svelte";
 
   interface Props {
     strings: Catalog;
@@ -168,6 +170,11 @@
 
   function outside(sections: MachineSectionsView): [string, OutsideTrackerView][] {
     return Object.entries(sections.outside_tracker);
+  }
+
+  /** A check behind «Off the tracker» did not run: with only the limits unread they all did, with the standard ones. */
+  function incomplete(sections: MachineSectionsView): boolean {
+    return sections.unchecked.some(({ cause }) => cause !== "thresholds");
   }
 
   /** Retry of the second phase alone: the queue stays as it is, and the core reads the rest of the same read again. */
@@ -340,13 +347,16 @@
           </ul>
         </section>
       {/if}
-      {#if outside(sections).length > 0}
+      {#if outside(sections).length > 0 || sections.unchecked.length > 0}
         {@const projects = outside(sections)}
         <section class="qgroup">
           <header class="qgroup-head">
             <h2>{strings.message("brief-offtracker")}</h2>
-            <span class="count">{count(projects.reduce((sum, [, entry]) => sum + entry.total, 0))}</span>
+            {#if incomplete(sections)}<span class="pill neutral">{strings.message("brief-unchecked-tag")}</span>{/if}
+            {#if projects.length > 0}<span class="count">{count(projects.reduce((sum, [, entry]) => sum + entry.total, 0))}</span>{/if}
           </header>
+          {#if sections.unchecked.length > 0}<Unchecked {strings} unchecked={sections.unchecked} />{/if}
+          {#if projects.length > 0}
           <ul class="mini">
               {#each projects as [project, entry] (project)}
                 {#each entry.items as item, index (index)}
@@ -367,6 +377,7 @@
               {/each}
           </ul>
           <p class="more-line note">{strings.message("brief-offtracker-note")}</p>
+          {/if}
         </section>
       {/if}
     {/if}

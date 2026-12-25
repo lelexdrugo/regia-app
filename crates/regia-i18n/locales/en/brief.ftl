@@ -116,6 +116,11 @@ brief-controller-budget = { $rounds ->
 brief-controller-budget-since = Unknown since { $when }.
 brief-controller-open = To open by hand today:
 brief-controller-resume = Stopped, to resume by hand:
+brief-controller-held-next = { $dated ->
+        [no] The chat before it is still open in Orca.
+       *[yes] The chat before it ({ $when }) is still open in Orca.
+    } Close that one, then start today's yourself: it won't open on its own.
+brief-controller-held-link = Start it from the settings
 brief-why = Why
 brief-how = How
 brief-where = Where
@@ -130,8 +135,8 @@ dossier-on-branch = on the branch
 
 ## A task's measure in the app's own words (#949): on the row what it unblocks, and on hover or with a press the rest of what
 ## the core measures. `$n` is the approved work that waits for the task, directly or through another; `$more` the tasks that
-## wait and are not approved yet; `$chain` the longest line of tasks that wait one for another, this one included. The
-## command line keeps its short words: queue-unlocks, queue-unlocks-total and queue-chain.
+## wait and are not approved yet; `$after` the tasks after this one in the longest chain of tasks that wait one for another,
+## which the strip draws (#932). The command line keeps its short words: queue-unlocks, queue-unlocks-total and queue-chain.
 
 brief-unblocks = { $n ->
         [one] unblocks { $n } task
@@ -144,7 +149,10 @@ brief-unblocks-why = { $n ->
         [0] {""}
         [one] {" "}One more waits, but it isn't approved yet.
        *[other] {" "}{ $more } more wait, but they aren't approved yet.
-    } The strip is as long as the longest chain: { $chain } tasks one after another, starting with this one.
+    } The strip draws the longest chain: the lit frame is this task, { $after ->
+        [one] the other one follows it.
+       *[other] the other { $after } follow it one after another.
+    }
 brief-unblocks-later = { $more ->
         [one] unblocks { $more } task not approved yet
        *[other] unblocks { $more } tasks not approved yet
@@ -152,5 +160,20 @@ brief-unblocks-later = { $more ->
 brief-unblocks-later-why = { $more ->
         [one] One task waits for this one, but it isn't approved yet.
        *[other] { $more } tasks wait for this one, but none of them is approved yet.
-    } The strip is as long as the longest chain: { $chain } tasks one after another, starting with this one.
+    } The strip draws the longest chain: the lit frame is this task, { $after ->
+        [one] the other one follows it.
+       *[other] the other { $after } follow it one after another.
+    }
 brief-cycle-why = This task and others wait for one another, so none of them can start. Remove one of the links between them on the tracker.
+
+## What the checks behind «Off the tracker» could not look at (#932), one message a cause: what was skipped, and what may be
+## missing from the list below. What the source said is shown under it, as text of others.
+
+brief-unchecked-thresholds = Your limits for these checks couldn't be read, so the standard ones apply. This list may be longer or shorter than you expect.
+brief-unchecked-checks = The tracker didn't answer, so none of these checks ran. Nothing is listed here, but that doesn't mean all is in order.
+brief-unchecked-host = Orca, the app your agents work in, didn't answer, so one check was skipped. Jobs left open there for over a week, with no task on the tracker, may be missing from this list.
+brief-unchecked-git = Git couldn't read the project folders, so part of the checks on them was skipped. Files that seem to hold a password, and to-dos deleted from a project's notes, may be missing from this list.
+brief-unchecked-closed-tasks = The closed tasks couldn't be read, so one check was skipped. Work that the reports leave to do may be missing from this list.
+brief-unchecked-tag = not fully checked
+brief-unchecked-project = project
+brief-unchecked-reservations = The app couldn't read which tasks have an agent on them, so one check was skipped. Tasks in progress that have stalled may be missing from this list.

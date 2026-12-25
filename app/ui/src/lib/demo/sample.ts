@@ -10,6 +10,7 @@ import type {
   OptionView,
   ReportView,
   RoundView,
+  StepView,
   TaskDetailView,
   TaskView,
   WordView,
@@ -356,7 +357,7 @@ export function sampleOf(language: string, now: number): Sample {
     "",
   ].join("\n");
 
-  // The console: on since three days, a run every fifteen minutes, one step at work.
+  // The console: on since three days, a run every fifteen minutes, one step at work and the two before it finished.
   const round = (n: number, minutesAgo: number, launched: boolean, reason: string): RoundView => ({
     kind: "tick",
     t: ago(minutesAgo),
@@ -368,6 +369,17 @@ export function sampleOf(language: string, now: number): Sample {
     error: null,
     budget_alarm: false,
     failure: false,
+  });
+  const step = (state: "alive" | "finished", started: number, updated: number): StepView => ({
+    project: PROJECT,
+    service: "claude",
+    model: "opus",
+    effort: "high",
+    surface: null,
+    state: word(state),
+    finished: state === "finished",
+    started: ago(started),
+    updated: ago(updated),
   });
   const feed: ConsoleFeedView = {
     status: {
@@ -392,7 +404,7 @@ export function sampleOf(language: string, now: number): Sample {
     ],
     more: false,
     journal: [{ t: ago(3 * 24 * 60), action: "start", outcome: "done", detail: null, consent: true }],
-    steps: [{ project: PROJECT, service: "claude", model: "opus", effort: "high", surface: null, state: word("alive"), started: ago(20), updated: ago(2) }],
+    steps: [step("finished", 95, 82), step("finished", 50, 37), step("alive", 20, 2)],
     locks: [
       { project: "controller", controller: true, state: "held", holder: "app", expires_in_s: 540 },
       { project: PROJECT, controller: false, state: "held", holder: "orchestrator", expires_in_s: 1500 },

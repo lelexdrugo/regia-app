@@ -1,0 +1,40 @@
+{
+ "_note": "Synthetic (#932, #894/V16): the brief with a finding of each of the six checks that came last, which no other case of the brief has. The dossier is check-dossier-harness's: its AGENTS.md cites a path that is not there, its CLAUDE.md is another line, engine's AGENTS.md is older than a decision that changes a rule and cites a path that is not there, bare has none, a gate report lacks two fields, and the evidence not pushed yet has names that look like credentials. engine and bare are no repos of their own, which the dossiers' warnings say.",
+ "scenario": "harness",
+ "args": [
+  "brief",
+  "--json"
+ ],
+ "tracker": {
+  "progetto_field_id": "FIELD_PROJECT_FIXTURE",
+  "progetto_options": {
+   "alpha": "opt-project-alpha",
+   "beta": "opt-project-beta"
+  }
+ },
+ "dossier": {
+  "files": {
+   ".gitignore": ".regia/prove/*/secret/\n",
+   ".regia/stato.md": "# Alpha\n\nNothing waits.\n",
+   ".regia/decisioni.md": "# Decisions\n\n- 2026-01-08 · engine: DEC-3, the first policy\n- 2026-01-10 · engine: DEC-7, a new policy for the tests\n- 2026-01-12 · engine: DEC-9, the order of the runs changes\n",
+   ".regia/report/2026-11-30-7-figure.md": "---\ntipo: gate\ntask: 7\nriassunto: \"A synthetic gate.\"\nround: 1\nsottoagenti: 0\nstop_reason: decision_needed\ndomanda: \"Which figure?\"\nopzioni: [a, b]\n---\n\nThe figure waits for a choice.\n",
+   ".regia/prove/7/token-old.txt": "an old note, pushed\n",
+   "AGENTS.md": "# The dossier of a test case\n\nThe state is in `.regia/stato.md`; the notes in `docs/missing.md`.\nThe helper is `helper.rs`, the vendored one `vendored.js`, an issue is `#<N>`.\n",
+   "CLAUDE.md": "Read AGENTS.md first.\n",
+   "engine/AGENTS.md": "# Engine\n\nThe rules: `src/lib.rs`, `docs/rules.md`, and `helper.rs`.\n",
+   "engine/src/lib.rs": "// a library\n",
+   "engine/src/deep/helper.rs": "// a helper\n",
+   "bare/README.txt": "a product with no harness file\n",
+   "node_modules/pkg/vendored.js": "// vendored\n"
+  },
+  "local_commits": [
+   {
+    ".regia/prove/8/credentials-draft.txt": "a draft, committed and not pushed\n"
+   }
+  ],
+  "changes": {
+   ".regia/prove/9/token-notes.txt": "notes of a run\n",
+   ".regia/prove/9/secret/token.txt": "ignored\n"
+  }
+ }
+}

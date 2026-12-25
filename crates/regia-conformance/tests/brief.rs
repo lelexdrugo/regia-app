@@ -1,13 +1,15 @@
 //! The acceptance test of the slice: an empty diff between the Rust brief and the Python one passed
 //! through the facade table, on recorded fixtures. The negative controls prove the test can fail.
 
+use std::ffi::OsString;
 use std::fs;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use regia_conformance::{
     Case, SYNTHETIC_URLS, app_config_dir, bin_dir, fake_gh_for_run, fixture_for_rust, foreign_urls,
-    foreign_urls_in_tree, json_diff, prepare_state_dir, project_query, read_json, regia_binary,
-    run_case, run_case_on_dossier, run_rust, take_not_ported, translate_python, unplace_json,
+    foreign_urls_in_tree, json_diff, place_fake, placed_responses, prepare_case_state,
+    prepare_dossier, prepare_state_dir, project_query, read_json, regia_binary, run_case,
+    run_case_on_dossier, run_rust, take_not_ported, translate_python, unplace_json,
 };
 use regia_identity::{env_var, prototype_env_var};
 use serde_json::{Value, json};
@@ -51,7 +53,23 @@ fn diff_of(case: &Case) -> Vec<String> {
     };
     let python = translate_python(&case.command_name(), &case.python_output())
         .expect("the table covers the output");
-    json_diff(&rust, &python)
+    json_diff(&with_slashes(&rust), &with_slashes(&python))
+}
+
+/// `value` with every folder under the case's dossier written with `/`: each side writes the separator of its system, and
+/// a recording is of one system.
+fn with_slashes(value: &Value) -> Value {
+    match value {
+        Value::String(text) if text.starts_with("{dossier}") => {
+            Value::String(text.replace('\\', "/"))
+        }
+        Value::Array(items) => items.iter().map(with_slashes).collect(),
+        Value::Object(object) => object
+            .iter()
+            .map(|(key, inner)| (key.clone(), with_slashes(inner)))
+            .collect(),
+        other => other.clone(),
+    }
 }
 
 fn write_responses(name: &str, responses: &Value) -> std::path::PathBuf {
@@ -70,6 +88,32 @@ fn rust_and_python_agree_on_every_recorded_case() {
         }
         let diff = diff_of(&case);
         assert!(diff.is_empty(), "case {}:\n{}", case.name, diff.join("\n"));
+    }
+}
+
+/// The brief has a finding of each of the six checks that came last (#894/V16): the prototype's recording holds them, and
+/// the comparison above asks them of the product, in its own ids.
+#[test]
+fn a_recorded_brief_has_a_finding_of_each_of_the_last_six_checks() {
+    use regia_core::checks::CheckId;
+
+    let case = Case::named("harness");
+    let recorded = translate_python("brief", &case.python_output()).expect("the table covers it");
+    let found: std::collections::BTreeSet<&str> = recorded["outside_tracker"]["alpha"]["items"]
+        .as_array()
+        .expect("the findings of alpha")
+        .iter()
+        .filter_map(|item| item["check"].as_str())
+        .collect();
+    for check in [
+        CheckId::ReportFields,
+        CheckId::CredentialInEvidence,
+        CheckId::HarnessMissing,
+        CheckId::HarnessClaudeMd,
+        CheckId::HarnessPath,
+        CheckId::HarnessStale,
+    ] {
+        assert!(found.contains(check.id()), "{}: {found:?}", check.id());
     }
 }
 
@@ -820,4 +864,271 @@ fn the_url_scan_sees_a_foreign_host_wherever_it_is() {
         ),
         ["https://private.example/inner"]
     );
+}
+
+// ---------- what did not run, as the app's second phase gets it (#932) ----------
+//
+// The app reads the sections of this machine with `load_queue` and `MachineReader::read`, and sends its webview what did
+// not run in the core's own type (`regia_core::checks::Unchecked`; the app's `ipc.rs` checks that it goes as it is). Here
+// each cause is a real one, met by those two functions in a process of its own: a program that is not there or does not
+// answer, a file that does not read, a tracker that does not give a list. No recorded case has them, as the prototype's
+// brief keeps silent on most.
+
+/// The variable that makes [`second_phase_in_this_process`] run, and the start of its line: without it, it does nothing.
+const SECOND_PHASE: &str = "REGIA_SECOND_PHASE";
+
+/// The app's two phases in this process, and on one line what the second gives of the checks: what did not run, and how
+/// many findings the section outside the tracker has. Run by [`second_phase`], never by hand.
+#[test]
+#[ignore = "run by the test of what did not run, in a process of its own"]
+fn second_phase_in_this_process() {
+    if std::env::var_os(SECOND_PHASE).is_none() {
+        return;
+    }
+    let (_, reader) =
+        regia_runtime::load_queue(&regia_core::BriefOptions::default()).expect("the queue reads");
+    let (sections, _) = reader.read();
+    let found: u64 = sections
+        .outside_tracker
+        .0
+        .iter()
+        .map(|(_, project)| project.total)
+        .sum();
+    println!(
+        "{SECOND_PHASE} {}",
+        json!({"unchecked": sections.unchecked, "found": found})
+    );
+}
+
+/// The full case with its project renamed the one the dispatches out of scope are checked for, so every check has
+/// something to look at, and with a report of a task that is not open, so the closed ones are read.
+fn every_check(label: &str) -> Case {
+    let case = Case::named("full");
+    let project = regia_core::checks::out_of_scope_project();
+    let dir = bin_dir()
+        .join("conformance-state")
+        .join(format!("{label}-case"));
+    if dir.exists() {
+        fs::remove_dir_all(&dir).unwrap();
+    }
+    fs::create_dir_all(&dir).unwrap();
+    for name in ["case.json", "responses.json"] {
+        let text = fs::read_to_string(case.dir.join(name)).unwrap();
+        fs::write(dir.join(name), text.replace("alpha", project)).unwrap();
+    }
+    let mut spec: regia_conformance::CaseSpec =
+        serde_json::from_value(read_json(&dir.join("case.json"))).unwrap();
+    spec.dossier.as_mut().unwrap().files.insert(
+        ".regia/report/2026-12-01-99-notes.md".to_owned(),
+        "---\ntipo: done\ntask: 99\nresta:\n  - \"V1: a made-up rest → #5\"\n---\n\nNotes.\n"
+            .to_owned(),
+    );
+    Case {
+        family: case.family,
+        name: format!("{}-every-check", case.name),
+        spec,
+        dir,
+    }
+}
+
+/// The variable that names `program` for a run: a name nothing on the search answers to, as on a computer without it.
+fn missing(program: regia_exec::Program) -> (String, OsString) {
+    (program.env_name(), "not-on-this-computer".into())
+}
+
+/// The variable that names the app of agents for a run in `state`: the fake, which answers `answers`.
+fn agents_app(state: &Path, answers: &Value) -> (String, OsString) {
+    let dir = state.join("fake-app");
+    fs::create_dir_all(&dir).unwrap();
+    let exe = dir.join(format!("app{}", std::env::consts::EXE_SUFFIX));
+    place_fake(Path::new(env!("CARGO_BIN_EXE_fake-orca")), &exe);
+    let responses = dir.join("answers.json");
+    fs::write(&responses, json!({ "orca": answers }).to_string()).unwrap();
+    let sidecar = json!({"responses": responses, "log": dir.join("calls.log")});
+    fs::write(dir.join("fixture.json"), sidecar.to_string()).unwrap();
+    (regia_exec::Program::Orca.env_name(), exe.into_os_string())
+}
+
+/// What the second phase gives on [`every_check`]'s case, with the tracker's answers and the machine as `broken` leaves
+/// them: it gets the run's state folder, its dossier and the answers, and gives the variables of the run.
+fn second_phase(
+    label: &str,
+    broken: impl FnOnce(&Path, &Path, &mut Value) -> Vec<(String, OsString)>,
+) -> Value {
+    let case = every_check(label);
+    let state = prepare_case_state(label, &case);
+    let dossier = prepare_dossier(&state, case.spec.dossier.as_ref().unwrap());
+    let placed = placed_responses(&case.responses_path(), &state, &dossier);
+    let mut answers: Value = read_json(&placed);
+    let variables = broken(&state, &dossier, &mut answers);
+    fs::write(&placed, answers.to_string()).unwrap();
+    let args: Vec<String> = [
+        "second_phase_in_this_process",
+        "--exact",
+        "--ignored",
+        "--nocapture",
+        "--test-threads=1",
+    ]
+    .map(str::to_owned)
+    .to_vec();
+    let this = std::env::current_exe().expect("this test file");
+    let (launch, _) = fixture_for_rust(
+        regia_exec::harness::launch(&this, &args, &state),
+        &placed,
+        &state,
+    );
+    let launch = variables
+        .into_iter()
+        .fold(launch.env(SECOND_PHASE, "1"), |launch, (name, value)| {
+            launch.env(&name, value)
+        });
+    let output = launch.run().expect("the second phase runs");
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let line = stdout
+        .lines()
+        .find_map(|line| line.split_once(SECOND_PHASE))
+        .unwrap_or_else(|| {
+            panic!(
+                "{label}: no answer: {stdout}{}",
+                String::from_utf8_lossy(&output.stderr)
+            )
+        });
+    serde_json::from_str(line.1.trim()).expect("the answer is JSON")
+}
+
+/// The causes of `answer` and, for each, its places as `(project, the start of what the source said)`.
+fn causes(answer: &Value) -> Vec<(&str, Vec<(Option<&str>, Option<&str>)>)> {
+    answer["unchecked"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|entry| {
+            let places = entry["places"].as_array().unwrap();
+            (
+                entry["cause"].as_str().unwrap(),
+                places
+                    .iter()
+                    .map(|place| (place["project"].as_str(), place["reason"].as_str()))
+                    .collect(),
+            )
+        })
+        .collect()
+}
+
+/// Every cause that keeps a check from running reaches the app by its type, with what the source said, and only that
+/// cause; the other checks go on and give their findings. With everything in order there is none, and none on a computer
+/// without the app of agents either, where the check of its dispatches does not apply.
+#[test]
+fn what_did_not_run_reaches_the_app_s_second_phase_by_its_cause() {
+    use regia_exec::Program;
+
+    let project = regia_core::checks::out_of_scope_project();
+    let silent = json!({"fail": "runtime_unavailable"});
+    let quiet = json!({"worker_list": [{"scope": {"source": "all"}, "workers": [], "page": {"hasMore": false}}]});
+    let quiet = &quiet;
+    let runs = std::thread::scope(|scope| {
+        [
+            scope.spawn(|| {
+                second_phase("unchecked-none", |state, _, _| {
+                    vec![agents_app(state, quiet)]
+                })
+            }),
+            scope
+                .spawn(|| second_phase("unchecked-no-app", |_, _, _| vec![missing(Program::Orca)])),
+            scope.spawn(|| {
+                second_phase("unchecked-app", |state, _, _| {
+                    vec![agents_app(state, &silent)]
+                })
+            }),
+            scope.spawn(|| {
+                second_phase("unchecked-git", |state, _, _| {
+                    vec![agents_app(state, quiet), missing(Program::Git)]
+                })
+            }),
+            // The dossier has a repo of its own, and git cannot read it: a file where its folder was.
+            scope.spawn(|| {
+                second_phase("unchecked-git-one", |state, dossier, _| {
+                    fs::remove_dir_all(dossier.join(".git")).unwrap();
+                    fs::write(dossier.join(".git"), "no repo here").unwrap();
+                    vec![agents_app(state, quiet)]
+                })
+            }),
+            // A folder in the place of the user's file: the system does not let it be read.
+            scope.spawn(|| {
+                second_phase("unchecked-thresholds", |state, _, _| {
+                    let file = app_config_dir(state).join(regia_store::USER_THRESHOLDS_FILE);
+                    fs::create_dir_all(file).unwrap();
+                    vec![agents_app(state, quiet)]
+                })
+            }),
+            scope.spawn(|| {
+                second_phase("unchecked-checks", |state, _, answers| {
+                    answers["comment_pages"] = json!([]);
+                    vec![agents_app(state, quiet)]
+                })
+            }),
+            scope.spawn(|| {
+                second_phase("unchecked-closed", |state, _, answers| {
+                    answers["closed_pages"] = json!([]);
+                    vec![agents_app(state, quiet)]
+                })
+            }),
+            scope.spawn(|| {
+                second_phase("unchecked-reservations", |state, _, _| {
+                    fs::write(state.join(regia_store::database_name()), "no database").unwrap();
+                    vec![agents_app(state, quiet)]
+                })
+            }),
+        ]
+        .map(|run| run.join().expect("a run"))
+    });
+    let [
+        none,
+        no_app,
+        app,
+        git,
+        git_one,
+        thresholds,
+        checks,
+        closed,
+        reservations,
+    ] = runs;
+    assert_eq!(causes(&none), [], "every check ran: {none}");
+    assert_eq!(
+        causes(&no_app),
+        [],
+        "no app of agents, nothing to say: {no_app}"
+    );
+
+    let one = |answer: &Value, cause: &str, place: Option<&str>, said: Option<&str>| {
+        let found = causes(answer);
+        assert_eq!(found.len(), 1, "{cause}: one cause: {answer}");
+        assert_eq!(found[0].0, cause, "{answer}");
+        assert_eq!(found[0].1.len(), 1, "{cause}: one place: {answer}");
+        let (at, reason) = found[0].1[0];
+        assert_eq!(at, place, "{answer}");
+        match said {
+            Some(said) => assert!(reason.unwrap().contains(said), "{answer}"),
+            None => assert_eq!(reason, None, "{answer}"),
+        }
+    };
+    one(&app, "host", None, Some("runtime_unavailable"));
+    one(&git, "git", None, Some("git not found"));
+    one(&git_one, "git", Some(project), None);
+    one(
+        &thresholds,
+        "thresholds",
+        None,
+        Some(regia_store::USER_THRESHOLDS_FILE),
+    );
+    one(&checks, "checks", None, Some(""));
+    one(&closed, "closed_tasks", None, Some(""));
+    one(&reservations, "reservations", None, Some(""));
+
+    let found = |answer: &Value| answer["found"].as_u64().unwrap();
+    assert!(found(&none) > 0, "the case has findings: {none}");
+    for answer in [&no_app, &app, &git, &thresholds, &closed, &reservations] {
+        assert!(found(answer) > 0, "the other checks go on: {answer}");
+    }
+    assert_eq!(found(&checks), 0, "none of them ran: {checks}");
 }

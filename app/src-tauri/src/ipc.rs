@@ -4,6 +4,7 @@
 
 use std::collections::BTreeMap;
 
+use regia_core::checks::Unchecked;
 use regia_core::{Brief, BriefTask, Finding, Status, normalize_title};
 use regia_runtime::MachineSections;
 use serde::{Deserialize, Serialize};
@@ -133,13 +134,16 @@ pub struct BriefView {
 }
 
 /// The brief's second phase (#450, round 2), `get_machine_sections`: the sections of this machine that take the long
-/// reads, the dossiers' git and the checks, read after the queue that `get_brief` gave.
+/// reads, the dossiers' git and the checks, read after the queue that `get_brief` gave, and what the checks could not
+/// look at (#932), in the core's own type: with every check run it is empty, and the view says nothing.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[cfg_attr(test, derive(ts_rs::TS))]
 pub struct MachineSectionsView {
     pub dossier: Vec<DossierView>,
     /// Keyed by project.
     pub outside_tracker: BTreeMap<String, OutsideTrackerView>,
+    /// By cause, one entry each: `outside_tracker` may lack what the checks would have found there.
+    pub unchecked: Vec<Unchecked>,
 }
 
 pub use sections::*;
@@ -159,6 +163,7 @@ mod sections {
         pub stale: bool,
         pub budget: Option<ControllerBudgetView>,
         pub to_open: Vec<ControllerToOpenView>,
+        pub held_by_previous: Vec<ControllerHeldView>,
         pub to_resume: Vec<ControllerToResumeView>,
     }
 
@@ -179,6 +184,16 @@ mod sections {
         pub folder: Option<String>,
         pub prompt: Option<String>,
         pub reason: Option<String>,
+    }
+
+    /// A scheduled chat of today, the dailies', that did not open because the one before is still open (#932). The day is
+    /// spent: closing that one does not open today's.
+    #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+    #[cfg_attr(test, derive(ts_rs::TS))]
+    pub struct ControllerHeldView {
+        pub name: String,
+        /// When the one before opened, as the controller wrote it.
+        pub open_since: Option<String>,
     }
 
     /// A stopped session the controller will not resume by itself. The contract's command for a worker's tab is
@@ -428,6 +443,8 @@ mod console_views {
         /// How the step was started.
         pub surface: Option<String>,
         pub state: Option<WordView>,
+        /// It ended: the registry keeps the steps of the last seven days too, and they are not at work (#932).
+        pub finished: bool,
         pub started: Option<String>,
         pub updated: Option<String>,
     }
@@ -634,6 +651,7 @@ impl From<&MachineSections> for MachineSectionsView {
         MachineSectionsView {
             dossier: sections.dossier.iter().map(dossier).collect(),
             outside_tracker: outside(&sections.outside_tracker),
+            unchecked: sections.unchecked.clone(),
         }
     }
 }
@@ -682,6 +700,18 @@ fn controller(warnings: &regia_core::ControllerWarnings) -> ControllerView {
                 folder: text_of(open, "folder"),
                 prompt: text_of(open, "prompt"),
                 reason: text_of(open, "reason"),
+            })
+            .collect(),
+        held_by_previous: warnings
+            .held_by_previous
+            .iter()
+            .map(|held| ControllerHeldView {
+                name: held.name.clone(),
+                open_since: held
+                    .open_since
+                    .as_str()
+                    .filter(|since| !since.is_empty())
+                    .map(str::to_owned),
             })
             .collect(),
         to_resume: warnings
@@ -1255,6 +1285,7 @@ mod daily_views {
 pub(crate) mod tests {
     use std::path::PathBuf;
 
+    use regia_core::checks::{UncheckedCause, UncheckedPlace};
     use regia_core::markdown::{Block, Document, Inline, corpus};
     use regia_core::{LinkRefusal, LinkTarget, parse_document};
     use ts_rs::{Config, TS};
@@ -1319,12 +1350,16 @@ pub(crate) mod tests {
             ControllerView::decl(&config),
             ControllerBudgetView::decl(&config),
             ControllerToOpenView::decl(&config),
+            ControllerHeldView::decl(&config),
             ControllerToResumeView::decl(&config),
             DossierView::decl(&config),
             DossierProblem::decl(&config),
             OutsideTrackerView::decl(&config),
             OutsideTrackerItemView::decl(&config),
             MachineSectionsView::decl(&config),
+            UncheckedCause::decl(&config),
+            Unchecked::decl(&config),
+            UncheckedPlace::decl(&config),
             ControllerStatusView::decl(&config),
             ControllerStateView::decl(&config),
             PermissionView::decl(&config),
@@ -1769,7 +1804,11 @@ pub(crate) mod tests {
             to_open: vec![object(
                 serde_json::json!({"name": "dailies", "folder": "/fake/alpha", "prompt": "go", "attempts": 2}),
             )],
-            held_by_previous: Vec::new(),
+            held_by_previous: vec![regia_core::HeldChat {
+                name: "morning".to_owned(),
+                day: serde_json::json!("2026-01-10"),
+                open_since: serde_json::json!("2026-01-09T07:00:00Z"),
+            }],
             to_resume: vec![
                 object(
                     serde_json::json!({"project": "alpha", "session": "s-1", "how": "", "host_command": "resume s-1"}),
@@ -1816,6 +1855,14 @@ pub(crate) mod tests {
             })
         );
         assert_eq!(controller.to_open[0].name, "dailies");
+        assert_eq!(
+            controller.held_by_previous,
+            [ControllerHeldView {
+                name: "morning".to_owned(),
+                open_since: Some("2026-01-09T07:00:00Z".to_owned())
+            }],
+            "today's chat held by the one before"
+        );
         let how: Vec<Option<&str>> = controller
             .to_resume
             .iter()
@@ -1845,7 +1892,8 @@ pub(crate) mod tests {
     }
 
     /// #450, round 2: the second phase shows the dossiers and the commitments outside the tracker as one read of the
-    /// whole brief showed them, and the first phase's queue has them empty, the controller aside.
+    /// whole brief showed them, and the first phase's queue has them empty, the controller aside. What the checks could
+    /// not look at comes with it as the core has it (#932), and with every check run there is none.
     #[test]
     fn the_second_phase_shows_what_one_read_showed() {
         let finding = |n: u64| regia_core::Finding {
@@ -1874,6 +1922,11 @@ pub(crate) mod tests {
             outside_tracker: regia_core::OutsideTracker::of(vec![finding(4), finding(5)], 1),
             standup: None,
             not_ported: vec![regia_core::brief::CODEX_TOKEN.to_owned()],
+            unchecked: {
+                let mut unchecked = Vec::new();
+                Unchecked::add(&mut unchecked, UncheckedCause::Git, Some("beta"), None);
+                unchecked
+            },
         };
         let queue = BriefView::from(&brief());
         assert!(queue.dossier.is_empty() && queue.outside_tracker.is_empty());
@@ -1886,6 +1939,16 @@ pub(crate) mod tests {
             (&whole.dossier, &whole.outside_tracker)
         );
         assert_eq!(second.dossier[0].problem, DossierProblem::NotPushed);
+        assert_eq!(
+            serde_json::to_value(&second).unwrap()["unchecked"],
+            serde_json::json!([{"cause": "git", "places": [{"project": "beta", "reason": null}]}])
+        );
+        assert!(
+            MachineSectionsView::from(&MachineSections::default())
+                .unchecked
+                .is_empty(),
+            "every check ran, and nothing says otherwise"
+        );
         assert_eq!(
             second.outside_tracker["beta"].items[0].why.as_deref(),
             Some("since long")

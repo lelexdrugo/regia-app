@@ -13,7 +13,8 @@
       "idle.waiting_on_owner": "attesa-del-titolare",
       "idle.work_in_progress": "lavoro-in-corso",
       "launched": "lanciato",
-      "alive": "vivo"
+      "alive": "vivo",
+      "finished": "finito"
     }
   },
   "text": {

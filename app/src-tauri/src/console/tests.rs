@@ -528,6 +528,7 @@ fn the_views_say_surface_and_service() {
         effort: text("medium"),
         adapter: text("surface-b"),
         state: None,
+        finished: true,
         started: None,
         updated: None,
     };
@@ -539,8 +540,8 @@ fn the_views_say_surface_and_service() {
         (&json!("surface-a"), &json!("service-a"))
     );
     assert_eq!(
-        (&step["surface"], &step["service"]),
-        (&json!("surface-b"), &json!("service-b"))
+        (&step["surface"], &step["service"], &step["finished"]),
+        (&json!("surface-b"), &json!("service-b"), &json!(true))
     );
     let mut found = Vec::new();
     old_names(&round, "round", &mut found);

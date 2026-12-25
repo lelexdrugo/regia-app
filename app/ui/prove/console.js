@@ -2,7 +2,8 @@
 // the rounds and the owner's actions newest first, in the order they happened, each saying who did it: a new entry
 // goes on top and nothing else moves, and a filter keeps one or the other (N19); the count of failures shows only
 // them, at one click (N20); a round says what it did and why in the catalog's words, and a word the catalog does not
-// know as the controller wrote it (N21), a step's state too (#949); the quota says what is left and when it resets,
+// know as the controller wrote it (N21), a step's state too (#949); under «Agents at work» only the steps not finished, with
+// their count, and the finished ones counted apart in a closed list (#932); the quota says what is left and when it resets,
 // and «not measured» when the probes are refused, never a missing value (N11); a project's card shows its dossier
 // (N1); the warnings are the
 // brief's, with the same causes (#476/V11); each state has its buttons, and an action goes through the system's
@@ -11,7 +12,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
-import { format, messages } from "./messages.js";
+import { format, messages, speaker } from "./messages.js";
 import { open, show } from "./views.js";
 
 const READ = `(() => {
@@ -32,6 +33,17 @@ const READ = `(() => {
     })),
     failures: console_?.querySelector("button[data-failures]")?.dataset.failures ?? null,
     steps: inside("[data-step-state]").map(text),
+    atWork: {
+      heading: text(console_?.querySelector("#console-steps")),
+      count: text(console_?.querySelector("[data-steps] .count")),
+      rows: inside("[data-step-state]").length,
+      ended: console_?.querySelector("[data-ended]") ? {
+        said: text(console_.querySelector("[data-ended] summary")),
+        open: console_.querySelector("[data-ended]").open,
+        rows: [...console_.querySelectorAll("[data-ended] li time")].map((time) => time.getAttribute("datetime")),
+        more: text(console_.querySelector("[data-ended] .more-line")),
+      } : null,
+    },
     warnings: inside("[data-warnings] .alert").map(text),
     briefWarnings: console_ ? [] : [...document.querySelectorAll(".alert")].map(text),
     providers: inside("li[data-provider]").map((provider) => ({
@@ -141,7 +153,26 @@ function stepsInWords(ui, language, page, demo) {
   return [
     ...(states.length > 0 ? [] : ["no state in the controller's format"]),
     ...states.filter((name) => !words[name]).map((name) => `no word for «${name}»`),
-    ...same(page.steps, demo.steps.map(({ state }) => (state.name ? words[state.name] : `${words["other"]} ${state.word}`)), "the steps' states"),
+    ...same(page.steps, demo.steps.filter((step) => !step.finished).map(({ state }) => (state.name ? words[state.name] : `${words["other"]} ${state.word}`)), "the steps' states"),
+  ];
+}
+
+/** #932: the count and the rows of «Agents at work» are the steps not finished; the finished ones are counted apart, in a
+ * list that is closed, the last to end first, twenty at most and how many more. */
+function atWork(page, feed, say) {
+  const open = feed.steps.filter((step) => !step.finished).length;
+  const ended = feed.steps.filter((step) => step.finished).map((step) => step.updated).sort().reverse();
+  const shown = page.atWork;
+  return [
+    ...same(shown.heading, say("console-workers"), "the heading"),
+    ...same([shown.count, shown.rows], [open > 0 ? String(open) : "", open], "the agents at work"),
+    ...(open > 0 || page.all.includes(say("console-workers-empty")) ? [] : ["nobody at work is not said"]),
+    ...same(shown.ended?.said ?? null, ended.length > 0 ? say("console-steps-ended", { n: ended.length }) : null, "the finished ones"),
+    ...(ended.length === 0 ? [] : [
+      ...same(shown.ended?.open, false, "the list open"),
+      ...same(shown.ended?.rows, ended.slice(0, 20), "the list"),
+      ...same(shown.ended?.more, ended.length > 20 ? say("console-steps-ended-more", { n: ended.length - 20 }) : "", "how many more"),
+    ]),
   ];
 }
 
@@ -252,9 +283,15 @@ export const console_ = {
     check("demo, it: each step's state in the catalog's words, an unknown word as written", stepsInWords(ui, "it", italian, demo));
     control("the format's own word for a step's state", stepsInWords(ui, "en", { steps: demo.steps.map(({ state }) => state.word) }, demo));
 
+    // #932: who is at work, and the steps that ended apart.
+    check("demo, en: only the steps not finished are at work, the finished ones counted apart", atWork(first, demo, speaker(ui, "en")));
+    check("demo, it: only the steps not finished are at work, the finished ones counted apart", atWork(italian, demo, speaker(ui, "it")));
+    control("a console that counts every step of the registry", atWork(first, { steps: demo.steps.map((step) => ({ ...step, finished: false })) }, speaker(ui, "en")));
+
     // N11: what is left, its meter and when it resets; «not measured» when the probes are refused, no missing value.
     check("demo: the 5-hour window says what is left and when it resets, with its meter", leftAndReset(first, en));
     const empty = await read("#/console?data=empty&lang=en");
+    check("empty: nobody at work, and no finished step", atWork(empty, fixtures.empty, speaker(ui, "en")));
     check("empty: the refused probes read as not measured, with no meter and no missing value", notMeasured(empty, en));
     control("the demo's measured quota taken for not measured", notMeasured(first, en));
     control("the refused probes taken for a measure", leftAndReset(empty, en));
@@ -268,6 +305,7 @@ export const console_ = {
     check("demo: the console's warnings are the brief's", parity(briefDemo, await read("#/console?data=demo&lang=en")));
     const briefWorst = await read("#/brief?data=worst&lang=en");
     const worst = await read("#/console?data=worst&lang=en");
+    check("worst: of a week of finished steps the last twenty, and how many more", atWork(worst, fixtures.worst, speaker(ui, "en")));
     check("worst: the console's warnings are the brief's", parity(briefWorst, worst));
     control("a console with warnings of another cause than the brief's", parity(briefDemo, await read("#/console?data=demo&cause=other&lang=en")));
 

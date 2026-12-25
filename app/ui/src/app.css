@@ -560,7 +560,7 @@ h1 {
   color: var(--pill-negative-ink);
 }
 
-/* The chain as frames of a strip, the product's own mark: lit for what the answer unblocks at once. */
+/* The chain as frames of a strip, the product's own mark: one frame a task, the first, lit, the task of the row. */
 .frames {
   display: inline-flex;
   flex: none;
@@ -576,7 +576,7 @@ h1 {
   border-radius: 1px;
 }
 
-.frames i.lit {
+.frames i.self {
   background: var(--accent);
   border-color: var(--accent);
 }
@@ -715,6 +715,40 @@ h1 {
   color: var(--muted);
   font-size: var(--fs-small);
   overflow-wrap: anywhere;
+}
+
+/* What the checks behind a block could not look at (#932): said at the block's top, in its own ink, with no colour of an
+   alarm. The line beside it sets it apart from the findings. */
+.unchecked {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 4px 8px;
+  padding: 0;
+  list-style: none;
+}
+
+.unchecked li {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  padding-left: 10px;
+  border-left: 2px solid var(--line-control);
+}
+
+.unchecked p {
+  margin: 0;
+  max-width: 78ch;
+  overflow-wrap: anywhere;
+}
+
+.unchecked .project {
+  display: inline-block;
+  color: var(--text);
+  max-width: 40%;
+  margin-right: 8px;
+  vertical-align: bottom;
 }
 
 .more-line {
@@ -1891,6 +1925,7 @@ a.reel-name:hover {
 }
 
 .console-mode summary,
+.console-ended summary,
 .console-details summary {
   cursor: pointer;
   color: var(--muted);
@@ -1898,6 +1933,14 @@ a.reel-name:hover {
 }
 
 .console-mode .mini li {
+  padding-left: 0;
+}
+
+.console-ended {
+  padding: 2px 8px;
+}
+
+.console-ended .mini li {
   padding-left: 0;
 }
 

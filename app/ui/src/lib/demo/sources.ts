@@ -145,7 +145,7 @@ export const sampleDemo: DemoFactory = (language) => {
 
   return {
     load: async () => sample().brief,
-    loadMachine: async () => ({ dossier: [], outside_tracker: {} }),
+    loadMachine: async () => ({ dossier: [], outside_tracker: {}, unchecked: [] }),
     decisionSource,
     dailySource,
     moviola,

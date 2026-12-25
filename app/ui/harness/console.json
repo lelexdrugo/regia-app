@@ -294,8 +294,23 @@
      "name": "alive",
      "word": "vivo"
     },
+    "finished": false,
     "started": "2026-11-12T07:15:10Z",
     "updated": "2026-11-12T08:30:00Z"
+   },
+   {
+    "project": "alpha",
+    "service": "claude",
+    "model": "opus",
+    "effort": "high",
+    "surface": "cli",
+    "state": {
+     "name": "finished",
+     "word": "finito"
+    },
+    "finished": true,
+    "started": "2026-11-12T05:10:00Z",
+    "updated": "2026-11-12T05:52:00Z"
    },
    {
     "project": "beta",
@@ -307,6 +322,7 @@
      "name": "suspended",
      "word": "sospesa"
     },
+    "finished": false,
     "started": "2026-11-12T06:40:00Z",
     "updated": "2026-11-12T07:05:00Z"
    },
@@ -320,8 +336,23 @@
      "name": null,
      "word": "quarantena"
     },
+    "finished": false,
     "started": null,
     "updated": null
+   },
+   {
+    "project": "beta",
+    "service": "codex",
+    "model": null,
+    "effort": "high",
+    "surface": "cli",
+    "state": {
+     "name": "finished",
+     "word": "finito"
+    },
+    "finished": true,
+    "started": "2026-11-11T20:00:00Z",
+    "updated": "2026-11-11T21:15:00Z"
    }
   ],
   "locks": [
@@ -9708,6 +9739,7 @@
      "name": null,
      "word": "<img src=x onerror=\"window.__pwned=1\"> <script>window.__pwned=1</script>"
     },
+    "finished": false,
     "started": "not a time",
     "updated": null
    },
@@ -9721,6 +9753,7 @@
      "name": null,
      "word": "<img src=x onerror=\"window.__pwned=1\"> <script>window.__pwned=1</script>"
     },
+    "finished": false,
     "started": "not a time",
     "updated": null
    },
@@ -9734,6 +9767,7 @@
      "name": null,
      "word": "<img src=x onerror=\"window.__pwned=1\"> <script>window.__pwned=1</script>"
     },
+    "finished": false,
     "started": "not a time",
     "updated": null
    },
@@ -9747,6 +9781,7 @@
      "name": null,
      "word": "<img src=x onerror=\"window.__pwned=1\"> <script>window.__pwned=1</script>"
     },
+    "finished": false,
     "started": "not a time",
     "updated": null
    },
@@ -9760,6 +9795,7 @@
      "name": null,
      "word": "<img src=x onerror=\"window.__pwned=1\"> <script>window.__pwned=1</script>"
     },
+    "finished": false,
     "started": "not a time",
     "updated": null
    },
@@ -9773,6 +9809,7 @@
      "name": null,
      "word": "<img src=x onerror=\"window.__pwned=1\"> <script>window.__pwned=1</script>"
     },
+    "finished": false,
     "started": "not a time",
     "updated": null
    },
@@ -9786,6 +9823,7 @@
      "name": null,
      "word": "<img src=x onerror=\"window.__pwned=1\"> <script>window.__pwned=1</script>"
     },
+    "finished": false,
     "started": "not a time",
     "updated": null
    },
@@ -9799,8 +9837,345 @@
      "name": null,
      "word": "<img src=x onerror=\"window.__pwned=1\"> <script>window.__pwned=1</script>"
     },
+    "finished": false,
     "started": "not a time",
     "updated": null
+   },
+   {
+    "project": "historical-photo-archive-of-the-north-east-territorial-section-with-a-very-long-name-0",
+    "service": "claude",
+    "model": "opus",
+    "effort": "high",
+    "surface": "cli",
+    "state": {
+     "name": "finished",
+     "word": "finito"
+    },
+    "finished": true,
+    "started": "not a time",
+    "updated": "2026-11-01T08:00:00Z"
+   },
+   {
+    "project": "historical-photo-archive-of-the-north-east-territorial-section-with-a-very-long-name-1",
+    "service": "claude",
+    "model": "opus",
+    "effort": "high",
+    "surface": "cli",
+    "state": {
+     "name": "finished",
+     "word": "finito"
+    },
+    "finished": true,
+    "started": "not a time",
+    "updated": "2026-11-02T08:00:00Z"
+   },
+   {
+    "project": "historical-photo-archive-of-the-north-east-territorial-section-with-a-very-long-name-2",
+    "service": "claude",
+    "model": "opus",
+    "effort": "high",
+    "surface": "cli",
+    "state": {
+     "name": "finished",
+     "word": "finito"
+    },
+    "finished": true,
+    "started": "not a time",
+    "updated": "2026-11-03T08:00:00Z"
+   },
+   {
+    "project": "historical-photo-archive-of-the-north-east-territorial-section-with-a-very-long-name-3",
+    "service": "claude",
+    "model": "opus",
+    "effort": "high",
+    "surface": "cli",
+    "state": {
+     "name": "finished",
+     "word": "finito"
+    },
+    "finished": true,
+    "started": "not a time",
+    "updated": "2026-11-04T08:00:00Z"
+   },
+   {
+    "project": "historical-photo-archive-of-the-north-east-territorial-section-with-a-very-long-name-4",
+    "service": "claude",
+    "model": "opus",
+    "effort": "high",
+    "surface": "cli",
+    "state": {
+     "name": "finished",
+     "word": "finito"
+    },
+    "finished": true,
+    "started": "not a time",
+    "updated": "2026-11-05T08:00:00Z"
+   },
+   {
+    "project": "historical-photo-archive-of-the-north-east-territorial-section-with-a-very-long-name-5",
+    "service": "claude",
+    "model": "opus",
+    "effort": "high",
+    "surface": "cli",
+    "state": {
+     "name": "finished",
+     "word": "finito"
+    },
+    "finished": true,
+    "started": "not a time",
+    "updated": "2026-11-06T08:00:00Z"
+   },
+   {
+    "project": "historical-photo-archive-of-the-north-east-territorial-section-with-a-very-long-name-6",
+    "service": "claude",
+    "model": "opus",
+    "effort": "high",
+    "surface": "cli",
+    "state": {
+     "name": "finished",
+     "word": "finito"
+    },
+    "finished": true,
+    "started": "not a time",
+    "updated": "2026-11-07T08:00:00Z"
+   },
+   {
+    "project": "historical-photo-archive-of-the-north-east-territorial-section-with-a-very-long-name-7",
+    "service": "claude",
+    "model": "opus",
+    "effort": "high",
+    "surface": "cli",
+    "state": {
+     "name": "finished",
+     "word": "finito"
+    },
+    "finished": true,
+    "started": "not a time",
+    "updated": "2026-11-08T08:00:00Z"
+   },
+   {
+    "project": "historical-photo-archive-of-the-north-east-territorial-section-with-a-very-long-name-8",
+    "service": "claude",
+    "model": "opus",
+    "effort": "high",
+    "surface": "cli",
+    "state": {
+     "name": "finished",
+     "word": "finito"
+    },
+    "finished": true,
+    "started": "not a time",
+    "updated": "2026-11-09T08:00:00Z"
+   },
+   {
+    "project": "historical-photo-archive-of-the-north-east-territorial-section-with-a-very-long-name-9",
+    "service": "claude",
+    "model": "opus",
+    "effort": "high",
+    "surface": "cli",
+    "state": {
+     "name": "finished",
+     "word": "finito"
+    },
+    "finished": true,
+    "started": "not a time",
+    "updated": "2026-11-01T08:00:00Z"
+   },
+   {
+    "project": "historical-photo-archive-of-the-north-east-territorial-section-with-a-very-long-name-10",
+    "service": "claude",
+    "model": "opus",
+    "effort": "high",
+    "surface": "cli",
+    "state": {
+     "name": "finished",
+     "word": "finito"
+    },
+    "finished": true,
+    "started": "not a time",
+    "updated": "2026-11-02T08:00:00Z"
+   },
+   {
+    "project": "historical-photo-archive-of-the-north-east-territorial-section-with-a-very-long-name-11",
+    "service": "claude",
+    "model": "opus",
+    "effort": "high",
+    "surface": "cli",
+    "state": {
+     "name": "finished",
+     "word": "finito"
+    },
+    "finished": true,
+    "started": "not a time",
+    "updated": "2026-11-03T08:00:00Z"
+   },
+   {
+    "project": "historical-photo-archive-of-the-north-east-territorial-section-with-a-very-long-name-12",
+    "service": "claude",
+    "model": "opus",
+    "effort": "high",
+    "surface": "cli",
+    "state": {
+     "name": "finished",
+     "word": "finito"
+    },
+    "finished": true,
+    "started": "not a time",
+    "updated": "2026-11-04T08:00:00Z"
+   },
+   {
+    "project": "historical-photo-archive-of-the-north-east-territorial-section-with-a-very-long-name-13",
+    "service": "claude",
+    "model": "opus",
+    "effort": "high",
+    "surface": "cli",
+    "state": {
+     "name": "finished",
+     "word": "finito"
+    },
+    "finished": true,
+    "started": "not a time",
+    "updated": "2026-11-05T08:00:00Z"
+   },
+   {
+    "project": "historical-photo-archive-of-the-north-east-territorial-section-with-a-very-long-name-14",
+    "service": "claude",
+    "model": "opus",
+    "effort": "high",
+    "surface": "cli",
+    "state": {
+     "name": "finished",
+     "word": "finito"
+    },
+    "finished": true,
+    "started": "not a time",
+    "updated": "2026-11-06T08:00:00Z"
+   },
+   {
+    "project": "historical-photo-archive-of-the-north-east-territorial-section-with-a-very-long-name-15",
+    "service": "claude",
+    "model": "opus",
+    "effort": "high",
+    "surface": "cli",
+    "state": {
+     "name": "finished",
+     "word": "finito"
+    },
+    "finished": true,
+    "started": "not a time",
+    "updated": "2026-11-07T08:00:00Z"
+   },
+   {
+    "project": "historical-photo-archive-of-the-north-east-territorial-section-with-a-very-long-name-16",
+    "service": "claude",
+    "model": "opus",
+    "effort": "high",
+    "surface": "cli",
+    "state": {
+     "name": "finished",
+     "word": "finito"
+    },
+    "finished": true,
+    "started": "not a time",
+    "updated": "2026-11-08T08:00:00Z"
+   },
+   {
+    "project": "historical-photo-archive-of-the-north-east-territorial-section-with-a-very-long-name-17",
+    "service": "claude",
+    "model": "opus",
+    "effort": "high",
+    "surface": "cli",
+    "state": {
+     "name": "finished",
+     "word": "finito"
+    },
+    "finished": true,
+    "started": "not a time",
+    "updated": "2026-11-09T08:00:00Z"
+   },
+   {
+    "project": "historical-photo-archive-of-the-north-east-territorial-section-with-a-very-long-name-18",
+    "service": "claude",
+    "model": "opus",
+    "effort": "high",
+    "surface": "cli",
+    "state": {
+     "name": "finished",
+     "word": "finito"
+    },
+    "finished": true,
+    "started": "not a time",
+    "updated": "2026-11-01T08:00:00Z"
+   },
+   {
+    "project": "historical-photo-archive-of-the-north-east-territorial-section-with-a-very-long-name-19",
+    "service": "claude",
+    "model": "opus",
+    "effort": "high",
+    "surface": "cli",
+    "state": {
+     "name": "finished",
+     "word": "finito"
+    },
+    "finished": true,
+    "started": "not a time",
+    "updated": "2026-11-02T08:00:00Z"
+   },
+   {
+    "project": "historical-photo-archive-of-the-north-east-territorial-section-with-a-very-long-name-20",
+    "service": "claude",
+    "model": "opus",
+    "effort": "high",
+    "surface": "cli",
+    "state": {
+     "name": "finished",
+     "word": "finito"
+    },
+    "finished": true,
+    "started": "not a time",
+    "updated": "2026-11-03T08:00:00Z"
+   },
+   {
+    "project": "historical-photo-archive-of-the-north-east-territorial-section-with-a-very-long-name-21",
+    "service": "claude",
+    "model": "opus",
+    "effort": "high",
+    "surface": "cli",
+    "state": {
+     "name": "finished",
+     "word": "finito"
+    },
+    "finished": true,
+    "started": "not a time",
+    "updated": "2026-11-04T08:00:00Z"
+   },
+   {
+    "project": "historical-photo-archive-of-the-north-east-territorial-section-with-a-very-long-name-22",
+    "service": "claude",
+    "model": "opus",
+    "effort": "high",
+    "surface": "cli",
+    "state": {
+     "name": "finished",
+     "word": "finito"
+    },
+    "finished": true,
+    "started": "not a time",
+    "updated": "2026-11-05T08:00:00Z"
+   },
+   {
+    "project": "historical-photo-archive-of-the-north-east-territorial-section-with-a-very-long-name-23",
+    "service": "claude",
+    "model": "opus",
+    "effort": "high",
+    "surface": "cli",
+    "state": {
+     "name": "finished",
+     "word": "finito"
+    },
+    "finished": true,
+    "started": "not a time",
+    "updated": "2026-11-06T08:00:00Z"
    }
   ],
   "locks": [

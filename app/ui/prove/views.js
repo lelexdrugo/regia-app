@@ -4,6 +4,9 @@ export const VIEWS = [
   ...["demo", "worst", "empty", "one", "huge", "loading", "error"].map((data) => `#/brief?data=${data}`),
   // The brief's second phase (#450): still out, and failed.
   ...["hold", "error"].map((machine) => `#/brief?data=worst&machine=${machine}`),
+  // What the checks behind «Off the tracker» could not look at (#932): every cause, over the findings and with none.
+  "#/brief?data=worst&unchecked=all",
+  "#/brief?data=empty&unchecked=all",
   // The memo of a task (#477): a Decision with what it unblocks, a long irreversible one, a session's, a Proposal, and
   // a number the tracker does not have.
   ...["101", "104", "105", "102", "999"].map((task) => `#/brief/${task}?data=demo`),

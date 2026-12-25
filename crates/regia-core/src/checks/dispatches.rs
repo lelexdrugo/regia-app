@@ -17,6 +17,18 @@ pub struct Dispatch {
     pub started: Option<DateTime<Utc>>,
 }
 
+/// Why the dispatches were not read, with the adapter's reason. The two are apart by type (#932): without the app the
+/// check does not apply, and nobody has to hear of it; with the app silent it did not run.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum DispatchesUnread {
+    /// The app of agents is not on this computer.
+    #[error("{0}")]
+    NotInstalled(String),
+    /// It is, and it did not start, did not answer, or not in time.
+    #[error("{0}")]
+    NoAnswer(String),
+}
+
 /// The days past which a dispatch in progress is a finding: more, not as many.
 pub fn out_of_scope_days() -> u64 {
     format().dispatches.days

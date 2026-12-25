@@ -1,6 +1,6 @@
 <script lang="ts">
-  // A task of the queue: its number, its status where a group mixes them, its due mark, its title, its project, and
-  // the strip of the work it holds up with what it unblocks, in plain words (#949). That measure is a button: the rest
+  // A task of the queue: its number, its status where a group mixes them, its due mark, its title, its project, the
+  // strip of its chain, whose first frame is the task itself (#932), and what it unblocks, in plain words (#949). That measure is a button: the rest
   // of the core's measures is on hover, in the button's description for a screen reader, and under the row at a press.
   // The title and the project are written by others: they are text, in elements marked data-raw (app/ui/README.md). The
   // row says where it is in the core's list, for app-smoke (lib/smoke.ts).
@@ -48,7 +48,7 @@
         <button type="button" class="qrow-measure" aria-expanded={explained} title={measured.why} onclick={() => (explained = !explained)}>
           {#if strip}
             <span class="frames" aria-hidden="true">
-              {#each strip.lit as lit, index (index)}<i class:lit></i>{/each}
+              {#each { length: strip.shown } as _, index (index)}<i class:self={index === 0}></i>{/each}
               {#if strip.more > 0}<span class="more">+{strip.more}</span>{/if}
             </span>
           {/if}

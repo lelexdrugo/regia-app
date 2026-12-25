@@ -114,6 +114,11 @@ brief-controller-budget = { $rounds ->
 brief-controller-budget-since = Sconosciuto dal { $when }.
 brief-controller-open = Da aprire a mano, oggi:
 brief-controller-resume = Fermata, da riprendere a mano:
+brief-controller-held-next = { $dated ->
+        [no] La chat di prima è ancora aperta in Orca.
+       *[yes] La chat di prima ({ $when }) è ancora aperta in Orca.
+    } Chiudi quella, poi avvia tu quella di oggi: da sola non si apre.
+brief-controller-held-link = Avviala dalle impostazioni
 brief-why = Perché
 brief-how = Come
 brief-where = Dove
@@ -128,8 +133,8 @@ dossier-on-branch = sul branch
 
 ## A task's measure in the app's own words (#949): on the row what it unblocks, and on hover or with a press the rest of what
 ## the core measures. `$n` is the approved work that waits for the task, directly or through another; `$more` the tasks that
-## wait and are not approved yet; `$chain` the longest line of tasks that wait one for another, this one included. The
-## command line keeps its short words: queue-unlocks, queue-unlocks-total and queue-chain.
+## wait and are not approved yet; `$after` the tasks after this one in the longest chain of tasks that wait one for another,
+## which the strip draws (#932). The command line keeps its short words: queue-unlocks, queue-unlocks-total and queue-chain.
 
 brief-unblocks = sblocca { $n } task
 brief-unblocks-why = { $n ->
@@ -139,7 +144,10 @@ brief-unblocks-why = { $n ->
         [0] {""}
         [one] {" "}Un altro aspetta, ma non è ancora approvato.
        *[other] {" "}Altri { $more } aspettano, ma non sono ancora approvati.
-    } La striscia è lunga quanto la catena più lunga: { $chain } task uno dopo l'altro, a partire da questo.
+    } La striscia disegna la catena più lunga: il fotogramma acceso è questo task, { $after ->
+        [one] l'altro lo segue.
+       *[other] gli altri { $after } lo seguono uno dopo l'altro.
+    }
 brief-unblocks-later = { $more ->
         [one] sblocca { $more } task non ancora approvato
        *[other] sblocca { $more } task non ancora approvati
@@ -147,5 +155,20 @@ brief-unblocks-later = { $more ->
 brief-unblocks-later-why = { $more ->
         [one] Un task aspetta questo, ma non è ancora approvato.
        *[other] { $more } task aspettano questo, ma nessuno è ancora approvato.
-    } La striscia è lunga quanto la catena più lunga: { $chain } task uno dopo l'altro, a partire da questo.
+    } La striscia disegna la catena più lunga: il fotogramma acceso è questo task, { $after ->
+        [one] l'altro lo segue.
+       *[other] gli altri { $after } lo seguono uno dopo l'altro.
+    }
 brief-cycle-why = Questo task e altri si aspettano a vicenda, quindi nessuno può partire. Togli sul tracker uno dei legami fra loro.
+
+## What the checks behind «Off the tracker» could not look at (#932), one message a cause: what was skipped, and what may be
+## missing from the list below. What the source said is shown under it, as text of others.
+
+brief-unchecked-thresholds = Impossibile leggere i limiti che hai scelto per questi controlli, quindi valgono quelli predefiniti. L'elenco può essere più lungo o più corto del solito.
+brief-unchecked-checks = Il tracker non ha risposto, quindi nessuno di questi controlli è stato fatto. Qui non compare niente, ma non vuol dire che sia tutto a posto.
+brief-unchecked-host = Orca, l'app in cui lavorano i tuoi agenti, non ha risposto, quindi un controllo è saltato. Qui possono mancare i lavori rimasti aperti lì da oltre una settimana senza un task nel tracker.
+brief-unchecked-git = Git non è riuscito a leggere le cartelle dei progetti, quindi una parte dei loro controlli è saltata. Qui possono mancare file che sembrano contenere una password e cose da fare cancellate dalle note di un progetto.
+brief-unchecked-closed-tasks = Impossibile leggere i task chiusi, quindi un controllo è saltato. Qui può mancare ciò che i report lasciano da fare.
+brief-unchecked-tag = controllo incompleto
+brief-unchecked-project = progetto
+brief-unchecked-reservations = Impossibile leggere su quali task c'è un agente, quindi un controllo è saltato. Qui possono mancare task in corso rimasti fermi.

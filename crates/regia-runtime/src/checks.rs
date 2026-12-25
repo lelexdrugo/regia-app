@@ -8,21 +8,28 @@
 //!
 //! The dispatches of the app of agents that no task claims come from a reader the caller gives: `check` and the brief
 //! give the adapter's, `step finish` none, as it must not depend on that app.
+//!
+//! What could not be looked at comes twice (#932): in the prototype's sentences, which the commands print, and typed by
+//! its cause ([`Unchecked`]), which the app's brief says in its own words. The second leaves out what is no check that
+//! did not run: the history of the states, which no run reads; the tracker's field for the project, when the tracker
+//! has none to compare; the app of agents, on a computer without it; and what the dossiers' warnings say already, a
+//! folder that is not there or is no repo and a product without its clone.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
 use chrono::{DateTime, Duration, Utc};
 use regia_core::checks::{
-    self, AbsoluteInputs, CommentedIssue, Dispatch, DossierHarness, Evidence, Finding,
-    HarnessInputs, IssueFacts, ProductHarness, ProjectInputs, RemainingInputs, Thresholds,
+    self, AbsoluteInputs, CommentedIssue, Dispatch, DispatchesUnread, DossierHarness, Evidence,
+    Finding, HarnessInputs, IssueFacts, ProductHarness, ProjectInputs, RemainingInputs, Thresholds,
+    Unchecked, UncheckedCause,
 };
 use regia_core::{
     IssueState, RawIssue, Registry, Status, Task, Tracker, TrackerBinding, TrackerConfigV1,
     V1Error, project_field_name, project_of_labels,
 };
 use regia_exec::{DossierPath, GitRef};
-use regia_git::{Git, Unlisted};
+use regia_git::{Git, Unlisted, is_repo};
 use regia_github::GhTracker;
 use regia_store::{LeaseEntry, USER_THRESHOLDS_FILE, ViewField, user_thresholds};
 use serde_json::Value;
@@ -218,12 +225,11 @@ fn dossier_files(folder: &Path, from: &str) -> (Texts, Texts) {
     (reports, decisions)
 }
 
-/// The state file before, and a warning when there was a version to read and it did not read.
+/// The state file before, and what git said when there was a version to read and it did not read.
 fn previous_state(
     folder: &Path,
     mode: Mode,
     git: Option<&Git>,
-    project: &str,
 ) -> (Option<String>, Option<String>) {
     let (Some(git), Ok(state)) = (git, DossierPath::parse(&checks::files().state)) else {
         return (None, None);
@@ -252,14 +258,7 @@ fn previous_state(
     if run.ok() {
         return (Some(run.stdout), None);
     }
-    let error: String = run.stderr.chars().take(80).collect();
-    (
-        None,
-        Some(checks::warning(
-            "previous_state_unread",
-            &[("project", project), ("error", &error)],
-        )),
-    )
+    (None, Some(run.stderr.chars().take(80).collect()))
 }
 
 /// The live leases' tasks; why not, when the state database does not read.
@@ -317,11 +316,13 @@ pub struct Outcome {
     /// The warning of the check of the dispatches out of scope, also among `warnings`, when the reader failed and the
     /// check was skipped: the brief says this one, and none of the others.
     pub dispatches_unread: Option<String>,
+    /// What the checks could not look at, by its cause, for the app: the module says what is left out of it.
+    pub unchecked: Vec<Unchecked>,
 }
 
 /// What reads the dispatches in progress that no task claims, for the check of the dispatches out of scope: the
 /// adapter's reader, or a test's.
-pub type DispatchReader<'a> = &'a (dyn Fn() -> Result<Vec<Dispatch>, String> + Sync);
+pub type DispatchReader<'a> = &'a (dyn Fn() -> Result<Vec<Dispatch>, DispatchesUnread> + Sync);
 
 /// What a project's folder holds for the checks: its reports and decisions, read before anything else, because
 /// they say whether the closed issues are needed.
@@ -364,7 +365,7 @@ impl<'a> Folder<'a> {
         folder
     }
 
-    /// The harness files, the state file, the open questions, and the state file before with why it did not read;
+    /// The harness files, the state file, the open questions, and the state file before with why git did not give it;
     /// a product written without its owner is `owner`'s.
     fn state(&self, mode: Mode, git: Option<&Git>, owner: &str) -> StateFiles {
         let Some(path) = self.path else {
@@ -376,16 +377,15 @@ impl<'a> Folder<'a> {
             // history: each asks git in series, and none needs another's answer (#894/V8).
             let harness =
                 scope.spawn(|| read_harness(path, self.project, &self.decisions, git, owner));
-            let evidence = scope.spawn(|| read_evidence(path, git, &self.project.id));
+            let evidence = scope.spawn(|| read_evidence(path, git));
             let state = read_text(path, &files.state, false);
             let questions = read_text(path, &files.questions, false);
-            let (previous, warning) = if state.is_some() {
-                previous_state(path, mode, git, &self.project.id)
+            let (previous, previous_error) = if state.is_some() {
+                previous_state(path, mode, git)
             } else {
                 (None, None)
             };
-            let (evidence, evidence_warning) =
-                evidence.join().expect("the evidence's read does not panic");
+            let evidence = evidence.join().expect("the evidence's read does not panic");
             StateFiles {
                 harness: Some(
                     harness
@@ -395,9 +395,8 @@ impl<'a> Folder<'a> {
                 state,
                 questions,
                 previous,
-                warning,
-                evidence,
-                evidence_warning,
+                previous_error,
+                evidence: Some(evidence),
             }
         })
     }
@@ -410,10 +409,36 @@ struct StateFiles {
     state: Option<String>,
     questions: Option<String>,
     previous: Option<String>,
-    warning: Option<String>,
-    /// The files of the evidence to look at, and why they could not be listed.
-    evidence: Option<Vec<Evidence>>,
-    evidence_warning: Option<String>,
+    /// What git said of the state file before, when it did not give it.
+    previous_error: Option<String>,
+    /// The files of the evidence to look at, or why they could not be listed.
+    evidence: Option<Result<Vec<Evidence>, EvidenceUnread>>,
+}
+
+/// Why the evidence of a dossier was not listed. The prototype has one sentence for the first three.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum EvidenceUnread {
+    /// There is no git: it holds for every dossier.
+    NoGit,
+    /// The folder has no repo of its own, as the dossiers' warnings say.
+    NotARepo,
+    /// The folder has a repo, and git did not answer for it.
+    NoAnswer,
+    /// Git did not list the files.
+    NotListed,
+}
+
+impl EvidenceUnread {
+    /// The format's sentence, in the prototype's words.
+    fn warning(self, project: &str) -> String {
+        let key = match self {
+            EvidenceUnread::NoGit | EvidenceUnread::NotARepo | EvidenceUnread::NoAnswer => {
+                "evidence_no_repo"
+            }
+            EvidenceUnread::NotListed => "evidence_unlisted",
+        };
+        checks::warning(key, &[("project", project)])
+    }
 }
 
 /// The harness files of a dossier and of the clones of its products, read: the texts, `None` for one that is missing
@@ -581,22 +606,19 @@ fn take_found(base: &Path, names: &mut BTreeSet<String>) {
 
 /// The files under the evidence of the dossier in `folder` new or changed since the last push, each with its bytes up
 /// to the format's limit, as the prototype's `prove_da_controllare` reads them: a symbolic link or what is not a file is
-/// left out, a file that does not read has no bytes. With no git, or when git does not list them, the warning that
-/// skips the check.
-fn read_evidence(
-    folder: &Path,
-    git: Option<&Git>,
-    project: &str,
-) -> (Option<Vec<Evidence>>, Option<String>) {
-    let skipped = |key: &str| (None, Some(checks::warning(key, &[("project", project)])));
+/// left out, a file that does not read has no bytes. With no git, or when git does not list them, why, which skips the
+/// check.
+fn read_evidence(folder: &Path, git: Option<&Git>) -> Result<Vec<Evidence>, EvidenceUnread> {
     let (Some(git), Ok(under)) = (git, DossierPath::parse(checks::evidence_folder())) else {
-        return skipped("evidence_no_repo");
+        return Err(EvidenceUnread::NoGit);
     };
-    let names = match git.changed_since_pushed(folder, &under) {
-        Ok(names) => names,
-        Err(Unlisted::NoRepo) => return skipped("evidence_no_repo"),
-        Err(Unlisted::NotListed) => return skipped("evidence_unlisted"),
-    };
+    let names = git
+        .changed_since_pushed(folder, &under)
+        .map_err(|unlisted| match unlisted {
+            Unlisted::NotListed => EvidenceUnread::NotListed,
+            Unlisted::NoRepo if is_repo(folder) => EvidenceUnread::NoAnswer,
+            Unlisted::NoRepo => EvidenceUnread::NotARepo,
+        })?;
     let limit = u64::try_from(checks::evidence_read_limit()).unwrap_or(u64::MAX);
     let files = names
         .into_iter()
@@ -615,7 +637,7 @@ fn read_evidence(
             Some(Evidence { path: name, bytes })
         })
         .collect();
-    (Some(files), None)
+    Ok(files)
 }
 
 /// Whether a path cited by a harness file exists, from those found missing.
@@ -687,9 +709,9 @@ pub fn compute(
         let read = dispatches.map(|reader| scope.spawn(reader));
         compute_with(tracked, projects, mode, now, thresholds, comments, || {
             read.map(|handle| {
-                handle
-                    .join()
-                    .unwrap_or_else(|_| Err("the read stopped".to_owned()))
+                handle.join().unwrap_or_else(|_| {
+                    Err(DispatchesUnread::NoAnswer("the read stopped".to_owned()))
+                })
             })
         })
     })
@@ -703,7 +725,7 @@ fn compute_with(
     now: DateTime<Utc>,
     thresholds: &Thresholds,
     comments: impl FnOnce() -> Result<Vec<CommentedIssue>, String>,
-    dispatches: impl FnOnce() -> Option<Result<Vec<Dispatch>, String>>,
+    dispatches: impl FnOnce() -> Option<Result<Vec<Dispatch>, DispatchesUnread>>,
 ) -> Result<Outcome, String> {
     let open: BTreeMap<u64, Option<Status>> = tracked
         .tasks
@@ -711,10 +733,17 @@ fn compute_with(
         .map(|task| (task.number, task.status))
         .collect();
     let mut warnings = vec![checks::warning("approved_history", &[])];
+    let mut unchecked = Vec::new();
     let leases = match live_leases() {
         Ok(leases) => Some(leases),
         Err(error) => {
             warnings.push(checks::warning("leases_unread", &[("error", &error)]));
+            Unchecked::add(
+                &mut unchecked,
+                UncheckedCause::Reservations,
+                None,
+                Some(&error),
+            );
             None
         }
     };
@@ -725,8 +754,16 @@ fn compute_with(
             &[("field", &project_field_name())],
         ));
     }
-    let git = Git::resolve().ok();
     let folders: Vec<Folder> = projects.iter().map(Folder::read).collect();
+    let git = Git::resolve()
+        .map_err(|error| {
+            // Said once for every dossier, and only when there is one to look at with it.
+            if folders.iter().any(|folder| folder.path.is_some()) {
+                let reason = error.to_string();
+                Unchecked::add(&mut unchecked, UncheckedCause::Git, None, Some(&reason));
+            }
+        })
+        .ok();
     let open_now: BTreeSet<u64> = tracked
         .tasks
         .iter()
@@ -769,10 +806,14 @@ fn compute_with(
     let mut dispatches_unread = None;
     let dispatches = match dispatches() {
         Some(Ok(found)) => Some(found),
-        Some(Err(error)) => {
-            let warning = checks::warning("dispatches_unread", &[("error", &error)]);
+        Some(Err(unread)) => {
+            let warning = checks::warning("dispatches_unread", &[("error", &unread.to_string())]);
             warnings.push(warning.clone());
             dispatches_unread = Some(warning);
+            // On a computer without the app the check does not apply: there is nothing it did not look at.
+            if let DispatchesUnread::NoAnswer(reason) = &unread {
+                Unchecked::add(&mut unchecked, UncheckedCause::Host, None, Some(reason));
+            }
             None
         }
         None => None,
@@ -783,6 +824,12 @@ fn compute_with(
         Some(Ok(closed)) => Some(issue_facts(closed, &tracked.tasks)),
         Some(Err(error)) => {
             closed_warning = Some(checks::warning("closed_unread", &[("error", &error)]));
+            Unchecked::add(
+                &mut unchecked,
+                UncheckedCause::ClosedTasks,
+                None,
+                Some(&error),
+            );
             None
         }
         None => None,
@@ -836,8 +883,25 @@ fn compute_with(
                 .map(|read| read.warnings.clone())
                 .unwrap_or_default(),
         );
-        warnings.extend(state.warning.clone());
-        warnings.extend(state.evidence_warning.clone());
+        let project = folder.project.id.as_str();
+        if let Some(error) = &state.previous_error {
+            warnings.push(checks::warning(
+                "previous_state_unread",
+                &[("project", project), ("error", error)],
+            ));
+            Unchecked::add(
+                &mut unchecked,
+                UncheckedCause::Git,
+                Some(project),
+                Some(error),
+            );
+        }
+        if let Some(Err(unread)) = state.evidence {
+            warnings.push(unread.warning(project));
+            if matches!(unread, EvidenceUnread::NoAnswer | EvidenceUnread::NotListed) {
+                Unchecked::add(&mut unchecked, UncheckedCause::Git, Some(project), None);
+            }
+        }
         if needed_at == Some(index) {
             warnings.extend(closed_warning.take());
         }
@@ -853,7 +917,10 @@ fn compute_with(
         inputs.previous_state = state.previous.as_deref();
         inputs.questions = state.questions.as_deref();
         inputs.with_report = Some(&folder.with_report);
-        inputs.evidence = state.evidence.as_deref();
+        inputs.evidence = state
+            .evidence
+            .as_ref()
+            .and_then(|read| read.as_deref().ok());
         inputs.remaining = known.map(|issues| RemainingInputs {
             reports: &folder.reports,
             decisions: &folder.decisions,
@@ -879,6 +946,7 @@ fn compute_with(
         findings,
         warnings,
         dispatches_unread,
+        unchecked,
     })
 }
 

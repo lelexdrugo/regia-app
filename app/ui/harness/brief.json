@@ -34,6 +34,9 @@
       "to_open": [
         { "name": "evening-chronicle", "folder": "/home/someone/projects/notes", "prompt": "update the moviola of notes", "reason": "the chat opened yesterday has no closing file yet" }
       ],
+      "held_by_previous": [
+        { "name": "morning-dailies", "open_since": "2026-11-11T07:00:00Z" }
+      ],
       "to_resume": [
         { "project": "archive", "session": "0d4c2f9a-1b7e-4f43-9a51-6c2d1e8b7a30", "resumes": "2026-11-12T10:30:00Z", "how": "the Continue button in the worker's tab", "reason": "the working disk is full: the worker stopped while writing the index" }
       ]
@@ -170,6 +173,9 @@
       "to_open": [
         { "name": "morning-dailies-for-historical-photo-archive-of-the-north-east-territorial-section-with-a-very-long-name", "folder": "C:\\Users\\someone\\workspaces\\historical-photo-archive-of-the-north-east-territorial-section-with-a-very-long-name\\dossier\\with\\many\\folders\\inside", "prompt": "dailies historical-photo-archive-of-the-north-east-territorial-section-with-a-very-long-name <img src=x onerror=\"window.__pwned=1\"> <script>window.__pwned=1</script>", "reason": "<img src=x onerror=\"window.__pwned=1\"> <script>window.__pwned=1</script> the chat of 1 November has no closing file" }
       ],
+      "held_by_previous": [
+        { "name": "<img src=x onerror=\"window.__pwned=1\"> morning-dailies-for-historical-photo-archive-of-the-north-east-territorial-section-with-a-very-long-name", "open_since": "not a moment" }
+      ],
       "to_resume": [
         { "project": "historical-photo-archive-of-the-north-east-territorial-section-with-a-very-long-name", "session": "ctx_000000000000000000000000000000000000000000000000000000000000", "resumes": "not a moment", "how": "resume-tool --from someone --spec C:\\Users\\someone\\workspaces\\historical-photo-archive-of-the-north-east-territorial-section-with-a-very-long-name\\dossier\\with\\many\\folders\\inside\\spec.md --worktree current", "reason": "worker stopped by the usage limit halfway through the records, can resume after the 5-hour window resets" },
         { "project": null, "session": null, "resumes": null, "how": null, "reason": null }
@@ -243,6 +249,14 @@
     "outside_tracker": {},
     "not_ported": ["controller", "dossier", "outside_tracker"],
     "done_today": []
+  },
+  "unchecked": {
+    "thresholds": { "cause": "thresholds", "places": [{ "project": null, "reason": "thresholds.toml does not read (line 4: expected a number): the defaults apply" }] },
+    "checks": { "cause": "checks", "places": [{ "project": null, "reason": "gh exited with 1: HTTP 502 from api.github.example.invalid" }] },
+    "host": { "cause": "host", "places": [{ "project": null, "reason": "orca worker-list: did not finish within 8 s" }] },
+    "git": { "cause": "git", "places": [{ "project": "archive", "reason": null }, { "project": "notes", "reason": "fatal: bad object 41c02e7" }] },
+    "closed_tasks": { "cause": "closed_tasks", "places": [{ "project": null, "reason": "gh exited with 1: <img src=x onerror=\"window.__pwned=1\"> <script>window.__pwned=1</script>" }] },
+    "reservations": { "cause": "reservations", "places": [{ "project": "historical-photo-archive-of-the-north-east-territorial-section-with-a-very-long-name", "reason": "the state database is locked by another process, C:\\Users\\someone\\workspaces\\historical-photo-archive-of-the-north-east-territorial-section-with-a-very-long-name\\regia.db" }] }
   },
   "error": "gh exited with 1: HTTP 502: the server did not answer in time (https://api.github.example.invalid/graphql), after three tries over forty seconds; the brief shows what it read last"
 }

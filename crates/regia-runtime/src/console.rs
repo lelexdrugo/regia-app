@@ -632,6 +632,14 @@ pub struct ToOpen {
     pub reason: Option<String>,
 }
 
+/// A scheduled chat of today that did not open, because the one before is still open: the day is spent, and closing
+/// that one does not open today's.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct HeldByPrevious {
+    pub name: String,
+    pub open_since: Option<String>,
+}
+
 /// A stopped session the controller will not resume by itself.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ToResume {
@@ -650,7 +658,23 @@ pub struct ControllerWarnings {
     pub stale: bool,
     pub budget: Option<UnknownBudget>,
     pub to_open: Vec<ToOpen>,
+    pub held_by_previous: Vec<HeldByPrevious>,
     pub to_resume: Vec<ToResume>,
+}
+
+/// The scheduled chats of `today` held by the one before, in the state file `text`: each one's name and its entry, in
+/// the file's order.
+fn held_today(text: Option<&str>, today: &Value) -> Vec<(String, Map<String, Value>)> {
+    let f = format();
+    let day = word(&f.operations, "entry.day");
+    let outcome = word(&f.operations, "entry.outcome");
+    let held = Value::String(word(&f.operations, "outcomes.previous_open").to_owned());
+    text.map(|text| entries_in_order(text, controller("status.operations")))
+        .unwrap_or_default()
+        .into_iter()
+        .filter_map(|(name, entry)| Some((name, entry.as_object()?.clone())))
+        .filter(|(_, entry)| entry.get(day) == Some(today) && entry.get(outcome) == Some(&held))
+        .collect()
 }
 
 fn read_json(path: &Path) -> Option<Map<String, Value>> {
@@ -661,14 +685,15 @@ fn read_json(path: &Path) -> Option<Map<String, Value>> {
 }
 
 /// What the state file and the sessions to resume say to the owner at `now`, the prototype's rules: the alarm of
-/// the unknown budget only once raised, the operations to open of `today` only, every session to resume. `None`
-/// when there is nothing to say, or nothing to read.
+/// the unknown budget only once raised, the operations to open of `today` only, the scheduled chats of `today` held by
+/// the one before, every session to resume. `None` when there is nothing to say, or nothing to read.
 #[must_use]
 pub fn controller_warnings(
     folder: &Path,
     now: chrono::DateTime<chrono::FixedOffset>,
 ) -> Option<ControllerWarnings> {
-    let status = read_json(&folder.join(controller("resident.status"))).unwrap_or_default();
+    let file = folder.join(controller("resident.status"));
+    let status = read_json(&file).unwrap_or_default();
     let last_round = text(&status, controller("status.last_round"));
     let interval = status
         .get(controller("status.interval"))
@@ -713,6 +738,15 @@ pub fn controller_warnings(
             reason: text(entry, &open("to_open.reason")),
         })
         .collect();
+    let open_since = word(&format().operations, "entry.open_since");
+    let text_of_file = fs::read_to_string(&file).ok();
+    let held_by_previous = held_today(text_of_file.as_deref(), &Value::String(today))
+        .into_iter()
+        .map(|(name, entry)| HeldByPrevious {
+            name,
+            open_since: text(&entry, open_since),
+        })
+        .collect();
     let resume = |path: &str| word(&format().resume, path).to_owned();
     let file = word(&format().resume, "files.to_resume");
     let sessions = read_json(&folder.join(file)).and_then(|file| {
@@ -737,10 +771,13 @@ pub fn controller_warnings(
         stale,
         budget,
         to_open,
+        held_by_previous,
         to_resume,
     };
-    let any =
-        warnings.budget.is_some() || !warnings.to_open.is_empty() || !warnings.to_resume.is_empty();
+    let any = warnings.budget.is_some()
+        || !warnings.to_open.is_empty()
+        || !warnings.held_by_previous.is_empty()
+        || !warnings.to_resume.is_empty();
     any.then_some(warnings)
 }
 
@@ -963,27 +1000,15 @@ pub fn brief_controller(
         .filter(|entry| entry.get(day) == Some(&today))
         .map(|entry| renamed(entry, &f.operations, &TO_OPEN_KEYS))
         .collect();
-    let (entry_day, entry_outcome, open_since) = (
-        word(&f.operations, "entry.day"),
-        word(&f.operations, "entry.outcome"),
-        word(&f.operations, "entry.open_since"),
-    );
-    let held = Value::String(word(&f.operations, "outcomes.previous_open").to_owned());
-    let held_by_previous: Vec<regia_core::HeldChat> =
-        text.as_deref()
-            .map(|text| entries_in_order(text, controller("status.operations")))
-            .unwrap_or_default()
-            .into_iter()
-            .filter_map(|(name, entry)| {
-                let entry = entry.as_object()?;
-                (entry.get(entry_day) == Some(&today) && entry.get(entry_outcome) == Some(&held))
-                    .then(|| regia_core::HeldChat {
-                        name,
-                        day: entry.get(entry_day).cloned().unwrap_or(Value::Null),
-                        open_since: entry.get(open_since).cloned().unwrap_or(Value::Null),
-                    })
-            })
-            .collect();
+    let open_since = word(&f.operations, "entry.open_since");
+    let held_by_previous: Vec<regia_core::HeldChat> = held_today(text.as_deref(), &today)
+        .into_iter()
+        .map(|(name, entry)| regia_core::HeldChat {
+            name,
+            day: today.clone(),
+            open_since: entry.get(open_since).cloned().unwrap_or(Value::Null),
+        })
+        .collect();
     let sessions = read_json(&folder.join(word(&f.resume, "files.to_resume")))
         .and_then(|file| file.get(word(&f.resume, "to_resume.sessions")).cloned());
     let to_resume: Vec<Map<String, Value>> = sessions
@@ -1063,6 +1088,8 @@ pub struct Step {
     pub effort: Option<String>,
     pub adapter: Option<String>,
     pub state: Option<Word>,
+    /// Its state is the format's word of a step that ended: the registry keeps those of the last seven days too.
+    pub finished: bool,
     pub started: Option<String>,
     pub updated: Option<String>,
 }
@@ -1071,7 +1098,20 @@ fn reserved() -> Result<ProjectId, String> {
     ProjectId::new(controller("reserved_project")).map_err(|error| error.to_string())
 }
 
-/// The steps of the registry, in the registry's order of keys.
+/// An instant of a record, as the feed writes one: the controller keeps its own as a number of seconds, which the console
+/// would show as it is (#932). A text stays as written.
+fn instant(record: &Map<String, Value>, key: &str) -> Option<String> {
+    let Some(Value::Number(seconds)) = record.get(key) else {
+        return text(record, key);
+    };
+    #[allow(clippy::cast_possible_truncation)]
+    let millis = (seconds.as_f64()? * 1000.0) as i64;
+    chrono::DateTime::from_timestamp_millis(millis)
+        .map(|at| at.to_rfc3339_opts(chrono::SecondsFormat::Secs, true))
+}
+
+/// The steps of the registry, in the registry's order of keys: the ones still open, and the ones finished in the last
+/// week, which the controller keeps at each save (`keep_finished_s` of its format).
 ///
 /// # Errors
 ///
@@ -1105,8 +1145,10 @@ pub fn steps(store: &Store) -> Result<Vec<Step>, String> {
                     &found,
                 )
             }),
-            started: field(record, "started_t"),
-            updated: field(record, "updated_t"),
+            finished: field(record, "state").as_deref()
+                == Some(controller("registry.states.finished")),
+            started: instant(record, controller("registry.record.started_t")),
+            updated: instant(record, controller("registry.record.updated_t")),
         })
         .collect())
 }

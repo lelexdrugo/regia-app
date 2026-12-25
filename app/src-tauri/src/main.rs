@@ -112,7 +112,8 @@ fn get_brief(
 
 /// The brief's second phase (#450, round 2): the dossiers' warnings and the commitments outside the tracker, read
 /// from the issues the last `get_brief` read, never listed again. They take the git of every dossier and the checks'
-/// reads, so the queue is on screen first. Without a `get_brief` before it, the error says so and nothing is read.
+/// reads, so the queue is on screen first. Without a `get_brief` before it, the error says so and nothing is read. What
+/// the checks could not look at comes with the sections, by its cause (#932); the notes beside them are the CLI's words.
 #[tauri::command(async)]
 fn get_machine_sections(machine: State<'_, MachineRead>) -> Result<MachineSectionsView, String> {
     let reader = machine.last().ok_or_else(|| {

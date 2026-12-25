@@ -17,11 +17,11 @@ use tauri::{AppHandle, Runtime, State};
 use crate::controller::{self, Action, Confirm, ControllerHost, Ended, Native, Outcome, Status};
 use crate::ipc::{
     AgentView, BudgetView, ConsoleFeedView, ControllerAction, ControllerBudgetView,
-    ControllerStateView, ControllerStatusView, ControllerToOpenView, ControllerToResumeView,
-    ControllerView, DossierProblem, DossierView, JournalAction, JournalOutcome, JournalView,
-    LaunchView, LockRowView, LockState, PermissionView, PrecheckView, ProjectCardView,
-    ProjectRowView, ProjectsView, ProviderBudgetView, RefusedView, RoundKind, RoundView, StepView,
-    UsageState, WindowState, WindowView, WordView,
+    ControllerHeldView, ControllerStateView, ControllerStatusView, ControllerToOpenView,
+    ControllerToResumeView, ControllerView, DossierProblem, DossierView, JournalAction,
+    JournalOutcome, JournalView, LaunchView, LockRowView, LockState, PermissionView, PrecheckView,
+    ProjectCardView, ProjectRowView, ProjectsView, ProviderBudgetView, RefusedView, RoundKind,
+    RoundView, StepView, UsageState, WindowState, WindowView, WordView,
 };
 use crate::programs::ProgramChange;
 use crate::settings::Store;
@@ -359,6 +359,7 @@ fn step_view(step: &rt::Step) -> StepView {
         effort: step.effort.clone(),
         surface: step.adapter.clone(),
         state: step.state.as_ref().map(word),
+        finished: step.finished,
         started: step.started.clone(),
         updated: step.updated.clone(),
     }
@@ -557,6 +558,14 @@ fn warnings_view(warnings: rt::ControllerWarnings) -> ControllerView {
                 folder: open.folder,
                 prompt: open.prompt,
                 reason: open.reason,
+            })
+            .collect(),
+        held_by_previous: warnings
+            .held_by_previous
+            .into_iter()
+            .map(|held| ControllerHeldView {
+                name: held.name,
+                open_since: held.open_since,
             })
             .collect(),
         to_resume: warnings

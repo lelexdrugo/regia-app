@@ -1,6 +1,6 @@
 <script lang="ts">
   // What the controller left for the owner (the prototype's avvisi_controller): an unknown budget, an operation of
-  // today it could not open, a stopped session it will not resume. The cause is each warning's own, as the
+  // today it could not open, today's dailies held by the ones before (#932), a stopped session it will not resume. The cause is each warning's own, as the
   // controller wrote it (#439/D16): never a sentence of the catalog. The values are the controller's, and none of
   // them is interpreted here.
   import type { ControllerView } from "../../lib/bindings";
@@ -70,6 +70,20 @@
         <span class="mono" data-raw>{open.name}</span>
       </p>
       {@render details(fields(["brief-why", open.reason], ["brief-where", open.folder, true], ["brief-prompt", open.prompt, true]))}
+    </li>
+  {/each}
+  {#each controller.held_by_previous as held, index (index)}
+    {@const opened = held.open_since ? moment(held.open_since, strings) : null}
+    <li class="alert" data-held={held.name}>
+      <p class="alert-lead">
+        <span class="alert-icon" aria-hidden="true"></span>
+        <span>{strings.message("brief-controller-held")}</span>
+        <span class="mono" data-raw>{held.name}</span>
+      </p>
+      <p class="note">
+        {strings.message("brief-controller-held-next", { dated: opened ? "yes" : "no", when: opened ?? "" })}
+        <a href="#/settings/dailies">{strings.message("brief-controller-held-link")}</a>
+      </p>
     </li>
   {/each}
   {#each controller.to_resume as stopped, index (index)}

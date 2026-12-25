@@ -5,12 +5,18 @@
 // Two phases (#450): the queue shows while the sections of this machine are still out, and says so; a second phase
 // that fails leaves the queue; when it comes, its blocks are below the queue, and the queue and the focus stay put.
 // A measure is in plain words on the row (#949), and the rest of it reaches whoever asks: on hover, as the description
-// of its button, and under the row with a press, from the keyboard too.
+// of its button, and under the row with a press, from the keyboard too. The strip beside it draws the chain alone, a frame
+// a task, the first apart (#932).
+// What a check could not look at (#932): each cause in the catalog's words, in the block of what is off the tracker, with
+// what the source said as text of others, no colour of an alarm and nothing to answer; nothing of it with every check run,
+// where no block means nothing found. Today's dailies held by the ones before show with the controller's warnings.
 // The negative controls: the same fixture sorted by number, as a view that orders would show it; the prototype's
 // stopped line with its one cause; a page that draws the blocks it does not read; the control
 // page, which has no brief at all; a view that waits for the second phase to draw anything, and loses everything when
 // it fails, as the brief in one read; a queue that moved and lost the focus; the command line's short words on the rows;
-// a measure whose explanation is on hover only, as it was before #949.
+// a measure whose explanation is on hover only, as it was before #949; the strip that also counted what the answer
+// unblocks; and, for what a check could not look at, the page without its lines, as a view that drops them, and a brief
+// with one read as a brief in order.
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
@@ -21,6 +27,10 @@ import { open, show } from "./views.js";
 /** The page as the checks read it: each row with its list and place, each group, each warning, the marker. */
 const READ = `(() => {
   const text = (node) => (node?.textContent ?? "").replace(/\\s+/g, " ").trim();
+  const probe = document.body.appendChild(document.createElement("i"));
+  probe.style.color = "var(--negative)";
+  const negative = getComputedStyle(probe).color;
+  probe.remove();
   const rows = [...document.querySelectorAll("li[data-section]")].map((row) => ({
     section: row.dataset.section,
     number: Number(row.dataset.number),
@@ -28,6 +38,8 @@ const READ = `(() => {
     text: text(row),
     measure: row.querySelector(".qrow-measure") ? text(row.querySelector(".qrow-measure > .faint")) : null,
     why: row.querySelector(".qrow-measure")?.title ?? null,
+    strip: [...row.querySelectorAll(".frames i")].map((frame) => frame.matches(".self")),
+    beyond: text(row.querySelector(".frames .more")),
   }));
   const groups = [...document.querySelectorAll("section.qgroup")].map((group) => ({
     heading: text(group.querySelector("h2")),
@@ -41,6 +53,15 @@ const READ = `(() => {
     rows,
     groups,
     alerts: [...document.querySelectorAll(".alert")].map(text),
+    held: [...document.querySelectorAll("[data-held]")].map((alert) => ({ name: alert.dataset.held, text: text(alert), links: [...alert.querySelectorAll("a")].map((link) => link.getAttribute("href")) })),
+    unchecked: [...document.querySelectorAll("[data-unchecked]")].map((line) => ({
+      cause: line.dataset.unchecked,
+      said: text(line.querySelector("p")),
+      raw: [...line.querySelectorAll("[data-raw]")].map(text),
+      block: text(line.closest("section.qgroup")?.querySelector("h2")),
+      tag: text(line.closest("section.qgroup")?.querySelector(".qgroup-head .pill")),
+      loud: line.closest("[role=alert], [role=status], dialog") !== null || line.querySelector(".alert-icon, .warning, button") !== null || [...line.querySelectorAll("*"), line].some((node) => getComputedStyle(node).color === negative),
+    })),
     raw: [...document.querySelectorAll("[data-raw]")].map(text),
     status: text(document.querySelector("[role=status]")),
     alert: text(document.querySelector("[role=alert]")),
@@ -115,6 +136,65 @@ async function byKeys(page, number, text, why) {
     ...(stop?.description === why ? [] : [`described by "${stop?.description}"`]),
     ...(ring ? [] : ["no ring"]),
     ...(before === null && open.text === why && open.expanded === true && after === null ? [] : [`Enter shows "${open.text}", expanded ${open.expanded}, then "${after}"`]),
+  ];
+}
+
+/** The strip of each task (#932): as many frames as its chain, eight at most and how many more, the first one alone apart;
+ * none in a cycle and where nothing waits. */
+function chains(rows, tasks) {
+  return tasks.flatMap((task) => {
+    const row = rows.find((entry) => entry.number === task.number);
+    const drawn = task.cycle || (task.unblocks_total ?? task.unblocks ?? 0) === 0 ? 0 : task.chain;
+    const wanted = Array.from({ length: Math.min(drawn, 8) }, (_, index) => index === 0);
+    const beyond = drawn > 8 ? `+${drawn - 8}` : "";
+    return JSON.stringify(row?.strip) === JSON.stringify(wanted) && row?.beyond === beyond ? [] : [`#${task.number}: ${JSON.stringify(row?.strip)}${row?.beyond} for a chain of ${task.chain}`];
+  });
+}
+
+/** What a check could not look at (#932): a line for each entry of `wanted` and no other, in the block of what is off the
+ * tracker, its cause in the catalog's words, its places as text of others, and nothing of an alarm. */
+function notLooked(page, wanted, words, headings) {
+  return [
+    ...(JSON.stringify(page.unchecked.map((line) => line.cause)) === JSON.stringify(wanted.map((entry) => entry.cause)) ? [] : [`lines ${JSON.stringify(page.unchecked.map((line) => line.cause))} for ${JSON.stringify(wanted.map((entry) => entry.cause))}`]),
+    ...wanted.flatMap((entry) => {
+      const line = page.unchecked.find((found) => found.cause === entry.cause);
+      const said = words[`brief-unchecked-${entry.cause.replaceAll("_", "-")}`];
+      const raw = entry.places.flatMap((place) => [place.project, place.reason]).filter(Boolean);
+      return [
+        ...(said && line?.said === said ? [] : [`${entry.cause}: "${line?.said}"`]),
+        ...(JSON.stringify(line?.raw) === JSON.stringify(raw) ? [] : [`${entry.cause}: the source's words ${JSON.stringify(line?.raw)}`]),
+        ...(line?.block === headings.outside_tracker ? [] : [`${entry.cause}: in the block «${line?.block}»`]),
+        ...(line?.tag === (wanted.some(({ cause }) => cause !== "thresholds") ? words["brief-unchecked-tag"] : "") ? [] : [`${entry.cause}: the block's tag is «${line?.tag}»`]),
+        ...(line?.loud === false ? [] : [`${entry.cause}: looks like an alarm`]),
+      ];
+    }),
+  ];
+}
+
+/** A brief whose checks all ran (#932) says nothing of them; with nothing found, there is no block at all. */
+function allLooked(page, brief, headings) {
+  const drawn = page.groups.some((group) => group.heading === headings.outside_tracker);
+  return [
+    ...page.unchecked.map((line) => `says of ${line.cause}`),
+    ...(drawn === Object.keys(brief.outside_tracker).length > 0 ? [] : [`the block off the tracker is ${drawn ? "" : "not "}drawn`]),
+  ];
+}
+
+/** Today's dailies held by the ones before (#932): each with its name, since when, what to do and where. */
+function heldBack(page, brief, say, language) {
+  const wanted = brief.controller?.held_by_previous ?? [];
+  return [
+    ...(page.held.length === wanted.length && wanted.length > 0 ? [] : [`${page.held.length} lines for ${wanted.length}`]),
+    ...wanted.flatMap((held) => {
+      const line = page.held.find((found) => found.name === held.name);
+      const at = Date.parse(held.open_since);
+      const when = Number.isNaN(at) ? "" : new Intl.DateTimeFormat(language, { dateStyle: "medium", timeStyle: "short" }).format(at);
+      const parts = [say("brief-controller-held"), held.name, say("brief-controller-held-next", { dated: when ? "yes" : "no", when })].map((part) => part.replace(/\s+/g, " ").trim());
+      return [
+        ...parts.filter((part) => !line?.text.includes(part)).map((part) => `${held.name.slice(0, 30)} lacks "${part.slice(0, 60)}"`),
+        ...(line?.links.includes("#/settings/dailies") ? [] : ["no way to the settings of the dailies"]),
+      ];
+    }),
   ];
 }
 
@@ -238,9 +318,9 @@ export const brief = {
       ];
       // Of 5 tasks that wait for #101 the core counts 3 approved, and the longest chain is 4 with it; none of #103's 2 is.
       const measures = [
-        [101, say("brief-unblocks", { n: 3 }), say("brief-unblocks-why", { n: 3, more: 2, chain: 4 })],
-        [102, say("brief-unblocks", { n: 1 }), say("brief-unblocks-why", { n: 1, more: 0, chain: 2 })],
-        [103, say("brief-unblocks-later", { more: 2 }), say("brief-unblocks-later-why", { more: 2, chain: 2 })],
+        [101, say("brief-unblocks", { n: 3 }), say("brief-unblocks-why", { n: 3, more: 2, after: 3 })],
+        [102, say("brief-unblocks", { n: 1 }), say("brief-unblocks-why", { n: 1, more: 0, after: 1 })],
+        [103, say("brief-unblocks-later", { more: 2 }), say("brief-unblocks-later-why", { more: 2, after: 1 })],
         [131, words["queue-cycle"], words["brief-cycle-why"]],
       ];
       check(`demo, ${language}: each measure in plain words, the rest of it for whoever asks`, measured(seen, measures));
@@ -271,8 +351,43 @@ export const brief = {
     check("demo: each warning of the controller with its own cause", causes(demoPage, fixtures.demo));
     check("worst: each warning of the controller with its own cause", causes(worstPage, fixtures.worst));
 
+    // The strip is the chain alone (#932).
+    const everyTask = (brief) => ["waiting_on_owner", "ready"].flatMap((section) => brief[section]);
+    check("demo: the strip is the chain, a frame a task, the first apart", chains(demoPage.rows, everyTask(fixtures.demo)));
+    check("worst: the strip is the chain, eight frames at most and how many more", chains(worstPage.rows, everyTask(fixtures.worst)));
+    const twoCounts = everyTask(fixtures.demo).map((task) => ({ number: task.number, strip: Array.from({ length: Math.min(task.chain ?? 0, 8) }, (_, index) => index < (task.unblocks ?? 0)), beyond: "" }));
+
+    // Today's dailies held by the ones before (#932), in both languages; the console's are these (prove/console.js).
+    check("demo, en: today's dailies held by the ones before", heldBack(demoPage, fixtures.demo, speaker(ui, "en"), "en"));
+    check("demo, it: today's dailies held by the ones before", heldBack(await read("#/brief?data=demo&lang=it"), fixtures.demo, speaker(ui, "it"), "it"));
+
     // Sections this version does not read: no block, no note (#824).
     const headings = blockHeadings(ui, "en");
+
+    // What a check could not look at (#932): each cause alone, over a block with findings and in one that has none, in both
+    // languages; every cause together; and a brief with every check run, which says nothing.
+    const causesOf = Object.values(fixtures.unchecked);
+    for (const language of ["en", "it"]) {
+      const words = messages(ui, language);
+      const named = blockHeadings(ui, language);
+      for (const entry of causesOf) {
+        const problems = [];
+        for (const data of ["demo", "empty"]) {
+          problems.push(...notLooked(await read(`#/brief?data=${data}&unchecked=${entry.cause}&lang=${language}`), [entry], words, named));
+        }
+        check(`${language}: ${entry.cause} not looked at is said where the findings are, or would be`, problems);
+      }
+    }
+    check("worst: every cause at once", notLooked(await read("#/brief?data=worst&unchecked=all&lang=en"), causesOf, messages(ui, "en"), headings));
+    check("demo and empty: every check run, nothing said, and no block where nothing was found", [
+      ...allLooked(demoPage, fixtures.demo, headings),
+      ...allLooked(await read("#/brief?data=demo&offtracker=none&lang=en"), fixtures.empty, headings),
+      ...allLooked(await read("#/brief?data=empty&lang=en"), fixtures.empty, headings),
+    ]);
+    const silentHost = await read("#/brief?data=empty&unchecked=host&lang=en");
+    const readAsFine = allLooked(silentHost, fixtures.empty, headings);
+    await page.evaluate(`document.querySelectorAll("[data-unchecked]").forEach((line) => line.remove())`);
+    const dropped = notLooked(await page.evaluate(READ), [fixtures.unchecked.host], messages(ui, "en"), headings);
     for (const data of ["one", "empty", "demo"]) {
       check(`${data}: no block for what is not read`, unported(await read(`#/brief?data=${data}&lang=en`), fixtures[data], headings));
     }
@@ -322,6 +437,9 @@ export const brief = {
     await show(page, "#/brief?data=demo&lang=en&machine=hold");
     const { before, after } = await arrival(page);
     check("demo, second phase in: its blocks below the queue, the queue and the focus where they were", steady(before, after, headings));
+    await show(page, "#/brief?data=demo&lang=en&machine=hold&unchecked=all");
+    const late = await arrival(page);
+    check("demo, second phase in with what was not looked at: the queue and the focus where they were (#932)", steady(late.before, late.after, headings));
 
     // Hostile text: titles, projects, reasons and folders stay text.
     const hostile = fixtures.worst.waiting_on_owner[2].title;
@@ -336,6 +454,10 @@ export const brief = {
       ["a view that orders by number", order(await read("#/brief?data=worst&lang=en&sort=number"), fixtures.worst)],
       ["the command line's short words on the rows", shortWords],
       ["a measure whose explanation is on hover only", hoverOnly],
+      ["a strip that also counts what the answer unblocks", chains(twoCounts, everyTask(fixtures.demo))],
+      ["a view that drops what was not looked at", dropped],
+      ["a check not run read as a brief in order", readAsFine],
+      ["a brief with no dailies held", heldBack(await read("#/brief?data=one&lang=en"), fixtures.demo, speaker(ui, "en"), "en")],
       ["the prototype's stopped line, one cause for all", causes(await read("#/stopped?data=worst&lang=en"), fixtures.worst)],
       ["a page that draws the blocks it does not read", unported({ groups: Object.values(headings).map((heading) => ({ heading })) }, fixtures.one, headings)],
       ["the control page: no marker", (await read("#/control?data=planted&lang=en")).marker === null ? ["no marker"] : []],

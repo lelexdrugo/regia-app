@@ -13,6 +13,7 @@ mod remaining;
 mod reports;
 mod state;
 mod tracker;
+mod unchecked;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::OnceLock;
@@ -28,7 +29,9 @@ use crate::model::{Status, Task};
 use crate::policy::UserFile;
 use crate::pystr;
 
-pub use dispatches::{Dispatch, dispatches_out_of_scope, out_of_scope_days, out_of_scope_project};
+pub use dispatches::{
+    Dispatch, DispatchesUnread, dispatches_out_of_scope, out_of_scope_days, out_of_scope_project,
+};
 pub use evidence::{Evidence, credential_in_evidence, evidence_folder, evidence_read_limit};
 pub use harness_files::{
     DossierHarness, Exists, HarnessInputs, ProductHarness, agents_file, cited_paths, claude_file,
@@ -46,6 +49,7 @@ pub use tracker::{
     CommentedIssue, approved_never_started, comment_role, comments_after_close,
     decision_without_flag, in_progress_stalled, inbox_stale, project_field,
 };
+pub use unchecked::{Unchecked, UncheckedCause, UncheckedPlace};
 
 const FORMAT: &str = include_str!("../../formats/checks_v1.toml");
 /// The product's copy of the prototype's thresholds' file: the defaults.

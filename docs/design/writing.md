@@ -66,6 +66,7 @@ The product's own words. Use these, and only these, for these things.
 |---|---|---|
 | brief | brief | the queue of what waits for you |
 | decision | decisione | a task that needs your choice (a "gate" inside the team) |
+| proposal | proposta | new work an agent suggests: nothing starts until you approve it |
 | moviola | moviola | a project's history, replayed |
 | moment | momento | one point in the moviola |
 | console | console | what runs on its own: the controller and its log |

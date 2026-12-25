@@ -2,7 +2,7 @@
 // their order and their failures are the core's (app/src-tauri/src/console.rs). This turns the controller's names
 // into the catalog's plain words (N21), puts the controller's rounds and the owner's actions in the order they
 // happened (N19), and says the quota as what is left and when it resets (N11).
-import type { ConsoleFeedView, ControllerAction, ControllerStatusView, JournalView, RoundView, WindowView, WordView } from "./bindings";
+import type { ConsoleFeedView, ControllerAction, ControllerStatusView, JournalView, RoundView, StepView, WindowView, WordView } from "./bindings";
 import type { Catalog } from "./i18n";
 
 /** The console's commands: the app's, or the harness's fixtures. */
@@ -101,6 +101,21 @@ export function failed(entry: Entry): boolean {
 
 export function shown(entries: Entry[], filter: Filter, onlyFailures: boolean): Entry[] {
   return entries.filter((entry) => (filter === "all" || entry.by === filter) && (!onlyFailures || failed(entry)));
+}
+
+/** The finished steps the console lists, of all the ones it counts: a week can hold hundreds. */
+export const ENDED_SHOWN = 20;
+
+/**
+ * The registry's steps as the console shows them (#932): the ones not finished, in the registry's order, and apart the
+ * ones that ended, the last first. The core says which ended; one in a state it does not know is not one of them.
+ */
+export function stepsOf(feed: ConsoleFeedView): { open: StepView[]; ended: StepView[] } {
+  const ended = feed.steps.filter((step) => step.finished);
+  return {
+    open: feed.steps.filter((step) => !step.finished),
+    ended: ended.sort((a, b) => (time(a.updated) === time(b.updated) ? 0 : time(a.updated) > time(b.updated) ? -1 : 1)),
+  };
 }
 
 /** A length of time, in days, hours and minutes, the largest two. */

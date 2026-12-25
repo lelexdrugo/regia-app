@@ -138,11 +138,17 @@ writes: PlanView | null, };
 
 export type PlanView = { comment: string | null, status: StatusView | null, };
 
-export type ControllerView = { last_round: string | null, stale: boolean, budget: ControllerBudgetView | null, to_open: Array<ControllerToOpenView>, to_resume: Array<ControllerToResumeView>, };
+export type ControllerView = { last_round: string | null, stale: boolean, budget: ControllerBudgetView | null, to_open: Array<ControllerToOpenView>, held_by_previous: Array<ControllerHeldView>, to_resume: Array<ControllerToResumeView>, };
 
 export type ControllerBudgetView = { rounds: number, since: string | null, reason: string | null, };
 
 export type ControllerToOpenView = { name: string, folder: string | null, prompt: string | null, reason: string | null, };
+
+export type ControllerHeldView = { name: string, 
+/**
+ * When the one before opened, as the controller wrote it.
+ */
+open_since: string | null, };
 
 export type ControllerToResumeView = { project: string | null, session: string | null, resumes: string | null, how: string | null, reason: string | null, };
 
@@ -158,7 +164,17 @@ export type MachineSectionsView = { dossier: Array<DossierView>,
 /**
  * Keyed by project.
  */
-outside_tracker: { [key in string]: OutsideTrackerView }, };
+outside_tracker: { [key in string]: OutsideTrackerView }, 
+/**
+ * By cause, one entry each: `outside_tracker` may lack what the checks would have found there.
+ */
+unchecked: Array<Unchecked>, };
+
+export type UncheckedCause = "thresholds" | "checks" | "host" | "git" | "closed_tasks" | "reservations";
+
+export type Unchecked = { cause: UncheckedCause, places: Array<UncheckedPlace>, };
+
+export type UncheckedPlace = { project: string | null, reason: string | null, };
 
 export type ControllerStatusView = { state: ControllerStateView, 
 /**
@@ -244,7 +260,11 @@ service: string | null, model: string | null, effort: string | null,
 /**
  * How the step was started.
  */
-surface: string | null, state: WordView | null, started: string | null, updated: string | null, };
+surface: string | null, state: WordView | null, 
+/**
+ * It ended: the registry keeps the steps of the last seven days too, and they are not at work (#932).
+ */
+finished: boolean, started: string | null, updated: string | null, };
 
 export type LockRowView = { project: string, 
 /**

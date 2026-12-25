@@ -64,21 +64,21 @@ export function measure(task: TaskView, strings: Catalog): Measure | null {
   }
   const n = task.unblocks ?? 0;
   const more = Math.max(0, (task.unblocks_total ?? n) - n);
-  const chain = task.chain ?? 0;
+  const after = Math.max(0, (task.chain ?? 0) - 1);
   return n === 0
-    ? { text: strings.message("brief-unblocks-later", { more }), why: strings.message("brief-unblocks-later-why", { more, chain }) }
-    : { text: strings.message("brief-unblocks", { n }), why: strings.message("brief-unblocks-why", { n, more, chain }) };
+    ? { text: strings.message("brief-unblocks-later", { more }), why: strings.message("brief-unblocks-later-why", { more, after }) }
+    : { text: strings.message("brief-unblocks", { n }), why: strings.message("brief-unblocks-why", { n, more, after }) };
 }
 
-/** The strip: one frame per step of the chain, eight at most, lit for what the answer unblocks at once. */
-export function frames(task: TaskView): { lit: boolean[]; more: number } | null {
+/** The strip: the longest chain and nothing else (#932), a frame for each of its tasks, eight at most and how many more.
+ * The first frame is the task itself, and the row draws it apart. */
+export function frames(task: TaskView): { shown: number; more: number } | null {
   const chain = task.chain ?? 0;
   if (task.cycle || measureless(task)) {
     return null;
   }
   const shown = Math.min(chain, 8);
-  const lit = Math.min(task.unblocks ?? 0, shown);
-  return { lit: Array.from({ length: shown }, (_, index) => index < lit), more: Math.max(0, chain - 8) };
+  return { shown, more: chain - shown };
 }
 
 function measureless(task: TaskView): boolean {

@@ -18,6 +18,11 @@ outcome-idle = in attesa
 outcome-failed = interrotto
 console-workers = Agenti al lavoro
 console-workers-empty = Nessun agente al lavoro.
+console-steps-ended = { $n ->
+    [one] Finiti negli ultimi sette giorni: { $n } agente
+   *[other] Finiti negli ultimi sette giorni: { $n } agenti
+}
+console-steps-ended-more = … e altri { $n }
 console-watch = Guarda
 console-budget = Quota
 console-budget-five = Finestra di 5 ore

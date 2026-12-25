@@ -23,6 +23,7 @@ use std::sync::OnceLock;
 use chrono::{DateTime, Local, TimeZone, Utc};
 use regia_agents::{Env, Https, TOKEN_WARNING_S, UsageProbes};
 use regia_core::brief::{CODEX_TOKEN, OutsideTracker};
+use regia_core::checks::{Unchecked, UncheckedCause};
 use regia_core::{
     Brief, BriefOptions, DossierProblem, DossierWarning, Registry, Standup, StandupOutcome, Status,
     Task, Tracker, TrackerBinding, TrackerConfigV1, build_brief, parse_date, policy,
@@ -42,7 +43,8 @@ use crate::{BriefError, dossier_dir};
 
 /// What the brief knows beyond its JSON: why the checks' thresholds are the defaults and why the checks did not run,
 /// which the CLI says on stderr as the prototype does; when Codex's token expires, which the CLI says in its own
-/// language where the JSON has the prototype's sentence. The app leaves them out.
+/// language where the JSON has the prototype's sentence. They are the CLI's: the app has what did not run by its cause
+/// ([`MachineSections::unchecked`]).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum BriefNote {
     /// The thresholds' file did not read: the defaults apply.
@@ -161,6 +163,9 @@ pub struct MachineSections {
     pub standup: Option<Standup>,
     /// The warning on Codex's token, when the probes are refused: it follows the brief's own in `not_ported`.
     pub not_ported: Vec<String>,
+    /// What the checks could not look at, by its cause (#932): the app says it where the section outside the tracker is,
+    /// or would be. No key of the brief's JSON, which is the prototype's.
+    pub unchecked: Vec<Unchecked>,
 }
 
 impl MachineSections {
@@ -176,7 +181,8 @@ impl MachineSections {
 
 impl MachineReader {
     /// Codex's token, the dossiers' git, the checks of the section outside the tracker and the last standup, with
-    /// what the CLI says of them on stderr, in the prototype's order. The dossiers' git is read while the checks run.
+    /// what the CLI says of them on stderr, in the prototype's order, and what the checks could not look at, for the app.
+    /// The dossiers' git is read while the checks run.
     /// Nothing here fails the brief: a section that does not read is absent.
     #[must_use]
     pub fn read(&self) -> (MachineSections, Vec<BriefNote>) {
@@ -213,7 +219,11 @@ impl MachineReader {
             let mut notes = Vec::new();
             let mut sections = MachineSections::default();
             if !projects.is_empty() {
-                notes.extend(reason.map(BriefNote::Thresholds));
+                if let Some(reason) = reason {
+                    let cause = UncheckedCause::Thresholds;
+                    Unchecked::add(&mut sections.unchecked, cause, None, Some(&reason));
+                    notes.push(BriefNote::Thresholds(reason));
+                }
                 let tracked = Tracked {
                     tasks: self.tasks.clone(),
                     projects: Vec::new(),
@@ -232,10 +242,17 @@ impl MachineReader {
                 ) {
                     Ok(outcome) => {
                         notes.extend(outcome.dispatches_unread.map(BriefNote::CheckSkipped));
+                        sections.unchecked.extend(outcome.unchecked);
                         let max = usize::try_from(thresholds.brief_max).unwrap_or(usize::MAX);
                         sections.outside_tracker = OutsideTracker::of(outcome.findings, max);
                     }
-                    Err(error) => notes.push(BriefNote::ChecksUnavailable(error)),
+                    Err(error) => {
+                        // None ran, so which limits they had says nothing more.
+                        sections.unchecked.clear();
+                        let cause = UncheckedCause::Checks;
+                        Unchecked::add(&mut sections.unchecked, cause, None, Some(&error));
+                        notes.push(BriefNote::ChecksUnavailable(error));
+                    }
                 }
             }
             match codex_token(&now) {
