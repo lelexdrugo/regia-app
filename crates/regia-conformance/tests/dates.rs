@@ -1,7 +1,8 @@
 //! What the product reads, writes and shows of a date, where two date libraries may disagree (regia-tasks#669): which
 //! texts read as an instant, the shape of the texts written, a local time the clock repeats or skips, the machine's
 //! zone, the ends of the calendar, and serde's form. The expected values are the product's own, recorded before its date
-//! library changed: a case that fails says that the product changed.
+//! library changed: a case that fails says that the product changed. A local time the clock repeats, on Linux and macOS,
+//! has changed since, to the first of the two, as on Windows and in the prototype (regia-tasks#956).
 //!
 //! [`library`] holds every type and every call of the date library, and nothing below it names one: a change of library
 //! changes that module, never a value.
@@ -792,12 +793,14 @@ fn rome_offsets() -> Value {
     json!([3600, 3600, 7200, 7200, 7200, 3600, 3600, 7200])
 }
 
-/// The instants of [`LOCALS`] in central Europe. A local time the clock repeats is the first of the two on Windows; on
-/// Linux and macOS the product has always taken the second.
+/// The instants of [`LOCALS`] in central Europe. A local time the clock repeats is the first of the two. 03:00, where
+/// what it repeats ends, comes once, after the change: Linux and macOS read it so, as the prototype does, and Windows with
+/// the offset before the change, an hour earlier.
 fn rome_locals() -> Value {
-    let repeated = |first: &str, second: &str| {
-        let taken = if cfg!(windows) { first } else { second };
-        format!("2026-10-25T{taken}+00:00")
+    let after_the_repeated = if cfg!(windows) {
+        "2026-10-25T01:00:00+00:00"
+    } else {
+        "2026-10-25T02:00:00+00:00"
     };
     json!([
         "2026-03-29T01:00:00+00:00",
@@ -805,9 +808,9 @@ fn rome_locals() -> Value {
         "none",
         "2026-03-29T01:00:00+00:00",
         "2026-10-24T23:59:59+00:00",
-        repeated("00:00:00", "01:00:00"),
-        repeated("00:30:00", "01:30:00"),
-        repeated("01:00:00", "02:00:00"),
+        "2026-10-25T00:00:00+00:00",
+        "2026-10-25T00:30:00+00:00",
+        after_the_repeated,
         "2026-10-25T02:00:01+00:00",
     ])
 }
