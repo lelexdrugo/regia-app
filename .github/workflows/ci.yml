@@ -30,9 +30,10 @@ on:
         options: [all, linux, macos, format, measure]
         default: all
 
-# Queued, never cancelled: each pushed commit gets its verdict.
+# Queued, never cancelled: each pushed commit gets its verdict. The measures have a queue of their own, so that they
+# never hold one.
 concurrency:
-  group: ci-${{ github.ref }}
+  group: ci-${{ github.ref }}${{ inputs.only == 'measure' && '-measure' || '' }}
   cancel-in-progress: false
 
 permissions:
@@ -301,7 +302,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y libwebkit2gtk-4.1-dev build-essential curl wget file libxdo-dev libssl-dev \
-            libayatana-appindicator3-dev librsvg2-dev xvfb
+            libayatana-appindicator3-dev librsvg2-dev xvfb dbus-daemon
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 24
@@ -325,10 +326,11 @@ jobs:
         run: |
           grep -aq measure_mark target/release/regia-app
           if grep -aq measure_mark target/without/regia-app; then exit 1; fi
+      # With a session bus, as a desktop has: without one, on the Linux runner the app waits 30 s for its first page.
       - name: Every target but the packages, the tool's sanity check, and what the feature costs
         shell: bash
         run: |
-          run() { if [ "$RUNNER_OS" = Linux ]; then xvfb-run -a -s "-screen 0 1920x1080x24" "$@"; else "$@"; fi; }
+          run() { if [ "$RUNNER_OS" = Linux ]; then dbus-run-session -- xvfb-run -a -s "-screen 0 1920x1080x24" "$@"; else "$@"; fi; }
           {
             run ./target/debug/app-measure --fixture --only T1,T2,T3,T7
             echo

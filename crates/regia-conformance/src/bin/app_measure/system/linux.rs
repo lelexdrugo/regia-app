@@ -76,6 +76,15 @@ pub fn window_shown(_pid: u32) -> Option<bool> {
     None
 }
 
+/// Whether the processor says it is a guest's: Linux shows the flag in a virtual machine, and never on the machine that
+/// hosts one. A cloud's model names no virtual machine.
+fn is_a_guest(processors: &str) -> bool {
+    processors
+        .lines()
+        .filter(|line| line.starts_with("flags"))
+        .any(|line| line.split_whitespace().any(|flag| flag == "hypervisor"))
+}
+
 pub fn machine() -> Machine {
     let read = |path: &str| fs::read_to_string(path).unwrap_or_default();
     let (release, processors, kernel) = (
@@ -94,7 +103,7 @@ pub fn machine() -> Machine {
     let mut not_a_reference = Vec::new();
     if kernel.to_lowercase().contains("microsoft") {
         not_a_reference.push("WSL".to_owned());
-    } else if crate::is_virtual(&model) {
+    } else if crate::is_virtual(&model) || is_a_guest(&processors) {
         not_a_reference.push("a virtual machine".to_owned());
     }
     Machine {
