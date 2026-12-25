@@ -98,8 +98,8 @@ When a word of the product first appears on a screen a newcomer sees, half a sen
 | Couldn't check: GitHub limits how often a computer without an account may ask: try again within the hour | Couldn't check for updates. Try again later. |
 | This is the latest version. | You're up to date. |
 | written | your answer is on the tracker |
-| open-day held orchestrator, expires in 25 min | Project open-day in use by the agent orchestrator. Free again in 25 min, or later if the work goes on. |
-| Closing writes the note in the dossier and commits it alone. | The button saves a note of these dailies. It changes no task and no other file. |
+| open-day held orchestrator, expires in 25 min | Project open-day in use by the agent orchestrator. Free again when the work ends. |
+| Closing writes the note in the dossier and commits it alone. | The button saves a note of these dailies. It changes no task and writes no other file. |
 | It applies to the app at once, without reloading. The command line still follows the system's language. | *(no note)* |
 
 ## Checks

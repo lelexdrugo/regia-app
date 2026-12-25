@@ -210,6 +210,7 @@
   function retryMachine(): void {
     if (!again) {
       again = true;
+      tried = null;
       void readMachine(reads);
     }
   }

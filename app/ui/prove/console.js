@@ -188,10 +188,10 @@ function places(page, feed, say) {
     ...wanted.flatMap((lock, index) => {
       const place = lock.controller ? say("console-lock-controller") : `${say("console-lock-project")} ${lock.project}`;
       // The controller this app runs is its own; a project's is an agent's, with its name.
-      const own = lock.controller && feed.status.state === "on";
+      const own = lock.controller && (feed.status.state === "on" || feed.status.round || feed.status.stopping);
       const state = lock.state !== "held" ? lock.state : own ? "own" : lock.controller ? "held" : "agent";
       const who = `${place} ${say("console-lock-state", { state })} ${own ? "" : (lock.holder ?? "")}`.trim();
-      const until = lock.state === "held" ? say("console-lock-expires", { in: "§" }).split("§") : [];
+      const until = lock.state !== "held" ? [] : own ? [say("console-lock-own")] : say("console-lock-expires", { in: "§" }).split("§");
       return [who, ...until].filter((part) => !page.places[index]?.includes(part.trim())).map((part) => `"${page.places[index]}" lacks "${part}"`);
     }),
   ];

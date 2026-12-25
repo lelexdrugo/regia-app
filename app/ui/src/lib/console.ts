@@ -119,14 +119,15 @@ export function stepsOf(feed: ConsoleFeedView): { open: StepView[]; ended: StepV
 }
 
 /**
- * How a lock reads (#952): what it is on is in use by this app, whose own controller is on, by an agent for a project, or by
- * whoever the core names; the last two with their name beside, which is the holder's as written.
+ * How a lock reads (#952): what it is on is in use by this app, while its own controller runs, one run asked for and a run
+ * that ends before a stop included; by an agent for a project; or by whoever the core names. The last two have their name
+ * beside, which is the holder's as written.
  */
 export function inUse(lock: LockRowView, status: ControllerStatusView): { state: string; holder: string | null } {
   if (lock.state !== "held") {
     return { state: lock.state, holder: lock.holder };
   }
-  if (lock.controller && status.state === "on") {
+  if (lock.controller && (status.state === "on" || status.round || status.stopping)) {
     return { state: "own", holder: null };
   }
   return { state: !lock.holder ? "unnamed" : lock.controller ? "held" : "agent", holder: lock.holder };
