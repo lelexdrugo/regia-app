@@ -15,13 +15,19 @@
 // says when the level of detail changes. The story as text, on alpha: nothing of it in the page while it is closed;
 // opened, every moment once in time order, then each direction with its moments.
 //
+// The pointer's card (#618) is out of the tree, so what it says is said here: on the story of its fixture, moment by
+// moment and in both languages, the option in Chrome's tree and the status line under the stage have the type, the
+// title, the instant, the direction with its state, the health and what each sign means. The option leaves out two
+// things as #490 left out health, the state every moment is in unless it says otherwise: a healthy moment, and a main
+// line that is always active. The control: the words the list and the line had before.
+//
 // The negative controls (harness/main.ts, `list=`): no list, as before #490, must fail at the first moment, and the
 // renderer spike's list, which stopped at 200 items, exactly at the 201st. The arrows chose every moment before #490
 // too (#439/D38): what fails without the list is what a screen reader is told.
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
-import { messages } from "./messages.js";
+import { messages, speaker } from "./messages.js";
 
 const ROUTE = "#/moviola/x100?data=demo&lang=en";
 const CANVAS = `document.querySelector(".stage canvas")`;
@@ -137,6 +143,47 @@ async function inTree(page) {
     selected: value(option, "selected")?.value === true,
     parent: parent ? `${parent.role?.value} ${JSON.stringify(parent.name?.value ?? "")}` : null,
   };
+}
+
+/** What the pointer's card says of each moment (#618), looked for in the option of the list and in the status line. */
+async function likeTheCard(page, harness, ui, m) {
+  const t = await import("../src/lib/moviola/text.ts");
+  const { name, timeline, cards } = JSON.parse(readFileSync(join(ui, "harness/moviola.json"), "utf8")).cases.find((c) => c.name === "library");
+  const model = m.prepare(timeline, 0);
+  const missing = [];
+  let before = 0;
+  let sample = "";
+  for (const language of ["it", "en"]) {
+    const say = speaker(ui, language);
+    await fresh(page, harness, `#/moviola/${name}?data=demo&lang=${language}`);
+    await page.evaluate(`${CANVAS}.focus()`);
+    for (const [i, card] of cards.entries()) {
+      await key(page, i === 0 ? "Home" : "ArrowRight");
+      const lane = model.lanes[model.nodes[i].lane];
+      const main = lane.id === timeline.main_direction;
+      const state = say(main || lane.recorded ? t.LANE_ID[card.direction.status] : "moviola-direction-undeclared");
+      const when = await page.evaluate(`document.querySelector("output.timecode").textContent`);
+      const signs = card.signs.map((sign) => (sign.kind === "passed" ? say("moviola-sign-passed") : sign.kind === "unfinished" ? say("moviola-sign-unfinished")
+        : sign.closed === null ? say("moviola-sign-found", { found: sign.found }) : say("moviola-sign-closed", { found: sign.found, closed: sign.closed })));
+      const both = [say(t.KIND_ID[card.kind]), card.title, when, ...signs];
+      const direction = main ? [say("moviola-direction-main-title"), state] : [lane.title ?? lane.id, state];
+      const wanted = {
+        option: [...both, ...(main ? [say("moviola-lane-main")] : direction), ...(card.health === "healthy" ? [] : [say(t.HEALTH_ID[card.health])])],
+        status: [...both, ...direction, say(t.HEALTH_ID[card.health])],
+      };
+      const option = (await inTree(page)).name;
+      const status = await page.evaluate(`document.getElementById("moviola-status").innerText.replace(/\\s+/g, " ")`);
+      for (const [where, text] of Object.entries({ option, status })) {
+        const lost = wanted[where].filter((words) => !text.includes(words.replace(/\s+/g, " ")) && !text.includes(words));
+        if (lost.length) missing.push(`${language} ${i + 1}, ${where}: ${lost.map((words) => `«${words}»`).join(" ")} in «${text.slice(0, 160)}»`);
+      }
+      // As before #618: the line without its hidden part.
+      const shown = await page.evaluate(`(() => { const p = document.getElementById("moviola-status").cloneNode(true); p.querySelector(".sr")?.remove(); return p.textContent; })()`);
+      if (wanted.status.some((words) => !shown.includes(words))) before += 1;
+      if (language === "en" && card.signs.length === 3) sample = option;
+    }
+  }
+  return { missing, sample, caught: before === 2 * cards.length, of: 2 * cards.length };
 }
 
 /** A fresh load of `route`, its stage drawn. */
@@ -319,6 +366,11 @@ export const access = {
       `closed ${JSON.stringify(closed)}; ${shown === null ? "no document" : `${shown.text.length} of ${wanted.length} characters, shown ${trail(shown.seen) === trail(wanted) ? "as it is" : "otherwise"}`}`);
     const caughtStory = shown !== null && trail(shown.flat) !== trail(wanted);
 
+    // What the pointer's card says, said by the list and by the status line (#618).
+    const card = await likeTheCard(page, harness, ui, m);
+    check(`the list's option and the status line say what the pointer's card does, on ${card.of} moments in two languages`, card.missing.length === 0,
+      card.missing.length ? card.missing.slice(0, 3).join("; ") : `«${card.sample}»`);
+
     // The negative controls: no list at all, and the spike's list of 200.
     await fresh(page, harness, `${ROUTE}&list=none`);
     const none = await walk(page, atDetail(expected), total);
@@ -331,10 +383,11 @@ export const access = {
     console.log(`negative control, no list (as before #490): ${caughtNone ? "caught" : "NOT CAUGHT"} (${none.failure ?? "no failure"})`);
     console.log(`negative control, the spike's list of 200: ${caughtCapped ? "caught" : "NOT CAUGHT"} (${capped.failure ?? "no failure"})`);
     console.log(`negative control, the story's text with its spaces collapsed: ${caughtStory ? "caught" : "NOT CAUGHT"}`);
+    console.log(`negative control, the status line as it was before the card: ${card.caught ? "caught" : "NOT CAUGHT"}`);
     console.log(`time: ${((Date.now() - started) / 1000).toFixed(1)} s`);
     const newErrors = page.consoleErrors.slice(errors);
     console.log(`errors in the console: ${newErrors.length}`);
     for (const error of [...new Set(newErrors)].slice(0, 10)) console.log(`  ${error}`);
-    return results.every(([, ok]) => ok) && caughtNone && caughtCapped && caughtStory && newErrors.length === 0;
+    return results.every(([, ok]) => ok) && caughtNone && caughtCapped && caughtStory && card.caught && newErrors.length === 0;
   },
 };

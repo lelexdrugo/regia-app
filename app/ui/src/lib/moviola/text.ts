@@ -2,6 +2,7 @@
 // (the catalog's date-day-time, #439/D30: the same on every screen), and the order of the portfolio. Pure, over a
 // Catalog, so the proofs run it in Node.
 import type { Catalog } from "../i18n";
+import type { Sign } from "./card";
 import type { Lane, Model } from "./model";
 import type { DirectionStatus, Health, MilestoneKind, ProjectSummary } from "./types";
 
@@ -46,6 +47,20 @@ export function dayKey(t: number): string {
 /** A lane's name: the main lane is a word of the catalog, the others their direction's id, as the prototype. */
 export function laneName(strings: Catalog, model: Model, lane: Lane): string {
   return lane.id === model.timeline.main_direction ? strings.message("moviola-lane-main") : lane.id;
+}
+
+/** What a sign beside a moment means, in the help's words (#618, `significatoBadge`). Defects with nobody saying how many
+ * were closed say so: that is not zero. */
+export function signWords(strings: Catalog, sign: Sign): string {
+  if (sign.kind === "passed") return strings.message("moviola-sign-passed");
+  if (sign.kind === "unfinished") return strings.message("moviola-sign-unfinished");
+  const { found, closed } = sign;
+  return closed === null ? strings.message("moviola-sign-found", { found }) : strings.message("moviola-sign-closed", { found, closed });
+}
+
+/** A direction's state, or that nobody declared it: a lane only its moments name has no record to say it (#618). */
+export function stateWords(strings: Catalog, status: DirectionStatus | null): string {
+  return strings.message(status === null ? "moviola-direction-undeclared" : LANE_ID[status]);
 }
 
 /** The prototype's L0 (`disegnaL0`): the projects with a story first, then the rest, each group in the core's order. */

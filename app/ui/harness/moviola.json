@@ -64,6 +64,64 @@
    39
   ]
  },
+ "signs": [
+  {
+   "sign": "✓",
+   "kind": "passed"
+  },
+  {
+   "sign": "?",
+   "kind": "unfinished"
+  },
+  {
+   "sign": "D1",
+   "kind": "defects",
+   "found": 1,
+   "closed": null
+  },
+  {
+   "sign": "D3",
+   "kind": "defects",
+   "found": 3,
+   "closed": null
+  },
+  {
+   "sign": "D12",
+   "kind": "defects",
+   "found": 12,
+   "closed": null
+  },
+  {
+   "sign": "0/3",
+   "kind": "defects",
+   "found": 3,
+   "closed": 0
+  },
+  {
+   "sign": "1/1",
+   "kind": "defects",
+   "found": 1,
+   "closed": 1
+  },
+  {
+   "sign": "1/3",
+   "kind": "defects",
+   "found": 3,
+   "closed": 1
+  },
+  {
+   "sign": "3/4",
+   "kind": "defects",
+   "found": 4,
+   "closed": 3
+  },
+  {
+   "sign": "12/12",
+   "kind": "defects",
+   "found": 12,
+   "closed": 12
+  }
+ ],
  "packWords": {
   "node": "nodo",
   "looking": "Sto guardando: ",
@@ -1016,6 +1074,90 @@
       "day": "2026-10-20",
       "page": null
      }
+    }
+   ],
+   "cards": [
+    {
+     "id": "M0",
+     "mark": true,
+     "kind": "milestone",
+     "when": "14·10 12:00",
+     "title": "node 0",
+     "direction": {
+      "name": "Linea principale",
+      "status": "active"
+     },
+     "health": "healthy",
+     "signs": [],
+     "click": true
+    },
+    {
+     "id": "M1",
+     "mark": true,
+     "kind": "exploration",
+     "when": "15·10 12:00",
+     "title": "node 1",
+     "direction": {
+      "name": "X",
+      "status": "rejoined"
+     },
+     "health": "healthy",
+     "signs": [],
+     "click": true
+    },
+    {
+     "id": "M2",
+     "mark": true,
+     "kind": "milestone",
+     "when": "15·10 14:00",
+     "title": "node 2",
+     "direction": {
+      "name": "X",
+      "status": "rejoined"
+     },
+     "health": "at_risk",
+     "signs": [
+      {
+       "sign": "D3",
+       "kind": "defects",
+       "found": 3,
+       "closed": null
+      }
+     ],
+     "click": true
+    },
+    {
+     "id": "M3",
+     "mark": true,
+     "kind": "rejoin",
+     "when": "19·10 11:00",
+     "title": "node 3",
+     "direction": {
+      "name": "Linea principale",
+      "status": "active"
+     },
+     "health": "healthy",
+     "signs": [],
+     "click": true
+    },
+    {
+     "id": "M4",
+     "mark": true,
+     "kind": "decision",
+     "when": "20·10 11:00",
+     "title": "node 4",
+     "direction": {
+      "name": "Linea principale",
+      "status": "active"
+     },
+     "health": "healthy",
+     "signs": [
+      {
+       "sign": "✓",
+       "kind": "passed"
+      }
+     ],
+     "click": true
     }
    ]
   },
@@ -3018,6 +3160,129 @@
       "page": "https://origin.invalid/p/alpha/snapshot/01JCM600000000000000000000.html"
      }
     }
+   ],
+   "cards": [
+    {
+     "id": "01JCM100000000000000000000",
+     "mark": true,
+     "kind": "milestone",
+     "when": "14·10 12:00",
+     "title": "First synthetic step",
+     "direction": {
+      "name": "Linea principale",
+      "status": "active"
+     },
+     "health": "healthy",
+     "signs": [
+      {
+       "sign": "✓",
+       "kind": "passed"
+      }
+     ],
+     "click": true
+    },
+    {
+     "id": "01JCM200000000000000000000",
+     "mark": true,
+     "kind": "decision",
+     "when": "15·10 14:00",
+     "title": "A choice waits for the owner",
+     "direction": {
+      "name": "Linea principale",
+      "status": "active"
+     },
+     "health": "waiting_on_owner",
+     "signs": [],
+     "click": true
+    },
+    {
+     "id": "01JCM300000000000000000000",
+     "mark": true,
+     "kind": "exploration",
+     "when": "16·10 11:00",
+     "title": "#14 probe B opens",
+     "direction": {
+      "name": "Probe B",
+      "status": "rejoined"
+     },
+     "health": "at_risk",
+     "signs": [
+      {
+       "sign": "D3",
+       "kind": "defects",
+       "found": 3,
+       "closed": null
+      }
+     ],
+     "click": true
+    },
+    {
+     "id": "01JCM400000000000000000000",
+     "mark": true,
+     "kind": "rejoin",
+     "when": "19·10 11:00",
+     "title": "Probe B comes back",
+     "direction": {
+      "name": "Linea principale",
+      "status": "active"
+     },
+     "health": "healthy",
+     "signs": [],
+     "click": true
+    },
+    {
+     "id": "01JCM5A0000000000000000000",
+     "mark": true,
+     "kind": "gate",
+     "when": "20·10 11:00",
+     "title": "A gate on the same instant",
+     "direction": {
+      "name": "Linea principale",
+      "status": "active"
+     },
+     "health": "healthy",
+     "signs": [
+      {
+       "sign": "✓",
+       "kind": "passed"
+      },
+      {
+       "sign": "1/1",
+       "kind": "defects",
+       "found": 1,
+       "closed": 1
+      }
+     ],
+     "click": true
+    },
+    {
+     "id": "01JCM5B0000000000000000000",
+     "mark": true,
+     "kind": "abandonment",
+     "when": "20·10 11:00",
+     "title": "Probe D is dropped",
+     "direction": {
+      "name": "Probe D",
+      "status": "abandoned"
+     },
+     "health": "at_risk",
+     "signs": [],
+     "click": true
+    },
+    {
+     "id": "01JCM600000000000000000000",
+     "mark": true,
+     "kind": "exception",
+     "when": "21·10 09:00",
+     "title": "Over budget on a lane with no record",
+     "direction": {
+      "name": "Linea principale",
+      "status": "active"
+     },
+     "health": "at_risk",
+     "signs": [],
+     "click": true
+    }
    ]
   },
   {
@@ -3384,6 +3649,22 @@
       "day": "2026-10-18",
       "page": "https://origin.invalid/p/beta/snapshot/01JCB100000000000000000000.html"
      }
+    }
+   ],
+   "cards": [
+    {
+     "id": "01JCB100000000000000000000",
+     "mark": true,
+     "kind": "milestone",
+     "when": "18·10 10:00",
+     "title": "Beta's only milestone",
+     "direction": {
+      "name": "Linea principale",
+      "status": "active"
+     },
+     "health": "healthy",
+     "signs": [],
+     "click": true
     }
    ]
   },
@@ -4978,6 +5259,1765 @@
       "day": "2026-10-17",
       "page": null
      }
+    }
+   ],
+   "cards": [
+    {
+     "id": "01JCF000000000000000000000",
+     "mark": true,
+     "kind": "milestone",
+     "when": "14·10 12:00",
+     "title": "#12 merged after review",
+     "direction": {
+      "name": "Linea principale",
+      "status": "active"
+     },
+     "health": "healthy",
+     "signs": [
+      {
+       "sign": "✓",
+       "kind": "passed"
+      },
+      {
+       "sign": "2/2",
+       "kind": "defects",
+       "found": 2,
+       "closed": 2
+      }
+     ],
+     "click": true
+    },
+    {
+     "id": "01JCF100000000000000000000",
+     "mark": true,
+     "kind": "exploration",
+     "when": "15·10 11:00",
+     "title": "A probe opens its lane",
+     "direction": {
+      "name": "A probe",
+      "status": "abandoned"
+     },
+     "health": "at_risk",
+     "signs": [],
+     "click": true
+    },
+    {
+     "id": "01JCF200000000000000000000",
+     "mark": true,
+     "kind": "abandonment",
+     "when": "16·10 11:00",
+     "title": "The probe is dropped",
+     "direction": {
+      "name": "Linea principale",
+      "status": "active"
+     },
+     "health": "waiting_on_owner",
+     "signs": [],
+     "click": true
+    },
+    {
+     "id": "01JCF300000000000000000000",
+     "mark": true,
+     "kind": "decision",
+     "when": "17·10 11:00",
+     "title": "A long decision about0 about1 about2 about3 about4 about5 about6 about7 about8 about9 about10 about11 about12 about13 about14 about15 about16 about17 about18 about19 about20 about21 about22 about23 about24 about25 about26 about27 about28 about29 about30 about31 about32 about33 about34 about35 about36 about37 about38 about39",
+     "direction": {
+      "name": "Linea principale",
+      "status": "active"
+     },
+     "health": "healthy",
+     "signs": [],
+     "click": true
+    }
+   ]
+  },
+  {
+   "name": "library",
+   "timeline": {
+    "project": "library",
+    "project_url": null,
+    "main_direction": "principale",
+    "milestones": [
+     {
+      "opens_direction": null,
+      "process": {
+       "round": null,
+       "checks": [],
+       "defects": {
+        "found": 4,
+        "closed": 3
+       }
+      },
+      "author": null,
+      "id": "01JCL100000000000000000000",
+      "ts": "2026-10-05T08:30:00Z",
+      "kind": "milestone",
+      "title": "The shelves of the new reading room are up",
+      "direction": "principale",
+      "health": "healthy",
+      "parents": [],
+      "refs": {
+       "issue": [
+        21
+       ],
+       "commit": [],
+       "report": []
+      },
+      "links": {
+       "issue": [
+        {
+         "text": "#21",
+         "url": "https://github.com/acme/tasks/issues/21"
+        }
+       ],
+       "commit": [],
+       "report": []
+      }
+     },
+     {
+      "opens_direction": null,
+      "process": null,
+      "author": null,
+      "id": "01JCL200000000000000000000",
+      "ts": "2026-10-07T14:00:00Z",
+      "kind": "decision",
+      "title": "The library moves in May, not in March",
+      "direction": "principale",
+      "health": "healthy",
+      "parents": [
+       "01JCL100000000000000000000"
+      ],
+      "refs": {
+       "issue": [],
+       "commit": [],
+       "report": []
+      },
+      "links": {
+       "issue": [],
+       "commit": [],
+       "report": []
+      }
+     },
+     {
+      "opens_direction": "one-catalogue",
+      "process": null,
+      "author": null,
+      "id": "01JCL300000000000000000000",
+      "ts": "2026-10-09T09:15:00Z",
+      "kind": "exploration",
+      "title": "Try one catalogue for both buildings",
+      "direction": "one-catalogue",
+      "health": "at_risk",
+      "parents": [
+       "01JCL200000000000000000000"
+      ],
+      "refs": {
+       "issue": [
+        22
+       ],
+       "commit": [],
+       "report": []
+      },
+      "links": {
+       "issue": [
+        {
+         "text": "#22",
+         "url": "https://github.com/acme/tasks/issues/22"
+        }
+       ],
+       "commit": [],
+       "report": []
+      }
+     },
+     {
+      "opens_direction": null,
+      "process": null,
+      "author": null,
+      "id": "01JCL400000000000000000000",
+      "ts": "2026-10-12T16:45:00Z",
+      "kind": "exception",
+      "title": "The movers cancelled two days before the move",
+      "direction": "principale",
+      "health": "at_risk",
+      "parents": [
+       "01JCL300000000000000000000"
+      ],
+      "refs": {
+       "issue": [],
+       "commit": [],
+       "report": []
+      },
+      "links": {
+       "issue": [],
+       "commit": [],
+       "report": []
+      }
+     },
+     {
+      "opens_direction": null,
+      "process": null,
+      "author": null,
+      "id": "01JCL500000000000000000000",
+      "ts": "2026-10-13T10:00:00Z",
+      "kind": "gate",
+      "title": "Hire a second van, or move over two weekends?",
+      "direction": "principale",
+      "health": "waiting_on_owner",
+      "parents": [
+       "01JCL400000000000000000000"
+      ],
+      "refs": {
+       "issue": [],
+       "commit": [],
+       "report": []
+      },
+      "links": {
+       "issue": [],
+       "commit": [],
+       "report": []
+      }
+     },
+     {
+      "opens_direction": null,
+      "process": {
+       "round": null,
+       "checks": [],
+       "defects": {
+        "found": 3,
+        "closed": null
+       }
+      },
+      "author": null,
+      "id": "01JCL600000000000000000000",
+      "ts": "2026-10-15T18:30:00Z",
+      "kind": "milestone",
+      "title": "The first evening opening, with forty readers",
+      "direction": "evening-hours",
+      "health": "healthy",
+      "parents": [
+       "01JCL500000000000000000000"
+      ],
+      "refs": {
+       "issue": [
+        23
+       ],
+       "commit": [],
+       "report": []
+      },
+      "links": {
+       "issue": [
+        {
+         "text": "#23",
+         "url": "https://github.com/acme/tasks/issues/23"
+        }
+       ],
+       "commit": [],
+       "report": []
+      }
+     },
+     {
+      "opens_direction": null,
+      "process": {
+       "round": null,
+       "checks": [],
+       "defects": {
+        "found": 2,
+        "closed": 0
+       }
+      },
+      "author": null,
+      "id": "01JCL700000000000000000000",
+      "ts": "2026-10-19T09:00:00Z",
+      "kind": "abandonment",
+      "title": "One catalogue is dropped: <b>two buildings</b> lend two ways",
+      "direction": "principale",
+      "health": "healthy",
+      "parents": [
+       "01JCL300000000000000000000"
+      ],
+      "refs": {
+       "issue": [],
+       "commit": [],
+       "report": []
+      },
+      "links": {
+       "issue": [],
+       "commit": [],
+       "report": []
+      }
+     },
+     {
+      "opens_direction": null,
+      "process": {
+       "round": null,
+       "checks": [],
+       "defects": {
+        "found": 1,
+        "closed": 1
+       }
+      },
+      "author": null,
+      "id": "01JCL800000000000000000000",
+      "ts": "2026-10-21T11:20:00Z",
+      "kind": "milestone",
+      "title": "Every book is on its shelf in the new building, the old one is empty, and the readers can borrow again from Monday morning at the desk by the entrance, as they always did",
+      "direction": "principale",
+      "health": "healthy",
+      "parents": [
+       "01JCL700000000000000000000"
+      ],
+      "refs": {
+       "issue": [
+        24
+       ],
+       "commit": [],
+       "report": []
+      },
+      "links": {
+       "issue": [
+        {
+         "text": "#24",
+         "url": "https://github.com/acme/tasks/issues/24"
+        }
+       ],
+       "commit": [],
+       "report": []
+      }
+     }
+    ],
+    "directions": [
+     {
+      "opened_by": "01JCL300000000000000000000",
+      "reason": "The two buildings lend in two ways.",
+      "id": "one-catalogue",
+      "title": "One catalogue for both buildings",
+      "status": "abandoned"
+     }
+    ],
+    "aggregates": [
+     {
+      "project": null,
+      "window": [],
+      "round": 2,
+      "declared_subagents": null,
+      "models": [],
+      "checks": [
+       {
+        "kind": "test",
+        "outcome": "ok",
+        "defects": [],
+        "model": null
+       }
+      ],
+      "defects": null,
+      "tokens": null,
+      "task": 21
+     },
+     {
+      "project": null,
+      "window": [],
+      "round": 1,
+      "declared_subagents": null,
+      "models": [],
+      "checks": [
+       {
+        "kind": "test",
+        "outcome": "non-concluso",
+        "defects": [],
+        "model": null
+       }
+      ],
+      "defects": null,
+      "tokens": null,
+      "task": 22
+     },
+     {
+      "project": null,
+      "window": [],
+      "round": null,
+      "declared_subagents": null,
+      "models": [],
+      "checks": [],
+      "defects": null,
+      "tokens": null,
+      "task": 23
+     },
+     {
+      "project": null,
+      "window": [],
+      "round": 1,
+      "declared_subagents": null,
+      "models": [],
+      "checks": [
+       {
+        "kind": "test",
+        "outcome": "ok",
+        "defects": [],
+        "model": null
+       },
+       {
+        "kind": "test",
+        "outcome": "non-concluso",
+        "defects": [],
+        "model": null
+       }
+      ],
+      "defects": null,
+      "tokens": null,
+      "task": 24
+     }
+    ]
+   },
+   "snapshots": {
+    "01JCL100000000000000000000": null,
+    "01JCL200000000000000000000": null,
+    "01JCL300000000000000000000": null,
+    "01JCL400000000000000000000": null,
+    "01JCL500000000000000000000": null,
+    "01JCL600000000000000000000": null,
+    "01JCL700000000000000000000": null,
+    "01JCL800000000000000000000": null
+   },
+   "expected": {
+    "lanes": [
+     {
+      "id": "principale",
+      "index": 0,
+      "status": "active",
+      "recorded": false,
+      "opened": 1791189000000,
+      "closed": null,
+      "closedBy": null,
+      "tone": {
+       "kind": "main"
+      },
+      "nodes": [
+       "01JCL100000000000000000000",
+       "01JCL200000000000000000000",
+       "01JCL400000000000000000000",
+       "01JCL500000000000000000000",
+       "01JCL700000000000000000000",
+       "01JCL800000000000000000000"
+      ]
+     },
+     {
+      "id": "one-catalogue",
+      "index": 1,
+      "status": "abandoned",
+      "recorded": true,
+      "opened": 1791537300000,
+      "closed": 1792400400000,
+      "closedBy": "01JCL700000000000000000000",
+      "tone": {
+       "kind": "abandoned"
+      },
+      "nodes": [
+       "01JCL300000000000000000000"
+      ]
+     },
+     {
+      "id": "evening-hours",
+      "index": 2,
+      "status": "active",
+      "recorded": false,
+      "opened": 1791189000000,
+      "closed": null,
+      "closedBy": null,
+      "tone": {
+       "kind": "branch",
+       "hue": 1
+      },
+      "nodes": [
+       "01JCL600000000000000000000"
+      ]
+     }
+    ],
+    "nodes": [
+     {
+      "id": "01JCL100000000000000000000",
+      "lane": 0,
+      "t": 1791189000000,
+      "children": [
+       "01JCL200000000000000000000"
+      ],
+      "rings": [
+       {
+        "declared": true,
+        "model": null
+       },
+       {
+        "declared": true,
+        "model": null
+       }
+      ],
+      "badges": [
+       "✓",
+       "3/4"
+      ],
+      "declared": true
+     },
+     {
+      "id": "01JCL200000000000000000000",
+      "lane": 0,
+      "t": 1791381600000,
+      "children": [
+       "01JCL300000000000000000000"
+      ],
+      "rings": [],
+      "badges": [],
+      "declared": false
+     },
+     {
+      "id": "01JCL300000000000000000000",
+      "lane": 1,
+      "t": 1791537300000,
+      "children": [
+       "01JCL400000000000000000000",
+       "01JCL700000000000000000000"
+      ],
+      "rings": [
+       {
+        "declared": true,
+        "model": null
+       }
+      ],
+      "badges": [
+       "?"
+      ],
+      "declared": true
+     },
+     {
+      "id": "01JCL400000000000000000000",
+      "lane": 0,
+      "t": 1791823500000,
+      "children": [
+       "01JCL500000000000000000000"
+      ],
+      "rings": [],
+      "badges": [],
+      "declared": false
+     },
+     {
+      "id": "01JCL500000000000000000000",
+      "lane": 0,
+      "t": 1791885600000,
+      "children": [
+       "01JCL600000000000000000000"
+      ],
+      "rings": [],
+      "badges": [],
+      "declared": false
+     },
+     {
+      "id": "01JCL600000000000000000000",
+      "lane": 2,
+      "t": 1792089000000,
+      "children": [],
+      "rings": [
+       {
+        "declared": false,
+        "model": null
+       }
+      ],
+      "badges": [
+       "D3"
+      ],
+      "declared": true
+     },
+     {
+      "id": "01JCL700000000000000000000",
+      "lane": 0,
+      "t": 1792400400000,
+      "children": [
+       "01JCL800000000000000000000"
+      ],
+      "rings": [],
+      "badges": [
+       "0/2"
+      ],
+      "declared": true
+     },
+     {
+      "id": "01JCL800000000000000000000",
+      "lane": 0,
+      "t": 1792581600000,
+      "children": [],
+      "rings": [
+       {
+        "declared": true,
+        "model": null
+       }
+      ],
+      "badges": [
+       "✓",
+       "?",
+       "1/1"
+      ],
+      "declared": true
+     }
+    ],
+    "layouts": [
+     {
+      "width": 800,
+      "height": 400,
+      "window": null,
+      "x": [
+       150,
+       239.14285714285714,
+       328.2857142857143,
+       417.42857142857144,
+       506.57142857142856,
+       595.7142857142857,
+       684.8571428571429,
+       774
+      ],
+      "y": [
+       102,
+       102,
+       184,
+       102,
+       102,
+       266,
+       102,
+       102
+      ],
+      "laneY": [
+       102,
+       184,
+       266
+      ],
+      "step": 89.14285714285714,
+      "left": 150,
+      "i0": 0,
+      "i1": 7,
+      "clip": null,
+      "stageWidth": 800,
+      "stageHeight": 400,
+      "xAt": [
+       [
+        1791163800000,
+        105.42857142857143
+       ],
+       [
+        1791178200000,
+        127.71428571428572
+       ],
+       [
+        1791189000000,
+        150
+       ],
+       [
+        1791381600000,
+        239.14285714285714
+       ],
+       [
+        1791537300000,
+        328.2857142857143
+       ],
+       [
+        1791823500000,
+        417.42857142857144
+       ],
+       [
+        1791885600000,
+        506.57142857142856
+       ],
+       [
+        1792089000000,
+        595.7142857142857
+       ],
+       [
+        1792400400000,
+        684.8571428571429
+       ],
+       [
+        1792581600000,
+        774
+       ],
+       [
+        1791285300000,
+        194.57142857142856
+       ],
+       [
+        1791459450000,
+        283.7142857142857
+       ],
+       [
+        1791680400000,
+        372.8571428571429
+       ],
+       [
+        1791854550000,
+        462
+       ],
+       [
+        1791987300000,
+        551.1428571428571
+       ],
+       [
+        1792244700000,
+        640.2857142857142
+       ],
+       [
+        1792491000000,
+        729.4285714285714
+       ],
+       [
+        1792592400000,
+        796.2857142857143
+       ],
+       [
+        1792606800000,
+        818.5714285714286
+       ]
+      ],
+      "tAt": [
+       [
+        145,
+        1791189000000
+       ],
+       [
+        157,
+        1791204124038.4614
+       ],
+       [
+        246.14285714285714,
+        1791393826442.3076
+       ],
+       [
+        335.2857142857143,
+        1791559774038.4614
+       ],
+       [
+        424.42857142857144,
+        1791828376442.3076
+       ],
+       [
+        513.5714285714286,
+        1791901572115.3845
+       ],
+       [
+        602.7142857142857,
+        1792113452884.6155
+       ],
+       [
+        691.8571428571429,
+        1792414628846.1538
+       ],
+       [
+        781,
+        1792581600000
+       ],
+       [
+        779,
+        1792581600000
+       ]
+      ]
+     },
+     {
+      "width": 1280,
+      "height": 720,
+      "window": null,
+      "x": [
+       150,
+       307.7142857142857,
+       465.42857142857144,
+       623.1428571428571,
+       780.8571428571429,
+       938.5714285714287,
+       1096.2857142857142,
+       1254
+      ],
+      "y": [
+       102,
+       102,
+       184,
+       102,
+       102,
+       266,
+       102,
+       102
+      ],
+      "laneY": [
+       102,
+       184,
+       266
+      ],
+      "step": 157.71428571428572,
+      "left": 150,
+      "i0": 0,
+      "i1": 7,
+      "clip": null,
+      "stageWidth": 1280,
+      "stageHeight": 720,
+      "xAt": [
+       [
+        1791163800000,
+        71.14285714285714
+       ],
+       [
+        1791178200000,
+        110.57142857142857
+       ],
+       [
+        1791189000000,
+        150
+       ],
+       [
+        1791381600000,
+        307.7142857142857
+       ],
+       [
+        1791537300000,
+        465.42857142857144
+       ],
+       [
+        1791823500000,
+        623.1428571428571
+       ],
+       [
+        1791885600000,
+        780.8571428571429
+       ],
+       [
+        1792089000000,
+        938.5714285714287
+       ],
+       [
+        1792400400000,
+        1096.2857142857142
+       ],
+       [
+        1792581600000,
+        1254
+       ],
+       [
+        1791285300000,
+        228.85714285714286
+       ],
+       [
+        1791459450000,
+        386.57142857142856
+       ],
+       [
+        1791680400000,
+        544.2857142857142
+       ],
+       [
+        1791854550000,
+        702
+       ],
+       [
+        1791987300000,
+        859.7142857142858
+       ],
+       [
+        1792244700000,
+        1017.4285714285714
+       ],
+       [
+        1792491000000,
+        1175.142857142857
+       ],
+       [
+        1792592400000,
+        1293.4285714285713
+       ],
+       [
+        1792606800000,
+        1332.857142857143
+       ]
+      ],
+      "tAt": [
+       [
+        145,
+        1791189000000
+       ],
+       [
+        157,
+        1791197548369.5652
+       ],
+       [
+        314.7142857142857,
+        1791388510597.8262
+       ],
+       [
+        472.42857142857144,
+        1791550002717.3914
+       ],
+       [
+        630.1428571428571,
+        1791826256250
+       ],
+       [
+        787.8571428571429,
+        1791894627717.3914
+       ],
+       [
+        945.5714285714287,
+        1792102821195.652
+       ],
+       [
+        1103.2857142857142,
+        1792408442391.3044
+       ],
+       [
+        1261,
+        1792581600000
+       ],
+       [
+        1259,
+        1792581600000
+       ]
+      ]
+     },
+     {
+      "width": 800,
+      "height": 400,
+      "window": {
+       "from": 1792054800000,
+       "to": 1792404000000
+      },
+      "x": [
+       -2486,
+       -1950,
+       -1414,
+       -878,
+       -342,
+       194,
+       730,
+       1266
+      ],
+      "y": [
+       102,
+       102,
+       184,
+       102,
+       102,
+       266,
+       102,
+       102
+      ],
+      "laneY": [
+       102,
+       184,
+       266
+      ],
+      "step": 536,
+      "left": 150,
+      "i0": 5,
+      "i1": 6,
+      "clip": [
+       128,
+       800
+      ],
+      "stageWidth": 800,
+      "stageHeight": 400,
+      "xAt": [
+       [
+        1791163800000,
+        -2754
+       ],
+       [
+        1791178200000,
+        -2620
+       ],
+       [
+        1791189000000,
+        -2486
+       ],
+       [
+        1791381600000,
+        -1950
+       ],
+       [
+        1791537300000,
+        -1414
+       ],
+       [
+        1791823500000,
+        -878
+       ],
+       [
+        1791885600000,
+        -342
+       ],
+       [
+        1792089000000,
+        194
+       ],
+       [
+        1792400400000,
+        730
+       ],
+       [
+        1792581600000,
+        1266
+       ],
+       [
+        1791285300000,
+        -2218
+       ],
+       [
+        1791459450000,
+        -1682
+       ],
+       [
+        1791680400000,
+        -1146
+       ],
+       [
+        1791854550000,
+        -610
+       ],
+       [
+        1791987300000,
+        -74
+       ],
+       [
+        1792244700000,
+        462
+       ],
+       [
+        1792491000000,
+        998
+       ],
+       [
+        1792592400000,
+        1400
+       ],
+       [
+        1792606800000,
+        1534
+       ]
+      ],
+      "tAt": [
+       [
+        -2491,
+        1791189000000
+       ],
+       [
+        -2479,
+        1791191515298.5076
+       ],
+       [
+        -1943,
+        1791383633395.5225
+       ],
+       [
+        -1407,
+        1791541037686.5671
+       ],
+       [
+        -871,
+        1791824311007.4626
+       ],
+       [
+        -335,
+        1791888256343.2837
+       ],
+       [
+        201,
+        1792093066791.0447
+       ],
+       [
+        737,
+        1792402766417.9104
+       ],
+       [
+        1273,
+        1792581600000
+       ],
+       [
+        1271,
+        1792581600000
+       ]
+      ]
+     }
+    ],
+    "scale": {
+     "x0": 0,
+     "x1": 800,
+     "x": [
+      [
+       1791163800000,
+       0
+      ],
+      [
+       1791178200000,
+       0
+      ],
+      [
+       1791189000000,
+       281
+      ],
+      [
+       1791381600000,
+       315
+      ],
+      [
+       1791537300000,
+       349
+      ],
+      [
+       1791823500000,
+       383
+      ],
+      [
+       1791885600000,
+       417
+      ],
+      [
+       1792089000000,
+       451
+      ],
+      [
+       1792400400000,
+       485
+      ],
+      [
+       1792581600000,
+       519
+      ],
+      [
+       1791285300000,
+       298
+      ],
+      [
+       1791459450000,
+       332
+      ],
+      [
+       1791680400000,
+       366
+      ],
+      [
+       1791854550000,
+       400
+      ],
+      [
+       1791987300000,
+       434
+      ],
+      [
+       1792244700000,
+       468
+      ],
+      [
+       1792491000000,
+       502
+      ],
+      [
+       1792592400000,
+       800
+      ],
+      [
+       1792606800000,
+       800
+      ]
+     ],
+     "joints": [
+      {
+       "x": 298,
+       "from": 1791189000000,
+       "to": 1791381600000
+      },
+      {
+       "x": 332,
+       "from": 1791381600000,
+       "to": 1791537300000
+      },
+      {
+       "x": 366,
+       "from": 1791537300000,
+       "to": 1791823500000
+      },
+      {
+       "x": 400,
+       "from": 1791823500000,
+       "to": 1791885600000
+      },
+      {
+       "x": 434,
+       "from": 1791885600000,
+       "to": 1792089000000
+      },
+      {
+       "x": 468,
+       "from": 1792089000000,
+       "to": 1792400400000
+      },
+      {
+       "x": 502,
+       "from": 1792400400000,
+       "to": 1792581600000
+      }
+     ]
+    }
+   },
+   "frames": [
+    {
+     "id": "01JCL100000000000000000000",
+     "title": "The shelves of the new reading room are up",
+     "lane": "principale",
+     "health": "healthy",
+     "inBrief": null,
+     "why": {
+      "direction": null,
+      "opens": null,
+      "closes": []
+     },
+     "changed": [],
+     "openDecisions": [],
+     "risks": [],
+     "nextStep": null,
+     "claims": [],
+     "deviations": [],
+     "process": {
+      "round": null,
+      "checks": [],
+      "found": 4,
+      "closed": 3
+     },
+     "work": [
+      {
+       "task": 21,
+       "aggregate": true
+      }
+     ],
+     "refs": {
+      "issue": [
+       {
+        "text": "#21",
+        "url": "https://github.com/acme/tasks/issues/21"
+       }
+      ],
+      "commit": [],
+      "report": [],
+      "projectUrl": null
+     },
+     "parents": [],
+     "children": [
+      "01JCL200000000000000000000"
+     ],
+     "previous": null,
+     "following": "01JCL200000000000000000000",
+     "pack": "regia · library · nodo 01JCL100000000000000000000 (milestone, 2026-10-05)\nSto guardando: The shelves of the new reading room are up.\nRiferimenti: https://github.com/acme/tasks/issues/21\nDomanda: <da completare>\nCarica la skill regia e leggi i riferimenti prima di rispondere.",
+     "said": {
+      "kind": "milestone",
+      "day": "2026-10-05",
+      "page": null
+     }
+    },
+    {
+     "id": "01JCL200000000000000000000",
+     "title": "The library moves in May, not in March",
+     "lane": "principale",
+     "health": "healthy",
+     "inBrief": null,
+     "why": {
+      "direction": null,
+      "opens": null,
+      "closes": []
+     },
+     "changed": [],
+     "openDecisions": [],
+     "risks": [],
+     "nextStep": null,
+     "claims": [],
+     "deviations": [],
+     "process": {
+      "round": null,
+      "checks": [],
+      "found": null,
+      "closed": null
+     },
+     "work": [],
+     "refs": {
+      "issue": [],
+      "commit": [],
+      "report": [],
+      "projectUrl": null
+     },
+     "parents": [
+      "01JCL100000000000000000000"
+     ],
+     "children": [
+      "01JCL300000000000000000000"
+     ],
+     "previous": "01JCL100000000000000000000",
+     "following": "01JCL300000000000000000000",
+     "pack": "regia · library · nodo 01JCL200000000000000000000 (decisione, 2026-10-07)\nSto guardando: The library moves in May, not in March.\nRiferimenti: nessuno\nDomanda: <da completare>\nCarica la skill regia e leggi i riferimenti prima di rispondere.",
+     "said": {
+      "kind": "decisione",
+      "day": "2026-10-07",
+      "page": null
+     }
+    },
+    {
+     "id": "01JCL300000000000000000000",
+     "title": "Try one catalogue for both buildings",
+     "lane": "one-catalogue",
+     "health": "at_risk",
+     "inBrief": null,
+     "why": {
+      "direction": null,
+      "opens": {
+       "title": "One catalogue for both buildings",
+       "reason": "The two buildings lend in two ways."
+      },
+      "closes": []
+     },
+     "changed": [],
+     "openDecisions": [],
+     "risks": [],
+     "nextStep": null,
+     "claims": [],
+     "deviations": [],
+     "process": {
+      "round": null,
+      "checks": [],
+      "found": null,
+      "closed": null
+     },
+     "work": [
+      {
+       "task": 22,
+       "aggregate": true
+      }
+     ],
+     "refs": {
+      "issue": [
+       {
+        "text": "#22",
+        "url": "https://github.com/acme/tasks/issues/22"
+       }
+      ],
+      "commit": [],
+      "report": [],
+      "projectUrl": null
+     },
+     "parents": [
+      "01JCL200000000000000000000"
+     ],
+     "children": [
+      "01JCL400000000000000000000",
+      "01JCL700000000000000000000"
+     ],
+     "previous": "01JCL200000000000000000000",
+     "following": "01JCL400000000000000000000",
+     "pack": "regia · library · nodo 01JCL300000000000000000000 (esplorazione, 2026-10-09)\nSto guardando: Try one catalogue for both buildings.\nRiferimenti: https://github.com/acme/tasks/issues/22\nDomanda: <da completare>\nCarica la skill regia e leggi i riferimenti prima di rispondere.",
+     "said": {
+      "kind": "esplorazione",
+      "day": "2026-10-09",
+      "page": null
+     }
+    },
+    {
+     "id": "01JCL400000000000000000000",
+     "title": "The movers cancelled two days before the move",
+     "lane": "principale",
+     "health": "at_risk",
+     "inBrief": null,
+     "why": {
+      "direction": null,
+      "opens": null,
+      "closes": []
+     },
+     "changed": [],
+     "openDecisions": [],
+     "risks": [],
+     "nextStep": null,
+     "claims": [],
+     "deviations": [],
+     "process": {
+      "round": null,
+      "checks": [],
+      "found": null,
+      "closed": null
+     },
+     "work": [],
+     "refs": {
+      "issue": [],
+      "commit": [],
+      "report": [],
+      "projectUrl": null
+     },
+     "parents": [
+      "01JCL300000000000000000000"
+     ],
+     "children": [
+      "01JCL500000000000000000000"
+     ],
+     "previous": "01JCL300000000000000000000",
+     "following": "01JCL500000000000000000000",
+     "pack": "regia · library · nodo 01JCL400000000000000000000 (eccezione, 2026-10-12)\nSto guardando: The movers cancelled two days before the move.\nRiferimenti: nessuno\nDomanda: <da completare>\nCarica la skill regia e leggi i riferimenti prima di rispondere.",
+     "said": {
+      "kind": "eccezione",
+      "day": "2026-10-12",
+      "page": null
+     }
+    },
+    {
+     "id": "01JCL500000000000000000000",
+     "title": "Hire a second van, or move over two weekends?",
+     "lane": "principale",
+     "health": "waiting_on_owner",
+     "inBrief": null,
+     "why": {
+      "direction": null,
+      "opens": null,
+      "closes": []
+     },
+     "changed": [],
+     "openDecisions": [],
+     "risks": [],
+     "nextStep": null,
+     "claims": [],
+     "deviations": [],
+     "process": {
+      "round": null,
+      "checks": [],
+      "found": null,
+      "closed": null
+     },
+     "work": [],
+     "refs": {
+      "issue": [],
+      "commit": [],
+      "report": [],
+      "projectUrl": null
+     },
+     "parents": [
+      "01JCL400000000000000000000"
+     ],
+     "children": [
+      "01JCL600000000000000000000"
+     ],
+     "previous": "01JCL400000000000000000000",
+     "following": "01JCL600000000000000000000",
+     "pack": "regia · library · nodo 01JCL500000000000000000000 (gate, 2026-10-13)\nSto guardando: Hire a second van, or move over two weekends?\nRiferimenti: nessuno\nDomanda: <da completare>\nCarica la skill regia e leggi i riferimenti prima di rispondere.",
+     "said": {
+      "kind": "gate",
+      "day": "2026-10-13",
+      "page": null
+     }
+    },
+    {
+     "id": "01JCL600000000000000000000",
+     "title": "The first evening opening, with forty readers",
+     "lane": "evening-hours",
+     "health": "healthy",
+     "inBrief": null,
+     "why": {
+      "direction": null,
+      "opens": null,
+      "closes": []
+     },
+     "changed": [],
+     "openDecisions": [],
+     "risks": [],
+     "nextStep": null,
+     "claims": [],
+     "deviations": [],
+     "process": {
+      "round": null,
+      "checks": [],
+      "found": 3,
+      "closed": null
+     },
+     "work": [
+      {
+       "task": 23,
+       "aggregate": true
+      }
+     ],
+     "refs": {
+      "issue": [
+       {
+        "text": "#23",
+        "url": "https://github.com/acme/tasks/issues/23"
+       }
+      ],
+      "commit": [],
+      "report": [],
+      "projectUrl": null
+     },
+     "parents": [
+      "01JCL500000000000000000000"
+     ],
+     "children": [],
+     "previous": "01JCL500000000000000000000",
+     "following": "01JCL700000000000000000000",
+     "pack": "regia · library · nodo 01JCL600000000000000000000 (milestone, 2026-10-15)\nSto guardando: The first evening opening, with forty readers.\nRiferimenti: https://github.com/acme/tasks/issues/23\nDomanda: <da completare>\nCarica la skill regia e leggi i riferimenti prima di rispondere.",
+     "said": {
+      "kind": "milestone",
+      "day": "2026-10-15",
+      "page": null
+     }
+    },
+    {
+     "id": "01JCL700000000000000000000",
+     "title": "One catalogue is dropped: <b>two buildings</b> lend two ways",
+     "lane": "principale",
+     "health": "healthy",
+     "inBrief": null,
+     "why": {
+      "direction": null,
+      "opens": null,
+      "closes": [
+       {
+        "title": "One catalogue for both buildings",
+        "status": "abandoned",
+        "reason": "The two buildings lend in two ways."
+       }
+      ]
+     },
+     "changed": [],
+     "openDecisions": [],
+     "risks": [],
+     "nextStep": null,
+     "claims": [],
+     "deviations": [],
+     "process": {
+      "round": null,
+      "checks": [],
+      "found": 2,
+      "closed": 0
+     },
+     "work": [],
+     "refs": {
+      "issue": [],
+      "commit": [],
+      "report": [],
+      "projectUrl": null
+     },
+     "parents": [
+      "01JCL300000000000000000000"
+     ],
+     "children": [
+      "01JCL800000000000000000000"
+     ],
+     "previous": "01JCL600000000000000000000",
+     "following": "01JCL800000000000000000000",
+     "pack": "regia · library · nodo 01JCL700000000000000000000 (abbandono, 2026-10-19)\nSto guardando: One catalogue is dropped: <b>two buildings</b> lend two ways.\nRiferimenti: nessuno\nDomanda: <da completare>\nCarica la skill regia e leggi i riferimenti prima di rispondere.",
+     "said": {
+      "kind": "abbandono",
+      "day": "2026-10-19",
+      "page": null
+     }
+    },
+    {
+     "id": "01JCL800000000000000000000",
+     "title": "Every book is on its shelf in the new building, the old one is empty, and the readers can borrow again from Monday morning at the desk by the entrance, as they always did",
+     "lane": "principale",
+     "health": "healthy",
+     "inBrief": null,
+     "why": {
+      "direction": null,
+      "opens": null,
+      "closes": []
+     },
+     "changed": [],
+     "openDecisions": [],
+     "risks": [],
+     "nextStep": null,
+     "claims": [],
+     "deviations": [],
+     "process": {
+      "round": null,
+      "checks": [],
+      "found": 1,
+      "closed": 1
+     },
+     "work": [
+      {
+       "task": 24,
+       "aggregate": true
+      }
+     ],
+     "refs": {
+      "issue": [
+       {
+        "text": "#24",
+        "url": "https://github.com/acme/tasks/issues/24"
+       }
+      ],
+      "commit": [],
+      "report": [],
+      "projectUrl": null
+     },
+     "parents": [
+      "01JCL700000000000000000000"
+     ],
+     "children": [],
+     "previous": "01JCL700000000000000000000",
+     "following": null,
+     "pack": "regia · library · nodo 01JCL800000000000000000000 (milestone, 2026-10-21)\nSto guardando: Every book is on its shelf in the new building, the old one is empty, and the readers can borrow again from Monday morning at the desk by the entrance, as they always did.\nRiferimenti: https://github.com/acme/tasks/issues/24\nDomanda: <da completare>\nCarica la skill regia e leggi i riferimenti prima di rispondere.",
+     "said": {
+      "kind": "milestone",
+      "day": "2026-10-21",
+      "page": null
+     }
+    }
+   ],
+   "cards": [
+    {
+     "id": "01JCL100000000000000000000",
+     "mark": true,
+     "kind": "milestone",
+     "when": "05·10 10:30",
+     "title": "The shelves of the new reading room are up",
+     "direction": {
+      "name": "Linea principale",
+      "status": "active"
+     },
+     "health": "healthy",
+     "signs": [
+      {
+       "sign": "✓",
+       "kind": "passed"
+      },
+      {
+       "sign": "3/4",
+       "kind": "defects",
+       "found": 4,
+       "closed": 3
+      }
+     ],
+     "click": true
+    },
+    {
+     "id": "01JCL200000000000000000000",
+     "mark": true,
+     "kind": "decision",
+     "when": "07·10 16:00",
+     "title": "The library moves in May, not in March",
+     "direction": {
+      "name": "Linea principale",
+      "status": "active"
+     },
+     "health": "healthy",
+     "signs": [],
+     "click": true
+    },
+    {
+     "id": "01JCL300000000000000000000",
+     "mark": true,
+     "kind": "exploration",
+     "when": "09·10 11:15",
+     "title": "Try one catalogue for both buildings",
+     "direction": {
+      "name": "One catalogue for both buildings",
+      "status": "abandoned"
+     },
+     "health": "at_risk",
+     "signs": [
+      {
+       "sign": "?",
+       "kind": "unfinished"
+      }
+     ],
+     "click": true
+    },
+    {
+     "id": "01JCL400000000000000000000",
+     "mark": true,
+     "kind": "exception",
+     "when": "12·10 18:45",
+     "title": "The movers cancelled two days before the move",
+     "direction": {
+      "name": "Linea principale",
+      "status": "active"
+     },
+     "health": "at_risk",
+     "signs": [],
+     "click": true
+    },
+    {
+     "id": "01JCL500000000000000000000",
+     "mark": true,
+     "kind": "gate",
+     "when": "13·10 12:00",
+     "title": "Hire a second van, or move over two weekends?",
+     "direction": {
+      "name": "Linea principale",
+      "status": "active"
+     },
+     "health": "waiting_on_owner",
+     "signs": [],
+     "click": true
+    },
+    {
+     "id": "01JCL600000000000000000000",
+     "mark": true,
+     "kind": "milestone",
+     "when": "15·10 20:30",
+     "title": "The first evening opening, with forty readers",
+     "direction": {
+      "name": "Linea principale",
+      "status": "active"
+     },
+     "health": "healthy",
+     "signs": [
+      {
+       "sign": "D3",
+       "kind": "defects",
+       "found": 3,
+       "closed": null
+      }
+     ],
+     "click": true
+    },
+    {
+     "id": "01JCL700000000000000000000",
+     "mark": true,
+     "kind": "abandonment",
+     "when": "19·10 11:00",
+     "title": "One catalogue is dropped: <b>two buildings</b> lend two ways",
+     "direction": {
+      "name": "Linea principale",
+      "status": "active"
+     },
+     "health": "healthy",
+     "signs": [
+      {
+       "sign": "0/2",
+       "kind": "defects",
+       "found": 2,
+       "closed": 0
+      }
+     ],
+     "click": true
+    },
+    {
+     "id": "01JCL800000000000000000000",
+     "mark": true,
+     "kind": "milestone",
+     "when": "21·10 13:20",
+     "title": "Every book is on its shelf in the new building, the old one is empty, and the readers can borrow again from Monday morning at the desk by the entrance, as they always did",
+     "direction": {
+      "name": "Linea principale",
+      "status": "active"
+     },
+     "health": "healthy",
+     "signs": [
+      {
+       "sign": "✓",
+       "kind": "passed"
+      },
+      {
+       "sign": "?",
+       "kind": "unfinished"
+      },
+      {
+       "sign": "1/1",
+       "kind": "defects",
+       "found": 1,
+       "closed": 1
+      }
+     ],
+     "click": true
     }
    ]
   }
@@ -6743,6 +8783,177 @@
      "visible": []
     }
    ]
+  },
+  "library": {
+   "who": [
+    "none"
+   ],
+   "settings": [
+    {
+     "hide": [
+      "gate",
+      "exception"
+     ],
+     "who": "",
+     "lane": "",
+     "health": "",
+     "declared": false,
+     "visible": [
+      "01JCL100000000000000000000",
+      "01JCL200000000000000000000",
+      "01JCL300000000000000000000",
+      "01JCL600000000000000000000",
+      "01JCL700000000000000000000",
+      "01JCL800000000000000000000"
+     ]
+    },
+    {
+     "hide": [
+      "milestone"
+     ],
+     "who": "",
+     "lane": "",
+     "health": "",
+     "declared": false,
+     "visible": [
+      "01JCL200000000000000000000",
+      "01JCL300000000000000000000",
+      "01JCL400000000000000000000",
+      "01JCL500000000000000000000",
+      "01JCL700000000000000000000"
+     ]
+    },
+    {
+     "hide": [
+      "milestone",
+      "gate",
+      "exception",
+      "exploration",
+      "rejoin",
+      "abandonment"
+     ],
+     "who": "",
+     "lane": "",
+     "health": "",
+     "declared": false,
+     "visible": [
+      "01JCL200000000000000000000"
+     ]
+    },
+    {
+     "hide": [],
+     "who": "none",
+     "lane": "",
+     "health": "",
+     "declared": false,
+     "visible": [
+      "01JCL100000000000000000000",
+      "01JCL200000000000000000000",
+      "01JCL300000000000000000000",
+      "01JCL400000000000000000000",
+      "01JCL500000000000000000000",
+      "01JCL600000000000000000000",
+      "01JCL700000000000000000000",
+      "01JCL800000000000000000000"
+     ]
+    },
+    {
+     "hide": [],
+     "who": "",
+     "lane": "principale",
+     "health": "",
+     "declared": false,
+     "visible": [
+      "01JCL100000000000000000000",
+      "01JCL200000000000000000000",
+      "01JCL400000000000000000000",
+      "01JCL500000000000000000000",
+      "01JCL700000000000000000000",
+      "01JCL800000000000000000000"
+     ]
+    },
+    {
+     "hide": [],
+     "who": "",
+     "lane": "one-catalogue",
+     "health": "",
+     "declared": false,
+     "visible": [
+      "01JCL300000000000000000000"
+     ]
+    },
+    {
+     "hide": [],
+     "who": "",
+     "lane": "evening-hours",
+     "health": "",
+     "declared": false,
+     "visible": [
+      "01JCL600000000000000000000"
+     ]
+    },
+    {
+     "hide": [],
+     "who": "",
+     "lane": "",
+     "health": "healthy",
+     "declared": false,
+     "visible": [
+      "01JCL100000000000000000000",
+      "01JCL200000000000000000000",
+      "01JCL600000000000000000000",
+      "01JCL700000000000000000000",
+      "01JCL800000000000000000000"
+     ]
+    },
+    {
+     "hide": [],
+     "who": "",
+     "lane": "",
+     "health": "at_risk",
+     "declared": false,
+     "visible": [
+      "01JCL300000000000000000000",
+      "01JCL400000000000000000000"
+     ]
+    },
+    {
+     "hide": [],
+     "who": "",
+     "lane": "",
+     "health": "waiting_on_owner",
+     "declared": false,
+     "visible": [
+      "01JCL500000000000000000000"
+     ]
+    },
+    {
+     "hide": [],
+     "who": "",
+     "lane": "",
+     "health": "",
+     "declared": true,
+     "visible": [
+      "01JCL100000000000000000000",
+      "01JCL300000000000000000000",
+      "01JCL600000000000000000000",
+      "01JCL700000000000000000000",
+      "01JCL800000000000000000000"
+     ]
+    },
+    {
+     "hide": [
+      "milestone"
+     ],
+     "who": "",
+     "lane": "",
+     "health": "at_risk",
+     "declared": true,
+     "visible": [
+      "01JCL300000000000000000000"
+     ]
+    }
+   ]
   }
  },
  "states": {
@@ -7173,6 +9384,190 @@
     "decisions": [],
     "after": 0
    }
+  ],
+  "library": [
+   {
+    "t": 1791163800000,
+    "before": 0,
+    "last": null,
+    "open": [],
+    "decisions": [],
+    "after": 8
+   },
+   {
+    "t": 1791189000000,
+    "before": 1,
+    "last": "01JCL100000000000000000000",
+    "open": [
+     "principale"
+    ],
+    "decisions": [],
+    "after": 7
+   },
+   {
+    "t": 1791381600000,
+    "before": 2,
+    "last": "01JCL200000000000000000000",
+    "open": [
+     "principale"
+    ],
+    "decisions": [],
+    "after": 6
+   },
+   {
+    "t": 1791537300000,
+    "before": 3,
+    "last": "01JCL300000000000000000000",
+    "open": [
+     "principale",
+     "one-catalogue"
+    ],
+    "decisions": [],
+    "after": 5
+   },
+   {
+    "t": 1791823500000,
+    "before": 4,
+    "last": "01JCL400000000000000000000",
+    "open": [
+     "principale",
+     "one-catalogue"
+    ],
+    "decisions": [],
+    "after": 4
+   },
+   {
+    "t": 1791885600000,
+    "before": 5,
+    "last": "01JCL500000000000000000000",
+    "open": [
+     "principale",
+     "one-catalogue"
+    ],
+    "decisions": [],
+    "after": 3
+   },
+   {
+    "t": 1792089000000,
+    "before": 6,
+    "last": "01JCL600000000000000000000",
+    "open": [
+     "principale",
+     "one-catalogue",
+     "evening-hours"
+    ],
+    "decisions": [],
+    "after": 2
+   },
+   {
+    "t": 1792400400000,
+    "before": 7,
+    "last": "01JCL700000000000000000000",
+    "open": [
+     "principale",
+     "evening-hours"
+    ],
+    "decisions": [],
+    "after": 1
+   },
+   {
+    "t": 1792581600000,
+    "before": 8,
+    "last": "01JCL800000000000000000000",
+    "open": [
+     "principale",
+     "evening-hours"
+    ],
+    "decisions": [],
+    "after": 0
+   },
+   {
+    "t": 1791285300000,
+    "before": 1,
+    "last": "01JCL100000000000000000000",
+    "open": [
+     "principale"
+    ],
+    "decisions": [],
+    "after": 7
+   },
+   {
+    "t": 1791459450000,
+    "before": 2,
+    "last": "01JCL200000000000000000000",
+    "open": [
+     "principale"
+    ],
+    "decisions": [],
+    "after": 6
+   },
+   {
+    "t": 1791680400000,
+    "before": 3,
+    "last": "01JCL300000000000000000000",
+    "open": [
+     "principale",
+     "one-catalogue"
+    ],
+    "decisions": [],
+    "after": 5
+   },
+   {
+    "t": 1791854550000,
+    "before": 4,
+    "last": "01JCL400000000000000000000",
+    "open": [
+     "principale",
+     "one-catalogue"
+    ],
+    "decisions": [],
+    "after": 4
+   },
+   {
+    "t": 1791987300000,
+    "before": 5,
+    "last": "01JCL500000000000000000000",
+    "open": [
+     "principale",
+     "one-catalogue"
+    ],
+    "decisions": [],
+    "after": 3
+   },
+   {
+    "t": 1792244700000,
+    "before": 6,
+    "last": "01JCL600000000000000000000",
+    "open": [
+     "principale",
+     "one-catalogue",
+     "evening-hours"
+    ],
+    "decisions": [],
+    "after": 2
+   },
+   {
+    "t": 1792491000000,
+    "before": 7,
+    "last": "01JCL700000000000000000000",
+    "open": [
+     "principale",
+     "evening-hours"
+    ],
+    "decisions": [],
+    "after": 1
+   },
+   {
+    "t": 1792606800000,
+    "before": 8,
+    "last": "01JCL800000000000000000000",
+    "open": [
+     "principale",
+     "evening-hours"
+    ],
+    "decisions": [],
+    "after": 0
+   }
   ]
  },
  "lanes": {
@@ -7307,6 +9702,49 @@
     "closedBy": "01JCF200000000000000000000",
     "list": [
      "01JCF100000000000000000000"
+    ]
+   }
+  ],
+  "library": [
+   {
+    "id": "principale",
+    "title": "Linea principale",
+    "status": "active",
+    "count": 6,
+    "reason": "La linea del progetto: le altre corsie se ne staccano e vi rientrano.",
+    "openedBy": null,
+    "closedBy": null,
+    "list": [
+     "01JCL100000000000000000000",
+     "01JCL200000000000000000000",
+     "01JCL400000000000000000000",
+     "01JCL500000000000000000000",
+     "01JCL700000000000000000000",
+     "01JCL800000000000000000000"
+    ]
+   },
+   {
+    "id": "one-catalogue",
+    "title": "One catalogue for both buildings",
+    "status": "abandoned",
+    "count": 1,
+    "reason": "The two buildings lend in two ways.",
+    "openedBy": "01JCL300000000000000000000",
+    "closedBy": "01JCL700000000000000000000",
+    "list": [
+     "01JCL300000000000000000000"
+    ]
+   },
+   {
+    "id": "evening-hours",
+    "title": "Linea principale",
+    "status": "active",
+    "count": 1,
+    "reason": "La linea del progetto: le altre corsie se ne staccano e vi rientrano.",
+    "openedBy": null,
+    "closedBy": null,
+    "list": [
+     "01JCL600000000000000000000"
     ]
    }
   ]

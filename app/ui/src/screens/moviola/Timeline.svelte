@@ -15,6 +15,8 @@
   // named once (#489/V9). While the stage has the focus the list says the moment chosen, so the status line and the
   // panel at the playhead stop speaking; a hidden line says when the level of detail changes. Under the panel at the
   // playhead, the story as text (StoryText.svelte), the prototype's `esporta` in the page.
+  // The card of the moment under the pointer (#618, Card.svelte), above everything here, while the stage says there is
+  // one. It is the pointer's alone: the status line says to a screen reader what the card adds to it, out of sight.
   import { onMount, tick, untrack } from "svelte";
 
   import type { Catalog } from "../../lib/i18n";
@@ -23,12 +25,14 @@
   import { frame as frameOf, type Notes } from "../../lib/moviola/frame";
   import { type Model, prepare, stateAt } from "../../lib/moviola/model";
   import { isEmpty, type Names, parseQuery, search, stepWithin } from "../../lib/moviola/search";
-  import { type GroupsShown, Stage, type ViewRange } from "../../lib/moviola/stage";
+  import { cardOf } from "../../lib/moviola/card";
+  import { type GroupsShown, type Pointed, Stage, type ViewRange } from "../../lib/moviola/stage";
   import { listText, type ListMode } from "../../lib/moviola/listbox";
-  import { day, dayKey, KIND_ID, LANE_ID, laneName, timecode } from "../../lib/moviola/text";
+  import { day, dayKey, HEALTH_ID, KIND_ID, LANE_ID, laneName, signWords, stateWords, timecode } from "../../lib/moviola/text";
   import type { MoviolaSource, Snapshot } from "../../lib/moviola/types";
   import { href } from "../../lib/route";
   import AtDate, { type Decisions } from "./AtDate.svelte";
+  import Card from "./Card.svelte";
   import Directions from "./Directions.svelte";
   import Filters from "./Filters.svelte";
   import Frame from "./Frame.svelte";
@@ -70,6 +74,7 @@
   let selected = $state(-1);
   let shown: ViewRange | null = $state(null);
   let grouped = $state<GroupsShown | null>(null);
+  let pointed: Pointed | null = $state.raw(null);
   const groupsSaid = $derived(grouped ? strings.message("moviola-groups", { moments: grouped.moments, groups: grouped.groups }) : "");
   // The stage holds the focus: the list says the moment chosen, and the live lines keep quiet (#490). The hidden line
   // says when the stage starts or stops drawing groups, and nothing else.
@@ -286,6 +291,7 @@
         selected = moved.selected;
       },
       onview: (part) => (shown = part),
+      onpoint: (at) => (pointed = at),
       ongroups: (groups) => {
         grouped = groups;
         const now = groups !== null;
@@ -505,6 +511,12 @@
           <span class="reel-kind">{strings.message(KIND_ID[node.milestone.kind])}</span>
           <span class="stage-title" data-raw title={node.milestone.title}>{node.milestone.title}</span>
           <span class="mono faint">{timecode(strings, node.t)}</span>
+          {@const { direction, health, signs } = cardOf(model, node.index)}
+          <span class="sr" id="moviola-status-more"
+            >{#if direction.main}<span>{strings.message("moviola-direction-main-title")}</span>{:else}<span data-raw>{direction.name}</span>{/if}<span
+              >, {[stateWords(strings, direction.status), strings.message(health ? HEALTH_ID[health] : "moviola-not-declared"), ...signs.map((sign) => signWords(strings, sign))].join(", ")}</span
+            ></span
+          >
         {:else}
           <span class="faint">{strings.message("moviola-stage-hint")}</span>
         {/if}
@@ -524,5 +536,8 @@
       <Directions {strings} {model} {chosen} onchoose={(index) => (chosen = index)} onselect={(index) => stage?.select(index)} />
     {/if}
     </div>
+    {#if pointed}
+      <Card {strings} {model} at={pointed} chosen={pointed.index === selected} paint={(mark, index) => stage?.paintMark(mark, index)} />
+    {/if}
   {/if}
 </div>

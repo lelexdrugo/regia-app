@@ -269,6 +269,23 @@ moviola-text-title = The story as text
 moviola-text-loading = Reading the story…
 moviola-text-failed = Couldn't read the story:
 
+## The card of the moment under the pointer (#618), and what its signs mean, which the list and the status line say too.
+
+moviola-card-direction = Direction
+moviola-card-open = Click to open it
+moviola-direction-undeclared = state not declared
+moviola-sign-passed = a check passed
+moviola-sign-unfinished = a check did not conclude
+moviola-sign-found = { $found ->
+        [one] 1 defect found
+       *[other] { $found } defects found
+    } (closed: not declared)
+moviola-sign-closed = { $closed ->
+        [one] 1 defect closed
+       *[other] { $closed } defects closed
+    } of { $found } found
+moviola-list-direction = direction “{ $name }”, { $state }
+
 ## `moviola consolidate` (#491): what it says on stderr, with exit 1. Its JSON on stdout is the contract. A message
 ## takes one variable at most: the code adds the reader's reason after ": ".
 

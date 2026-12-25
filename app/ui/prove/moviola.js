@@ -5,7 +5,8 @@
 // joints, as prove/moviola-record.mjs recorded them from the prototype. Then the scene: nodes ascending in x,
 // each found by the grid where it is drawn, one edge per parent. The negative controls: the lanes in the order
 // of the directions' file, which the prototype's static graph uses, and the columns moved by one pixel, must
-// both be caught. No browser: Node runs the TypeScript as it is, its types stripped.
+// both be caught. No browser: Node runs the TypeScript as it is, its types stripped. Only the card of the moment under
+// the pointer (#618, prove/card.js) needs one, for its last part.
 //
 // Then what the renderer stands on, against the prototype where it has an answer and by invariants where it has
 // none: the rings' places (`yAnello`) and a lane's half thickness (`semiSpessore`) as the prototype computes them;
@@ -16,6 +17,8 @@
 // and a catalog id for every kind and health of the core.
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+
+import { cardInChrome, cardInNode } from "./card.js";
 
 const EPSILON = 1e-6;
 
@@ -85,8 +88,8 @@ function sceneProblems(m, s, model) {
 }
 
 export const moviola = {
-  browser: false,
-  async run({ ui }) {
+  browser: true,
+  async run({ ui, page, harness }) {
     const m = await import("../src/lib/moviola/model.ts");
     const s = await import("../src/lib/moviola/scene.ts");
     const fixture = JSON.parse(readFileSync(join(ui, "harness/moviola.json"), "utf8"));
@@ -126,7 +129,9 @@ export const moviola = {
     const packs = await packChecks(m, fixture);
     const tape = tapeChecks(m, fixture);
     const overview = await overviewChecks(m, fixture);
-    return ok && caughtOrder && caughtMoved && parts && detail && frames && found && packs && tape && overview;
+    const card = await cardInNode(m, fixture);
+    const pointed = await cardInChrome({ ui, page, harness, m, fixture });
+    return ok && caughtOrder && caughtMoved && parts && detail && frames && found && packs && tape && overview && card && pointed;
   },
 };
 

@@ -19,8 +19,13 @@
 // order: time's at the zoom of detail, the groups' at the zoom of groups; Home and End go to its first and last
 // entry, PageUp and PageDown ten moments, or a group, at a time. Under forced colours (Windows' contrast themes) the
 // stage draws in the system's colours (palette.ts) and draws again when they come or go, as on a new direction.
+//
+// The moment under the pointer (#618): the screen's card is told which one it is and where its marks are (`onpoint`),
+// only when that changes, and that there is none on a press, while the view moves or zooms, off the stage and when the
+// stage is laid out again. It asks for no frame of its own: the one that draws the ring under the pointer is as before.
 import { clampCamera, type Extent, homeCamera, panBy, reveal, zoomAround } from "./camera";
-import { AXIS, bucketByKind, type CanvasText, cut, drawFrame, drawStrip, type Frame, reservedPlaces, STRIP, type StripFrame, TAPE, type Tape } from "./canvas2d";
+import { AXIS, bucketByKind, type CanvasText, cut, drawFrame, drawMark, drawStrip, type Frame, GLYPH_REACH, markReach, reservedPlaces, STRIP, type StripFrame, TAPE, type Tape } from "./canvas2d";
+import type { Box } from "./card";
 import { GROUP_ZOOM, groupAt, groupEnvelopes, type Groups, groupsAt, groupZoom, inView, size } from "./lod";
 import { chooseWindow, dayStarts, type Envelope, halfThickness, HOUR, laneEnvelope, type Layout, layout, type Model, tapeScale, type TimeWindow } from "./model";
 import { type ListMode, type ListText, MomentList } from "./listbox";
@@ -43,6 +48,8 @@ export type StageOptions = {
   /** Called when the stage starts or stops drawing groups (#489), or the groups in view change: what the screen says
    * of them, `null` at the zoom of detail. */
   ongroups?: (shown: GroupsShown | null) => void;
+  /** Called when the pointer comes over a moment or leaves it (#618), for the screen's card: `null` for none. */
+  onpoint?: (at: Pointed | null) => void;
   /** Off only for the harness's negative control: a stage that does not hear a change of direction. */
   observeTheme?: boolean;
   /** The words of the list of moments (#490), which the canvas holds as a listbox; none: no list. */
@@ -57,9 +64,12 @@ export type ViewRange = { from: number; to: number; whole: boolean };
 /** At the zoom of groups, the groups in view and the moments they hold (#489). */
 export type GroupsShown = { groups: number; moments: number };
 
+/** The moment under the pointer (#618), a model index, and what a card beside it keeps off, in the window's pixels: all
+ * its marks, then its glyph alone. */
+export type Pointed = { index: number; around: Box[] };
+
 type Drag =
-  | { kind: "pan"; x: number; y: number; moved: boolean; node: number; group: number }
-  | { kind: "playhead" }
+  | { kind: "pan" | "playhead"; x: number; y: number; moved: boolean; node: number; group: number }
   | { kind: "tape" };
 
 /** What is under a point of the stage: a node, as a scene index, and at the zoom of groups the group; -1 for none. */
@@ -132,6 +142,9 @@ export class Stage {
   private groupEnv: Envelope[] | null = null;
   private hoverGroup = -1;
   private lastGroups: string | null = null;
+  /** The moment the screen's card is of (#618), a scene index, or -1; and the camera of the last frame drawn. */
+  private pointed = -1;
+  private drawn: Camera | null = null;
   /** The list of moments in the page (#490), and its order for the filters, the groups and the scene it was made for. */
   private readonly list: MomentList | null;
   private order: Order | null = null;
@@ -193,7 +206,10 @@ export class Stage {
     on("pointermove", (event) => this.pointermove(event));
     on("pointerup", (event) => this.pointerup(event));
     on("pointercancel", (event) => this.pointerup(event));
-    on("pointerleave", () => this.setHover(-1));
+    on("pointerleave", () => {
+      this.setHover(-1);
+      this.point(-1);
+    });
     on("wheel", (event) => this.wheel(event), { passive: false });
     on("dblclick", () => this.home());
     on("keydown", (event) => this.keydown(event));
@@ -209,12 +225,19 @@ export class Stage {
       onStrip("pointercancel", (event) => this.stripUp(event));
       onStrip("dblclick", () => this.home());
     }
+    if (options.onpoint) {
+      // A scroll moves the stage under a card that stays where it is in the window.
+      const scrolled = () => this.point(-1);
+      addEventListener("scroll", scrolled, { capture: true, passive: true });
+      this.cleanup.push(() => removeEventListener("scroll", scrolled, { capture: true }));
+    }
     this.resize();
     this.resizeStrip();
   }
 
   destroy(): void {
     if (this.pending) cancelAnimationFrame(this.pending);
+    this.point(-1);
     for (const undo of this.cleanup.splice(0)) undo();
     this.tiles.clear();
     if (this.list) {
@@ -295,6 +318,7 @@ export class Stage {
   setEmphasis(kept: readonly boolean[] | null, lane: number): void {
     this.kept = kept;
     this.chosen = lane;
+    if (this.pointed >= 0 && !this.shown(this.scene?.node[this.pointed] as number)) this.point(-1);
     this.applyEmphasis();
     this.render();
   }
@@ -481,6 +505,9 @@ export class Stage {
       // A new density that no event announced (Chromium 156 does not, for one emulated) is caught by the frame.
       if ((devicePixelRatio || 1) !== this.dpr) this.resize();
       if (!this.frame) return;
+      // A frame that moves the view takes the card away with the mark it was beside (#618), whatever moved it.
+      if (this.drawn && !sameCamera(this.drawn, this.camera)) this.point(-1);
+      this.drawn = this.camera;
       this.drawNow();
       const { cx, cy, z } = this.camera;
       this.canvas.dataset["frames"] = String(this.frames);
@@ -540,6 +567,7 @@ export class Stage {
   private retheme(): void {
     this.palette = readPalette();
     this.forced = forcedColors();
+    this.point(-1);
     this.widths.clear();
     // Every mark drawn once is in the old tokens: the tiles, the tape's layers, the strip's axis, the names' widths.
     this.tiles.invalidate();
@@ -706,6 +734,7 @@ export class Stage {
     this.groups = null;
     this.groupEnv = null;
     this.hoverGroup = -1;
+    this.point(-1);
     const extent = this.extent;
     if (before) {
       const sx = extent.w / Math.max(1, before.extent.w);
@@ -759,17 +788,17 @@ export class Stage {
     return { x: event.clientX - box.left, y: event.clientY - box.top };
   }
 
-  /** The node under a screen point, as a scene index, or -1: within twelve pixels at any zoom. */
+  /** The node under a screen point, as a scene index, or -1. */
   private nodeAt(x: number, y: number): number {
     return this.pick(x, y).node;
   }
 
-  /** What is under a screen point, within twelve pixels at any zoom: a node; at the zoom of groups (#489) the group,
-   * and its one node when it has one. */
+  /** What is under a screen point, within twelve pixels at any zoom, or on the glyph where the zoom draws it larger
+   * (#618): a node; at the zoom of groups (#489) the group, and its one node when it has one. */
   private pick(x: number, y: number): Hit {
     const scene = this.scene;
     if (!scene || y < AXIS || y > this.view.h) return { node: -1, group: -1 };
-    const radius = 12 / this.camera.z;
+    const radius = Math.max(12 / this.camera.z, GLYPH_REACH);
     const wx = toWorldX(this.camera, this.view, x);
     const wy = toWorldY(this.camera, this.view, y);
     const fade = this.frame?.fade ?? null;
@@ -808,14 +837,14 @@ export class Stage {
     if (event.pointerType === "mouse" && event.button !== 0) return;
     const { x, y } = this.local(event);
     this.capture(event, true);
+    this.point(-1);
     if (y > this.view.h) {
       this.drag = { kind: "tape" };
       this.tapeTo(x);
-    } else if (Math.abs(x - this.playheadX()) <= 6 && y >= AXIS) {
-      this.drag = { kind: "playhead" };
     } else {
       const hit = this.pick(x, y);
-      this.drag = { kind: "pan", x, y, moved: false, node: hit.node, group: hit.group };
+      const kind = Math.abs(x - this.playheadX()) <= 6 && y >= AXIS ? "playhead" : "pan";
+      this.drag = { kind, x, y, moved: false, node: hit.node, group: hit.group };
     }
   }
 
@@ -825,6 +854,7 @@ export class Stage {
     if (!drag) {
       const hit = this.pick(x, y);
       this.setHover(hit.node, hit.group);
+      this.point(hit.node);
       const on = hit.node >= 0 || hit.group >= 0;
       this.canvas.classList.toggle("on-node", on);
       this.canvas.classList.toggle("on-playhead", !on && Math.abs(x - this.playheadX()) <= 6 && y >= AXIS && y <= this.view.h);
@@ -832,10 +862,13 @@ export class Stage {
     }
     if (drag.kind === "tape") {
       this.tapeTo(x);
-    } else if (drag.kind === "playhead" && this.lay) {
-      this.setPlayhead(this.lay.tAt(toWorldX(this.camera, this.view, x)));
-    } else if (drag.kind === "pan") {
-      if (!drag.moved && Math.hypot(x - drag.x, y - drag.y) < 4) return;
+      return;
+    }
+    if (!drag.moved && Math.hypot(x - drag.x, y - drag.y) < 4) return;
+    if (drag.kind === "playhead") {
+      drag.moved = true;
+      if (this.lay) this.setPlayhead(this.lay.tAt(toWorldX(this.camera, this.view, x)));
+    } else {
       this.camera = panBy(this.camera, x - drag.x, y - drag.y, this.extent, this.view);
       drag.x = x;
       drag.y = y;
@@ -850,10 +883,36 @@ export class Stage {
     this.drag = null;
     this.capture(event, false);
     this.canvas.classList.remove("panning");
-    if (drag?.kind === "pan" && !drag.moved && event.type === "pointerup") {
-      if (drag.node < 0 && drag.group >= 0) this.openGroup(drag.group);
-      else this.select(drag.node >= 0 && this.scene ? (this.scene.node[drag.node] as number) : -1);
+    if (!drag || drag.kind === "tape" || drag.moved || event.type !== "pointerup") return;
+    if (drag.node < 0 && drag.group >= 0) this.openGroup(drag.group);
+    // A press on the playhead that stays where it is is a click on the moment under it, as the card says (#618): the
+    // playhead stands on the last moment when a story opens. With no moment there it changes nothing, as before.
+    else if (drag.node >= 0 || drag.kind === "pan") this.select(drag.node >= 0 && this.scene ? (this.scene.node[drag.node] as number) : -1);
+  }
+
+  /** The moment under the pointer, a scene index or -1, told to the screen when it is another one (#618). A group of
+   * several moments has no card: the line under the stage says what the groups in view hold, and a click opens it. */
+  private point(k: number): void {
+    if (k === this.pointed) return;
+    this.pointed = k;
+    if (!this.options.onpoint) return;
+    const scene = this.scene;
+    const node = scene && k >= 0 ? this.model.nodes[scene.node[k] as number] : undefined;
+    if (!scene || !node) {
+      this.options.onpoint(null);
+      return;
     }
+    const at = this.canvas.getBoundingClientRect();
+    const x = at.left + toScreenX(this.camera, this.view, scene.x[k] as number);
+    const y = at.top + toScreenY(this.camera, this.view, scene.y[k] as number);
+    const { marks, glyph } = markReach(node, this.camera.z);
+    this.options.onpoint({ index: node.index, around: [marks, glyph].map((r) => ({ left: x - r.left, top: y - r.up, right: x + r.right, bottom: y + r.down })) });
+  }
+
+  /** A moment's mark on a small canvas of the screen's, as the stage draws it: the card's (#618). */
+  paintMark(canvas: HTMLCanvasElement, index: number): void {
+    const node = this.model.nodes[index];
+    if (node) drawMark(canvas, node.milestone, this.palette, this.dpr);
   }
 
   private tapeTo(x: number): void {
