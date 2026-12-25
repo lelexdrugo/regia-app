@@ -906,8 +906,8 @@ fn the_zone_variable_names_the_zone() {
     let rome = json!([rome_offsets(), rome_locals()]);
     assert_eq!(zone_seen_with("Europe/Rome"), rome);
     assert_eq!(zone_seen_with("CET-1CEST,M3.5.0,M10.5.0/3"), rome);
-    assert_eq!(zone_seen_with("Asia/Tokyo")[0], json!([32400; 8]));
-    assert_eq!(zone_seen_with("")[0], json!([0; 8]));
+    assert_eq!(zone_seen_with("Asia/Tokyo")[0], json!(vec![32400; 8]));
+    assert_eq!(zone_seen_with("")[0], json!(vec![0; 8]));
     assert_eq!(zone_seen_with("No/Such_Zone"), zone_seen());
 }
 
