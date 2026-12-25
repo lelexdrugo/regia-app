@@ -431,7 +431,9 @@
                   <span>{strings.message("console-lock-state", { state: use.state })}</span>
                   {#if use.holder}<span class="mono" data-raw>{use.holder}</span>{/if}
                 </span>
-                {#if lock.expires_in_s !== null && lock.state === "held"}
+                {#if use.state === "own"}
+                  <span class="mini-detail">{strings.message("console-lock-own")}</span>
+                {:else if lock.expires_in_s !== null && lock.state === "held"}
                   <span class="mini-detail">{strings.message("console-lock-expires", { in: duration(lock.expires_in_s, strings) })}</span>
                 {/if}
               </li>

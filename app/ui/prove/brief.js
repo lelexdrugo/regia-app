@@ -350,7 +350,7 @@ function stays({ before, during }, words) {
     ...(moved.length === 0 ? [] : [`${moved.length} rows moved`]),
     ...equal(during.on, "retry", "the focus"),
     ...equal(during.buttons, [[words["brief-unchecked-again"], true]], "the button"),
-    ...equal(during.causes, before.causes, "what was not looked at"),
+    ...equal([during.causes, during.tried], [before.causes, ""], "what was not looked at, and nothing said yet of the new read"),
   ];
 }
 

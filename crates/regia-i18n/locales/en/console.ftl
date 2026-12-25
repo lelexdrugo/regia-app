@@ -24,9 +24,9 @@ console-budget = Quota
 console-budget-five = 5-hour window
 console-budget-week = Week
 console-budget-reset = resets { $when }
-console-policy = Once { $pct } % of the 5-hour window is used, nothing starts on its own.
+console-policy = Once more than { $pct } % of the 5-hour window is used, nothing starts on its own.
 console-locks = In use now
-console-locks-note = So that no work is done twice, this computer has one controller at a time, and each project one orchestrator, the agent that plans its work. A second controller or orchestrator stops by itself: there's nothing for you to do.
+console-locks-note = So that no work is done twice, this computer has one controller at a time, and each project one orchestrator, the agent that plans its work. A second controller or orchestrator stops by itself.
 console-locks-empty = Nothing is in use.
 console-log = Log
 console-log-empty = Empty log.
@@ -34,9 +34,9 @@ console-log-empty = Empty log.
 ## The controller in the app (#481): its native questions and its icon in the notification area.
 
 console-confirm-title = { -product }: the controller
-console-confirm-start = Turn the controller on? Every { $minutes } minutes it looks for work and starts an agent on each project that has some, until you pause it or turn it off.
+console-confirm-start = Turn the controller on? Every { $minutes } minutes it looks for work and starts an agent on a project that has some, until you pause it or turn it off.
 console-confirm-resume = Resume the controller? The next run starts now, unless another controller is already at work on this computer.
-console-confirm-round = Run the controller once now? If a project has work, an agent starts on it.
+console-confirm-round = Run the controller once now? If a project has work, an agent starts.
 console-permission-mode = The workers start without asking for approvals and without a sandbox: they can read and change every file your user can, run any program and use the network.
 console-permission-flags = In technical terms: { $flags }.
 console-consent-first = This is the controller's first start on this computer: confirming records your consent to this permission mode. If the mode changes, the app asks again.
@@ -52,7 +52,7 @@ console-tray-quit = Quit
 console-state = { $state ->
     [on] On: it looks for work every { $minutes } minutes.
     [paused] Paused: it won't look for work until you resume it.
-    [blocked] Not started: another controller is already at work on this computer.
+    [blocked] Not started: another controller seemed to be at work on this computer. Press Resume to try again.
     [failed] Stopped by an error.
    *[off] Off: it won't look for work until you turn it on.
 }
@@ -98,7 +98,8 @@ console-lock-state = { $state ->
 }
 console-lock-controller = Controller of this computer
 console-lock-project = Project
-console-lock-expires = Free again in { $in }, or later if the work goes on.
+console-lock-expires = Free again when the work ends, or in { $in } if it has already stopped without saying so.
+console-lock-own = As long as the controller is running.
 console-projects = Projects
 console-projects-empty = No projects yet.
 console-projects-reading = Loading projects…
