@@ -1,7 +1,8 @@
 // Records the prototype's answers for the moviola proof (prove/moviola.js) into harness/moviola.json: the lanes,
 // nodes, layouts and time scale that the prototype's viewer computes on the fixtures, beside the same fixtures in
 // the product's shape; then, for every milestone, the frame the prototype draws (`disegnaL3`, read back from a
-// small DOM) and its chat package (`pacchetto`), with the sidecars as the core sends them (#487). It is the
+// small DOM) and its chat package (`pacchetto`), with the sidecars as the core sends them (#487), and the card it shows
+// on hover (`contenutoScheda`, read back too) with the meaning of each sign (`significatoBadge`, #618). It is the
 // prototype's side, as crates/regia-conformance/oracle/moviola_oracle.py is for the core, so it speaks the
 // prototype's keys; the product's sources never do (the guard of regia-conformance).
 //
@@ -222,6 +223,27 @@ frame.milestones.push({ id: "01JCF300000000000000000000", ts: "2026-10-17T09:00:
 frame.snapshot["01JCF300000000000000000000"] = { cambiato: [], direzione: words(80, "because"), decisioni_aperte: [], rischi: [], prossimo: "",
   in_breve: words(120, "summary") };
 
+// A story whose titles say what happened (#618), for the card of the moment under the pointer: every sign a moment can
+// carry (a check passed, one not concluded, defects with some closed, with none, and with nobody saying how many), a
+// decision, an exception, a question to the owner, a lane no record names, markup in a title, a title of four lines.
+const moment = (n, ts, tipo, titolo, direzione, extra = {}) => ({ id: `01JCL${n}${"0".repeat(20)}`, ts, tipo, titolo, direzione, salute: "in salute",
+  genitori: n > 1 ? [`01JCL${n - 1}${"0".repeat(20)}`] : [], ...extra, rif: { issue: extra.task ? [extra.task] : [] },
+  link: { issue: extra.task ? [issue(extra.task)] : [], commit: [], report: [] } });
+const found = (trovati, chiusi) => ({ processo: { round: null, controlli: [], difetti: { trovati, chiusi } } });
+const library = { progetto: "library", project_url: null, milestones: [
+  moment(1, "2026-10-05T08:30:00Z", "milestone", "The shelves of the new reading room are up", "principale", { task: 21, ...found(4, 3) }),
+  moment(2, "2026-10-07T14:00:00Z", "decisione", "The library moves in May, not in March", "principale"),
+  moment(3, "2026-10-09T09:15:00Z", "esplorazione", "Try one catalogue for both buildings", "one-catalogue", { task: 22, apre_direzione: "one-catalogue", salute: "a rischio" }),
+  moment(4, "2026-10-12T16:45:00Z", "eccezione", "The movers cancelled two days before the move", "principale", { salute: "a rischio" }),
+  moment(5, "2026-10-13T10:00:00Z", "gate", "Hire a second van, or move over two weekends?", "principale", { salute: "in attesa del titolare" }),
+  moment(6, "2026-10-15T18:30:00Z", "milestone", "The first evening opening, with forty readers", "evening-hours", { task: 23, ...found(3, null) }),
+  moment(7, "2026-10-19T09:00:00Z", "abbandono", "One catalogue is dropped: <b>two buildings</b> lend two ways", "principale", { genitori: [`01JCL3${"0".repeat(20)}`], ...found(2, 0) }),
+  moment(8, "2026-10-21T11:20:00Z", "milestone", "Every book is on its shelf in the new building, the old one is empty, and the readers can borrow again from Monday morning at the desk by the entrance, as they always did",
+    "principale", { task: 24, ...found(1, 1) })].map(({ task, ...m }) => m),
+direzioni: [{ id: "one-catalogue", titolo: "One catalogue for both buildings", aperta_da: `01JCL3${"0".repeat(20)}`, stato: "abbandonata", motivo: "The two buildings lend in two ways." }],
+aggregati: [[21, 2, ["ok"]], [22, 1, ["non-concluso"]], [23, null, []], [24, 1, ["ok", "non-concluso"]]].map(([task, round, esiti]) => ({ task, round,
+  modelli: [], controlli: esiti.map((esito) => ({ tipo: "test", esito, difetti: [] })), difetti: null })) };
+
 // The sidecars as the core sends them (records.rs, Snapshot): every key, `null` or `[]` for none.
 function sidecar(raw) {
   if (!raw) return null;
@@ -342,6 +364,39 @@ function frames(view) {
   });
 }
 
+// What `significatoBadge` says of a sign, as the product's names (card.ts, `signOf`): the words' table of the signs.
+function meaning(text) {
+  if (text === "controllo ok") return { kind: "passed" };
+  if (text === "controllo non concluso") return { kind: "unfinished" };
+  const closed = /^(\d+) difetti chiusi su (\d+) trovati$/.exec(text);
+  if (closed) return { kind: "defects", found: Number(closed[2]), closed: Number(closed[1]) };
+  const only = /^(\d+) difetti trovati$/.exec(text);
+  if (only) return { kind: "defects", found: Number(only[1]), closed: null };
+  throw new Error(`a sign's meaning the recorder does not know: ${text}`);
+}
+
+/** The card of every milestone of a view (`contenutoScheda`), read back by its rows into the product's names. `when` is
+ * the prototype's text of the instant, in Europe/Rome: prove/card.js writes the product's instant the same way. */
+function hoverCards(view) {
+  context.dati = view;
+  run("S.P = prepara(dati)");
+  return run("S.P.ms").map((m) => {
+    const rows = run(`contenutoScheda(S.P.perId[${JSON.stringify(m.id)}])`).filter(Boolean);
+    const [icon, kind, when] = rows[0].childNodes;
+    const row = (label) => rows.find((r) => classOf(r) === "riga" && r.childNodes[0].textContent === label)?.childNodes.slice(1) ?? [];
+    const [, name, status] = row("direzione");
+    const signs = row("badge");
+    const meanings = signs.length ? signs.at(-1).textContent.split(" · ") : [];
+    if (rows.length !== (signs.length ? 6 : 5) || rows.at(-1).textContent !== "clic: apri il fotogramma") throw new Error(`a card the recorder does not know: ${m.id}`);
+    return { id: m.id, mark: icon.tagName === "svg", kind: KINDS[kind.textContent], when: when.textContent, title: rows[1].textContent,
+      direction: { name: name.textContent, status: STATUS[status.textContent.replace(" · ", "")] },
+      health: HEALTH[row("salute")[0].textContent] ?? null,
+      signs: signs.slice(0, -1).map((s, i) => ({ sign: s.textContent, ...meaning(meanings[i]) })), click: true };
+  });
+}
+// Each form a sign can take, one and none included.
+const signs = ["✓", "?", "D1", "D3", "D12", "0/3", "1/1", "1/3", "3/4", "12/12"].map((sign) => ({ sign, ...meaning(run(`significatoBadge(${JSON.stringify(sign)})`)) }));
+
 // The package's fixed words, as the prototype writes them (`pacchetto`), for the product's `pack` in the proofs.
 const packWords = { node: "nodo", looking: "Sto guardando: ", references: "Riferimenti: ", none: "nessuno", more: "… e altri ",
   question: "Domanda: <da completare>", skill: "Carica la skill regia e leggi i riferimenti prima di rispondere." };
@@ -353,14 +408,17 @@ const cases = [
   { name: "alpha", view: oracle.views.alpha },
   { name: "beta", view: oracle.views.beta },
   { name: "frame", view: frame },
+  { name: "library", view: library },
 ].map(({ name, view }) => ({
   name,
   timeline: product(view),
   snapshots: Object.fromEntries(view.milestones.map((m) => [m.id, sidecar(view.snapshot?.[m.id])])),
   expected: expected(view, sizes),
   frames: frames(view),
+  cards: hoverCards(view),
 }));
-const portfolio = oracle.portfolio.map((entry) => filled({ title: null }, translated(entry)));
+// The projects the harness can open: a story it has no case for (Delta's, the export's) would be a link to nothing.
+const portfolio = oracle.portfolio.filter((entry) => !entry.milestone || cases.some((c) => c.name === entry.id)).map((entry) => filled({ title: null }, translated(entry)));
 
 // The rings' places above and below a glyph, and a lane's half thickness, for the first rings.
 const rings = { offsets: run("[0, 1, 2, 3, 4, 5, 6, 7].map(yAnello)"), halfThickness: run("[0, 1, 2, 3, 4, 5].map(semiSpessore)") };
@@ -369,7 +427,7 @@ const rings = { offsets: run("[0, 1, 2, 3, 4, 5, 6, 7].map(yAnello)"), halfThick
 // `disegnaStriscia` call it), the filters (`visibileFiltri`), the state at a date (`statoAlla`), the directions' cards
 // (`disegnaL1`) and the time window (`impostaFinestra`), each under a key of its own: the cases above stay as they were.
 const HOUR = 3600e3;
-const VIEWS = { viewer, alpha: oracle.views.alpha, beta: oracle.views.beta, frame };
+const VIEWS = { viewer, alpha: oracle.views.alpha, beta: oracle.views.beta, frame, library };
 const load = (view) => {
   context.dati = { ...view, snapshot: view.snapshot ?? {} };
   run(`S.P = prepara(dati); S.v = "A"; S.t = S.P.t1; S.dopo = false; S.finestra = null;
@@ -487,7 +545,7 @@ function windowsOf(view) {
 
 const each = (f) => Object.fromEntries(Object.entries(VIEWS).map(([name, view]) => [name, f(view)]));
 const out = {
-  recorded: "node prove/moviola-record.mjs, from the dossier's tools/moviola/static/moviola.js", portfolio, rings, packWords, cases,
+  recorded: "node prove/moviola-record.mjs, from the dossier's tools/moviola/static/moviola.js", portfolio, rings, signs, packWords, cases,
   tape, filters: each(filtersOf), states: each(statesOf), lanes: each(lanesOf),
   windows: { viewer: windowsOf(viewer), alpha: windowsOf(oracle.views.alpha) },
 };

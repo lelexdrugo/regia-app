@@ -269,6 +269,26 @@ moviola-text-title = La storia come testo
 moviola-text-loading = Sto leggendo la storia…
 moviola-text-failed = Impossibile leggere la storia:
 
+## La scheda del momento sotto il puntatore (#618), e che cosa vogliono dire i suoi segni, che dicono anche l'elenco e la riga di stato.
+
+moviola-card-direction = Direzione
+moviola-card-open = Clic per aprirlo
+moviola-direction-undeclared = stato non dichiarato
+moviola-sign-passed = un controllo riuscito
+moviola-sign-unfinished = un controllo non concluso
+moviola-sign-found = { $found ->
+        [one] 1 difetto trovato
+       *[other] { $found } difetti trovati
+    } (chiusi: non dichiarato)
+moviola-sign-closed = { $closed ->
+        [one] 1 difetto chiuso
+       *[other] { $closed } difetti chiusi
+    } su { $found ->
+        [one] 1 trovato
+       *[other] { $found } trovati
+    }
+moviola-list-direction = direzione «{ $name }», { $state }
+
 ## `moviola consolidate` (#491): ciò che dice su stderr, con exit 1. Il suo JSON su stdout è il contratto. Un messaggio
 ## prende al più una variabile: il codice aggiunge il motivo del lettore dopo ": ". Le frasi sono quelle del prototipo.
 

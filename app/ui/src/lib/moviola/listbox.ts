@@ -8,17 +8,19 @@
 // text.ts, which the proofs' Node runs and which imports nothing but types); titles and directions' ids are text from
 // others, and sit in data-raw.
 import type { Catalog } from "../i18n";
+import { cardOf } from "./card";
 import type { ListGroup, Order } from "./moments";
 import { windowAt } from "./moments";
 import type { Model } from "./model";
 import { KINDS } from "./scene";
-import { HEALTH_ID, KIND_ID, timecode } from "./text";
+import { HEALTH_ID, KIND_ID, signWords, stateWords, timecode } from "./text";
 
 /** The words of an entry, said one after the other: a word of the catalog, or text from others (`raw`). */
 export type Words = { text: string; raw?: boolean }[];
 
 export type ListText = {
-  /** A moment's words, by its model index: kind, title, instant, lane, and its health when it is not healthy. */
+  /** A moment's words, by its model index: kind, title, instant, lane, its health when it is not healthy, and what the
+   * pointer's card adds to them (#618): off the main line its direction's name and state, and what its signs mean. */
   moment: (index: number) => Words;
   /** A group's words, the group `position` of `total` groups of several moments. */
   group: (group: ListGroup, position: number, total: number) => Words;
@@ -128,8 +130,8 @@ function write(element: HTMLElement, words: Words): void {
   });
 }
 
-/** The words of the list: a moment's kind, title, instant, lane, and its health when it
- * is not healthy; a group's place among the groups of several, its moments, lane, span, kinds and health (#489/V9).
+/** The words of the list: a moment's kind, title, instant, lane, its health when it
+ * is not healthy, its direction's name and state off the main line, and what its signs mean (#618); a group's place among the groups of several, its moments, lane, span, kinds and health (#489/V9).
  * Titles and directions' ids are text from others. */
 export function listText(strings: Catalog, model: Model): ListText {
   const laneWords = (index: number): Words[number] => {
@@ -142,6 +144,9 @@ export function listText(strings: Catalog, model: Model): ListText {
       const m = node.milestone;
       const said: Words = [{ text: strings.message(KIND_ID[m.kind]) }, { text: m.title, raw: true }, { text: timecode(strings, node.t) }, laneWords(node.lane)];
       if (m.health !== "healthy") said.push({ text: strings.message(HEALTH_ID[m.health]) });
+      const { direction, signs } = cardOf(model, index);
+      if (!direction.main) said.push({ text: strings.message("moviola-list-direction", { name: direction.name, state: stateWords(strings, direction.status) }) });
+      for (const sign of signs) said.push({ text: signWords(strings, sign) });
       return said;
     },
     group: (group, position, total) => {

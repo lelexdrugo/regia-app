@@ -15,12 +15,12 @@
 // zoom (tiles.ts). Under the zoom of groups (lod.ts) each lane's milestones are drawn in groups, a group of one as its
 // glyph. The tape's marks that do not move with the playhead are drawn once, in two layers, for each size, direction
 // and language.
-import { AT_RISK, groupHalfHeight, groupLevel, groupRange, type Groups, SINGLE_RADIUS, size, WAITING } from "./lod";
+import { AT_RISK, GROUP_ZOOM, groupHalfHeight, groupLevel, groupRange, type Groups, SINGLE_RADIUS, size, WAITING } from "./lod";
 import type { Layout, Lane, Envelope, Model, TimeScale } from "./model";
 import { ringOffset } from "./model";
 import type { Palette } from "./palette";
 import { type Camera, KINDS, LABEL_ZOOM, type Labels, lowerBound, PLATE, type Reserved, type Scene, toScreenX, toScreenY, toWorldX, type View } from "./scene";
-import type { MilestoneKind } from "./types";
+import type { Milestone, MilestoneKind } from "./types";
 
 const TAU = Math.PI * 2;
 
@@ -30,6 +30,8 @@ export const TAPE = 46;
 export const AXIS = 22;
 /** A glyph's radius, in world units: the prototype's in its variant A. */
 export const GLYPH = 7;
+/** How far a glyph reaches from its centre, in world units: the corners of the diamond and the triangle. */
+export const GLYPH_REACH = GLYPH * 1.25;
 /** The side of a part of the stage drawn on its own, in CSS pixels (#489): a path spans at most one. */
 export const CELL = 256;
 
@@ -160,6 +162,69 @@ function glyph(ctx: CanvasRenderingContext2D, kind: MilestoneKind, x: number, y:
       ctx.moveTo(x + r, y);
       ctx.arc(x, y, r, 0, TAU);
   }
+}
+
+/** One glyph at (x, y), filled and stroked as its kind is, its outline `width` thick and, for an exploration, dashed. */
+function paintGlyph(ctx: CanvasRenderingContext2D, p: Palette, kind: MilestoneKind, x: number, y: number, r: number, width: number, dash: number): void {
+  const style = STYLE[kind];
+  ctx.beginPath();
+  glyph(ctx, kind, x, y, r);
+  if (style.fill) {
+    ctx.fillStyle = p[style.fill];
+    ctx.fill();
+  }
+  ctx.lineWidth = width;
+  ctx.strokeStyle = p[style.stroke];
+  ctx.setLineDash(style.dash ? [dash, dash] : []);
+  ctx.stroke();
+}
+
+/** The side of the card's mark, in CSS pixels (#618), and how much of its size on the stage it keeps. */
+const MARK = 22;
+const MARK_SCALE = MARK / (2 * (GLYPH + 7));
+
+/** A moment's mark on a small canvas of its own (#618), as the stage draws it: its glyph, and the halo of its health. */
+export function drawMark(canvas: HTMLCanvasElement, milestone: Pick<Milestone, "kind" | "health">, p: Palette, dpr: number): void {
+  canvas.width = canvas.height = Math.round(MARK * dpr);
+  const ctx = canvas.getContext("2d");
+  if (!ctx) return;
+  const s = dpr * MARK_SCALE;
+  ctx.setTransform(s, 0, 0, s, (MARK * dpr) / 2, (MARK * dpr) / 2);
+  if (milestone.health === "at_risk" || milestone.health === "waiting_on_owner") {
+    ctx.globalAlpha = 0.7;
+    ctx.lineWidth = 2;
+    ctx.strokeStyle = milestone.health === "at_risk" ? p.negative : p.accent;
+    ctx.beginPath();
+    ctx.arc(0, 0, GLYPH + 6, 0, TAU);
+    ctx.stroke();
+    ctx.globalAlpha = 1;
+  }
+  paintGlyph(ctx, p, milestone.kind, 0, 0, GLYPH, 1.5, 2);
+}
+
+/** A badge's width beside its node, in world units. */
+const badgeWidth = (badge: string): number => 7 + badge.length * 6.2;
+
+/** How far the marks of a node reach from its centre on screen, in CSS pixels. */
+export type Reach = { left: number; up: number; right: number; down: number };
+
+/** What a card beside a moment keeps off (#618): `glyph`, its glyph with the halo of its health and the ring of the node
+ * under the pointer; `marks`, its rings above and below and its badges too, which the zoom of groups does not draw. */
+export function markReach(node: Model["nodes"][number], z: number): { marks: Reach; glyph: Reach } {
+  const r = Math.max(12, (GLYPH + 7) * z);
+  const glyph = { left: r, up: r, right: r, down: r };
+  const marks = { ...glyph };
+  if (z < GROUP_ZOOM) return { marks, glyph };
+  node.rings.forEach((_, i) => {
+    const far = (Math.abs(ringOffset(i)) + 5.1) * z;
+    if (ringOffset(i) > 0) marks.down = Math.max(marks.down, far);
+    else marks.up = Math.max(marks.up, far);
+  });
+  if (z >= LABEL_ZOOM && node.badges.length > 0) {
+    marks.up = Math.max(marks.up, 21 * z);
+    marks.right = Math.max(marks.right, node.badges.reduce((sum, badge) => sum + badgeWidth(badge) + 2, 8) * z);
+  }
+  return { marks, glyph };
 }
 
 /** First index of `points`, ascending in x, with `x >= v`. */
@@ -599,7 +664,7 @@ export function drawWorld(ctx: CanvasRenderingContext2D, f: Frame, x0: number, x
       ctx.globalAlpha = FADE[fadeOf(f, k) as 0 | 1 | 2];
       let bx = (scene.x[k] as number) + 10;
       for (const badge of badges) {
-        const w = 7 + badge.length * 6.2;
+        const w = badgeWidth(badge);
         ctx.fillStyle = p.pillBg;
         ctx.beginPath();
         ctx.roundRect(bx, y - 21, w, 13, 6.5);
@@ -641,18 +706,7 @@ function sprite(f: Frame, kind: number, health: number): HTMLCanvasElement {
     ctx.stroke();
   }
   ctx.globalAlpha = 1;
-  const name = KINDS[kind] as MilestoneKind;
-  const style = STYLE[name];
-  ctx.beginPath();
-  glyph(ctx, name, m, m, SINGLE_RADIUS);
-  if (style.fill) {
-    ctx.fillStyle = p[style.fill];
-    ctx.fill();
-  }
-  ctx.lineWidth = 1.2;
-  ctx.strokeStyle = p[style.stroke];
-  ctx.setLineDash(style.dash ? [1, 1] : []);
-  ctx.stroke();
+  paintGlyph(ctx, p, KINDS[kind] as MilestoneKind, m, m, SINGLE_RADIUS, 1.2, 1);
   sprites.set(key, canvas);
   return canvas;
 }

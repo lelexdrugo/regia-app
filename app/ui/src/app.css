@@ -1127,6 +1127,85 @@ a.reel-name:hover {
   white-space: nowrap;
 }
 
+/* The card of the moment under the pointer (#618): beside its mark, above the screen, under the notices. It floats, so it
+   has their shadow; the stage under it is a surface, so it is one step up. It takes neither the pointer nor any room, and
+   its size does not depend on where it is, so it is measured once and then placed. */
+.moment-card {
+  position: fixed;
+  top: 0;
+  left: 0;
+  z-index: 10;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  width: max-content;
+  max-width: min(320px, calc(100vw - 16px));
+  max-height: calc(100vh - 16px);
+  overflow: hidden;
+  padding: 8px 12px 10px;
+  color: var(--text);
+  background: var(--raised);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-card);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.4);
+  pointer-events: none;
+}
+
+.card-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.card-mark {
+  flex: none;
+  width: 22px;
+  height: 22px;
+}
+
+.card-kind {
+  margin-right: 6px;
+  color: var(--muted);
+}
+
+.card-head .mono {
+  margin-left: auto;
+}
+
+.card-title {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.card-rows {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  align-items: baseline;
+  gap: 4px 12px;
+  margin: 0;
+}
+
+.card-rows dt {
+  color: var(--muted);
+}
+
+.card-rows dd {
+  min-width: 0;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+/* A sign as the stage draws it beside the mark. */
+.card-sign {
+  display: inline-block;
+  padding: 0 6px;
+  font: 500 11px / 16px var(--font-mono);
+  color: var(--pill-neutral-ink);
+  background: var(--pill-neutral-bg);
+  border: 1px solid var(--line-control);
+  border-radius: 9px;
+}
+
 .icon-prev {
   -webkit-mask-image: url("./icons/prev.svg");
   mask-image: url("./icons/prev.svg");
