@@ -7,7 +7,8 @@
 //!
 //! **The machine's zone** is asked of the system at every use. `jiff`'s own `TimeZone::system` would not give the same on
 //! Windows: it follows `TZ`, which Windows ignores, and translates the zone's name by a table of its own; for a name the
-//! table does not know, such as `Alberta Standard Time`, it says UTC, in silence.
+//! table does not know, such as `Alberta Standard Time`, it says UTC, in silence. So `clippy.toml` refuses it, and
+//! whatever else in `jiff` asks for the machine's zone, everywhere but here.
 
 use jiff::civil::{Date, DateTime};
 use jiff::tz::{AmbiguousOffset, Offset, TimeZone};
@@ -308,25 +309,25 @@ impl Zone {
         utc.saturating_add(SignedDuration::from_secs(offset.seconds().into()))
     }
 
-    /// The offset a local time is read with; none for one the clock skips. The two ends of what it skips or repeats read
-    /// with the offset before the change.
+    /// The offset a local time is read with: the first of the two for one the clock repeats, none for one it skips.
     ///
-    /// A time the clock repeats is the first of the two, except in the zone of a Linux or macOS machine, where the
-    /// product has always taken the second.
+    /// The first instant of what the clock skips reads with the offset before the change. So does the first one after
+    /// what it repeats, `03:00` when `02:00` to `03:00` comes twice, except in the zone of a Linux or macOS machine: it
+    /// comes once, after the change, and there it reads with the offset it has then, as in the prototype.
     #[must_use]
     pub fn offset_of_local(&self, local: DateTime) -> Option<Offset> {
         match self {
             Zone::System => {
                 let (zone, ends) = system(local.year());
-                offset_of_local(&zone, local, ends, !cfg!(windows))
+                offset_of_local(&zone, local, ends)
             }
-            Zone::Of(zone) => offset_of_local(zone, local, Ends::WHOLE, false),
+            Zone::Of(zone) => offset_of_local(zone, local, Ends::BOTH),
         }
     }
 }
 
-/// Whether what a zone's clock skips, and what it repeats, begins and ends on a whole second: only then can a local time
-/// be its very end.
+/// Which of two local times read with the offset before a change of the clock: the first instant of what it skips, and
+/// the first one after what it repeats.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct Ends {
     skipped: bool,
@@ -334,42 +335,51 @@ struct Ends {
 }
 
 impl Ends {
-    const WHOLE: Ends = Ends {
+    const BOTH: Ends = Ends {
         skipped: true,
         repeated: true,
     };
 }
 
-/// [`Zone::offset_of_local`] in `zone`; `second`: a repeated time is the second of the two.
-fn offset_of_local(zone: &TimeZone, local: DateTime, ends: Ends, second: bool) -> Option<Offset> {
+/// [`Zone::offset_of_local`] in `zone`.
+fn offset_of_local(zone: &TimeZone, local: DateTime, ends: Ends) -> Option<Offset> {
     use AmbiguousOffset::{Fold, Gap, Unambiguous};
     let read = |local| zone.to_ambiguous_timestamp(local).offset();
-    let one = |before, after| Some(if second { after } else { before });
     let just_before = local.saturating_sub(SignedDuration::from_nanos(1));
     match (read(just_before), read(local)) {
-        (_, Fold { before, after }) => one(before, after),
-        (Fold { before, after }, Unambiguous { .. }) if ends.repeated => one(before, after),
+        (_, Fold { before, .. }) => Some(before),
+        (Fold { before, .. }, Unambiguous { .. }) if ends.repeated => Some(before),
         (Unambiguous { offset }, Gap { .. }) if ends.skipped => Some(offset),
         (_, Gap { .. }) => None,
         (_, Unambiguous { offset }) => Some(offset),
     }
 }
 
+/// The machine's zone as `jiff` finds it: the one call of the workspace that asks it, which `clippy.toml` refuses
+/// everywhere else.
+#[allow(clippy::disallowed_methods)]
+fn found_by_jiff() -> Option<TimeZone> {
+    TimeZone::try_system().ok()
+}
+
 /// The machine's zone: the one `TZ` names, or the system's own. A `TZ` that names nothing leaves the system's, and a
 /// system that has none is on UTC.
 #[cfg(not(windows))]
 fn system(_year: i16) -> (TimeZone, Ends) {
-    let named = || TimeZone::try_system().ok();
     let own = || {
         let data = std::fs::read("/etc/localtime").ok()?;
         TimeZone::tzif("Local", &data).ok()
     };
     let zone = if std::env::var_os("TZ").is_some() {
-        named().or_else(own)
+        found_by_jiff().or_else(own)
     } else {
-        own().or_else(named)
+        own().or_else(found_by_jiff)
     };
-    (zone.unwrap_or(TimeZone::UTC), Ends::WHOLE)
+    let ends = Ends {
+        skipped: true,
+        repeated: false,
+    };
+    (zone.unwrap_or(TimeZone::UTC), ends)
 }
 
 /// The machine's zone in `year`, as Windows has it: it keeps a rule for each year.
@@ -381,7 +391,7 @@ fn system(_year: i16) -> (TimeZone, Ends) {
 fn system(year: i16) -> (TimeZone, Ends) {
     windows::Rule::of_year(year)
         .and_then(|rule| Some((rule.zone()?, rule.ends())))
-        .or_else(|| Some((TimeZone::try_system().ok()?, Ends::WHOLE)))
+        .or_else(|| Some((found_by_jiff()?, Ends::BOTH)))
         .expect("Windows says the machine's time zone")
 }
 
@@ -456,7 +466,8 @@ mod windows {
             (read != 0).then_some(rule)
         }
 
-        /// A change at the end of a day is in its last millisecond.
+        /// Both, save at a change in the last millisecond of a day, which is how Windows writes the midnight after it: no
+        /// local time is the very end of what the clock skips or repeats there.
         pub(super) fn ends(&self) -> Ends {
             let to_daylight = self.daylight_date.milliseconds == 0;
             let to_standard = self.standard_date.milliseconds == 0;
@@ -636,13 +647,12 @@ mod tests {
             ),
             [7200, 10800, 10800, 7200]
         );
-        assert_eq!(central_europe.ends(), Ends::WHOLE);
+        assert_eq!(central_europe.ends(), Ends::BOTH);
         let ends = cairo.ends();
         assert_eq!((ends.skipped, ends.repeated), (true, false));
         let read = |local: &str| {
             let zone = cairo.zone().expect("a zone");
-            offset_of_local(&zone, local.parse().expect("a local time"), ends, false)
-                .map(Offset::seconds)
+            offset_of_local(&zone, local.parse().expect("a local time"), ends).map(Offset::seconds)
         };
         assert_eq!(
             [

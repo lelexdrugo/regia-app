@@ -14,6 +14,8 @@
 
 - The Rust style is rustfmt's default and `rustfmt.toml` sets no option; do not add one without reformatting what it touches in the same commit (#649, decision A of 2026-11-26).
 - A test places an executable it will start with `place_fake`, never `fs::copy`: on Linux it is a hard link to the build's file, and a fresh copy can fail with "Text file busy". To change a placed fake, remove it and write a new file: writing into it rewrites the build's file for every later test (#610, #827).
+- The machine's time zone comes from `regia_core::time::Zone`, never from `jiff`, whose own lookup on Windows says UTC, in silence, for a zone name it does not know. `clippy.toml` refuses `jiff`'s calls, and CI fails on them: `cargo clippy --workspace --all-targets --locked -- -D clippy::disallowed-methods` (#669).
+- A text from a tracker, a state file or a transcript is read as a date or an instant by `regia_core::time`, never by `jiff`'s own `parse` or `strptime`, which accept and refuse other texts; a test may use those on a literal. No check enforces this one (#669).
 
 ## Definition of done
 

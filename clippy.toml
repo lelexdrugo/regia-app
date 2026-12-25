@@ -1,5 +1,13 @@
 # Only regia-exec starts a process (threat model §3.6, V12). Its one call site allows this lint by
 # name; CI denies it everywhere else, and a test keeps this rule from being dropped.
+#
+# Only regia_core::time asks jiff for the machine's zone, from one call site too, and the same test
+# keeps these rules: on Windows jiff's own lookup says UTC, in silence, for a zone whose name it does
+# not know (#669). It has one more way in, a Zoned made of a SystemTime: that is a conversion, which
+# no rule here can name, so a test looks for it in the sources.
 disallowed-methods = [
     { path = "std::process::Command::new", reason = "start processes through regia-exec only (threat model §3.6, V12)" },
+    { path = "jiff::tz::TimeZone::system", reason = "the machine's zone is regia_core::time::Zone::System (#669)" },
+    { path = "jiff::tz::TimeZone::try_system", reason = "the machine's zone is regia_core::time::Zone::System (#669)" },
+    { path = "jiff::Zoned::now", reason = "the time here is regia_core::time::Zone::System.now() (#669)" },
 ]

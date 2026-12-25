@@ -360,6 +360,45 @@ fn reaches_the_harness(text: &str) -> bool {
         || listed(text, "regia_exec::{", "harness")
 }
 
+/// A `Zoned` made of a `SystemTime`, in the machine's zone as `jiff` finds it: a conversion, which clippy cannot refuse.
+fn converts_to_the_machine_s_zone(text: &str) -> bool {
+    ["Zoned::try_from", "Zoned as TryFrom"]
+        .iter()
+        .any(|needle| text.contains(needle))
+        || ["SystemTime", "Zoned", "try_into"]
+            .iter()
+            .all(|needle| text.contains(needle))
+}
+
+/// The way to the machine's zone that `clippy.toml` cannot close (#669): its rules name functions, and the test below
+/// keeps them.
+#[test]
+fn no_source_converts_to_the_machine_s_zone() {
+    let root = workspace_root();
+    let this_file = root
+        .join("crates")
+        .join("regia-conformance")
+        .join("tests")
+        .join("exec.rs");
+    let mut sources = Vec::new();
+    rust_sources(&root.join("crates"), &mut sources);
+    rust_sources(&root.join("app"), &mut sources);
+    let offenders: Vec<String> = sources
+        .iter()
+        .filter(|path| **path != this_file)
+        .filter(|path| converts_to_the_machine_s_zone(&fs::read_to_string(path).expect("source")))
+        .map(|path| path.display().to_string())
+        .collect();
+    assert!(
+        offenders.is_empty(),
+        "these take the machine's zone from jiff, not from regia_core::time: {offenders:?}"
+    );
+    assert!(
+        converts_to_the_machine_s_zone("let at: Zoned = SystemTime::now().try_into()?;"),
+        "the grep misses a conversion with no name"
+    );
+}
+
 /// V12, acceptance 1 of #438: only regia-exec starts a process. Clippy refuses
 /// `std::process::Command::new` elsewhere; this grep is the second lock and keeps the lint's
 /// configuration and the dev-only feature where they belong.
@@ -408,6 +447,17 @@ fn only_regia_exec_starts_a_process() {
         paths.contains(&"std::process::Command::new"),
         "clippy.toml lost the rule of V12"
     );
+    // The machine's zone, which only `regia_core::time` asks `jiff` for (#669).
+    for method in [
+        "jiff::tz::TimeZone::system",
+        "jiff::tz::TimeZone::try_system",
+        "jiff::Zoned::now",
+    ] {
+        assert!(
+            paths.contains(&method),
+            "clippy.toml lost the rule of the machine's zone for {method}"
+        );
+    }
 
     // No shell anywhere a product source could name one, and none on the closed list.
     const SHELLS: [&str; 9] = [

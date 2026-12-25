@@ -3,7 +3,7 @@ name: ci
 # The repo is public, so its jobs on GitHub's standard runners are not billed. A push to main that
 # touches the build runs Linux and Windows. macOS runs only by hand, as it did when the repo was private
 # and its minutes cost about ten times Linux's: one job that runs app-smoke, the usage probes' tests and
-# the budget, the controller crate's tests and two cases of the precheck, and nothing else. A run by hand can also pick a single engine (`only`), to check
+# the budget, the controller crate's tests, two cases of the precheck and the tests of the dates, and nothing else. A run by hand can also pick a single engine (`only`), to check
 # WebKitGTK or WKWebView with one job alone. Spike branches trigger nothing. The supply-chain, MSRV
 # and release jobs run on Linux only: they read the lockfiles or build for the same targets. The format
 # job reads no dependency and builds nothing: it runs first by being quick, and `only: format` runs it
@@ -281,6 +281,10 @@ jobs:
           cargo test -p regia-conformance --test precheck --locked -- a_reading_failing_four_ticks with_the_probes_refused \
             2>&1 | tee "$RUNNER_TEMP/precheck.log"
           grep -q "test result: ok. 2 passed;" "$RUNNER_TEMP/precheck.log" || { echo "not the two cases this step asks for"; exit 1; }
+      # The machine's zone comes from macOS's own files here, which no other job reads (#956).
+      - name: The dates the product reads, writes and shows, and the machine's zone
+        if: ${{ !cancelled() }}
+        run: cargo test -p regia-conformance --test dates --locked
 
   # The app as it ships with its `measure` feature, on a synthetic tracker: the runner has no account that reads a real
   # one. It proves that the tool runs in each engine and sees a known slowdown there; its numbers are not a reference.
