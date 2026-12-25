@@ -754,6 +754,15 @@ mod tests {
             lines[5],
             "- local override: active until 2026-01-13 10:00 · only here"
         );
+        let far = Policy::defaults().with_local(read_local(
+            Ok(Some(written("9999-12-31").into_bytes())),
+            t0(),
+            &east,
+        ));
+        assert_eq!(
+            policy_lines(&far, None, &east, &en)[5],
+            "- local override: active until 9999-12-31 23:59 · only here"
+        );
         // Expired, it shows its expiry as the file has it; unreadable, its reason.
         let expired = Policy::defaults().with_local(read_local(
             Ok(Some(written("12h").into_bytes())),

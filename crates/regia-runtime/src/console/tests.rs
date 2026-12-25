@@ -634,3 +634,25 @@ fn a_dry_resident_runs_one_round_and_respects_another_holder() {
         "a Dry round launches nothing"
     );
 }
+
+/// An instant the controller keeps as a number of seconds, as the feed writes it: cut to the second, a text as it is,
+/// and nothing for a number no date holds.
+#[test]
+fn a_number_of_seconds_is_an_instant_of_the_feed() {
+    for (kept, written) in [
+        (json!(1_768_032_000.999), Some("2026-01-10T08:00:00Z")),
+        (json!(1_768_032_000), Some("2026-01-10T08:00:00Z")),
+        (json!(-0.5), Some("1969-12-31T23:59:59Z")),
+        (json!("as written"), Some("as written")),
+        (json!(1e300), None),
+        (json!(-1e300), None),
+        (json!(null), None),
+    ] {
+        let record = json!({ "t": kept });
+        assert_eq!(
+            instant(record.as_object().unwrap(), "t").as_deref(),
+            written,
+            "{kept}"
+        );
+    }
+}
