@@ -483,7 +483,7 @@ h1 {
 .qrow-when {
   margin-left: auto;
   color: var(--faint);
-  white-space: nowrap;
+  text-align: right;
 }
 
 /* A title can be one unbroken word of 200 characters: two lines at most, the whole of it on hover. */
@@ -749,6 +749,32 @@ h1 {
   max-width: 40%;
   margin-right: 8px;
   vertical-align: bottom;
+}
+
+/* The numbers under their headings, which a browser centres by default. */
+.daily-table th,
+.daily-table td {
+  padding: 2px 8px;
+  text-align: left;
+}
+
+.daily-close > p,
+.daily-close > details {
+  margin: 4px 8px;
+  max-width: 78ch;
+}
+
+/* The Retry of what was not looked at (#952), under the causes it is for. */
+.unchecked-again {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+  margin: 8px;
+}
+
+.btn[data-retry][aria-disabled="true"] {
+  cursor: progress;
 }
 
 .more-line {

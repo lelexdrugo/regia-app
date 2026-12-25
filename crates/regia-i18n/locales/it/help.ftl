@@ -2,8 +2,6 @@
 
 keys-title = Tastiera
 words-title = Glossario
-words-gate-term = Gate
-words-gate = Una decisione che passa sempre da te: il lavoro si ferma finché non rispondi.
 words-chain-term = Catena
 words-chain = La fila più lunga di task che aspettano uno dopo l'altro, a partire da quello che vedi. Nel brief la disegna la striscia accanto a un task: un fotogramma per ogni task, e quello acceso è il task che vedi.
 words-unblocks-term = Sblocca
@@ -13,7 +11,7 @@ words-moviola = La storia dei progetti su una linea del tempo. Il nome viene dal
 words-dailies-term = Giornalieri
 words-dailies = La rassegna quotidiana: che cosa è successo, poi le domande una alla volta.
 words-dossier-term = Dossier
-words-dossier = La cartella di un progetto, con il suo repo.
+words-dossier = La cartella di un progetto su questo computer, con le note e i report che gli agenti ci tengono.
 words-offtracker-term = Fuori dal tracker
 words-offtracker = Impegni scritti altrove che sembrano non avere un task nel tracker. Sono indizi, e possono essere sbagliati.
 words-orchestrator-term = Orchestratore
@@ -24,8 +22,6 @@ words-worker-term = Worker
 words-worker = Un agente al lavoro su un task.
 words-round-term = Round
 words-round = Un tentativo di un worker su un task.
-words-lock-term = Lock
-words-lock = Il segno che un posto è preso: un solo orchestratore alla volta su ogni progetto, e un solo controller su questo computer. Un lock rimasto indietro scade da solo.
 words-fallback-term = Ripiego
 words-fallback = Il servizio che parte quando il principale non può.
 keys-close = Chiudi
@@ -40,23 +36,27 @@ keys-search = Trova un momento
 keys-moments = Momento precedente o successivo
 keys-help = Mostra questo aiuto
 
-## #475: the Esc key, the words #439/D31 found missing, and the difference between a Decision and a gate.
+## #475: the Esc key, and the words #439/D31 found missing; with the tracker and the Inbox, which the screens name (#952).
 
 keys-escape = Chiudi questa finestra o esci da un campo
 words-decision-term = Decisione
-words-decision = Lo stato di un task che aspetta la tua risposta, nel tracker e nel brief. Un gate è un tipo di Decisione: una scelta che passa sempre da te, perché non si può disfare, esce verso l'esterno o cambia un contratto. Qui arriva anche ogni altra domanda che solo tu puoi chiudere.
+words-decision = Una domanda a cui solo tu puoi rispondere: il task aspetta finché non lo fai. Alcune passano sempre da te: ciò che non si può annullare, ciò che vedranno altre persone, come una mail o una pubblicazione, e un cambio alle regole che gli agenti seguono.
 words-memo-term = Memo
 words-memo = Che cosa dice una decisione che ti aspetta: di che si tratta, le opzioni, il consiglio e che cosa succede se non rispondi.
 words-chronicler-term = Cronista
 words-chronicler = L'agente che ogni sera scrive i momenti della moviola, da quello che è successo nella giornata.
 words-idle-term = Fermi
 words-idle = Nei giornalieri, i progetti in cui dall'ultima volta non si è mosso niente.
-words-project-term = Project
-words-project = La bacheca di GitHub che tiene lo stato di ogni task. «Apri il Project» la apre nel browser.
+words-project-term = Progetto
+words-project = Una delle cose a cui lavori, come un articolo o un sito, con i suoi task, la sua cartella e la sua storia. GitHub chiama «Project» un'altra cosa: la bacheca del tracker.
+words-tracker-term = Tracker
+words-tracker = Il posto su GitHub dove l'app tiene tutti i task e le tue risposte: un repository, con una bacheca che mostra lo stato di ogni task.
+words-inbox-term = Inbox
+words-inbox = L'elenco dove arrivano le idee nuove, con le tue parole. Un agente le prende da lì e trasforma ciascuna in una proposta.
 words-precheck-term = Precheck
 words-precheck = Il controllo rapido con cui il controller guarda un progetto prima di far partire un orchestratore. «Niente da fare» vuol dire che non è partito nessuno.
 words-session-term = ctx_…
-words-session = L'identificativo della sessione di un agente, come ctx_8f21c0a7: quella che tiene un lock, o che ha scritto un report.
+words-session = La sessione di un agente, con il suo identificativo, come ctx_8f21c0a7: la console e i report lo usano per dire quale agente.
 words-behalf-term = --on-behalf-of-owner
 words-behalf = Il segno sul commento che porta la tua decisione: lo firma come tuo, e il controller lo prende come tua risposta.
 

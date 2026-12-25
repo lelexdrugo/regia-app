@@ -1,13 +1,9 @@
 ### The console: the controller, its steps and the quota.
 
 console-title = Console
-console-sub-on = Controller acceso. Ultimo passo alle { $when }, prossimo controllo alle { $next }. Agenti al lavoro: { $running }.
-console-sub-off = Controller fermo: nessun passo parte finché non lo accendi. Gli agenti già partiti finiscono.
-console-project = Apri il Project
+console-project = Mostra l'indirizzo della bacheca su GitHub
 console-start = Accendi il controller
 console-stop = Ferma il controller
-console-steps = Passi di oggi
-console-steps-empty = Nessun passo oggi.
 console-col-when = Quando
 console-col-project = Progetto
 console-col-outcome = Esito
@@ -28,19 +24,19 @@ console-budget = Quota
 console-budget-five = Finestra di 5 ore
 console-budget-week = Settimana
 console-budget-reset = riparte { $when }
-console-policy = Sopra il { $pct } % della finestra di 5 ore nessun avvio automatico.
-console-locks = Lock
-console-locks-empty = Nessun lock attivo.
-console-locks-until = fino alle { $when }
+console-policy = Quando il { $pct } % della finestra di 5 ore è usato, niente parte più da solo.
+console-locks = In uso adesso
+console-locks-note = Perché nessun lavoro si faccia due volte, questo computer ha un solo controller alla volta, e ogni progetto un solo orchestratore, l'agente che ne pianifica il lavoro. Un secondo controller o orchestratore si ferma da solo: tu non devi fare niente.
+console-locks-empty = Niente è in uso.
 console-log = Registro
 console-log-empty = Registro vuoto.
 
 ## The controller in the app (#481): its native questions and its icon in the notification area.
 
 console-confirm-title = { -product }: il controller
-console-confirm-start = Accendere il controller? Ogni { $minutes } minuti cerca del lavoro e avvia un passo per ogni progetto che ne ha, finché non lo metti in pausa o lo spegni.
-console-confirm-resume = Riprendere il controller? Il prossimo giro parte adesso, se nessun altro controller tiene il lock.
-console-confirm-round = Fare un giro adesso? Se un progetto ha del lavoro, parte un passo.
+console-confirm-start = Accendere il controller? Ogni { $minutes } minuti cerca del lavoro e fa partire un agente su ogni progetto che ne ha, finché non lo metti in pausa o lo spegni.
+console-confirm-resume = Riprendere il controller? Il prossimo giro parte adesso, se su questo computer non lavora già un altro controller.
+console-confirm-round = Fare un giro adesso? Se un progetto ha del lavoro, ci parte un agente.
 console-permission-mode = I worker partono senza chiedere approvazioni e senza sandbox: possono leggere e modificare ogni file che il tuo utente può toccare, eseguire qualunque programma e usare la rete.
 console-permission-flags = In termini tecnici: { $flags }.
 console-consent-first = È la prima accensione del controller su questo computer: confermando, dai il consenso a questa modalità dei permessi. Se la modalità cambia, l'app lo chiede di nuovo.
@@ -54,16 +50,16 @@ console-tray-quit = Esci
 ## e il registro, in parole semplici. Una parola del controller che il catalogo non conosce resta come il controller l'ha scritta.
 
 console-state = { $state ->
-    [on] Acceso: un giro ogni { $minutes } minuti.
-    [paused] In pausa: nessun giro parte finché non lo riprendi.
-    [blocked] Non partito: un altro controller tiene il lock.
+    [on] Acceso: cerca del lavoro ogni { $minutes } minuti.
+    [paused] In pausa: non cerca lavoro finché non lo riprendi.
+    [blocked] Non partito: su questo computer lavora già un altro controller.
     [failed] Fermato da un errore.
-   *[off] Spento: nessun giro parte finché non lo accendi.
+   *[off] Spento: non cerca lavoro finché non lo accendi.
 }
 console-state-label = Controller
 console-stopping = Finisce il giro in corso, poi si ferma.
 console-round-running = È in corso un giro.
-console-blocked-by = Lock tenuto da:
+console-blocked-by = L'altro controller:
 console-error-lead = Che cosa è successo:
 console-pause = Pausa
 console-resume = Riprendi
@@ -73,7 +69,7 @@ console-act-failed = Il controller non ha risposto:
 console-consent-given = Hai dato il consenso a questa modalità dei permessi il { $when }.
 console-consent-missing = Nessun consenso per ora: ti verrà chiesto alla prima accensione.
 console-mode = Modalità dei permessi dei worker
-console-agent = I passi usano:
+console-agent = Quando un progetto ha del lavoro, fa partire un agente con:
 console-close-note = Mentre il controller è acceso o in pausa, chiudere la finestra non lo ferma: l'app resta nell'area di notifica.
 console-loading = Caricamento della console…
 console-error = Impossibile leggere la console:
@@ -91,20 +87,24 @@ console-steps-col-agent = Agente
 console-steps-col-state = Stato
 console-steps-col-started = Partito
 console-lock-state = { $state ->
-    [held] tenuto
-    [expired] scaduto
-    [busy] occupato in questo momento
-    [unreadable] illeggibile
+    [own] in uso da quest'app
+    [agent] in uso dall'agente
+    [unnamed] in uso
+    [held] in uso da
+    [expired] di nuovo libero: era in uso da
+    [busy] sta cambiando in questo momento
+    [unreadable] non si è potuto leggere
    *[free] libero
 }
-console-lock-controller = il lock del controller
-console-lock-expires = scade fra { $in }
+console-lock-controller = Controller di questo computer
+console-lock-project = Progetto
+console-lock-expires = Torna libero fra { $in }, o più tardi se il lavoro continua.
 console-projects = Progetti
 console-projects-empty = Ancora nessun progetto.
 console-projects-reading = Caricamento dei progetti…
 console-projects-error = Impossibile leggere i progetti:
 console-dossier-ok = tutto in ordine
-console-project-last = Ultimo giro: { $what }
+console-project-last = Ultima novità: { $what }
 dossier-branch-not-pushed = un branch di un worker non inviato
 dossier-product-without-clone = un repository di prodotto non clonato su questo computer
 console-log-filter = Mostra
@@ -124,8 +124,8 @@ console-log-round = Giro { $round }
 console-log-by-controller = controller
 console-log-by-you = tu
 console-decision = { $name ->
-    [launch] Ha avviato un passo.
-    [no_launch] Nessun passo avviato.
+    [launch] Ha fatto partire uno o più agenti.
+    [no_launch] Nessun agente è partito.
     [precheck_broken] Il precheck non è riuscito: non è partito niente.
     [idle] Niente da fare.
     [error] Il precheck ha risposto con un errore: non è partito niente.
@@ -151,7 +151,7 @@ console-reason = { $name ->
     [new_activity-backlog] ci sono idee da trasformare in proposte
     [new_activity-silent_workers] un worker tace
     [idle-no_event] niente di nuovo dall'ultimo giro
-    [idle-busy] un passo è già in corso
+    [idle-busy] un agente è già al lavoro
     [idle-wip_limit] i progetti sono al limite del lavoro in corso
     [idle-budget] la quota ha passato il limite degli avvii automatici
     [idle-proposals_exhausted] il limite delle proposte è raggiunto
@@ -166,10 +166,10 @@ console-reason = { $name ->
    *[other] nelle parole del controller
 }
 console-row-action = { $name ->
-    [launched] passo avviato
-    [skipped_alive] saltato: il suo passo è ancora in corso
+    [launched] un agente è partito
+    [skipped_alive] saltato: il suo agente è ancora al lavoro
     [skipped_suspended] saltato: sospeso
-    [postponed] rinviato: il giro ha raggiunto il suo limite di passi
+    [postponed] rinviato: il giro aveva già fatto partire tutti gli agenti che può
     [launch_error] l'avvio non è riuscito
    *[other] nelle parole del controller
 }
@@ -192,7 +192,7 @@ console-journal = { $action ->
 }
 console-journal-outcome = { $outcome ->
     [not_confirmed] Non confermato: non è partito niente.
-    [blocked] Un altro controller teneva il lock: non è partito niente.
+    [blocked] Un altro controller era già al lavoro: non è partito niente.
     [not_now] Non possibile in quello stato.
     [failed] Non è riuscito:
    *[done] Fatto.
@@ -208,6 +208,6 @@ console-session-open = Apri
 
 ## Gli avvii che il controllo dei programmi confermati ha rifiutato da quando l'app è partita.
 console-refused = Avvii rifiutati
-console-refused-lead = I programmi che l'app ha fermato perché non confermati, da quando è partita, l'ultima volta per ciascuno. Non sono partiti, e chi li aveva chiesti è andato avanti senza: per esempio un passo partito con claude -p al posto di Orca.
+console-refused-lead = I programmi che l'app ha fermato perché non confermati, da quando è partita, l'ultima volta per ciascuno. Non sono partiti, e chi li aveva chiesti è andato avanti senza: per esempio un agente partito con claude -p al posto di Orca.
 console-refused-row = { $program }: rifiutato il { $time }, { $why }.
 console-refused-programs = Confermalo nell'area dei programmi

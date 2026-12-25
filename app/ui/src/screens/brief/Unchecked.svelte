@@ -31,7 +31,7 @@
           {#if place.project}
             {strings.message("brief-unchecked-project")} <span class="project" data-raw title={place.project}>{place.project}</span>
           {/if}
-          {#if place.reason}<span data-raw>{place.reason}</span>{/if}
+          {#if place.reason}{strings.message("brief-unchecked-reason")} <span data-raw>{place.reason}</span>{/if}
         </p>
       {/each}
     </li>

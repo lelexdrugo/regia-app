@@ -400,7 +400,7 @@ export function sampleOf(language: string, now: number): Sample {
       round(3, 50, true, "new_activity.answers"),
       round(4, 35, false, "idle.waiting_on_owner"),
       round(5, 20, true, "new_activity.inbox"),
-      round(6, 5, false, "idle.waiting_on_owner"),
+      round(6, 5, false, "idle.work_in_progress"),
     ],
     more: false,
     journal: [{ t: ago(3 * 24 * 60), action: "start", outcome: "done", detail: null, consent: true }],

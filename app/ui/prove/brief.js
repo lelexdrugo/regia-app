@@ -9,14 +9,19 @@
 // a task, the first apart (#932).
 // What a check could not look at (#932): each cause in the catalog's words, in the block of what is off the tracker, with
 // what the source said as text of others, no colour of an alarm and nothing to answer; nothing of it with every check run,
-// where no block means nothing found. Today's dailies held by the ones before show with the controller's warnings.
+// where no block means nothing found. Its Retry (#952), one for the block and none where only the limits did not read:
+// reached with Tab, it asks the core for the second phase alone; until the answer the queue, the block and the focus
+// stay where they are; once the check ran the notice goes, and the focus with it to a heading; a check that still does
+// not run leaves the button where it was, and says it was tried. Today's dailies held by the ones before show with the
+// controller's warnings.
 // The negative controls: the same fixture sorted by number, as a view that orders would show it; the prototype's
 // stopped line with its one cause; a page that draws the blocks it does not read; the control
 // page, which has no brief at all; a view that waits for the second phase to draw anything, and loses everything when
 // it fails, as the brief in one read; a queue that moved and lost the focus; the command line's short words on the rows;
 // a measure whose explanation is on hover only, as it was before #949; the strip that also counted what the answer
-// unblocks; and, for what a check could not look at, the page without its lines, as a view that drops them, and a brief
-// with one read as a brief in order.
+// unblocks; for what a check could not look at, the page without its lines, as a view that drops them, and a brief
+// with one read as a brief in order; and for its Retry, the blocks taken away while they are read again, as the brief
+// did before #952, and a check that still does not run taken for one that ran.
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
@@ -66,6 +71,7 @@ const READ = `(() => {
     status: text(document.querySelector("[role=status]")),
     alert: text(document.querySelector("[role=alert]")),
     retry: [...document.querySelectorAll("button")].map(text),
+    retries: document.querySelectorAll("[data-retry]").length,
     pwned: window.__pwned ?? null,
     markup: document.querySelectorAll("#root img, #root script, #root svg, #root iframe").length,
     all: document.getElementById("root")?.innerText ?? "",
@@ -168,6 +174,8 @@ function notLooked(page, wanted, words, headings) {
         ...(line?.loud === false ? [] : [`${entry.cause}: looks like an alarm`]),
       ];
     }),
+    // One Retry for the block (#952), and none for the limits alone, which only the file's owner can correct.
+    ...(page.retries === (wanted.some(({ cause }) => cause !== "thresholds") ? 1 : 0) ? [] : [`${page.retries} buttons to try again`]),
   ];
 }
 
@@ -176,6 +184,7 @@ function allLooked(page, brief, headings) {
   const drawn = page.groups.some((group) => group.heading === headings.outside_tracker);
   return [
     ...page.unchecked.map((line) => `says of ${line.cause}`),
+    ...(page.retries === 0 ? [] : ["offers to try again"]),
     ...(drawn === Object.keys(brief.outside_tracker).length > 0 ? [] : [`the block off the tracker is ${drawn ? "" : "not "}drawn`]),
   ];
 }
@@ -284,6 +293,86 @@ async function arrival(page) {
   return { before, after };
 }
 
+/** The page as a Retry finds it, leaves it and gets its answer (#952): the queue, the button, where the focus is and its
+ * ring, what was not looked at, and what the core was asked for. */
+const RETRY = `(() => {
+  const text = (node) => (node?.textContent ?? "").replace(/\\s+/g, " ").trim();
+  const active = document.activeElement;
+  const style = getComputedStyle(active);
+  return {
+    ...${MOMENT},
+    buttons: [...document.querySelectorAll("[data-retry]")].map((button) => [text(button), button.getAttribute("aria-disabled") === "true"]),
+    on: active.matches("[data-retry]") ? "retry" : active.id || active.tagName,
+    ring: style.outlineStyle !== "none" && parseFloat(style.outlineWidth) >= 1,
+    causes: [...document.querySelectorAll("[data-unchecked]")].map((line) => line.dataset.unchecked),
+    tried: text(document.querySelector("[data-tried]")),
+    asked: (window.harnessOuter ?? []).filter((call) => call === "load" || call === "loadMachine"),
+  };
+})()`;
+
+/** The blocks of the second phase taken away while they are read again, as the brief did before #952. */
+const TAKEN_AWAY = `new Promise((resolve) => {
+  const block = document.querySelector("[data-retry]").closest("section.qgroup");
+  for (const section of [block.previousElementSibling, block]) section.style.display = "none";
+  requestAnimationFrame(() => requestAnimationFrame(() => resolve(true)));
+})`;
+
+/** A Retry with the keyboard alone: Tab from the screen's title to the button and Enter; the page before it, while the
+ * harness holds the answer, and once it is in. `meanwhile` changes the page while it waits, for the control. */
+async function retried(page, route, meanwhile = null) {
+  await show(page, route);
+  await page.evaluate(`(() => { window.harnessOuter.length = 0; document.querySelector("h1").focus(); })()`);
+  let before = await page.evaluate(RETRY);
+  for (let tabs = 0; before.on !== "retry" && tabs < 80; tabs++) {
+    await page.press("Tab");
+    before = await page.evaluate(RETRY);
+  }
+  const until = (expression) => page.waitFor(expression, 2000).catch(() => {});
+  await page.press("Enter");
+  await until(`document.querySelector("[data-machine]")?.dataset.machine === "checking"`);
+  if (meanwhile) await page.evaluate(meanwhile);
+  const during = await page.evaluate(RETRY);
+  // A second press while it waits asks nothing more.
+  await page.press("Enter");
+  await page.evaluate(`window.harnessRelease?.()`);
+  await until(`document.querySelector("[data-machine]")?.dataset.machine !== "checking"`);
+  return { before, during, after: await page.evaluate(RETRY) };
+}
+
+const equal = (a, b, name) => (JSON.stringify(a) === JSON.stringify(b) ? [] : [`${name}: ${JSON.stringify(a)} for ${JSON.stringify(b)}`]);
+
+/** While the second phase is read again, the queue and the focus are where they were, and the button says it waits. */
+function stays({ before, during }, words) {
+  const moved = before.rows.filter((row, index) => during.rows[index]?.number !== row.number || Math.abs(during.rows[index].top - row.top) > 0.5);
+  return [
+    ...(before.rows.length > 0 ? [] : ["no queue"]),
+    ...equal([before.on, before.ring], ["retry", true], "Tab reaches the button, with its ring"),
+    ...(moved.length === 0 ? [] : [`${moved.length} rows moved`]),
+    ...equal(during.on, "retry", "the focus"),
+    ...equal(during.buttons, [[words["brief-unchecked-again"], true]], "the button"),
+    ...equal(during.causes, before.causes, "what was not looked at"),
+  ];
+}
+
+/** The check ran: nothing says it was skipped, no button is left, the focus is on `landed`, and the core was asked for
+ * the second phase alone, once. */
+function cleared({ after }, landed) {
+  return [
+    ...equal([after.causes, after.buttons, after.tried], [[], [], ""], "what is left of the notice"),
+    ...equal(after.on, landed, "the focus"),
+    ...equal(after.asked, ["loadMachine"], "asked of the core"),
+  ];
+}
+
+/** It did not run again: the same button with the focus, and a line says it was tried. */
+function stillThere({ after }, words, causes) {
+  const said = words["brief-unchecked-still"].split("{")[0];
+  return [
+    ...equal([after.on, after.buttons, after.causes], ["retry", [[words["error-retry"], false]], causes], "the button"),
+    ...(after.tried.startsWith(said) ? [] : [`it does not say it was tried: "${after.tried}"`]),
+  ];
+}
+
 export const brief = {
   browser: true,
   async run({ ui, page, harness }) {
@@ -384,6 +473,27 @@ export const brief = {
       ...allLooked(await read("#/brief?data=demo&offtracker=none&lang=en"), fixtures.empty, headings),
       ...allLooked(await read("#/brief?data=empty&lang=en"), fixtures.empty, headings),
     ]);
+    // Its Retry (#952): over a block with findings and in one with none, in both languages; from a second phase that failed;
+    // and with an answer that is the same, or none at all.
+    for (const language of ["en", "it"]) {
+      const words = messages(ui, language);
+      const found = await retried(page, `#/brief?data=demo&unchecked=host&again=clean&lang=${language}`);
+      check(`${language}: Retry from the keyboard keeps the queue and the focus while it reads, then the notice goes and the findings stay`, [...stays(found, words), ...cleared(found, "brief-offtracker")]);
+      const nothing = await retried(page, `#/brief?data=one&unchecked=git,closed_tasks,reservations,checks&again=clean&lang=${language}`);
+      check(`${language}: Retry where nothing was found: the whole block goes, the focus on the screen's title`, [
+        ...stays(nothing, words),
+        ...cleared(nothing, "H1"),
+        ...(nothing.after.headings.includes(blockHeadings(ui, language).outside_tracker) ? ["the block is still there"] : []),
+      ]);
+    }
+    const words_ = messages(ui, "en");
+    const unchanged = await retried(page, "#/brief?data=demo&unchecked=host&again=same&lang=en");
+    check("Retry with the same answer: the button keeps the focus, and it says it was tried", [...stays(unchanged, words_), ...stillThere(unchanged, words_, ["host"])]);
+    const refused = await retried(page, "#/brief?data=demo&unchecked=host&again=error&lang=en");
+    check("Retry with no answer at all: the failure is said, the focus on its own Retry", [...stays(refused, words_), ...stillThere(refused, words_, []), ...equal(refused.after.machine, "failed", "second phase")]);
+    const recovered = await retried(page, "#/brief?data=demo&machine=error&again=clean&lang=en");
+    check("Retry of a second phase that failed: the failure stays until the answer, then the blocks", [...stays(recovered, words_), ...cleared(recovered, "brief-offtracker")]);
+    const takenAway = await retried(page, "#/brief?data=demo&unchecked=git&again=clean&lang=en", TAKEN_AWAY);
     const silentHost = await read("#/brief?data=empty&unchecked=host&lang=en");
     const readAsFine = allLooked(silentHost, fixtures.empty, headings);
     await page.evaluate(`document.querySelectorAll("[data-unchecked]").forEach((line) => line.remove())`);
@@ -457,6 +567,8 @@ export const brief = {
       ["a strip that also counts what the answer unblocks", chains(twoCounts, everyTask(fixtures.demo))],
       ["a view that drops what was not looked at", dropped],
       ["a check not run read as a brief in order", readAsFine],
+      ["the blocks taken away while they are read again", stays(takenAway, words_)],
+      ["a check that still does not run taken for one that ran", cleared(unchanged, "brief-offtracker")],
       ["a brief with no dailies held", heldBack(await read("#/brief?data=one&lang=en"), fixtures.demo, speaker(ui, "en"), "en")],
       ["the prototype's stopped line, one cause for all", causes(await read("#/stopped?data=worst&lang=en"), fixtures.worst)],
       ["a page that draws the blocks it does not read", unported({ groups: Object.values(headings).map((heading) => ({ heading })) }, fixtures.one, headings)],

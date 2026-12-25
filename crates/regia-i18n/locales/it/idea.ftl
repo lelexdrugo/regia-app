@@ -1,7 +1,7 @@
 ### «Leave an idea» (#478): the idea goes to a project's Inbox as written; with «Let's discuss it», a session opens on it.
 
 idea-title = Lascia un'idea
-idea-lead = Scrivila come viene. Va nell'Inbox del progetto così come l'hai scritta, e un agente la trasforma in una proposta per te.
+idea-lead = Scrivila come viene. Va così com'è nell'Inbox del progetto, l'elenco dove arrivano le idee nuove, e un agente la trasforma in una proposta per te.
 idea-project = Progetto
 idea-project-none = Nessun progetto in cui lasciarla: il tracker non ne elenca nessuno con una cartella su questa macchina.
 idea-projects-failed = I progetti non si sono letti: { $reason }

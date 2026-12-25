@@ -70,13 +70,13 @@ brief-done-choice = { $outcome ->
         [words] risposta a parole
        *[option] scelta { $choice }
     }
-brief-done-writing = sto scrivendo
-brief-done-written = scritto
+brief-done-writing = mando la tua risposta al tracker…
+brief-done-written = la tua risposta è sul tracker
 brief-done-waiting = in attesa
-brief-done-partial = commento scritto, stato no: guarda il tracker
-brief-done-failed = non scritto
-brief-done-declined = non confermata: niente scritto
-brief-done-changed = cambiata nel frattempo: niente scritto, rileggila
+brief-done-partial = la tua risposta è sul tracker, ma lo stato del task non è cambiato: controllalo lì
+brief-done-failed = la tua risposta non è arrivata al tracker
+brief-done-declined = non confermata: al tracker non è arrivato niente
+brief-done-changed = nel frattempo il task è cambiato, quindi al tracker non è arrivato niente: rileggilo
 brief-done-deferred = ai prossimi giornalieri
 brief-stopped-link = Vedi la console
 brief-empty-title = La coda è vuota
@@ -142,8 +142,8 @@ brief-unblocks-why = { $n ->
        *[other] { $n } task approvati aspettano questo, direttamente o attraverso un altro.
     }{ $more ->
         [0] {""}
-        [one] {" "}Un altro aspetta, ma non è ancora approvato.
-       *[other] {" "}Altri { $more } aspettano, ma non sono ancora approvati.
+        [one] {" "}Un task in più aspetta, ma non è contato perché non è ancora approvato.
+       *[other] {" "}{ $more } task in più aspettano, ma non sono contati perché non sono ancora approvati.
     } La striscia disegna la catena più lunga: il fotogramma acceso è questo task, { $after ->
         [one] l'altro lo segue.
        *[other] gli altri { $after } lo seguono uno dopo l'altro.
@@ -164,11 +164,14 @@ brief-cycle-why = Questo task e altri si aspettano a vicenda, quindi nessuno pu�
 ## What the checks behind «Off the tracker» could not look at (#932), one message a cause: what was skipped, and what may be
 ## missing from the list below. What the source said is shown under it, as text of others.
 
-brief-unchecked-thresholds = Impossibile leggere i limiti che hai scelto per questi controlli, quindi valgono quelli predefiniti. L'elenco può essere più lungo o più corto del solito.
+brief-unchecked-thresholds = Impossibile leggere i limiti che hai scelto per questi controlli, quindi valgono quelli predefiniti: qui possono comparire più voci del solito, o meno. Per tornare ai tuoi, correggi il file in cui li hai scritti (il nome è qui sotto), poi riapri il brief.
 brief-unchecked-checks = Il tracker non ha risposto, quindi nessuno di questi controlli è stato fatto. Qui non compare niente, ma non vuol dire che sia tutto a posto.
 brief-unchecked-host = Orca, l'app in cui lavorano i tuoi agenti, non ha risposto, quindi un controllo è saltato. Qui possono mancare i lavori rimasti aperti lì da oltre una settimana senza un task nel tracker.
-brief-unchecked-git = Git non è riuscito a leggere le cartelle dei progetti, quindi una parte dei loro controlli è saltata. Qui possono mancare file che sembrano contenere una password e cose da fare cancellate dalle note di un progetto.
+brief-unchecked-git = Git non è riuscito a leggere le cartelle dei progetti, quindi alcuni dei loro controlli sono saltati. Qui possono mancare file che sembrano contenere una password, cose da fare cancellate dalle note di un progetto e istruzioni degli agenti ancora da aggiornare dopo una decisione più recente.
 brief-unchecked-closed-tasks = Impossibile leggere i task chiusi, quindi un controllo è saltato. Qui può mancare ciò che i report lasciano da fare.
 brief-unchecked-tag = controllo incompleto
 brief-unchecked-project = progetto
+brief-unchecked-reason = motivo tecnico:
 brief-unchecked-reservations = Impossibile leggere su quali task c'è un agente, quindi un controllo è saltato. Qui possono mancare task in corso rimasti fermi.
+brief-unchecked-again = Ricontrollo…
+brief-unchecked-still = Ricontrollato alle { $when }: ancora incompleto.

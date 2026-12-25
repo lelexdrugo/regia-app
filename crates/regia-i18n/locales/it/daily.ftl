@@ -29,7 +29,7 @@ daily-commits = { $n ->
     }
 report-gate = decisione
 report-failed = interrotto
-report-done = done
+report-done = fatto
 report-proposal = proposta
 daily-per-project = Per progetto
 daily-warnings = Avvisi
@@ -53,7 +53,7 @@ daily-end-applied = Applicate
 daily-end-none = Nessuna risposta applicata.
 daily-end-left = In coda per la prossima volta
 daily-end-nothing = Niente: hai svuotato la coda.
-daily-end-file = Il resoconto
+daily-end-file = La nota
 daily-loading = Leggo il racconto dall'ultima volta…
 daily-error-lead = Non sono riuscito a leggere i giornalieri:
 daily-since-week = { $n ->
@@ -62,8 +62,8 @@ daily-since-week = { $n ->
     }
 daily-story-since = dal { $when }
 daily-changed = { $n ->
-        [one] { $n } issue cambiata
-       *[other] { $n } issue cambiate
+        [one] { $n } task cambiato
+       *[other] { $n } task cambiati
     }
 daily-decisions = { $n ->
         [one] { $n } decisione registrata
@@ -75,27 +75,29 @@ daily-unread-folder = la sua cartella non è su questo computer.
 daily-about = Di che si tratta:
 daily-about-none = Né la spec né un report dicono di più.
 daily-discussed = da discutere
-daily-last = Era l'ultima domanda. Il racconto e la chiusura sono nella pagina dei giornalieri.
+daily-last = Era l'ultima domanda. Per chiudere i giornalieri, torna al racconto.
 daily-col-project = Progetto
 daily-col-waiting = Aspetta te
 daily-col-ready = Pronti
 daily-col-running = In corso
-daily-close-title = Chiusura
-daily-close = Chiudi e scrivi la nota
-daily-close-note = La chiusura scrive la nota { $name } nel dossier e la committa da sola: non scrive nient'altro. Il nome è il minuto in cui i giornalieri si sono aperti, in UTC (le { $local } su questo computer). Il prossimo racconto parte da lì.
-daily-close-home = Su questo computer non c'è un dossier noto, quindi la nota non ha dove andare.
+daily-close-title = Chiudi i giornalieri
+daily-close = Chiudi e salva la nota
+daily-close-note = Il pulsante salva una nota di questi giornalieri, con le tue risposte e ciò che hai lasciato per la prossima volta: su questo computer e, se la cartella delle note ha una copia online, anche lì. Non cambia nessun task e nessun altro file. La prossima volta «Che cosa è successo» parte da questa nota.
+daily-close-file = Nella cartella delle note, come file { $name }: il nome è il minuto in cui hai aperto i giornalieri, in UTC (le { $local } su questo computer). Git la tiene nella storia della cartella e la manda alla copia online.
+daily-close-where = Dove va la nota
+daily-close-home = Su questo computer non c'è una cartella per le note, quindi qui i giornalieri non si possono chiudere.
 daily-close-wait = { $n ->
-        [one] Una decisione è ancora nei suoi secondi o in scrittura. La chiusura la aspetta, così la nota dice che cosa è stato scritto.
-       *[other] { $n } decisioni sono ancora nei loro secondi o in scrittura. La chiusura le aspetta, così la nota dice che cosa è stato scritto.
+        [one] Una tua risposta sta ancora andando al tracker. Potrai chiudere appena arriva, così la nota la comprende.
+       *[other] { $n } tue risposte stanno ancora andando al tracker. Potrai chiudere appena arrivano, così la nota le comprende.
     }
-daily-closing = Scrivo la nota…
-daily-close-failed = La nota non è stata scritta:
+daily-closing = Salvo la nota…
+daily-close-failed = La nota non è stata salvata:
 daily-read-again = Rileggi i giornalieri
 daily-end-commit = Commit
-daily-end-pushed = Scritta, committata da sola e pushata. Il prossimo racconto parte da qui.
-daily-end-local = Scritta e committata da sola. Il push non è andato: { $reason }
-daily-end-noremote = Scritta e committata da sola. Il dossier non ha dove pusharla.
-daily-end-nothing-new = Scritta. Git non ha trovato niente di nuovo da committare.
-daily-end-unavailable = Scritta, ma non committata: { $reason }
-daily-end-text = La nota com'è scritta
+daily-end-pushed = Salvata su questo computer e nella copia online. La prossima volta «Che cosa è successo» parte da questa nota.
+daily-end-local = Salvata su questo computer. Non è arrivata alla copia online: { $reason }
+daily-end-noremote = Salvata su questo computer. La cartella delle note non ha una copia online a cui mandarla.
+daily-end-nothing-new = Salvata. Git non ha trovato niente di nuovo da registrare.
+daily-end-unavailable = Salvata, ma Git non l'ha registrata: { $reason }
+daily-end-text = Leggi la nota
 daily-new = Apri i prossimi giornalieri
