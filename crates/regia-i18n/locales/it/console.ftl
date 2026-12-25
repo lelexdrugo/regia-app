@@ -51,6 +51,7 @@ console-tray-quit = Esci
 
 console-state = { $state ->
     [on] Acceso: cerca del lavoro ogni { $minutes } minuti.
+    [waiting] In attesa: riparte appena finisce il giro in corso.
     [paused] In pausa: non cerca lavoro finché non lo riprendi.
     [blocked] Non partito: su questo computer risultava al lavoro un altro controller. Premi Riprendi per riprovare.
     [failed] Fermato da un errore.
@@ -59,6 +60,7 @@ console-state = { $state ->
 console-state-label = Controller
 console-stopping = Finisce il giro in corso, poi si ferma.
 console-round-running = È in corso un giro.
+console-round-waiting = Il giro che hai chiesto parte appena finisce quello in corso.
 console-blocked-by = L'altro controller:
 console-error-lead = Che cosa è successo:
 console-pause = Pausa
@@ -75,6 +77,8 @@ console-agent-chosen = Nelle impostazioni ora c'è un altro agente, che il contr
 console-agent-apply = Perché il cambio abbia effetto, ferma il controller e riaccendilo.
 console-agent-next = { $state ->
     [off] Alla prossima accensione farà partire gli agenti con:
+    [waiting] Quando riparte, farà partire gli agenti con:
+    [round] Il giro che hai chiesto userà:
    *[other] Quando lo riprendi, farà partire gli agenti con:
 }
 console-close-note = Mentre il controller è acceso o in pausa, chiudere la finestra non lo ferma: l'app resta nell'area di notifica.

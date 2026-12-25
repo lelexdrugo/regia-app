@@ -4,6 +4,7 @@
    "state": "on",
    "round": false,
    "stopping": false,
+   "waiting": null,
    "consent_at": "2026-11-12T07:00:00Z",
    "permissions": [
     {
@@ -530,6 +531,7 @@
    "state": "off",
    "round": false,
    "stopping": false,
+   "waiting": null,
    "consent_at": null,
    "permissions": [
     {
@@ -598,6 +600,7 @@
    "state": "paused",
    "round": false,
    "stopping": true,
+   "waiting": null,
    "consent_at": "2026-11-12T07:00:00Z",
    "permissions": [
     {
@@ -916,6 +919,7 @@
    "state": "blocked",
    "round": false,
    "stopping": false,
+   "waiting": null,
    "consent_at": "2026-11-12T07:00:00Z",
    "permissions": [
     {
@@ -1152,6 +1156,7 @@
    "state": "failed",
    "round": false,
    "stopping": false,
+   "waiting": null,
    "consent_at": "2026-11-12T07:00:00Z",
    "permissions": [
     {
@@ -1456,6 +1461,7 @@
    "state": "off",
    "round": false,
    "stopping": false,
+   "waiting": null,
    "consent_at": null,
    "permissions": [
     {
@@ -1501,6 +1507,7 @@
    "state": "off",
    "round": false,
    "stopping": false,
+   "waiting": null,
    "consent_at": null,
    "permissions": [
     {
@@ -1546,6 +1553,7 @@
    "state": "on",
    "round": true,
    "stopping": false,
+   "waiting": null,
    "consent_at": "2026-11-12T07:00:00Z",
    "permissions": [
     {
@@ -10951,5 +10959,235 @@
    ]
   },
   "project_url": "https://github.com/users/example/projects/1?historical-photo-archive-of-the-north-east-territorial-section-with-a-very-long-name"
+ },
+ "waiting": {
+  "status": {
+   "state": "on",
+   "round": false,
+   "stopping": true,
+   "waiting": "controller",
+   "consent_at": "2026-11-12T07:00:00Z",
+   "permissions": [
+    {
+     "service": "claude",
+     "flag": "--dangerously-skip-permissions"
+    },
+    {
+     "service": "codex",
+     "flag": "--dangerously-bypass-approvals-and-sandbox"
+    }
+   ],
+   "blocked_by": null,
+   "error": null,
+   "minutes": 15,
+   "agent": {
+    "service": "claude",
+    "model": "opus",
+    "effort": "high"
+   },
+   "next_agent": {
+    "service": "codex",
+    "model": "gpt-5-codex",
+    "effort": "medium"
+   }
+  },
+  "rounds": [
+   {
+    "kind": "tick",
+    "t": "2026-11-12T07:30:00Z",
+    "round": 43,
+    "decision": {
+     "name": "precheck_broken",
+     "word": "attesa-precheck-guasto"
+    },
+    "precheck": {
+     "exit": 1,
+     "outcome": {
+      "name": "error",
+      "word": "error"
+     },
+     "reason": {
+      "name": "error.tracker",
+      "word": "tracker"
+     },
+     "error": "gh: could not resolve host"
+    },
+    "projects": [],
+    "launched": [],
+    "error": null,
+    "budget_alarm": false,
+    "failure": true
+   }
+  ],
+  "more": false,
+  "journal": [
+   {
+    "t": "2026-11-13T15:00:00Z",
+    "action": "start",
+    "outcome": "done",
+    "detail": null,
+    "consent": false
+   },
+   {
+    "t": "2026-11-13T15:20:00Z",
+    "action": "stop",
+    "outcome": "done",
+    "detail": null,
+    "consent": false
+   }
+  ],
+  "steps": [],
+  "locks": [
+   {
+    "project": "controller",
+    "controller": true,
+    "state": "held",
+    "holder": "regia-app-4242-0badc0de",
+    "expires_in_s": 540
+   }
+  ],
+  "budget": {
+   "read": true,
+   "generated": null,
+   "error": null,
+   "providers": [
+    {
+     "provider": "claude",
+     "status": "probe_off",
+     "plan": null,
+     "reason": null,
+     "windows": []
+    },
+    {
+     "provider": "codex",
+     "status": "probe_off",
+     "plan": null,
+     "reason": null,
+     "windows": []
+    }
+   ]
+  },
+  "warnings": null,
+  "projects": {
+   "read": true,
+   "error": null,
+   "cards": []
+  },
+  "project_url": null
+ },
+ "waiting-round": {
+  "status": {
+   "state": "off",
+   "round": false,
+   "stopping": true,
+   "waiting": "round",
+   "consent_at": "2026-11-12T07:00:00Z",
+   "permissions": [
+    {
+     "service": "claude",
+     "flag": "--dangerously-skip-permissions"
+    },
+    {
+     "service": "codex",
+     "flag": "--dangerously-bypass-approvals-and-sandbox"
+    }
+   ],
+   "blocked_by": null,
+   "error": null,
+   "minutes": 15,
+   "agent": {
+    "service": "claude",
+    "model": "opus",
+    "effort": "high"
+   },
+   "next_agent": {
+    "service": "claude",
+    "model": "opus",
+    "effort": "high"
+   }
+  },
+  "rounds": [
+   {
+    "kind": "tick",
+    "t": "2026-11-12T07:30:00Z",
+    "round": 43,
+    "decision": {
+     "name": "precheck_broken",
+     "word": "attesa-precheck-guasto"
+    },
+    "precheck": {
+     "exit": 1,
+     "outcome": {
+      "name": "error",
+      "word": "error"
+     },
+     "reason": {
+      "name": "error.tracker",
+      "word": "tracker"
+     },
+     "error": "gh: could not resolve host"
+    },
+    "projects": [],
+    "launched": [],
+    "error": null,
+    "budget_alarm": false,
+    "failure": true
+   }
+  ],
+  "more": false,
+  "journal": [
+   {
+    "t": "2026-11-13T15:00:00Z",
+    "action": "start",
+    "outcome": "done",
+    "detail": null,
+    "consent": false
+   },
+   {
+    "t": "2026-11-13T15:20:00Z",
+    "action": "stop",
+    "outcome": "done",
+    "detail": null,
+    "consent": false
+   }
+  ],
+  "steps": [],
+  "locks": [
+   {
+    "project": "controller",
+    "controller": true,
+    "state": "held",
+    "holder": "regia-app-4242-0badc0de",
+    "expires_in_s": 540
+   }
+  ],
+  "budget": {
+   "read": true,
+   "generated": null,
+   "error": null,
+   "providers": [
+    {
+     "provider": "claude",
+     "status": "probe_off",
+     "plan": null,
+     "reason": null,
+     "windows": []
+    },
+    {
+     "provider": "codex",
+     "status": "probe_off",
+     "plan": null,
+     "reason": null,
+     "windows": []
+    }
+   ]
+  },
+  "warnings": null,
+  "projects": {
+   "read": true,
+   "error": null,
+   "cards": []
+  },
+  "project_url": null
  }
 }

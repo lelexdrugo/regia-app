@@ -60,6 +60,10 @@ pub fn build<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<()> {
     }
     tray.build(app)?;
     app.manage(TrayToggle(toggle_item));
+    // A controller that ends by itself, and a start that waited for a round, change the words with no action after them.
+    let changed = app.clone();
+    app.state::<ControllerHost>()
+        .on_change(move || refresh(&changed));
     refresh(app);
     Ok(())
 }
@@ -74,7 +78,7 @@ pub fn show<R: Runtime>(app: &AppHandle<R>) {
 }
 
 /// Pauses a controller that is on, resumes one that is paused or was blocked; an off controller is turned on only
-/// from the window, with its confirmation. Off the main thread: a resume may wait for a round under way.
+/// from the window, with its confirmation. Off the main thread: both write files, and a resume opens the state.
 fn toggle_controller<R: Runtime>(app: &AppHandle<R>) {
     let app = app.clone();
     std::thread::spawn(move || {
@@ -101,16 +105,20 @@ pub fn quit<R: Runtime>(app: &AppHandle<R>) {
     });
 }
 
-/// The toggle's words and whether it does anything, after a change of the controller.
+/// The toggle's words and whether it does anything, after a change of the controller. The state is read on the main
+/// thread, where the words change, one refresh after the other: of two changes close together the last one stays.
 pub fn refresh<R: Runtime>(app: &AppHandle<R>) {
-    let Some(toggle) = app.try_state::<TrayToggle<R>>() else {
-        return;
-    };
-    let (id, enabled) = match app.state::<ControllerHost>().status().state {
-        State::On => ("console-tray-pause", true),
-        State::Paused | State::Blocked | State::Failed => ("console-tray-resume", true),
-        State::Off => ("console-tray-pause", false),
-    };
-    let _ = toggle.0.set_text(catalog(app).message(id));
-    let _ = toggle.0.set_enabled(enabled);
+    let handle = app.clone();
+    let _ = app.run_on_main_thread(move || {
+        let Some(toggle) = handle.try_state::<TrayToggle<R>>() else {
+            return;
+        };
+        let (id, enabled) = match handle.state::<ControllerHost>().status().state {
+            State::On => ("console-tray-pause", true),
+            State::Paused | State::Blocked | State::Failed => ("console-tray-resume", true),
+            State::Off => ("console-tray-pause", false),
+        };
+        let _ = toggle.0.set_text(catalog(&handle).message(id));
+        let _ = toggle.0.set_enabled(enabled);
+    });
 }

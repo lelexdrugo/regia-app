@@ -21,7 +21,7 @@ use crate::ipc::{
     ControllerToResumeView, ControllerView, DossierProblem, DossierView, JournalAction,
     JournalOutcome, JournalView, LaunchView, LockRowView, LockState, PermissionView, PrecheckView,
     ProjectCardView, ProjectRowView, ProjectsView, ProviderBudgetView, RefusedView, RoundKind,
-    RoundView, StepView, UsageState, WindowState, WindowView, WordView,
+    RoundView, StepView, UsageState, WaitingView, WindowState, WindowView, WordView,
 };
 use crate::programs::ProgramChange;
 use crate::settings::Store;
@@ -223,18 +223,29 @@ pub fn status_view(host: &ControllerHost, status: &Status) -> ControllerStatusVi
         Some(Ended::LockLost(error) | Ended::Failed(error)) => (None, Some(error.clone())),
         None => (None, None),
     };
-    // What the settings give now is the next start's, never the one's at work, which read them at its own (#954).
+    // What the settings give now is the next start's, never the one's at work, which read them at its own (#954); a start
+    // that waits takes them when the round under way ends (#958). On with none at work, its resident is being made: it
+    // takes this one, and no other was chosen since.
     let next_agent = host
         .settings()
         .and_then(rt::step_agent)
         .ok()
         .filter(|chosen| {
-            status.state != controller::State::On || status.agent.as_ref() != Some(chosen)
+            status.state != controller::State::On
+                || status.waiting.is_some()
+                || status
+                    .agent
+                    .as_ref()
+                    .is_some_and(|at_work| at_work != chosen)
         });
     ControllerStatusView {
         state,
         round: status.round,
         stopping: status.stopping,
+        waiting: status.waiting.map(|waiting| match waiting {
+            controller::Waiting::Controller => WaitingView::Controller,
+            controller::Waiting::Round => WaitingView::Round,
+        }),
         consent_at: status.consent.as_ref().map(|consent| consent.at.clone()),
         permissions: WORKER_PERMISSIONS
             .iter()

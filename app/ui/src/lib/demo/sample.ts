@@ -386,6 +386,7 @@ export function sampleOf(language: string, now: number): Sample {
       state: "on",
       round: false,
       stopping: false,
+      waiting: null,
       consent_at: ago(3 * 24 * 60),
       permissions: [{ service: "claude", flag: "--dangerously-skip-permissions" }],
       blocked_by: null,

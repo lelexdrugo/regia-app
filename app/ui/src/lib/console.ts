@@ -103,6 +103,14 @@ export function shown(entries: Entry[], filter: Filter, onlyFailures: boolean): 
   return entries.filter((entry) => (filter === "all" || entry.by === filter) && (!onlyFailures || failed(entry)));
 }
 
+/**
+ * The state as the screen says it: the core's, or `waiting` for a controller turned on again while its last run finishes,
+ * which starts at that run's end (#958).
+ */
+export function saidState(status: ControllerStatusView): ControllerStatusView["state"] | "waiting" {
+  return status.waiting === "controller" ? "waiting" : status.state;
+}
+
 /** The finished steps the console lists, of all the ones it counts: a week can hold hundreds. */
 export const ENDED_SHOWN = 20;
 

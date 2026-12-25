@@ -273,6 +273,9 @@ mod console_views {
         pub round: bool,
         /// The controller was asked to stop and finishes its round: then it releases the lock.
         pub stopping: bool,
+        /// What starts as soon as that round ends, asked for meanwhile: a stop or a pause calls it off (#958). `null`
+        /// when nothing waits.
+        pub waiting: Option<WaitingView>,
         /// When the owner consented to the workers' permission mode; `null` without a consent to the current one.
         pub consent_at: Option<String>,
         /// The workers' permission mode: each service and the flag it starts with.
@@ -286,9 +289,18 @@ mod console_views {
         /// The agent of the controller at work, the one it started with: the settings may name another by now (#954).
         /// `null` when none is at work; a round asked for, or one that ends before a stop, is at work.
         pub agent: Option<AgentView>,
-        /// The agent the settings give now, which the next start takes: `null` when the controller is on with it
-        /// already, and when the settings do not read.
+        /// The agent the settings give now, which the next start takes, one that waits included: `null` when the
+        /// controller is on with it already, and when the settings do not read.
         pub next_agent: Option<AgentView>,
+    }
+
+    /// A start that waits for the round under way: the controller's, turned on or resumed, or one round's.
+    #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+    #[cfg_attr(test, derive(ts_rs::TS))]
+    #[serde(rename_all = "snake_case")]
+    pub enum WaitingView {
+        Controller,
+        Round,
     }
 
     #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -1366,6 +1378,7 @@ pub(crate) mod tests {
             Unchecked::decl(&config),
             UncheckedPlace::decl(&config),
             ControllerStatusView::decl(&config),
+            WaitingView::decl(&config),
             ControllerStateView::decl(&config),
             PermissionView::decl(&config),
             AgentView::decl(&config),

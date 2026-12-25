@@ -51,6 +51,7 @@ console-tray-quit = Quit
 
 console-state = { $state ->
     [on] On: it looks for work every { $minutes } minutes.
+    [waiting] Waiting: it starts again as soon as the current run ends.
     [paused] Paused: it won't look for work until you resume it.
     [blocked] Not started: another controller seemed to be at work on this computer. Press Resume to try again.
     [failed] Stopped by an error.
@@ -59,6 +60,7 @@ console-state = { $state ->
 console-state-label = Controller
 console-stopping = Finishing the current run, then stopping.
 console-round-running = A run is in progress.
+console-round-waiting = The run you asked for starts as soon as the current one ends.
 console-blocked-by = The other controller:
 console-error-lead = What happened:
 console-pause = Pause
@@ -75,6 +77,8 @@ console-agent-chosen = The settings now name another agent, which the controller
 console-agent-apply = To make the change take effect, stop the controller and turn it on again.
 console-agent-next = { $state ->
     [off] Next time you turn it on, it will start agents with:
+    [waiting] When it starts again, it will start agents with:
+    [round] The run you asked for will use:
    *[other] When you resume it, it will start agents with:
 }
 console-close-note = While the controller is on or paused, closing the window doesn't stop it: the app stays in the notification area.

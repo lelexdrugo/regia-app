@@ -188,6 +188,11 @@ round: boolean,
  */
 stopping: boolean, 
 /**
+ * What starts as soon as that round ends, asked for meanwhile: a stop or a pause calls it off (#958). `null`
+ * when nothing waits.
+ */
+waiting: WaitingView | null, 
+/**
  * When the owner consented to the workers' permission mode; `null` without a consent to the current one.
  */
 consent_at: string | null, 
@@ -213,10 +218,12 @@ minutes: number,
  */
 agent: AgentView | null, 
 /**
- * The agent the settings give now, which the next start takes: `null` when the controller is on with it
- * already, and when the settings do not read.
+ * The agent the settings give now, which the next start takes, one that waits included: `null` when the
+ * controller is on with it already, and when the settings do not read.
  */
 next_agent: AgentView | null, };
+
+export type WaitingView = "controller" | "round";
 
 export type ControllerStateView = "off" | "on" | "paused" | "blocked" | "failed";
 

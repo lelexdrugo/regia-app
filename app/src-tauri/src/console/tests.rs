@@ -542,6 +542,56 @@ fn every_start_of_the_controller_takes_the_agent_chosen_by_then() {
     again.quit();
 }
 
+/// #958: what waits for the round under way is said, the controller or one round, beside the agent of that round and,
+/// always, the one the wait will end with, which follows the settings until then.
+#[test]
+fn the_console_says_what_waits_for_the_round_under_way() {
+    let stand = Arc::new(Stand::new("console-waiting"));
+    let host = stand.host();
+    let yes = Answer::new(true);
+    let english = Catalog::new(regia_i18n::Language::En);
+    let first = agent("claude", "model-one", "high");
+    let second = agent("codex", "model-two", "medium");
+    let said = |status: &Status| {
+        let view = serde_json::to_value(status_view(&host, status)).unwrap();
+        (
+            view["state"].clone(),
+            view["stopping"].clone(),
+            view["waiting"].clone(),
+        )
+    };
+
+    stand.choose(FIRST);
+    let on = host.start(yes.as_ref(), &english).unwrap();
+    assert_eq!(said(&on), (json!("on"), json!(false), json!(null)));
+    let held = stand.hold_a_round();
+    let off = host.stop().unwrap();
+    assert_eq!(said(&off), (json!("off"), json!(true), json!(null)));
+    let again = host.start(yes.as_ref(), &english).unwrap();
+    assert_eq!(
+        said(&again),
+        (json!("on"), json!(true), json!("controller"))
+    );
+    assert_eq!(
+        agents(&host),
+        (first.clone(), first.clone()),
+        "the same agent is still the one it will start with"
+    );
+    stand.choose(SECOND);
+    assert_eq!(agents(&host), (first.clone(), second.clone()));
+
+    host.stop().unwrap();
+    let round = host.round(yes.as_ref(), &english).unwrap();
+    assert_eq!(said(&round), (json!("off"), json!(true), json!("round")));
+    assert_eq!(agents(&host), (first, second.clone()));
+    held.open();
+    assert!(host.idle(Duration::from_secs(5)), "the round had its turn");
+    assert_eq!(stand.residents(2), 2);
+    host.start(yes.as_ref(), &english).unwrap();
+    assert_eq!(agents(&host), (second, None));
+    host.quit();
+}
+
 /// A start the check of the confirmed programs refused reaches the feed through the programs' source, as the app's
 /// command reads it: the program, what changed, the path, and when, in UTC; with none, the feed has none.
 #[test]

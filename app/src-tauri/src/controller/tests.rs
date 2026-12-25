@@ -4,6 +4,7 @@
 
 use std::path::Path;
 use std::sync::atomic::AtomicUsize;
+use std::sync::{Condvar, mpsc};
 
 use regia_i18n::Language;
 use regia_runtime::console::{Folders, ManualClock, Precheck, PrecheckRun, Sleep, WallTime};
@@ -29,9 +30,80 @@ impl Sleep for ClockSleep {
     }
 }
 
+/// Where every round of a stand passes, in its precheck: shut, the round stays there until the test opens it, as one
+/// that takes minutes to start an agent.
+#[derive(Default)]
+struct Door {
+    seen: Mutex<Seen>,
+    moved: Condvar,
+}
+
+#[derive(Default)]
+struct Seen {
+    shut: bool,
+    /// The rounds at the door now, and the most there were at once.
+    held: usize,
+    most: usize,
+    /// The residents that came to a round.
+    residents: usize,
+}
+
+impl Door {
+    /// Longer than any test holds it, so a host that waits where it should not fails its test and hangs none.
+    const AT_MOST: Duration = Duration::from_secs(10);
+
+    fn pass(&self, first: bool) {
+        let mut seen = self.seen.lock().unwrap();
+        seen.held += 1;
+        seen.most = seen.most.max(seen.held);
+        seen.residents += usize::from(first);
+        self.moved.notify_all();
+        let (mut seen, _) = self
+            .moved
+            .wait_timeout_while(seen, Self::AT_MOST, |seen| seen.shut)
+            .unwrap();
+        seen.held -= 1;
+    }
+
+    /// Until one is at the door, for at most five seconds.
+    fn wait_for_one(&self) {
+        let seen = self.seen.lock().unwrap();
+        let (seen, late) = self
+            .moved
+            .wait_timeout_while(seen, Duration::from_secs(5), |seen| seen.held == 0)
+            .unwrap();
+        drop(seen);
+        assert!(!late.timed_out(), "none came to the door");
+    }
+}
+
+/// A round held at the door, until this is dropped or opened: a test that fails lets it go too.
+pub struct Held(Arc<Door>);
+
+impl Held {
+    fn shut(door: &Arc<Door>) -> Held {
+        door.seen.lock().unwrap().shut = true;
+        Held(Arc::clone(door))
+    }
+
+    pub fn open(self) {}
+}
+
+impl Drop for Held {
+    fn drop(&mut self) {
+        if let Ok(mut seen) = self.0.seen.lock() {
+            seen.shut = false;
+        }
+        self.0.moved.notify_all();
+    }
+}
+
 /// A precheck that finds nothing to do until `work` is set, and then a project with a task ready at every round.
 struct Queue {
     work: Arc<AtomicBool>,
+    door: Arc<Door>,
+    /// Its resident has not come to a round yet.
+    new: AtomicBool,
 }
 
 /// The project of [`Queue`], in the stand's folder.
@@ -39,6 +111,7 @@ const PROJECT: &str = "alpha";
 
 impl Precheck for Queue {
     fn run(&self, projects: &[String], timeout_s: f64) -> PrecheckRun {
+        self.door.pass(self.new.swap(false, Ordering::SeqCst));
         if !self.work.load(Ordering::SeqCst) {
             return rt::IdlePrecheck.run(projects, timeout_s);
         }
@@ -77,6 +150,9 @@ pub struct Stand {
     pub folder: PathBuf,
     pub clock: ManualClock,
     work: Arc<AtomicBool>,
+    door: Arc<Door>,
+    /// Where a start passes when it opens the state.
+    opening: Arc<Door>,
 }
 
 impl Stand {
@@ -90,7 +166,28 @@ impl Stand {
             folder,
             clock: ManualClock::new(WallTime::now(), 1000.0, "rust/test"),
             work: Arc::default(),
+            door: Arc::default(),
+            opening: Arc::default(),
         }
+    }
+
+    /// Shuts the door, and waits until a round is held at it.
+    pub fn hold_a_round(&self) -> Held {
+        let held = Held::shut(&self.door);
+        self.door.wait_for_one();
+        held
+    }
+
+    /// The residents that came to a round so far: at once when there are `wanted`, within five seconds otherwise.
+    pub fn residents(&self, wanted: usize) -> usize {
+        let seen = self.door.seen.lock().unwrap();
+        let few = |seen: &mut Seen| seen.residents < wanted;
+        let (seen, _) = self
+            .door
+            .moved
+            .wait_timeout_while(seen, Duration::from_secs(5), few)
+            .unwrap();
+        seen.residents
     }
 
     /// Writes `text` as the agents' settings, as the settings' screen or the owner's editor does.
@@ -170,6 +267,8 @@ impl Engine for Stand {
         spec.home = None;
         spec.precheck = Some(Arc::new(Queue {
             work: Arc::clone(&self.work),
+            door: Arc::clone(&self.door),
+            new: AtomicBool::new(true),
         }));
         spec.folders = Some(Arc::new(OneFolder(self.folder.clone())));
         spec.clock = Some(self.clock.clone());
@@ -185,6 +284,7 @@ impl Engine for Stand {
     }
 
     fn store(&self, folder: &Path) -> Result<rt::Store, String> {
+        self.opening.pass(false);
         rt::Store::at(folder)
             .map(|store| store.with_clock(self.clock.clone()))
             .map_err(|error| error.to_string())
@@ -221,6 +321,14 @@ impl Confirm for Answer {
 
 fn english() -> Catalog {
     Catalog::new(Language::En)
+}
+
+/// The journal's actions, with how each ended.
+fn actions(host: &ControllerHost) -> Vec<(Action, Outcome)> {
+    host.journal()
+        .iter()
+        .map(|entry| (entry.action, entry.outcome))
+        .collect()
 }
 
 /// Until `rounds` rounds are in the log, for at most five seconds of the test's time.
@@ -602,15 +710,10 @@ fn the_journal_keeps_every_action_in_order() {
     host.start(yes.as_ref(), &english()).unwrap();
     host.pause().unwrap();
     host.pause().unwrap();
+    assert!(host.idle(Duration::from_secs(5)));
     host.resume(Some(yes.as_ref()), &english()).unwrap();
     host.stop().unwrap();
     assert!(host.idle(Duration::from_secs(5)));
-    let actions = |host: &ControllerHost| {
-        host.journal()
-            .iter()
-            .map(|entry| (entry.action, entry.outcome))
-            .collect::<Vec<_>>()
-    };
     let expected = [
         (Action::Start, Outcome::Done),
         (Action::Pause, Outcome::Done),
@@ -624,4 +727,615 @@ fn the_journal_keeps_every_action_in_order() {
         expected,
         "read back after a restart"
     );
+}
+
+/// What `call` answers, when it does within `limit`: it runs on a thread of its own, so a call that waits fails its test
+/// instead of hanging it.
+fn within<T: Send + 'static>(
+    limit: Duration,
+    host: &Arc<ControllerHost>,
+    call: impl FnOnce(&ControllerHost) -> T + Send + 'static,
+) -> T {
+    let (sent, received) = mpsc::channel();
+    let host = Arc::clone(host);
+    std::thread::spawn(move || {
+        let _ = sent.send(call(&host));
+    });
+    received
+        .recv_timeout(limit)
+        .unwrap_or_else(|_| panic!("no answer within {limit:?}"))
+}
+
+/// Within a second, as a person expects of a button and the main thread needs of a read (#958).
+fn soon<T: Send + 'static>(
+    host: &Arc<ControllerHost>,
+    call: impl FnOnce(&ControllerHost) -> T + Send + 'static,
+) -> T {
+    within(Duration::from_secs(1), host, call)
+}
+
+fn turn_on(host: &ControllerHost) -> Result<Status, String> {
+    host.start(Answer::new(true).as_ref(), &english())
+}
+
+/// A host whose controller was turned on, came to a round that is held, and was stopped: the round is still finishing.
+fn finishing(stand: &Arc<Stand>) -> (Arc<ControllerHost>, Held) {
+    consented(stand);
+    let host = Arc::new(stand.host());
+    turn_on(&host).unwrap();
+    let held = stand.hold_a_round();
+    assert!(
+        host.stop().unwrap().stopping,
+        "the round is still finishing"
+    );
+    (host, held)
+}
+
+const FIRST: &str = "principal = \"claude\"\n";
+const SECOND: &str = "principal = \"codex\"\n";
+
+/// #958 acceptance 1: turned on again while the round from before a stop is held, the controller waits for it, and
+/// everything answers within a second, the start itself and what the main thread asks included. Once the round ends one
+/// resident starts, on the settings of that moment.
+#[test]
+fn a_start_waits_for_the_round_under_way_while_everything_answers() {
+    let stand = Arc::new(Stand::new("app-wait"));
+    stand.choose(FIRST);
+    let (host, held) = finishing(&stand);
+    let started = soon(&host, turn_on).unwrap();
+    assert_eq!(
+        (started.state, started.stopping, started.waiting),
+        (State::On, true, Some(Waiting::Controller)),
+        "on again, once the round under way ends"
+    );
+    assert_eq!(soon(&host, ControllerHost::status), started);
+    assert!(soon(&host, ControllerHost::keeps_running));
+    assert!(soon(&host, ControllerHost::first_close));
+    let journal = soon(&host, actions);
+    let done = [Action::Start, Action::Stop].map(|action| (action, Outcome::Done));
+    assert_eq!(journal, done, "how the start ended is not known yet");
+    stand.choose(SECOND);
+    assert_eq!(stand.residents(1), 1, "no other resident meanwhile");
+
+    held.open();
+    assert_eq!(
+        stand.residents(2),
+        2,
+        "the round ended, the next resident is at work"
+    );
+    let status = host.status();
+    assert_eq!(
+        (status.state, status.stopping, status.waiting),
+        (State::On, false, None)
+    );
+    assert_eq!(
+        status.agent.map(|agent| agent.service).as_deref(),
+        Some("codex"),
+        "on the settings of when it was made, not of when it was asked for"
+    );
+    assert_eq!(actions(&host)[2..], [(Action::Start, Outcome::Done)]);
+    host.stop().unwrap();
+    assert!(host.idle(Duration::from_secs(5)));
+    assert_eq!(stand.residents(2), 2, "one start, one resident");
+    assert_eq!(stand.door.seen.lock().unwrap().most, 1, "one at a time");
+    assert_eq!(rt::controller_holder(&stand.store()), None);
+}
+
+/// #958: a stop or a pause while a start waits answers within a second and calls it off. Nothing starts by itself at the
+/// round's end, the journal has the start once, as one that could not run, and the next start is as any other.
+#[test]
+fn a_stop_or_a_pause_calls_off_the_start_that_waits() {
+    type Act = fn(&ControllerHost) -> Result<Status, String>;
+    let acts: [(&str, Act, Action, State, Desired); 2] = [
+        (
+            "stop",
+            ControllerHost::stop,
+            Action::Stop,
+            State::Off,
+            Desired::Off,
+        ),
+        (
+            "pause",
+            ControllerHost::pause,
+            Action::Pause,
+            State::Paused,
+            Desired::Paused,
+        ),
+    ];
+    for (name, act, action, state, desired) in acts {
+        let stand = Arc::new(Stand::new(&format!("app-called-off-{name}")));
+        let (host, held) = finishing(&stand);
+        soon(&host, turn_on).unwrap();
+        let status = soon(&host, act).unwrap();
+        assert_eq!(
+            (status.state, status.stopping, status.waiting),
+            (state, true, None),
+            "{name}: only the round under way is left"
+        );
+        held.open();
+        assert!(host.idle(Duration::from_secs(5)), "{name}");
+        assert_eq!(stand.residents(1), 1, "{name}: nothing started by itself");
+        assert_eq!(host.status().state, state, "{name}");
+        assert_eq!(read_prefs(Some(&stand.prefs())).desired, desired, "{name}");
+        assert_eq!(rt::controller_holder(&stand.store()), None, "{name}");
+        assert_eq!(
+            actions(&host)[2..],
+            [(Action::Start, Outcome::NotNow), (action, Outcome::Done)],
+            "{name}: each action once, the start first"
+        );
+        assert_eq!(turn_on(&host).unwrap().state, State::On, "{name}: on again");
+        assert_eq!(stand.residents(2), 2, "{name}");
+        host.stop().unwrap();
+        assert!(host.idle(Duration::from_secs(5)), "{name}");
+        assert_eq!(stand.residents(2), 2, "{name}: and no start left over");
+    }
+}
+
+/// #958: a round asked for meanwhile waits too, with the controller off, and a pause calls it off as a stop does: the
+/// controller stays as it was.
+#[test]
+fn a_round_that_waits_is_called_off_too() {
+    let stand = Arc::new(Stand::new("app-round-waits"));
+    let (host, held) = finishing(&stand);
+    let ask = |host: &ControllerHost| host.round(Answer::new(true).as_ref(), &english());
+    let status = soon(&host, ask).unwrap();
+    assert_eq!(
+        (status.state, status.round, status.waiting),
+        (State::Off, false, Some(Waiting::Round))
+    );
+    let status = soon(&host, ControllerHost::pause).unwrap();
+    assert_eq!((status.state, status.waiting), (State::Off, None));
+    soon(&host, ask).unwrap();
+    assert_eq!(soon(&host, ControllerHost::stop).unwrap().waiting, None);
+    held.open();
+    assert!(host.idle(Duration::from_secs(5)));
+    assert_eq!(stand.residents(1), 1);
+    assert_eq!(
+        actions(&host)[2..],
+        [
+            (Action::Round, Outcome::NotNow),
+            (Action::Pause, Outcome::Done),
+            (Action::Round, Outcome::NotNow),
+            (Action::Stop, Outcome::Done),
+        ]
+    );
+}
+
+/// #958: «Quit» with a start waiting calls it off and keeps to its limit, though the app calls it twice, from the icon's
+/// menu and at its end; after it nothing starts, not even by a gesture. The owner's choice stays for the next start.
+#[test]
+fn quit_keeps_to_its_limit_with_a_start_waiting() {
+    assert_eq!(QUIT_WAIT, Duration::from_secs(15));
+    let stand = Arc::new(Stand::new("app-quit-waits"));
+    consented(&stand);
+    let mut host = stand.host();
+    assert_eq!(host.shared.quit_wait, QUIT_WAIT);
+    let limit = Duration::from_secs(1);
+    Arc::get_mut(&mut host.shared).unwrap().quit_wait = limit;
+    let host = Arc::new(host);
+    turn_on(&host).unwrap();
+    let held = stand.hold_a_round();
+    host.stop().unwrap();
+    soon(&host, turn_on).unwrap();
+
+    let before = Instant::now();
+    within(Duration::from_millis(1900), &host, |host| {
+        host.quit();
+        host.quit();
+    });
+    assert!(before.elapsed() >= limit, "it gave the round its time");
+    let status = soon(&host, turn_on).unwrap();
+    assert_eq!((status.waiting, status.desired), (None, Desired::On));
+    held.open();
+    assert!(host.idle(Duration::from_secs(5)));
+    assert_eq!(stand.residents(1), 1, "nothing starts after «Quit»");
+    assert_eq!(
+        actions(&host)[2..],
+        [
+            (Action::Start, Outcome::NotNow),
+            (Action::Quit, Outcome::Done),
+            (Action::Start, Outcome::NotNow),
+        ]
+    );
+    assert_eq!(read_prefs(Some(&stand.prefs())).desired, Desired::On);
+}
+
+/// #958: while a start waits, any other is not possible, asks nothing, and leaves one resident to come.
+#[test]
+fn a_second_start_does_not_wait_beside_the_first() {
+    let stand = Arc::new(Stand::new("app-twice"));
+    let (host, held) = finishing(&stand);
+    let yes = Answer::new(true);
+    let asked = Arc::clone(&yes);
+    soon(&host, move |host| host.start(asked.as_ref(), &english())).unwrap();
+    for again in 0..3 {
+        let asked = Arc::clone(&yes);
+        let status = soon(&host, move |host| match again {
+            0 => host.start(asked.as_ref(), &english()),
+            1 => host.resume(Some(asked.as_ref()), &english()),
+            _ => host.round(asked.as_ref(), &english()),
+        });
+        assert_eq!(status.unwrap().waiting, Some(Waiting::Controller));
+    }
+    assert_eq!(yes.asked.lock().unwrap().len(), 1, "one question");
+    held.open();
+    assert_eq!(stand.residents(2), 2);
+    host.stop().unwrap();
+    assert!(host.idle(Duration::from_secs(5)));
+    assert_eq!(stand.residents(2), 2, "one resident for four starts");
+    let journal = actions(&host);
+    assert_eq!(
+        journal[2..5],
+        [Action::Start, Action::Resume, Action::Round].map(|action| (action, Outcome::NotNow))
+    );
+    assert_eq!(journal[5], (Action::Start, Outcome::Done));
+}
+
+/// #958: every way a controller starts has the same rule, the icon's own, which asks nothing, and the app's start
+/// included.
+#[test]
+fn every_way_to_start_waits_for_the_round_under_way() {
+    type Way = fn(&ControllerHost) -> Result<Status, String>;
+    let ways: [(&str, Way, Action); 5] = [
+        ("start", turn_on, Action::Start),
+        (
+            "resume",
+            |host| host.resume(Some(Answer::new(true).as_ref()), &english()),
+            Action::Resume,
+        ),
+        ("icon", |host| host.resume(None, &english()), Action::Resume),
+        (
+            "round",
+            |host| host.round(Answer::new(true).as_ref(), &english()),
+            Action::Round,
+        ),
+        (
+            "boot",
+            |host| {
+                host.shared.lock().prefs.desired = Desired::On;
+                host.boot()
+            },
+            Action::Start,
+        ),
+    ];
+    for (name, way, action) in ways {
+        let stand = Arc::new(Stand::new(&format!("app-way-{name}")));
+        consented(&stand);
+        let host = Arc::new(stand.host());
+        turn_on(&host).unwrap();
+        let held = stand.hold_a_round();
+        host.pause().unwrap();
+        let status = soon(&host, way).unwrap();
+        let (state, waiting) = match action {
+            Action::Round => (State::Paused, Waiting::Round),
+            _ => (State::On, Waiting::Controller),
+        };
+        assert_eq!(
+            (status.state, status.waiting),
+            (state, Some(waiting)),
+            "{name}"
+        );
+        held.open();
+        assert_eq!(stand.residents(2), 2, "{name}: its turn came");
+        host.stop().unwrap();
+        assert!(host.idle(Duration::from_secs(5)), "{name}");
+        assert_eq!(
+            (stand.residents(2), stand.door.seen.lock().unwrap().most),
+            (2, 1),
+            "{name}: one more, never two at once"
+        );
+        assert_eq!(actions(&host)[2], (action, Outcome::Done), "{name}");
+    }
+}
+
+/// #958: another controller that takes the lock during the wait, once the held round let it expire, blocks the start as
+/// it blocks any other: the holder is named, its lock is left alone, and nothing runs here.
+#[test]
+fn another_controller_during_the_wait_blocks_the_start() {
+    let stand = Arc::new(Stand::new("app-wait-lock"));
+    let (host, held) = finishing(&stand);
+    soon(&host, turn_on).unwrap();
+    stand.clock.advance(700.0);
+    let holder = stand.take_lock();
+    held.open();
+    assert!(host.idle(Duration::from_secs(5)));
+    let status = host.status();
+    assert_eq!(
+        (status.state, status.waiting, status.ended),
+        (
+            State::Blocked,
+            None,
+            Some(Ended::Another(Some(holder.clone())))
+        )
+    );
+    assert_eq!(stand.residents(1), 1);
+    let last = host.journal().pop().unwrap();
+    assert_eq!(
+        (last.action, last.outcome, last.detail.as_deref()),
+        (Action::Start, Outcome::Blocked, Some(holder.as_str()))
+    );
+    let holds = rt::controller_holder(&stand.store());
+    assert_eq!(holds.as_deref(), Some(holder.as_str()), "left alone");
+}
+
+/// #958: a start that fails once its turn comes has no command left to answer: the state and the journal say why, as
+/// they do for one that fails at once.
+#[test]
+fn a_start_that_fails_after_the_wait_says_why() {
+    let stand = Arc::new(Stand::new("app-wait-fails"));
+    let (host, held) = finishing(&stand);
+    soon(&host, turn_on).unwrap();
+    stand.choose("principal = 3\n");
+    held.open();
+    assert!(host.idle(Duration::from_secs(5)));
+    let fails = |status: &Status| {
+        let last = host.journal().pop().unwrap();
+        assert_eq!(
+            (last.action, last.outcome),
+            (Action::Start, Outcome::Failed)
+        );
+        assert_eq!((status.state, status.waiting), (State::Failed, None));
+        assert_eq!(status.ended, last.detail.map(Ended::Failed));
+    };
+    fails(&host.status());
+    fails(&turn_on(&host).unwrap());
+    assert_eq!(stand.residents(1), 1);
+    stand.choose(FIRST);
+    assert_eq!(
+        turn_on(&host).unwrap().state,
+        State::On,
+        "read again at each start"
+    );
+    host.quit();
+}
+
+/// A question that stays open until the test answers it.
+struct Open {
+    asked: Mutex<mpsc::Sender<()>>,
+    answer: Mutex<mpsc::Receiver<bool>>,
+}
+
+impl Confirm for Open {
+    fn confirm(&self, _title: &str, _text: &str) -> bool {
+        self.asked.lock().unwrap().send(()).unwrap();
+        let answer = self.answer.lock().unwrap();
+        answer.recv_timeout(Door::AT_MOST).unwrap_or(false)
+    }
+
+    fn tell(&self, _title: &str, _text: &str) {}
+}
+
+/// A start of `host`'s whose question is open: what answers it, and what the start gives then.
+fn asking(
+    host: &Arc<ControllerHost>,
+) -> (mpsc::Sender<bool>, mpsc::Receiver<Result<Status, String>>) {
+    let (asked, opened) = mpsc::channel();
+    let (answer, answers) = mpsc::channel();
+    let (sent, received) = mpsc::channel();
+    let question = Open {
+        asked: Mutex::new(asked),
+        answer: Mutex::new(answers),
+    };
+    let host = Arc::clone(host);
+    std::thread::spawn(move || {
+        let _ = sent.send(host.start(&question, &english()));
+    });
+    opened
+        .recv_timeout(Duration::from_secs(5))
+        .expect("the question is asked");
+    (answer, received)
+}
+
+/// #958 acceptance 2: with the native question open the host answers. The main thread shows the dialog, and may be
+/// asking for the status when the dialog's turn comes: here too the answer comes only after the status. A second start
+/// meanwhile asks nothing.
+#[test]
+fn the_host_answers_while_its_question_is_open() {
+    let stand = Arc::new(Stand::new("app-question"));
+    let host = Arc::new(stand.host());
+    let (answer, started) = asking(&host);
+    let status = soon(&host, ControllerHost::status);
+    assert_eq!((status.state, status.waiting), (State::Off, None));
+    assert!(!soon(&host, ControllerHost::keeps_running));
+    let second = Answer::new(true);
+    let asked = Arc::clone(&second);
+    soon(&host, move |host| host.start(asked.as_ref(), &english())).unwrap();
+    assert!(
+        second.asked.lock().unwrap().is_empty(),
+        "one question at a time"
+    );
+    answer.send(true).unwrap();
+    let status = started
+        .recv_timeout(Duration::from_secs(5))
+        .unwrap()
+        .unwrap();
+    assert_eq!(status.state, State::On);
+    assert_eq!(
+        actions(&host),
+        [
+            (Action::Start, Outcome::NotNow),
+            (Action::Start, Outcome::Done)
+        ]
+    );
+    assert_eq!(stand.residents(1), 1);
+    host.stop().unwrap();
+    assert!(host.idle(Duration::from_secs(5)));
+}
+
+/// #958: a stop or a quit while the question is open calls the start off, and the journal says so then: the answer may
+/// never come, and a yes after that starts nothing, gives no consent and adds no line.
+#[test]
+fn a_yes_after_a_stop_or_a_quit_starts_nothing() {
+    for (name, action) in [("stop", Action::Stop), ("quit", Action::Quit)] {
+        let stand = Arc::new(Stand::new(&format!("app-late-yes-{name}")));
+        let host = Arc::new(stand.host());
+        let (answer, started) = asking(&host);
+        match action {
+            Action::Stop => drop(soon(&host, ControllerHost::stop).unwrap()),
+            _ => soon(&host, ControllerHost::quit),
+        }
+        let written = [(Action::Start, Outcome::NotNow), (action, Outcome::Done)];
+        assert_eq!(actions(&host), written, "{name}: before any answer");
+        answer.send(true).unwrap();
+        let status = started
+            .recv_timeout(Duration::from_secs(5))
+            .unwrap()
+            .unwrap();
+        assert_eq!(
+            (status.state, status.desired, status.consent),
+            (State::Off, Desired::Off, None),
+            "{name}"
+        );
+        assert_eq!(actions(&host), written, "{name}: once");
+        assert!(host.idle(Duration::from_secs(5)), "{name}");
+        assert_eq!(stand.residents(0), 0, "{name}");
+    }
+}
+
+/// #958: a start reads the state and the settings with nothing held, since another program can keep the state busy for
+/// seconds: meanwhile the host answers, the console names no agent as chosen since, and a stop still calls the start off.
+#[test]
+fn a_start_is_called_off_while_it_is_made() {
+    let stand = Arc::new(Stand::new("app-making"));
+    consented(&stand);
+    let host = Arc::new(stand.host());
+    let opening = Held::shut(&stand.opening);
+    let (sent, started) = mpsc::channel();
+    let starting = Arc::clone(&host);
+    std::thread::spawn(move || {
+        let _ = sent.send(turn_on(&starting));
+    });
+    stand.opening.wait_for_one();
+    let status = soon(&host, ControllerHost::status);
+    assert_eq!(
+        (status.state, status.waiting, &status.agent),
+        (State::On, None, &None),
+        "on from the yes, and no round to wait for"
+    );
+    assert_eq!(crate::console::status_view(&host, &status).next_agent, None);
+    assert_eq!(soon(&host, ControllerHost::stop).unwrap().state, State::Off);
+    opening.open();
+    let status = started
+        .recv_timeout(Duration::from_secs(5))
+        .unwrap()
+        .unwrap();
+    assert_eq!(status.state, State::Off);
+    assert_eq!(
+        actions(&host),
+        [
+            (Action::Start, Outcome::NotNow),
+            (Action::Stop, Outcome::Done)
+        ]
+    );
+    assert!(host.idle(Duration::from_secs(5)));
+    assert_eq!(stand.residents(0), 0);
+}
+
+/// #958: a resident looks at its flag only after a round, so one asked to stop before its thread began runs none.
+#[test]
+fn a_resident_stopped_before_it_begins_runs_no_round() {
+    let host = Arc::new(Stand::new("app-stopped-first")).host();
+    let (told, hears) = mpsc::channel();
+    host.on_change(move || {
+        let _ = told.send(());
+    });
+    let ran = Arc::new(AtomicBool::new(false));
+    let runs = Arc::clone(&ran);
+    let made = Made {
+        agent: rt::step_agent(host.settings().unwrap()).unwrap(),
+        stop: Arc::new(AtomicBool::new(true)),
+        run: Box::new(move || {
+            runs.store(true, Ordering::SeqCst);
+            Exit::Done
+        }),
+    };
+    assert!(host.shared.put_to_work(made, 0).is_ok());
+    assert_eq!(hears.recv_timeout(Duration::from_secs(5)), Ok(()));
+    assert!(!ran.load(Ordering::SeqCst));
+}
+
+/// #958: a change no action answers for reaches the listener, the icon's: the end of a round asked for, and the start
+/// that waited, once its resident is at work.
+#[test]
+fn the_listener_hears_what_no_action_answers_for() {
+    let stand = Arc::new(Stand::new("app-listener"));
+    consented(&stand);
+    let host = Arc::new(stand.host());
+    let (told, hears) = mpsc::channel();
+    host.on_change(move || {
+        let _ = told.send(());
+    });
+    host.round(Answer::new(true).as_ref(), &english()).unwrap();
+    let heard = || hears.recv_timeout(Duration::from_secs(5));
+    assert_eq!(heard(), Ok(()), "a round that ended by itself");
+    assert!(!host.status().round);
+    turn_on(&host).unwrap();
+    let held = stand.hold_a_round();
+    host.stop().unwrap();
+    soon(&host, turn_on).unwrap();
+    held.open();
+    assert_eq!(heard(), Ok(()), "the start that waited");
+    let status = host.status();
+    assert_eq!((status.state, status.waiting), (State::On, None));
+    host.quit();
+}
+
+/// #958: starts, stops, pauses, resumes and rounds from four threads at once. No two residents are ever at work together,
+/// none finds the app's own lock, each action is in the journal once, and there is a resident for each start that says so.
+#[test]
+fn actions_at_the_same_moment_keep_one_resident_and_one_line_each() {
+    const HANDS: u32 = 4;
+    const EACH: usize = 45;
+    let stand = Arc::new(Stand::new("app-at-once"));
+    consented(&stand);
+    let host = Arc::new(stand.host());
+    let (done, hands) = mpsc::channel();
+    for hand in 1..=HANDS {
+        let (host, done) = (Arc::clone(&host), done.clone());
+        std::thread::spawn(move || {
+            let mut dice = 0x9e37_79b9_u32.wrapping_mul(hand);
+            for _ in 0..EACH {
+                dice ^= dice << 13;
+                dice ^= dice >> 17;
+                dice ^= dice << 5;
+                match dice % 6 {
+                    0 | 1 => turn_on(&host),
+                    2 => host.stop(),
+                    3 => host.pause(),
+                    4 => host.resume(None, &english()),
+                    _ => host.round(Answer::new(true).as_ref(), &english()),
+                }
+                .unwrap();
+            }
+            done.send(()).unwrap();
+        });
+    }
+    for _ in 0..HANDS {
+        hands
+            .recv_timeout(Duration::from_secs(60))
+            .expect("the hands finish");
+    }
+    host.stop().unwrap();
+    assert!(host.idle(Duration::from_secs(10)));
+    let journal = actions(&host);
+    assert_eq!(journal.len(), HANDS as usize * EACH + 1, "each action once");
+    let odd: Vec<_> = journal
+        .iter()
+        .filter(|(_, outcome)| !matches!(outcome, Outcome::Done | Outcome::NotNow))
+        .collect();
+    assert!(odd.is_empty(), "none failed or found a lock: {odd:?}");
+    let starts = [Action::Start, Action::Resume, Action::Round];
+    let started = journal
+        .iter()
+        .filter(|(action, outcome)| starts.contains(action) && *outcome == Outcome::Done)
+        .count();
+    assert!(started > 1, "the hands started something");
+    let came = stand.residents(1);
+    assert!(
+        (1..=started).contains(&came),
+        "{came} residents came to a round, of {started}: one stopped before it began does not"
+    );
+    assert_eq!(stand.door.seen.lock().unwrap().most, 1, "one at a time");
+    assert_eq!(rt::controller_holder(&stand.store()), None);
+    assert_eq!(host.status().state, State::Off);
 }

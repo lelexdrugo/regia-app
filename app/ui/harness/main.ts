@@ -379,8 +379,9 @@ const consoleFixtures = consoles as unknown as Record<string, ConsoleFeedView>;
 /**
  * The console's answers for the address. The warnings are the brief's fixture's own, so the console and the brief
  * show the same warnings, with the same causes (#476/V11): `demo` and `worst` take theirs. An action changes the
- * state as the core would after the system's window: `confirm=yes` says yes, else no, as a smoke run. The negative
- * control `cause=other` gives the console warnings of another cause than the brief's.
+ * state as the core would after the system's window: `confirm=yes` says yes, else no, as a smoke run. On a fixture whose
+ * run finishes (`stopping`), a start waits for it, for ever here, and a stop or a pause calls it off (#958): the journal
+ * has the start only then. The negative control `cause=other` gives the console warnings of another cause than the brief's.
  */
 function consoleOf(data: string, params: URLSearchParams): ConsoleSource {
   if (data === "loading") {
@@ -415,14 +416,19 @@ function consoleOf(data: string, params: URLSearchParams): ConsoleSource {
   const yes = params.get("confirm") === "yes";
   window.harnessActed = [];
   const NEXT: Record<ControllerAction, ControllerStateView | null> = { start: "on", resume: "on", pause: "paused", stop: "off", round: null };
+  let coming: JournalView | null = null;
   const act = (action: ControllerAction) => {
     window.harnessActed?.push(action);
     const asked = action === "start" || action === "resume" || action === "round";
     const done = !asked || yes;
     const to = done ? NEXT[action] : null;
     const entry: JournalView = { t: new Date().toISOString(), action, outcome: done ? "done" : "not_confirmed", detail: null, consent: done && asked && feed.status.consent_at === null };
-    const status = { ...(to ? movedTo(feed.status, to) : feed.status), blocked_by: null, error: null, consent_at: entry.consent ? entry.t : feed.status.consent_at };
-    feed = { ...feed, status, journal: [...feed.journal, entry] };
+    const waits = done && asked && feed.status.stopping;
+    const calledOff: JournalView[] = !asked && coming ? [{ ...coming, t: entry.t, outcome: "not_now" }] : [];
+    coming = waits ? entry : asked ? coming : null;
+    const moved = to ? movedTo(feed.status, to) : { ...feed.status, waiting: waits ? ("round" as const) : feed.status.waiting };
+    const status = { ...moved, blocked_by: null, error: null, consent_at: entry.consent ? entry.t : feed.status.consent_at };
+    feed = { ...feed, status, journal: [...feed.journal, ...calledOff, ...(waits ? [] : [entry])] };
     return Promise.resolve(status);
   };
   return { feed: () => Promise.resolve(feed), act };

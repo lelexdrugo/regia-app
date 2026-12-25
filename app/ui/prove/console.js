@@ -7,7 +7,8 @@
 // and «not measured» when the probes are refused, never a missing value (N11); a project's card shows its dossier
 // (N1); the warnings are the
 // brief's, with the same causes (#476/V11); the agent named is the one the controller started with, and beside it the one
-// the settings name since, with what to do about it (#954); what is in use says by whom and until when, and the
+// the settings name since, with what to do about it (#954); a start that waits for the run under way is said, with what
+// calls it off (#958); what is in use says by whom and until when, and the
 // console has none of the words the demo's tour uses for its own steps (#952); each state has its buttons, and an
 // action goes through the system's window, whose no starts nothing; hostile text stays text. Each check has its
 // negative control: the same check on a page that must fail it.
@@ -24,6 +25,7 @@ const READ = `(() => {
   return {
     marker: console_?.dataset.console ?? null,
     state: console_?.querySelector(".qgroup-head [data-state]")?.dataset.state ?? null,
+    stateSaid: [".titlerow-sub", ".qgroup-head [data-state]"].map((where) => text(console_?.querySelector(where))),
     actions: inside("button[data-action]").map((button) => button.dataset.action),
     entries: inside("li[data-by]").map((entry) => ({
       key: entry.dataset.key,
@@ -201,14 +203,29 @@ function places(page, feed, say) {
 
 /** #954: the agent the controller at work started with, the one the settings name for the next start, and, on with both,
  * what makes the new one take effect: each on its own line, and no other. */
-function agentsSaid(page, { state, agent, next_agent: next }, say) {
+function agentsSaid(page, { state, waiting = null, agent, next_agent: next }, say) {
   const named = (of) => [of.service, of.model, of.effort].filter(Boolean).join(" · ");
-  const changed = next !== null && state === "on";
+  const on = state === "on" && waiting === null;
+  const changed = next !== null && on;
+  const when = waiting === "controller" ? "waiting" : (waiting ?? state);
   return same(page.agents, [
-    ...(agent ? [["now", `${say(state === "on" ? "console-agent" : "console-agent-round")} ${named(agent)}`]] : []),
-    ...(next ? [["next", `${changed ? say("console-agent-chosen") : say("console-agent-next", { state })} ${named(next)}`]] : []),
+    ...(agent ? [["now", `${say(on ? "console-agent" : "console-agent-round")} ${named(agent)}`]] : []),
+    ...(next ? [["next", `${changed ? say("console-agent-chosen") : say("console-agent-next", { state: when })} ${named(next)}`]] : []),
     ...(changed ? [["how", say("console-agent-apply")]] : []),
   ], "the agents");
+}
+
+/** #958: what the run under way ends with, said once and with nothing false beside it: the controller that starts again,
+ * where the state is; one run, on its line; or, with nothing that waits, the stop. */
+function waitsSaid(page, { state, stopping, waiting, minutes }, say) {
+  const again = say("console-state", { state: "waiting" });
+  const lines = { controller: again, round: say("console-round-waiting"), stop: say("console-stopping") };
+  const said = Object.keys(lines).filter((name) => page.all.includes(lines[name]));
+  const states = say("console-state", { state: waiting === "controller" ? "waiting" : state, minutes });
+  return [
+    ...same(said, waiting ? [waiting] : stopping ? ["stop"] : [], "what the run under way ends with"),
+    ...same(page.stateSaid, [states, states], "the state"),
+  ];
 }
 
 /** #952: the words the demo's tour has for its steps and for itself, which stand for nothing else in the console: read in
@@ -340,6 +357,7 @@ export const console_ = {
     // #952: what is in use, by whom and until when, and no word of the demo's tour.
     check("demo, en: what is in use, by whom and until when", places(first, demo, speaker(ui, "en")));
     check("demo, it: what is in use, by whom and until when", places(italian, demo, speaker(ui, "it")));
+    check("waiting: the controller is still in use by this app", places(await read("#/console?data=waiting&lang=en"), fixtures.waiting, speaker(ui, "en")));
     check("blocked: the controller in use by another says whose it is", places(await read("#/console?data=blocked&lang=en"), fixtures.blocked, speaker(ui, "en")));
     control("a lock as the console said it before, a state beside an id", places({ ...first, places: demo.locks.filter((lock) => lock.state !== "free").map((lock) => `${lock.project} ${lock.state} ${lock.holder}`) }, demo, speaker(ui, "en")));
     for (const language of ["en", "it"]) {
@@ -353,7 +371,7 @@ export const console_ = {
     const since = { service: "codex", model: "gpt-5-codex", effort: "medium" };
     for (const language of ["en", "it"]) {
       const say = speaker(ui, language);
-      for (const data of ["demo", "empty", "paused", "blocked", "failed", "worst"]) {
+      for (const data of ["demo", "empty", "paused", "blocked", "failed", "worst", "waiting", "waiting-round"]) {
         check(`${data}, ${language}: the agent at work and the next start's`, agentsSaid(await read(`#/console?data=${data}&lang=${language}`), fixtures[data].status, say));
       }
       const changed = { ...demo.status, next_agent: since };
@@ -366,6 +384,35 @@ export const console_ = {
         ...agentsSaid(off, { state: "off", agent: null, next_agent: since }, say),
         ...agentsSaid(again, { state: "on", agent: since, next_agent: null }, say),
       ]);
+    }
+
+    // #958: what a run that finishes ends with, in each state; then, on a run that never ends, a resume that waits and a
+    // stop that calls it off, one run the same way, and a start. The journal has each only once it is known how it ended.
+    for (const language of ["en", "it"]) {
+      const say = speaker(ui, language);
+      for (const data of ["demo", "empty", "waiting", "waiting-round"]) {
+        check(`${data}, ${language}: what the run under way ends with`, waitsSaid(await read(`#/console?data=${data}&lang=${language}`), fixtures[data].status, say));
+      }
+      const finishing = await read(`#/console?data=paused&confirm=yes&lang=${language}`);
+      const from = fixtures.paused.status;
+      check(`paused, ${language}: what the run under way ends with`, waitsSaid(finishing, from, say));
+      control(`${language}: «then stopping» said where a start waits, as before #958`, waitsSaid({ ...finishing, stateSaid: [] }, { ...from, state: "on", waiting: "controller" }, say));
+      const oneButton = `document.querySelectorAll("[data-console] button[data-action]").length === 1`;
+      const wrong = [];
+      for (const [action, until, state, waiting, buttons] of [
+        ["resume", stateIs("waiting"), "on", "controller", ["pause", "stop"]],
+        ["stop", stateIs("off"), "off", null, ["start", "round"]],
+        ["round", oneButton, "off", "round", ["stop"]],
+        ["stop", `!(${oneButton})`, "off", null, ["start", "round"]],
+        ["start", stateIs("waiting"), "on", "controller", ["pause", "stop"]],
+      ]) {
+        const moved = await click(page, action, until);
+        const seen = await page.evaluate(READ);
+        const status = { ...from, state, waiting };
+        wrong.push(...[...(moved ? [] : ["nothing changed"]), ...waitsSaid(seen, status, say), ...agentsSaid(seen, status, say), ...same(seen.actions, buttons, "buttons")].map((problem) => `${action}: ${problem}`));
+      }
+      const mine = (await page.evaluate(READ)).entries.filter((entry) => entry.by === "you").slice(0, -fixtures.paused.journal.length);
+      check(`${language}: a resume, one run and a start wait for the run under way, and a stop calls them off`, [...wrong, ...same(mine.map((entry) => entry.outcome).reverse(), ["not_now", "done", "not_now", "done"], "the journal")]);
     }
 
     // N11: what is left, its meter and when it resets; «not measured» when the probes are refused, no missing value.
@@ -397,6 +444,8 @@ export const console_ = {
       ["blocked", "blocked", ["resume", "stop"]],
       ["failed", "failed", ["resume", "stop"]],
       ["worst", "on", ["pause", "stop"]],
+      ["waiting", "waiting", ["pause", "stop"]],
+      ["waiting-round", "off", ["stop"]],
     ];
     for (const [data, state, actions] of STATES) {
       const seen = await read(`#/console?data=${data}&lang=en`);

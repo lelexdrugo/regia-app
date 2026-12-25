@@ -11,7 +11,7 @@
 
   import type { AgentView, ConsoleFeedView, ControllerAction, ControllerStatusView, DossierView, SessionRecordView } from "../lib/bindings";
   import { clock, moment, problem } from "../lib/brief";
-  import { type ConsoleSource, duration, ENDED_SHOWN, inUse, PAGE, REFRESH_MS, said, stepsOf } from "../lib/console";
+  import { type ConsoleSource, duration, ENDED_SHOWN, inUse, PAGE, REFRESH_MS, said, saidState, stepsOf } from "../lib/console";
   import type { Catalog } from "../lib/i18n";
   import { sessionHref } from "../lib/route";
   import type { RefusedView } from "../lib/bindings";
@@ -102,8 +102,12 @@
     await refresh();
   }
 
-  /** The buttons each state has: what turns on, what lessens what runs, one round when nothing runs. */
+  /** The buttons each state has: what turns on, what lessens what runs, one round when nothing runs. A round that waits is
+   * called off by the stop, and nothing else starts beside it (#958). */
   function actions(status: ControllerStatusView): ControllerAction[] {
+    if (status.waiting === "round") {
+      return ["stop"];
+    }
     const round: ControllerAction[] = status.round ? [] : ["round"];
     switch (status.state) {
       case "off":
@@ -126,7 +130,7 @@
   };
   /** The actions the system's window asks about first. */
   const ASKED: readonly ControllerAction[] = ["start", "resume", "round"];
-  const PILL: Record<ControllerStatusView["state"], string> = { on: "positive", paused: "neutral", off: "neutral", blocked: "negative", failed: "negative" };
+  const PILL: Record<ReturnType<typeof saidState>, string> = { on: "positive", waiting: "neutral", paused: "neutral", off: "neutral", blocked: "negative", failed: "negative" };
 
   function dossierLine(warning: DossierView): string {
     return problem(warning.problem, warning.ahead, strings);
@@ -161,7 +165,7 @@
       {#if marker === "loading"}
         <p class="titlerow-sub" role="status">{strings.message("console-loading")}</p>
       {:else if feed}
-        <p class="titlerow-sub">{strings.message("console-state", { state: feed.status.state, minutes: feed.status.minutes })}</p>
+        <p class="titlerow-sub">{strings.message("console-state", { state: saidState(feed.status), minutes: feed.status.minutes })}</p>
       {/if}
     </div>
     {#if read}
@@ -182,15 +186,21 @@
 
   {#if feed}
     {@const status = feed.status}
+    {@const shownState = saidState(status)}
     {@const steps = stepsOf(feed)}
     <div class="queue">
       <section class="qgroup" aria-labelledby="console-controller">
         <header class="qgroup-head">
           <h2 id="console-controller">{strings.message("console-state-label")}</h2>
-          <span class="pill {PILL[status.state]}" data-state={status.state}>{strings.message("console-state", { state: status.state, minutes: status.minutes })}</span>
+          <span class="pill {PILL[shownState]}" data-state={shownState}>{strings.message("console-state", { state: shownState, minutes: status.minutes })}</span>
         </header>
         <div class="console-body">
-          {#if status.stopping}<p class="note">{strings.message("console-stopping")}</p>{/if}
+          <!-- With a start that waits, «then stopping» would be false: the state above says it, or a line for one round (#958). -->
+          {#if status.waiting === "round"}
+            <p class="note">{strings.message("console-round-waiting")}</p>
+          {:else if status.stopping && !status.waiting}
+            <p class="note">{strings.message("console-stopping")}</p>
+          {/if}
           {#if status.round}<p class="note">{strings.message("console-round-running")}</p>{/if}
           {#if status.blocked_by}
             <p class="note">{strings.message("console-blocked-by")} <span class="mono" data-raw>{status.blocked_by}</span></p>
@@ -228,14 +238,15 @@
               {/each}
             </ul>
           </details>
-          <!-- The agent at work is the one the controller started with (#954): the settings change only the next start's. -->
+          <!-- The agent at work is the one the controller started with (#954): the settings change only the next start's, one
+               that waits included (#958). -->
           {#if status.agent}
-            <p class="note" data-agent="now">{strings.message(status.state === "on" ? "console-agent" : "console-agent-round")} <span class="mono" data-raw>{named(status.agent)}</span></p>
+            <p class="note" data-agent="now">{strings.message(shownState === "on" ? "console-agent" : "console-agent-round")} <span class="mono" data-raw>{named(status.agent)}</span></p>
           {/if}
           {#if status.next_agent}
-            {@const changed = status.state === "on"}
+            {@const changed = shownState === "on"}
             <p class="note" data-agent="next">
-              {changed ? strings.message("console-agent-chosen") : strings.message("console-agent-next", { state: status.state })}
+              {changed ? strings.message("console-agent-chosen") : strings.message("console-agent-next", { state: status.waiting === "round" ? "round" : shownState })}
               <span class="mono" data-raw>{named(status.next_agent)}</span>
             </p>
             {#if changed}<p class="note" data-agent="how">{strings.message("console-agent-apply")}</p>{/if}

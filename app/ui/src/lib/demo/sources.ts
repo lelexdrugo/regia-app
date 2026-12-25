@@ -38,9 +38,13 @@ export type DemoFactory = (language: () => string) => DemoSources;
 const NEXT: Record<ControllerAction, ControllerStateView | null> = { start: "on", resume: "on", pause: "paused", stop: "off", round: null };
 
 /** The status once an action moved the controller to `state`, as the core gives it (#954): a start takes the agent the
- * settings name, and with none at work that one is the next start's. The harness's console moves with it too. */
+ * settings name, and with none at work that one is the next start's. While a run from before a stop finishes, its agent
+ * is still at work and a start waits for it (#958). The harness's console moves with it too. */
 export function movedTo(status: ControllerStatusView, state: ControllerStateView): ControllerStatusView {
   const chosen = status.next_agent ?? status.agent;
+  if (status.stopping) {
+    return { ...status, state, waiting: state === "on" ? "controller" : null, next_agent: chosen };
+  }
   return { ...status, state, ...(state === "on" ? { agent: chosen, next_agent: null } : { agent: null, next_agent: chosen }) };
 }
 

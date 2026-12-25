@@ -237,6 +237,37 @@ async function likeTheCard(page, harness, ui, m) {
 
 /** A fresh load of `route`, its stage drawn. */
 let loads = 0;
+/** What a screen reader goes through on the page, in the order it reads it, which is not the order Chrome lists the tree's
+ * nodes in: its texts and its buttons. */
+async function inReadingOrder(page) {
+  const { nodes } = await page.send("Accessibility.getFullAXTree");
+  const byId = new Map(nodes.map((node) => [node.nodeId, node]));
+  const read = [];
+  const go = (node) => {
+    const role = node?.role?.value;
+    if (node && !node.ignored && (role === "StaticText" || role === "button")) read.push({ role, name: (node.name?.value ?? "").trim() });
+    if (role !== "button") for (const child of node?.childIds ?? []) go(byId.get(child));
+  };
+  go(nodes.find((node) => node.parentId === undefined));
+  return read;
+}
+
+/** #958: on the console of `data`, `waits` is read, then the buttons that call it off, `buttons`, with no other of the
+ * controller's and no word of a stop. What is wrong with it, or nothing. */
+async function waitsRead(page, harness, data, language, say, waits, buttons) {
+  await open(page, harness, `#/console?data=${data}&lang=${language}`);
+  const read = await inReadingOrder(page);
+  const said = read.findLastIndex((node) => node.role === "StaticText" && node.name === waits);
+  const ofTheController = ["console-start", "console-resume", "console-round", "console-pause", "console-stop"].map((id) => say(id));
+  const offered = read.flatMap((node, index) => (node.role === "button" && ofTheController.includes(node.name) ? [`${node.name}${index > said ? "" : " before it"}`] : []));
+  const wrong = [
+    ...(said < 0 ? ["it is not read"] : []),
+    ...(JSON.stringify(offered) === JSON.stringify(buttons.map((id) => say(id))) ? [] : [`buttons ${JSON.stringify(offered)}`]),
+    ...(read.some((node) => node.name === say("console-stopping")) ? ["a stop is read"] : []),
+  ];
+  return wrong.join("; ");
+}
+
 async function fresh(page, harness, route) {
   loads += 1;
   await page.goto(`${harness}?load=access${loads}${route}`);
@@ -449,6 +480,20 @@ export const access = {
     const spokenLines = (await tree(page)).filter((node) => node.role === "StaticText").map((node) => node.name.trim());
     const linesAt = [en["console-agent"], "claude · opus · high", en["console-agent-chosen"], "codex · gpt-5-codex · medium", en["console-agent-apply"]].map((text) => spokenLines.indexOf(text));
     check("the console: the agent at work, the one chosen since and what to do are read in this order", linesAt.every((place, index) => place >= 0 && (index === 0 || place > linesAt[index - 1])), JSON.stringify(linesAt));
+    // #958: what waits for the run under way is read before the buttons that call it off, and no word of a stop with it.
+    for (const language of ["en", "it"]) {
+      const say = speaker(ui, language);
+      for (const [data, waits, buttons] of [
+        ["waiting", say("console-state", { state: "waiting" }), ["console-pause", "console-stop"]],
+        ["waiting-round", say("console-round-waiting"), ["console-stop"]],
+      ]) {
+        const wrong = await waitsRead(page, harness, data, language, say, waits, buttons);
+        check(`the console, ${data}, ${language}: what waits is read, then what calls it off`, wrong === "", wrong);
+      }
+    }
+    const says = speaker(ui, "en");
+    const stops = await waitsRead(page, harness, "paused", "en", says, says("console-state", { state: "waiting" }), ["console-pause", "console-stop"]);
+    const caughtStop = stops !== "";
 
     // The negative controls: no list at all, and the spike's list of 200.
     await fresh(page, harness, `${ROUTE}&list=none`);
@@ -464,10 +509,11 @@ export const access = {
     console.log(`negative control, the story's text with its spaces collapsed: ${caughtStory ? "caught" : "NOT CAUGHT"}`);
     console.log(`negative control, the status line as it was before the card: ${card.caught ? "caught" : "NOT CAUGHT"}`);
     console.log(`negative control, a sentence the guide quoted and the app no longer says: ${caughtGuide ? "caught" : "NOT CAUGHT"}`);
+    console.log(`negative control, a run that finishes before a pause, read as one a start waits for: ${caughtStop ? "caught" : "NOT CAUGHT"} (${stops})`);
     console.log(`time: ${((Date.now() - started) / 1000).toFixed(1)} s`);
     const newErrors = page.consoleErrors.slice(errors);
     console.log(`errors in the console: ${newErrors.length}`);
     for (const error of [...new Set(newErrors)].slice(0, 10)) console.log(`  ${error}`);
-    return results.every(([, ok]) => ok) && caughtNone && caughtCapped && caughtStory && card.caught && caughtGuide && newErrors.length === 0;
+    return results.every(([, ok]) => ok) && caughtNone && caughtCapped && caughtStory && card.caught && caughtGuide && caughtStop && newErrors.length === 0;
   },
 };
