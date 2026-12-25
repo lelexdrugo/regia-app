@@ -17,11 +17,11 @@
 //! - **The policy's files** are read here once for the CLI and the app: the dossier's while the prototype is here, and
 //!   the user's `thresholds.toml` of the configuration folder (ADR 0003), which `regia-core` puts over the defaults.
 
-use std::fmt::Display;
 use std::path::PathBuf;
 
-use chrono::{DateTime, TimeZone, Utc};
+use jiff::Timestamp;
 use regia_core::policy::{self, Lever, LeverValue, read_local, set_local};
+use regia_core::time::Zone;
 use regia_core::{
     Policy, PolicyError, ProjectLever, Registry, SignatureRole, Task, Tracker, TrackerBinding,
     TrackerConfigV1, TrackerError, V1Error, Values, comment_id, project_of_labels, pystr,
@@ -433,33 +433,28 @@ impl PolicyFiles {
 /// time zone. Without files, the product's defaults, and nothing is read but the override. The CLI's sources of
 /// `policy` too (`regia-cli`'s `policy.rs`).
 #[derive(Debug, Clone)]
-pub struct PolicySources<Tz: TimeZone> {
+pub struct PolicySources {
     pub file: Option<PolicyFiles>,
     pub folder: PathBuf,
-    pub now: DateTime<Utc>,
-    pub zone: Tz,
+    pub now: Timestamp,
+    pub zone: Zone,
 }
 
-impl PolicySources<chrono::Local> {
+impl PolicySources {
     /// This machine's: the policy's files, the state folder, `REGIA_NOW`'s clock in the machine's time zone.
     ///
     /// # Errors
     ///
     /// A state folder the store refuses, or a `REGIA_NOW` that is not an instant.
-    pub fn of_this_machine() -> Result<PolicySources<chrono::Local>, String> {
+    pub fn of_this_machine() -> Result<PolicySources, String> {
         Ok(PolicySources {
             file: Some(PolicyFiles::of_this_machine()),
             folder: default_folder().map_err(|error| error.to_string())?,
             now: Now::read()?.utc(),
-            zone: chrono::Local,
+            zone: Zone::System,
         })
     }
-}
 
-impl<Tz: TimeZone> PolicySources<Tz>
-where
-    Tz::Offset: Display,
-{
     /// The policy's files alone, without the override; without files, the product's defaults.
     #[must_use]
     pub fn file_policy(&self) -> Policy {
@@ -576,7 +571,7 @@ where
 
 #[cfg(test)]
 mod tests {
-    use chrono::{Duration, FixedOffset};
+    use jiff::SignedDuration;
 
     use super::*;
 
@@ -634,15 +629,13 @@ mod tests {
             PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../target/test-levers/timed");
         let _ = std::fs::remove_dir_all(&folder);
         std::fs::create_dir_all(&folder).unwrap();
-        let zone = FixedOffset::east_opt(3600).unwrap();
-        let start = DateTime::parse_from_rfc3339("2026-12-23T10:00:00+01:00")
-            .unwrap()
-            .with_timezone(&Utc);
-        let at = |now: DateTime<Utc>| PolicySources {
+        let zone = Zone::fixed(jiff::tz::offset(1));
+        let start = "2026-12-23T10:00:00+01:00".parse::<Timestamp>().unwrap();
+        let at = |now: Timestamp| PolicySources {
             file: None,
             folder: folder.clone(),
             now,
-            zone,
+            zone: zone.clone(),
         };
         let set = at(start)
             .set(
@@ -653,13 +646,13 @@ mod tests {
             .unwrap();
         assert_eq!((set.automatic_max_pct, set.with_local), (60.0, true));
         // Without an expiry, a second value keeps the one in use.
-        let kept = at(start + Duration::hours(1))
+        let kept = at(start + SignedDuration::from_hours(1))
             .set(&["proposal_caps=off".to_owned()], None, None)
             .unwrap();
         assert!(!kept.proposal_caps && kept.with_local);
-        let eleven = at(start + Duration::hours(11)).policy();
+        let eleven = at(start + SignedDuration::from_hours(11)).policy();
         assert_eq!((eleven.automatic_max_pct, eleven.with_local), (60.0, true));
-        let later = at(start + Duration::hours(13)).policy();
+        let later = at(start + SignedDuration::from_hours(13)).policy();
         let defaults = Policy::defaults();
         assert_eq!(
             (
@@ -674,19 +667,21 @@ mod tests {
             Some(regia_core::LocalStatus::Expired)
         );
         // Set again, then the expiry dropped: the values stay, with no end.
-        at(start + Duration::hours(14))
+        at(start + SignedDuration::from_hours(14))
             .set(&["automatic_max_pct=70".to_owned()], Some("1h"), None)
             .unwrap();
-        let open = at(start + Duration::hours(14))
+        let open = at(start + SignedDuration::from_hours(14))
             .set_without_expiry(&["new_per_week=3".to_owned()], None)
             .unwrap();
         assert_eq!((open.automatic_max_pct, open.new_per_week), (70.0, 3));
-        let much_later = at(start + Duration::days(40)).policy();
+        let much_later = at(start + SignedDuration::from_hours(24 * 40)).policy();
         assert_eq!(
             (much_later.automatic_max_pct, much_later.with_local),
             (70.0, true)
         );
-        let (removed, reset) = at(start + Duration::days(40)).reset().unwrap();
+        let (removed, reset) = at(start + SignedDuration::from_hours(24 * 40))
+            .reset()
+            .unwrap();
         assert!(removed && !reset.with_local);
         // Values that do not fit together write nothing.
         assert!(matches!(

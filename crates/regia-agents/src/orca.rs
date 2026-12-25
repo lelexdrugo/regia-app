@@ -24,9 +24,9 @@ use std::sync::LazyLock;
 use std::thread;
 use std::time::{Duration, Instant, SystemTime};
 
-use chrono::DateTime;
 use regex::Regex;
 use regia_core::checks::{Dispatch, DispatchesUnread};
+use regia_core::time::from_micros;
 use regia_exec::{
     AbsolutePath, Args, Effort, ExecError, Limits, Pin, Program, Search, Text, neutral_folder, orca,
 };
@@ -1478,7 +1478,7 @@ fn read_unclaimed(call: &mut OrcaCall<'_>, deadline: Instant) -> Result<Vec<Disp
             .collect();
         found.push(Dispatch {
             title: Some(words.join(" ")),
-            started: started.and_then(|at| DateTime::from_timestamp_micros(at.unix_micros())),
+            started: started.map(|at| from_micros(at.unix_micros())),
         });
     }
     // Stable: those that started at the same instant, and those without one, keep the list's order.
@@ -2356,7 +2356,10 @@ mod tests {
         let found = orca.read().unwrap();
         assert_eq!(titles(&found), ["Draft operator B", "lesson review"]);
         assert_eq!(
-            found[0].started.map(|at| at.to_rfc3339()).as_deref(),
+            found[0]
+                .started
+                .map(|at| at.strftime("%Y-%m-%dT%H:%M:%S%.f+00:00").to_string())
+                .as_deref(),
             Some("2026-01-05T04:10:20+00:00")
         );
         assert_eq!(orca.commands("worker-list").len(), 5);
@@ -2433,7 +2436,9 @@ mod tests {
         assert_eq!(
             found
                 .iter()
-                .map(|dispatch| dispatch.started.map(|at| at.to_rfc3339()))
+                .map(|dispatch| dispatch
+                    .started
+                    .map(|at| at.strftime("%Y-%m-%dT%H:%M:%S%.f+00:00").to_string()))
                 .collect::<Vec<_>>(),
             [Some("2026-01-06T01:00:00+00:00".to_owned()), None]
         );
@@ -2447,9 +2452,7 @@ mod tests {
     /// threshold.
     #[test]
     fn the_reader_with_the_check_finds_the_forgotten_dispatch() {
-        let now = DateTime::parse_from_rfc3339("2026-03-01T12:00:00Z")
-            .unwrap()
-            .to_utc();
+        let now = "2026-03-01T12:00:00Z".parse::<jiff::Timestamp>().unwrap();
         let found = Unclaimed::new().read().unwrap();
         let findings = regia_core::checks::dispatches_out_of_scope(
             &found,

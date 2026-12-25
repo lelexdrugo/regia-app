@@ -23,7 +23,7 @@ use std::fmt::Display;
 use std::io::Read;
 use std::path::{Path, PathBuf};
 
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use regia_core::moviola::pyjson::{self, Json, Object};
 use regia_core::moviola::{
     self, CollectError, DueReason, DueSettings, Exception, LinkSettings, MilestoneRequest, Problem,
@@ -61,8 +61,8 @@ fn dossier_git() -> DossierGit {
     DossierGit(Git::resolve().ok())
 }
 
-fn now() -> Result<DateTime<Utc>, String> {
-    Ok(Clock::read()?.now.with_timezone(&Utc))
+fn now() -> Result<Timestamp, String> {
+    Ok(Clock::read()?.now.timestamp())
 }
 
 /// The answer as JSON, as its type writes it: the keys in their order, a record's in its own.

@@ -17,83 +17,46 @@ use regia_store::{Clock, SystemClock, WallTime};
 use serde_json::{Value, json};
 
 mod library {
-    use chrono::{
-        DateTime, FixedOffset, MappedLocalTime, NaiveDate, NaiveDateTime, TimeDelta, TimeZone, Utc,
-    };
+    use jiff::Timestamp;
+    use jiff::civil::{DateTime, date};
+    use jiff::tz::{TimeZone, offset};
     use regia_agents::{WakeAttempt, WakeOutcome};
     use regia_controller::schedule::system_local;
     use regia_core::daily::{ProjectSince, SinceFrom, note_minute, note_name};
     use regia_core::moviola::{Range, parse_ts};
+    use regia_core::time::Zone;
     use regia_core::{Deadline, DueMark, JobState, Verdict, checks, comment, due, policy};
     use regia_runtime::{clock::Now, console};
 
-    fn at(micros: i64) -> DateTime<Utc> {
-        DateTime::from_timestamp_micros(micros).expect("an instant of a test")
+    fn at(micros: i64) -> Timestamp {
+        Timestamp::from_microsecond(micros).expect("an instant of a test")
     }
 
-    fn east() -> FixedOffset {
-        FixedOffset::east_opt(3600).expect("an hour east")
+    fn east() -> Zone {
+        Zone::fixed(offset(1))
     }
 
-    /// Central European time in 2026: an hour east of UTC, two from 29 March to 25 October, at 01:00 UTC.
-    #[derive(Clone, Debug)]
-    struct Rome;
-
-    impl Rome {
-        fn change(month: u32, day: u32) -> NaiveDateTime {
-            NaiveDate::from_ymd_opt(2026, month, day)
-                .and_then(|date| date.and_hms_opt(1, 0, 0))
-                .expect("a change of the clock")
-        }
+    /// Central European time.
+    fn rome() -> Zone {
+        Zone::Of(TimeZone::get("Europe/Rome").expect("a zone of the database"))
     }
 
-    impl TimeZone for Rome {
-        type Offset = FixedOffset;
-
-        fn from_offset(_: &FixedOffset) -> Rome {
-            Rome
-        }
-
-        fn offset_from_local_date(&self, local: &NaiveDate) -> MappedLocalTime<FixedOffset> {
-            self.offset_from_local_datetime(&local.and_hms_opt(12, 0, 0).expect("noon"))
-        }
-
-        fn offset_from_local_datetime(
-            &self,
-            local: &NaiveDateTime,
-        ) -> MappedLocalTime<FixedOffset> {
-            let (winter, summer) = (east(), FixedOffset::east_opt(7200).expect("two hours"));
-            let (spring, autumn) = (Rome::change(3, 29), Rome::change(10, 25));
-            let hours = TimeDelta::hours;
-            if *local <= spring + hours(1) || *local > autumn + hours(2) {
-                MappedLocalTime::Single(winter)
-            } else if *local < spring + hours(2) {
-                MappedLocalTime::None
-            } else if *local < autumn + hours(1) {
-                MappedLocalTime::Single(summer)
-            } else {
-                MappedLocalTime::Ambiguous(summer, winter)
-            }
-        }
-
-        fn offset_from_utc_date(&self, utc: &NaiveDate) -> FixedOffset {
-            self.offset_from_utc_datetime(&utc.and_hms_opt(12, 0, 0).expect("noon"))
-        }
-
-        fn offset_from_utc_datetime(&self, utc: &NaiveDateTime) -> FixedOffset {
-            let summer = *utc >= Rome::change(3, 29) && *utc < Rome::change(10, 25);
-            FixedOffset::east_opt(if summer { 7200 } else { 3600 }).expect("its offset")
-        }
+    /// The policy gives an instant as a date and a time in UTC.
+    fn since_1970(utc: DateTime) -> i64 {
+        let micros = utc
+            .duration_since(date(1970, 1, 1).at(0, 0, 0, 0))
+            .as_micros();
+        i64::try_from(micros).expect("an instant of a test")
     }
 
     /// The policy's reader, an hour east of UTC.
     pub fn policy(text: &str) -> Option<i64> {
-        policy::instant(text, &east()).map(|at| at.timestamp_micros())
+        policy::instant(text, &east()).map(since_1970)
     }
 
     /// The policy's reader, in central European time.
     pub fn policy_in_rome(text: &str) -> Option<i64> {
-        policy::instant(text, &Rome).map(|at| at.timestamp_micros())
+        policy::instant(text, &rome()).map(since_1970)
     }
 
     /// `--until` at `now`, as its file keeps it.
@@ -104,7 +67,7 @@ mod library {
     }
 
     pub fn until_in_rome(text: &str, now: i64) -> Option<String> {
-        policy::until(text, at(now), &Rome)
+        policy::until(text, at(now), &rome())
             .ok()
             .map(policy::utc_seconds)
     }
@@ -113,11 +76,11 @@ mod library {
     pub fn comment(text: &str) -> Option<(i64, i32)> {
         let read = comment::parse_instant(text).ok()?;
         assert_eq!(
-            parse_ts(text).map(|at| at.timestamp_micros()),
-            Some(read.timestamp_micros()),
+            parse_ts(text),
+            Some(read.timestamp()),
             "the moviola reads {text:?} as the comments do"
         );
-        Some((read.timestamp_micros(), read.offset().local_minus_utc()))
+        Some((read.timestamp().as_microsecond(), read.offset().seconds()))
     }
 
     /// The checks' reader, as the day in Rome.
@@ -129,17 +92,17 @@ mod library {
     pub fn clock(text: &str) -> Option<(i64, String)> {
         let now = Now::of("NOW", Some(text.to_owned())).ok()?;
         assert!(now.fixed);
-        Some((now.utc().timestamp_micros(), now.today().to_string()))
+        Some((now.utc().as_microsecond(), now.today().to_string()))
     }
 
     /// Whether the brief and the console read the last round of `folder`: both find it stale at `now`, long after.
     pub fn last_round(folder: &std::path::Path, now: i64) -> (bool, bool) {
-        let now = at(now).fixed_offset();
+        let now = at(now).to_zoned(TimeZone::UTC);
         (
-            console::brief_controller(folder, now, now.date_naive())
+            console::brief_controller(folder, &now, now.date())
                 .expect("something to say")
                 .stale,
-            console::controller_warnings(folder, now)
+            console::controller_warnings(folder, &now)
                 .expect("something to say")
                 .stale,
         )
@@ -147,17 +110,17 @@ mod library {
 
     /// The local date and time the schedule sees at an instant.
     pub fn local(secs: f64) -> Option<String> {
-        system_local(secs).map(|local| local.format("%Y-%m-%dT%H:%M:%S").to_string())
+        system_local(secs).map(|local| local.strftime("%Y-%m-%dT%H:%M:%S").to_string())
     }
 
     pub fn note(opened: i64) -> (String, Option<i64>) {
         let name = note_name(at(opened));
-        let read = note_minute(&name).map(|at| at.timestamp_micros());
+        let read = note_of(&name);
         (name, read)
     }
 
     pub fn note_of(name: &str) -> Option<i64> {
-        note_minute(name).map(|at| at.timestamp_micros())
+        note_minute(name).map(|at| at.as_microsecond())
     }
 
     /// A project's start as the chat gives it, from a note and from a week ago, and as serde writes it.
@@ -195,7 +158,7 @@ mod library {
         let kept = value["t"].take();
         value["t"] = text.into();
         let read = serde_json::from_value::<WakeAttempt>(value).ok();
-        (kept, read.map(|attempt| attempt.t.timestamp_micros()))
+        (kept, read.map(|attempt| attempt.t.as_microsecond()))
     }
 
     /// A deadline of `minutes` from `started`, judged at `now`.

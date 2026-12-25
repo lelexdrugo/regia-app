@@ -10,6 +10,7 @@ use std::path::{Path, PathBuf};
 use std::thread;
 use std::time::{Duration, Instant};
 
+use regia_core::time::Zone;
 use regia_exec::{
     AbsolutePath, Args, Detached, Effort, Launch, Limits, ModelId, Pin, Search, Text, claude,
     codex, secret_shaped,
@@ -700,7 +701,7 @@ impl Files {
         let failed = |path: &Path, error: std::io::Error| {
             LaunchError::before(format!("cannot write {}: {error}", path.display()))
         };
-        let stamp = chrono::Local::now().format("%Y%m%d-%H%M%S").to_string();
+        let stamp = Zone::System.now().strftime("%Y%m%d-%H%M%S").to_string();
         for n in 1..1000 {
             let name = if n == 1 {
                 stamp.clone()

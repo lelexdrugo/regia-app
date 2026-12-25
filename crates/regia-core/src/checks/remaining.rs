@@ -6,7 +6,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use chrono::NaiveDate;
+use jiff::civil::Date;
 
 use super::{
     CheckId, Finding, clean, collapse_spaces, files, found, pattern, python_int, references,
@@ -14,6 +14,7 @@ use super::{
 };
 use crate::model::IssueState;
 use crate::pystr;
+use crate::time;
 
 /// What the check reads of an issue, open or closed.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -294,8 +295,8 @@ pub fn classify_destination(destination: &str) -> Destination {
     Destination::Invalid
 }
 
-fn date_of(text: &str) -> Option<NaiveDate> {
-    NaiveDate::parse_from_str(text, "%Y-%m-%d").ok()
+fn date_of(text: &str) -> Option<Date> {
+    time::date(text, "%Y-%m-%d")
 }
 
 /// `None` if the destination holds, else why (cases 3 to 7). `line_date` is the date of the
@@ -334,11 +335,11 @@ fn destination_problem(
     let line = (line_date > "0001").then(|| date_of(line_date)).flatten();
     match (closed, line) {
         (Some(closed), Some(line))
-            if (line - closed).num_days() >= words().closed_destination_days =>
+            if i64::from((line - closed).get_days()) >= words().closed_destination_days =>
         {
             let (closed, line) = (
-                closed.format("%d/%m").to_string(),
-                line.format("%d/%m").to_string(),
+                closed.strftime("%d/%m").to_string(),
+                line.strftime("%d/%m").to_string(),
             );
             Some(why(
                 "destination_stale",
@@ -412,7 +413,7 @@ pub fn remaining_unreconciled(
             let closed = rome_date(issue.closed_at.as_deref()).map(|date| {
                 why(
                     "remaining_closed_on",
-                    &[("date", &date.format("%d/%m").to_string())],
+                    &[("date", &date.strftime("%d/%m").to_string())],
                 )
             });
             let reason = why(

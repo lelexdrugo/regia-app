@@ -5,7 +5,7 @@
 
 use std::time::Instant;
 
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use regia_core::{ClosedIssue, IssueState, RawComment, RecentComments, TrackerError};
 use serde::Deserialize;
 use serde_json::json;
@@ -212,10 +212,10 @@ pub(crate) fn closed(
 impl GhTracker {
     pub(crate) fn read_recent_comments(
         &self,
-        since: DateTime<Utc>,
+        since: Timestamp,
     ) -> Result<Vec<RecentComments>, TrackerError> {
         // The window's start as the prototype writes it: seconds, in UTC.
-        let since = json!(since.format("%Y-%m-%dT%H:%M:%SZ").to_string());
+        let since = json!(since.strftime("%Y-%m-%dT%H:%M:%SZ").to_string());
         recent(|after| self.graphql_with(RECENT_COMMENTS_QUERY, &[("since", since.clone())], after))
     }
 
@@ -233,11 +233,11 @@ impl GhTracker {
     pub fn recent_comments_of_label(
         &self,
         label: &str,
-        since: DateTime<Utc>,
+        since: Timestamp,
         until: Instant,
     ) -> Result<Vec<LabelComments>, TrackerError> {
         // The window's start as the prototype writes it: seconds, in UTC.
-        let since = json!(since.format("%Y-%m-%dT%H:%M:%SZ").to_string());
+        let since = json!(since.strftime("%Y-%m-%dT%H:%M:%SZ").to_string());
         let data: LabelData = self.graphql_within(
             RECENT_OF_LABEL_QUERY,
             &[("e", json!(label)), ("s", since)],

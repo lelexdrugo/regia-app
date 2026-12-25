@@ -13,7 +13,8 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, SystemTime};
 
-use chrono::{DateTime, NaiveDateTime};
+use jiff::civil::DateTime;
+use jiff::tz::Offset;
 use regia_agents::{Dry, ProbeConsent, WakeUp};
 use regia_controller::engine::native::{StoreLock, StoreSignals};
 use regia_controller::engine::{
@@ -23,6 +24,7 @@ use regia_controller::engine::{
 use regia_controller::schedule::{
     ChatSurface, ClosedTasks, Maintenance, Operations, Source, StoreSchedule,
 };
+use regia_core::time::from_micros;
 use regia_store::{Clock as _, Holder, ManualClock, ProjectId, Store, Ttl, WallTime, work_folder};
 use serde_json::{Value, json};
 
@@ -36,9 +38,9 @@ fn instant(day: u32, hour: u32) -> WallTime {
     WallTime::parse_iso(&format!("2026-11-{day:02}T{hour:02}:00:00Z")).unwrap()
 }
 
-fn utc_local(secs: f64) -> Option<NaiveDateTime> {
+fn utc_local(secs: f64) -> Option<DateTime> {
     let at = WallTime::from_unix_secs_f64(secs)?;
-    DateTime::from_timestamp_micros(at.unix_micros()).map(|utc| utc.naive_utc())
+    Some(Offset::UTC.to_datetime(from_micros(at.unix_micros())))
 }
 
 struct Idle;

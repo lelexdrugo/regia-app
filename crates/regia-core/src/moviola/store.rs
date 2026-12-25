@@ -23,7 +23,7 @@ use std::fs;
 use std::io::{ErrorKind, Write};
 use std::path::{Path, PathBuf};
 
-use chrono::{DateTime, Duration, Utc};
+use jiff::{SignedDuration, Timestamp};
 use sha2::{Digest, Sha256};
 
 use super::MoviolaError;
@@ -140,9 +140,9 @@ fn month(start: &str) -> String {
 }
 
 /// `_taglio`: the instant past which a record is kept, as text.
-fn cut(now: DateTime<Utc>) -> String {
-    (now - Duration::days(format().store.retention_days))
-        .format(INSTANT)
+fn cut(now: Timestamp) -> String {
+    (now - SignedDuration::from_hours(24 * format().store.retention_days))
+        .strftime(INSTANT)
         .to_string()
 }
 
@@ -315,7 +315,7 @@ impl ActivityStore {
         project: &str,
         task: i128,
         records: &[&Object],
-        now: DateTime<Utc>,
+        now: Timestamp,
     ) -> Result<(), MoviolaError> {
         let store = &format().store;
         let mut consolidated = self.consolidated()?;
@@ -327,7 +327,7 @@ impl ActivityStore {
         entry.insert(store.fingerprint.clone(), Json::Str(fingerprint));
         entry.insert(
             store.stamp.clone(),
-            Json::Str(now.format(INSTANT).to_string()),
+            Json::Str(now.strftime(INSTANT).to_string()),
         );
         consolidated.insert(format!("{project}#{task}"), Json::Object(entry));
         let text = format!("{}\n", pyjson::dumps_sorted(&Json::Object(consolidated)));
@@ -401,7 +401,7 @@ impl ActivityStore {
         &self,
         records: &[Object],
         remove: &[String],
-        now: DateTime<Utc>,
+        now: Timestamp,
     ) -> Result<Upserted, MoviolaError> {
         let mut existing = self.read()?;
         let consolidated = self.consolidated()?;
@@ -458,7 +458,7 @@ impl ActivityStore {
 
     /// Removes the records past the retention (`pota`), as consolidation allows: a record of a task goes only when
     /// the task's fingerprint is the one consolidated and every record of the task is past the cut.
-    pub fn prune(&self, now: DateTime<Utc>) -> Result<Pruned, MoviolaError> {
+    pub fn prune(&self, now: Timestamp) -> Result<Pruned, MoviolaError> {
         let mut existing = self.read()?;
         let consolidated = self.consolidated()?;
         let cut = cut(now);
@@ -564,9 +564,7 @@ mod tests {
     fn the_month_is_the_first_seven_characters_and_the_cut_is_ninety_days_back() {
         assert_eq!(month("2026-10-14T10:00:00Z"), "2026-10");
         assert_eq!(month("abc"), "abc");
-        let now = DateTime::parse_from_rfc3339("2026-10-19T00:00:00Z")
-            .unwrap()
-            .with_timezone(&Utc);
+        let now = "2026-10-19T00:00:00Z".parse::<Timestamp>().unwrap();
         assert_eq!(cut(now), "2026-07-21T00:00:00Z");
     }
 }

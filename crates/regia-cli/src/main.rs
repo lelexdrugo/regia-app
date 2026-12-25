@@ -329,8 +329,10 @@ fn run(cli: Cli, catalog: &Catalog) -> Result<ExitCode, String> {
             if args.json {
                 print_json(&serde_json::to_value(&reading).map_err(|error| error.to_string())?)?;
             } else {
-                let now = clock::Clock::read()?.now.with_timezone(&chrono::Utc);
-                for line in budget_text::lines(&reading, now, &chrono::Local, catalog) {
+                let now = clock::Clock::read()?.now.timestamp();
+                for line in
+                    budget_text::lines(&reading, now, &regia_core::time::Zone::System, catalog)
+                {
                     println!("{line}");
                 }
             }

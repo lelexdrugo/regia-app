@@ -403,9 +403,7 @@ fn done_today_reads_the_journal_of_the_day() {
     let paper = Paper::with([gate.clone(), proposal.clone()]);
     let dir = folder("today");
     let clock = Arc::new(Mutex::new(
-        chrono::DateTime::parse_from_rfc3339("2026-12-21T12:00:00Z")
-            .unwrap()
-            .with_timezone(&chrono::Utc),
+        "2026-12-21T12:00:00Z".parse::<jiff::Timestamp>().unwrap(),
     ));
     let now = Arc::clone(&clock);
     let decisions = Decisions::new(
@@ -421,7 +419,7 @@ fn done_today_reads_the_journal_of_the_day() {
         &catalog(),
         &said,
     );
-    *clock.lock().unwrap() += chrono::Duration::days(1);
+    *clock.lock().unwrap() += jiff::SignedDuration::from_hours(24);
     decisions.decide(
         &request(&gate, decision::Verdict::Answer, Some("B")),
         no.as_ref(),

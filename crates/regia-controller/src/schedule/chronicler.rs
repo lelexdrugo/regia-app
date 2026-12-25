@@ -20,8 +20,9 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use regia_agents::{LaunchRequest, LaunchSurface};
+use regia_core::time::from_micros;
 use regia_exec::{Effort, ModelId};
 use regia_identity::{BIN_NAME, PRODUCT_NAME};
 use regia_store::WallTime;
@@ -56,14 +57,14 @@ pub trait Moviola: Send + Sync {
     /// # Errors
     ///
     /// When the moviola cannot tell.
-    fn due(&self, project: &str, folder: Option<&Path>, now: DateTime<Utc>) -> Result<Due, String>;
+    fn due(&self, project: &str, folder: Option<&Path>, now: Timestamp) -> Result<Due, String>;
 
     /// The facts of `project` since its last milestone, as pointers.
     ///
     /// # Errors
     ///
     /// When the moviola cannot gather them.
-    fn collect(&self, project: &str, folder: &Path, now: DateTime<Utc>) -> Result<Value, String>;
+    fn collect(&self, project: &str, folder: &Path, now: Timestamp) -> Result<Value, String>;
 }
 
 /// The active projects: those whose Objective is neither done nor discarded, by id, with their folder as the
@@ -448,9 +449,9 @@ struct ProjectDay<'a> {
     home: Option<&'a Path>,
 }
 
-fn utc(secs: f64) -> Result<DateTime<Utc>, Stop> {
+fn utc(secs: f64) -> Result<Timestamp, Stop> {
     WallTime::from_unix_secs_f64(secs)
-        .and_then(|at| DateTime::from_timestamp_micros(at.unix_micros()))
+        .map(|at| from_micros(at.unix_micros()))
         .ok_or_else(|| Stop::Failed(format!("no instant for {secs}")))
 }
 

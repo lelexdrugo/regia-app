@@ -24,6 +24,7 @@ use jiff::civil::DateTime;
 use jiff::tz::TimeZone;
 use jiff::{Span, Timestamp, Zoned};
 use regex::Regex;
+use regia_core::time;
 use serde_json::{Map, Value};
 
 use crate::{AgentService, Env, ServiceId, children, claude_slug};
@@ -167,15 +168,7 @@ pub type LocalOffset = fn(f64) -> Option<i32>;
 /// This machine's offset at `at`.
 #[must_use]
 pub fn system_offset(at: f64) -> Option<i32> {
-    use chrono::{Offset as _, TimeZone as _};
-    let micros = seconds_to_micros(at)?;
-    let utc = chrono::DateTime::from_timestamp_micros(micros)?;
-    Some(
-        chrono::Local
-            .offset_from_utc_datetime(&utc.naive_utc())
-            .fix()
-            .local_minus_utc(),
-    )
+    Some(time::Zone::System.offset(instant(at)?).seconds())
 }
 
 /// How a transcript is read: at `now`, with the grace of a resume under way and the machine's offset.
@@ -204,31 +197,29 @@ fn seconds_to_micros(at: f64) -> Option<i64> {
     (micros.is_finite() && micros.abs() < 9.0e18).then_some(micros as i64)
 }
 
+fn instant(at: f64) -> Option<Timestamp> {
+    Timestamp::from_microsecond(seconds_to_micros(at)?).ok()
+}
+
 /// An instant as the prototype writes it: UTC, to the second, the second truncated.
 #[must_use]
 pub fn iso(at: f64) -> Option<String> {
-    let micros = seconds_to_micros(at)?;
-    let utc = chrono::DateTime::from_timestamp_micros(micros)?;
-    Some(utc.format("%Y-%m-%dT%H:%M:%SZ").to_string())
+    Some(instant(at)?.strftime("%Y-%m-%dT%H:%M:%SZ").to_string())
 }
 
 /// The seconds of an ISO instant (`...Z` included); a naive one is local time, as Python reads it.
 #[must_use]
 pub fn epoch(value: Option<&Value>) -> Option<f64> {
     let text = value?.as_str()?;
-    let at = match chrono::DateTime::parse_from_rfc3339(text) {
-        Ok(at) => at.with_timezone(&chrono::Utc),
-        Err(_) => {
-            use chrono::TimeZone as _;
-            let naive = chrono::NaiveDateTime::parse_from_str(text, "%Y-%m-%dT%H:%M:%S%.f").ok()?;
-            chrono::Local
-                .from_local_datetime(&naive)
-                .earliest()?
-                .with_timezone(&chrono::Utc)
+    let at = match time::rfc3339(text) {
+        Some(at) => at.timestamp(),
+        None => {
+            let local = time::datetime(text, "%Y-%m-%dT%H:%M:%S%.f")?;
+            time::at(local, time::Zone::System.offset_of_local(local)?)
         }
     };
     #[allow(clippy::cast_precision_loss)]
-    Some(at.timestamp_micros() as f64 / 1e6)
+    Some(at.as_microsecond() as f64 / 1e6)
 }
 
 /// A number of seconds, or of milliseconds past 10¹¹, as some fields carry them; nothing else, not a boolean.
@@ -314,9 +305,7 @@ pub fn reset_from_text(text: &str, reference: Option<f64>) -> Option<TextReset> 
         .name("minute")
         .map_or(Some(0), |minute| minute.as_str().parse::<u32>().ok())?;
     let (hour, minute) = (i8::try_from(hour).ok()?, i8::try_from(minute).ok()?);
-    let now = Timestamp::from_microsecond(seconds_to_micros(reference)?)
-        .ok()?
-        .to_zoned(zone.clone());
+    let now = instant(reference)?.to_zoned(zone.clone());
     let at = |year: i16, month: i8, day: i8| -> Option<Zoned> {
         DateTime::new(year, month, day, hour, minute, 0, 0)
             .ok()?

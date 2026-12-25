@@ -6,11 +6,14 @@
 
 use std::sync::OnceLock;
 
-use chrono::{DateTime, FixedOffset, NaiveDate, NaiveTime, TimeZone};
+use jiff::Zoned;
+use jiff::civil::{Date, Time};
+use jiff::tz::{Offset, TimeZone};
 use regex::Regex;
 use serde::{Deserialize, Serialize};
 
 use crate::pystr;
+use crate::time;
 use crate::tracker::RawComment;
 
 #[derive(Deserialize)]
@@ -287,14 +290,11 @@ pub fn summary_line(body: &str) -> String {
 }
 
 /// The comments of an issue, oldest first, from `since` on, that instant included. A worker's is shortened.
-pub fn comments(
-    raw: Vec<RawComment>,
-    since: Option<DateTime<FixedOffset>>,
-) -> Result<Vec<Comment>, InstantError> {
+pub fn comments(raw: Vec<RawComment>, since: Option<Zoned>) -> Result<Vec<Comment>, InstantError> {
     let mut out = Vec::new();
     for comment in raw {
-        if let Some(since) = since
-            && parse_instant(&comment.created_at)? < since
+        if let Some(since) = &since
+            && parse_instant(&comment.created_at)? < *since
         {
             continue;
         }
@@ -324,13 +324,13 @@ pub struct InstantError(pub String);
 /// An ISO 8601 instant as the prototype reads one (`_istante`): a date, or a date and a time after one
 /// character, with or without an offset; `Z` is `+00:00`, and without an offset it is UTC. The prototype's
 /// reader takes some forms this does not: the basic ones with no separators, and week dates.
-pub fn parse_instant(text: &str) -> Result<DateTime<FixedOffset>, InstantError> {
+pub fn parse_instant(text: &str) -> Result<Zoned, InstantError> {
     let error = || InstantError(text.to_owned());
     let written = pystr::strip(text).replace('Z', "+00:00");
     let digits = |part: &str| !part.is_empty() && part.bytes().all(|byte| byte.is_ascii_digit());
     let number = |part: &str| {
         if digits(part) {
-            part.parse::<u32>().ok()
+            part.parse::<i8>().ok()
         } else {
             None
         }
@@ -346,26 +346,24 @@ pub fn parse_instant(text: &str) -> Result<DateTime<FixedOffset>, InstantError> 
     {
         return Err(error());
     }
-    let date = NaiveDate::from_ymd_opt(
+    let date = Date::new(
         year.parse().map_err(|_| error())?,
         number(month).ok_or_else(error)?,
         number(day).ok_or_else(error)?,
     )
-    .ok_or_else(error)?;
+    .map_err(|_| error())?;
     let mut rest = written[10..].chars();
     if rest.next().is_none() {
-        return Ok(FixedOffset::east_opt(0)
-            .expect("UTC")
-            .from_utc_datetime(&date.and_time(NaiveTime::MIN)));
+        return Ok(time::at(date.at(0, 0, 0, 0), Offset::UTC).to_zoned(TimeZone::UTC));
     }
     let rest = rest.as_str();
-    let (time, offset) = match rest.find(['+', '-']) {
+    let (clock, offset) = match rest.find(['+', '-']) {
         Some(at) => (&rest[..at], Some(&rest[at..])),
         None => (rest, None),
     };
-    let (clock, fraction) = time
+    let (clock, fraction) = clock
         .split_once(['.', ','])
-        .map_or((time, None), |(clock, fraction)| (clock, Some(fraction)));
+        .map_or((clock, None), |(clock, fraction)| (clock, Some(fraction)));
     let parts: Vec<&str> = clock.split(':').collect();
     if parts.is_empty()
         || parts.len() > 3
@@ -383,17 +381,17 @@ pub fn parse_instant(text: &str) -> Result<DateTime<FixedOffset>, InstantError> 
                 .chain(std::iter::repeat('0'))
                 .take(9)
                 .collect();
-            padded.parse::<u32>().map_err(|_| error())?
+            padded.parse::<i32>().map_err(|_| error())?
         }
         Some(_) => return Err(error()),
     };
-    let time = NaiveTime::from_hms_nano_opt(
+    let clock = Time::new(
         field(0).ok_or_else(error)?,
         field(1).ok_or_else(error)?,
         field(2).ok_or_else(error)?,
         nanos,
     )
-    .ok_or_else(error)?;
+    .map_err(|_| error())?;
     let seconds = match offset {
         None => 0,
         Some(offset) => {
@@ -412,7 +410,7 @@ pub fn parse_instant(text: &str) -> Result<DateTime<FixedOffset>, InstantError> 
             }
             let values: Option<Vec<i32>> = parts
                 .iter()
-                .map(|part| number(part).and_then(|value| i32::try_from(value).ok()))
+                .map(|part| number(part).map(i32::from))
                 .collect();
             let values = values.ok_or_else(error)?;
             sign * (values[0] * 3600
@@ -420,10 +418,8 @@ pub fn parse_instant(text: &str) -> Result<DateTime<FixedOffset>, InstantError> 
                 + values.get(2).copied().unwrap_or(0))
         }
     };
-    let zone = FixedOffset::east_opt(seconds).ok_or_else(error)?;
-    zone.from_local_datetime(&date.and_time(time))
-        .single()
-        .ok_or_else(error)
+    let offset = time::east(seconds).ok_or_else(error)?;
+    Ok(time::at(date.to_datetime(clock), offset).to_zoned(TimeZone::fixed(offset)))
 }
 
 #[cfg(test)]
@@ -495,7 +491,7 @@ mod tests {
 
     #[test]
     fn instants_read_as_the_prototype_reads_them() {
-        let utc = |text: &str| parse_instant(text).map(|instant| instant.to_rfc3339());
+        let utc = |text: &str| parse_instant(text).map(|instant| time::with_offset(&instant));
         assert_eq!(
             utc("2026-11-03T01:04:00Z").unwrap(),
             "2026-11-03T01:04:00+00:00"

@@ -105,8 +105,8 @@ impl Resumer for Never {
 
 fn stamp(at: f64) -> String {
     #[allow(clippy::cast_possible_truncation)]
-    let utc = chrono::DateTime::from_timestamp_micros((at * 1e6) as i64).unwrap();
-    utc.format("%Y-%m-%dT%H:%M:%S.000Z").to_string()
+    let utc = jiff::Timestamp::from_microsecond((at * 1e6) as i64).unwrap();
+    utc.strftime("%Y-%m-%dT%H:%M:%S.000Z").to_string()
 }
 
 /// The test of conformance of Acceptance 2: `da-riprendere.json` written by the Rust appears in the Python brief.

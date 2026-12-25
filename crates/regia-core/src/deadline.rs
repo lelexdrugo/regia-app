@@ -4,7 +4,7 @@
 //! the same job again, which may still be running: it takes what the job's log already holds and
 //! falls back as its role says. The core has no clock: the caller passes the time.
 
-use chrono::{DateTime, TimeDelta, Utc};
+use jiff::{SignedDuration, Timestamp};
 
 /// What a job has done so far, as the caller sees it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -25,7 +25,7 @@ pub enum FallbackReason {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Verdict {
     /// Within the deadline: look again later, at most this much later.
-    Wait { remaining: TimeDelta },
+    Wait { remaining: SignedDuration },
     /// Its result is there, even if it came late: use it.
     Done,
     /// Do not wait any longer, and do not launch the same job again.
@@ -35,29 +35,32 @@ pub enum Verdict {
 /// When a job started, and how long it may take.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Deadline {
-    started: DateTime<Utc>,
-    limit: TimeDelta,
+    started: Timestamp,
+    limit: SignedDuration,
 }
 
 impl Deadline {
-    pub fn minutes(started: DateTime<Utc>, minutes: u32) -> Deadline {
+    pub fn minutes(started: Timestamp, minutes: u32) -> Deadline {
         Deadline {
             started,
-            limit: TimeDelta::minutes(i64::from(minutes)),
+            limit: SignedDuration::from_mins(i64::from(minutes)),
         }
     }
 
-    pub fn started(&self) -> DateTime<Utc> {
+    pub fn started(&self) -> Timestamp {
         self.started
     }
 
-    pub fn expires_at(&self) -> DateTime<Utc> {
-        self.started + self.limit
+    pub fn expires_at(&self) -> Timestamp {
+        // A limit of thousands of years ends with the calendar.
+        self.started
+            .checked_add(self.limit)
+            .unwrap_or(Timestamp::MAX)
     }
 
     /// What the caller does at `now`. A clock set back makes the wait longer, never the fallback
     /// earlier.
-    pub fn judge(&self, now: DateTime<Utc>, state: JobState) -> Verdict {
+    pub fn judge(&self, now: Timestamp, state: JobState) -> Verdict {
         match state {
             JobState::EndedWithResult => Verdict::Done,
             JobState::EndedWithoutResult => Verdict::FallBack(FallbackReason::NoResult),
@@ -65,7 +68,7 @@ impl Deadline {
                 Verdict::FallBack(FallbackReason::DeadlinePassed)
             }
             JobState::Running => Verdict::Wait {
-                remaining: self.expires_at() - now,
+                remaining: self.expires_at().duration_since(now),
             },
         }
     }
@@ -75,11 +78,8 @@ impl Deadline {
 mod tests {
     use super::*;
 
-    fn at(minutes: i64) -> DateTime<Utc> {
-        DateTime::parse_from_rfc3339("2026-11-10T12:00:00Z")
-            .unwrap()
-            .with_timezone(&Utc)
-            + TimeDelta::minutes(minutes)
+    fn at(minutes: i64) -> Timestamp {
+        "2026-11-10T12:00:00Z".parse::<Timestamp>().unwrap() + SignedDuration::from_mins(minutes)
     }
 
     /// The protocol's rule for a review by another model, with its 20 minutes.
@@ -90,7 +90,7 @@ mod tests {
         assert_eq!(
             review.judge(at(5), JobState::Running),
             Verdict::Wait {
-                remaining: TimeDelta::minutes(15)
+                remaining: SignedDuration::from_mins(15)
             }
         );
         assert_eq!(
@@ -122,7 +122,7 @@ mod tests {
         assert_eq!(
             job.judge(at(-10), JobState::Running),
             Verdict::Wait {
-                remaining: TimeDelta::minutes(30)
+                remaining: SignedDuration::from_mins(30)
             }
         );
         assert_eq!(

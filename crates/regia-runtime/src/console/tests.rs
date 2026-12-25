@@ -3,6 +3,7 @@
 
 use std::sync::atomic::AtomicBool;
 
+use regia_core::time;
 use regia_store::{Holder, Ttl};
 use serde_json::json;
 
@@ -318,8 +319,8 @@ fn the_log_reads_as_rounds_with_the_format_s_names() {
     );
 }
 
-fn at_noon(day: &str) -> chrono::DateTime<chrono::FixedOffset> {
-    chrono::DateTime::parse_from_rfc3339(&format!("{day}T12:00:00+00:00")).unwrap()
+fn at_noon(day: &str) -> jiff::Zoned {
+    time::rfc3339(&format!("{day}T12:00:00+00:00")).unwrap()
 }
 
 /// The prototype's `avvisi_controller`: the alarm once raised, the operations of today only, every session to
@@ -328,7 +329,7 @@ fn at_noon(day: &str) -> chrono::DateTime<chrono::FixedOffset> {
 fn the_state_file_says_what_the_brief_says() {
     let folder = folder("console-status");
     assert_eq!(
-        controller_warnings(&folder, at_noon("2026-12-16")),
+        controller_warnings(&folder, &at_noon("2026-12-16")),
         None,
         "nothing to read, nothing to say"
     );
@@ -373,7 +374,7 @@ fn the_state_file_says_what_the_brief_says() {
     )
     .unwrap();
 
-    let warnings = controller_warnings(&folder, at_noon("2026-12-16")).unwrap();
+    let warnings = controller_warnings(&folder, &at_noon("2026-12-16")).unwrap();
     assert_eq!(
         warnings.budget,
         Some(UnknownBudget {
@@ -400,8 +401,8 @@ fn the_state_file_says_what_the_brief_says() {
     );
     let brief = brief_controller(
         &folder,
-        at_noon("2026-12-16"),
-        chrono::NaiveDate::from_ymd_opt(2026, 12, 16).unwrap(),
+        &at_noon("2026-12-16"),
+        jiff::civil::date(2026, 12, 16),
     )
     .unwrap();
     assert_eq!(
@@ -420,11 +421,11 @@ fn the_state_file_says_what_the_brief_says() {
         warnings.stale,
         "an hour later than three intervals of 900 s"
     );
-    let early = chrono::DateTime::parse_from_rfc3339("2026-12-16T11:30:00+00:00").unwrap();
-    assert!(!controller_warnings(&folder, early).unwrap().stale);
+    let early = time::rfc3339("2026-12-16T11:30:00+00:00").unwrap();
+    assert!(!controller_warnings(&folder, &early).unwrap().stale);
     fs::write(folder.join(c("resident.status")), status(false).to_string()).unwrap();
     assert_eq!(
-        controller_warnings(&folder, at_noon("2026-12-16"))
+        controller_warnings(&folder, &at_noon("2026-12-16"))
             .unwrap()
             .budget,
         None,

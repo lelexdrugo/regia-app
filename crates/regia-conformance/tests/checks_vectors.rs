@@ -25,7 +25,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use regia_conformance::workspace_root;
 use regia_core::checks::{
     self, AbsoluteInputs, CommentedIssue, Destination, Dispatch, DossierHarness, HarnessInputs,
@@ -82,10 +82,12 @@ fn text(value: &Value) -> Option<String> {
     value.as_str().map(str::to_owned)
 }
 
-fn instant(value: &Value) -> DateTime<Utc> {
-    DateTime::parse_from_rfc3339(value["$datetime"].as_str().expect("a $datetime"))
+fn instant(value: &Value) -> Timestamp {
+    value["$datetime"]
+        .as_str()
+        .expect("a $datetime")
+        .parse()
         .unwrap()
-        .with_timezone(&Utc)
 }
 
 fn numbers(value: &Value) -> BTreeSet<u64> {
@@ -436,7 +438,7 @@ fn port(name: &str, args: &Value, file: &str, index: usize) -> Value {
             let values: serde_json::Map<String, Value> = values.by_key().into_iter().map(|(key, value)| (key.to_owned(), json!(value))).collect();
             json!([values, reason])
         }
-        "data_roma" => checks::rome_date(args["s"].as_str()).map_or(Value::Null, |date| json!({"$date": date.format("%Y-%m-%d").to_string()})),
+        "data_roma" => checks::rome_date(args["s"].as_str()).map_or(Value::Null, |date| json!({"$date": date.strftime("%Y-%m-%d").to_string()})),
         "harness_dossier" => {
             let paths = existing(&args["esiste"]);
             let exists = |path: &str| paths.contains(path);

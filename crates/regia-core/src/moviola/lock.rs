@@ -41,7 +41,7 @@ impl WriteLock {
                     let holder = format!(
                         "{} {}\n",
                         std::process::id(),
-                        chrono::Utc::now().format("%Y-%m-%dT%H:%M:%SZ")
+                        jiff::Timestamp::now().strftime("%Y-%m-%dT%H:%M:%SZ")
                     );
                     let _ = file.write_all(holder.as_bytes());
                     return Ok(WriteLock {

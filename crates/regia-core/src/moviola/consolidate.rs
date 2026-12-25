@@ -29,7 +29,7 @@ use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use regex::Regex;
 
 use super::MoviolaError;
@@ -674,7 +674,7 @@ pub fn consolidate(
     project: &str,
     folder: &Path,
     store: &ActivityStore,
-    now: DateTime<Utc>,
+    now: Timestamp,
 ) -> Result<Consolidated, MoviolaError> {
     let keys = &format().record;
     let read = store.read()?;

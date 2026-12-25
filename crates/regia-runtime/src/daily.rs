@@ -9,7 +9,7 @@ use std::fs;
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
 
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use regia_core::daily::{
     self, Applied, Choice, GOAL_ROOM, InBrief, Left, NoteInput, ProjectSince, ProjectStory,
     QueueItem, Reply, ReportLine, since_of,
@@ -47,7 +47,7 @@ pub enum Unread {
 pub struct DailyRead {
     pub brief: Brief,
     /// The instant the dailies opened: its UTC minute names the note (§1.1, §7).
-    pub opened: DateTime<Utc>,
+    pub opened: Timestamp,
     /// The regia's home, where the notes are: none when it is not known.
     pub home: Option<PathBuf>,
     /// The newest note, by name: the start of the projects it covers.
@@ -154,7 +154,7 @@ pub fn compose(
     git: &dyn ProjectGit,
     home: Option<&Path>,
     options: &BriefOptions,
-    now: DateTime<Utc>,
+    now: Timestamp,
 ) -> Result<DailyRead, BriefError> {
     let mut issues: Vec<(Task, String)> = Vec::with_capacity(raw.len());
     for mut issue in raw {
@@ -262,7 +262,7 @@ pub fn compose(
 
 /// The dailies of this machine, read now: the configuration, `gh`, the regia's home and the dossiers' git. The brief's
 /// day follows `REGIA_TODAY`, as `load_brief`'s.
-pub fn read_dailies(now: DateTime<Utc>) -> Result<DailyRead, BriefError> {
+pub fn read_dailies(now: Timestamp) -> Result<DailyRead, BriefError> {
     let mut options = BriefOptions::default();
     let name = env_var("TODAY");
     if let Ok(value) = std::env::var(&name) {

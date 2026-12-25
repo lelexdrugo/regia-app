@@ -30,11 +30,11 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
-use chrono::DateTime;
 use regia_agents::{
     LaunchError, LaunchRequest, LaunchSurface, ProbeConsent, Receipt, SurfaceKind, WakeAttempt,
     WakeOutcome, WakeUp,
 };
+use regia_core::time::from_micros;
 use regia_store::{Clock, Holder, LockView, ProjectId, Store, Ttl, WallTime};
 use serde_json::{Map, Value, json};
 
@@ -399,7 +399,7 @@ impl Earlier {
                 .get(&w.t)
                 .and_then(Value::as_str)
                 .and_then(WallTime::parse_iso)
-                .and_then(|at| DateTime::from_timestamp_micros(at.unix_micros()))
+                .map(|at| from_micros(at.unix_micros()))
         {
             let text = |key: &str| wake.get(key).and_then(Value::as_str).map(str::to_owned);
             let flag = |key: &str| wake.get(key).and_then(Value::as_bool).unwrap_or(false);
@@ -836,7 +836,7 @@ mod tests {
         let wake = earlier.wake.unwrap();
         assert_eq!(
             (
-                wake.t.to_rfc3339(),
+                wake.t.strftime("%Y-%m-%dT%H:%M:%S+00:00").to_string(),
                 wake.outcome.fake,
                 wake.outcome.error.as_deref()
             ),

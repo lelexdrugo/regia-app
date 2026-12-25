@@ -104,7 +104,7 @@ windows-sys = { version = "0.61", features = [
 ] }
 
 [dev-dependencies]
-chrono.workspace = true
+jiff.workspace = true
 proptest = { version = "1", default-features = false, features = ["std"] }
 # The controller's tick, in process, for its cases and the traces of #436 (#467).
 regia-agents.workspace = true

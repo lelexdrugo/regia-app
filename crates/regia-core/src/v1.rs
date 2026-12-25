@@ -977,8 +977,7 @@ mod tests {
         let vocabulary = vocabulary();
         let mut issue = raw(None);
         issue.body = format!("```yaml\n{}: 2026-11-05\n```\n", vocabulary.body.due_key);
-        let expected =
-            chrono::NaiveDate::from_ymd_opt(2026, 11, 5).map(crate::model::DueDate::Date);
+        let expected = Some(crate::model::DueDate::Date(jiff::civil::date(2026, 11, 5)));
         assert_eq!(binding.resolve(issue).unwrap().due, expected);
         let mut placeholder = raw(None);
         placeholder.body = format!(

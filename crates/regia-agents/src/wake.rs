@@ -9,7 +9,7 @@
 //! the wake-up never starts, whatever the round says. The token's expiry around it is read by the
 //! probes too ([`crate::UsageProbes::wake`]), so a refusal reads nothing there either.
 
-use chrono::{DateTime, TimeDelta, Utc};
+use jiff::{SignedDuration, Timestamp};
 use serde::{Deserialize, Serialize};
 
 use crate::ProbeConsent;
@@ -66,7 +66,7 @@ impl WakeOutcome {
 /// holds across restarts.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct WakeAttempt {
-    pub t: DateTime<Utc>,
+    pub t: Timestamp,
     #[serde(flatten)]
     pub outcome: WakeOutcome,
 }
@@ -82,7 +82,7 @@ pub struct WakeUp {
 impl WakeUp {
     /// At most one wake-up an hour, counted from the last attempt, whether it worked or not: a
     /// wake-up that does not help is not repeated at every round.
-    pub const INTERVAL: TimeDelta = TimeDelta::hours(1);
+    pub const INTERVAL: SignedDuration = SignedDuration::from_hours(1);
 
     pub fn new(consent: ProbeConsent) -> WakeUp {
         WakeUp {
@@ -113,13 +113,13 @@ impl WakeUp {
     /// Whether a round at `now` wakes the token. `budget_unknown`: the round asked for the budget,
     /// because work is waiting, and the probe could not tell it. A clock set back before the last
     /// attempt does not hold the next one back.
-    pub fn due(&self, budget_unknown: bool, now: DateTime<Utc>) -> bool {
+    pub fn due(&self, budget_unknown: bool, now: Timestamp) -> bool {
         if self.consent == ProbeConsent::Refused || self.off || !budget_unknown {
             return false;
         }
         self.last.as_ref().is_none_or(|last| {
-            let since = now - last.t;
-            since < TimeDelta::zero() || since >= WakeUp::INTERVAL
+            let since = now.duration_since(last.t);
+            since.is_negative() || since >= WakeUp::INTERVAL
         })
     }
 
@@ -128,7 +128,7 @@ impl WakeUp {
     pub fn round(
         &mut self,
         budget_unknown: bool,
-        now: DateTime<Utc>,
+        now: Timestamp,
         wake: impl FnOnce() -> WakeOutcome,
     ) -> Option<&WakeAttempt> {
         if !self.due(budget_unknown, now) {
@@ -150,11 +150,8 @@ mod tests {
 
     use super::*;
 
-    fn at(minutes: i64) -> DateTime<Utc> {
-        DateTime::parse_from_rfc3339("2026-10-23T00:30:00Z")
-            .unwrap()
-            .with_timezone(&Utc)
-            + TimeDelta::minutes(minutes)
+    fn at(minutes: i64) -> Timestamp {
+        "2026-10-23T00:30:00Z".parse::<Timestamp>().unwrap() + SignedDuration::from_mins(minutes)
     }
 
     fn renewed() -> WakeOutcome {

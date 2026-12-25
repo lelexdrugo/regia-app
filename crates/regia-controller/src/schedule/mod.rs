@@ -40,8 +40,10 @@ mod words;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use chrono::{Datelike, Days, NaiveDate, NaiveDateTime, Timelike};
+use jiff::civil::{Date, DateTime};
+use jiff::{SignedDuration, Span};
 use regia_agents::{LaunchError, LaunchRequest, LaunchSurface, ServiceId, SurfaceKind};
+use regia_core::time::{self, Zone, from_micros};
 use regia_exec::{Effort, ModelId};
 use regia_store::{CursorName, Fenced, Holder, ProjectId, Store, WallTime};
 use serde_json::{Map, Value, json};
@@ -293,10 +295,9 @@ impl ScheduleState for StoreSchedule {
 
 /// An instant in the machine's local time, as the prototype counts the day: `datetime.fromtimestamp(t)`.
 #[must_use]
-pub fn system_local(secs: f64) -> Option<NaiveDateTime> {
+pub fn system_local(secs: f64) -> Option<DateTime> {
     let at = WallTime::from_unix_secs_f64(secs)?;
-    let utc = chrono::DateTime::from_timestamp_micros(at.unix_micros())?;
-    Some(utc.with_timezone(&chrono::Local).naive_local())
+    Some(Zone::System.local(from_micros(at.unix_micros())))
 }
 
 /// The agent of a chat when its operation names none: the step's, by the `replanning` role.
@@ -317,7 +318,7 @@ impl Default for ChatAgent {
     }
 }
 
-type Local = Arc<dyn Fn(f64) -> Option<NaiveDateTime> + Send + Sync>;
+type Local = Arc<dyn Fn(f64) -> Option<DateTime> + Send + Sync>;
 
 /// The hook of the scheduled operations: [`Operations::new`], then the tick runs it before its precheck.
 pub struct Operations {
@@ -334,12 +335,16 @@ pub struct Operations {
     status: Map<String, Value>,
 }
 
+/// The day of the week, from 0 for a Monday.
+fn weekday(day: Date) -> u32 {
+    u32::from(day.weekday().to_monday_zero_offset().unsigned_abs())
+}
+
 /// The UTC minute of an instant, as the closing files of the dailies are named: `AAAA-MM-GG-HHMM`.
 #[must_use]
 pub fn stamp_utc(text: &str) -> Option<String> {
-    let at = WallTime::parse_iso(text)?;
-    let utc = chrono::DateTime::from_timestamp_micros(at.unix_micros())?;
-    Some(utc.format("%Y-%m-%d-%H%M").to_string())
+    let at = WallTime::parse_iso(text)?.to_iso_seconds();
+    Some(format!("{}-{}{}", &at[..10], &at[11..13], &at[14..16]))
 }
 
 /// A closing file's name: `AAAA-MM-GG-HHMM` and the extension.
@@ -488,7 +493,7 @@ impl Operations {
     #[must_use]
     pub fn with_local(
         mut self,
-        local: impl Fn(f64) -> Option<NaiveDateTime> + Send + Sync + 'static,
+        local: impl Fn(f64) -> Option<DateTime> + Send + Sync + 'static,
     ) -> Operations {
         self.local = Arc::new(local);
         self
@@ -591,7 +596,11 @@ impl Operations {
         let local = (self.local)(now)
             .ok_or_else(|| Stop::Failed(format!("no local time for the instant {now}")))?;
         let today = local.date();
-        let day_text = |day: NaiveDate| day.format("%Y-%m-%d").to_string();
+        let clock = (
+            u32::from(local.hour().unsigned_abs()),
+            u32::from(local.minute().unsigned_abs()),
+        );
+        let day_text = |day: Date| day.strftime("%Y-%m-%d").to_string();
         let today_text = day_text(today);
         let mut state = self.state.operations()?;
         let started = self.state.started_by_hand()?;
@@ -611,10 +620,10 @@ impl Operations {
             // The days missed since the last day counted, at most the lookback: those of the schedule that were not
             // done, by the schedule or by hand, are skipped.
             let counted = text_of(entry.get(&e.counted))
-                .and_then(|day| NaiveDate::parse_from_str(day, "%Y-%m-%d").ok())
+                .and_then(|day| time::date(day, "%Y-%m-%d"))
                 .unwrap_or(today);
-            let lookback = Days::new(u64::try_from(w.lookback_days).unwrap_or(0));
-            let first = counted.max(today.checked_sub_days(lookback).unwrap_or(today));
+            let lookback = SignedDuration::from_hours(24 * w.lookback_days.max(0));
+            let first = counted.max(today.checked_sub(lookback).unwrap_or(today));
             let done = [
                 text_of(entry.get(&e.day)).map(str::to_owned),
                 if dailies {
@@ -624,13 +633,9 @@ impl Operations {
                 },
             ];
             let missed: Vec<String> = first
-                .iter_days()
+                .series(Span::new().days(1))
                 .take_while(|day| *day < today)
-                .filter(|day| {
-                    operation
-                        .days
-                        .contains(&day.weekday().num_days_from_monday())
-                })
+                .filter(|day| operation.days.contains(&weekday(*day)))
                 .map(day_text)
                 .filter(|day| !done.iter().flatten().any(|done| done == day))
                 .collect();
@@ -654,10 +659,7 @@ impl Operations {
                 entry.insert(e.counted.clone(), json!(today_text));
                 changed = true;
             }
-            let due = operation
-                .days
-                .contains(&today.weekday().num_days_from_monday())
-                && (local.hour(), local.minute()) >= operation.hour;
+            let due = operation.days.contains(&weekday(today)) && clock >= operation.hour;
             if !due {
                 state.insert(name.to_owned(), Value::Object(entry));
                 continue;

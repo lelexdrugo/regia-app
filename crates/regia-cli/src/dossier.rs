@@ -4,7 +4,6 @@
 
 use std::cell::OnceCell;
 
-use chrono::Utc;
 use clap::Parser;
 use regia_git::{Checkpoint, DossierSync, GitDate, Outcome};
 use regia_runtime::project_folder;
@@ -94,7 +93,7 @@ pub(crate) fn checkpoint(args: &[String]) -> Result<u8, String> {
     let message = format!(
         "{}: checkpoint {}",
         args.project,
-        clock.now.with_timezone(&Utc).format("%Y-%m-%dT%H:%M:%SZ")
+        clock.now.timestamp().strftime("%Y-%m-%dT%H:%M:%SZ")
     );
     let dossier = sync(
         &ProjectFolder::new(&args.project, args.folder.as_deref()),

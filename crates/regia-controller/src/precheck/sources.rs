@@ -12,12 +12,13 @@ use std::sync::{Arc, Condvar, Mutex, PoisonError, mpsc};
 use std::thread;
 use std::time::{Duration, Instant, UNIX_EPOCH};
 
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use regia_agents::{
     Env, Https, Platform, ProbeConsent, Settings, UsageProbes, WorkerBeat, WorkerThresholds,
     running_workers,
 };
 use regia_core::policy::{file_path, local_file_name, read_local};
+use regia_core::time::{Zone, from_micros};
 use regia_core::{
     Policy, RawComment, Registry, Tracker, TrackerBinding, TrackerConfigV1, project_label_prefix,
 };
@@ -302,9 +303,9 @@ fn compact_warning(warning: Warning) -> DossierWarning {
     }
 }
 
-/// An instant of the store's clock for the policy's override, which reads its expiry in chrono.
-fn utc(at: WallTime) -> DateTime<Utc> {
-    DateTime::from_timestamp_micros(at.unix_micros()).unwrap_or_default()
+/// An instant of the store's clock for the policy's override, which compares its expiry with a [`Timestamp`].
+fn utc(at: WallTime) -> Timestamp {
+    from_micros(at.unix_micros())
 }
 
 /// A lease's task as a number, when it is one: `3.0` is `3`, as Python's `in` finds it.
@@ -586,9 +587,7 @@ impl LiveSources {
         if budget <= 0.0 {
             return (None, "skipped", detail([("budget_s", json!(budget))]));
         }
-        let Some(since) = DateTime::<Utc>::from_timestamp_micros(since.unix_micros()) else {
-            return (None, "failed", detail([("budget_s", json!(budget))]));
-        };
+        let since = utc(since);
         let label = format!("{}{project}", project_label_prefix());
         let begun = Instant::now();
         let until = begun + Duration::from_secs_f64(budget);
@@ -863,7 +862,7 @@ impl LiveSources {
         file.with_local(read_local(
             read_state_file(folder, local_file_name()),
             utc(self.now()),
-            &chrono::Local,
+            &Zone::System,
         ))
     }
 

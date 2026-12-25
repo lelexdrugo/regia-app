@@ -168,7 +168,7 @@ fn a_new_expiry_alone_keeps_the_other_values_of_the_override() {
     // The view gives the end as an instant in UTC, which the webview shows in this computer's time.
     let until = local_after.until.unwrap();
     assert!(
-        until.ends_with('Z') && chrono::DateTime::parse_from_rfc3339(&until).is_ok(),
+        until.ends_with('Z') && regia_core::time::rfc3339(&until).is_some(),
         "{until}"
     );
 

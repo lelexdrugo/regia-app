@@ -266,7 +266,9 @@ pub struct ControllerHost {
 
 /// The system's clock, to the second, in UTC.
 fn utc_now() -> String {
-    chrono::Utc::now().format("%Y-%m-%dT%H:%M:%SZ").to_string()
+    jiff::Timestamp::now()
+        .strftime("%Y-%m-%dT%H:%M:%SZ")
+        .to_string()
 }
 
 fn read_prefs(dir: Option<&PathBuf>) -> Prefs {

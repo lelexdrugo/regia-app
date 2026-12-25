@@ -18,7 +18,8 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime};
 
-use chrono::{DateTime, NaiveDateTime};
+use jiff::civil::DateTime;
+use jiff::tz::Offset;
 use regia_agents::{
     ChatHost, Dry, Env, Known, LaunchError, LaunchRequest, LaunchSurface, Messenger, OrcaWorkers,
     ProbeConsent, Receipt, StatusMessage, SurfaceKind, WakeOutcome, WakeUp, claude_slug,
@@ -35,6 +36,7 @@ use regia_controller::resume::{
     OptIn, Resume, ResumeReceipt, Resumer, Settings, app_sender, read_opt_in, release, releases,
 };
 use regia_controller::schedule::{ChatAgent, ChatSurface, Operations, Source, StoreSchedule};
+use regia_core::time::from_micros;
 use regia_exec::{Pin, Program};
 use regia_i18n::{Catalog, Language};
 use regia_store::{
@@ -72,8 +74,8 @@ fn iso(at: f64) -> String {
 
 fn stamp(at: f64) -> String {
     #[allow(clippy::cast_possible_truncation)]
-    let utc = DateTime::from_timestamp_micros((at * 1e6) as i64).unwrap();
-    utc.format("%Y-%m-%dT%H:%M:%S.000Z").to_string()
+    let utc = jiff::Timestamp::from_microsecond((at * 1e6) as i64).unwrap();
+    utc.strftime("%Y-%m-%dT%H:%M:%S.000Z").to_string()
 }
 
 fn user(at: f64, text: &str, sid: &str, entrypoint: &str) -> Value {
@@ -1459,9 +1461,9 @@ impl LaunchSurface for FakeChat {
     }
 }
 
-fn utc_local(secs: f64) -> Option<NaiveDateTime> {
+fn utc_local(secs: f64) -> Option<DateTime> {
     let at = WallTime::from_unix_secs_f64(secs)?;
-    DateTime::from_timestamp_micros(at.unix_micros()).map(|utc| utc.naive_utc())
+    Some(Offset::UTC.to_datetime(from_micros(at.unix_micros())))
 }
 
 fn utc_secs(text: &str) -> f64 {

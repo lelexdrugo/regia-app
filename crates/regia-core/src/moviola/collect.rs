@@ -18,7 +18,7 @@ use std::io::ErrorKind;
 use std::path::Path;
 use std::sync::OnceLock;
 
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use regex::Regex;
 use serde::Serialize;
 
@@ -136,7 +136,7 @@ pub enum CollectError {
 pub(crate) struct Start {
     pub since: SinceFrom,
     pub value: Option<String>,
-    pub at: Option<DateTime<Utc>>,
+    pub at: Option<Timestamp>,
     pub milestone: Option<String>,
 }
 
@@ -281,7 +281,7 @@ fn decisions(folder: &Path, day: Option<&str>) -> Result<Vec<DecisionFact>, Movi
 
 /// `commit_dal`: the commits of `log` (`git log --format=%H%x09%cI`) after `since`, oldest first, the last
 /// [`COMMIT_LIMIT`], and how many were cut. No log, no commits.
-pub fn commits_since(log: Option<&str>, since: Option<DateTime<Utc>>) -> Commits {
+pub fn commits_since(log: Option<&str>, since: Option<Timestamp>) -> Commits {
     let Some(log) = log else {
         return Commits {
             list: Vec::new(),
@@ -295,7 +295,7 @@ pub fn commits_since(log: Option<&str>, since: Option<DateTime<Utc>>) -> Commits
             let at = parse_ts(when)?;
             since.is_none_or(|since| at > since).then(|| CommitFact {
                 hash: hash.to_owned(),
-                ts: at.format(INSTANT).to_string(),
+                ts: at.strftime(INSTANT).to_string(),
             })
         })
         .collect();
@@ -327,7 +327,7 @@ pub(crate) fn by_number(issues: &[Object]) -> Result<Vec<&Object>, MoviolaError>
 }
 
 /// An issue's last update, read as the prototype's `parse_ts` reads it.
-pub(crate) fn updated(issue: &Object) -> Option<DateTime<Utc>> {
+pub(crate) fn updated(issue: &Object) -> Option<Timestamp> {
     issue
         .value(&format().issue.updated)
         .as_str()
@@ -341,15 +341,15 @@ pub fn collect(
     folder: &Path,
     since: Option<&str>,
     issues: &[Object],
-    now: DateTime<Utc>,
+    now: Timestamp,
     links: &LinkSettings,
     git: &dyn ProjectGit,
 ) -> Result<Facts, CollectError> {
     let format = format();
     let milestones = milestones(folder)?;
     let start = resolve_since(since, &milestones)?;
-    let day = start.at.map(|at| at.format("%Y-%m-%d").to_string());
-    let ts = start.at.map(|at| at.format(INSTANT).to_string());
+    let day = start.at.map(|at| at.strftime("%Y-%m-%d").to_string());
+    let ts = start.at.map(|at| at.strftime(INSTANT).to_string());
 
     let keys = &format.issue;
     let (mut closed, mut changed) = (Vec::new(), Vec::new());
@@ -375,7 +375,7 @@ pub fn collect(
             number,
             url,
             status: issue.value(&keys.status).clone(),
-            updated: at.format(INSTANT).to_string(),
+            updated: at.strftime(INSTANT).to_string(),
             objective: issue.value(&keys.objective).truthy(),
             parent: issue.value(&keys.subs).truthy(),
         };
@@ -467,7 +467,7 @@ pub fn collect(
             value: start.value,
             ts,
         },
-        until: now.format(INSTANT).to_string(),
+        until: now.strftime(INSTANT).to_string(),
         last_milestone: last,
         issues: Issues { closed, changed },
         reports,

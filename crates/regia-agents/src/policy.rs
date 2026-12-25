@@ -290,7 +290,7 @@ impl Assignment {
 
     /// The core's guard for a job of this role that started at `started`, when the role has a
     /// deadline. It is the same for every service and surface; past it the caller takes `fallback`.
-    pub fn deadline(&self, started: chrono::DateTime<chrono::Utc>) -> Option<regia_core::Deadline> {
+    pub fn deadline(&self, started: jiff::Timestamp) -> Option<regia_core::Deadline> {
         self.deadline_minutes
             .map(|minutes| regia_core::Deadline::minutes(started, minutes))
     }
@@ -599,17 +599,15 @@ mod tests {
     #[test]
     fn past_the_review_deadline_the_fallback_takes_over() {
         use regia_core::{FallbackReason, JobState, Verdict};
-        let started = chrono::DateTime::parse_from_rfc3339("2026-11-10T12:00:00Z")
-            .unwrap()
-            .to_utc();
+        let started = "2026-11-10T12:00:00Z".parse::<jiff::Timestamp>().unwrap();
         for text in ["", "services = [\"claude\"]\n"] {
             let review = policy(text).assign(Role::AdversarialReview, None);
             let deadline = review.deadline(started).expect("the review has a deadline");
             assert_eq!(
                 deadline.expires_at(),
-                started + chrono::TimeDelta::minutes(20)
+                started + jiff::SignedDuration::from_mins(20)
             );
-            let late = started + chrono::TimeDelta::minutes(21);
+            let late = started + jiff::SignedDuration::from_mins(21);
             assert_eq!(
                 deadline.judge(late, JobState::Running),
                 Verdict::FallBack(FallbackReason::DeadlinePassed)

@@ -14,9 +14,9 @@ corpus = []
 ts = ["dep:ts-rs"]
 
 [dependencies]
-chrono.workspace = true
 # The checks' patterns are Python's, with lookaround (`conformita.md` §9.3 of the dossier): the `regex` crate has none.
 fancy-regex = "0.19"
+jiff.workspace = true
 pulldown-cmark.workspace = true
 regex.workspace = true
 serde.workspace = true

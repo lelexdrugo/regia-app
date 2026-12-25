@@ -619,13 +619,11 @@ impl Fixture {
     /// Its transcript is synthetic, with the shape of a real one, in the run's own folder. A live round wakes it with
     /// the resume's message. Its key in the registry.
     fn stopped_app_step(&self) -> String {
-        let now = chrono::DateTime::parse_from_rfc3339(FIXTURE_NOW)
-            .unwrap()
-            .timestamp();
+        let now = FIXTURE_NOW.parse::<jiff::Timestamp>().unwrap().as_second();
         let stamp = |at: i64| {
-            chrono::DateTime::from_timestamp(at, 0)
+            jiff::Timestamp::from_second(at)
                 .unwrap()
-                .format("%Y-%m-%dT%H:%M:%S.000Z")
+                .strftime("%Y-%m-%dT%H:%M:%S.000Z")
                 .to_string()
         };
         let (limit_at, resets) = (now - 3600, now - 600);

@@ -15,7 +15,7 @@
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, PoisonError};
 
-use chrono::NaiveDateTime;
+use jiff::civil::DateTime;
 use regia_store::{CursorName, ProjectId, Store};
 use serde_json::{Map, Value, json};
 
@@ -91,7 +91,7 @@ pub struct Start<'a> {
     pub home: Option<&'a Path>,
     /// The closing files, in place of the chat's folder's.
     pub closings: Option<&'a Path>,
-    pub local: &'a dyn Fn(f64) -> Option<NaiveDateTime>,
+    pub local: &'a dyn Fn(f64) -> Option<DateTime>,
     pub now: f64,
 }
 
@@ -238,7 +238,7 @@ pub fn start_dailies(start: &Start<'_>, force: bool) -> Result<Started, StartErr
     let day = (start.local)(now)
         .ok_or_else(|| StartError::State(format!("no local time for the instant {now}")))?
         .date()
-        .format("%Y-%m-%d")
+        .strftime("%Y-%m-%d")
         .to_string();
     let t = iso(now);
     let lock = reserved()?;

@@ -599,7 +599,7 @@ pub fn feed(
     host: &ControllerHost,
     reads: &ConsoleReads,
     cursor: Option<u32>,
-    now: chrono::DateTime<chrono::FixedOffset>,
+    now: &jiff::Zoned,
     refused: &[regia_runtime::programs::Refused],
 ) -> Result<ConsoleFeedView, String> {
     let folder: PathBuf = host.folder()?;
@@ -678,7 +678,7 @@ pub fn get_console_feed(
         &host,
         &reads,
         cursor,
-        chrono::Local::now().fixed_offset(),
+        &regia_core::time::Zone::System.now(),
         &programs.refused(),
     )
 }

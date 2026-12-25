@@ -8,7 +8,7 @@
 
 use std::collections::BTreeMap;
 
-use chrono::NaiveDate;
+use jiff::civil::Date;
 use serde::ser::SerializeMap;
 use serde::{Serialize, Serializer};
 use serde_json::{Map, Value};
@@ -17,6 +17,7 @@ use crate::checks::Finding;
 use crate::due::{DueMark, IgnoredDue, with_due_dates};
 use crate::graph::{GraphOrder, Metrics, graph_order};
 use crate::model::{DueDate, Status, Task};
+use crate::time::Zone;
 use crate::v1::TrackerBinding;
 
 /// The per-project key for tasks with no status.
@@ -280,11 +281,11 @@ pub struct BriefOptions {
     /// fixtures are recorded on a fixed day, and `live-check` runs without it), and this field.
     ///
     /// **Declared difference from the prototype (#435/V6, #559):** the prototype's Python takes the zone from
-    /// the `TZ` variable, which on Windows chrono ignores. With `TZ` set to a zone other than the system's, the
+    /// the `TZ` variable, which Windows ignores and [`Zone::System`] with it. With `TZ` set to a zone other than the system's, the
     /// two can count from different days between local midnights, and a due date of that day reads as due
     /// today on one and overdue or due soon on the other. No test can show it: a day from the real clock
     /// against fixtures of a fixed one gives the same brief in every zone.
-    pub today: Option<NaiveDate>,
+    pub today: Option<Date>,
 }
 
 fn ordered(mut tasks: Vec<Task>, graph: &GraphOrder) -> Vec<BriefTask> {
@@ -305,9 +306,7 @@ fn ordered(mut tasks: Vec<Task>, graph: &GraphOrder) -> Vec<BriefTask> {
 /// `tasks` are all the open issues: the scope filters the sections, not the graph. The sections of the local
 /// machine are empty: `regia-runtime` reads them.
 pub fn build_brief(tasks: Vec<Task>, binding: &TrackerBinding, options: &BriefOptions) -> Brief {
-    let today = options
-        .today
-        .unwrap_or_else(|| chrono::Local::now().date_naive());
+    let today = options.today.unwrap_or_else(|| Zone::System.now().date());
     let graph = graph_order(&tasks);
     // An empty name scopes nothing and counts nowhere, as in the prototype.
     let scope = options

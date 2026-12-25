@@ -2,14 +2,16 @@
 //! clock dates the dossier's commits and stands the state's clock still at its instant (#442/V3), so a run
 //! at the fixtures' instant writes what the prototype wrote at it.
 
-use chrono::{DateTime, FixedOffset, Utc};
+use jiff::tz::TimeZone;
+use jiff::{Timestamp, Zoned};
+use regia_core::time::{self, Zone};
 use regia_git::GitDate;
 use regia_identity::env_var;
 use regia_store::{ManualClock, Store, WallTime};
 
 #[derive(Debug)]
 pub(crate) struct Clock {
-    pub(crate) now: DateTime<FixedOffset>,
+    pub(crate) now: Zoned,
     fixed: bool,
 }
 
@@ -23,13 +25,13 @@ impl Clock {
 
     pub(crate) fn of(name: &str, value: Option<String>) -> Result<Clock, String> {
         match value.filter(|value| !value.is_empty()) {
-            Some(value) => DateTime::parse_from_rfc3339(&value)
+            Some(value) => time::rfc3339(&value)
                 .map(|now| Clock { now, fixed: true })
-                .map_err(|_| {
+                .ok_or_else(|| {
                     format!("{name} is `{value}`, not an ISO 8601 instant with its offset")
                 }),
             None => Ok(Clock {
-                now: Utc::now().fixed_offset(),
+                now: Timestamp::now().to_zoned(TimeZone::UTC),
                 fixed: false,
             }),
         }
@@ -37,11 +39,11 @@ impl Clock {
 
     /// Today: the instant's own day when the clock is fixed, otherwise the machine's day in its zone, as the prototype
     /// dates what it reads (#444).
-    pub(crate) fn today(&self) -> chrono::NaiveDate {
+    pub(crate) fn today(&self) -> jiff::civil::Date {
         if self.fixed {
-            self.now.date_naive()
+            self.now.date()
         } else {
-            chrono::Local::now().date_naive()
+            Zone::System.now().date()
         }
     }
 
@@ -53,8 +55,12 @@ impl Clock {
     /// With the clock fixed, a commit is made at its instant, so it has the same id on every run;
     /// otherwise git dates it, as the user's own git would.
     pub(crate) fn commit_date(&self) -> Option<GitDate> {
-        self.fixed
-            .then(|| GitDate::new(self.now.timestamp(), self.now.offset().local_minus_utc()))
+        self.fixed.then(|| {
+            GitDate::new(
+                self.now.timestamp().as_second(),
+                self.now.offset().seconds(),
+            )
+        })
     }
 
     /// The machine's state database, on this clock: fixed, the state's clock stands still at its instant
@@ -69,10 +75,10 @@ impl Clock {
 
     /// The clock's instant, as the state writes its dates.
     pub(crate) fn wall(&self) -> Result<WallTime, String> {
-        WallTime::from_unix_micros(self.now.timestamp_micros()).ok_or_else(|| {
+        WallTime::from_unix_micros(self.now.timestamp().as_microsecond()).ok_or_else(|| {
             format!(
                 "{} is out of the range of the state's dates",
-                self.now.to_rfc3339()
+                time::with_offset(&self.now)
             )
         })
     }
@@ -90,8 +96,8 @@ mod tests {
         assert_eq!(
             fixed
                 .now
-                .with_timezone(&Utc)
-                .format("%Y-%m-%dT%H:%M:%SZ")
+                .timestamp()
+                .strftime("%Y-%m-%dT%H:%M:%SZ")
                 .to_string(),
             "2026-01-10T09:00:00Z"
         );

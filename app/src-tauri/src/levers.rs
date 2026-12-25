@@ -16,6 +16,7 @@
 use std::path::Path;
 use std::sync::Arc;
 
+use regia_core::time::Zone;
 use regia_core::{Lever, LeverValue, LocalStatus, Origin, Policy};
 use regia_i18n::{Arg, Catalog};
 use regia_runtime::agents::{Jobs, PrincipalError, candidates, jobs, jobs_with, set_principal_in};
@@ -210,12 +211,8 @@ impl PolicyView {
                 .until
                 .as_ref()
                 .and_then(serde_json::Value::as_str)
-                .and_then(|until| regia_core::policy::instant(until, &chrono::Local))
-                .map(|at| {
-                    at.with_timezone(&chrono::Utc)
-                        .format("%Y-%m-%dT%H:%M:%SZ")
-                        .to_string()
-                }),
+                .and_then(|until| regia_core::policy::instant(until, &Zone::System))
+                .map(|at| at.strftime("%Y-%m-%dT%H:%M:%SZ").to_string()),
             note: local
                 .note
                 .as_ref()
@@ -389,7 +386,7 @@ impl BudgetChange {
 /// Where the levers are read and written: this machine's, a smoke run's, a test's.
 pub trait LeversSource: Send + Sync {
     /// The policy's sources: the dossier's file, the state folder and the clock.
-    fn policy(&self) -> Result<PolicySources<chrono::Local>, String>;
+    fn policy(&self) -> Result<PolicySources, String>;
     /// The quota with `consent`: without it, nothing is read and nothing is asked.
     fn budget(&self, consent: ProbeConsent) -> Result<Reading, String>;
     fn projects(&self) -> Result<Vec<ProjectLevers>, String>;
@@ -408,7 +405,7 @@ pub struct MachineLevers;
 
 #[cfg(not(any(test, feature = "smoke")))]
 impl LeversSource for MachineLevers {
-    fn policy(&self) -> Result<PolicySources<chrono::Local>, String> {
+    fn policy(&self) -> Result<PolicySources, String> {
         PolicySources::of_this_machine()
     }
 
@@ -447,7 +444,7 @@ pub struct UnwiredLevers {
 
 #[cfg(any(test, feature = "smoke"))]
 impl LeversSource for UnwiredLevers {
-    fn policy(&self) -> Result<PolicySources<chrono::Local>, String> {
+    fn policy(&self) -> Result<PolicySources, String> {
         let folder = self
             .folder
             .clone()
@@ -455,8 +452,8 @@ impl LeversSource for UnwiredLevers {
         Ok(PolicySources {
             file: None,
             folder,
-            now: chrono::Utc::now(),
-            zone: chrono::Local,
+            now: jiff::Timestamp::now(),
+            zone: Zone::System,
         })
     }
 

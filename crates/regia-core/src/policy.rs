@@ -14,7 +14,9 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::OnceLock;
 
-use chrono::{DateTime, Duration, FixedOffset, NaiveDate, NaiveDateTime, NaiveTime, TimeZone, Utc};
+use jiff::civil::{DateTime, Time};
+use jiff::tz::Offset;
+use jiff::{SignedDuration, Timestamp};
 use serde::Deserialize;
 use serde::de::{Deserializer, MapAccess, SeqAccess, Visitor};
 use serde_json::{Map, Value, json};
@@ -22,6 +24,7 @@ use serde_json::{Map, Value, json};
 use crate::checks::ThresholdValues;
 use crate::model::{Status, Task};
 use crate::pystr;
+use crate::time::{self, Zone};
 use crate::tracker::{StatusHistory, TrackerError};
 use crate::v1::TrackerBinding;
 
@@ -91,8 +94,8 @@ pub fn local_file_name() -> &'static str {
 }
 
 /// The window of the cap on new Proposals.
-pub fn week() -> Duration {
-    Duration::days(7)
+pub fn week() -> SignedDuration {
+    SignedDuration::from_hours(24 * 7)
 }
 
 /// Why a file, a value or an argument of the policy is refused. The names in it are the files' own.
@@ -1122,17 +1125,11 @@ pub fn parse_pairs(pairs: &[String]) -> Result<Values, PolicyError> {
 
 /// An instant as Python's `datetime.fromisoformat` reads the common forms: a date, alone or with a time
 /// after any one separator, with seconds, fractions and an offset (`Z`, `+01`, `+0100`, `+01:00`) or none.
-fn iso_instant(text: &str) -> Option<(NaiveDateTime, Option<FixedOffset>)> {
+fn iso_instant(text: &str) -> Option<(DateTime, Option<Offset>)> {
     let (date, rest) = if text.len() >= 10 && text.as_bytes().get(4) == Some(&b'-') {
-        (
-            NaiveDate::parse_from_str(text.get(..10)?, "%Y-%m-%d").ok()?,
-            text.get(10..)?,
-        )
+        (time::date(text.get(..10)?, "%Y-%m-%d")?, text.get(10..)?)
     } else {
-        (
-            NaiveDate::parse_from_str(text.get(..8)?, "%Y%m%d").ok()?,
-            text.get(8..)?,
-        )
+        (time::date(text.get(..8)?, "%Y%m%d")?, text.get(8..)?)
     };
     if !text
         .get(..date_len(text))?
@@ -1143,19 +1140,19 @@ fn iso_instant(text: &str) -> Option<(NaiveDateTime, Option<FixedOffset>)> {
     }
     let mut chars = rest.chars();
     let Some(_separator) = chars.next() else {
-        return Some((date.and_time(NaiveTime::MIN), None));
+        return Some((date.at(0, 0, 0, 0), None));
     };
     let rest = chars.as_str();
-    let (time, offset) = match rest.find(['+', '-', 'Z']) {
+    let (clock, offset) = match rest.find(['+', '-', 'Z']) {
         Some(at) => (&rest[..at], Some(&rest[at..])),
         None => (rest, None),
     };
-    let time = iso_time(time)?;
+    let clock = iso_time(clock)?;
     let offset = match offset {
         Some(text) => Some(iso_offset(text)?),
         None => None,
     };
-    Some((date.and_time(time), offset))
+    Some((date.to_datetime(clock), offset))
 }
 
 fn date_len(text: &str) -> usize {
@@ -1172,7 +1169,7 @@ fn digits_value(text: &str) -> Option<u32> {
         .flatten()
 }
 
-fn iso_time(text: &str) -> Option<NaiveTime> {
+fn iso_time(text: &str) -> Option<Time> {
     let (clock, fraction) = text
         .split_once(['.', ','])
         .map_or((text, None), |(clock, fraction)| (clock, Some(fraction)));
@@ -1188,10 +1185,11 @@ fn iso_time(text: &str) -> Option<NaiveTime> {
     if parts.is_empty() || parts.len() > 3 || parts.iter().any(|part| part.len() != 2) {
         return None;
     }
+    let two = |value: u32| i8::try_from(value).ok();
     let hour = digits_value(parts[0])?;
     let minute = parts.get(1).map_or(Some(0), |part| digits_value(part))?;
     let second = parts.get(2).map_or(Some(0), |part| digits_value(part))?;
-    let micro = match fraction {
+    let micros: i32 = match fraction {
         None => 0,
         Some(fraction) if parts.len() == 3 && digits_value(fraction).is_some() => {
             let six: String = fraction
@@ -1203,12 +1201,12 @@ fn iso_time(text: &str) -> Option<NaiveTime> {
         }
         Some(_) => return None,
     };
-    NaiveTime::from_hms_micro_opt(hour, minute, second, micro)
+    Time::new(two(hour)?, two(minute)?, two(second)?, micros * 1000).ok()
 }
 
-fn iso_offset(text: &str) -> Option<FixedOffset> {
+fn iso_offset(text: &str) -> Option<Offset> {
     if text == "Z" {
-        return FixedOffset::east_opt(0);
+        return Some(Offset::UTC);
     }
     let sign = match text.as_bytes().first()? {
         b'+' => 1,
@@ -1218,42 +1216,40 @@ fn iso_offset(text: &str) -> Option<FixedOffset> {
     let body = text.get(1..)?.replace(':', "");
     let (hours, minutes) = match body.len() {
         2 => (digits_value(&body)?, 0),
-        4 => (digits_value(&body[..2])?, digits_value(&body[2..])?),
+        4 => (digits_value(body.get(..2)?)?, digits_value(body.get(2..)?)?),
         _ => return None,
     };
     if hours > 23 || minutes > 59 {
         return None;
     }
-    FixedOffset::east_opt(sign * i32::try_from(hours * 3600 + minutes * 60).ok()?)
+    time::east(sign * i32::try_from(hours * 3600 + minutes * 60).ok()?)
 }
 
 /// The prototype's `_istante`: an instant of the file, `Z` read as `+00:00`; one with no offset is in
 /// `zone`. `None` when it does not read.
-pub fn instant<Tz: TimeZone>(text: &str, zone: &Tz) -> Option<DateTime<Utc>> {
-    let (naive, offset) = iso_instant(&text.replace('Z', "+00:00"))?;
-    match offset {
-        Some(offset) => offset
-            .from_local_datetime(&naive)
-            .single()
-            .map(|at| at.with_timezone(&Utc)),
-        None => zone
-            .from_local_datetime(&naive)
-            .earliest()
-            .map(|at| at.with_timezone(&Utc)),
-    }
+///
+/// In UTC, as a date and a time: a [`Timestamp`] ends a day before `9999-12-31` does, which `--until` takes.
+pub fn instant(text: &str, zone: &Zone) -> Option<DateTime> {
+    let (local, offset) = iso_instant(&text.replace('Z', "+00:00"))?;
+    let offset = match offset {
+        Some(offset) => offset,
+        None => zone.offset_of_local(local)?,
+    };
+    Some(in_utc(local, offset))
+}
+
+fn in_utc(local: DateTime, offset: Offset) -> DateTime {
+    local.saturating_sub(SignedDuration::from_secs(offset.seconds().into()))
 }
 
 /// `--until`: `12h`, `3d`, `YYYY-MM-DD` (to the end of that day, local time) or an ISO instant; read in
-/// lowercase, as the prototype reads it. In UTC.
+/// lowercase, as the prototype reads it. In UTC, as [`instant`] gives it.
 ///
 /// # Errors
 ///
 /// [`PolicyError::NotAnInstant`], or [`PolicyError::UntilPassed`] for an instant not after `now`.
-pub fn until<Tz: TimeZone>(
-    text: &str,
-    now: DateTime<Utc>,
-    zone: &Tz,
-) -> Result<DateTime<Utc>, PolicyError> {
+pub fn until(text: &str, now: Timestamp, zone: &Zone) -> Result<DateTime, PolicyError> {
+    let now = Offset::UTC.to_datetime(now);
     let text = pystr::strip(text).to_lowercase();
     let wrong = || PolicyError::NotAnInstant {
         name: "--until".to_owned(),
@@ -1265,20 +1261,15 @@ pub fn until<Tz: TimeZone>(
     let unit = pystr::strip(&text[digits_end..]);
     let at = if digits_end > 0 && (unit == "h" || unit == "d") {
         let count: i64 = text[..digits_end].parse().map_err(|_| wrong())?;
-        let span = if unit == "h" {
-            Duration::try_hours(count)
-        } else {
-            Duration::try_days(count)
-        }
-        .ok_or_else(wrong)?;
-        now.checked_add_signed(span).ok_or_else(wrong)?
+        let hours = count.checked_mul(if unit == "h" { 1 } else { 24 });
+        let span = hours
+            .and_then(SignedDuration::try_from_hours)
+            .ok_or_else(wrong)?;
+        now.checked_add(span).map_err(|_| wrong())?
     } else if text.len() == 10 && date_len(&text) == 10 && !text.contains(['t', ' ']) {
-        let day = NaiveDate::parse_from_str(&text, "%Y-%m-%d").map_err(|_| wrong())?;
-        let end = day.and_hms_opt(23, 59, 59).ok_or_else(wrong)?;
-        zone.from_local_datetime(&end)
-            .earliest()
-            .ok_or_else(wrong)?
-            .with_timezone(&Utc)
+        let day = time::date(&text, "%Y-%m-%d").ok_or_else(wrong)?;
+        let end = day.at(23, 59, 59, 0);
+        in_utc(end, zone.offset_of_local(end).ok_or_else(wrong)?)
     } else {
         instant(&text, zone).ok_or_else(wrong)?
     };
@@ -1289,8 +1280,8 @@ pub fn until<Tz: TimeZone>(
 }
 
 /// The prototype's `isoformat(timespec="seconds")` of a UTC instant.
-pub fn utc_seconds(at: DateTime<Utc>) -> String {
-    at.format("%Y-%m-%dT%H:%M:%S+00:00").to_string()
+pub fn utc_seconds(at: DateTime) -> String {
+    at.strftime("%Y-%m-%dT%H:%M:%S+00:00").to_string()
 }
 
 /// A JSON object, with its keys in the file's order and the last of a repeated key in the first one's
@@ -1405,10 +1396,10 @@ impl<'de> Deserialize<'de> for Ordered {
 
 /// The override as it was read: `Ok(None)` when there is no file. Its valid values in time, and what is
 /// known of it: the prototype's `leggi_locale`. Never an error.
-pub fn read_local<Tz: TimeZone>(
+pub fn read_local(
     read: Result<Option<Vec<u8>>, std::io::Error>,
-    now: DateTime<Utc>,
-    zone: &Tz,
+    now: Timestamp,
+    zone: &Zone,
 ) -> (Values, Option<Local>) {
     match read {
         Ok(None) => (Values::default(), None),
@@ -1425,10 +1416,10 @@ pub fn read_local<Tz: TimeZone>(
     }
 }
 
-fn local_of<Tz: TimeZone>(
+fn local_of(
     bytes: &[u8],
-    now: DateTime<Utc>,
-    zone: &Tz,
+    now: Timestamp,
+    zone: &Zone,
 ) -> Result<(Values, Option<Local>), PolicyError> {
     let text = std::str::from_utf8(bytes).map_err(|_| PolicyError::NotUtf8)?;
     let Ordered::Object(pairs, values) = serde_json::from_str::<Ordered>(text)
@@ -1465,7 +1456,7 @@ fn local_of<Tz: TimeZone>(
             });
         }
     };
-    if ends.is_some_and(|ends| ends <= now) {
+    if ends.is_some_and(|ends| ends <= Offset::UTC.to_datetime(now)) {
         let local = Local {
             status: LocalStatus::Expired,
             until: Some(until),
@@ -1495,14 +1486,14 @@ fn local_of<Tz: TimeZone>(
 ///
 /// A pair, a value or `until` that does not fit, or values that do not fit the file together.
 #[allow(clippy::too_many_arguments)]
-pub fn set_local<Tz: TimeZone>(
+pub fn set_local(
     file: &Policy,
     current: &(Values, Option<Local>),
     pairs: &[String],
     until_text: Option<&str>,
     note: Option<&str>,
-    now: DateTime<Utc>,
-    zone: &Tz,
+    now: Timestamp,
+    zone: &Zone,
 ) -> Result<String, PolicyError> {
     let (earlier, local) = current;
     let values = earlier.merged(&parse_pairs(pairs)?);
@@ -1527,7 +1518,8 @@ pub fn set_local<Tz: TimeZone>(
         Some(note) => json!(note),
         None => kept(|local| local.note.as_ref()),
     };
-    Ok(file_text(&values, &until, &note, &utc_seconds(now)))
+    let set_at = utc_seconds(Offset::UTC.to_datetime(now));
+    Ok(file_text(&values, &until, &note, &set_at))
 }
 
 /// The override's file as Python's `json.dumps(…, ensure_ascii=False, indent=1)` writes it, in `\n` lines.
@@ -1641,7 +1633,7 @@ pub fn open_proposals(tasks: &[Task], project: &str) -> Vec<u64> {
 pub fn new_proposals(
     histories: &[StatusHistory],
     binding: &TrackerBinding,
-    since: DateTime<Utc>,
+    since: Timestamp,
 ) -> Result<Vec<u64>, TrackerError> {
     let mut seen = BTreeSet::new();
     for history in histories {
@@ -1661,8 +1653,7 @@ pub fn new_proposals(
                 continue;
             }
             let read = iso_instant(&at.replace('Z', "+00:00"))
-                .and_then(|(naive, offset)| offset?.from_local_datetime(&naive).single())
-                .map(|at| at.with_timezone(&Utc));
+                .and_then(|(local, offset)| Some(time::at(local, offset?)));
             let at = read.ok_or_else(|| {
                 TrackerError::BadResponse(format!(
                     "a change of Status of #{} at '{at}'",
@@ -1728,14 +1719,12 @@ impl Room {
 mod tests {
     use super::*;
 
-    fn t0() -> DateTime<Utc> {
-        DateTime::parse_from_rfc3339("2026-01-10T09:00:00Z")
-            .unwrap()
-            .with_timezone(&Utc)
+    fn t0() -> Timestamp {
+        "2026-01-10T09:00:00Z".parse::<Timestamp>().unwrap()
     }
 
-    fn utc() -> FixedOffset {
-        FixedOffset::east_opt(0).unwrap()
+    fn utc() -> Zone {
+        Zone::fixed(Offset::UTC)
     }
 
     fn file(text: &str) -> Policy {
@@ -1775,7 +1764,7 @@ mod tests {
         current: Option<&str>,
         pairs: &[&str],
         until_text: Option<&str>,
-        now: DateTime<Utc>,
+        now: Timestamp,
     ) -> Result<String, PolicyError> {
         let read = read_local(
             Ok(current.map(|text| text.as_bytes().to_vec())),
@@ -1793,7 +1782,7 @@ mod tests {
         )
     }
 
-    fn load(local: Option<&str>, now: DateTime<Utc>) -> Policy {
+    fn load(local: Option<&str>, now: Timestamp) -> Policy {
         file(&good()).with_local(read_local(
             Ok(local.map(|text| text.as_bytes().to_vec())),
             now,
@@ -1984,11 +1973,14 @@ mod tests {
         assert!(
             load(
                 Some(&written),
-                t0() + Duration::hours(12) - Duration::seconds(1)
+                t0() + SignedDuration::from_hours(12) - SignedDuration::from_secs(1)
             )
             .with_local
         );
-        for later in [Duration::hours(12), Duration::hours(13)] {
+        for later in [
+            SignedDuration::from_hours(12),
+            SignedDuration::from_hours(13),
+        ] {
             let policy = load(Some(&written), t0() + later);
             assert_eq!((policy.source(), policy.proposal_caps), ("file", true));
             assert_eq!(
@@ -2013,12 +2005,12 @@ mod tests {
             Some(&first),
             &["backfill=off"],
             None,
-            t0() + Duration::days(3),
+            t0() + SignedDuration::from_hours(24 * 3),
         )
         .unwrap();
         let (values, local) = read_local(
             Ok(Some(later.into_bytes())),
-            t0() + Duration::days(3),
+            t0() + SignedDuration::from_hours(24 * 3),
             &utc(),
         );
         assert_eq!(
@@ -2210,10 +2202,13 @@ mod tests {
     fn the_new_proposals_of_the_last_seven_days() {
         let binding = binding();
         let name = |status: Status| Some(binding.status_name(status).unwrap().to_owned());
-        let at = |at: DateTime<Utc>| at.format("%Y-%m-%dT%H:%M:%SZ").to_string();
-        let (yesterday, old) = (t0() - Duration::days(1), t0() - Duration::days(8));
+        let at = |at: Timestamp| at.strftime("%Y-%m-%dT%H:%M:%SZ").to_string();
+        let (yesterday, old) = (
+            t0() - SignedDuration::from_hours(24),
+            t0() - SignedDuration::from_hours(24 * 8),
+        );
         let history =
-            |number: u64, changes: Vec<(Status, DateTime<Utc>)>, objective: bool| StatusHistory {
+            |number: u64, changes: Vec<(Status, Timestamp)>, objective: bool| StatusHistory {
                 number,
                 labels: if objective {
                     vec![binding.objective_label().to_owned()]
@@ -2235,8 +2230,8 @@ mod tests {
                 2,
                 vec![
                     (Status::Proposal, yesterday),
-                    (Status::Inbox, yesterday + Duration::hours(1)),
-                    (Status::Proposal, yesterday + Duration::hours(2)),
+                    (Status::Inbox, yesterday + SignedDuration::from_hours(1)),
+                    (Status::Proposal, yesterday + SignedDuration::from_hours(2)),
                 ],
                 false,
             ),
@@ -2290,7 +2285,7 @@ mod tests {
     /// `--until`, as the prototype reads it: lowercase first, so a `Z` is not an offset any more.
     #[test]
     fn until_reads_durations_days_and_instants() {
-        let east = FixedOffset::east_opt(3600).unwrap();
+        let east = Zone::fixed(jiff::tz::offset(1));
         assert_eq!(
             utc_seconds(until("12h", t0(), &utc()).unwrap()),
             "2026-01-10T21:00:00+00:00"
@@ -2322,6 +2317,14 @@ mod tests {
             ))
         );
         assert!(until("0h", t0(), &utc()).is_err() && until("3g", t0(), &utc()).is_err());
+    }
+
+    /// A damaged offset, cut in the middle of a character, is refused: it once stopped the reader.
+    #[test]
+    fn a_damaged_offset_is_refused() {
+        for text in ["2026-01-11T10:00:00+0è0", "2026-01-11T10:00:00-\u{2212}1"] {
+            assert_eq!(instant(text, &utc()), None, "{text}");
+        }
     }
 
     /// The reason is cut at 120 characters, not bytes.

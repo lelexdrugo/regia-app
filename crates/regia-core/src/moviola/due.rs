@@ -13,7 +13,7 @@
 
 use std::path::Path;
 
-use chrono::{DateTime, Duration, Utc};
+use jiff::{SignedDuration, Timestamp};
 use serde::Serialize;
 
 use super::collect::{CollectError, by_number, collect, updated};
@@ -118,7 +118,7 @@ pub fn due(
     folder: &Path,
     issues: &[Object],
     manual: bool,
-    now: DateTime<Utc>,
+    now: Timestamp,
     settings: DueSettings,
     links: &LinkSettings,
     git: &dyn ProjectGit,
@@ -133,7 +133,7 @@ pub fn due(
     let format = format();
     let milestones = milestones(folder)?;
     let facts = collect(project, folder, None, issues, now, links, git)?;
-    let today = now.format("%Y-%m-%d").to_string();
+    let today = now.strftime("%Y-%m-%d").to_string();
     let mk = &format.milestone;
     let instant = |milestone: &Object| {
         let ts = milestone.value(&mk.ts).as_str().unwrap_or_default();
@@ -148,7 +148,7 @@ pub fn due(
     };
     let mut made_today = None;
     for milestone in &milestones {
-        if instant(milestone)?.format("%Y-%m-%d").to_string() == today {
+        if instant(milestone)?.strftime("%Y-%m-%d").to_string() == today {
             made_today = Some(
                 milestone
                     .value(&mk.id)
@@ -193,13 +193,13 @@ pub fn due(
             continue;
         }
         // Hours past what an instant holds never begin a stall, where the prototype stops on an `OverflowError`.
-        let Some(begins) = Duration::try_hours(settings.stall_hours)
-            .and_then(|hours| at.checked_add_signed(hours))
+        let Some(begins) = SignedDuration::try_from_hours(settings.stall_hours)
+            .and_then(|hours| at.checked_add(hours).ok())
         else {
             continue;
         };
         if begins <= now && last.is_none_or(|last| last <= begins) {
-            let hours = (now - at).num_seconds().div_euclid(3600);
+            let hours = now.duration_since(at).as_secs().div_euclid(3600);
             exceptions.push(Exception::Stall {
                 number: issue.value(&keys.number).clone(),
                 hours,

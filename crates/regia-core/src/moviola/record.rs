@@ -30,7 +30,7 @@ use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use regex::Regex;
 use serde::Serialize;
 
@@ -160,8 +160,8 @@ const CROCKFORD: &[u8; 32] = b"0123456789ABCDEFGHJKMNPQRSTVWXYZ";
 
 /// A ULID (`nuovo_id`): 48 bits of milliseconds from `at`, as Python's `int(ts.timestamp() * 1000)` gives them, then the
 /// 80 bits of `random`, in Crockford's base 32: 26 characters.
-pub fn new_id(at: DateTime<Utc>, random: u128) -> String {
-    let micros = at.timestamp_micros();
+pub fn new_id(at: Timestamp, random: u128) -> String {
+    let micros = at.as_microsecond();
     let millis = ((micros as f64 / 1e6) * 1000.0).trunc();
     let millis = if millis > 0.0 { millis as u128 } else { 0 };
     let n = (millis << 80) | (random & ((1u128 << 80) - 1));
@@ -981,7 +981,7 @@ pub struct MilestoneRequest<'a> {
     pub folder: &'a Path,
     pub record: &'a Json,
     pub ts: Option<&'a str>,
-    pub now: DateTime<Utc>,
+    pub now: Timestamp,
     pub random: u128,
     pub git: &'a dyn ProjectGit,
 }
@@ -1071,7 +1071,7 @@ pub fn record_milestone(request: &MilestoneRequest) -> Result<RecordedMilestone,
     rif.insert(format.refs.commit.clone(), Json::List(commits));
     rif.insert(format.refs.report.clone(), Json::List(reports));
     let process = process(&issues, &records(folder, &format.aggregates)?)?;
-    let ts = at.format(INSTANT).to_string();
+    let ts = at.strftime(INSTANT).to_string();
     let snapshot = record
         .value(&keys.snapshot)
         .as_object()

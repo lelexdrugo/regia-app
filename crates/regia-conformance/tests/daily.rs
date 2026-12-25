@@ -7,7 +7,7 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use chrono::{DateTime, TimeZone, Utc};
+use jiff::Timestamp;
 use regia_core::daily::{
     self, Applied, Choice, InBrief, Left, NoteFile, NoteInput, ProjectSince, ProjectStory,
     QueueItem, Reply, ReportLine, SinceFrom, StoryIssue,
@@ -19,8 +19,9 @@ use regia_runtime::daily::{CloseError, Outcome, commit_message, write_note_in};
 
 const URL: &str = "https://github.com/example/tracker/issues";
 
-fn at(y: i32, mo: u32, d: u32, h: u32, mi: u32, s: u32) -> DateTime<Utc> {
-    Utc.with_ymd_and_hms(y, mo, d, h, mi, s).unwrap()
+fn at(y: i16, mo: i8, d: i8, h: i8, mi: i8, s: i8) -> Timestamp {
+    let utc = jiff::civil::datetime(y, mo, d, h, mi, s, 0);
+    jiff::tz::Offset::UTC.to_timestamp(utc).unwrap()
 }
 
 /// A folder of the test's own under Cargo's temporary target folder, empty.

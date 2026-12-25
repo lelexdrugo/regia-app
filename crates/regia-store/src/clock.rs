@@ -10,6 +10,8 @@ use std::borrow::Cow;
 use std::fmt;
 use std::sync::{Arc, Mutex};
 
+use regia_core::time::{Zone, from_micros};
+
 use crate::time::WallTime;
 
 /// Where a store reads the time. [`SystemClock`] in production; a test or a shadow run injects another.
@@ -30,13 +32,7 @@ pub trait Clock: Send + Sync + fmt::Debug {
 
 /// The system's time zone at `at`.
 fn system_offset_s(at: WallTime) -> i32 {
-    use chrono::{Offset, TimeZone};
-    chrono::DateTime::from_timestamp_micros(at.unix_micros()).map_or(0, |utc| {
-        chrono::Local
-            .offset_from_utc_datetime(&utc.naive_utc())
-            .fix()
-            .local_minus_utc()
-    })
+    Zone::System.offset(from_micros(at.unix_micros())).seconds()
 }
 
 /// The system's clocks.

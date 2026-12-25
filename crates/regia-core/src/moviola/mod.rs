@@ -32,7 +32,7 @@ mod store;
 
 use std::path::{Path, PathBuf};
 
-use chrono::{DateTime, Duration, Utc};
+use jiff::{SignedDuration, Timestamp};
 use serde::Serialize;
 
 pub use collect::{
@@ -228,19 +228,19 @@ pub struct Timeline {
 
 /// An instant as the prototype's `parse_ts` reads it, in UTC: ISO 8601 with `Z` or an offset, SQLite's
 /// `YYYY-MM-DD HH:MM:SS`, a date alone; without an offset it is UTC. `None` when it does not read.
-pub fn parse_ts(text: &str) -> Option<DateTime<Utc>> {
+pub fn parse_ts(text: &str) -> Option<Timestamp> {
     let text = pystr::strip(text);
     if text.is_empty() {
         return None;
     }
-    parse_instant(text).ok().map(|at| at.with_timezone(&Utc))
+    parse_instant(text).ok().map(|at| at.timestamp())
 }
 
 /// A window of time: from `from`, included, to `to`, excluded; either end may be open.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Range {
-    pub from: Option<DateTime<Utc>>,
-    pub to: Option<DateTime<Utc>>,
+    pub from: Option<Timestamp>,
+    pub to: Option<Timestamp>,
 }
 
 #[derive(Debug, thiserror::Error, PartialEq, Eq)]
@@ -269,7 +269,9 @@ impl Range {
                         })
                 };
                 Some(if whole_day {
-                    at + Duration::days(1)
+                    // The end of the last day is past every instant.
+                    at.checked_add(SignedDuration::from_hours(24))
+                        .unwrap_or(Timestamp::MAX)
                 } else {
                     at
                 })
@@ -282,7 +284,7 @@ impl Range {
         self.from.is_none() && self.to.is_none()
     }
 
-    pub fn contains(&self, at: DateTime<Utc>) -> bool {
+    pub fn contains(&self, at: Timestamp) -> bool {
         self.from.is_none_or(|from| at >= from) && self.to.is_none_or(|to| at < to)
     }
 }
