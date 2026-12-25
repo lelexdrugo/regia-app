@@ -1256,6 +1256,26 @@ mod acl {
         }
     }
 
+    /// The build for measuring: its mark is one word of a closed list, and nothing the page could make up.
+    #[cfg(feature = "measure")]
+    #[test]
+    fn the_mark_is_one_word_of_a_closed_list() {
+        let window = window();
+        for word in ["page", "setup", "brief-ready", "machine-failed"] {
+            invoke(&window, "measure_mark", json!({ "mark": word }), origin())
+                .unwrap_or_else(|error| panic!("{word}: {error}"));
+        }
+        for wrong in [
+            json!({ "mark": "a title" }),
+            json!({ "mark": "page 1" }),
+            json!({ "mark": ["page"] }),
+            json!({}),
+        ] {
+            let outcome = invoke(&window, "measure_mark", wrong.clone(), origin());
+            assert!(outcome.is_err(), "{wrong} was accepted");
+        }
+    }
+
     #[test]
     fn a_remote_page_reaches_nothing() {
         let window = window();
