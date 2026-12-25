@@ -2,9 +2,11 @@
 // it, en and the pseudo-locale, at three window sizes. A problem is what a person would see: content outside the
 // window, a control cut by its box, text squeezed into a column, a raw value (undefined, NaN, [object), a
 // parameter left in braces, markup that became elements. The negative control: the harness's control page,
-// with a too wide element, a raw value and a parameter left in braces. Then a long memo's options, all in the first
-// screen at 1024x700 (#477), against the same memo with its fields first.
-import { open, show, VIEWS } from "./views.js";
+// with a too wide element, a raw value and a parameter left in braces. The same parameter on the moment whose report is
+// a reference to `{dati}` (#619): the reference passes, the catalog's word left in braces beside it does not. Then a long
+// memo's options, all in the first screen at 1024x700 (#477), against the same memo with its fields first.
+import { messages } from "./messages.js";
+import { BRACES, open, show, VIEWS } from "./views.js";
 
 const SIZES = [
   [1440, 900, "1440x900"],
@@ -67,7 +69,7 @@ const OPTIONS = `(() => {
 
 export const limits = {
   browser: true,
-  async run({ page, harness }) {
+  async run({ ui, page, harness }) {
     const errors = page.consoleErrors.length;
     const failures = [];
     let checked = 0;
@@ -103,6 +105,20 @@ export const limits = {
     const optionsFirst = [inItalian, inEnglish].every((seen) => seen.count === 4 && seen.below === 0);
     const lateCaught = late.count === 4 && late.below > 0;
 
+    // The moment with braces of its own (#619), in both languages: they are on the screen and are no problem; then one of
+    // its own words, a message of the catalog put back as the catalog writes it, with its parameter still in braces.
+    const inBraces = [];
+    for (const language of ["it", "en"]) {
+      await show(page, `#/moviola/${BRACES}?data=demo&lang=${language}`);
+      const theirs = await page.evaluate(`document.querySelector("aside.frame[data-moment]").innerText.includes("{dati}/")`);
+      const before = await page.evaluate(SCAN);
+      const raw = messages(ui, language)["moviola-task-closes"];
+      await page.evaluate(`document.querySelector(".frame-work > p").textContent = ${JSON.stringify(raw)}, true`);
+      const after = await page.evaluate(SCAN);
+      inBraces.push({ language, theirs, before, after });
+    }
+    const bracesTold = inBraces.every(({ theirs, before, after }) => theirs && before.length === 0 && after.join() === "a parameter left in braces");
+
     await show(page, "#/control?data=planted&lang=en");
     const control = await page.evaluate(SCAN);
     const planted = ["outside the window", "a raw value on screen: undefined", "a parameter left in braces"];
@@ -115,9 +131,10 @@ export const limits = {
     console.log(`negative control, the same memo with its fields first: ${lateCaught ? "caught" : "NOT CAUGHT"}`);
     for (const failure of failures.slice(0, 40)) console.log(`  ${failure}`);
     console.log(`negative control, ${planted.length} planted mistakes: ${missed.length === 0 ? "all caught" : `missed ${JSON.stringify(missed)}`} ${JSON.stringify(control)}`);
+    console.log(`negative control, a parameter left in braces beside a reference to {dati}: ${bracesTold ? "caught, and the reference alone is not" : `NOT TOLD APART ${JSON.stringify(inBraces)}`}`);
     const newErrors = page.consoleErrors.slice(errors);
     console.log(`errors in the console: ${newErrors.length}`);
     for (const error of [...new Set(newErrors)].slice(0, 10)) console.log(`  ${error}`);
-    return failures.length === 0 && missed.length === 0 && newErrors.length === 0 && rows === 1284 && optionsFirst && lateCaught;
+    return failures.length === 0 && missed.length === 0 && bracesTold && newErrors.length === 0 && rows === 1284 && optionsFirst && lateCaught;
   },
 };

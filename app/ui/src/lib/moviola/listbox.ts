@@ -19,7 +19,7 @@ import { HEALTH_ID, KIND_ID, signWords, stateWords, timecode } from "./text";
 export type Words = { text: string; raw?: boolean }[];
 
 export type ListText = {
-  /** A moment's words, by its model index: kind, title, instant, lane, its health when it is not healthy, and what the
+  /** A moment's words, by its model index: kind, title, instant, lane, how the project was doing when not well, and what the
    * pointer's card adds to them (#618): off the main line its direction's name and state, and what its signs mean. */
   moment: (index: number) => Words;
   /** A group's words, the group `position` of `total` groups of several moments. */
@@ -130,7 +130,7 @@ function write(element: HTMLElement, words: Words): void {
   });
 }
 
-/** The words of the list: a moment's kind, title, instant, lane, its health when it
+/** The words of the list: a moment's kind, title, instant, lane, the project's status when it
  * is not healthy, its direction's name and state off the main line, and what its signs mean (#618); a group's place among the groups of several, its moments, lane, span, kinds and health (#489/V9).
  * Titles and directions' ids are text from others. */
 export function listText(strings: Catalog, model: Model): ListText {
@@ -142,6 +142,7 @@ export function listText(strings: Catalog, model: Model): ListText {
   // each form (#618), which are few, and a moment's all together the first time it is in the window.
   const directions = new Map<number, string>();
   const meanings = new Map<string, string>();
+  const healths = new Map<string, string>();
   const known = new Map<number, Words>();
   const once = <K>(kept: Map<K, string>, key: K, make: () => string): string => {
     const text = kept.get(key) ?? make();
@@ -155,7 +156,7 @@ export function listText(strings: Catalog, model: Model): ListText {
       const node = model.nodes[index] as Model["nodes"][number];
       const m = node.milestone;
       const said: Words = [{ text: strings.message(KIND_ID[m.kind]) }, { text: m.title, raw: true }, { text: timecode(strings, node.t) }, laneWords(node.lane)];
-      if (m.health !== "healthy") said.push({ text: strings.message(HEALTH_ID[m.health]) });
+      if (m.health !== "healthy") said.push({ text: once(healths, m.health, () => strings.message("moviola-list-health", { health: strings.message(HEALTH_ID[m.health]) })) });
       const { direction, signs } = cardOf(model, index);
       const more = signs.map((sign) => once(meanings, sign.sign, () => signWords(strings, sign)));
       if (!direction.main) {

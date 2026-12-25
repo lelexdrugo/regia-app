@@ -37,7 +37,7 @@ console-confirm-title = { -product }: il controller
 console-confirm-start = Accendere il controller? Ogni { $minutes } minuti cerca del lavoro e fa partire un agente su un progetto che ne ha, finché non lo metti in pausa o lo spegni.
 console-confirm-resume = Riprendere il controller? Il prossimo giro parte adesso, se su questo computer non lavora già un altro controller.
 console-confirm-round = Fare un giro adesso? Se un progetto ha del lavoro, parte un agente.
-console-permission-mode = I worker partono senza chiedere approvazioni e senza sandbox: possono leggere e modificare ogni file che il tuo utente può toccare, eseguire qualunque programma e usare la rete.
+console-permission-mode = Gli agenti partono senza chiedere approvazioni e senza sandbox: possono leggere e modificare ogni file che il tuo utente può toccare, eseguire qualunque programma e usare la rete.
 console-permission-flags = In termini tecnici: { $flags }.
 console-consent-first = È la prima accensione del controller su questo computer: confermando, dai il consenso a questa modalità dei permessi. Se la modalità cambia, l'app lo chiede di nuovo.
 console-close-told = La finestra si chiude e il controller continua nell'area di notifica. Per fermarlo, scegli «Esci» dal menu della sua icona.
@@ -66,9 +66,9 @@ console-resume = Riprendi
 console-round = Fai un giro
 console-acting = In attesa della tua risposta nella finestra di sistema…
 console-act-failed = Il controller non ha risposto:
-console-consent-given = Hai dato il consenso a questa modalità dei permessi il { $when }.
+console-consent-given = Il { $when } hai accettato che gli agenti lavorino senza chiederti approvazioni.
 console-consent-missing = Nessun consenso per ora: ti verrà chiesto alla prima accensione.
-console-mode = Modalità dei permessi dei worker
+console-mode = Modalità dei permessi: che cosa possono fare gli agenti
 console-agent = Quando un progetto ha del lavoro, fa partire un agente con:
 console-close-note = Mentre il controller è acceso o in pausa, chiudere la finestra non lo ferma: l'app resta nell'area di notifica.
 console-loading = Caricamento della console…
@@ -198,7 +198,7 @@ console-journal-outcome = { $outcome ->
     [failed] Non è riuscito:
    *[done] Fatto.
 }
-console-journal-consent = Hai dato anche il consenso alla modalità dei permessi.
+console-journal-consent = Hai anche accettato che gli agenti lavorino senza chiederti approvazioni.
 
 ## The sessions the app opened (#478, #439/D24): «Watch» shows the one at work, and offers no second one.
 

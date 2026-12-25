@@ -6,11 +6,11 @@
 <script lang="ts">
   // The project at the playhead (#598): the prototype viewer's panel «alla data». The health of the last
   // moment up to the playhead, how many before and after it, that moment, the directions open then (derived: the
-  // records have no closing date) and the open decisions of that moment's notes, which the screen reads one moment at
-  // a time. It changes only when the playhead passes a moment.
+  // records have no closing date; one whose state nobody declared is apart, since nothing says it is open, #619) and the
+  // open decisions of that moment's notes, which the screen reads one moment at a time. It changes only when the playhead passes a moment.
   import type { Catalog } from "../../lib/i18n";
-  import type { AtDate, Model } from "../../lib/moviola/model";
-  import { HEALTH_ID, laneName, timecode } from "../../lib/moviola/text";
+  import type { AtDate, Lane, Model } from "../../lib/moviola/model";
+  import { HEALTH_ID, laneName, stateDeclared, timecode } from "../../lib/moviola/text";
 
   interface Props {
     strings: Catalog;
@@ -27,7 +27,20 @@
 
   const TONE = { healthy: "positive", at_risk: "negative", waiting_on_owner: "accent" } as const;
   const main = $derived(model.timeline.main_direction);
+  const open = $derived(state.open.filter((lane) => stateDeclared(model, lane)));
+  const undeclared = $derived(state.open.filter((lane) => !stateDeclared(model, lane)));
 </script>
+
+{#snippet names(lanes: Lane[])}
+  {#each lanes as lane, i (lane.id)}
+    {@const comma = i < lanes.length - 1 ? "," : ""}
+    {#if lane.id === main}
+      <span>{laneName(strings, model, lane)}{comma}</span>
+    {:else}
+      <span data-raw>{lane.id}{comma}</span>
+    {/if}
+  {/each}
+{/snippet}
 
 <section
   class="at-date"
@@ -37,9 +50,13 @@
   data-before={state.before}
   data-after={state.after}
   data-open={state.open.map((lane) => lane.id).join(",")}
+  data-undeclared={undeclared.map((lane) => lane.id).join(",")}
   data-decisions={decisions.kind === "ready" ? decisions.list.length : decisions.kind}
 >
-  <h2 id="moviola-at">{strings.message("moviola-at")}</h2>
+  <div class="at-head">
+    <h2 id="moviola-at">{strings.message("moviola-at")}</h2>
+    <span class="faint">{strings.message("moviola-at-counts", { before: state.before, after: state.after })}</span>
+  </div>
   <dl class="at-kv">
     <dt>{strings.message("moviola-health")}</dt>
     <dd>
@@ -48,7 +65,6 @@
       {:else}
         <span class="faint">{strings.message("moviola-at-none")}</span>
       {/if}
-      <span class="faint">{strings.message("moviola-at-counts", { before: state.before, after: state.after })}</span>
     </dd>
     {#if state.last}
       {@const last = state.last}
@@ -62,18 +78,17 @@
       </dd>
     {/if}
     <dt title={strings.message("moviola-at-open-hint")}>{strings.message("moviola-at-open")}</dt>
-    <dd>
-      {#each state.open as lane, i (lane.id)}
-        {@const comma = i < state.open.length - 1 ? "," : ""}
-        {#if lane.id === main}
-          <span>{laneName(strings, model, lane)}{comma}</span>
-        {:else}
-          <span data-raw>{lane.id}{comma}</span>
-        {/if}
+    <dd data-field="open">
+      {#if open.length > 0}
+        {@render names(open)}
       {:else}
         <span class="faint">{strings.message("moviola-at-open-none")}</span>
-      {/each}
+      {/if}
     </dd>
+    {#if undeclared.length > 0}
+      <dt>{strings.message("moviola-at-undeclared")}</dt>
+      <dd data-field="undeclared">{@render names(undeclared)}</dd>
+    {/if}
     <dt>{strings.message("moviola-at-decisions")}</dt>
     <dd>
       {#if decisions.kind === "ready" && decisions.list.length > 0}

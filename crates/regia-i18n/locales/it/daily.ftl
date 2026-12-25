@@ -16,8 +16,8 @@ daily-still = Fermi:
 daily-queue = Coda
 daily-queue-empty = Nessuna domanda per te oggi.
 daily-closed = { $n ->
-        [one] { $n } chiusa
-       *[other] { $n } chiuse
+        [one] { $n } task chiuso
+       *[other] { $n } task chiusi
     }
 daily-reports = { $n ->
         [one] { $n } report

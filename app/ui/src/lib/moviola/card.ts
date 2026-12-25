@@ -24,9 +24,22 @@ export type Card = {
 export function signOf(badge: string): Sign {
   if (badge === "✓") return { sign: badge, kind: "passed" };
   if (badge === "?") return { sign: badge, kind: "unfinished" };
-  if (badge.startsWith("D")) return { sign: badge, kind: "defects", found: Number(badge.slice(1)), closed: null };
   const [closed, found] = badge.split("/");
-  return { sign: badge, kind: "defects", found: Number(found), closed: Number(closed) };
+  return { sign: badge, kind: "defects", found: Number(found), closed: closed === "?" ? null : Number(closed) };
+}
+
+/** The forms a sign takes, in the legend's order: the defects first, which no sign says by itself. */
+const FORMS: readonly ((sign: Sign) => boolean)[] = [
+  (sign) => sign.kind === "defects" && sign.closed !== null,
+  (sign) => sign.kind === "defects" && sign.closed === null,
+  (sign) => sign.kind === "passed",
+  (sign) => sign.kind === "unfinished",
+];
+
+/** What the legend under the stage explains (#619): each form the story's signs take, by the first sign that has it. */
+export function legendOf(model: Model): Sign[] {
+  const signs = [...new Set(model.nodes.flatMap((node) => node.badges))].map(signOf);
+  return FORMS.map((is) => signs.find(is)).filter((sign) => sign !== undefined);
 }
 
 /** `contenutoScheda`: the card of the moment at `index`. */

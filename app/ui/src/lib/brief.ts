@@ -52,8 +52,9 @@ export interface Measure {
 /**
  * The graph's measure in plain words (#949): what the task unblocks, or "in a cycle"; nothing when nothing is
  * downstream. The rest goes in `why`: the approved work that waits, directly or through another task, the tasks not
- * approved yet, and the longest chain, the task itself included, as the core counts them. The CLI writes the same
- * measures after each task in its own short words, which the app does not use.
+ * approved yet, as the core counts them, and what the strip draws (`frames`), with no number of its own: a third count
+ * beside those two stopped every reader (#619). The CLI writes the same measures after each task in its own short words,
+ * which the app does not use.
  */
 export function measure(task: TaskView, strings: Catalog): Measure | null {
   if (task.cycle) {
@@ -64,10 +65,9 @@ export function measure(task: TaskView, strings: Catalog): Measure | null {
   }
   const n = task.unblocks ?? 0;
   const more = Math.max(0, (task.unblocks_total ?? n) - n);
-  const after = Math.max(0, (task.chain ?? 0) - 1);
   return n === 0
-    ? { text: strings.message("brief-unblocks-later", { more }), why: strings.message("brief-unblocks-later-why", { more, after }) }
-    : { text: strings.message("brief-unblocks", { n }), why: strings.message("brief-unblocks-why", { n, more, after }) };
+    ? { text: strings.message("brief-unblocks-later", { more }), why: strings.message("brief-unblocks-later-why", { more }) }
+    : { text: strings.message("brief-unblocks", { n }), why: strings.message("brief-unblocks-why", { n, more }) };
 }
 
 /** The strip: the longest chain and nothing else (#932), a frame for each of its tasks, eight at most and how many more.

@@ -1,3 +1,7 @@
+/** Alpha's second moment, whose report is a reference to `{dati}`: braces of someone else's text, which the limits proof
+ * tells from a parameter the catalog left in braces. */
+export const BRACES = "alpha/01JCM200000000000000000000";
+
 // The views the app has, each in every state of its fixtures (harness/main.ts): what the catalog and limits
 // proofs render. A new view adds its routes here.
 export const VIEWS = [
@@ -22,9 +26,8 @@ export const VIEWS = [
   ...["empty", "error", "loading"].map((data) => `#/moviola?data=${data}`),
   ...["alpha", "beta", "gamma", "viewer", "frame", "nowhere"].map((project) => `#/moviola/${project}?data=demo`),
   // A moment open (#487): every section with links and markup in a text, no notes, notes refused, reviews with a
-  // paper's deviations, a task with no session and no tokens. Not alpha's second moment: its `{dati}` reference
-  // reads as a parameter left in braces to the limits proof, which cannot tell the two apart.
-  ...["frame/01JCF000000000000000000000", "frame/01JCF200000000000000000000", "alpha/01JCM300000000000000000000", "alpha/01JCM5B0000000000000000000"]
+  // paper's deviations, a task with no session and no tokens, and references to `{dati}` and to another machine's path.
+  ...["frame/01JCF000000000000000000000", "frame/01JCF200000000000000000000", "alpha/01JCM300000000000000000000", "alpha/01JCM5B0000000000000000000", BRACES]
     .map((moment) => `#/moviola/${moment}?data=demo`),
   "#/moviola/frame/01JCF100000000000000000000?data=demo&notes=fail",
   // The search (#487): moments found by a word, by a #number, and none, which says why.

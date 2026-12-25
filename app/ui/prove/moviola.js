@@ -6,7 +6,8 @@
 // each found by the grid where it is drawn, one edge per parent. The negative controls: the lanes in the order
 // of the directions' file, which the prototype's static graph uses, and the columns moved by one pixel, must
 // both be caught. No browser: Node runs the TypeScript as it is, its types stripped. Only the card of the moment under
-// the pointer (#618, prove/card.js) needs one, for its last part.
+// the pointer (#618, prove/card.js) needs one, for its last part. One badge is the product's own, stated in card.js: the
+// prototype's D3 is ?/3 (#619).
 //
 // Then what the renderer stands on, against the prototype where it has an answer and by invariants where it has
 // none: the rings' places (`yAnello`) and a lane's half thickness (`semiSpessore`) as the prototype computes them;
@@ -18,7 +19,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
-import { cardInChrome, cardInNode } from "./card.js";
+import { cardInChrome, cardInNode, inOurSigns } from "./card.js";
 
 const EPSILON = 1e-6;
 
@@ -92,7 +93,7 @@ export const moviola = {
   async run({ ui, page, harness }) {
     const m = await import("../src/lib/moviola/model.ts");
     const s = await import("../src/lib/moviola/scene.ts");
-    const fixture = JSON.parse(readFileSync(join(ui, "harness/moviola.json"), "utf8"));
+    const fixture = inOurSigns(JSON.parse(readFileSync(join(ui, "harness/moviola.json"), "utf8")));
     let ok = true;
     for (const c of fixture.cases) {
       const { model, recorded } = answers(m, c, c.timeline);

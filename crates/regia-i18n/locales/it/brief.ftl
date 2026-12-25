@@ -57,6 +57,8 @@ brief-dossiers = Cartelle dei progetti da sistemare
 brief-offtracker = Fuori dal tracker
 brief-offtracker-more = … e altre { $n }
 brief-offtracker-note = Indizi, non decisioni: alcuni possono essere sbagliati.
+# Il titolo di quel blocco nell'app (#619). La riga di comando tiene il suo: brief-offtracker.
+brief-forgotten = Possibili dimenticanze
 brief-range = { $from }–{ $to } di { $total }
 brief-more = Mostra altre
 brief-empty = Nessuna decisione in attesa.
@@ -97,8 +99,8 @@ dossier-missing = cartella mancante
 
 brief-error-lead = Impossibile leggere il brief:
 brief-not-read = Non disponibile.
-brief-checking = Sto controllando le cartelle dei progetti e ciò che è fuori dal tracker…
-brief-checking-failed = Impossibile controllare le cartelle dei progetti e ciò che è fuori dal tracker:
+brief-checking = Sto controllando le cartelle dei progetti e se qualcosa è stato dimenticato…
+brief-checking-failed = Impossibile controllare le cartelle dei progetti e se qualcosa è stato dimenticato:
 queue-due = entro il { $day }
 queue-overdue = scaduto il { $day }
 queue-unlocks-total = sblocca { $n } ({ $total } con Inbox e Proposte)
@@ -144,10 +146,7 @@ brief-unblocks-why = { $n ->
         [0] {""}
         [one] {" "}Un task in più aspetta, ma non è contato perché non è ancora approvato.
        *[other] {" "}{ $more } task in più aspettano, ma non sono contati perché non sono ancora approvati.
-    } La striscia disegna la catena più lunga: il fotogramma acceso è questo task, { $after ->
-        [one] l'altro lo segue.
-       *[other] gli altri { $after } lo seguono uno dopo l'altro.
-    }
+    } I rettangolini accanto a «sblocca» disegnano la fila più lunga di task che si aspettano uno dopo l'altro, uno per task: il primo, pieno, è questo.
 brief-unblocks-later = { $more ->
         [one] sblocca { $more } task non ancora approvato
        *[other] sblocca { $more } task non ancora approvati
@@ -155,10 +154,7 @@ brief-unblocks-later = { $more ->
 brief-unblocks-later-why = { $more ->
         [one] Un task aspetta questo, ma non è ancora approvato.
        *[other] { $more } task aspettano questo, ma nessuno è ancora approvato.
-    } La striscia disegna la catena più lunga: il fotogramma acceso è questo task, { $after ->
-        [one] l'altro lo segue.
-       *[other] gli altri { $after } lo seguono uno dopo l'altro.
-    }
+    } I rettangolini accanto a «sblocca» disegnano la fila più lunga di task che si aspettano uno dopo l'altro, uno per task: il primo, pieno, è questo.
 brief-cycle-why = Questo task e altri si aspettano a vicenda, quindi nessuno può partire. Togli sul tracker uno dei legami fra loro.
 
 ## What the checks behind «Off the tracker» could not look at (#932), one message a cause: what was skipped, and what may be

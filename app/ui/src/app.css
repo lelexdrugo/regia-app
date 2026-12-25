@@ -1171,8 +1171,34 @@ a.reel-name:hover {
   padding: 2px 10px 8px;
 }
 
-/* The level of detail (#489): zoomed out, what the groups on the stage hold. Its line is kept when empty, so the
-   stage does not change size as the zoom crosses into groups. */
+/* The level of detail (#489): zoomed out, what the groups on the stage hold; else the legend of the signs beside the
+   moments (#619). Both keep the same room whichever is shown, so the stage does not change size as the zoom crosses into
+   groups. */
+.stage-notes {
+  display: grid;
+}
+
+.stage-notes > p {
+  grid-area: 1 / 1;
+  min-width: 0;
+}
+
+.screen .stage-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 14px;
+  max-width: none;
+  margin-top: -4px;
+  padding: 0 10px 8px;
+  font-size: var(--fs-small);
+  line-height: var(--lh-body);
+  color: var(--faint);
+}
+
+.stage-legend.away {
+  visibility: hidden;
+}
+
 .screen .stage-groups {
   max-width: none;
   min-height: var(--lh-body);
@@ -1199,7 +1225,7 @@ a.reel-name:hover {
   flex-direction: column;
   gap: 6px;
   width: max-content;
-  max-width: min(320px, calc(100vw - 16px));
+  max-width: min(360px, calc(100vw - 16px));
   max-height: calc(100vh - 16px);
   overflow: hidden;
   padding: 8px 12px 10px;
@@ -1720,6 +1746,14 @@ a.reel-name:hover {
   background: var(--surface);
   border: 1px solid var(--border);
   border-radius: var(--radius-card);
+}
+
+.at-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 12px;
+  font-size: var(--fs-small);
 }
 
 .at-date h2 {

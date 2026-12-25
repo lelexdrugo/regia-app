@@ -171,6 +171,10 @@ export const setup = {
     await fresh(page, harness, "#/setup/finish?data=demo&lang=en");
     const last = await text(page);
     check("the list and the last step speak the app's words: a name for each item, no command, option or document", rows.length > 0 && rawIds("name").length === 0 && last.includes(en["setup-item-views"]) && ![list, deskList, last].some(ofTheTerminal), rows.map((row) => row.name).join(", "));
+    // The fixture copies the names the core takes from the catalog: a copy left behind would be read here as the app's.
+    const NAMES = { gh: "github", repo: "repo", project: "project", status: "status", progetto: "project-field", "skill:regia": "skill", "manuale:viste-del-project": "views" };
+    const behind = rows.filter((row) => NAMES[row.id] && row.name !== en[`setup-item-${NAMES[row.id]}`]);
+    check("the names in the fixture are the catalog's", behind.length === 0 && Object.keys(NAMES).every((id) => rows.some((row) => row.id === id)), behind.map((row) => row.name).join(", "));
     await fresh(page, harness, "#/setup/github?data=demo&lang=en&case=signedout");
     const missing = await text(page);
     check("what a step misses is said by the item's name", missing.includes(en["setup-item-github"]) && !missing.includes("Missing: gh."), missing);

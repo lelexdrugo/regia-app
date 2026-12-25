@@ -59,6 +59,8 @@ brief-dossiers = Project folders to fix
 brief-offtracker = Off the tracker
 brief-offtracker-more = … and { $n } more
 brief-offtracker-note = Hints, not decisions: some may be wrong.
+# That block's title in the app (#619). The command line keeps its own: brief-offtracker.
+brief-forgotten = Possibly forgotten
 brief-range = { $from }–{ $to } of { $total }
 brief-more = Show more
 brief-empty = No decisions are pending.
@@ -99,8 +101,8 @@ dossier-missing = folder missing
 
 brief-error-lead = Couldn't read the brief:
 brief-not-read = Not available.
-brief-checking = Checking the project folders and what's off the tracker…
-brief-checking-failed = Couldn't check the project folders and what's off the tracker:
+brief-checking = Checking the project folders and what may have been forgotten…
+brief-checking-failed = Couldn't check the project folders and what may have been forgotten:
 queue-due = due { $day }
 queue-overdue = overdue since { $day }
 queue-unlocks-total = unblocks { $n } ({ $total } with Inbox and Proposals)
@@ -147,12 +149,9 @@ brief-unblocks-why = { $n ->
        *[other] { $n } approved tasks wait for this one, directly or through another.
     }{ $more ->
         [0] {""}
-        [one] {" "}One more waits, and isn't counted because it isn't approved yet.
-       *[other] {" "}{ $more } more wait, and aren't counted because they aren't approved yet.
-    } The strip draws the longest chain: the lit frame is this task, { $after ->
-        [one] the other one follows it.
-       *[other] the other { $after } follow it one after another.
-    }
+        [one] {" "}One more task waits, and isn't counted because it isn't approved yet.
+       *[other] {" "}{ $more } more tasks wait, and aren't counted because they aren't approved yet.
+    } The small blocks beside “unblocks” draw the longest line of tasks that wait one after another, a block for each: the first, filled, is this task.
 brief-unblocks-later = { $more ->
         [one] unblocks { $more } task not approved yet
        *[other] unblocks { $more } tasks not approved yet
@@ -160,10 +159,7 @@ brief-unblocks-later = { $more ->
 brief-unblocks-later-why = { $more ->
         [one] One task waits for this one, but it isn't approved yet.
        *[other] { $more } tasks wait for this one, but none of them is approved yet.
-    } The strip draws the longest chain: the lit frame is this task, { $after ->
-        [one] the other one follows it.
-       *[other] the other { $after } follow it one after another.
-    }
+    } The small blocks beside “unblocks” draw the longest line of tasks that wait one after another, a block for each: the first, filled, is this task.
 brief-cycle-why = This task and others wait for one another, so none of them can start. Remove one of the links between them on the tracker.
 
 ## What the checks behind «Off the tracker» could not look at (#932), one message a cause: what was skipped, and what may be

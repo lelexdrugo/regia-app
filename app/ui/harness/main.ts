@@ -48,7 +48,7 @@ import moviolaFile from "./moviola.json";
 import storiesFile from "./stories.json";
 import { pseudo } from "./pseudo";
 import Stopped from "./Stopped.svelte";
-import { syntheticTimeline } from "./synthetic";
+import { signedTimeline, syntheticTimeline } from "./synthetic";
 import { leversOf } from "./levers";
 import { setupOf } from "./setup";
 
@@ -322,6 +322,8 @@ function moviolaOf(data: string, params: URLSearchParams): MoviolaSource {
   }
   // #/moviola/dense: x10's synthetic story (harness/synthetic.ts), by address only, for the level of detail (#489).
   timelines.set("dense", syntheticTimeline(10));
+  // #/moviola/signed: the same with signs beside its moments, for their legend (#619).
+  timelines.set("signed", signedTimeline());
   const pending = () => new Promise<never>(() => {});
   if (data === "loading") {
     return { projects: pending, timeline: pending, snapshot: pending, story: pending };

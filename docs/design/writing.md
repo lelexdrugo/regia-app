@@ -73,6 +73,11 @@ The product's own words. Use these, and only these, for these things.
 | proposal | proposta | new work an agent suggests: nothing starts until you approve it |
 | moviola | moviola | a project's history, replayed |
 | moment | momento | one point in the moviola |
+| direction | direzione | a road the project took: the main line or another, one row of the moviola's timeline (never a "lane") |
+| problem | problema | a moment when something went wrong: a job that failed, defects, a stall (an "exception" in the format, never on screen) |
+| project status | andamento del progetto | how the project was doing at a moment: on track, at risk, or waiting for you (never "health") |
+| board | bacheca | the tracker's board of states on GitHub, which GitHub calls a Project |
+| possibly forgotten | possibili dimenticanze | what the app finds that no task follows (the command line says "off the tracker") |
 | console | console | what runs on its own: the controller and its log |
 | controller | controller | the part that starts agents' work on its own |
 | run | giro | one look of the controller for work, every few minutes |
@@ -98,6 +103,9 @@ When a word of the product first appears on a screen a newcomer sees, half a sen
 | Couldn't check: GitHub limits how often a computer without an account may ask: try again within the hour | Couldn't check for updates. Try again later. |
 | This is the latest version. | You're up to date. |
 | written | your answer is on the tracker |
+| Health: healthy | Project status: on track |
+| `D3` | `?/3`, and a line that says "3 defects, not known how many closed" |
+| You consented to this permission mode on Dec 22. | On Dec 22 you agreed that the agents work without asking for your approval. |
 | open-day held orchestrator, expires in 25 min | Project open-day in use by the agent orchestrator. Free again when the work ends. |
 | Closing writes the note in the dossier and commits it alone. | The button saves a note of these dailies. It changes no task and writes no other file. |
 | It applies to the app at once, without reloading. The command line still follows the system's language. | *(no note)* |

@@ -145,9 +145,10 @@
     </button>
   </div>
   <h2 id="moviola-frame-title" data-raw>{frame.node.milestone.title}</h2>
+  <!-- Each with its name, as on the card of the moment: a status alone does not say of what (#619). -->
   <p class="frame-tags">
-    <span class="pill neutral" data-raw>{laneName(strings, model, frame.lane)}</span>
-    <span class="pill {TONE[frame.node.milestone.health]}">{strings.message(HEALTH_ID[frame.node.milestone.health])}</span>
+    <span><span class="faint">{strings.message("moviola-card-direction")}</span> <span class="pill neutral" data-raw>{laneName(strings, model, frame.lane)}</span></span>
+    <span><span class="faint">{strings.message("moviola-health")}</span> <span class="pill {TONE[frame.node.milestone.health]}">{strings.message(HEALTH_ID[frame.node.milestone.health])}</span> <span class="faint">{strings.message("moviola-at-then")}</span></span>
   </p>
   {#if packText !== null}
     <div class="frame-pack">

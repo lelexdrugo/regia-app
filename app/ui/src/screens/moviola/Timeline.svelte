@@ -25,10 +25,10 @@
   import { frame as frameOf, type Notes } from "../../lib/moviola/frame";
   import { type Model, prepare, stateAt } from "../../lib/moviola/model";
   import { isEmpty, type Names, parseQuery, search, stepWithin } from "../../lib/moviola/search";
-  import { cardOf } from "../../lib/moviola/card";
+  import { cardOf, legendOf } from "../../lib/moviola/card";
   import { type GroupsShown, type Pointed, Stage, type ViewRange } from "../../lib/moviola/stage";
   import { listText, type ListMode } from "../../lib/moviola/listbox";
-  import { day, dayKey, HEALTH_ID, KIND_ID, laneName, laneState, signWords, stateWords, timecode } from "../../lib/moviola/text";
+  import { day, dayKey, HEALTH_ID, KIND_ID, laneName, laneState, legendWords, signWords, stateWords, timecode } from "../../lib/moviola/text";
   import type { MoviolaSource, Snapshot } from "../../lib/moviola/types";
   import { href } from "../../lib/route";
   import AtDate, { type Decisions } from "./AtDate.svelte";
@@ -76,6 +76,7 @@
   let grouped = $state<GroupsShown | null>(null);
   let pointed: Pointed | null = $state.raw(null);
   const groupsSaid = $derived(grouped ? strings.message("moviola-groups", { moments: grouped.moments, groups: grouped.groups }) : "");
+  const legend = $derived.by(() => (view.kind === "ready" ? legendOf(view.model) : []));
   // The stage holds the focus: the list says the moment chosen, and the live lines keep quiet (#490). The hidden line
   // says when the stage starts or stops drawing groups, and nothing else.
   let onStage = $state(false);
@@ -514,15 +515,25 @@
           {@const { direction, health, signs } = cardOf(model, node.index)}
           <span class="sr" id="moviola-status-more"
             >{#if direction.main}<span>{strings.message("moviola-direction-main-title")}</span>{:else}<span data-raw>{direction.name}</span>{/if}<span
-              >, {[stateWords(strings, direction.status), strings.message(health ? HEALTH_ID[health] : "moviola-not-declared"), ...signs.map((sign) => signWords(strings, sign))].join(", ")}</span
+              >, {[stateWords(strings, direction.status), strings.message("moviola-list-health", { health: strings.message(health ? HEALTH_ID[health] : "moviola-not-declared") }), ...signs.map((sign) => signWords(strings, sign))].join(", ")}</span
             ></span
           >
         {:else}
           <span class="faint">{strings.message("moviola-stage-hint")}</span>
         {/if}
       </p>
-      <!-- Always there, empty at the zoom of detail, one line: the stage keeps its size when the zoom crosses into groups. -->
-      <p class="stage-groups" id="moviola-groups" data-groups={grouped ? `${grouped.groups} ${grouped.moments}` : ""} title={groupsSaid || undefined}>{groupsSaid}</p>
+      <!-- One room for two lines, both always there: the stage keeps its size when the zoom crosses into groups. In groups,
+           what they hold; else what the signs beside the moments mean (#619), each form this story has by an example of it. -->
+      <div class="stage-notes">
+        <p class="stage-groups" id="moviola-groups" data-groups={grouped ? `${grouped.groups} ${grouped.moments}` : ""} title={groupsSaid || undefined}>{groupsSaid}</p>
+        {#if legend.length > 0}
+          <p class="stage-legend" class:away={grouped !== null}>
+            {#each legend as sign (sign.sign)}
+              <span><span class="card-sign" data-raw>{sign.sign}</span> <span>{legendWords(strings, sign)}</span></span>
+            {/each}
+          </p>
+        {/if}
+      </div>
       <p class="sr" id="moviola-level" aria-live="polite" data-said={levelSaid}>{levelSaid}</p>
     </section>
     {#if at}
