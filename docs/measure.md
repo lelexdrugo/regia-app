@@ -1,16 +1,16 @@
 # Measure the app
 
-`app-measure` measures the whole app against its targets and says how far each number can be trusted. It takes about four minutes. Windows of the app open and close by themselves meanwhile.
+`app-measure` measures the whole app against its targets and says how far each number can be trusted. It takes about five minutes. Windows of the app open and close by themselves meanwhile.
 
-| | What it measures | Threshold |
-|---|---|---|
-| T1 | From the launch to the first page, warm: the median of 10 launches | 900 ms |
-| T2 | From the launch to the first brief, on a real tracker: the median of 5 | 8,000 ms |
-| T3 | The memory of the app and its webview, 60 s after the brief; with `--rest 3600`, an hour later too | 300 MB, and at most 10 % more after the hour |
-| T4 | The size of the packages in a folder | setup 10 MB, dmg 30, deb 15, AppImage 120 |
-| T7 | `regia --version`, from start to end: the median of 10 | 50 ms |
+| | What it measures |
+|---|---|
+| T1 | From the launch to the first page, warm: the median of 10 launches |
+| T2 | From the launch to the first brief, on a real tracker: the median of 5 |
+| T3 | The memory of the app and its webview, 60 s after the brief is whole; with `--rest 3600`, an hour later too, and how much it grew |
+| T4 | The size of the packages in a folder |
+| T7 | `regia --version`, from start to end: the median of 10 |
 
-The thresholds are in [`crates/regia-conformance/targets.json`](../crates/regia-conformance/targets.json), and nowhere else.
+The thresholds are in [`crates/regia-conformance/targets.json`](../crates/regia-conformance/targets.json) and nowhere else. The table the command prints shows them.
 
 ## What you need
 
@@ -34,7 +34,7 @@ cargo build --locked -p regia-cli -p regia-conformance --bins
 
 In PowerShell, the first line is `Push-Location app\ui; npm ci --ignore-scripts; npm run build; Pop-Location`.
 
-Close what you can, plug a laptop in, and leave the machine alone until the command ends:
+Close what you can, plug a laptop in, and leave the machine alone until the command ends. With `--rest 3600`, set it not to sleep.
 
 ```sh
 ./target/debug/app-measure --home <folder of the dossier>
