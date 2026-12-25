@@ -215,7 +215,7 @@ mod tests {
     fn a_build_counts_unless_this_tool_runs_under_it() {
         let mut all = vec![
             listed(1, 0, "init"),
-            listed(2, 1, "bash"),
+            listed(2, 1, "terminal"),
             listed(3, 2, "cargo"),
             listed(4, 3, "app-measure"),
             listed(5, 1, "node"),
