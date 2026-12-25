@@ -2,7 +2,7 @@
 //! `nuove_ultimi_7_giorni` reads them to count a week's Proposals: its query `_NUOVE_Q`, a page of 100
 //! issues at a time. Like the prototype, it reads at most 50 changes of an issue, and from any Project.
 
-use chrono::{DateTime, SecondsFormat, Utc};
+use jiff::Timestamp;
 use regia_core::{StatusHistory, TrackerError};
 use serde::Deserialize;
 use serde_json::json;
@@ -22,7 +22,7 @@ impl GhTracker {
     pub(crate) fn read_status_histories(
         &self,
         label: &str,
-        since: DateTime<Utc>,
+        since: Timestamp,
     ) -> Result<Vec<StatusHistory>, TrackerError> {
         let variables = [
             ("label", json!(label)),
@@ -33,8 +33,8 @@ impl GhTracker {
 }
 
 /// `since` as the prototype writes it with `strftime("%Y-%m-%dT%H:%M:%SZ")`: ISO 8601, cut to the second, with `Z`.
-fn iso_seconds(since: DateTime<Utc>) -> String {
-    since.to_rfc3339_opts(SecondsFormat::Secs, true)
+fn iso_seconds(since: Timestamp) -> String {
+    since.strftime("%Y-%m-%dT%H:%M:%SZ").to_string()
 }
 
 /// Every page from the first, each asked with the cursor the one before ended at. A page that fails
@@ -165,11 +165,8 @@ mod tests {
     /// `since` goes to GitHub as the prototype sends it: to the second, cut and not rounded, with `Z`.
     #[test]
     fn since_is_written_to_the_second_with_z() {
-        let since = DateTime::parse_from_rfc3339("2026-11-05T16:40:00.999+01:00").unwrap();
-        assert_eq!(
-            iso_seconds(since.with_timezone(&Utc)),
-            "2026-11-05T15:40:00Z"
-        );
+        let since = "2026-11-05T16:40:00.999+01:00".parse().unwrap();
+        assert_eq!(iso_seconds(since), "2026-11-05T15:40:00Z");
     }
 
     /// The query is the prototype's, which reads closed issues too: only the label becomes a variable.

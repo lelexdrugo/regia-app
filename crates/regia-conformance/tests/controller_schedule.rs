@@ -21,7 +21,9 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
-use chrono::{DateTime, Datelike, Days, NaiveDate, NaiveDateTime};
+use jiff::Span;
+use jiff::civil::{Date, DateTime};
+use jiff::tz::Offset;
 use regia_agents::{
     Dry, LaunchError, LaunchRequest, LaunchSurface, ProbeConsent, Receipt, ServiceId, SurfaceKind,
     WakeOutcome, WakeUp,
@@ -36,6 +38,7 @@ use regia_controller::schedule::{
     StartError, Started, StoreSchedule, chat_open, chat_surface_kind, last_launch, normalize,
     parse_days, start_dailies,
 };
+use regia_core::time::from_micros;
 use regia_exec::{Effort, ModelId};
 use regia_store::{
     Clock as _, CursorName, Holder, LockStatus, ManualClock, ProjectId, Store, Ttl, WallTime,
@@ -66,8 +69,8 @@ const EVERY_DAY: [u32; 7] = [0, 1, 2, 3, 4, 5, 6];
 const NOVEMBER: u32 = 31;
 
 /// A day of the cases' calendar.
-fn date(day: u32) -> NaiveDate {
-    NaiveDate::from_ymd_opt(2026, 10, 1).unwrap() + Days::new(u64::from(day) - 1)
+fn date(day: u32) -> Date {
+    jiff::civil::date(2026, 10, 1) + Span::new().days(day - 1)
 }
 
 /// The UTC instant of a day of the cases' calendar, as the cases' local time.
@@ -87,11 +90,15 @@ fn closing_name(day: u32, hour: u32, minute: u32) -> String {
 }
 
 /// The days from `first` to `last`, both in, that fall on `days` (Monday 0), in order, as the state writes them.
-fn dates(first: NaiveDate, last: NaiveDate, days: &[u32]) -> Vec<String> {
+fn dates(first: Date, last: Date, days: &[u32]) -> Vec<String> {
     first
-        .iter_days()
+        .series(Span::new().days(1))
         .take_while(|day| *day <= last)
-        .filter(|day| days.contains(&day.weekday().num_days_from_monday()))
+        .filter(|day| {
+            days.contains(&u32::from(
+                day.weekday().to_monday_zero_offset().unsigned_abs(),
+            ))
+        })
         .map(|day| day.to_string())
         .collect()
 }
@@ -119,9 +126,9 @@ fn skipped_limits() -> (u64, usize) {
     )
 }
 
-fn utc_local(secs: f64) -> Option<NaiveDateTime> {
+fn utc_local(secs: f64) -> Option<DateTime> {
     let at = WallTime::from_unix_secs_f64(secs)?;
-    DateTime::from_timestamp_micros(at.unix_micros()).map(|utc| utc.naive_utc())
+    Some(Offset::UTC.to_datetime(from_micros(at.unix_micros())))
 }
 
 fn reserved() -> ProjectId {
@@ -871,7 +878,7 @@ fn the_first_time_there_is_no_past_to_catch_up() {
 fn lookback_days_bounds_the_days_skipped_after_a_long_absence() {
     let (lookback, kept) = skipped_limits();
     let (last, today) = (date(22), date(NOVEMBER + 11));
-    let absence = u64::try_from((today - last).num_days()).unwrap();
+    let absence = u64::try_from((today - last).get_days()).unwrap();
     assert!(
         absence > lookback + 1,
         "an absence of {absence} days: the first day missed is past the lookback, and so is the day before it"
@@ -888,7 +895,11 @@ fn lookback_days_bounds_the_days_skipped_after_a_long_absence() {
         pairs(&[("review", "saltata"), ("review", "lanciata")]),
         "Wednesday 11 November"
     );
-    let skipped = dates(today - Days::new(lookback), today - Days::new(1), &WEEKDAYS);
+    let skipped = dates(
+        today - Span::new().days(i64::try_from(lookback).unwrap()),
+        today - Span::new().days(1),
+        &WEEKDAYS,
+    );
     assert_eq!(
         record["operazioni"][0]["giorni"],
         json!(skipped),
@@ -2021,8 +2032,8 @@ fn without_the_chat_s_surface_the_dailies_stay_to_open_in_the_brief() {
             case.status(record).to_string(),
         )
         .unwrap();
-        let now = DateTime::parse_from_rfc3339(&instant(22, 9, 20)).unwrap();
-        regia_runtime::console::brief_controller(&folder, now, date(22))
+        let now = regia_core::time::rfc3339(&instant(22, 9, 20)).unwrap();
+        regia_runtime::console::brief_controller(&folder, &now, date(22))
             .map(|warnings| {
                 warnings
                     .to_open

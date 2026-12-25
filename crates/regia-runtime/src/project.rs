@@ -254,7 +254,7 @@ pub fn complete(
     let date = Now::read()
         .map_err(after)?
         .today()
-        .format("%Y-%m-%d")
+        .strftime("%Y-%m-%d")
         .to_string();
     if new.folder.is_empty() {
         return Ok(Vec::new());

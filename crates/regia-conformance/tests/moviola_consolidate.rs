@@ -24,7 +24,7 @@ use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use regia_conformance::{lf, own_folders, regia_binary, workspace_root};
 use regia_core::moviola::pyjson::{self, Json, Object};
 use regia_core::moviola::{self, ActivityStore, Consolidated, Pruned, Report, Upserted};
@@ -106,10 +106,8 @@ fn text<'a>(step: &'a Object, key: &str) -> &'a str {
         .unwrap_or_else(|| panic!("`{key}` of a step"))
 }
 
-fn instant(text: &str) -> DateTime<Utc> {
-    DateTime::parse_from_rfc3339(text)
-        .unwrap()
-        .with_timezone(&Utc)
+fn instant(text: &str) -> Timestamp {
+    text.parse::<Timestamp>().unwrap()
 }
 
 /// A value of the product as `serde_json` reads it, for a comparison that does not depend on the keys' order.
@@ -236,7 +234,7 @@ fn without_stamps(text: &str) -> String {
         let (before, after) = rest.split_at(at + marker.len());
         out.push_str(before);
         let instant = after.get(..20).filter(|candidate| {
-            candidate.ends_with('Z') && DateTime::parse_from_rfc3339(candidate).is_ok()
+            candidate.ends_with('Z') && regia_core::time::rfc3339(candidate).is_some()
         });
         match instant {
             Some(instant) => {
@@ -585,7 +583,7 @@ fn execute(step: &Object, root: &Path, via: Via) -> Result<Json, String> {
                     text(step, "project"),
                     task,
                     &records.iter().collect::<Vec<_>>(),
-                    Utc::now(),
+                    Timestamp::now(),
                 )
                 .map_err(error)?;
             Json::Null

@@ -10,7 +10,6 @@ use std::fs;
 use std::path::Path;
 use std::time::Duration;
 
-use chrono::{TimeZone, Utc};
 use common::{Trial, args, env_of};
 use regia_agents::{
     Cli, Env, LaunchSurface, ProbeConsent, SurfaceKind, WAKE_PROMPT, Waits, WakeUp, surface,
@@ -145,7 +144,7 @@ fn a_timeout_and_a_missing_program_are_values() {
 fn with_an_injected_surface_the_wake_up_is_fake() {
     let dry = surface(SurfaceKind::Dry, Env::default());
     let mut wake_up = WakeUp::new(ProbeConsent::Granted);
-    let now = Utc.with_ymd_and_hms(2026, 10, 23, 0, 30, 0).unwrap();
+    let now = "2026-10-23T00:30:00Z".parse().unwrap();
     let attempt = wake_up
         .round(true, now, || dry.wake())
         .cloned()

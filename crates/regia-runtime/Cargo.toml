@@ -8,9 +8,9 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
+jiff.workspace = true
 # The app's controller and console (#481): the resident wired as `controller run` wires it, and the readers of
 # what it leaves on this machine (`src/console.rs`).
-chrono.workspace = true
 regia-agents.workspace = true
 regia-controller = { path = "../regia-controller" }
 regia-core.workspace = true

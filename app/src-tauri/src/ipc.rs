@@ -1223,7 +1223,7 @@ mod daily_views {
         fn from(read: &DailyRead) -> Self {
             DailyView {
                 brief: BriefView::from(&read.brief),
-                opened: read.opened.format("%Y-%m-%dT%H:%M:%SZ").to_string(),
+                opened: read.opened.strftime("%Y-%m-%dT%H:%M:%SZ").to_string(),
                 note: regia_core::daily::note_name(read.opened),
                 last_note: read.last_note.as_deref().map(line),
                 home: read.home.is_some(),

@@ -24,10 +24,11 @@ use std::fmt;
 use std::path::Path;
 use std::sync::Arc;
 
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use regia_agents::{
     LaunchRequest, LaunchSurface, Receipt, ServiceId, SurfaceKind, WakeAttempt, WakeUp,
 };
+use regia_core::time::from_micros;
 use regia_exec::{Effort, ModelId};
 use regia_store::{Clock, WallTime};
 use serde_json::{Map, Value, json};
@@ -454,10 +455,9 @@ pub(crate) fn iso(secs: f64) -> String {
         .unwrap_or_default()
 }
 
-fn utc(secs: f64) -> DateTime<Utc> {
+fn utc(secs: f64) -> Timestamp {
     WallTime::from_unix_secs_f64(secs)
-        .and_then(|at| DateTime::from_timestamp_micros(at.unix_micros()))
-        .unwrap_or_default()
+        .map_or(Timestamp::UNIX_EPOCH, |at| from_micros(at.unix_micros()))
 }
 
 /// What the prototype keeps of an error's text: its first characters.
@@ -502,7 +502,7 @@ fn wake_value(attempt: &WakeAttempt) -> Value {
     let mut value = Map::new();
     value.insert(
         w.t.clone(),
-        json!(attempt.t.format("%Y-%m-%dT%H:%M:%SZ").to_string()),
+        json!(attempt.t.strftime("%Y-%m-%dT%H:%M:%SZ").to_string()),
     );
     value.insert(w.ok.clone(), json!(outcome.ok));
     if outcome.fake {

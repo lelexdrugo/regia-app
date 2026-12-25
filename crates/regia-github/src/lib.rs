@@ -20,7 +20,7 @@ pub use timing::{CallOutcome, CallRecord};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use regia_core::init::{FieldNode, OptionInput};
 use regia_core::{
     CloseReason, ClosedIssue, IssueRef, IssueState, RawComment, RawIssue, RecentComments,
@@ -418,12 +418,12 @@ impl Tracker for GhTracker {
     fn status_histories(
         &self,
         label: &str,
-        since: DateTime<Utc>,
+        since: Timestamp,
     ) -> Result<Vec<StatusHistory>, TrackerError> {
         self.read_status_histories(label, since)
     }
 
-    fn recent_comments(&self, since: DateTime<Utc>) -> Result<Vec<RecentComments>, TrackerError> {
+    fn recent_comments(&self, since: Timestamp) -> Result<Vec<RecentComments>, TrackerError> {
         self.read_recent_comments(since)
     }
 

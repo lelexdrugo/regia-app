@@ -2,14 +2,17 @@
 //! otherwise. The CLI's own clock reads the same variable by the same rule, and adds what only its commands need
 //! (`regia-cli/src/clock.rs`).
 
-use chrono::{DateTime, FixedOffset, Local, NaiveDate, Utc};
+use jiff::civil::Date;
+use jiff::tz::TimeZone;
+use jiff::{Timestamp, Zoned};
+use regia_core::time::{self, Zone};
 use regia_identity::env_var;
 use regia_store::{ManualClock, Store, WallTime};
 
 /// The instant, and whether `REGIA_NOW` fixes it.
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone)]
 pub struct Now {
-    pub instant: DateTime<FixedOffset>,
+    pub instant: Zoned,
     pub fixed: bool,
 }
 
@@ -31,16 +34,16 @@ impl Now {
     /// A value that is not an instant with its offset.
     pub fn of(name: &str, value: Option<String>) -> Result<Now, String> {
         match value.filter(|value| !value.is_empty()) {
-            Some(value) => DateTime::parse_from_rfc3339(&value)
+            Some(value) => time::rfc3339(&value)
                 .map(|instant| Now {
                     instant,
                     fixed: true,
                 })
-                .map_err(|_| {
+                .ok_or_else(|| {
                     format!("{name} is `{value}`, not an ISO 8601 instant with its offset")
                 }),
             None => Ok(Now {
-                instant: Utc::now().fixed_offset(),
+                instant: Timestamp::now().to_zoned(TimeZone::UTC),
                 fixed: false,
             }),
         }
@@ -48,18 +51,18 @@ impl Now {
 
     /// The instant in UTC.
     #[must_use]
-    pub fn utc(&self) -> DateTime<Utc> {
-        self.instant.with_timezone(&Utc)
+    pub fn utc(&self) -> Timestamp {
+        self.instant.timestamp()
     }
 
     /// Today: the instant's own day when the clock is fixed, which stands for the zone of its instant; otherwise the
     /// machine's day in its zone, as the prototype dates what it reads.
     #[must_use]
-    pub fn today(&self) -> NaiveDate {
+    pub fn today(&self) -> Date {
         if self.fixed {
-            self.instant.date_naive()
+            self.instant.date()
         } else {
-            Local::now().date_naive()
+            Zone::System.now().date()
         }
     }
 
@@ -74,13 +77,12 @@ impl Now {
         if !self.fixed {
             return Ok(store);
         }
-        let wall =
-            WallTime::from_unix_micros(self.instant.timestamp_micros()).ok_or_else(|| {
-                format!(
-                    "{} is out of the range of the state's dates",
-                    self.instant.to_rfc3339()
-                )
-            })?;
+        let wall = WallTime::from_unix_micros(self.utc().as_microsecond()).ok_or_else(|| {
+            format!(
+                "{} is out of the range of the state's dates",
+                time::with_offset(&self.instant)
+            )
+        })?;
         Ok(store.with_clock(ManualClock::fixed(wall)))
     }
 }
@@ -96,7 +98,10 @@ mod tests {
         let fixed = Now::of("REGIA_NOW", Some("2026-01-10T23:30:00-02:00".to_owned())).unwrap();
         assert!(fixed.fixed);
         assert_eq!(fixed.today().to_string(), "2026-01-10");
-        assert_eq!(fixed.utc().to_rfc3339(), "2026-01-11T01:30:00+00:00");
+        assert_eq!(
+            fixed.utc().strftime("%Y-%m-%dT%H:%M:%S+00:00").to_string(),
+            "2026-01-11T01:30:00+00:00"
+        );
         assert!(
             Now::of("REGIA_NOW", Some("2026-01-10".to_owned()))
                 .unwrap_err()

@@ -18,16 +18,17 @@ mod unchecked;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::OnceLock;
 
-use chrono::{
-    DateTime, Datelike, Duration, NaiveDate, NaiveDateTime, NaiveTime, TimeZone, Utc, Weekday,
-};
 use fancy_regex::Regex;
+use jiff::civil::{Date, Weekday};
+use jiff::tz::Offset;
+use jiff::{SignedDuration, Timestamp};
 use serde::Deserialize;
 use serde::ser::{Serialize, SerializeMap, Serializer};
 
 use crate::model::{Status, Task};
 use crate::policy::UserFile;
 use crate::pystr;
+use crate::time;
 
 pub use dispatches::{
     Dispatch, DispatchesUnread, dispatches_out_of_scope, out_of_scope_days, out_of_scope_project,
@@ -708,15 +709,13 @@ pub fn references(text: &str) -> BTreeSet<u64> {
 
 /// An instant as `datetime.fromisoformat` reads one after `Z` becomes `+00:00`: a date, a separator, a time with
 /// its offset. One with no offset the prototype cannot compare with its clock: none here.
-fn instant(text: Option<&str>) -> Option<DateTime<Utc>> {
+fn instant(text: Option<&str>) -> Option<Timestamp> {
     let text = text.filter(|text| !text.is_empty())?.replace('Z', "+00:00");
-    let date = NaiveDate::parse_from_str(text.get(..10)?, "%Y-%m-%d").ok()?;
+    let date = time::date(text.get(..10)?, "%Y-%m-%d")?;
     let rest: String = text.get(10..)?.chars().skip(1).collect();
     let at = rest.rfind(['+', '-'])?;
-    let (time, offset) = rest.split_at(at);
-    let time = NaiveTime::parse_from_str(time, "%H:%M:%S%.f")
-        .or_else(|_| NaiveTime::parse_from_str(time, "%H:%M"))
-        .ok()?;
+    let (clock, offset) = rest.split_at(at);
+    let clock = time::clock(clock, "%H:%M:%S%.f").or_else(|| time::clock(clock, "%H:%M"))?;
     let sign = if offset.starts_with('-') { -1 } else { 1 };
     let parts: Vec<&str> = offset[1..].split(':').collect();
     let number = |part: Option<&&str>| {
@@ -735,48 +734,30 @@ fn instant(text: Option<&str>) -> Option<DateTime<Utc>> {
         }
         _ => return None,
     };
-    let offset = chrono::FixedOffset::east_opt(sign * seconds)?;
-    offset
-        .from_local_datetime(&NaiveDateTime::new(date, time))
-        .single()
-        .map(|instant| instant.with_timezone(&Utc))
+    let local = date.at(0, 0, 0, 0).checked_add(clock).ok()?;
+    Some(time::at(local, time::east(sign * seconds)?))
 }
 
 /// `_giorni`: the days from `then` to `now`, as Python's float of the microseconds.
-fn days_between(now: DateTime<Utc>, then: DateTime<Utc>) -> Option<f64> {
+fn days_between(now: Timestamp, then: Timestamp) -> f64 {
     #[allow(clippy::cast_precision_loss)]
-    (now - then)
-        .num_microseconds()
-        .map(|micros| micros as f64 / 1e6 / 86400.0)
+    let micros = now.duration_since(then).as_micros() as f64;
+    micros / 1e6 / 86400.0
 }
 
 /// `_data_roma`: the calendar date in Rome of an instant, by the rule of the European Union since 1996 (summer
 /// time from the last Sunday of March to the last Sunday of October, at 01:00 UTC), which is what the prototype's
 /// time zone database says for every date a tracker closes an issue on.
-pub fn rome_date(text: Option<&str>) -> Option<NaiveDate> {
-    let instant = instant(text)?;
-    let last_sunday = |year: i32, month: u32| {
-        let first_of_next = if month == 12 {
-            NaiveDate::from_ymd_opt(year + 1, 1, 1)
-        } else {
-            NaiveDate::from_ymd_opt(year, month + 1, 1)
-        };
-        let mut day = first_of_next? - Duration::days(1);
-        while day.weekday() != Weekday::Sun {
-            day -= Duration::days(1);
-        }
-        Some(day)
+pub fn rome_date(text: Option<&str>) -> Option<Date> {
+    let utc = Offset::UTC.to_datetime(instant(text)?);
+    let change = |month: i8| {
+        let first = Date::new(utc.year(), month, 1).ok()?;
+        let last_sunday = first.nth_weekday_of_month(-1, Weekday::Sunday).ok()?;
+        Some(last_sunday.at(1, 0, 0, 0))
     };
-    let year = instant.year();
-    let one = NaiveTime::from_hms_opt(1, 0, 0)?;
-    let start = Utc.from_utc_datetime(&last_sunday(year, 3)?.and_time(one));
-    let end = Utc.from_utc_datetime(&last_sunday(year, 10)?.and_time(one));
-    let hours = if instant >= start && instant < end {
-        2
-    } else {
-        1
-    };
-    Some((instant + Duration::hours(hours)).date_naive())
+    let summer = utc >= change(3)? && utc < change(10)?;
+    let hours = if summer { 2 } else { 1 };
+    Some(utc.saturating_add(SignedDuration::from_hours(hours)).date())
 }
 
 /// What a project's checks read, as the prototype's check of a project takes it. Each input that is `None` skips the checks that
@@ -832,7 +813,7 @@ pub struct AbsoluteInputs<'a> {
 /// Every finding of a project (the prototype's check of a project), in the order of the checks.
 pub fn check_project(
     inputs: &ProjectInputs,
-    now: DateTime<Utc>,
+    now: Timestamp,
     thresholds: &Thresholds,
 ) -> Vec<Finding> {
     let project = inputs.project;
@@ -1006,7 +987,9 @@ mod tests {
 
     #[test]
     fn instants_read_as_fromisoformat() {
-        let at = |text: &str| instant(Some(text)).map(|instant| instant.to_rfc3339());
+        let at = |text: &str| {
+            instant(Some(text)).map(|at| time::with_offset(&at.to_zoned(jiff::tz::TimeZone::UTC)))
+        };
         assert_eq!(
             at("2026-01-02T03:04:05Z").as_deref(),
             Some("2026-01-02T03:04:05+00:00")

@@ -7,9 +7,8 @@
 //! reading from the cache, whoever wrote it. A reading without them, as the cache held it before, prints the single
 //! line, as the prototype does.
 
-use std::fmt::Display;
-
-use chrono::{DateTime, NaiveDateTime, TimeZone, Utc};
+use jiff::Timestamp;
+use regia_core::time::{self, Zone};
 use regia_i18n::Catalog;
 // The warning on Codex's token and the prototype's spans of time, which the brief says too (#450).
 use regia_runtime::brief::{span, token_warning};
@@ -29,15 +28,12 @@ const UNKNOWN: &str = "?";
 /// The text of `reading`, a line per provider in its order: local times in `zone`, and the token's
 /// expiry against `now`. Claude's line, when its reading has its accounts, becomes a line per account and the line
 /// of the worst, and the notes of the cache follow the last of them.
-pub(crate) fn lines<Tz: TimeZone>(
+pub(crate) fn lines(
     reading: &Reading,
-    now: DateTime<Utc>,
-    zone: &Tz,
+    now: Timestamp,
+    zone: &Zone,
     catalog: &Catalog,
-) -> Vec<String>
-where
-    Tz::Offset: Display,
-{
+) -> Vec<String> {
     reading
         .providers
         .iter()
@@ -229,15 +225,7 @@ fn served_notes(usage: &ProviderUsage, catalog: &Catalog) -> String {
     notes
 }
 
-fn line<Tz: TimeZone>(
-    usage: &ProviderUsage,
-    now: DateTime<Utc>,
-    zone: &Tz,
-    catalog: &Catalog,
-) -> String
-where
-    Tz::Offset: Display,
-{
+fn line(usage: &ProviderUsage, now: Timestamp, zone: &Zone, catalog: &Catalog) -> String {
     let name = match usage.provider.as_str() {
         "claude" => "Claude",
         "codex" => "Codex",
@@ -309,11 +297,10 @@ fn window_part(key: &str, window: &Window, catalog: &Catalog) -> String {
 /// The reset as the reading wrote it, local time to the minute: its hour, and its day too from 20 hours
 /// away.
 fn reset_time(reset: &str, reset_in_s: i64) -> String {
-    let Ok(at) = NaiveDateTime::parse_from_str(reset.get(..16).unwrap_or(reset), "%Y-%m-%dT%H:%M")
-    else {
+    let Some(at) = time::datetime(reset.get(..16).unwrap_or(reset), "%Y-%m-%dT%H:%M") else {
         return reset.to_owned();
     };
-    at.format(if reset_in_s < SAME_DAY_S {
+    at.strftime(if reset_in_s < SAME_DAY_S {
         "%H:%M"
     } else {
         "%d/%m %H:%M"
@@ -325,21 +312,18 @@ fn reset_time(reset: &str, reset_in_s: i64) -> String {
 mod tests {
     use std::path::PathBuf;
 
-    use chrono::FixedOffset;
     use regia_i18n::Language;
     use regia_store::{Served, TokenState, TokenStatus};
     use serde_json::Value;
 
     use super::*;
 
-    fn now() -> DateTime<Utc> {
-        DateTime::parse_from_rfc3339("2026-11-12T10:00:00Z")
-            .unwrap()
-            .with_timezone(&Utc)
+    fn now() -> Timestamp {
+        "2026-11-12T10:00:00Z".parse().unwrap()
     }
 
-    fn utc() -> FixedOffset {
-        FixedOffset::east_opt(0).unwrap()
+    fn utc() -> Zone {
+        Zone::fixed(jiff::tz::Offset::UTC)
     }
 
     fn cases() -> PathBuf {

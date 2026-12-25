@@ -14,7 +14,7 @@ name = "precheck"
 path = "src/bin/precheck.rs"
 
 [dependencies]
-chrono.workspace = true
+jiff.workspace = true
 regia-agents.workspace = true
 regia-core.workspace = true
 regia-exec.workspace = true

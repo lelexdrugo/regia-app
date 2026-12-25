@@ -1,4 +1,4 @@
-use chrono::NaiveDate;
+use jiff::civil::Date;
 use serde::{Deserialize, Serialize};
 
 /// Canonical status ids (ADR 0017). Bound to the option id of the GitHub field, never to its label.
@@ -117,7 +117,7 @@ pub enum IssueState {
 /// The due date a task's spec declares.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum DueDate {
-    Date(NaiveDate),
+    Date(Date),
     /// A value that is not a date: ignored, and reported as it was written.
     Malformed(String),
 }

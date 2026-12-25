@@ -484,10 +484,10 @@ fn the_ranges_are_the_prototype_s() {
         let range = range.unwrap();
         let from = range
             .from
-            .map(|at| at.format("%Y-%m-%dT%H:%M:%SZ").to_string());
+            .map(|at| at.strftime("%Y-%m-%dT%H:%M:%SZ").to_string());
         let to = range
             .to
-            .map(|at| at.format("%Y-%m-%dT%H:%M:%SZ").to_string());
+            .map(|at| at.strftime("%Y-%m-%dT%H:%M:%SZ").to_string());
         assert_eq!(
             (from.as_deref(), to.as_deref()),
             (expected["from"].as_str(), expected["to"].as_str()),

@@ -7,14 +7,14 @@
 //! app's sources (`regia-runtime`'s `levers.rs`), so the CLI and the app read them alike. The JSON is the
 //! contract; the text is the catalog's, a line for each of the prototype's.
 
-use std::fmt::Display;
 use std::io::Write;
 use std::path::Path;
 use std::process::ExitCode;
 
-use chrono::{DateTime, Local, TimeZone, Utc};
 use clap::Subcommand;
+use jiff::Timestamp;
 use regia_core::policy::{self, UserStatus};
+use regia_core::time::Zone;
 use regia_core::{LocalStatus, Origin, Policy, Room, Tracker, TrackerBinding, TrackerConfigV1};
 use regia_github::GhTracker;
 use regia_i18n::Catalog;
@@ -66,8 +66,8 @@ pub(crate) fn run(command: PolicyCommand, catalog: &Catalog) -> Result<ExitCode,
     let sources = PolicySources {
         file: Some(PolicyFiles::of_this_machine()),
         folder: default_folder().map_err(|error| error.to_string())?,
-        now: Clock::read()?.now.with_timezone(&Utc),
-        zone: Local,
+        now: Clock::read()?.now.timestamp(),
+        zone: Zone::System,
     };
     let printed = match command {
         PolicyCommand::Show { json } => show(&sources, json, catalog)?,
@@ -140,14 +140,7 @@ impl Printed {
 }
 
 /// `policy show`: the policy in use, the override over the files: the prototype's `carica`.
-fn show<Tz: TimeZone>(
-    sources: &PolicySources<Tz>,
-    json: bool,
-    catalog: &Catalog,
-) -> Result<Printed, String>
-where
-    Tz::Offset: Display,
-{
+fn show(sources: &PolicySources, json: bool, catalog: &Catalog) -> Result<Printed, String> {
     let policy = sources.policy();
     if json {
         Printed::json(&policy.to_json())
@@ -163,16 +156,13 @@ where
 
 /// `policy set`: the override written whole, then the policy in use. Values that do not fit, alone or with
 /// the files, write nothing and exit with 2; a file that cannot be written is an error.
-fn set<Tz: TimeZone>(
-    sources: &PolicySources<Tz>,
+fn set(
+    sources: &PolicySources,
     pairs: &[String],
     until: Option<&str>,
     note: Option<&str>,
     catalog: &Catalog,
-) -> Result<Printed, String>
-where
-    Tz::Offset: Display,
-{
+) -> Result<Printed, String> {
     match sources.set(pairs, until, note) {
         Ok(policy) => Ok(Printed::lines(&policy_lines(
             &policy,
@@ -190,10 +180,7 @@ where
 }
 
 /// `policy reset`: whether there was an override to remove, then the policy in use.
-fn reset<Tz: TimeZone>(sources: &PolicySources<Tz>, catalog: &Catalog) -> Result<Printed, String>
-where
-    Tz::Offset: Display,
-{
+fn reset(sources: &PolicySources, catalog: &Catalog) -> Result<Printed, String> {
     let (removed, policy) = sources.reset().map_err(|error| error.to_string())?;
     let mut lines = vec![catalog.message(if removed {
         "policy-removed"
@@ -251,15 +238,12 @@ fn user_line(policy: &Policy, user_file: Option<&Path>, catalog: &Catalog) -> Op
 /// The policy as the prototype's `_stampa_politica` prints it, in the catalog's words, an expiry in `zone`,
 /// with the line of the user's file at `user_file` when it is there. The warning on the file shows only when
 /// the file did not read: without a file the defaults are the product's own.
-fn policy_lines<Tz: TimeZone>(
+fn policy_lines(
     policy: &Policy,
     user_file: Option<&Path>,
-    zone: &Tz,
+    zone: &Zone,
     catalog: &Catalog,
-) -> Vec<String>
-where
-    Tz::Offset: Display,
-{
+) -> Vec<String> {
     let named = file_named(policy, user_file);
     let source = match (policy.origin, policy.with_local) {
         (Origin::File, false) => "policy-source-file",
@@ -316,14 +300,7 @@ where
 
 /// The local override's line: active until a local minute, or until it is reset, with its note; otherwise
 /// its status, with the reason or the expiry.
-fn local_line<Tz: TimeZone>(
-    local: Option<&regia_core::Local>,
-    zone: &Tz,
-    catalog: &Catalog,
-) -> String
-where
-    Tz::Offset: Display,
-{
+fn local_line(local: Option<&regia_core::Local>, zone: &Zone, catalog: &Catalog) -> String {
     let Some(local) = local else {
         return catalog.message("policy-local-none");
     };
@@ -351,7 +328,7 @@ where
         Some(at) => catalog.message_with(
             "policy-local-until",
             "when",
-            &at.with_timezone(zone).format("%Y-%m-%d %H:%M").to_string(),
+            &zone.shown(at).strftime("%Y-%m-%d %H:%M").to_string(),
         ),
         None => catalog.message("policy-local-unbounded"),
     };
@@ -376,7 +353,7 @@ fn proposals(
     binding: &TrackerBinding,
     project: &str,
     (policy, user_file): (&Policy, Option<&Path>),
-    now: DateTime<Utc>,
+    now: Timestamp,
     json: bool,
     catalog: &Catalog,
 ) -> Result<Printed, String> {
@@ -475,17 +452,15 @@ fn room_lines(
 mod tests {
     use std::cell::RefCell;
 
-    use chrono::{Duration, FixedOffset};
+    use jiff::SignedDuration;
     use regia_core::policy::{read_local, set_local};
     use regia_core::{IssueState, RawIssue, Status, StatusHistory, TrackerError, Values};
     use regia_i18n::Language;
 
     use super::*;
 
-    fn t0() -> DateTime<Utc> {
-        DateTime::parse_from_rfc3339("2026-01-10T09:00:00Z")
-            .unwrap()
-            .with_timezone(&Utc)
+    fn t0() -> Timestamp {
+        "2026-01-10T09:00:00Z".parse().unwrap()
     }
 
     fn binding() -> TrackerBinding {
@@ -501,7 +476,7 @@ mod tests {
     struct Double {
         issues: Vec<RawIssue>,
         histories: Result<Vec<StatusHistory>, String>,
-        asked: RefCell<Vec<(String, DateTime<Utc>)>>,
+        asked: RefCell<Vec<(String, Timestamp)>>,
     }
 
     impl Tracker for Double {
@@ -512,7 +487,7 @@ mod tests {
         fn status_histories(
             &self,
             label: &str,
-            since: DateTime<Utc>,
+            since: Timestamp,
         ) -> Result<Vec<StatusHistory>, TrackerError> {
             self.asked.borrow_mut().push((label.to_owned(), since));
             self.histories.clone().map_err(TrackerError::Unavailable)
@@ -581,8 +556,8 @@ mod tests {
     #[test]
     fn the_command_in_json() {
         let binding = binding();
-        let two_days_ago = (t0() - Duration::days(2))
-            .format("%Y-%m-%dT%H:%M:%SZ")
+        let two_days_ago = (t0() - SignedDuration::from_hours(24 * 2))
+            .strftime("%Y-%m-%dT%H:%M:%SZ")
             .to_string();
         let proposal = binding.status_name(Status::Proposal).map(str::to_owned);
         let history = StatusHistory {
@@ -612,7 +587,10 @@ mod tests {
         );
         assert_eq!(
             tracker.asked.borrow().as_slice(),
-            [(binding.project_label("p"), t0() - Duration::days(7))]
+            [(
+                binding.project_label("p"),
+                t0() - SignedDuration::from_hours(24 * 7)
+            )]
         );
     }
 
@@ -711,7 +689,7 @@ mod tests {
     #[test]
     fn the_text_of_the_policy() {
         let en = Catalog::new(Language::En);
-        let utc = FixedOffset::east_opt(0).unwrap();
+        let utc = Zone::fixed(jiff::tz::Offset::UTC);
         assert_eq!(
             policy_lines(&Policy::defaults(), None, &utc, &en),
             [
@@ -724,7 +702,7 @@ mod tests {
             ]
         );
         // An override of 3 days with a note, read an hour east of UTC: its expiry is local time.
-        let east = FixedOffset::east_opt(3600).unwrap();
+        let east = Zone::fixed(jiff::tz::offset(1));
         let pairs = ["proposal_caps=off".to_owned(), "backfill=off".to_owned()];
         let written = |until: &str| {
             set_local(
@@ -766,7 +744,7 @@ mod tests {
         // Expired, it shows its expiry as the file has it; unreadable, its reason.
         let expired = Policy::defaults().with_local(read_local(
             Ok(Some(written("12h").into_bytes())),
-            t0() + Duration::hours(13),
+            t0() + SignedDuration::from_hours(13),
             &east,
         ));
         assert_eq!(

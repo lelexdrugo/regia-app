@@ -3076,7 +3076,6 @@ checksum = "d6f6ff9a378485b298a5286656da665ba74413d36db0979633275d2e708145d4"
 name = "regia-agents"
 version = "0.0.7"
 dependencies = [
- "chrono",
  "jiff",
  "regex",
  "regia-core",
@@ -3096,7 +3095,7 @@ version = "0.0.7"
 dependencies = [
  "arboard",
  "base64 0.23.1",
- "chrono",
+ "jiff",
  "minisign",
  "regia-core",
  "regia-exec",
@@ -3119,8 +3118,8 @@ dependencies = [
 name = "regia-cli"
 version = "0.0.7"
 dependencies = [
- "chrono",
  "clap",
+ "jiff",
  "regia-agents",
  "regia-controller",
  "regia-core",
@@ -3141,7 +3140,7 @@ dependencies = [
 name = "regia-conformance"
 version = "0.0.7"
 dependencies = [
- "chrono",
+ "jiff",
  "libc",
  "proptest",
  "regia-agents",
@@ -3166,7 +3165,7 @@ dependencies = [
 name = "regia-controller"
 version = "0.0.7"
 dependencies = [
- "chrono",
+ "jiff",
  "libc",
  "regia-agents",
  "regia-core",
@@ -3188,8 +3187,8 @@ dependencies = [
 name = "regia-core"
 version = "0.0.7"
 dependencies = [
- "chrono",
  "fancy-regex",
+ "jiff",
  "pulldown-cmark",
  "regex",
  "serde",
@@ -3240,7 +3239,7 @@ dependencies = [
 name = "regia-github"
 version = "0.0.7"
 dependencies = [
- "chrono",
+ "jiff",
  "regia-core",
  "regia-exec",
  "serde",
@@ -3278,7 +3277,7 @@ dependencies = [
 name = "regia-runtime"
 version = "0.0.7"
 dependencies = [
- "chrono",
+ "jiff",
  "regia-agents",
  "regia-controller",
  "regia-core",
@@ -3298,8 +3297,8 @@ dependencies = [
 name = "regia-store"
 version = "0.0.7"
 dependencies = [
- "chrono",
  "libc",
+ "regia-core",
  "regia-identity",
  "rusqlite",
  "serde",

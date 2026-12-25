@@ -24,7 +24,7 @@ tauri-build.workspace = true
 # (threat model §3.9, #474/V2). Text only: no image support, so no image crates.
 arboard = { version = "3.7", default-features = false }
 # The journal's instants (`controller.rs`).
-chrono.workspace = true
+jiff.workspace = true
 regia-core.workspace = true
 regia-i18n.workspace = true
 regia-identity.workspace = true

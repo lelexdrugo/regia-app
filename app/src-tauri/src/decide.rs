@@ -13,7 +13,9 @@ use std::io::Write as _;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, PoisonError};
 
+use jiff::Timestamp;
 use regia_core::decision::{ApplyError, MAX_ANSWER_BYTES, Plan, Written};
+use regia_core::time::{self, Zone};
 use regia_i18n::Catalog;
 use regia_runtime::{DecideError, DecisionRequest, Prepared, TaskDetail, config_message};
 use tauri::{AppHandle, Runtime, State};
@@ -175,7 +177,7 @@ pub struct Decisions {
     dir: Option<PathBuf>,
     /// In place of the native dialog: a smoke run's, which says no, or a test's.
     confirm: Option<Arc<dyn Confirm>>,
-    now: Arc<dyn Fn() -> chrono::DateTime<chrono::Utc> + Send + Sync>,
+    now: Arc<dyn Fn() -> Timestamp + Send + Sync>,
     /// One decision at a time: two clicks never write two comments at once.
     writing: Mutex<()>,
 }
@@ -191,7 +193,7 @@ impl Decisions {
             clipboard,
             dir,
             confirm: None,
-            now: Arc::new(chrono::Utc::now),
+            now: Arc::new(Timestamp::now),
             writing: Mutex::new(()),
         }
     }
@@ -205,10 +207,7 @@ impl Decisions {
 
     /// On a clock of the test's own.
     #[cfg(test)]
-    pub fn with_clock(
-        mut self,
-        now: Arc<dyn Fn() -> chrono::DateTime<chrono::Utc> + Send + Sync>,
-    ) -> Decisions {
+    pub fn with_clock(mut self, now: Arc<dyn Fn() -> Timestamp + Send + Sync>) -> Decisions {
         self.now = now;
         self
     }
@@ -224,7 +223,7 @@ impl Decisions {
     ) -> DoneView {
         let _one = self.writing.lock().unwrap_or_else(PoisonError::into_inner);
         let mut done = DoneView {
-            at: (self.now)().format("%Y-%m-%dT%H:%M:%SZ").to_string(),
+            at: (self.now)().strftime("%Y-%m-%dT%H:%M:%SZ").to_string(),
             number: request.number,
             title: String::new(),
             decision: gate_decision(request),
@@ -298,7 +297,7 @@ impl Decisions {
 
     /// The journal's lines from `from` on, to the second, oldest first: the dailies' answers (#479). A decision being
     /// written finishes first, so its line is there. A line that does not read is skipped.
-    pub fn since(&self, from: chrono::DateTime<chrono::Utc>) -> Vec<Entry> {
+    pub fn since(&self, from: Timestamp) -> Vec<Entry> {
         let _one = self.writing.lock().unwrap_or_else(PoisonError::into_inner);
         let Some(text) = self
             .dir
@@ -310,8 +309,8 @@ impl Decisions {
         text.lines()
             .filter_map(|line| serde_json::from_str::<Entry>(line).ok())
             .filter(|entry| {
-                chrono::DateTime::parse_from_rfc3339(&entry.done.at)
-                    .is_ok_and(|at| at.timestamp() >= from.timestamp())
+                time::rfc3339(&entry.done.at)
+                    .is_some_and(|at| at.timestamp().as_second() >= from.as_second())
             })
             .collect()
     }
@@ -325,15 +324,11 @@ impl Decisions {
         else {
             return Vec::new();
         };
-        let local = |at: &str| {
-            chrono::DateTime::parse_from_rfc3339(at)
-                .ok()
-                .map(|at| at.with_timezone(&chrono::Local).date_naive())
-        };
-        let today = (self.now)().with_timezone(&chrono::Local).date_naive();
+        let day = |at: Timestamp| Zone::System.local(at).date();
+        let today = day((self.now)());
         text.lines()
             .filter_map(|line| serde_json::from_str::<DoneView>(line).ok())
-            .filter(|done| local(&done.at) == Some(today))
+            .filter(|done| time::rfc3339(&done.at).is_some_and(|at| day(at.timestamp()) == today))
             .collect()
     }
 }

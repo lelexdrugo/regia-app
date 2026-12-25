@@ -46,6 +46,8 @@ cargo test --workspace
 
 The conformance test needs no network and no credentials: it runs on committed fixtures. To watch the app render the same brief as the CLI, in each language, run the README's [smoke test](../README.md#the-smoke-test).
 
+To measure the app's start, memory and packages against their targets, see [Measure the app](measure.md).
+
 ## Conformance
 
 regia's command line was ported from the system its author runs every day, and that system is the reference the port is checked against. A fixture case in `fixtures/brief/cases/` holds what the tracker answered and what the reference printed. The test runs the real `regia` binary against the same answers through a fake `gh`, passes the reference's output through the facade table, and requires an empty diff. Object key order does not count; array order does.

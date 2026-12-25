@@ -18,7 +18,7 @@ use std::ffi::OsString;
 use std::fs;
 use std::path::Path;
 
-use chrono::{DateTime, Duration};
+use jiff::{SignedDuration, Timestamp};
 use regia_conformance::{
     Case, CliRun, FIXTURE_NOW, Recorded, bin_dir, fixture_for_rust, json_diff, lf, place_args,
     place_fake, placed_responses, prepare_case_state, prepare_dossier, read_json, regia_binary,
@@ -404,8 +404,8 @@ fn renamed(name: &str, label: &str, beta: bool) -> Case {
 /// second one that no task claims, started twenty days before the fixtures' instant, and one concluded.
 fn orca_answers() -> Value {
     let record = |dispatch: &str, task: &str, outcome: &str| json!({"dispatchId": dispatch, "taskId": task, "runId": "run_1", "projection": {"outcome": outcome}});
-    let started = (DateTime::parse_from_rfc3339(FIXTURE_NOW).unwrap() - Duration::days(20))
-        .format("%Y-%m-%d %H:%M:%S")
+    let started = (FIXTURE_NOW.parse::<Timestamp>().unwrap() - SignedDuration::from_hours(24 * 20))
+        .strftime("%Y-%m-%d %H:%M:%S")
         .to_string();
     json!({
         "worker_list": [

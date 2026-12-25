@@ -2,7 +2,8 @@
 //! of the graph §4.2). In each section of the brief the tasks due soon go first, by date; an overdue task
 //! keeps its place and says so; a date that cannot be read is ignored and listed, so it does not go unseen.
 
-use chrono::{Days, NaiveDate};
+use jiff::SignedDuration;
+use jiff::civil::Date;
 use regex::Regex;
 use serde::Serialize;
 
@@ -11,10 +12,10 @@ use crate::model::DueDate;
 
 /// A task is due soon from today to this many days later, both included. A date already past is overdue,
 /// not soon: it would stay on top forever.
-pub const DUE_SOON_DAYS: u64 = 3;
+pub const DUE_SOON_DAYS: i64 = 3;
 
 /// A day written `YYYY-MM-DD` with ASCII digits, as the prototype accepts it: a real date from year 1.
-pub fn parse_date(text: &str) -> Option<NaiveDate> {
+pub fn parse_date(text: &str) -> Option<Date> {
     let bytes = text.as_bytes();
     let shaped = bytes.len() == 10
         && bytes.iter().enumerate().all(|(i, byte)| {
@@ -27,11 +28,11 @@ pub fn parse_date(text: &str) -> Option<NaiveDate> {
     if !shaped {
         return None;
     }
-    let year: i32 = text[..4].parse().ok()?;
-    let month: u32 = text[5..7].parse().ok()?;
-    let day: u32 = text[8..].parse().ok()?;
+    let year: i16 = text[..4].parse().ok()?;
+    let month: i8 = text[5..7].parse().ok()?;
+    let day: i8 = text[8..].parse().ok()?;
     (year >= 1)
-        .then(|| NaiveDate::from_ymd_opt(year, month, day))
+        .then(|| Date::new(year, month, day).ok())
         .flatten()
 }
 
@@ -75,7 +76,7 @@ impl DueRule {
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
 pub struct DueMark {
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub due: Option<NaiveDate>,
+    pub due: Option<Date>,
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub due_soon: bool,
     #[serde(skip_serializing_if = "std::ops::Not::not")]
@@ -91,13 +92,8 @@ pub struct IgnoredDue {
 
 /// `entries`, already in their section's order, with the tasks due soon on top, by date and then in that
 /// order; the rest does not move. Returns the entries and the due dates that could not be read.
-pub fn with_due_dates(
-    entries: Vec<BriefTask>,
-    today: NaiveDate,
-) -> (Vec<BriefTask>, Vec<IgnoredDue>) {
-    let last = today
-        .checked_add_days(Days::new(DUE_SOON_DAYS))
-        .unwrap_or(NaiveDate::MAX);
+pub fn with_due_dates(entries: Vec<BriefTask>, today: Date) -> (Vec<BriefTask>, Vec<IgnoredDue>) {
+    let last = today.saturating_add(SignedDuration::from_hours(24 * DUE_SOON_DAYS));
     let mut ignored = Vec::new();
     let mut soon = Vec::new();
     let mut rest = Vec::new();
@@ -147,7 +143,7 @@ mod tests {
         format!("A spec.\n\n```yaml\nproject: p\nsize: S\n{line}\nmaturity: ready\n```\n")
     }
 
-    fn day(text: &str) -> NaiveDate {
+    fn day(text: &str) -> Date {
         parse_date(text).unwrap()
     }
 
@@ -256,10 +252,10 @@ mod tests {
     fn leap_days_and_the_first_year() {
         assert_eq!(
             parse_date("2028-02-29"),
-            NaiveDate::from_ymd_opt(2028, 2, 29)
+            Some(jiff::civil::date(2028, 2, 29))
         );
         assert_eq!(parse_date("2026-02-29"), None);
-        assert_eq!(parse_date("0001-01-01"), NaiveDate::from_ymd_opt(1, 1, 1));
+        assert_eq!(parse_date("0001-01-01"), Some(jiff::civil::date(1, 1, 1)));
         assert_eq!(parse_date("+2026-01-01"), None);
         assert_eq!(parse_date("2026-01-01 "), None);
     }

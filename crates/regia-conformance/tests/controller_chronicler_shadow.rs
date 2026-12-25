@@ -41,7 +41,9 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
-use chrono::{DateTime, NaiveDateTime, Utc};
+use jiff::Timestamp;
+use jiff::civil::DateTime;
+use jiff::tz::Offset;
 use regia_agents::{
     Dry, LaunchError, LaunchRequest, LaunchSurface, Platform, Policy, ProbeConsent, Receipt, Role,
     Settings, SurfaceKind, WakeOutcome, WakeUp,
@@ -57,6 +59,7 @@ use regia_controller::schedule::{
     StoreSchedule, active_projects, budget_closed,
 };
 use regia_core::moviola::{DueKind, DueReason};
+use regia_core::time::from_micros;
 use regia_core::{IssueState, RawIssue, Tracker, TrackerBinding, TrackerConfigV1, TrackerError};
 use regia_i18n::{Catalog, Language};
 use regia_identity::{BIN_NAME, env_var, prototype_env_var};
@@ -621,12 +624,7 @@ impl CaseMoviola {
 }
 
 impl Moviola for CaseMoviola {
-    fn due(
-        &self,
-        project: &str,
-        _folder: Option<&Path>,
-        _now: DateTime<Utc>,
-    ) -> Result<Due, String> {
+    fn due(&self, project: &str, _folder: Option<&Path>, _now: Timestamp) -> Result<Due, String> {
         let answer = self.answer("due", project)?;
         let reason = reason_of(answer["motivo"].as_str().expect("a reason"));
         Ok(Due {
@@ -636,7 +634,7 @@ impl Moviola for CaseMoviola {
         })
     }
 
-    fn collect(&self, project: &str, _folder: &Path, _now: DateTime<Utc>) -> Result<Value, String> {
+    fn collect(&self, project: &str, _folder: &Path, _now: Timestamp) -> Result<Value, String> {
         self.answer("raccogli", project)
     }
 }
@@ -725,9 +723,9 @@ impl BudgetGate for CacheGate {
 }
 
 /// The local time of an instant, as UTC: the prototype's driver pins it so.
-fn utc_local(secs: f64) -> Option<NaiveDateTime> {
+fn utc_local(secs: f64) -> Option<DateTime> {
     let at = WallTime::from_unix_secs_f64(secs)?;
-    DateTime::from_timestamp_micros(at.unix_micros()).map(|utc| utc.naive_utc())
+    Some(Offset::UTC.to_datetime(from_micros(at.unix_micros())))
 }
 
 /// The policy with no settings of the user: the compiled defaults.

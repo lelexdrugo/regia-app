@@ -22,6 +22,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
+use jiff::Timestamp;
 use regia_core::{Status, normalize_document};
 use regia_i18n::Catalog;
 use regia_runtime::project::{DeskPlan, Made, ProjectError, Standing};
@@ -461,7 +462,7 @@ pub struct Sessions {
     dir: Option<PathBuf>,
     /// In place of the native dialog: a smoke run's, which says no, or a test's.
     confirm: Option<Arc<dyn Confirm>>,
-    now: Arc<dyn Fn() -> chrono::DateTime<chrono::Utc> + Send + Sync>,
+    now: Arc<dyn Fn() -> Timestamp + Send + Sync>,
     records: Mutex<Vec<Record>>,
     processes: Mutex<Vec<(String, Box<dyn Process>)>>,
     /// One opening at a time: two clicks never open two sessions.
@@ -503,7 +504,7 @@ impl Sessions {
             clipboard,
             dir,
             confirm: None,
-            now: Arc::new(chrono::Utc::now),
+            now: Arc::new(Timestamp::now),
             records: Mutex::new(records),
             processes: Mutex::default(),
             opening: Mutex::new(()),
@@ -587,9 +588,9 @@ impl Sessions {
     }
 
     /// A reference no record has yet: the task and the second it started, then `-2`, `-3`.
-    fn reference(&self, number: u64, started: &chrono::DateTime<chrono::Utc>) -> String {
+    fn reference(&self, number: u64, started: &Timestamp) -> String {
         let records = lock(&self.records);
-        let stem = format!("{number}-{}", started.format("%Y%m%dT%H%M%S"));
+        let stem = format!("{number}-{}", started.strftime("%Y%m%dT%H%M%S"));
         (1..)
             .map(|n| {
                 if n == 1 {
@@ -699,7 +700,7 @@ impl Sessions {
             title: title.to_owned(),
             mode,
             service,
-            started: started.format("%Y-%m-%dT%H:%M:%SZ").to_string(),
+            started: started.strftime("%Y-%m-%dT%H:%M:%SZ").to_string(),
             state: SessionState::Opened,
             reason: because,
             log: None,

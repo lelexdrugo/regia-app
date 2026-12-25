@@ -1,6 +1,6 @@
 use std::collections::{BTreeSet, HashMap};
 
-use chrono::{DateTime, SecondsFormat, Utc};
+use jiff::Timestamp;
 
 use crate::init::{FieldNode, OptionInput};
 use crate::model::{CloseReason, IssueState};
@@ -128,9 +128,9 @@ pub trait Tracker {
     fn status_histories(
         &self,
         label: &str,
-        since: DateTime<Utc>,
+        since: Timestamp,
     ) -> Result<Vec<StatusHistory>, TrackerError> {
-        let since = since.to_rfc3339_opts(SecondsFormat::Secs, true);
+        let since = since.strftime("%Y-%m-%dT%H:%M:%SZ");
         Err(TrackerError::Unavailable(format!(
             "this tracker does not read the changes of Status of `{label}` since {since}"
         )))
@@ -138,8 +138,8 @@ pub trait Tracker {
 
     /// The issues, open and closed, updated since `since`, newest first, each with its last twenty comments: what
     /// the checks read of the comments, in one paged read for every project (`commenti_recenti`).
-    fn recent_comments(&self, since: DateTime<Utc>) -> Result<Vec<RecentComments>, TrackerError> {
-        let since = since.to_rfc3339_opts(SecondsFormat::Secs, true);
+    fn recent_comments(&self, since: Timestamp) -> Result<Vec<RecentComments>, TrackerError> {
+        let since = since.strftime("%Y-%m-%dT%H:%M:%SZ");
         Err(TrackerError::Unavailable(format!(
             "this tracker does not read the comments since {since}"
         )))

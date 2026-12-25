@@ -217,7 +217,7 @@ fn due_suffix(entry: &BriefTask, catalog: &Catalog) -> String {
     } else {
         return String::new();
     };
-    let day = due.format("%d/%m").to_string();
+    let day = due.strftime("%d/%m").to_string();
     format!("  · {}", catalog.message_with(id, "day", &day))
 }
 
@@ -512,7 +512,7 @@ mod tests {
                 cycle: false,
             }),
             DueMark {
-                due: chrono::NaiveDate::from_ymd_opt(2026, 1, 12),
+                due: Some(jiff::civil::date(2026, 1, 12)),
                 due_soon: true,
                 overdue: false,
             },
@@ -521,7 +521,7 @@ mod tests {
             task(20, Status::InProgress),
             None,
             DueMark {
-                due: chrono::NaiveDate::from_ymd_opt(2026, 1, 2),
+                due: Some(jiff::civil::date(2026, 1, 2)),
                 due_soon: false,
                 overdue: true,
             },

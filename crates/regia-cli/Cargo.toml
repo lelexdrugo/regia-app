@@ -12,8 +12,8 @@ name = "regia"
 path = "src/main.rs"
 
 [dependencies]
-chrono.workspace = true
 clap.workspace = true
+jiff.workspace = true
 regia-agents.workspace = true
 # The controller's engine and its resident, which `controller run` hosts (ADR 0001 §7).
 regia-controller = { path = "../regia-controller" }

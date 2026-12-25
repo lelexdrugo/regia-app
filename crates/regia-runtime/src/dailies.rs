@@ -14,7 +14,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
-use chrono::NaiveDateTime;
+use jiff::civil::DateTime;
 use regia_agents::{Env, Policy, Role};
 use regia_controller::resident::Config;
 use regia_controller::schedule::{
@@ -44,7 +44,7 @@ pub struct Spec {
     pub agent: ChatAgent,
     /// The closing files, in place of the chat's folder's.
     pub closings: Option<PathBuf>,
-    pub local: Arc<dyn Fn(f64) -> Option<NaiveDateTime> + Send + Sync>,
+    pub local: Arc<dyn Fn(f64) -> Option<DateTime> + Send + Sync>,
     pub now: f64,
 }
 
@@ -88,7 +88,7 @@ impl Spec {
             agent: chat_agent()?,
             closings: None,
             local: Arc::new(system_local),
-            now: now.timestamp_micros() as f64 / 1e6,
+            now: now.as_microsecond() as f64 / 1e6,
         })
     }
 

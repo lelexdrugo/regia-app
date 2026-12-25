@@ -18,6 +18,7 @@ use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
 
+use jiff::Timestamp;
 use regia_agents::{
     ChatHost, Cli, DryMessenger, Env, Https, LaunchSurface, Messenger, NoChatHost, Policy, Role,
     SurfaceKind, UsageProbes, chat_host, messenger,
@@ -30,6 +31,7 @@ use regia_controller::resume::{
 use regia_controller::schedule::{
     ChatAgent, ChatSurface, Maintenance, Operations, Source, StoreSchedule, chat_surface_kind,
 };
+use regia_core::time;
 use regia_core::{Registry, Status, Tracker, TrackerBinding, TrackerConfigV1};
 use regia_git::{DossierProject, WarningsRequest, dossier_warnings};
 use regia_github::GhTracker;
@@ -688,10 +690,7 @@ fn read_json(path: &Path) -> Option<Map<String, Value>> {
 /// the unknown budget only once raised, the operations to open of `today` only, the scheduled chats of `today` held by
 /// the one before, every session to resume. `None` when there is nothing to say, or nothing to read.
 #[must_use]
-pub fn controller_warnings(
-    folder: &Path,
-    now: chrono::DateTime<chrono::FixedOffset>,
-) -> Option<ControllerWarnings> {
+pub fn controller_warnings(folder: &Path, now: &jiff::Zoned) -> Option<ControllerWarnings> {
     let file = folder.join(controller("resident.status"));
     let status = read_json(&file).unwrap_or_default();
     let last_round = text(&status, controller("status.last_round"));
@@ -701,8 +700,11 @@ pub fn controller_warnings(
         .unwrap_or(900.0);
     let stale = last_round
         .as_deref()
-        .and_then(|t| chrono::DateTime::parse_from_rfc3339(&t.replace('Z', "+00:00")).ok())
-        .is_some_and(|last| (now - last).num_milliseconds() as f64 / 1000.0 > 3.0 * interval);
+        .and_then(|t| time::rfc3339(&t.replace('Z', "+00:00")))
+        .is_some_and(|last| {
+            let since = now.timestamp().duration_since(last.timestamp());
+            since.as_millis() as f64 / 1000.0 > 3.0 * interval
+        });
     let unknown = status
         .get(controller("status.unknown_budget"))
         .and_then(Value::as_object);
@@ -720,7 +722,7 @@ pub fn controller_warnings(
         since: text(budget, controller("budget.since")),
         reason: text(budget, controller("budget.reason")),
     });
-    let today = now.date_naive().to_string();
+    let today = now.date().to_string();
     let open = |path: &str| word(&format().operations, path).to_owned();
     let entries = status
         .get(controller("status.to_open"))
@@ -844,20 +846,18 @@ fn interval_s(value: Option<&Value>) -> Option<f64> {
 
 /// Python's `datetime.fromisoformat` of an instant with `Z` read as `+00:00`: `None` for a value that does not read,
 /// and for one without an offset, which Python cannot compare with the aware instant of now.
-fn aware_instant(value: &Value) -> Option<chrono::DateTime<chrono::FixedOffset>> {
+fn aware_instant(value: &Value) -> Option<Timestamp> {
     let text = value.as_str()?.replace('Z', "+00:00");
-    chrono::DateTime::parse_from_rfc3339(&text)
-        .ok()
-        .or_else(|| {
-            [
-                "%Y-%m-%dT%H:%M:%S%.f%:z",
-                "%Y-%m-%d %H:%M:%S%.f%:z",
-                "%Y-%m-%dT%H:%M%:z",
-                "%Y-%m-%d %H:%M%:z",
-            ]
-            .iter()
-            .find_map(|form| chrono::DateTime::parse_from_str(&text, form).ok())
-        })
+    time::rfc3339(&text).map(|at| at.timestamp()).or_else(|| {
+        [
+            "%Y-%m-%dT%H:%M:%S%.f%:z",
+            "%Y-%m-%d %H:%M:%S%.f%:z",
+            "%Y-%m-%dT%H:%M%:z",
+            "%Y-%m-%d %H:%M%:z",
+        ]
+        .iter()
+        .find_map(|form| time::instant(&text, form))
+    })
 }
 
 /// `entry` with the contract's names of the keys `keys` knows, from the words of `table`; a key it does not know is
@@ -958,8 +958,8 @@ fn entries_in_order(text: &str, key: &str) -> Vec<(String, Value)> {
 #[must_use]
 pub fn brief_controller(
     folder: &Path,
-    now: chrono::DateTime<chrono::FixedOffset>,
-    today: chrono::NaiveDate,
+    now: &jiff::Zoned,
+    today: jiff::civil::Date,
 ) -> Option<regia_core::ControllerWarnings> {
     let f = format();
     let text = fs::read_to_string(folder.join(controller("resident.status"))).ok();
@@ -978,10 +978,8 @@ pub fn brief_controller(
         interval_s(status.get(controller("status.interval"))),
     ) {
         (Some(last), Some(interval)) => {
-            let seconds = (now - last)
-                .num_microseconds()
-                .map_or(f64::INFINITY, |micros| micros as f64 / 1e6);
-            seconds > 3.0 * interval
+            let since = now.timestamp().duration_since(last);
+            since.as_micros() as f64 / 1e6 > 3.0 * interval
         }
         _ => false,
     };
@@ -1106,8 +1104,9 @@ fn instant(record: &Map<String, Value>, key: &str) -> Option<String> {
     };
     #[allow(clippy::cast_possible_truncation)]
     let millis = (seconds.as_f64()? * 1000.0) as i64;
-    chrono::DateTime::from_timestamp_millis(millis)
-        .map(|at| at.to_rfc3339_opts(chrono::SecondsFormat::Secs, true))
+    Timestamp::from_millisecond(millis)
+        .ok()
+        .map(|at| at.strftime("%Y-%m-%dT%H:%M:%SZ").to_string())
 }
 
 /// The steps of the registry, in the registry's order of keys: the ones still open, and the ones finished in the last

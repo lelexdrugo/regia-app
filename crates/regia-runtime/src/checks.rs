@@ -18,7 +18,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
-use chrono::{DateTime, Duration, Utc};
+use jiff::{SignedDuration, Timestamp};
 use regia_core::checks::{
     self, AbsoluteInputs, CommentedIssue, Dispatch, DispatchesUnread, DossierHarness, Evidence,
     Finding, HarnessInputs, IssueFacts, ProductHarness, ProjectInputs, RemainingInputs, Thresholds,
@@ -286,13 +286,16 @@ fn live_leases() -> Result<BTreeSet<u64>, String> {
 /// A tracker that does not answer.
 pub fn read_comments(
     tracker: &GhTracker,
-    now: DateTime<Utc>,
+    now: Timestamp,
     thresholds: &Thresholds,
 ) -> Result<Vec<CommentedIssue>, String> {
     let days = i64::try_from(thresholds.comment_window_days)
         .unwrap_or(i64::MAX)
         .min(36_500_000);
-    let since = now - Duration::days(days);
+    // A window longer than the calendar starts with it.
+    let since = now
+        .checked_sub(SignedDuration::from_hours(24 * days))
+        .unwrap_or(Timestamp::MIN);
     let read = tracker
         .recent_comments(since)
         .map_err(|error| error.to_string())?;
@@ -534,7 +537,7 @@ fn read_harness(
             {
                 git.last_commit_instant(&clone, &file)
                     .and_then(|instant| checks::rome_date(Some(&instant)))
-                    .map(|day| day.format("%Y-%m-%d").to_string())
+                    .map(|day| day.strftime("%Y-%m-%d").to_string())
             }
             _ => None,
         };
@@ -697,7 +700,7 @@ pub fn compute(
     tracked: &Tracked,
     projects: &[Project],
     mode: Mode,
-    now: DateTime<Utc>,
+    now: Timestamp,
     thresholds: &Thresholds,
     comments: impl FnOnce() -> Result<Vec<CommentedIssue>, String>,
     dispatches: Option<DispatchReader<'_>>,
@@ -722,7 +725,7 @@ fn compute_with(
     tracked: &Tracked,
     projects: &[Project],
     mode: Mode,
-    now: DateTime<Utc>,
+    now: Timestamp,
     thresholds: &Thresholds,
     comments: impl FnOnce() -> Result<Vec<CommentedIssue>, String>,
     dispatches: impl FnOnce() -> Option<Result<Vec<Dispatch>, DispatchesUnread>>,

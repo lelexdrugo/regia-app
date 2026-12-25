@@ -151,7 +151,7 @@ pub(crate) fn replace(path: &Path, text: &str) -> std::io::Result<()> {
         .file_name()
         .map(|name| name.to_string_lossy().into_owned())
         .unwrap_or_default();
-    let stamp = chrono::Utc::now().timestamp_nanos_opt().unwrap_or_default();
+    let stamp = jiff::Timestamp::now().as_nanosecond();
     let temporary = folder.join(format!(".{name}.{}.{stamp}.tmp", std::process::id()));
     let written = fs::OpenOptions::new()
         .write(true)

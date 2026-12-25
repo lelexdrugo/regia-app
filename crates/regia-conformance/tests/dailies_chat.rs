@@ -15,7 +15,8 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use chrono::{DateTime, NaiveDateTime};
+use jiff::civil::DateTime;
+use jiff::tz::Offset;
 use regia_agents::{
     Dry, LaunchError, LaunchRequest, LaunchSurface, Receipt, ServiceId, SurfaceKind, WakeOutcome,
 };
@@ -24,6 +25,7 @@ use regia_controller::schedule::{
     ChatAgent, ChatSurface, DailiesSchedule, SettingError, Started, dailies_schedule,
     with_dailies_schedule,
 };
+use regia_core::time::from_micros;
 use regia_exec::Program;
 use regia_exec::harness::launch;
 use regia_identity::{env_var, prototype_env_var};
@@ -259,9 +261,9 @@ fn instant(hour: u32, minute: u32) -> f64 {
         .unix_secs_f64()
 }
 
-fn utc_local(secs: f64) -> Option<NaiveDateTime> {
+fn utc_local(secs: f64) -> Option<DateTime> {
     let at = WallTime::from_unix_secs_f64(secs)?;
-    DateTime::from_timestamp_micros(at.unix_micros()).map(|utc| utc.naive_utc())
+    Some(Offset::UTC.to_datetime(from_micros(at.unix_micros())))
 }
 
 fn spec(label: &str, there: bool, now: f64) -> Spec {

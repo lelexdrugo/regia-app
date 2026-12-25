@@ -12,7 +12,7 @@ use std::fmt::Display;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use regia_agents::{LaunchSurface, Policy, Role};
 use regia_controller::schedule::{
     ChatAgent, Chronicler, Due, Moviola, PrecheckBudget, TrackerProjects,
@@ -250,7 +250,7 @@ impl ProjectGit for DossierGit {
 }
 
 impl Moviola for TrackerMoviola {
-    fn due(&self, project: &str, folder: Option<&Path>, now: DateTime<Utc>) -> Result<Due, String> {
+    fn due(&self, project: &str, folder: Option<&Path>, now: Timestamp) -> Result<Due, String> {
         let reads = self.reads();
         let folder = reads.folder(project, folder)?;
         let issues = reads.issues(project)?;
@@ -270,7 +270,7 @@ impl Moviola for TrackerMoviola {
         })
     }
 
-    fn collect(&self, project: &str, folder: &Path, now: DateTime<Utc>) -> Result<Value, String> {
+    fn collect(&self, project: &str, folder: &Path, now: Timestamp) -> Result<Value, String> {
         let reads = self.reads();
         let folder = reads.folder(project, Some(folder))?;
         let issues = reads.issues(project)?;

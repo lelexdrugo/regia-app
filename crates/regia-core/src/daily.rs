@@ -24,7 +24,8 @@ use std::fs;
 use std::path::Path;
 use std::sync::OnceLock;
 
-use chrono::{DateTime, Duration, NaiveDateTime, Utc};
+use jiff::tz::Offset;
+use jiff::{SignedDuration, Timestamp};
 use regex::Regex;
 use serde::{Deserialize, Serialize};
 
@@ -33,6 +34,7 @@ use crate::model::Status;
 use crate::moviola::{Facts, MoviolaError, read_reports, report_path};
 use crate::pack::shorten;
 use crate::pystr;
+use crate::time;
 
 const FORMAT: &str = include_str!("../formats/daily_v1.toml");
 
@@ -118,16 +120,16 @@ pub fn words() -> &'static DailyWords {
 }
 
 /// The closing note's name: the UTC minute the dailies opened, `YYYY-MM-DD-HHMM` and the extension (§7).
-pub fn note_name(opened: DateTime<Utc>) -> String {
+pub fn note_name(opened: Timestamp) -> String {
     format!(
         "{}{}",
-        opened.format("%Y-%m-%d-%H%M"),
+        opened.strftime("%Y-%m-%d-%H%M"),
         words().note.extension
     )
 }
 
 /// The UTC minute a note's name says, or none for a file that is not a note.
-pub fn note_minute(name: &str) -> Option<DateTime<Utc>> {
+pub fn note_minute(name: &str) -> Option<Timestamp> {
     let stamp = name.strip_suffix(&words().note.extension)?;
     let shaped = stamp.len() == 15
         && stamp.bytes().enumerate().all(|(at, byte)| {
@@ -140,9 +142,7 @@ pub fn note_minute(name: &str) -> Option<DateTime<Utc>> {
     if !shaped {
         return None;
     }
-    NaiveDateTime::parse_from_str(stamp, "%Y-%m-%d-%H%M")
-        .ok()
-        .map(|naive| naive.and_utc())
+    time::datetime(stamp, "%Y-%m-%d-%H%M").map(|minute| time::at(minute, Offset::UTC))
 }
 
 /// A note of the folder: its name and its text.
@@ -229,7 +229,7 @@ pub enum SinceFrom {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct ProjectSince {
     pub project: String,
-    pub at: DateTime<Utc>,
+    pub at: Timestamp,
     pub from: SinceFrom,
 }
 
@@ -238,25 +238,23 @@ impl ProjectSince {
     /// instant, seven days ago as a day (§1.1).
     pub fn text(&self) -> String {
         match self.from {
-            SinceFrom::Note(_) => self.at.format("%Y-%m-%dT%H:%M:00Z").to_string(),
-            SinceFrom::Week => self.at.format("%Y-%m-%d").to_string(),
+            SinceFrom::Note(_) => self.at.strftime("%Y-%m-%dT%H:%M:00Z").to_string(),
+            SinceFrom::Week => self.at.strftime("%Y-%m-%d").to_string(),
         }
     }
 }
 
 /// Each project's start (§1.1), in the order of `projects`: the minute of the newest note that covers it, else seven
 /// days before `now`, from midnight UTC. A note named after `now` does not count.
-pub fn since_of(projects: &[String], notes: &[NoteFile], now: DateTime<Utc>) -> Vec<ProjectSince> {
-    let mut dated: Vec<(DateTime<Utc>, &NoteFile)> = notes
+pub fn since_of(projects: &[String], notes: &[NoteFile], now: Timestamp) -> Vec<ProjectSince> {
+    let mut dated: Vec<(Timestamp, &NoteFile)> = notes
         .iter()
         .filter_map(|note| note_minute(&note.name).map(|at| (at, note)))
         .filter(|(at, _)| *at <= now)
         .collect();
     dated.sort_by(|a, b| b.1.name.cmp(&a.1.name));
-    let week = (now - Duration::days(WEEK_DAYS))
-        .date_naive()
-        .and_hms_opt(0, 0, 0)
-        .map_or(now, |midnight| midnight.and_utc());
+    let week_ago = Offset::UTC.to_datetime(now - SignedDuration::from_hours(24 * WEEK_DAYS));
+    let week = time::at(week_ago.date().at(0, 0, 0, 0), Offset::UTC);
     projects
         .iter()
         .map(|project| {
@@ -569,7 +567,7 @@ pub enum Left {
 #[derive(Debug, Clone)]
 pub struct NoteInput<'a> {
     /// The UTC minute the dailies opened: the note's name and first line.
-    pub opened: DateTime<Utc>,
+    pub opened: Timestamp,
     /// Each project's start, in the projects' order.
     pub since: &'a [ProjectSince],
     /// The projects reviewed, for the dailies of some projects only; none for the whole dailies, whose note has no
@@ -761,7 +759,7 @@ pub fn render_note(input: &NoteInput<'_>) -> String {
         format!(
             "{} {} {}",
             note.heading,
-            input.opened.format("%Y-%m-%d %H:%M"),
+            input.opened.strftime("%Y-%m-%d %H:%M"),
             note.utc
         ),
         String::new(),
@@ -872,14 +870,10 @@ pub fn starts(since: &[ProjectSince]) -> BTreeMap<String, Vec<String>> {
 
 #[cfg(test)]
 mod tests {
-    use chrono::TimeZone;
-
     use super::*;
 
-    fn at(text: &str) -> DateTime<Utc> {
-        DateTime::parse_from_rfc3339(text)
-            .unwrap()
-            .with_timezone(&Utc)
+    fn at(text: &str) -> Timestamp {
+        text.parse::<Timestamp>().unwrap()
     }
 
     fn ids(list: &[&str]) -> Vec<String> {
@@ -895,13 +889,10 @@ mod tests {
 
     #[test]
     fn a_note_is_named_by_its_utc_minute_and_read_back() {
-        let opened = Utc.with_ymd_and_hms(2026, 12, 23, 0, 45, 59).unwrap();
+        let opened = at("2026-12-23T00:45:59Z");
         let name = note_name(opened);
         assert_eq!(name, format!("2026-12-23-0045{}", words().note.extension));
-        assert_eq!(
-            note_minute(&name),
-            Some(Utc.with_ymd_and_hms(2026, 12, 23, 0, 45, 0).unwrap())
-        );
+        assert_eq!(note_minute(&name), Some(at("2026-12-23T00:45:00Z")));
         for other in [
             "2026-12-23-0045.txt",
             "2026-12-23-004.md",

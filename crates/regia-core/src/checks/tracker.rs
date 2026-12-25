@@ -4,7 +4,7 @@
 
 use std::collections::BTreeSet;
 
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 
 use super::{CheckId, Finding, clean, days_between, instant, why, words};
 use crate::model::{IssueState, Status, Task};
@@ -65,7 +65,7 @@ fn comment_location(number: u64, comment: &RawComment) -> String {
 pub fn comments_after_close(
     data: &[CommentedIssue],
     project: &str,
-    now: DateTime<Utc>,
+    now: Timestamp,
     days: u64,
 ) -> Vec<Finding> {
     let mut out = Vec::new();
@@ -77,7 +77,7 @@ pub fn comments_after_close(
         let window = days as f64;
         if issue.project.as_deref() != Some(project)
             || issue.state != IssueState::Closed
-            || days_between(now, closed).is_none_or(|age| age > window)
+            || days_between(now, closed) > window
         {
             continue;
         }
@@ -91,7 +91,7 @@ pub fn comments_after_close(
                     || why("comment_without_marker", &[]),
                     |role| why("comment_of_role", &[("role", role)]),
                 );
-                let date = closed.format("%Y-%m-%d").to_string();
+                let date = closed.strftime("%Y-%m-%d").to_string();
                 let reason = why(
                     "comment_after_close",
                     &[
@@ -126,7 +126,7 @@ pub fn comments_after_close(
 pub fn decision_without_flag(
     data: &[CommentedIssue],
     project: &str,
-    now: DateTime<Utc>,
+    now: Timestamp,
     days: u64,
 ) -> Vec<Finding> {
     let mut out = Vec::new();
@@ -140,7 +140,7 @@ pub fn decision_without_flag(
             let Some(when) = instant(Some(&comment.created_at)) else {
                 continue;
             };
-            if days_between(now, when).is_none_or(|age| age > window)
+            if days_between(now, when) > window
                 || comment_role(&comment.body).as_deref() != Some(words().chat_role.as_str())
             {
                 continue;
@@ -184,8 +184,8 @@ fn waiting(task: &Task, project: &str, status: Status) -> bool {
 }
 
 /// The days a stale issue has waited, past `days`, as Python's `int()` cuts them.
-fn stale_days(now: DateTime<Utc>, since: Option<&str>, days: u64) -> Option<String> {
-    let age = days_between(now, instant(since)?)?;
+fn stale_days(now: Timestamp, since: Option<&str>, days: u64) -> Option<String> {
+    let age = days_between(now, instant(since)?);
     #[allow(clippy::cast_precision_loss, clippy::cast_possible_truncation)]
     let (window, whole) = (days as f64, age.trunc() as i64);
     (age > window).then(|| whole.to_string())
@@ -207,7 +207,7 @@ fn issue_finding(check: CheckId, task: &Task, project: &str, reason: String) -> 
 }
 
 /// `inbox_ferme`: in Inbox for more than `days` since its creation, unless it waits for an open blocker.
-pub fn inbox_stale(issues: &[Task], project: &str, now: DateTime<Utc>, days: u64) -> Vec<Finding> {
+pub fn inbox_stale(issues: &[Task], project: &str, now: Timestamp, days: u64) -> Vec<Finding> {
     let mut out = Vec::new();
     for task in issues
         .iter()
@@ -231,7 +231,7 @@ pub fn inbox_stale(issues: &[Task], project: &str, now: DateTime<Utc>, days: u64
 pub fn approved_never_started(
     issues: &[Task],
     project: &str,
-    now: DateTime<Utc>,
+    now: Timestamp,
     days: u64,
     with_report: &BTreeSet<u64>,
 ) -> Vec<Finding> {
@@ -264,7 +264,7 @@ pub fn approved_never_started(
 pub fn in_progress_stalled(
     issues: &[Task],
     project: &str,
-    now: DateTime<Utc>,
+    now: Timestamp,
     days: u64,
     live_leases: &BTreeSet<u64>,
 ) -> Vec<Finding> {

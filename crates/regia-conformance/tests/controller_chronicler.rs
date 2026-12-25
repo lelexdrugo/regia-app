@@ -25,7 +25,9 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
-use chrono::{DateTime, Days, NaiveDate, NaiveDateTime, Utc};
+use jiff::civil::{Date, DateTime};
+use jiff::tz::Offset;
+use jiff::{Span, Timestamp};
 use regia_agents::{
     Dry, LaunchError, LaunchRequest, LaunchSurface, Platform, Policy, ProbeConsent, Receipt, Role,
     ServiceId, Settings, SurfaceKind, WakeOutcome, WakeUp,
@@ -43,6 +45,7 @@ use regia_controller::schedule::{
     chronicler_prompt, line_operations, normalize,
 };
 use regia_core::moviola::{self, LinkSettings};
+use regia_core::time::from_micros;
 use regia_core::{
     IssueState, RawIssue, Tracker, TrackerBinding, TrackerConfigV1, TrackerError, base_labels,
     status_option_names,
@@ -101,8 +104,8 @@ const SPEC: &str = "# The chronicler (synthetic)\n\n1. Run `due`: when no snapsh
                     then collect the facts.\n3. Write one milestone, with `in_breve`, and record it.\n";
 
 /// The days of the cases are October's.
-fn date(day: u32) -> NaiveDate {
-    NaiveDate::from_ymd_opt(2026, 10, 1).unwrap() + Days::new(u64::from(day) - 1)
+fn date(day: u32) -> Date {
+    jiff::civil::date(2026, 10, 1) + Span::new().days(day - 1)
 }
 
 /// The UTC instant of a day of the cases' calendar, as the cases' local time.
@@ -116,9 +119,9 @@ fn secs(day: u32, hour: u32, minute: u32) -> f64 {
         .unix_secs_f64()
 }
 
-fn utc_local(secs: f64) -> Option<NaiveDateTime> {
+fn utc_local(secs: f64) -> Option<DateTime> {
     let at = WallTime::from_unix_secs_f64(secs)?;
-    DateTime::from_timestamp_micros(at.unix_micros()).map(|utc| utc.naive_utc())
+    Some(Offset::UTC.to_datetime(from_micros(at.unix_micros())))
 }
 
 fn reserved() -> ProjectId {
@@ -300,12 +303,7 @@ impl FakeMoviola {
 }
 
 impl Moviola for FakeMoviola {
-    fn due(
-        &self,
-        project: &str,
-        _folder: Option<&Path>,
-        _now: DateTime<Utc>,
-    ) -> Result<Due, String> {
+    fn due(&self, project: &str, _folder: Option<&Path>, _now: Timestamp) -> Result<Due, String> {
         self.call("due", project);
         self.due
             .get(project)
@@ -313,7 +311,7 @@ impl Moviola for FakeMoviola {
             .unwrap_or_else(|| Err(format!("no answer of `due` for {project}")))
     }
 
-    fn collect(&self, project: &str, _folder: &Path, _now: DateTime<Utc>) -> Result<Value, String> {
+    fn collect(&self, project: &str, _folder: &Path, _now: Timestamp) -> Result<Value, String> {
         self.call("collect", project);
         self.collect
             .get(project)
@@ -1984,9 +1982,7 @@ fn a_tick_on_a_new_project_ends_with_a_milestone_recorded_and_committed() {
         Some(&instant(22, 19, 30)),
     );
     let later = instant(22, 20, 0);
-    let at = DateTime::parse_from_rfc3339(&later)
-        .unwrap()
-        .with_timezone(&Utc);
+    let at = later.parse::<Timestamp>().unwrap();
     let due = TrackerMoviola::new(Language::It)
         .with_issues(issues)
         .with_links(LinkSettings::default())

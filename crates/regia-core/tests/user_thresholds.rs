@@ -6,9 +6,10 @@
 
 use std::io;
 
-use chrono::{DateTime, Duration, FixedOffset, Utc};
+use jiff::{SignedDuration, Timestamp};
 use regia_core::checks::{ThresholdValues, Thresholds};
 use regia_core::policy::{self, BudgetValues, UserFile, UserStatus, read_local, set_local};
+use regia_core::time::Zone;
 use regia_core::{Local, LocalStatus, Policy, PolicyError, Values};
 use serde_json::json;
 
@@ -34,14 +35,12 @@ brief_max_findings = 4
 decisions_cap_chars = 20
 ";
 
-fn t0() -> DateTime<Utc> {
-    DateTime::parse_from_rfc3339("2026-01-10T09:00:00Z")
-        .unwrap()
-        .with_timezone(&Utc)
+fn t0() -> Timestamp {
+    "2026-01-10T09:00:00Z".parse::<Timestamp>().unwrap()
 }
 
-fn utc() -> FixedOffset {
-    FixedOffset::east_opt(0).unwrap()
+fn utc() -> Zone {
+    Zone::fixed(jiff::tz::Offset::UTC)
 }
 
 fn text(text: &str) -> io::Result<Option<Vec<u8>>> {
@@ -75,7 +74,7 @@ fn local(state: Override) -> (Values, Option<Local>) {
     };
     read_local(
         Ok(Some(policy::file_bytes(&written))),
-        t0() + Duration::hours(hours),
+        t0() + SignedDuration::from_hours(hours),
         &utc(),
     )
 }

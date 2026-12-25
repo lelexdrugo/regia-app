@@ -216,8 +216,15 @@ pub struct Refused {
 /// An instant of the system as the app's commands give it: UTC, to the second.
 #[must_use]
 pub fn utc(at: std::time::SystemTime) -> String {
-    chrono::DateTime::<chrono::Utc>::from(at)
-        .format("%Y-%m-%dT%H:%M:%SZ")
+    // A file may carry a date past every calendar: it is shown as the last one, or as the first.
+    let past = if at < std::time::UNIX_EPOCH {
+        jiff::Timestamp::MIN
+    } else {
+        jiff::Timestamp::MAX
+    };
+    jiff::Timestamp::try_from(at)
+        .unwrap_or(past)
+        .strftime("%Y-%m-%dT%H:%M:%SZ")
         .to_string()
 }
 

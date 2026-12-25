@@ -16,14 +16,15 @@
 //! CLI prints them.
 
 use std::collections::BTreeSet;
-use std::fmt::Display;
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
-use chrono::{DateTime, Local, TimeZone, Utc};
+use jiff::Timestamp;
+use jiff::tz::Offset;
 use regia_agents::{Env, Https, TOKEN_WARNING_S, UsageProbes};
 use regia_core::brief::{CODEX_TOKEN, OutsideTracker};
 use regia_core::checks::{Unchecked, UncheckedCause};
+use regia_core::time::Zone;
 use regia_core::{
     Brief, BriefOptions, DossierProblem, DossierWarning, Registry, Standup, StandupOutcome, Status,
     Task, Tracker, TrackerBinding, TrackerConfigV1, build_brief, parse_date, policy,
@@ -135,9 +136,9 @@ pub fn load_queue(options: &BriefOptions) -> Result<(Brief, MachineReader), Brie
         now,
     };
     let mut brief = build_brief(tasks, &binding, &options);
-    brief.controller = console::state_folder()
-        .ok()
-        .and_then(|folder| console::brief_controller(&folder, now.instant, now.today()));
+    brief.controller = console::state_folder().ok().and_then(|folder| {
+        console::brief_controller(&folder, &reader.now.instant, reader.now.today())
+    });
     Ok((brief, reader))
 }
 
@@ -187,7 +188,7 @@ impl MachineReader {
     #[must_use]
     pub fn read(&self) -> (MachineSections, Vec<BriefNote>) {
         let (thresholds, reason) = checks::thresholds();
-        let now = self.now;
+        let now = &self.now;
         let in_progress: BTreeSet<u64> = self
             .tasks
             .iter()
@@ -255,7 +256,7 @@ impl MachineReader {
                     }
                 }
             }
-            match codex_token(&now) {
+            match codex_token(now) {
                 Ok(Some((warning, expires_at))) => {
                     sections.codex_token = Some(warning);
                     notes.push(BriefNote::CodexToken { expires_at });
@@ -350,11 +351,12 @@ fn codex_token(now: &Now) -> Result<Option<(String, String)>, Refused> {
 /// The warning on a token that expires at `expires_at`, at `now`, in `catalog`'s words: a fixed clock stands for the
 /// zone of its instant, as the prototype's local time at the fixtures' instant; otherwise the machine's zone.
 fn expiry_warning(expires_at: &str, now: &Now, catalog: &Catalog) -> Option<String> {
-    if now.fixed {
-        warning_at(expires_at, now.utc(), now.instant.offset(), catalog)
+    let zone = if now.fixed {
+        Zone::fixed(now.instant.offset())
     } else {
-        warning_at(expires_at, now.utc(), &Local, catalog)
-    }
+        Zone::System
+    };
+    warning_at(expires_at, now.utc(), &zone, catalog)
 }
 
 /// The brief's warning on Codex's token in `catalog`'s words, from the instant of [`BriefNote::CodexToken`], at the
@@ -389,36 +391,24 @@ pub fn span(seconds: i64, catalog: &Catalog) -> String {
 /// The warning on Codex's token, from its expiry against `now`, its times in `zone`: none a day or more before it, as
 /// the prototype's `_avviso_token`.
 #[must_use]
-pub fn token_warning<Tz: TimeZone>(
+pub fn token_warning(
     token: &TokenState,
-    now: DateTime<Utc>,
-    zone: &Tz,
+    now: Timestamp,
+    zone: &Zone,
     catalog: &Catalog,
-) -> Option<String>
-where
-    Tz::Offset: Display,
-{
+) -> Option<String> {
     warning_at(token.expires_at.as_deref()?, now, zone, catalog)
 }
 
-fn warning_at<Tz: TimeZone>(
-    expires_at: &str,
-    now: DateTime<Utc>,
-    zone: &Tz,
-    catalog: &Catalog,
-) -> Option<String>
-where
-    Tz::Offset: Display,
-{
+fn warning_at(expires_at: &str, now: Timestamp, zone: &Zone, catalog: &Catalog) -> Option<String> {
     let expires = policy::instant(expires_at, zone)?;
-    let left = (expires - now).num_seconds();
+    let left = expires
+        .duration_since(Offset::UTC.to_datetime(now))
+        .as_secs();
     if left >= TOKEN_WARNING_S {
         return None;
     }
-    let when = expires
-        .with_timezone(zone)
-        .format("%d/%m %H:%M")
-        .to_string();
+    let when = zone.shown(expires).strftime("%d/%m %H:%M").to_string();
     Some(if left <= 0 {
         catalog.message_with("budget-token-expired", "when", &when)
     } else {

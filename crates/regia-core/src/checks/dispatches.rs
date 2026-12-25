@@ -5,7 +5,7 @@
 //! What comes here is data the adapter read: each dispatch's title and the instant it started, never an id of the app.
 //! The project the findings go to, their place, the days and the sentences are data of the format.
 
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 
 use super::{CheckId, Finding, days_between, format, why};
 
@@ -14,7 +14,7 @@ use super::{CheckId, Finding, days_between, format, why};
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Dispatch {
     pub title: Option<String>,
-    pub started: Option<DateTime<Utc>>,
+    pub started: Option<Timestamp>,
 }
 
 /// Why the dispatches were not read, with the adapter's reason. The two are apart by type (#932): without the app the
@@ -45,11 +45,11 @@ pub fn out_of_scope_project() -> &'static str {
 pub fn dispatches_out_of_scope(
     dispatches: &[Dispatch],
     project: &str,
-    now: DateTime<Utc>,
+    now: Timestamp,
     days: u64,
 ) -> Vec<Finding> {
     let words = &format().dispatches;
-    let mut dated: Vec<(&Dispatch, DateTime<Utc>)> = dispatches
+    let mut dated: Vec<(&Dispatch, Timestamp)> = dispatches
         .iter()
         .filter_map(|dispatch| dispatch.started.map(|started| (dispatch, started)))
         .collect();
@@ -60,7 +60,7 @@ pub fn dispatches_out_of_scope(
     dated
         .into_iter()
         .filter_map(|(dispatch, started)| {
-            let age = days_between(now, started).filter(|age| *age > limit)?;
+            let age = Some(days_between(now, started)).filter(|age| *age > limit)?;
             let title = dispatch
                 .title
                 .as_deref()
@@ -85,15 +85,15 @@ pub fn dispatches_out_of_scope(
 
 #[cfg(test)]
 mod tests {
-    use chrono::{Duration, TimeZone};
+    use jiff::SignedDuration;
 
     use super::*;
 
-    fn now() -> DateTime<Utc> {
-        Utc.with_ymd_and_hms(2026, 3, 10, 12, 0, 0).unwrap()
+    fn now() -> Timestamp {
+        "2026-03-10T12:00:00Z".parse().unwrap()
     }
 
-    fn dispatch(title: &str, age: Duration) -> Dispatch {
+    fn dispatch(title: &str, age: SignedDuration) -> Dispatch {
         Dispatch {
             title: Some(title.to_owned()),
             started: Some(now() - age),
@@ -110,18 +110,18 @@ mod tests {
     /// More than the days, not as many; the oldest first; one with no instant gives none.
     #[test]
     fn past_the_days_the_oldest_first() {
-        let week = Duration::days(7);
+        let week = SignedDuration::from_hours(24 * 7);
         let found = dispatches_out_of_scope(
             &[
-                dispatch("b", Duration::days(9)),
+                dispatch("b", SignedDuration::from_hours(24 * 9)),
                 dispatch("exactly", week),
-                dispatch("a", Duration::days(30)),
+                dispatch("a", SignedDuration::from_hours(24 * 30)),
                 Dispatch {
                     title: Some("no instant".into()),
                     started: None,
                 },
-                dispatch("just past", week + Duration::microseconds(1)),
-                dispatch("fresh", Duration::days(1)),
+                dispatch("just past", week + SignedDuration::from_micros(1)),
+                dispatch("fresh", SignedDuration::from_hours(24)),
             ],
             "p",
             now(),
@@ -139,11 +139,11 @@ mod tests {
     fn the_age_is_cut_to_days_and_an_empty_title_is_named() {
         let found = dispatches_out_of_scope(
             &[
-                dispatch("", Duration::hours(7 * 24 + 23)),
-                dispatch(" ", Duration::days(8)),
+                dispatch("", SignedDuration::from_hours(7 * 24 + 23)),
+                dispatch(" ", SignedDuration::from_hours(24 * 8)),
                 Dispatch {
                     title: None,
-                    started: Some(now() - Duration::days(9)),
+                    started: Some(now() - SignedDuration::from_hours(24 * 9)),
                 },
             ],
             "p",
@@ -157,7 +157,12 @@ mod tests {
         );
         assert!(found[0].why.contains(" 9 "), "{}", found[0].why);
         assert!(found[2].why.contains(" 7 "), "{}", found[2].why);
-        let one = dispatches_out_of_scope(&[dispatch("x", Duration::days(2))], "p", now(), 1);
+        let one = dispatches_out_of_scope(
+            &[dispatch("x", SignedDuration::from_hours(24 * 2))],
+            "p",
+            now(),
+            1,
+        );
         assert_eq!(one.len(), 1);
         assert!(one[0].why.contains("(") && one[0].why.contains(" 1)"));
     }
@@ -168,8 +173,11 @@ mod tests {
         assert_eq!(out_of_scope_days(), 7);
         let thresholds = super::super::Thresholds::defaults();
         let dispatches = [
-            dispatch("past", Duration::days(7) + Duration::hours(2)),
-            dispatch("under", Duration::days(6)),
+            dispatch(
+                "past",
+                SignedDuration::from_hours(24 * 7) + SignedDuration::from_hours(2),
+            ),
+            dispatch("under", SignedDuration::from_hours(24 * 6)),
         ];
         let mut inputs = super::super::ProjectInputs {
             project: "p",

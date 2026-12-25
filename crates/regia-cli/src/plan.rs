@@ -109,7 +109,7 @@ fn plan(args: &PlanArgs, catalog: &Catalog) -> Result<u8, String> {
         usize::try_from(max_nodes).unwrap_or(usize::MAX),
     );
     let command = command_line(root, args.project.as_deref(), args.mermaid, max_nodes);
-    let date = Clock::read()?.today().format("%Y-%m-%d").to_string();
+    let date = Clock::read()?.today().strftime("%Y-%m-%d").to_string();
     let diagram = args.mermaid.then(|| {
         plan::diagram(
             &issues,

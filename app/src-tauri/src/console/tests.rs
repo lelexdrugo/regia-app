@@ -24,8 +24,8 @@ fn object(pairs: &[(String, Value)]) -> Value {
     Value::Object(pairs.iter().cloned().collect())
 }
 
-fn noon() -> chrono::DateTime<chrono::FixedOffset> {
-    chrono::DateTime::parse_from_rfc3339("2026-12-16T12:00:00+00:00").unwrap()
+fn noon() -> jiff::Zoned {
+    regia_core::time::rfc3339("2026-12-16T12:00:00+00:00").unwrap()
 }
 
 fn quiet() -> ConsoleReads {
@@ -116,7 +116,7 @@ fn the_feed_keeps_the_log_s_order_and_marks_the_failures() {
     let host = stand.host().with_confirm(Answer::new(false));
     host.stop().unwrap();
     let reads = quiet();
-    let shown = feed(&host, &reads, None, noon(), &[]).unwrap();
+    let shown = feed(&host, &reads, None, &noon(), &[]).unwrap();
     let order: Vec<Option<i64>> = shown.rounds.iter().map(|round| round.round).collect();
     assert_eq!(
         order,
@@ -154,12 +154,12 @@ fn the_feed_keeps_the_log_s_order_and_marks_the_failures() {
         "the owner's action, apart from the rounds"
     );
     assert_eq!(
-        feed(&host, &reads, None, noon(), &[]).unwrap().rounds,
+        feed(&host, &reads, None, &noon(), &[]).unwrap().rounds,
         shown.rounds,
         "the same order at each read"
     );
 
-    let newest = feed(&host, &reads, Some(2), noon(), &[]).unwrap();
+    let newest = feed(&host, &reads, Some(2), &noon(), &[]).unwrap();
     assert_eq!(
         newest
             .rounds
@@ -170,7 +170,7 @@ fn the_feed_keeps_the_log_s_order_and_marks_the_failures() {
     );
     assert!(newest.more, "older rounds are there");
     assert_eq!(
-        feed(&host, &reads, Some(0), noon(), &[])
+        feed(&host, &reads, Some(0), &noon(), &[])
             .unwrap()
             .rounds
             .len(),
@@ -337,7 +337,7 @@ fn the_state_file_s_warnings_are_the_brief_s() {
     ]);
     fs::write(stand.state().join(c("resident.status")), status.to_string()).unwrap();
     let host = stand.host();
-    let shown = feed(&host, &quiet(), None, noon(), &[]).unwrap();
+    let shown = feed(&host, &quiet(), None, &noon(), &[]).unwrap();
     let warnings: ControllerView = shown.warnings.expect("the alarm is raised");
     assert!(
         warnings.stale,
@@ -444,7 +444,7 @@ fn a_refused_start_reaches_the_feed() {
     let stand = Arc::new(Stand::new("console-refused"));
     let host = stand.host();
     let programs = Programs::new(Arc::new(Refusing), Confirmations::default());
-    let shown = feed(&host, &quiet(), None, noon(), &programs.refused()).unwrap();
+    let shown = feed(&host, &quiet(), None, &noon(), &programs.refused()).unwrap();
     assert_eq!(shown.refused.len(), 2);
     let (git, claude) = (&shown.refused[0], &shown.refused[1]);
     assert_eq!(
@@ -465,7 +465,7 @@ fn a_refused_start_reaches_the_feed() {
         "the paths are made visible: {claude:?}"
     );
     assert!(
-        feed(&host, &quiet(), None, noon(), &[])
+        feed(&host, &quiet(), None, &noon(), &[])
             .unwrap()
             .refused
             .is_empty()

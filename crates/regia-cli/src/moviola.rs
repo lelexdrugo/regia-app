@@ -18,7 +18,6 @@ use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
-use chrono::Utc;
 use clap::Subcommand;
 use regia_core::moviola::{self, ActivityStore, Consolidated, RegistryError};
 use regia_i18n::Catalog;
@@ -288,7 +287,7 @@ fn consolidate(
         state_dir(),
         catalog,
     )?;
-    let now = Clock::read()?.now.with_timezone(&Utc);
+    let now = Clock::read()?.now.timestamp();
     moviola::consolidate(project, &folder, &ActivityStore::new(store), now)
         .map_err(|error| error.to_string())
 }

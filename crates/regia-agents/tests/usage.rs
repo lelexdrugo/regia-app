@@ -294,7 +294,7 @@ fn the_wake_up_takes_the_consent_of_the_settings_and_the_probes_reader() {
         let mut wake_up = WakeUp::new(settings.probe_consent());
         let mut wakes = 0;
         for round in 0..100 {
-            let now = chrono::DateTime::from_timestamp(NOW + round * 3700, 0).unwrap();
+            let now = jiff::Timestamp::from_second(NOW + round * 3700).unwrap();
             if wake_up
                 .round(true, now, || reader.wake(&Dry::new()))
                 .is_some()
@@ -310,11 +310,9 @@ fn the_wake_up_takes_the_consent_of_the_settings_and_the_probes_reader() {
     let reader = probes(granted.probe_consent(), &home, &endpoints);
     let mut wake_up = WakeUp::new(granted.probe_consent());
     let attempt = wake_up
-        .round(
-            true,
-            chrono::DateTime::from_timestamp(NOW, 0).unwrap(),
-            || reader.wake(&Dry::new()),
-        )
+        .round(true, jiff::Timestamp::from_second(NOW).unwrap(), || {
+            reader.wake(&Dry::new())
+        })
         .cloned()
         .expect("a wake-up");
     assert!(attempt.outcome.fake, "Dry wakes nothing");

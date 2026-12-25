@@ -11,9 +11,10 @@
 
 use std::sync::{Arc, Mutex, PoisonError};
 
-use chrono::{DateTime, Local, Utc};
+use jiff::Timestamp;
 use regia_core::Status;
 use regia_core::daily::{Applied, Choice};
+use regia_core::time::Zone;
 use regia_i18n::Catalog;
 use regia_runtime::daily::{Answer, CloseError, DailyRead, DossierSync, closing};
 use regia_runtime::{BriefError, config_message};
@@ -29,7 +30,7 @@ const MAX_LISTED: usize = 1_000;
 /// The dailies' reads and writes: the machine's, or a test's.
 pub trait Source: Send + Sync {
     /// The dailies, read at `now`.
-    fn read(&self, now: DateTime<Utc>) -> Result<DailyRead, BriefError>;
+    fn read(&self, now: Timestamp) -> Result<DailyRead, BriefError>;
     /// Writes the note `text`, named `name`, only if no note has that name, and commits it alone.
     fn write(&self, name: &str, text: &str) -> Result<DossierSync, CloseError>;
 }
@@ -40,7 +41,7 @@ pub struct MachineSource;
 
 #[cfg(not(feature = "smoke"))]
 impl Source for MachineSource {
-    fn read(&self, now: DateTime<Utc>) -> Result<DailyRead, BriefError> {
+    fn read(&self, now: Timestamp) -> Result<DailyRead, BriefError> {
         regia_runtime::read_dailies(now)
     }
 
@@ -55,7 +56,7 @@ pub struct UnwiredSource;
 
 #[cfg(feature = "smoke")]
 impl Source for UnwiredSource {
-    fn read(&self, _now: DateTime<Utc>) -> Result<DailyRead, BriefError> {
+    fn read(&self, _now: Timestamp) -> Result<DailyRead, BriefError> {
         Err(BriefError::Tracker(regia_core::TrackerError::Unavailable(
             "a smoke run reads no tracker".to_owned(),
         )))
@@ -72,7 +73,7 @@ impl Source for UnwiredSource {
 /// The dailies, managed by Tauri: their source, the clock, and the dailies open until their note is written.
 pub struct Dailies {
     source: Arc<dyn Source>,
-    now: Arc<dyn Fn() -> DateTime<Utc> + Send + Sync>,
+    now: Arc<dyn Fn() -> Timestamp + Send + Sync>,
     open: Mutex<Option<DailyRead>>,
 }
 
@@ -80,14 +81,14 @@ impl Dailies {
     pub fn new(source: Arc<dyn Source>) -> Dailies {
         Dailies {
             source,
-            now: Arc::new(Utc::now),
+            now: Arc::new(Timestamp::now),
             open: Mutex::new(None),
         }
     }
 
     /// On a clock of the test's own.
     #[cfg(test)]
-    pub fn with_clock(mut self, now: Arc<dyn Fn() -> DateTime<Utc> + Send + Sync>) -> Dailies {
+    pub fn with_clock(mut self, now: Arc<dyn Fn() -> Timestamp + Send + Sync>) -> Dailies {
         self.now = now;
         self
     }
@@ -138,8 +139,8 @@ impl Dailies {
 }
 
 /// Whether two instants fall on the same day of this machine.
-fn same_day(a: DateTime<Utc>, b: DateTime<Utc>) -> bool {
-    a.with_timezone(&Local).date_naive() == b.with_timezone(&Local).date_naive()
+fn same_day(a: Timestamp, b: Timestamp) -> bool {
+    Zone::System.local(a).date() == Zone::System.local(b).date()
 }
 
 /// The tasks of `list`, each one of the queue of `read`; any other is refused, and the whole list with it.

@@ -10,8 +10,8 @@
 
 use std::path::PathBuf;
 
-use chrono::{DateTime, Utc};
 use clap::Parser;
+use jiff::Timestamp;
 use regia_core::checks::{self, CheckId, Finding};
 use regia_core::{ReferenceKind, resolve};
 use regia_i18n::Catalog;
@@ -94,8 +94,8 @@ fn run_checks(
     )
 }
 
-fn now() -> Result<DateTime<Utc>, String> {
-    Ok(Clock::read()?.now.with_timezone(&Utc))
+fn now() -> Result<Timestamp, String> {
+    Ok(Clock::read()?.now.timestamp())
 }
 
 fn unknown(project: &str) -> String {

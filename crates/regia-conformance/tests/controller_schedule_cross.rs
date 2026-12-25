@@ -23,7 +23,8 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
 
-use chrono::{Datelike, Days, NaiveDate};
+use jiff::Span;
+use jiff::civil::Date;
 use regia_agents::{
     Dry, LaunchError, LaunchRequest, LaunchSurface, ProbeConsent, Receipt, SurfaceKind, WakeOutcome,
 };
@@ -279,8 +280,8 @@ const EVERY_DAY: [u32; 7] = [0, 1, 2, 3, 4, 5, 6];
 /// The days of `controller_schedule.rs`'s cases: October 2026's, and past 31 the month after's.
 const NOVEMBER: u32 = 31;
 
-fn date(day: u32) -> NaiveDate {
-    NaiveDate::from_ymd_opt(2026, 10, 1).unwrap() + Days::new(u64::from(day) - 1)
+fn date(day: u32) -> Date {
+    jiff::civil::date(2026, 10, 1) + Span::new().days(day - 1)
 }
 
 /// Noon UTC of a day: the same day in the machine's zone, as the prototype counts it.
@@ -289,11 +290,15 @@ fn noon(day: u32) -> String {
 }
 
 /// The days from `first` to `last`, both in, that fall on `days` (Monday 0), in order, as the state writes them.
-fn dates(first: NaiveDate, last: NaiveDate, days: &[u32]) -> Vec<String> {
+fn dates(first: Date, last: Date, days: &[u32]) -> Vec<String> {
     first
-        .iter_days()
+        .series(Span::new().days(1))
         .take_while(|day| *day <= last)
-        .filter(|day| days.contains(&day.weekday().num_days_from_monday()))
+        .filter(|day| {
+            days.contains(&u32::from(
+                day.weekday().to_monday_zero_offset().unsigned_abs(),
+            ))
+        })
         .map(|day| day.to_string())
         .collect()
 }
@@ -381,8 +386,8 @@ fn the_prototype_s_lookback_is_the_format_s() {
     assert_eq!(
         python["records"][1][0]["giorni"],
         json!(dates(
-            today - Days::new(lookback),
-            today - Days::new(1),
+            today - Span::new().days(i64::try_from(lookback).unwrap()),
+            today - Span::new().days(1),
             &WEEKDAYS
         )),
         "{python}"

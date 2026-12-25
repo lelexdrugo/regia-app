@@ -15,7 +15,6 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::time::{Duration, SystemTime};
 
-use chrono::DateTime;
 use regia_agents::suspension::{
     self, Reading, Source, State, Zone, analyze, opted_in, reset_from_text, scan,
     suspended_subagents,
@@ -38,8 +37,8 @@ const RESETS_1730: f64 = 1_792_596_600.0;
 
 fn stamp(at: f64) -> String {
     #[allow(clippy::cast_possible_truncation)]
-    let utc = DateTime::from_timestamp_micros((at * 1e6) as i64).unwrap();
-    utc.format("%Y-%m-%dT%H:%M:%S.000Z").to_string()
+    let utc = jiff::Timestamp::from_microsecond((at * 1e6) as i64).unwrap();
+    utc.strftime("%Y-%m-%dT%H:%M:%S.000Z").to_string()
 }
 
 fn user(at: f64, text: &str, sid: &str, entrypoint: &str) -> Value {

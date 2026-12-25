@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
-use chrono::{Duration, TimeZone};
+use jiff::SignedDuration;
 use regia_core::daily::{QueueItem, ReportLine};
 use regia_runtime::daily::{About, Outcome, Unread};
 
@@ -15,8 +15,8 @@ use crate::decide::{Decisions, JOURNAL};
 use crate::ipc::{DoneView, NoteSync};
 
 /// The minute the dailies of these tests open.
-pub(crate) fn opened() -> DateTime<Utc> {
-    Utc.with_ymd_and_hms(2026, 3, 4, 9, 30, 12).unwrap()
+pub(crate) fn opened() -> Timestamp {
+    "2026-03-04T09:30:12Z".parse().unwrap()
 }
 
 fn item(number: u64, title: &str) -> QueueItem {
@@ -31,7 +31,7 @@ fn item(number: u64, title: &str) -> QueueItem {
 
 /// The dailies read at `now`: the brief of the IPC's tests, whose queue is 60, 21, 53, 18, then 50, which needs a
 /// session; 53 blocks 70; one project without news, one whose folder is not on this machine.
-pub(crate) fn read(now: DateTime<Utc>) -> DailyRead {
+pub(crate) fn read(now: Timestamp) -> DailyRead {
     let brief = crate::ipc::tests::brief();
     let items: BTreeMap<u64, QueueItem> = brief
         .waiting_on_owner
@@ -82,7 +82,7 @@ pub(crate) struct Notes {
 }
 
 impl Source for Notes {
-    fn read(&self, now: DateTime<Utc>) -> Result<DailyRead, BriefError> {
+    fn read(&self, now: Timestamp) -> Result<DailyRead, BriefError> {
         self.reads.fetch_add(1, Ordering::SeqCst);
         Ok(read(now))
     }
@@ -108,7 +108,7 @@ impl Source for Notes {
 }
 
 /// The dailies on `notes`, on a clock the test moves.
-pub(crate) fn dailies(notes: &Arc<Notes>, clock: &Arc<Mutex<DateTime<Utc>>>) -> Dailies {
+pub(crate) fn dailies(notes: &Arc<Notes>, clock: &Arc<Mutex<Timestamp>>) -> Dailies {
     let clock = Arc::clone(clock);
     Dailies::new(Arc::clone(notes) as Arc<dyn Source>)
         .with_clock(Arc::new(move || *clock.lock().unwrap()))
@@ -126,8 +126,8 @@ pub(crate) fn line(
 ) -> String {
     let entry = Entry {
         done: DoneView {
-            at: (opened() + Duration::minutes(minutes))
-                .format("%Y-%m-%dT%H:%M:%SZ")
+            at: (opened() + SignedDuration::from_mins(minutes))
+                .strftime("%Y-%m-%dT%H:%M:%SZ")
                 .to_string(),
             number,
             title: String::new(),
@@ -164,7 +164,7 @@ fn the_dailies_stay_open_until_their_note_is_written() {
     let clock = Arc::new(Mutex::new(opened()));
     let dailies = dailies(&notes, &clock);
     let first = dailies.open().unwrap();
-    *clock.lock().unwrap() = opened() + Duration::minutes(20);
+    *clock.lock().unwrap() = opened() + SignedDuration::from_mins(20);
     let again = dailies.open().unwrap();
     assert_eq!(notes.reads.load(Ordering::SeqCst), 1, "read once");
     assert_eq!(first, again, "the same dailies, at the same minute");
@@ -400,7 +400,7 @@ fn the_dailies_of_an_earlier_day_are_read_again() {
     let clock = Arc::new(Mutex::new(opened()));
     let dailies = dailies(&notes, &clock);
     dailies.open().unwrap();
-    *clock.lock().unwrap() = opened() + Duration::days(1);
+    *clock.lock().unwrap() = opened() + SignedDuration::from_hours(24);
     let next = dailies.open().unwrap();
     assert_eq!(notes.reads.load(Ordering::SeqCst), 2);
     assert_eq!(next.note, "2026-03-05-0930.md");

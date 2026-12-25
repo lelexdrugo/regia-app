@@ -27,6 +27,7 @@ pub mod reference;
 pub mod registry;
 pub mod sub_issues;
 pub mod text;
+pub mod time;
 pub mod tracker;
 pub mod v1;
 

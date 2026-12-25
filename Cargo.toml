@@ -23,11 +23,13 @@ regia-store = { path = "crates/regia-store" }
 regia-update = { path = "crates/regia-update" }
 
 base64 = "0.23"
-chrono ={ version = "0.4.45", default-features = false, features = ["clock", "serde", "std"] }
 clap = { version = "4.6", features = ["derive"] }
 directories = "6.0"
 fluent-bundle = "0.16"
 fluent-syntax = "0.12"
+# Dates, with the IANA database bundled: a usage limit's text names a zone, and every platform must answer alike.
+# `tz-system` reads the machine's zone on Linux and macOS (`regia_core::time`); without it jiff says UTC, in silence.
+jiff = { version = "0.2.38", default-features = false, features = ["serde", "std", "tz-system", "tzdb-bundle-always"] }
 libc = "0.2"
 # Tests only: keys and signatures made in the test, as `tauri signer sign` makes them.
 minisign = "0.9"

@@ -279,7 +279,9 @@ impl Receipt {
 
 /// The time of a launch as the prototype writes it: UTC, to the second.
 pub(crate) fn now() -> String {
-    chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, false)
+    jiff::Timestamp::now()
+        .strftime("%Y-%m-%dT%H:%M:%S+00:00")
+        .to_string()
 }
 
 /// Where a launch runs.
