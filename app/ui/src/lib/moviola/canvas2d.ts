@@ -652,7 +652,7 @@ export function drawWorld(ctx: CanvasRenderingContext2D, f: Frame, x0: number, x
   }
   ctx.globalAlpha = 1;
 
-  // Badges, where they can be read: ✓ a check passed, ? one did not conclude, D3 or 1/3 the defects.
+  // Badges, where they can be read: ✓ a check passed, ? one did not conclude, 1/3 or ?/3 the defects.
   if (z >= LABEL_ZOOM) {
     ctx.font = `500 9px ${p.mono}`;
     ctx.textAlign = "center";

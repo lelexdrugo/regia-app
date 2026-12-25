@@ -58,6 +58,14 @@ export function signWords(strings: Catalog, sign: Sign): string {
   return closed === null ? strings.message("moviola-sign-found", { found }) : strings.message("moviola-sign-closed", { found, closed });
 }
 
+/** A sign's meaning in the legend under the stage (#619): the same as `signWords`, short enough for one line. */
+export function legendWords(strings: Catalog, sign: Sign): string {
+  if (sign.kind === "passed") return strings.message("moviola-legend-passed");
+  if (sign.kind === "unfinished") return strings.message("moviola-legend-unfinished");
+  const { found, closed } = sign;
+  return closed === null ? strings.message("moviola-legend-found", { found }) : strings.message("moviola-legend-closed", { found, closed });
+}
+
 /** A direction's state, or that nobody declared it: a lane only its moments name has no record to say it (#618). */
 export function stateWords(strings: Catalog, status: DirectionStatus | null): string {
   return strings.message(status === null ? "moviola-direction-undeclared" : LANE_ID[status]);
@@ -66,7 +74,12 @@ export function stateWords(strings: Catalog, status: DirectionStatus | null): st
 /** The state of a lane, the same on the stage, in the filters, in the directions and on the card (#618): the main line is
  * always active, a lane with no record says that nobody declared its state. */
 export function laneState(strings: Catalog, model: Model, lane: Lane): string {
-  return stateWords(strings, lane.recorded || lane.id === model.timeline.main_direction ? lane.status : null);
+  return stateWords(strings, stateDeclared(model, lane) ? lane.status : null);
+}
+
+/** Whether something says the state of a lane: its record, or that it is the main line. */
+export function stateDeclared(model: Model, lane: Lane): boolean {
+  return lane.recorded || lane.id === model.timeline.main_direction;
 }
 
 /** The prototype's L0 (`disegnaL0`): the projects with a story first, then the rest, each group in the core's order. */

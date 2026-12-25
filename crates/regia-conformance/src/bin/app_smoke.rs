@@ -331,7 +331,7 @@ fn headings(expected: &Value) -> Vec<&'static str> {
         .as_object()
         .is_some_and(|section| !section.is_empty())
     {
-        ids.push("brief-offtracker");
+        ids.push("brief-forgotten");
     }
     ids
 }

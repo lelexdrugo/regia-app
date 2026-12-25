@@ -37,7 +37,7 @@ console-confirm-title = { -product }: the controller
 console-confirm-start = Turn the controller on? Every { $minutes } minutes it looks for work and starts an agent on a project that has some, until you pause it or turn it off.
 console-confirm-resume = Resume the controller? The next run starts now, unless another controller is already at work on this computer.
 console-confirm-round = Run the controller once now? If a project has work, an agent starts.
-console-permission-mode = The workers start without asking for approvals and without a sandbox: they can read and change every file your user can, run any program and use the network.
+console-permission-mode = The agents start without asking for approvals and without a sandbox: they can read and change every file your user can, run any program and use the network.
 console-permission-flags = In technical terms: { $flags }.
 console-consent-first = This is the controller's first start on this computer: confirming records your consent to this permission mode. If the mode changes, the app asks again.
 console-close-told = The window closes and the controller keeps running in the notification area. To stop it, choose “Quit” from its icon's menu.
@@ -66,9 +66,9 @@ console-resume = Resume
 console-round = Run now
 console-acting = Waiting for your answer in the system dialog…
 console-act-failed = The controller didn't respond:
-console-consent-given = You consented to this permission mode on { $when }.
+console-consent-given = On { $when } you agreed that the agents work without asking for your approval.
 console-consent-missing = No consent yet: you'll be asked the first time you turn it on.
-console-mode = Workers' permission mode
+console-mode = Permission mode: what the agents may do
 console-agent = When a project has work, it starts an agent with:
 console-close-note = While the controller is on or paused, closing the window doesn't stop it: the app stays in the notification area.
 console-loading = Loading the console…
@@ -198,7 +198,7 @@ console-journal-outcome = { $outcome ->
     [failed] Failed:
    *[done] Done.
 }
-console-journal-consent = You also gave your consent to the permission mode.
+console-journal-consent = You also agreed that the agents work without asking for your approval.
 
 ## The sessions the app opened (#478, #439/D24): «Watch» shows the one at work, and offers no second one.
 

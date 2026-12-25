@@ -40,6 +40,19 @@ function mulberry32(seed: number): () => number {
   };
 }
 
+/** x10's story with every form of a sign beside its moments (#619): the spike's has none. For the legend under the
+ * stage, which needs a story long enough to be drawn in groups. */
+export function signedTimeline(): Timeline {
+  const timeline = syntheticTimeline(10);
+  timeline.milestones.forEach((milestone, i) => {
+    if (i % 9 === 0) milestone.process = { round: null, checks: [], defects: { found: 3, closed: i % 2 ? 2 : null } };
+  });
+  timeline.aggregates.forEach((aggregate, i) => {
+    if (i % 7 === 0) aggregate.checks = [{ kind: "test", outcome: i % 2 ? "ok" : "non-concluso", defects: [], model: null }];
+  });
+  return timeline;
+}
+
 /** The spike's `generate`, in the core's shape: milestones in bursts of working days, lanes as measured, parents
  * mostly in their own lane, and the tasks as aggregates on the milestones that name them. */
 export function syntheticTimeline(scale: number): Timeline {

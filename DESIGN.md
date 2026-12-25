@@ -171,13 +171,13 @@ Density moves three measures together: compact is 13 px type, 30 px rows and 28 
 
 ## Elevation & Depth
 
-Flat by default: surfaces differ by one tonal step, never by shadow. Only what floats above the screen has a shadow: the help dialog and the notices in the corner.
+Flat by default: surfaces differ by one tonal step, never by shadow. Only what floats above the screen has a shadow: the help dialog, the notices in the corner, and the moviola's card of the moment under the pointer.
 
 ### Shadow Vocabulary
-- **Floating** (`box-shadow: 0 12px 32px rgba(0, 0, 0, 0.4)`): dialogs and corner notices, with a 1 px `border`.
+- **Floating** (`box-shadow: 0 12px 32px rgba(0, 0, 0, 0.4)`): dialogs, corner notices and the moviola's card of a moment, with a 1 px `border`. That card lies over the stage, which is a `surface`, so its background is `raised`.
 
 ### Named Rules
-**The Only What Floats Rule.** A shadow means "this is above the screen and will go away". Cards, panels and rows don't have one.
+**The Only What Floats Rule.** A shadow means "this is above the screen and will go away". Cards, panels and rows that stay in the page don't have one; the moviola's card of a moment does, because it comes and goes with the pointer.
 
 ## Shapes
 

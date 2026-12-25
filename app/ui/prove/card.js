@@ -2,8 +2,10 @@
 //
 // First in Node: on every moment of every case of harness/moviola.json the product's card (`cardOf`) says, field by
 // field, what the prototype's does (`contenutoScheda`, recorded by prove/moviola-record.mjs), and each form a sign can
-// take means what `significatoBadge` says. One deviation, stated: of a lane no record names the prototype writes the
-// main line's title and the state «active»; the product gives the lane's id and says nobody declared its state. Then
+// take means what `significatoBadge` says. Two deviations, stated: of a lane no record names the prototype writes the
+// main line's title and the state «active»; the product gives the lane's id and says nobody declared its state; and the
+// defects found with nobody saying how many were closed are the prototype's D3 and the product's ?/3, in the form of 3/4
+// (#619, `inOurSigns`). The legend under the stage has each form the story's signs take, once, the defects first. Then
 // where the card goes (`placeCard`), swept over the window: always inside it and off the moment. The controls: each
 // field in turn taken off the card, and a card always put on the right.
 //
@@ -14,13 +16,37 @@
 // goes on a press and through a drag, when the view moves, at a zoom by the wheel or the keys, off the stage, on the
 // tape, when the page scrolls and when the filters take the moment away; it comes back at the next move over a moment.
 // Under the guided demo's bar it is beside its moment too. Zoomed out, a group of several moments has none. «Click to open it» holds, under the playhead too. Last the frames:
-// one when the pointer comes over a moment, one when it leaves, none for a move within it. The control: the same check
-// of the words with the card's health taken out of the page.
+// one when the pointer comes over a moment, one when it leaves, none for a move within it. The legend's words too, on
+// every story in both languages. The controls: the same checks of the words with the card's health and the legend's
+// first sign taken out of the page.
 import { speaker } from "./messages.js";
 
 const CANVAS = `document.querySelector(".stage canvas")`;
 const CARD = `document.querySelector(".moment-card")`;
 const SIZES = [[1440, 900], [1024, 700], [720, 450]];
+/** The legend under the stage: each sign with what it says, none when the page has no legend in sight. */
+const LEGEND = `[...document.querySelectorAll(".stage-legend:not(.away) > span")].map((item) => [...item.children].map((part) => part.textContent.trim()))`;
+
+/** The recording with the one sign the product writes its own way (#619): the prototype's `D3` as `?/3`. */
+export function inOurSigns(fixture) {
+  const ours = (sign) => sign.replace(/^D(\d+)$/, "?/$1");
+  for (const { expected, cards } of fixture.cases) {
+    for (const node of expected.nodes) node.badges = node.badges.map(ours);
+    for (const card of cards) for (const sign of card.signs) sign.sign = ours(sign.sign);
+  }
+  for (const sign of fixture.signs) sign.sign = ours(sign.sign);
+  return fixture;
+}
+
+/** The form a sign takes, as the legend orders them. */
+const formOf = (sign) => (sign.kind === "defects" ? (sign.closed === null ? 1 : 0) : sign.kind === "passed" ? 2 : 3);
+
+/** What the legend of a story must have: the first sign of each form, from the recording of its cards. */
+function legendWanted(cards) {
+  const first = [];
+  for (const sign of cards.flatMap((card) => card.signs)) first[formOf(sign)] ??= sign;
+  return first.filter(Boolean);
+}
 
 /** An instant as the prototype writes it, in its time zone. */
 function prototypeTime(t) {
@@ -79,8 +105,15 @@ export async function cardInNode(m, fixture) {
   }
   check(`the card of each of the ${compared} moments says what the prototype's does, field by field; of the ${unnamed} on a lane no record names, the lane's id and no state`,
     wrong.length === 0 && unnamed > 0, wrong.slice(0, 3).join("; "));
-  const signs = fixture.signs.filter((s) => !same(sorted(s), sorted(c.signOf(s.sign))));
+  // JSON writes a number that is not one as null, the word for «nobody declared it»: told apart here.
+  const misread = (s, read) => !same(sorted(s), sorted(read)) || Object.values(read).some(Number.isNaN);
+  const signs = fixture.signs.filter((s) => misread(s, c.signOf(s.sign)));
   check(`each of the ${fixture.signs.length} forms of a sign means what the prototype says`, signs.length === 0, signs.map((s) => s.sign).join(", "));
+  const literal = (sign) => (([closed, found]) => ({ sign, kind: "defects", found: Number(found), closed: Number(closed) }))(sign.split("/"));
+  const undeclared = fixture.signs.filter((s) => s.kind === "defects" && s.closed === null);
+  check("negative control, a ? before the defects read as a number, is caught", undeclared.length > 0 && undeclared.every((s) => misread(s, literal(s.sign))));
+  const legends = fixture.cases.filter(({ timeline, cards }) => !same(c.legendOf(m.prepare(timeline, 0)).map(sorted), legendWanted(cards).map(sorted)));
+  check("the legend has each form the story's signs take, once, the defects first", legends.length === 0, legends.map(({ name }) => name).join(", "));
   const model = m.prepare(fixture.cases.find((x) => x.name === "viewer").timeline, 0);
   model.nodes[0].milestone.health = null;
   check("a health nobody declared stays undeclared", c.cardOf(model, 0).health === null);
@@ -181,11 +214,20 @@ export async function cardInChrome({ ui, page, harness, m, fixture }) {
   const wrong = [];
   let seen = 0;
   let control = null;
+  let legendCaught = false;
   for (const language of ["it", "en"]) {
     const say = speaker(ui, language);
     for (const { name, timeline, cards } of fixture.cases) {
       await fresh(`#/moviola/${name}?data=demo&lang=${language}`);
       const { model, place, at } = await story(timeline);
+      const legend = legendWanted(cards).map((sign) => [sign.sign, sign.kind === "passed" ? say("moviola-legend-passed") : sign.kind === "unfinished" ? say("moviola-legend-unfinished")
+        : sign.closed === null ? say("moviola-legend-found", { found: sign.found }) : say("moviola-legend-closed", { found: sign.found, closed: sign.closed })]);
+      const explained = await page.evaluate(LEGEND);
+      if (!same(explained, legend)) wrong.push(`${language} ${name}: the legend says ${JSON.stringify(explained)} for ${JSON.stringify(legend)}`);
+      if (legend.length === 4 && language === "en") {
+        await page.evaluate(`document.querySelector(".stage-legend > span").remove(), true`);
+        legendCaught = !same(await page.evaluate(LEGEND), legend);
+      }
       // The page's own Intl, which the catalog's date is formatted with.
       const whens = await page.evaluate(`${JSON.stringify(model.nodes.map((n) => n.t))}.map((t) => new Intl.DateTimeFormat(${JSON.stringify(language)}, { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }).format(new Date(t)))`);
       for (const [i, recorded] of cards.entries()) {
@@ -195,7 +237,7 @@ export async function cardInChrome({ ui, page, harness, m, fixture }) {
         const words = {
           id: want.id, kind: say(t.KIND_ID[want.kind]), when: whens[i].replace(/\s+/g, " "), title: want.title,
           direction: `${main ? say("moviola-direction-main-title") : want.direction.name} · ${say(want.direction.status ? t.LANE_ID[want.direction.status] : "moviola-direction-undeclared")}`,
-          health: say(want.health ? t.HEALTH_ID[want.health] : "moviola-not-declared"),
+          health: want.health ? `${say(t.HEALTH_ID[want.health])} ${say("moviola-at-then")}` : say("moviola-not-declared"),
           signs: want.signs.map((sign) => [sign.sign, sign.kind === "passed" ? say("moviola-sign-passed") : sign.kind === "unfinished" ? say("moviola-sign-unfinished")
             : sign.closed === null ? say("moviola-sign-found", { found: sign.found }) : say("moviola-sign-closed", { found: sign.found, closed: sign.closed })]),
           click: say("moviola-card-open"),

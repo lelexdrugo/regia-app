@@ -7,11 +7,9 @@ moviola-sub = { $n ->
     }
 moviola-sub-empty = No moments yet. The first appears at the end of the day.
 moviola-readonly = Read only. Written by the chronicler every evening: last run { $when }
-moviola-lanes-note = The wider the lane, the more workers ran together that day. The dot beside a mark: open defects (red) or all closed (green).
 moviola-search-clear = Clear the search
 moviola-filter-clear = Clear the filters
 moviola-then = Then
-moviola-lanes-label = Project lanes
 moviola-search = Find a moment
 moviola-search-placeholder = Find a moment: a word, a #number
 moviola-filter-type = Filter by type
@@ -25,10 +23,10 @@ moviola-noresult = No moment matches. Try a single word.
 moviola-empty-table = No moments yet.
 moviola-detail = Selected moment
 moviola-nothing-title = Pick a moment
-moviola-nothing-body = Click a mark on the lanes or a row in the list to see why it happened and its numbers.
+moviola-nothing-body = Click a mark on the timeline, or a moment in a list, to see why it happened and its numbers.
 moviola-why = Why
 moviola-numbers = The numbers
-moviola-health = Health
+moviola-health = Project status
 moviola-round = Round
 moviola-defects = Defects
 moviola-defects-value = { $found } found, { $closed } closed at this date
@@ -51,11 +49,11 @@ moviola-package = { -product } · { $project } · node { $id } ({ $type }, { $wh
 type-milestone = Milestone
 type-decision = Decision made
 type-gate = Decision asked
-type-exception = Exception
+type-exception = Problem
 type-exploration = Exploration
 type-return = Return
 type-abandoned = Abandoned
-health-healthy = healthy
+health-healthy = on track
 health-at-risk = at risk
 health-waiting = waiting for you
 
@@ -66,7 +64,7 @@ moviola-projects-sub = { $n ->
        *[other] { $n } projects with a folder on this computer.
     }
 moviola-projects-empty = No project has a folder on this computer yet.
-moviola-projects-note = Open a project to see its story: one lane for each direction it took.
+moviola-projects-note = Open a project to see its story: one row for each direction it took.
 moviola-error-lead = Couldn't read the moviola:
 moviola-project-none = no moments yet
 moviola-project-counts = { $milestones ->
@@ -82,12 +80,12 @@ moviola-back = All projects
 moviola-timeline-sub = { $n ->
         [one] One moment
        *[other] { $n } moments
-    } on { $lanes ->
-        [one] one lane
-       *[other] { $lanes } lanes
+    } in { $lanes ->
+        [one] one direction
+       *[other] { $lanes } directions
     }, read only.
-moviola-lanes-directions = Lanes by direction
-moviola-stage = The project's lanes: drag to move them, scroll to zoom, the arrow keys go from moment to moment.
+moviola-lanes-directions = Timeline, one row for each direction
+moviola-stage = The project's timeline, one row for each direction: drag to move it, scroll to zoom, the arrow keys go from moment to moment.
 moviola-stage-hint = Pick a moment: click a mark, or use the arrow keys.
 moviola-fit = Show the whole story
 moviola-lane-main = main
@@ -108,8 +106,8 @@ moviola-deviations = Deviations from the plan
 moviola-deviation = { $plan } → { $deviation }: { $reason } ({ $impact })
 moviola-none = nothing written
 moviola-not-declared = not declared
-moviola-opens-lane = Opens the lane “{ $lane }”. { $reason }
-moviola-closes-lane = Closes the lane “{ $lane }” ({ $status }). { $reason }
+moviola-opens-lane = Opens the direction “{ $lane }”. { $reason }
+moviola-closes-lane = Closes the direction “{ $lane }” ({ $status }). { $reason }
 moviola-process = Process
 moviola-checks = Checks
 moviola-found = Defects found
@@ -138,7 +136,7 @@ moviola-issues = Issues
 moviola-commits = Commits
 moviola-reports = Reports
 moviola-not-here = not on this computer
-moviola-tracker-project = The tracker's Project
+moviola-tracker-project = Show the address of the GitHub board
 moviola-notes-loading = Loading notes…
 moviola-notes-failed = Couldn't read the notes:
 moviola-notes-none = No notes for this moment.
@@ -151,7 +149,7 @@ moviola-search-count = { $n ->
        *[other] { $n } moments of { $total }
     }
 moviola-results = Moments found
-moviola-search-none = No moments match “{ $query }”. Each word must appear in a moment's title, type or lane, and each #number among the tasks it names.
+moviola-search-none = No moments match “{ $query }”. Each word must appear in a moment's title, type or direction, and each #number among the tasks it names.
 moviola-search-none-task = No moment names task #{ $task }.
 
 ## «Copy for chat» in the frame (#487): five lines, pointers only, under 1,500 characters.
@@ -170,25 +168,25 @@ moviola-pack-note = The text is selected: copy it and paste it into a chat.
 
 moviola-help-title = The moviola
 moviola-keys-arrows = On the stage: the moment before or after
-moviola-keys-lanes = On the stage: the nearest moment in the lane above or below
+moviola-keys-lanes = On the stage: the nearest moment in the row above or below
 moviola-keys-ends = On the stage: the first or the last moment
 moviola-keys-zoom = On the stage: zoom in, zoom out, the whole story
 moviola-keys-enter = In the search: open the first moment found
 moviola-keys-escape = Clear the search; on the stage or in the frame, deselect the moment
 moviola-word-kinds-term = The seven types
-moviola-word-kinds = A filled circle is a milestone, a diamond a decision made, an amber square a decision that waits for you, a red triangle an exception, a dashed circle an exploration, an arrowhead a return to the main line, a cross a road abandoned.
-moviola-word-health-term = Health
-moviola-word-health = A halo around a moment at risk, or one that waits for you. A healthy moment has none.
+moviola-word-kinds = A filled circle is a milestone, a diamond a decision made, an amber square a decision that waits for you, a red triangle a problem, a dashed circle an exploration, an arrowhead a return to the main line, a cross a direction abandoned.
+moviola-word-health-term = Project status
+moviola-word-health = How the project was doing at that moment: on track, at risk, or waiting for you. The last two have a halo around the mark. It's about the whole project: the defects of the single moment are written beside its mark.
 moviola-word-rings-term = Rings
-moviola-word-rings = One ring per round of each task the moment names, above and below it; dashed when the task does not declare its round. Work in parallel makes the lane wider.
-moviola-word-badges-term = Badges
-moviola-word-badges = ✓ a check passed, ? a check did not conclude, D3 three defects found, 1/3 one of three closed.
+moviola-word-rings = One ring per round of each task the moment names, above and below it; dashed when the task does not declare its round. Work in parallel makes the row wider.
+moviola-word-badges-term = Beside the mark
+moviola-word-badges = ✓ a check passed, ? a check did not conclude, 1/3 one defect closed of three found, ?/3 three defects found, and nobody declared how many were closed.
 moviola-word-undeclared-term = Not declared
-moviola-word-undeclared = A value nobody wrote. The stage draws nothing for it, and the frame says “not declared”: it never means zero.
-moviola-word-lanes-term = Lanes
-moviola-word-lanes = The rows of the timeline: the main line, and one for each other direction the project tried. Along a row, a solid line is still open, a dashed one was abandoned, a dotted one came back into the main line. The faint curves between two rows show where a direction left and where it came back.
+moviola-word-undeclared = A value nobody wrote: it never means zero. The frame says “not declared”. The stage draws nothing for it, but for the “?” of ?/3.
+moviola-word-lanes-term = Directions
+moviola-word-lanes = The roads the project took, one for each row of the timeline: the main line, and every other it tried. Along a row, a solid line is a direction nobody closed, a dashed one was abandoned, a dotted one came back into the main line. The faint curves between two rows show where a direction left and where it came back.
 moviola-word-playhead-term = Playhead
-moviola-word-playhead = The amber line with its date and time: the point of the story you are at. “At the playhead”, under the lanes, says how the project stood then. Drag it across the lanes or along the dates below them, or use the slider.
+moviola-word-playhead = The amber line with its date and time: the point of the story you are at. “At this point of the story”, under the timeline, says how the project stood then. Drag it across the rows or along the dates below them, or use the slider.
 moviola-word-joint-term = Joint
 moviola-word-joint = ✂ on the tape: days with no moment, cut out as in an edit.
 
@@ -202,34 +200,39 @@ moviola-filter-who = Who worked
 moviola-filter-who-any = Anyone
 moviola-filter-who-use = { $agent } · { $model }
 moviola-filter-who-cited = { $agent } · { $model } (in session)
-moviola-filter-lane = Lane
-moviola-filter-lane-any = Every lane
+moviola-filter-lane = Direction
+moviola-filter-lane-any = Every direction
 moviola-filter-lane-option = { $lane } · { $status }
-moviola-filter-health-any = Any health
+moviola-filter-health-any = Any status
 moviola-filter-declared = With checks or defects declared
 moviola-filter-hidden = The filters hide every moment the search finds.
 moviola-window = Time window
 moviola-window-range = { $from } → { $to }
 moviola-window-whole = The whole story, { $from } → { $to }
 moviola-window-hint = Drag on the strip for a window of time, its ends to widen it, its middle to move it; a double click shows the whole story.
-moviola-at = At the playhead
-moviola-at-counts = { $before } before · { $after } after
+moviola-at = At this point of the story
+moviola-at-counts = { $before ->
+        [one] one moment
+       *[other] { $before } moments
+    } so far · { $after } after
+moviola-at-then = at that moment
 moviola-at-none = No moment yet
 moviola-at-last = Last moment
 moviola-at-open = Open directions
 moviola-at-open-hint = A direction closes at its first abandonment or return.
 moviola-at-open-none = none
-moviola-at-decisions = Open decisions in its notes
+moviola-at-undeclared = Directions with no declared state
+moviola-at-decisions = Open decisions at that moment
 moviola-at-decisions-count = { $n ->
         [one] { $first }
        *[other] { $n } · the first: { $first }
     }
-moviola-at-decisions-none = none in its notes
-moviola-at-decisions-reading = loading its notes…
-moviola-at-decisions-failed = couldn't read its notes
+moviola-at-decisions-none = none in the notes
+moviola-at-decisions-reading = loading the notes…
+moviola-at-decisions-failed = couldn't read the notes
 moviola-directions = Directions
 moviola-direction-main-title = Main line
-moviola-direction-main = The project's line: the other lanes leave it and come back to it.
+moviola-direction-main = The project's line: the other directions leave it and come back to it.
 moviola-direction-count = { $n ->
         [one] one moment
        *[other] { $n } moments
@@ -238,14 +241,14 @@ moviola-direction-opened = Opened by
 moviola-direction-abandoned = Abandoned with
 moviola-direction-rejoined = Rejoined with
 moviola-direction-no-reason = No reason recorded.
-moviola-direction-no-record = This lane is known only from its moments.
-moviola-direction-empty = No moment on this lane yet.
+moviola-direction-no-record = This direction is known only from its moments.
+moviola-direction-empty = No moment in this direction yet.
 moviola-groups = { $moments ->
         [one] One moment in view, drawn as a group: zoom in to see it with its rings.
        *[other] { $moments } moments in view, drawn in { $groups ->
             [one] one group
            *[other] { $groups } groups
-        } by lane: zoom in to see each one with its rings.
+        } by direction: zoom in to see each one with its rings.
     }
 moviola-list-group = Group { $position } of { $total }
 moviola-list-moments = { $n ->
@@ -262,7 +265,7 @@ moviola-list-waiting = { $n ->
         [one] one waiting for you
        *[other] { $n } waiting for you
     }
-moviola-list-level-groups = Zoomed out: the moments are drawn in groups by lane, and the list goes group by group.
+moviola-list-level-groups = Zoomed out: the moments are drawn in groups by direction, and the list goes group by group.
 moviola-list-level-detail = Zoomed in: each moment is drawn, and the list goes from moment to moment in time.
 moviola-keys-pages = On the stage: ten moments back or on; zoomed out, the group before or after
 moviola-text-title = The story as text
@@ -285,6 +288,21 @@ moviola-sign-closed = { $closed ->
        *[other] { $closed } defects closed
     } of { $found } found
 moviola-list-direction = direction “{ $name }”, { $state }
+moviola-list-health = project status: { $health }
+
+## The legend under the stage (#619): the signs beside the moments, each with an example from the story. One line: the
+## card, the list and the help say them in full.
+
+moviola-legend-closed = { $closed ->
+        [one] 1 defect closed of { $found }
+       *[other] { $closed } defects closed of { $found }
+    }
+moviola-legend-found = { $found ->
+        [one] 1 defect, not known if closed
+       *[other] { $found } defects, not known how many closed
+    }
+moviola-legend-passed = check passed
+moviola-legend-unfinished = check did not conclude
 
 ## `moviola consolidate` (#491): what it says on stderr, with exit 1. Its JSON on stdout is the contract. A message
 ## takes one variable at most: the code adds the reader's reason after ": ".

@@ -8,9 +8,9 @@
   },
   "missing": [
     { "item": "repo", "name": "Repository", "scope": "tracker", "outcome": "missing", "action": "create", "detail": "example/tracker does not exist; it would be created private" },
-    { "item": "project", "name": "GitHub Project", "scope": "tracker", "outcome": "missing", "action": "create", "detail": "no Project «Fixture» of example; it would be created" },
+    { "item": "project", "name": "GitHub «Project» board", "scope": "tracker", "outcome": "missing", "action": "create", "detail": "no Project «Fixture» of example; it would be created" },
     { "item": "status", "name": "Status field", "scope": "tracker", "outcome": "missing", "action": "create", "detail": "depends on the Project, which is missing" },
-    { "item": "progetto", "name": "Project field", "scope": "tracker", "outcome": "present", "action": "none", "detail": "the field «Progetto» comes with the first project (a single-select field needs at least one option)" },
+    { "item": "progetto", "name": "Field for your projects", "scope": "tracker", "outcome": "present", "action": "none", "detail": "the field «Progetto» comes with the first project (a single-select field needs at least one option)" },
     { "item": "etichetta:tipo:obiettivo", "name": "Label type:objective", "scope": "tracker", "outcome": "missing", "action": "create", "detail": "depends on the repo, which is missing" },
     { "item": "etichetta:maturità:abbozzo", "name": "Label maturity:draft", "scope": "tracker", "outcome": "missing", "action": "create", "detail": "depends on the repo, which is missing" },
     { "item": "etichetta:maturità:pronto", "name": "Label maturity:ready", "scope": "tracker", "outcome": "missing", "action": "create", "detail": "depends on the repo, which is missing" },
@@ -20,9 +20,9 @@
   ],
   "present": [
     { "item": "repo", "name": "Repository", "scope": "tracker", "outcome": "present", "action": "none", "detail": "example/tracker, private" },
-    { "item": "project", "name": "GitHub Project", "scope": "tracker", "outcome": "present", "action": "none", "detail": "#1 PVT_example https://github.com/users/example/projects/1" },
+    { "item": "project", "name": "GitHub «Project» board", "scope": "tracker", "outcome": "present", "action": "none", "detail": "#1 PVT_example https://github.com/users/example/projects/1" },
     { "item": "status", "name": "Status field", "scope": "tracker", "outcome": "present", "action": "none", "detail": "PVTSSF_example, 7 option(s)" },
-    { "item": "progetto", "name": "Project field", "scope": "tracker", "outcome": "present", "action": "none", "detail": "the field «Progetto» comes with the first project (a single-select field needs at least one option)" },
+    { "item": "progetto", "name": "Field for your projects", "scope": "tracker", "outcome": "present", "action": "none", "detail": "the field «Progetto» comes with the first project (a single-select field needs at least one option)" },
     { "item": "etichetta:tipo:obiettivo", "name": "Label type:objective", "scope": "tracker", "outcome": "present", "action": "none", "detail": "A project's Goal" },
     { "item": "etichetta:maturità:abbozzo", "name": "Label maturity:draft", "scope": "tracker", "outcome": "present", "action": "none", "detail": "Placeholder: spec to write" },
     { "item": "etichetta:maturità:pronto", "name": "Label maturity:ready", "scope": "tracker", "outcome": "present", "action": "none", "detail": "Spec complete, runnable once approved" },
@@ -30,8 +30,8 @@
     { "item": "etichetta:sessione", "name": "Label session", "scope": "tracker", "outcome": "present", "action": "none", "detail": "The memo proposes a session with you" },
     { "item": "skill:regia", "name": "Skill for the agents", "scope": "local", "outcome": "present", "action": "none", "detail": "same copies in ~/.claude/skills and ~/.agents/skills" }
   ],
-  "unrenderable": { "item": "skill:regia", "name": "Skill for the agents", "scope": "local", "outcome": "error", "action": "none", "detail": "The skill names your desk project: write it in the field above the list." },
-  "manual": { "item": "manuale:viste-del-project", "name": "Project views", "scope": "manual", "outcome": "missing", "action": "manual", "detail": "The app cannot create the Project's views. Open the Project on GitHub and create the ones you use, for example a table grouped by Status and a board." },
+  "unrenderable": { "item": "skill:regia", "name": "Skill for the agents", "scope": "local", "outcome": "error", "action": "none", "detail": "The skill names your desk: write its name in the field above the list." },
+  "manual": { "item": "manuale:viste-del-project", "name": "Board views", "scope": "manual", "outcome": "missing", "action": "manual", "detail": "The app cannot create the board's views. Open it on GitHub, where it's called a Project, and create the ones you use: for example a table grouped by Status, and one with a column for each Status." },
   "places": {
     "home": "C:\\Users\\example\\.claude\\skills\\regia",
     "agents": "C:\\Users\\example\\.agents\\skills\\regia",

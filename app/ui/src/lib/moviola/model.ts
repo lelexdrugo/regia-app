@@ -38,7 +38,8 @@ export type Node = {
   children: string[];
   work: { task: number; aggregate: Aggregate | null }[];
   rings: Ring[];
-  /** ✓ a check passed, ? a check did not conclude, D3 three defects found, 1/3 one of three closed. */
+  /** ✓ a check passed, ? a check did not conclude, 1/3 one defect closed of three found, ?/3 three found and nobody
+   * declared how many were closed: the prototype writes that one D3, which read as a code (#619). */
   badges: string[];
   /** Has a check, or a count of defects (even 0), that someone declared. */
   declared: boolean;
@@ -127,7 +128,7 @@ export function prepare(timeline: Timeline, now: number = Date.now()): Model {
     const badges: string[] = [];
     if (checks.some((c) => c.outcome === "ok")) badges.push("✓");
     if (checks.some((c) => c.outcome === "non-concluso")) badges.push("?");
-    if (defects?.found) badges.push(declaredValue(defects.closed) ? `${defects.closed}/${defects.found}` : `D${defects.found}`);
+    if (defects?.found) badges.push(declaredValue(defects.closed) ? `${defects.closed}/${defects.found}` : `?/${defects.found}`);
     const declared =
       checks.length > 0 ||
       (m.process?.checks ?? []).length > 0 ||

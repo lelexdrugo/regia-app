@@ -166,10 +166,11 @@ async function likeTheCard(page, harness, ui, m) {
       const signs = card.signs.map((sign) => (sign.kind === "passed" ? say("moviola-sign-passed") : sign.kind === "unfinished" ? say("moviola-sign-unfinished")
         : sign.closed === null ? say("moviola-sign-found", { found: sign.found }) : say("moviola-sign-closed", { found: sign.found, closed: sign.closed })));
       const both = [say(t.KIND_ID[card.kind]), card.title, when, ...signs];
+      const project = say("moviola-list-health", { health: say(t.HEALTH_ID[card.health]) });
       const direction = main ? [say("moviola-direction-main-title"), state] : [lane.title ?? lane.id, state];
       const wanted = {
-        option: [...both, ...(main ? [say("moviola-lane-main")] : direction), ...(card.health === "healthy" ? [] : [say(t.HEALTH_ID[card.health])])],
-        status: [...both, ...direction, say(t.HEALTH_ID[card.health])],
+        option: [...both, ...(main ? [say("moviola-lane-main")] : direction), ...(card.health === "healthy" ? [] : [project])],
+        status: [...both, ...direction, project],
       };
       const option = (await inTree(page)).name;
       const status = await page.evaluate(`document.getElementById("moviola-status").innerText.replace(/\\s+/g, " ")`);

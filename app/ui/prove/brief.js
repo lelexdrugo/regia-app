@@ -81,7 +81,7 @@ const READ = `(() => {
 /** The heading of each block the core may not read, by its name in `not_ported`. */
 function blockHeadings(ui, language) {
   const words = messages(ui, language);
-  return { controller: words["brief-controller"], dossier: words["brief-dossiers"], outside_tracker: words["brief-offtracker"] };
+  return { controller: words["brief-controller"], dossier: words["brief-dossiers"], outside_tracker: words["brief-forgotten"] };
 }
 
 /** The day of the app's due marks, as lib/brief.ts writes it. */
@@ -407,9 +407,9 @@ export const brief = {
       ];
       // Of 5 tasks that wait for #101 the core counts 3 approved, and the longest chain is 4 with it; none of #103's 2 is.
       const measures = [
-        [101, say("brief-unblocks", { n: 3 }), say("brief-unblocks-why", { n: 3, more: 2, after: 3 })],
-        [102, say("brief-unblocks", { n: 1 }), say("brief-unblocks-why", { n: 1, more: 0, after: 1 })],
-        [103, say("brief-unblocks-later", { more: 2 }), say("brief-unblocks-later-why", { more: 2, after: 1 })],
+        [101, say("brief-unblocks", { n: 3 }), say("brief-unblocks-why", { n: 3, more: 2 })],
+        [102, say("brief-unblocks", { n: 1 }), say("brief-unblocks-why", { n: 1, more: 0 })],
+        [103, say("brief-unblocks-later", { more: 2 }), say("brief-unblocks-later-why", { more: 2 })],
         [131, words["queue-cycle"], words["brief-cycle-why"]],
       ];
       check(`demo, ${language}: each measure in plain words, the rest of it for whoever asks`, measured(seen, measures));

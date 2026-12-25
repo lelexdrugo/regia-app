@@ -70,6 +70,7 @@
     <dd data-field="health">
       {#if card.health}
         <span class="pill {TONE[card.health]}">{strings.message(HEALTH_ID[card.health])}</span>
+        <span class="faint">{strings.message("moviola-at-then")}</span>
       {:else}
         <span class="faint">{strings.message("moviola-not-declared")}</span>
       {/if}

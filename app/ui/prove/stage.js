@@ -13,6 +13,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
+import { messages } from "./messages.js";
 import { open } from "./views.js";
 
 const ROUTE = "#/moviola/alpha?data=demo&lang=en";
@@ -82,7 +83,8 @@ const light = ([r, g, b]) => 0.2126 * r + 0.7152 * g + 0.0722 * b;
  * notes. A window drawn on the strip becomes the stage's view; a double click shows the whole story. A direction
  * chosen lists its moments and dims the other lanes.
  */
-async function overview(page, harness, m, fixture, model, check) {
+async function overview(ui, page, harness, m, fixture, model, check) {
+  const en = messages(ui, "en");
   const snapshots = fixture.cases.find((c) => c.name === "alpha").snapshots;
   // A real load each time: an address that differs only after # would keep the page, and its playhead.
   let loads = 0;
@@ -172,6 +174,20 @@ async function overview(page, harness, m, fixture, model, check) {
   const wrong = places.filter(([t, got]) => JSON.stringify(got) !== JSON.stringify(wanted(t)));
   check("the project at the playhead is the prototype's, at three places, with its notes' open decisions", wrong.length === 0,
     places.map(([, got]) => `${got.before}/${got.after} ${got.last.slice(5, 7)} [${got.open}] ${got.decisions}`).join("; "));
+  // Of those open the panel calls open only the ones something says so of (#619): a lane no record names has a line of its
+  // own. At the last moment, where alpha has one. The control: the names as the prototype lists them, all in one.
+  const rows = `["open", "undeclared"].map((field) => [...document.querySelectorAll('.at-date [data-field="' + field + '"] span:not(.faint)')].map((span) => span.textContent.replace(/,$/, "")))`;
+  await page.evaluate(`${CANVAS}.focus()`);
+  await key(page, "End", "End", 35);
+  await said();
+  const apart = await page.evaluate(rows);
+  const all = m.stateAt(model, model.t1).open;
+  const named = (list) => list.map((lane) => (lane.id === model.timeline.main_direction ? en["moviola-lane-main"] : lane.id));
+  const known = (lane) => lane.recorded || lane.id === model.timeline.main_direction;
+  const split = [named(all.filter(known)), named(all.filter((lane) => !known(lane)))];
+  check("a direction whose state nobody declared is not among the open ones, but on a line of its own", JSON.stringify(apart) === JSON.stringify(split) && split[1].length > 0
+    && JSON.stringify(apart[0]) !== JSON.stringify(named(all)), JSON.stringify(apart));
+  await key(page, "Escape", "Escape", 27);
 
   // The strip: a window from the second moment to the fifth, drawn by hand, becomes the view; a double click, the
   // whole story.
@@ -245,6 +261,43 @@ async function sameWorld(page, at) {
     return [n / (a.length / 4), m / (a.length / 4)];
   })()`);
   return { tiles, direct, differ, moved };
+}
+
+/**
+ * The legend of the signs (#619), on a long story whose moments have them, in a window where it takes two lines: there at
+ * the zoom that draws the signs, out of sight at the zoom of groups, which draws none, and the stage keeps its size from
+ * one to the other and back. The control: a legend that leaves no room behind must be caught changing it.
+ */
+async function legendRoom(page, harness, check) {
+  const route = "#/moviola/signed?data=demo&lang=it";
+  await page.resize(720, 700);
+  await page.goto(`${harness}?load=legend${route}`);
+  await page.waitFor(`document.documentElement.dataset.settled === ${JSON.stringify(route)}`);
+  const at = await box(page);
+  const seen = async () => [await data(page, "groups") !== "", await page.evaluate(`getComputedStyle(document.querySelector(".stage-legend")).visibility`), await data(page, "view")];
+  const far = async () => {
+    await mouse(page, "mouseWheel", at.left + at.w / 2, at.top + at.h / 2, { deltaX: 0, deltaY: 4000, buttons: 0 });
+    await page.waitFor(`${CANVAS}.dataset.groups !== ""`, 5_000).catch(() => {});
+    await sleep(100);
+    return seen();
+  };
+  const near = async () => {
+    await page.evaluate(`${CANVAS}.focus()`);
+    await page.press("0");
+    await page.waitFor(`${CANVAS}.dataset.groups === ""`, 5_000).catch(() => {});
+    await sleep(100);
+    return seen();
+  };
+  const [forms, lines] = await page.evaluate(`(() => { const items = [...document.querySelectorAll(".stage-legend > span")]; return [items.length, new Set(items.map((item) => item.offsetTop)).size]; })()`);
+  const wanted = [[false, "visible"], [true, "hidden"], [false, "visible"]];
+  const walk = [await near(), await far(), await near()];
+  check("the legend of the signs is there when they are drawn, out of sight in groups, and the stage keeps its size",
+    forms === 4 && lines > 1 && walk.every(([groups, visible, view], i) => groups === wanted[i][0] && visible === wanted[i][1] && view === walk[0][2]),
+    `${forms} forms on ${lines} lines; ${walk.map((step) => step.join(" ")).join("; ")}`);
+  await page.evaluate(`document.styleSheets[0].insertRule(".stage-legend.away { display: none !important; }"), true`);
+  const roomless = (await far())[2] !== walk[0][2];
+  await page.resize(1440, 900);
+  return roomless;
 }
 
 /** The tape's ink of each kind, which a group of several takes, and the ink a group of one's glyph shows (canvas2d.ts's
@@ -542,8 +595,9 @@ export const stage = {
     const tTape = await page.evaluate(`Number(document.querySelector("output.timecode").dataset.t)`);
     check("a click on the tape moves the playhead", tTape < model.t0, new Date(tTape).toISOString());
 
-    await overview(page, harness, m, fixture, model, check);
+    await overview(ui, page, harness, m, fixture, model, check);
     const grouped = await groups(page, harness, m, check);
+    const roomless = await legendRoom(page, harness, check);
     await page.resize(1440, 900);
     const forced = await forcedColours(page, harness, first, check);
 
@@ -574,11 +628,12 @@ export const stage = {
     console.log(`negative control, the prototype's timecode ${JSON.stringify(prototype)}: ${caughtFormat ? "caught" : "NOT CAUGHT"}`);
     console.log(`negative control, a stage deaf to the direction: ${caughtTheme ? "caught" : "NOT CAUGHT"} (kept ${kept})`);
     console.log(`negative control, the groups with every kind hidden: ${grouped.caught ? "caught" : "NOT CAUGHT"} (${grouped.hidden} of ${grouped.of} still in their ink)`);
+    console.log(`negative control, a legend out of sight that leaves no room: ${roomless ? "caught" : "NOT CAUGHT"}`);
     console.log(`negative control, the world one device pixel off: ${grouped.caughtMoved ? "caught" : "NOT CAUGHT"} (${(grouped.moved * 100).toFixed(2)} % of the stage differs)`);
     console.log(`negative control, a stage deaf to forced colours: ${forced.caught ? "caught" : "NOT CAUGHT"} (kept ${forced.deaf})`);
     const newErrors = page.consoleErrors.slice(errors);
     console.log(`errors in the console: ${newErrors.length}`);
     for (const error of [...new Set(newErrors)].slice(0, 10)) console.log(`  ${error}`);
-    return results.every(([, ok]) => ok) && caughtFormat && caughtTheme && grouped.caught && grouped.caughtMoved && forced.caught && newErrors.length === 0;
+    return results.every(([, ok]) => ok) && caughtFormat && caughtTheme && roomless && grouped.caught && grouped.caughtMoved && forced.caught && newErrors.length === 0;
   },
 };

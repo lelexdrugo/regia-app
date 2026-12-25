@@ -16,8 +16,8 @@ daily-still = Idle:
 daily-queue = Queue
 daily-queue-empty = No questions for you today.
 daily-closed = { $n ->
-        [one] { $n } closed
-       *[other] { $n } closed
+        [one] { $n } task closed
+       *[other] { $n } tasks closed
     }
 daily-reports = { $n ->
         [one] { $n } report

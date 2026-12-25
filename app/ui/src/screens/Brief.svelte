@@ -392,7 +392,7 @@
         {@const projects = outside(sections)}
         <section class="qgroup">
           <header class="qgroup-head">
-            <h2 id="brief-offtracker" tabindex="-1">{strings.message("brief-offtracker")}</h2>
+            <h2 id="brief-offtracker" tabindex="-1">{strings.message("brief-forgotten")}</h2>
             {#if incomplete(sections)}<span class="pill neutral">{strings.message("brief-unchecked-tag")}</span>{/if}
             {#if projects.length > 0}<span class="count">{count(projects.reduce((sum, [, entry]) => sum + entry.total, 0))}</span>{/if}
           </header>
