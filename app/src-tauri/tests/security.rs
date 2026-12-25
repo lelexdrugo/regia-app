@@ -420,35 +420,38 @@ fn v02_build_rs_the_handlers_and_the_capability_list_the_same_commands() {
     assert_eq!(command_list_problems(&sources()), Vec::<String>::new());
 }
 
+type SourcesAlteration = (&'static str, fn(&mut Sources));
+
+fn grant(capability: &mut Value, permission: &str) {
+    capability["permissions"]
+        .as_array_mut()
+        .unwrap()
+        .push(json!(permission));
+}
+
 #[test]
 fn v02_fails_when_one_list_drifts() {
-    let grant = |capability: &mut Value, permission: &str| {
-        capability["permissions"]
-            .as_array_mut()
-            .unwrap()
-            .push(json!(permission));
-    };
-    let alterations: [(&str, &dyn Fn(&mut Sources)); 6] = [
-        ("a handler no capability allows", &|s| {
+    let alterations: [SourcesAlteration; 6] = [
+        ("a handler no capability allows", |s| {
             s.main = s
                 .main
                 .replacen("generate_handler![", "generate_handler![read_file, ", 1);
         }),
-        ("a command build.rs forgot", &|s| {
+        ("a command build.rs forgot", |s| {
             let without = s.build.replacen(", \"get_brief\"", "", 1);
             assert_ne!(without, s.build, "the alteration must change build.rs");
             s.build = without;
         }),
-        ("a permission with no handler", &|s| {
+        ("a permission with no handler", |s| {
             grant(&mut s.capability, "allow-get-daily");
         }),
-        ("a smoke grant of a release command", &|s| {
+        ("a smoke grant of a release command", |s| {
             grant(&mut s.smoke, "allow-get-brief");
         }),
-        ("a measure grant of a release command", &|s| {
+        ("a measure grant of a release command", |s| {
             grant(&mut s.measure, "allow-get-brief");
         }),
-        ("the measure's mark among the release's commands", &|s| {
+        ("the measure's mark among the release's commands", |s| {
             s.build = s
                 .build
                 .replacen("\"get_app_info\"", "\"get_app_info\", \"measure_mark\"", 1);
@@ -1829,63 +1832,67 @@ fn the_measure_feature_never_reaches_a_package() {
     assert_eq!(measure_in_a_package(&packaging()), Vec::<String>::new());
 }
 
+type PackagingAlteration = (&'static str, fn(&mut Packaging));
+
+/// The end of each `tauri build` of release.yml, where a flag would be added.
+const BUILD: &str = "--config tauri.release.conf.json -- --locked";
+
 #[test]
 fn a_package_with_the_measure_feature_is_seen_on_each_way_in() {
-    let build = "--config tauri.release.conf.json -- --locked";
-    let alterations: [(&str, &dyn Fn(&mut Packaging)); 12] = [
-        ("a default feature", &|p| {
+    let alterations: [PackagingAlteration; 12] = [
+        ("a default feature", |p| {
             p.app["features"]
                 .as_table_mut()
                 .unwrap()
                 .insert("default".into(), vec!["measure"].into());
         }),
-        ("a feature that brings it", &|p| {
+        ("a feature that brings it", |p| {
             p.app["features"]
                 .as_table_mut()
                 .unwrap()
                 .insert("extra".into(), vec!["measure"].into());
         }),
-        ("another manifest", &|p| {
+        ("another manifest", |p| {
             p.others[1].1.insert(
                 "features".into(),
                 toml::toml! { on = ["regia-app/measure"] }.into(),
             );
         }),
-        ("the base configuration", &|p| {
+        ("the base configuration", |p| {
             p.configs[0].1["build"]["features"] = json!(["measure"]);
         }),
-        ("the release configuration", &|p| {
+        ("the release configuration", |p| {
             p.configs.last_mut().unwrap().1["build"] = json!({ "features": ["measure"] });
         }),
-        ("the Tauri CLI's flag", &|p| {
+        ("the Tauri CLI's flag", |p| {
             p.workflow = p
                 .workflow
-                .replacen(build, &format!("--features measure {build}"), 1);
+                .replacen(BUILD, &format!("--features measure {BUILD}"), 1);
         }),
-        ("the Tauri CLI's flag, joined", &|p| {
+        ("the Tauri CLI's flag, joined", |p| {
             p.workflow = p
                 .workflow
-                .replacen(build, &format!("--features=measure {build}"), 1);
+                .replacen(BUILD, &format!("--features=measure {BUILD}"), 1);
         }),
-        ("cargo's flag, after the two dashes", &|p| {
+        ("cargo's flag, after the two dashes", |p| {
             p.workflow = p
                 .workflow
-                .replacen(build, &format!("{build} -F smoke,measure"), 1);
+                .replacen(BUILD, &format!("{BUILD} -F smoke,measure"), 1);
         }),
-        ("every feature", &|p| {
+        ("every feature", |p| {
             p.workflow = p
                 .workflow
-                .replacen(build, &format!("{build} --all-features"), 1);
+                .replacen(BUILD, &format!("{BUILD} --all-features"), 1);
         }),
-        ("a job that does not look in its binary", &|p| {
+        ("a job that does not look in its binary", |p| {
             p.workflow = p
                 .workflow
                 .replacen(&format!("grep -aq {MEASURE_CALL} "), "true ", 1);
         }),
-        ("a call renamed in the script alone", &|p| {
+        ("a call renamed in the script alone", |p| {
             p.script = p.script.replace(MEASURE_CALL, "say");
         }),
-        ("no barrier in build.rs", &|p| {
+        ("no barrier in build.rs", |p| {
             p.build = p.build.replace("TAURI_CONFIG", "OTHER");
         }),
     ];
