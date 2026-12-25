@@ -28,7 +28,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { messages, speaker } from "./messages.js";
-import { focus, tree } from "./roles.js";
+import { focus, focused, named, tree } from "./roles.js";
 import { open } from "./views.js";
 
 /** What Chrome's tree says at the steps of the guide for a walk with a real screen reader (screen-readers.md, #954), on the
@@ -258,12 +258,40 @@ async function waitsRead(page, harness, data, language, say, waits, buttons) {
   await open(page, harness, `#/console?data=${data}&lang=${language}`);
   const read = await inReadingOrder(page);
   const said = read.findLastIndex((node) => node.role === "StaticText" && node.name === waits);
-  const ofTheController = ["console-start", "console-resume", "console-round", "console-pause", "console-stop"].map((id) => say(id));
+  const ofTheController = ["console-start", "console-resume", "console-round", "console-round-cancel", "console-pause", "console-stop"].map((id) => say(id));
   const offered = read.flatMap((node, index) => (node.role === "button" && ofTheController.includes(node.name) ? [`${node.name}${index > said ? "" : " before it"}`] : []));
   const wrong = [
     ...(said < 0 ? ["it is not read"] : []),
     ...(JSON.stringify(offered) === JSON.stringify(buttons.map((id) => say(id))) ? [] : [`buttons ${JSON.stringify(offered)}`]),
     ...(read.some((node) => node.name === say("console-stopping")) ? ["a stop is read"] : []),
+  ];
+  return wrong.join("; ");
+}
+
+/** #960: one run that waits called off with the keyboard alone, from the console's heading: Tab's first stop is its button,
+ * with a ring, and `key` presses it. Then nothing waits, the controller is as it was, and Tab goes on in its block, not from
+ * the top of the page.
+ * What is wrong with it, or nothing. */
+async function calledOffByKeys(page, harness, data, key, language, say) {
+  await open(page, harness, `#/console?data=${data}&lang=${language}`);
+  const state = `document.querySelector("[data-console] .qgroup-head [data-state]").dataset.state`;
+  const before = await page.evaluate(state);
+  await page.evaluate(`document.querySelector("[data-console] h1").focus()`);
+  await page.press("Tab");
+  const button = await focused(page);
+  const ring = await page.evaluate(`(() => { const style = getComputedStyle(document.activeElement); return style.outlineStyle !== "none" && parseFloat(style.outlineWidth) >= 1; })()`);
+  await page.press(key);
+  const waits = `document.querySelector("[data-console]").innerText.includes(${JSON.stringify(say("console-round-waiting"))})`;
+  const calledOff = await page.waitFor(`!${waits}`, 3_000).then(() => true, () => false);
+  const after = await page.evaluate(state);
+  await page.press("Tab");
+  const block = await page.evaluate(`document.activeElement.closest("section")?.getAttribute("aria-labelledby") ?? null`);
+  const wrong = [
+    ...(button?.role === "button" && button.name === say("console-round-cancel") ? [] : [`Tab reaches ${named(button)}`]),
+    ...(ring ? [] : ["no ring"]),
+    ...(calledOff ? [] : ["it still waits"]),
+    ...(after === before ? [] : [`${before}, then ${after}`]),
+    ...(block === "console-controller" ? [] : [`Tab goes on in ${block}`]),
   ];
   return wrong.join("; ");
 }
@@ -485,15 +513,23 @@ export const access = {
       const say = speaker(ui, language);
       for (const [data, waits, buttons] of [
         ["waiting", say("console-state", { state: "waiting" }), ["console-pause", "console-stop"]],
-        ["waiting-round", say("console-round-waiting"), ["console-stop"]],
+        ["waiting-round", say("console-round-waiting"), ["console-round-cancel"]],
+        ["waiting-round-paused", say("console-round-waiting"), ["console-round-cancel", "console-stop"]],
       ]) {
         const wrong = await waitsRead(page, harness, data, language, say, waits, buttons);
         check(`the console, ${data}, ${language}: what waits is read, then what calls it off`, wrong === "", wrong);
+      }
+      // #960: from off and from paused, with each of the keys that press a button.
+      for (const [data, key] of [["waiting-round", "Enter"], ["waiting-round-paused", " "]]) {
+        const wrong = await calledOffByKeys(page, harness, data, key, language, say);
+        check(`the console, ${data}, ${language}: the run asked for is called off by keys, and the controller is as it was`, wrong === "", wrong);
       }
     }
     const says = speaker(ui, "en");
     const stops = await waitsRead(page, harness, "paused", "en", says, says("console-state", { state: "waiting" }), ["console-pause", "console-stop"]);
     const caughtStop = stops !== "";
+    const pauses = await calledOffByKeys(page, harness, "waiting", "Enter", "en", says);
+    const caughtPause = pauses !== "";
 
     // The negative controls: no list at all, and the spike's list of 200.
     await fresh(page, harness, `${ROUTE}&list=none`);
@@ -510,10 +546,11 @@ export const access = {
     console.log(`negative control, the status line as it was before the card: ${card.caught ? "caught" : "NOT CAUGHT"}`);
     console.log(`negative control, a sentence the guide quoted and the app no longer says: ${caughtGuide ? "caught" : "NOT CAUGHT"}`);
     console.log(`negative control, a run that finishes before a pause, read as one a start waits for: ${caughtStop ? "caught" : "NOT CAUGHT"} (${stops})`);
+    console.log(`negative control, a pause of the controller read as one run called off: ${caughtPause ? "caught" : "NOT CAUGHT"} (${pauses})`);
     console.log(`time: ${((Date.now() - started) / 1000).toFixed(1)} s`);
     const newErrors = page.consoleErrors.slice(errors);
     console.log(`errors in the console: ${newErrors.length}`);
     for (const error of [...new Set(newErrors)].slice(0, 10)) console.log(`  ${error}`);
-    return results.every(([, ok]) => ok) && caughtNone && caughtCapped && caughtStory && card.caught && caughtGuide && caughtStop && newErrors.length === 0;
+    return results.every(([, ok]) => ok) && caughtNone && caughtCapped && caughtStory && card.caught && caughtGuide && caughtStop && caughtPause && newErrors.length === 0;
   },
 };

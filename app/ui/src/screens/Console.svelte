@@ -102,11 +102,12 @@
     await refresh();
   }
 
-  /** The buttons each state has: what turns on, what lessens what runs, one round when nothing runs. A round that waits is
-   * called off by the stop, and nothing else starts beside it (#958). */
+  /** The buttons each state has: what turns on, what lessens what runs, one round when nothing runs. Beside a round that
+   * waits nothing else starts (#958): the core's pause calls it off and leaves the controller as it was, and a stop does
+   * more than that only to a controller that is paused (#960). */
   function actions(status: ControllerStatusView): ControllerAction[] {
     if (status.waiting === "round") {
-      return ["stop"];
+      return status.state === "paused" ? ["pause", "stop"] : ["pause"];
     }
     const round: ControllerAction[] = status.round ? [] : ["round"];
     switch (status.state) {
@@ -128,6 +129,10 @@
     stop: "console-stop",
     round: "console-round",
   };
+  /** The words of the button of `action`: with a round that waits, the pause is no pause of the controller (#960). */
+  function label(action: ControllerAction, status: ControllerStatusView): string {
+    return action === "pause" && status.waiting === "round" ? "console-round-cancel" : BUTTONS[action];
+  }
   /** The actions the system's window asks about first. */
   const ASKED: readonly ControllerAction[] = ["start", "resume", "round"];
   const PILL: Record<ReturnType<typeof saidState>, string> = { on: "positive", waiting: "neutral", paused: "neutral", off: "neutral", blocked: "negative", failed: "negative" };
@@ -211,7 +216,7 @@
           <div class="console-actions">
             {#each actions(status) as action (action)}
               <button type="button" class="btn" class:primary={action === "start" || action === "resume"} disabled={acting !== null} data-action={action} onclick={() => void act(action)}>
-                {strings.message(BUTTONS[action])}
+                {strings.message(label(action, status))}
               </button>
             {/each}
           </div>

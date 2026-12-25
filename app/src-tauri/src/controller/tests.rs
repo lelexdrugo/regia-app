@@ -871,34 +871,126 @@ fn a_stop_or_a_pause_calls_off_the_start_that_waits() {
     }
 }
 
-/// #958: a round asked for meanwhile waits too, with the controller off, and a pause calls it off as a stop does: the
-/// controller stays as it was.
+/// #958, #960: a round asked for meanwhile waits too, with the controller off or paused. A pause, the console's button that
+/// calls off the round alone, leaves the controller as it was; a stop leaves it off. The round under way ends, and no other
+/// follows by itself.
 #[test]
 fn a_round_that_waits_is_called_off_too() {
-    let stand = Arc::new(Stand::new("app-round-waits"));
-    let (host, held) = finishing(&stand);
-    let ask = |host: &ControllerHost| host.round(Answer::new(true).as_ref(), &english());
-    let status = soon(&host, ask).unwrap();
-    assert_eq!(
-        (status.state, status.round, status.waiting),
-        (State::Off, false, Some(Waiting::Round))
-    );
-    let status = soon(&host, ControllerHost::pause).unwrap();
-    assert_eq!((status.state, status.waiting), (State::Off, None));
-    soon(&host, ask).unwrap();
-    assert_eq!(soon(&host, ControllerHost::stop).unwrap().waiting, None);
-    held.open();
-    assert!(host.idle(Duration::from_secs(5)));
-    assert_eq!(stand.residents(1), 1);
-    assert_eq!(
-        actions(&host)[2..],
-        [
-            (Action::Round, Outcome::NotNow),
-            (Action::Pause, Outcome::Done),
-            (Action::Round, Outcome::NotNow),
-            (Action::Stop, Outcome::Done),
-        ]
-    );
+    type Act = fn(&ControllerHost) -> Result<Status, String>;
+    const PAUSE: (Act, Action) = (ControllerHost::pause, Action::Pause);
+    const STOP: (Act, Action) = (ControllerHost::stop, Action::Stop);
+    const OFF: (State, Desired) = (State::Off, Desired::Off);
+    const PAUSED: (State, Desired) = (State::Paused, Desired::Paused);
+    // How the controller was left, how the round is called off, and what the controller is then.
+    let cases = [
+        ("off-pause", STOP, OFF, PAUSE, OFF),
+        ("off-stop", STOP, OFF, STOP, OFF),
+        ("paused-pause", PAUSE, PAUSED, PAUSE, PAUSED),
+        ("paused-stop", PAUSE, PAUSED, STOP, OFF),
+    ];
+    for (name, (leave, left), (mut state, _), (call_off, by), after) in cases {
+        let stand = Arc::new(Stand::new(&format!("app-round-waits-{name}")));
+        consented(&stand);
+        let host = Arc::new(stand.host());
+        turn_on(&host).unwrap();
+        let held = stand.hold_a_round();
+        leave(&host).unwrap();
+        // Twice: once called off, a round can be asked for again.
+        for _ in 0..2 {
+            let ask = |host: &ControllerHost| host.round(Answer::new(true).as_ref(), &english());
+            let status = soon(&host, ask).unwrap();
+            assert_eq!(
+                (status.state, status.round, status.waiting),
+                (state, false, Some(Waiting::Round)),
+                "{name}"
+            );
+            let status = soon(&host, call_off).unwrap();
+            state = after.0;
+            assert_eq!(
+                (status.state, status.desired, status.waiting),
+                (state, after.1, None),
+                "{name}"
+            );
+            assert!(status.stopping, "{name}: only the round under way is left");
+        }
+        held.open();
+        assert!(host.idle(Duration::from_secs(5)), "{name}");
+        let rounds = stand.rounds();
+        an_hour_passes(&stand);
+        assert_eq!(
+            (stand.residents(1), stand.rounds()),
+            (1, rounds),
+            "{name}: nothing started by itself"
+        );
+        assert_eq!(host.status().state, state, "{name}");
+        assert_eq!(read_prefs(Some(&stand.prefs())).desired, after.1, "{name}");
+        let called_off = [(Action::Round, Outcome::NotNow), (by, Outcome::Done)];
+        assert_eq!(actions(&host)[1], (left, Outcome::Done), "{name}");
+        assert_eq!(actions(&host)[2..], called_off.repeat(2), "{name}");
+    }
+}
+
+/// Whether `question` is true of a start that `waits` for the round under way, or of one that does not. The first is never
+/// said to be `now` and no more, and it is said when it comes; the second is said to be `now`.
+fn says_when(question: &str, waits: bool, now: &str, after: &str) -> bool {
+    let mut at_once = question.split(['.', '?']).filter(|sentence| {
+        sentence
+            .split(|letter: char| !letter.is_alphabetic())
+            .any(|word| word == now)
+    });
+    if waits {
+        question.contains(after) && at_once.all(|sentence| sentence.contains(after))
+    } else {
+        at_once.next().is_some()
+    }
+}
+
+/// #960: what the native question of a resume and of a round says of when the run starts is what a yes does, with the last
+/// round still finishing and with none, in both languages.
+#[test]
+fn the_question_says_when_the_run_starts() {
+    type Ask = fn(&ControllerHost, &dyn Confirm, &Catalog) -> Result<Status, String>;
+    let asks: [(&str, Ask); 2] = [
+        ("resume", |host, confirm, words| {
+            host.resume(Some(confirm), words)
+        }),
+        ("round", ControllerHost::round),
+    ];
+    let languages = [
+        (Language::En, "now", "as soon as"),
+        (Language::It, "adesso", "appena"),
+    ];
+    let mut wrong = Vec::new();
+    for (name, ask) in asks {
+        for finishing in [true, false] {
+            for (language, now, after) in languages {
+                let stand = Arc::new(Stand::new("app-true-question"));
+                consented(&stand);
+                let host = Arc::new(stand.host());
+                turn_on(&host).unwrap();
+                let held = stand.hold_a_round();
+                host.pause().unwrap();
+                let held = finishing.then_some(held);
+                assert!(finishing || host.idle(Duration::from_secs(5)));
+                let yes = Answer::new(true);
+                let asked = Arc::clone(&yes);
+                let status = soon(&host, move |host| {
+                    ask(host, asked.as_ref(), &Catalog::new(language))
+                })
+                .unwrap();
+                let waits = status.waiting.is_some();
+                assert_eq!(waits, finishing, "{name}: a start waits only for a round");
+                let question = yes.asked.lock().unwrap().remove(0);
+                if !says_when(&question, waits, now, after) {
+                    wrong.push(format!("{name}, waits: {waits}, {language:?}: {question}"));
+                }
+                drop(held);
+                host.stop().unwrap();
+                assert!(host.idle(Duration::from_secs(5)));
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{wrong:#?}");
 }
 
 /// #958: «Quit» with a start waiting calls it off and keeps to its limit, though the app calls it twice, from the icon's

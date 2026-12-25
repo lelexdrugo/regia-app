@@ -11189,5 +11189,120 @@
    "cards": []
   },
   "project_url": null
+ },
+ "waiting-round-paused": {
+  "status": {
+   "state": "paused",
+   "round": false,
+   "stopping": true,
+   "waiting": "round",
+   "consent_at": "2026-11-12T07:00:00Z",
+   "permissions": [
+    {
+     "service": "claude",
+     "flag": "--dangerously-skip-permissions"
+    },
+    {
+     "service": "codex",
+     "flag": "--dangerously-bypass-approvals-and-sandbox"
+    }
+   ],
+   "blocked_by": null,
+   "error": null,
+   "minutes": 15,
+   "agent": {
+    "service": "claude",
+    "model": "opus",
+    "effort": "high"
+   },
+   "next_agent": {
+    "service": "codex",
+    "model": "gpt-5-codex",
+    "effort": "medium"
+   }
+  },
+  "rounds": [
+   {
+    "kind": "tick",
+    "t": "2026-11-12T07:30:00Z",
+    "round": 43,
+    "decision": {
+     "name": "precheck_broken",
+     "word": "attesa-precheck-guasto"
+    },
+    "precheck": {
+     "exit": 1,
+     "outcome": {
+      "name": "error",
+      "word": "error"
+     },
+     "reason": {
+      "name": "error.tracker",
+      "word": "tracker"
+     },
+     "error": "gh: could not resolve host"
+    },
+    "projects": [],
+    "launched": [],
+    "error": null,
+    "budget_alarm": false,
+    "failure": true
+   }
+  ],
+  "more": false,
+  "journal": [
+   {
+    "t": "2026-11-12T06:59:30Z",
+    "action": "start",
+    "outcome": "done",
+    "detail": null,
+    "consent": true
+   },
+   {
+    "t": "2026-11-12T07:50:00Z",
+    "action": "pause",
+    "outcome": "done",
+    "detail": null,
+    "consent": false
+   }
+  ],
+  "steps": [],
+  "locks": [
+   {
+    "project": "controller",
+    "controller": true,
+    "state": "held",
+    "holder": "regia-app-4242-0badc0de",
+    "expires_in_s": 540
+   }
+  ],
+  "budget": {
+   "read": true,
+   "generated": null,
+   "error": null,
+   "providers": [
+    {
+     "provider": "claude",
+     "status": "probe_off",
+     "plan": null,
+     "reason": null,
+     "windows": []
+    },
+    {
+     "provider": "codex",
+     "status": "probe_off",
+     "plan": null,
+     "reason": null,
+     "windows": []
+    }
+   ]
+  },
+  "warnings": null,
+  "projects": {
+   "read": true,
+   "error": null,
+   "cards": []
+  },
+  "project_url": null
  }
 }

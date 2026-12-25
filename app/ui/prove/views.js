@@ -69,9 +69,10 @@ export const VIEWS = [
   // The console (#481) in each state of its fixtures: off with the probes refused, paused, blocked by another holder
   // of the lock, failed, its sources still reading or unread, the worst case, and the first read waiting or refused.
   ...["empty", "paused", "blocked", "failed", "reading", "unread", "worst", "loading", "error"].map((data) => `#/console?data=${data}`),
-  // Turned on again, and one run asked for, while the last run finishes: both wait for it (#958).
+  // Turned on again, and one run asked for, off and paused, while the last run finishes: each waits for it (#958, #960).
   "#/console?data=waiting",
   "#/console?data=waiting-round",
+  "#/console?data=waiting-round-paused",
   // The settings name another agent than the one the controller started with (#954).
   "#/console?data=demo&agent=changed",
   // The setting «open at login» on (#481).

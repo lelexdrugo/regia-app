@@ -381,7 +381,8 @@ const consoleFixtures = consoles as unknown as Record<string, ConsoleFeedView>;
  * show the same warnings, with the same causes (#476/V11): `demo` and `worst` take theirs. An action changes the
  * state as the core would after the system's window: `confirm=yes` says yes, else no, as a smoke run. On a fixture whose
  * run finishes (`stopping`), a start waits for it, for ever here, and a stop or a pause calls it off (#958): the journal
- * has the start only then. The negative control `cause=other` gives the console warnings of another cause than the brief's.
+ * has the start only then. A pause that finds one run waiting calls that off and leaves the controller as it was (#960).
+ * The negative control `cause=other` gives the console warnings of another cause than the brief's.
  */
 function consoleOf(data: string, params: URLSearchParams): ConsoleSource {
   if (data === "loading") {
@@ -421,7 +422,8 @@ function consoleOf(data: string, params: URLSearchParams): ConsoleSource {
     window.harnessActed?.push(action);
     const asked = action === "start" || action === "resume" || action === "round";
     const done = !asked || yes;
-    const to = done ? NEXT[action] : null;
+    const kept = action === "pause" && feed.status.waiting === "round" ? feed.status.state : null;
+    const to = done ? (kept ?? NEXT[action]) : null;
     const entry: JournalView = { t: new Date().toISOString(), action, outcome: done ? "done" : "not_confirmed", detail: null, consent: done && asked && feed.status.consent_at === null };
     const waits = done && asked && feed.status.stopping;
     const calledOff: JournalView[] = !asked && coming ? [{ ...coming, t: entry.t, outcome: "not_now" }] : [];
