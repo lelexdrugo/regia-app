@@ -203,6 +203,9 @@ export async function cardInChrome({ ui, page, harness, m, fixture }) {
         const got = await over(...place(i, at));
         const differ = got ? Object.keys(words).filter((key) => !same(words[key], got[key])) : ["no card"];
         // An exploration's dashes leave the fewest pixels.
+        // The directions beside the stage say the same of its state.
+        const beside = await page.evaluate(`document.querySelector('[data-lane="${lane.id}"] .lane-toggle .pill')?.textContent ?? null`);
+        if (!words.direction.endsWith(` · ${beside}`)) wrong.push(`${language} ${name}/${i}: the directions say «${beside}», the card «${words.direction}»`);
         if (got && got.ink < 8) wrong.push(`${language} ${name}/${i}: a mark of ${got.ink} pixels`);
         if (differ.length) wrong.push(`${language} ${name}/${i}: ${differ.map((key) => `${key} ${JSON.stringify(words[key])} ≠ ${JSON.stringify(got?.[key])}`).join(", ")}`);
         seen += 1;

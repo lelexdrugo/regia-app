@@ -277,9 +277,9 @@ moviola-direction-undeclared = state not declared
 moviola-sign-passed = a check passed
 moviola-sign-unfinished = a check did not conclude
 moviola-sign-found = { $found ->
-        [one] 1 defect found
-       *[other] { $found } defects found
-    } (closed: not declared)
+        [one] 1 defect found; nobody declared whether it was closed
+       *[other] { $found } defects found; nobody declared how many were closed
+    }
 moviola-sign-closed = { $closed ->
         [one] 1 defect closed
        *[other] { $closed } defects closed

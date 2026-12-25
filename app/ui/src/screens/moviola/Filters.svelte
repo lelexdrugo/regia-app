@@ -6,7 +6,7 @@
   import type { Catalog } from "../../lib/i18n";
   import { ALL_KINDS, basic, type Filters, modeOf, NONE, whoOptions, whoParts } from "../../lib/moviola/filters";
   import type { Model } from "../../lib/moviola/model";
-  import { HEALTH_ID, KIND_ID, LANE_ID, laneName } from "../../lib/moviola/text";
+  import { HEALTH_ID, KIND_ID, laneName, laneState } from "../../lib/moviola/text";
   import type { Health, MilestoneKind } from "../../lib/moviola/types";
 
   interface Props {
@@ -79,7 +79,7 @@
         <select value={filters.lane} onchange={(event) => onchange({ ...filters, mode: "advanced", lane: value(event) })}>
           <option value="">{strings.message("moviola-filter-lane-any")}</option>
           {#each model.lanes as lane (lane.id)}
-            <option value={lane.id}>{strings.message("moviola-filter-lane-option", { lane: laneName(strings, model, lane), status: strings.message(LANE_ID[lane.status]) })}</option>
+            <option value={lane.id}>{strings.message("moviola-filter-lane-option", { lane: laneName(strings, model, lane), status: laneState(strings, model, lane) })}</option>
           {/each}
         </select>
       </label>
