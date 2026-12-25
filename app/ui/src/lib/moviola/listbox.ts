@@ -138,15 +138,32 @@ export function listText(strings: Catalog, model: Model): ListText {
     const lane = model.lanes[index];
     return !lane || lane.id === model.timeline.main_direction ? { text: strings.message("moviola-lane-main") } : { text: lane.id, raw: true };
   };
+  // An arrow rebuilds the window, so what it says is formatted once: a direction's words for each lane and a sign's for
+  // each form (#618), which are few, and a moment's all together the first time it is in the window.
+  const directions = new Map<number, string>();
+  const meanings = new Map<string, string>();
+  const known = new Map<number, Words>();
+  const once = <K>(kept: Map<K, string>, key: K, make: () => string): string => {
+    const text = kept.get(key) ?? make();
+    kept.set(key, text);
+    return text;
+  };
   return {
     moment: (index) => {
+      const before = known.get(index);
+      if (before) return before;
       const node = model.nodes[index] as Model["nodes"][number];
       const m = node.milestone;
       const said: Words = [{ text: strings.message(KIND_ID[m.kind]) }, { text: m.title, raw: true }, { text: timecode(strings, node.t) }, laneWords(node.lane)];
       if (m.health !== "healthy") said.push({ text: strings.message(HEALTH_ID[m.health]) });
       const { direction, signs } = cardOf(model, index);
-      if (!direction.main) said.push({ text: strings.message("moviola-list-direction", { name: direction.name, state: stateWords(strings, direction.status) }) });
-      for (const sign of signs) said.push({ text: signWords(strings, sign) });
+      const more = signs.map((sign) => once(meanings, sign.sign, () => signWords(strings, sign)));
+      if (!direction.main) {
+        more.unshift(once(directions, node.lane, () => strings.message("moviola-list-direction", { name: direction.name, state: stateWords(strings, direction.status) })));
+      }
+      // One span for them all: each one more is a cost to every window.
+      if (more.length > 0) said.push({ text: more.join(", ") });
+      known.set(index, said);
       return said;
     },
     group: (group, position, total) => {
