@@ -560,6 +560,20 @@ mod tests {
 
     /// Open windows with their resets, the token's warning, the probes refused, and the cache's notes.
     #[test]
+    fn a_reset_is_shown_by_its_hour_and_from_a_day_away_by_its_day() {
+        for (reset, left, shown) in [
+            ("2026-11-12T14:05+01:00", 3600, "14:05"),
+            ("2026-11-12T14:05:59+01:00", SAME_DAY_S, "12/11 14:05"),
+            ("2026-1-12T4:05", 0, "04:05"),
+            ("2026-11-12 14:05", 0, "2026-11-12 14:05"),
+            ("2026-02-29T14:05", 0, "2026-02-29T14:05"),
+            ("soon", 0, "soon"),
+        ] {
+            assert_eq!(reset_time(reset, left), shown, "{reset}");
+        }
+    }
+
+    #[test]
     fn resets_the_token_and_the_cache_s_notes() {
         let windows = vec![
             (
