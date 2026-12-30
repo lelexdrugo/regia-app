@@ -44,9 +44,7 @@ use regia_store::{
 };
 use serde_json::{Map, Value, json};
 
-use crate::engine::native::{
-    LOCK_TTL_S, Patience, RETRY_PAUSE_S, StoreLock, StoreSignals, StoreSteps, random_id,
-};
+use crate::engine::native::{LOCK_TTL_S, Patience, StoreLock, StoreSignals, StoreSteps, random_id};
 use crate::engine::words::format as words;
 use crate::engine::{
     self, BeforePrecheck, Controller, Folders, Host, Liveness, Options, Precheck, StateError,
@@ -464,14 +462,11 @@ pub struct Resident {
     before_precheck: Vec<Box<dyn BeforePrecheck>>,
     on_lock: Option<Box<dyn FnOnce() -> bool + Send>>,
     holder: Holder,
+    patience: Patience,
     /// It took the lock, so it has one to release.
     taken: bool,
     started: f64,
 }
-
-/// How many times a resident that ends asks a state that does not answer to release its lock: within the 15 seconds the
-/// app gives it to quit, at three each.
-const RELEASE_TRIES: u32 = 3;
 
 fn reserved() -> Result<ProjectId, String> {
     ProjectId::new(words().reserved_project.clone()).map_err(|error| error.to_string())
@@ -526,12 +521,18 @@ impl Resident {
         ))
         .expect("a holder with letters");
         let started = ports.clock.now().unix_secs_f64();
+        let patience = Patience::new(
+            Arc::clone(&ports.clock),
+            Arc::clone(&ports.sleep),
+            Arc::clone(&ports.stop),
+        );
         Resident {
             config,
             ports,
             before_precheck: Vec::new(),
             on_lock: None,
             holder,
+            patience,
             taken: false,
             started,
         }
@@ -576,14 +577,15 @@ impl Resident {
     }
 
     /// Releasing a lock that is someone else's, or nobody's, changes nothing. One of its own left behind says for ten
-    /// minutes that a controller is active, so a state that does not answer is asked again, a few times (#980).
+    /// minutes that a controller is active, so a state that does not answer is asked again for a few seconds (#980).
     fn release(&self) {
         let Ok(lock) = reserved() else { return };
-        let tries = if self.taken { RELEASE_TRIES } else { 1 };
-        for next in 1..=tries {
+        loop {
             match self.ports.store.release_lock(&lock, &self.holder) {
-                Ok(LockOutcome::Contended { .. }) | Err(_) if next < tries => {
-                    self.ports.sleep.sleep(RETRY_PAUSE_S);
+                Ok(LockOutcome::Contended { .. }) | Err(_)
+                    if self.taken && !self.patience.closed() =>
+                {
+                    self.patience.pause();
                 }
                 _ => return,
             }
@@ -614,19 +616,14 @@ impl Resident {
             Ok(lock) => lock,
             Err(error) => return Exit::Failed(error),
         };
-        let patience = Patience::new(
-            Arc::clone(&self.ports.clock),
-            Arc::clone(&self.ports.sleep),
-            Arc::clone(&self.ports.stop),
-        );
-        match patience.until_answered(|| self.take(&lock)) {
+        match self.patience.until_answered(|| self.take(&lock)) {
             Ok(Ok(())) => self.taken = true,
             Ok(Err(refused)) => return refused,
             Err(error) => return self.ended(error.into()),
         }
         let (store, holder) = (&self.ports.store, &self.holder);
         let steps =
-            Arc::new(StoreSteps::new(store.clone(), holder.clone()).patient(patience.clone()));
+            Arc::new(StoreSteps::new(store.clone(), holder.clone()).patient(self.patience.clone()));
         if let Err(error) = steps.load() {
             return self.ended(error.into());
         }
@@ -644,7 +641,9 @@ impl Resident {
             folders: Arc::clone(&self.ports.folders),
             liveness: Arc::clone(&self.ports.liveness),
             surface,
-            lock: Arc::new(StoreLock::new(store.clone(), holder.clone()).patient(patience)),
+            lock: Arc::new(
+                StoreLock::new(store.clone(), holder.clone()).patient(self.patience.clone()),
+            ),
             signals: Arc::new(StoreSignals::new(store.clone(), holder.clone())),
             steps: steps.clone(),
             ids: Arc::clone(&self.ports.ids),
@@ -690,14 +689,19 @@ impl Resident {
     }
 
     /// F175: a tick, then the wait, until the ticks asked for are done. A tick that fails is logged and the next
-    /// one runs; a lost lock ends the run.
+    /// one runs; a lost lock ends the run, and so does a state that did not answer for as long as the lock lasts.
     fn cycle(&self, controller: &mut Controller) -> Exit {
         let mut wakeup = false;
         loop {
             match controller.tick(wakeup) {
                 Ok(record) => self.close(controller, &record),
                 Err(TickError::LockLost(lost)) => return Exit::LockLost(lost.0),
-                Err(TickError::Failed(error)) => self.failed(controller.round(), &error),
+                Err(TickError::Failed(error)) => {
+                    self.failed(controller.round(), &error);
+                    if self.patience.gave_up() {
+                        return Exit::Failed(error);
+                    }
+                }
             }
             if self.config.rounds > 0
                 && u64::try_from(controller.round()).unwrap_or(0) >= self.config.rounds
@@ -734,6 +738,10 @@ impl Resident {
                 return Waited::Next;
             }
             self.ports.sleep.sleep(left.min(r.slice_s));
+            // What comes next is the release of the lock, not its renewal.
+            if self.ports.stop.load(Ordering::SeqCst) {
+                return Waited::Exit(Exit::Stopped);
+            }
             if let Err(error) = controller.guard() {
                 return Waited::Exit(self.ended(error));
             }

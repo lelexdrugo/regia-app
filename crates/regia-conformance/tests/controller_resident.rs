@@ -654,7 +654,10 @@ fn a_state_busy_for_five_seconds_does_not_stop_the_resident() {
     });
     assert_eq!(run.resident(run.config(2, 100.0)).run(), Exit::Done);
     assert_eq!(decisions(&run.log()), ["attesa-idle", "attesa-idle"]);
-    assert_eq!(run.holder_of_the_lock(), None, "released at the end");
+    assert_eq!(
+        run.store.lock_status(&reserved()).unwrap(),
+        LockStatus::Free
+    );
 }
 
 /// Whether the other program writes or reads, the renewal is asked again until it goes through.
@@ -685,13 +688,13 @@ fn a_state_held_by_a_writer_or_by_a_reader_is_asked_again() {
 }
 
 /// #980 acceptance 2: the state held for longer than the lock lasts, from the start or from the precheck of a round with a
-/// step to launch. The run ends as one that could not write its state, never as one that another controller replaced, and
-/// nothing was launched.
+/// step to launch. The run ends there, a single round too, as one that could not use its state, never as one that another
+/// controller replaced, and nothing was launched.
 #[test]
 fn a_state_busy_past_the_lock_s_life_ends_the_run_with_the_true_reason() {
-    for from_the_start in [true, false] {
+    for (from_the_start, rounds) in [(true, 0), (false, 0), (false, 1)] {
         let run = hasty(
-            &format!("busy-for-good-{from_the_start}"),
+            &format!("busy-for-good-{from_the_start}-{rounds}"),
             vec![work(&["a"])],
         );
         let other = Other::beside(&run);
@@ -703,9 +706,9 @@ fn a_state_busy_past_the_lock_s_life_ends_the_run_with_the_true_reason() {
         }
         // The third pause lasts ten minutes less eight seconds: the tries before the last are as many as they need to be.
         run.sleep.jumps.lock().unwrap().insert(3, 590.0);
-        let exit = run.resident(run.config(0, 900.0)).run();
+        let exit = run.resident(run.config(rounds, 900.0)).run();
         let Exit::Failed(reason) = &exit else {
-            panic!("from the start: {from_the_start}: {exit:?}")
+            panic!("from the start: {from_the_start}, {rounds} rounds: {exit:?}")
         };
         assert_eq!(exit.code(), 1, "3 says that another controller is active");
         assert!(
@@ -716,7 +719,8 @@ fn a_state_busy_past_the_lock_s_life_ends_the_run_with_the_true_reason() {
         );
         assert!(run.surface.launched.lock().unwrap().is_empty());
         let passed = run.clock.now().unix_secs_f64() - t0();
-        assert!((600.0..660.0).contains(&passed), "after {passed} s");
+        // The lock's ten minutes, then the few seconds that the release of a lock still held behind the state is given.
+        assert!((600.0..615.0).contains(&passed), "after {passed} s");
         let log = run.log();
         if from_the_start {
             assert!(log.is_empty(), "no round without the lock: {log:?}");
@@ -826,10 +830,52 @@ fn a_stop_ends_the_wait_for_a_busy_state_and_the_lock_is_released() {
         let exit = run.resident(run.config(0, 100.0)).run();
         assert_eq!(exit, Exit::Stopped, "at the start: {at_the_start}");
         assert_eq!(run.log().len(), usize::from(!at_the_start));
+        // What a test's own look at the lock cannot say is not that it was released: the state is free by now.
         if !at_the_start {
-            assert_eq!(run.holder_of_the_lock(), None, "released");
+            assert_eq!(
+                run.store.lock_status(&reserved()).unwrap(),
+                LockStatus::Free
+            );
         }
     }
+}
+
+/// A stop asked while a step just launched waits to be written down: it is written before the run ends, or the next
+/// controller would launch the project again.
+#[test]
+fn a_stop_leaves_no_step_launched_and_not_written() {
+    let run = hasty("busy-stop-after-launch", vec![work(&["a"])]);
+    let other = Other::beside(&run);
+    let holds = other.clone();
+    *run.surface.then.lock().unwrap() = Some(Box::new(move || holds.writes()));
+    let stop = run.stop.clone();
+    at_each_sleep(&run, move |n| match n {
+        1 => stop.store(true, Ordering::SeqCst),
+        2 => other.lets_go(),
+        _ => {}
+    });
+    assert_eq!(run.resident(run.config(0, 900.0)).run(), Exit::Stopped);
+    assert_eq!(*run.surface.launched.lock().unwrap(), ["a"]);
+    let steps = run.registry()["passi"].as_object().unwrap().clone();
+    assert_eq!(steps.len(), 1, "written: {steps:?}");
+    assert_eq!(
+        run.store.lock_status(&reserved()).unwrap(),
+        LockStatus::Free
+    );
+}
+
+/// A state that never lets go does not hold a run that ends: it gives up on its lock after a few seconds.
+#[test]
+fn a_run_that_ends_gives_a_busy_state_a_few_seconds() {
+    let run = hasty("busy-at-the-end", vec![nothing()]);
+    let other = Other::beside(&run);
+    let holds = other.clone();
+    *run.console.on_tick.lock().unwrap() = Some(Box::new(move || holds.writes()));
+    assert_eq!(run.resident(run.config(1, 900.0)).run(), Exit::Done);
+    let waited: f64 = run.sleep.slept.lock().unwrap().iter().sum();
+    assert!((4.0..=8.0).contains(&waited), "{waited} s");
+    other.lets_go();
+    assert!(run.holder_of_the_lock().is_some(), "it expires by itself");
 }
 
 // ---------- D2: TestRegistroCaricatoDopoIlLock, and the counterexample of 0001-review-codex.md ----------
