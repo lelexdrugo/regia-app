@@ -6,7 +6,9 @@
 // another login, another tracker, another configuration, a desk project to give, a read that fails, gh not confirmed;
 // and the probes' answer, which a window that says no leaves unwritten. The controls: the same eight clicks with the
 // window saying no never reach the control room, and the clean computer's tools let Continue through. Then the rail of the
-// steps under forced colours (#993): the only line is the current step's; without its rules every step has one.
+// steps under forced colours (#993): the only line is the current step's; without its rules every step has one. In a
+// window 720 px wide, where the names are out of sight (#995), the line is under the current step's number alone, at a
+// step to do and at one already done, in the lamp's colour and, under forced colours, in the system's highlight.
 import { onlyCurrent } from "./forced.js";
 import { messages } from "./messages.js";
 import { find, focus, named } from "./roles.js";
@@ -276,15 +278,34 @@ export const setup = {
     const rail = await onlyCurrent(page, { entries: ".rail li", mark: "a", rules: ["ol.rail"] });
     check("forced colours: in the rail the only line is the current step's, in Highlight", rail.ok, rail.detail);
 
+    // The rail in a narrow window (#995), whose names are out of sight: the current step's number has the line.
+    const narrow = [];
+    await page.resize(720, 900);
+    try {
+      for (const [step, done] of [["tracker", false], ["github", true]]) {
+        for (const lamp of [true, false]) {
+          await fresh(page, harness, `#/setup/${step}?data=demo&lang=en`);
+          const as = await page.evaluate(`document.querySelector(".rail li.now")?.classList.contains("done")`);
+          const mark = await onlyCurrent(page, { entries: ".rail li", mark: ".rail-mark", after: true, under: ".rail-mark", lamp, rules: [lamp ? ".rail li.now .rail-mark:" : "ol.rail li.now .rail-mark:"] });
+          const where = `at a step ${done ? "already done" : "to do"}, ${lamp ? "in the lamp's colour" : "under forced colours in Highlight"}`;
+          check(`720 px: the only line in the rail is under the current step's number, ${where}`, mark.ok && as === done, mark.detail);
+          narrow.push([where, mark]);
+        }
+      }
+    } finally {
+      await page.resize(1440, 900);
+    }
+
     const caught = control8.end !== "#/brief" && cleanTools && wordsCaught;
     for (const [name, ok, detail] of results) console.log(`${ok ? "ok " : "NO "} ${name}${detail ? `  → ${detail}` : ""}`);
     const failed = results.filter(([, ok]) => !ok).length;
     console.log(`setup checks: ${results.length}; failed: ${failed}`);
     console.log(`negative control, the eight clicks with the window saying no, the clean tools, and the ids in place of the names: ${caught ? "caught" : "NOT CAUGHT"} (ended at ${control8.end} after ${control8.clicked.length} clicks; clean Continue ${cleanTools ? "enabled" : "disabled"})`);
     console.log(`negative control, the rail without its rules for forced colours: ${rail.caught ? "caught" : "NOT CAUGHT"} (${rail.control})`);
+    for (const [where, mark] of narrow) console.log(`negative control, the narrow rail without its rule, ${where}: ${mark.caught ? "caught" : "NOT CAUGHT"} (${mark.control})`);
     const newErrors = page.consoleErrors.slice(errors);
     console.log(`errors in the console: ${newErrors.length}`);
     for (const error of [...new Set(newErrors)].slice(0, 10)) console.log(`  ${error}`);
-    return failed === 0 && caught && rail.caught && newErrors.length === 0;
+    return failed === 0 && caught && rail.caught && narrow.every(([, mark]) => mark.caught) && newErrors.length === 0;
   },
 };
