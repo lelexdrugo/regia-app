@@ -131,7 +131,7 @@ fn patterns() -> &'static Patterns {
                 regex::escape(&words.numbered_question)
             )),
             other_point: regex(&format!(
-                r"^{{S}}*(?:[-*+]{{S}}+)?(?P<heading>#{{1,6}}{{S}}+)?(?P<bold>\*\*|__)?{{S}}*(?:{}{{S}}+(?P<named>[0-9]+)|\(?(?P<listed>[0-9]{{1,3}})[.)](?:{{S}}|\*|_|$))",
+                r"^{{S}}*(?:[-*+]{{S}}+)?(?P<heading>#{{1,6}}{{S}}+)?(?P<bold>\*\*|__)?{{S}}*(?:{}{{S}}+(?P<named>[0-9]+)|\(?(?P<listed>[0-9]{{1,3}})(?:\*\*|__)?[.)](?:{{S}}|\*|_|$))",
                 regex::escape(&words.numbered_question)
             )),
             advice_letter: fancy(&format!(r"(?:{advice})\b[{{SP}}:*]*([A-Z])(?![A-Za-z0-9])")),
@@ -208,7 +208,8 @@ pub struct MemoOption {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Question {
     /// The number the memo gives it, which an answer names it by («1: A; 2: B»), never its place among the questions.
-    /// None of a memo's questions has one when an answer by number could be taken for another point's ([`numbers`]).
+    /// None of a memo's questions has one when an answer by number could be taken for another point's ([`numbers`],
+    /// [`mixed`]).
     pub number: Option<u32>,
     pub title: String,
     pub options: Vec<MemoOption>,
@@ -392,22 +393,17 @@ struct Point<'a> {
     heading: bool,
 }
 
-/// Every numbered point of a memo, in any form. A line of a block of code is not one, nor is one that is quoted.
+/// Every numbered point of a memo, in any form. A line quoted is not one; one of a block of code is, since a notice too
+/// many costs less than a question nobody sees.
 fn points<'a>(lines: &[&'a str]) -> Vec<Point<'a>> {
     let p = patterns();
-    let mut fenced = false;
     let mut found = Vec::new();
     for (at, &line) in lines.iter().enumerate() {
-        let opens = line.trim_start_matches(pystr::is_space);
-        if opens.starts_with("```") || opens.starts_with("~~~") {
-            fenced = !fenced;
-            continue;
-        }
         let read = p
             .numbered
             .captures(line)
             .or_else(|| p.other_point.captures(line));
-        let Some(captures) = read.filter(|_| !fenced) else {
+        let Some(captures) = read else {
             continue;
         };
         let named = captures.name("named");
@@ -423,27 +419,43 @@ fn points<'a>(lines: &[&'a str]) -> Vec<Point<'a>> {
     found
 }
 
-/// The point whose options are those of the line `at`: the numbered block that line is in, or the last heading above it
-/// that is not further in. An entry of a list, as the facts of a memo often are, has no options under it.
+/// The point whose options are those of the line `at`: the numbered block that line is in, or the last point above it that
+/// the line is under, further in than the point or below a heading. An entry of a list, as the facts of a memo often are,
+/// has no options after it, and a point with options of its own before that line has no others.
 fn point_of(
     at: usize,
     lines: &[&str],
     blocks: &[(usize, usize)],
     points: &[Point<'_>],
 ) -> Option<usize> {
-    let indent = |line: &str| line.len() - line.trim_start_matches(pystr::is_space).len();
-    let block = blocks
+    let depth = |line: usize| {
+        let text = lines[line];
+        text.len() - text.trim_start_matches(pystr::is_space).len()
+    };
+    let under = |point: &&Point<'_>| {
+        let (point, above) = (depth(point.line), point.heading);
+        point < depth(at) || (above && point == depth(at))
+    };
+    blocks
         .iter()
-        .find(|(start, end)| (*start..*end).contains(&at));
-    block.map(|block| block.0).or_else(|| {
-        points
-            .iter()
-            .rev()
-            .find(|point| {
-                point.line < at && point.heading && indent(lines[point.line]) <= indent(lines[at])
-            })
-            .map(|point| point.line)
-    })
+        .find(|(start, end)| (*start..*end).contains(&at))
+        .map(|block| block.0)
+        .or_else(|| {
+            let mut above = points.iter().rev().filter(|point| point.line < at);
+            above.find(under).map(|point| point.line)
+        })
+        .filter(|&line| options(&lines[line..at].join("\n")).len() < 2)
+}
+
+/// Whether a point of a form the prototype does not know is inside the block of a question, from `start` to `end`, with
+/// letters from there on: the prototype gives the question options that may be that point's.
+fn mixed(start: usize, end: usize, lines: &[&str], points: &[Point<'_>]) -> bool {
+    let inside = points.iter().filter(|p| p.line > start && p.line < end);
+    let lettered = |line: usize| {
+        let text = lines[line..end].join("\n");
+        patterns().letter.is_match(&text).unwrap_or(false)
+    };
+    inside.map(|point| point.line).any(lettered)
 }
 
 /// The number of each question, whose points are on the lines `own`. None for all of them when one has no number that
@@ -644,8 +656,11 @@ pub fn read_memo(text: &str) -> Result<Memo, MemoError> {
             });
         }
     }
+    let sure = with_options
+        .iter()
+        .all(|(start, end, _)| !mixed(*start, *end, &lines, &points));
     for (question, number) in questions.iter_mut().zip(numbers(&points, &own)) {
-        question.number = number;
+        question.number = number.filter(|_| sure);
     }
     let unread = points
         .iter()
@@ -882,15 +897,48 @@ mod tests {
             ("- **1.** a point", true),
             ("### 1. A point", true),
             ("__1. A point__", true),
+            ("**1**. a point", true),
             ("1.5 GB more", false),
             ("2026) a year", false),
             ("> 1. a line quoted", false),
-            ("```\n1. a line of code\n```", false),
             ("a sentence with 1. inside", false),
         ] {
             let read = read_memo(&format!("{single}\n\n{line}\n")).unwrap();
             assert_eq!(!read.unread.is_empty(), told, "{line}");
         }
+    }
+
+    /// #969: which point the options on screen belong to. Where the prototype gives a question the options of a point
+    /// written in a form it does not know, no question is answered by number; a point with options of its own does not
+    /// take those of the memo's question; and one whose options are on a line under it is read.
+    #[test]
+    fn the_options_are_of_the_point_they_are_under() {
+        let first = memo("single").lines().next().unwrap();
+        let field = memo("plain-list")
+            .lines()
+            .find(|line| line.contains("A) open until one"))
+            .unwrap();
+        let read = |body: &str| read_memo(&format!("{first}\n{body}\n")).unwrap();
+
+        let other = read(
+            "1. Who signs?\n2) Which colour? A) red \u{b7} B) blue\n3. Which size? A) small \u{b7} B) large",
+        );
+        assert_eq!(numbers_of(&other), [None, None]);
+        assert_eq!(other.unread, ["2"]);
+        let after = read(
+            "1. Which colour? A) red \u{b7} B) blue\n2. Which size? A) small \u{b7} B) large\n3) Who signs?",
+        );
+        assert_eq!(numbers_of(&after), [Some(1), Some(2)]);
+        assert_eq!(after.unread, ["3"]);
+
+        let dessert = read(&format!(
+            "**1.** Which dessert? A) cake \u{b7} B) fruit\n\n{field}"
+        ));
+        assert_eq!(dessert.questions[0].options[0].text, "open until one");
+        assert_eq!(dessert.unread, ["1"]);
+        let under = read(&format!("1) When?\n  {field}"));
+        assert_eq!(under.questions[0].options[0].text, "open until one");
+        assert!(under.unread.is_empty(), "{:?}", under.unread);
     }
 
     /// #969: the memo's question has options of its own, and a numbered question has others. The prototype reads the

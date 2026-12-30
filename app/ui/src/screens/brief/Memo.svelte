@@ -141,13 +141,13 @@
     return pick !== undefined && pick.choice !== null && (pick.choice !== "other" || pick.words.trim() !== "");
   }
 
-  /** The answers by number, as the contract writes them: «1: A; 2: B». One in words is on one line, so what follows a
-   * number is always that question's; on the confirmation's button it is a «…». */
+  /** The answers by number, as the contract writes them: «1: A; 2: B». One in words is on one line and in quotes, so
+   * nothing in it reads as another question's answer; on the confirmation's button it is a «…». */
   function byNumber(short = false): string {
     return asks
       .map((ask, index) => {
         const pick = picks[index];
-        const words = short ? "…" : (pick?.words.trim().replace(/\s+/g, " ") ?? "");
+        const words = short ? "…" : `«${pick?.words.trim().replace(/\s+/g, " ")}»`;
         return `${ask.number}: ${pick?.choice === "other" ? words : (pick?.choice ?? "")}`;
       })
       .join("; ");
@@ -163,7 +163,10 @@
   async function load(): Promise<void> {
     try {
       const read = await decisions.source.task(number);
-      picks = asksOf(read).map(() => ({ choice: null, words: "" }));
+      // Read twice, as by two presses of Retry, the same task keeps what was answered in between.
+      if (task?.spec_hash !== read.spec_hash) {
+        picks = asksOf(read).map(() => ({ choice: null, words: "" }));
+      }
       view = { kind: "ready", task: read };
     } catch (error) {
       view = { kind: "failed", reason: String(error) };
@@ -297,7 +300,8 @@
       return;
     }
     const digit = /^[1-9]$/.test(event.key) ? Number(event.key) : null;
-    if (digit !== null && decided === null) {
+    // A digit held down is one answer: the focus has moved on, and the same press does not answer the next question.
+    if (digit !== null && decided === null && !event.repeat) {
       const index = asked(target);
       const option = index === null ? undefined : asks[index]?.options[digit - 1];
       if (index !== null && option) {
