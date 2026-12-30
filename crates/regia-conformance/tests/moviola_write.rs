@@ -18,6 +18,12 @@
 //! characters). Through the command line `due` says why in the catalog's Italian, which must be the prototype's sentence
 //! word for word, and so must every error, but those that quote what the reader's parser or the system said, which
 //! match as far as the step's `same_up_to`. The cases are listed in `fixtures/moviola-write/CASES.md`.
+//!
+//! A command step with `gh` has no issues' list (#826): neither `--tracker` nor the variable, so each side reads the
+//! tracker by itself, through the harness's fake `gh`, which answers from the file of `fixtures/moviola-write/` that
+//! `gh` names. The answers are compared as in any other step. The calls are not: the prototype reads one page after the
+//! other, the product several at once with a walk to find them. Each side's log only has to show that the read went
+//! through the fake. When `gh` fails, the two sentences differ by choice, and both must end with the reason `gh` gave.
 
 use regia_exec::Output;
 use std::collections::BTreeMap;
@@ -25,7 +31,9 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use jiff::Timestamp;
-use regia_conformance::{lf, own_folders, regia_binary, workspace_root};
+use regia_conformance::{
+    fake_gh_for_run, fixture_for_python, lf, own_folders, read_json, regia_binary, workspace_root,
+};
 use regia_core::moviola::pyjson::{self, Json, Object};
 use regia_core::moviola::{
     self, DueKind, DueSettings, LinkSettings, MilestoneRequest, ProjectGit, RecordError,
@@ -408,11 +416,32 @@ struct Ran {
     stderr: String,
 }
 
-/// The product's binary on `args`, as the oracle runs the prototype's `cli.main`: the registry and the issues in the
-/// prototype's variables, the state folder (and the home and the configuration's folder, `own_folders`) in the case's
-/// `rt/`, the clock at `now`, the catalog in Italian, `due`'s caps at their defaults but where `env` sets them, git with
-/// no configuration of the machine; nothing of the machine's dossier or engine.
+/// Where a run of the product finds the project's issues.
+#[derive(Clone, Copy)]
+enum Issues<'a> {
+    /// In the file of the case's `issues` steps, which the prototype's variable names.
+    File,
+    /// On the tracker, for which the fake `gh` at this path answers: no file, and no variable.
+    Tracker(&'a Path),
+}
+
+/// The product's binary on `args`, with the issues in the case's file.
 fn launch(
+    args: &[String],
+    root: &Path,
+    now: &str,
+    stdin: Option<&str>,
+    env: &[(String, String)],
+) -> Ran {
+    launch_with(Issues::File, args, root, now, stdin, env)
+}
+
+/// The product's binary on `args`, as the oracle runs the prototype's `cli.main`: the registry in the prototype's
+/// variable and the issues where `issues` says, the state folder (and the home and the configuration's folder,
+/// `own_folders`) in the case's `rt/`, the clock at `now`, the catalog in Italian, `due`'s caps at their defaults but
+/// where `env` sets them, git with no configuration of the machine; nothing of the machine's dossier or engine.
+fn launch_with(
+    issues: Issues<'_>,
     args: &[String],
     root: &Path,
     now: &str,
@@ -428,11 +457,17 @@ fn launch(
     .env(&env_var("NOW"), now)
     .env(&env_var("LANG"), "it")
     .env(moviola::registry_variable(), registry_file(root))
-    .env(moviola::issues_variable(), issues_file(root))
     .without(stall)
     .without(rounds)
     .without(&env_var("ENGINE"))
     .without(&prototype_env_var("HOME"));
+    // Without the variable the product reads the tracker: it goes only where the machine's `gh` goes too.
+    let launch = match issues {
+        Issues::File => launch.env(moviola::issues_variable(), issues_file(root)),
+        Issues::Tracker(gh) => launch
+            .without(moviola::issues_variable())
+            .env(&Program::Gh.env_name(), gh),
+    };
     let launch = GIT_ENV
         .iter()
         .fold(launch, |launch, (name, value)| launch.env(name, value));
@@ -477,16 +512,27 @@ fn printed(ran: &Ran, root: &Path, ids: &Ids, what: &str) -> Value {
     in_the_prototype_s_names(printed, root)
 }
 
+/// How much of the prototype's sentence the product says when a command fails.
+#[derive(Clone, Copy)]
+enum Sentence<'a> {
+    /// All of it, word for word.
+    Whole,
+    /// As far as these words: the rest quotes the reader's parser or the system.
+    UpTo(&'a str),
+    /// Its end alone, the reason `gh` gave: what leads to it is each side's own.
+    Reason(&'a str),
+}
+
 /// The product's command did what the prototype's did: the same exit, the same JSON, and on stderr nothing when it
-/// succeeded, the parser's refusal when it exited 2, and otherwise the prototype's sentence, whole or as far as
-/// `same_up_to`. `exit`, `stdout` and `stderr` are the prototype's.
+/// succeeded, the parser's refusal when it exited 2, and otherwise as much of the prototype's sentence as `sentence`
+/// says. `exit`, `stdout` and `stderr` are the prototype's.
 #[allow(clippy::too_many_arguments)]
 fn as_the_prototype(
     ran: &Ran,
     exit: i32,
     stdout: &Json,
     stderr: &str,
-    same_up_to: Option<&str>,
+    sentence: Sentence<'_>,
     root: &Path,
     ids: &Ids,
     what: &str,
@@ -510,14 +556,22 @@ fn as_the_prototype(
     let prototype = SAID.iter().fold(stderr.to_owned(), |text, (theirs, ours)| {
         text.replace(theirs, ours)
     });
-    match (exit, same_up_to) {
+    match (exit, sentence) {
         (0, _) => assert_eq!(said, prototype, "{what}: stderr"),
         (2, _) => assert!(
             !said.trim().is_empty(),
             "{what}: the parser refused in silence"
         ),
-        (_, None) => assert_eq!(said, prototype, "{what}: the sentence"),
-        (_, Some(marker)) => {
+        (_, Sentence::Whole) => assert_eq!(said, prototype, "{what}: the sentence"),
+        (_, Sentence::Reason(reason)) => {
+            for side in [&prototype, &said] {
+                assert!(
+                    side.starts_with(ERROR) && side.trim_end().ends_with(reason),
+                    "{what}: {side:?} does not end with {reason:?}"
+                );
+            }
+        }
+        (_, Sentence::UpTo(marker)) => {
             let at = prototype.find(marker).unwrap_or_else(|| {
                 panic!("{what}: no {marker:?} in the prototype's {prototype:?}")
             });
@@ -545,7 +599,8 @@ fn writer_command(
     match expected.get("error") {
         Some(_) => {
             let message = format!("{ERROR}{}\n", text(expected, "message"));
-            as_the_prototype(&ran, 1, &Json::Null, &message, None, root, ids, what);
+            let whole = Sentence::Whole;
+            as_the_prototype(&ran, 1, &Json::Null, &message, whole, root, ids, what);
         }
         None => {
             let result = expected.value("result");
@@ -558,12 +613,52 @@ fn writer_command(
                     what,
                 );
             }
-            as_the_prototype(&ran, 0, result, "", None, root, ids, what);
+            as_the_prototype(&ran, 0, result, "", Sentence::Whole, root, ids, what);
         }
     }
 }
 
-/// A `command` step: the product's binary on the step's arguments in the product's names.
+/// The fake `gh` of a step on the tracker.
+struct FakeGh {
+    path: PathBuf,
+    /// The calls of this step alone.
+    log: PathBuf,
+    /// What every call says when the fixture is a tracker that does not answer.
+    reason: Option<String>,
+}
+
+impl FakeGh {
+    /// The fake that answers from the file `answers` of the fixtures, in a folder beside the case's: the case's files
+    /// are compared, and it is not one of them.
+    fn answering(answers: &str, root: &Path) -> FakeGh {
+        common::built(&BINARIES);
+        let answers = fixtures().join(answers);
+        let (path, log) = fake_gh_for_run(&beside(root, ".gh"), &answers);
+        let _ = fs::remove_file(&log);
+        let reason = read_json::<Value>(&answers)["fail"]["error"]
+            .as_str()
+            .map(|error| error.trim().to_owned());
+        FakeGh { path, log, reason }
+    }
+
+    /// The product read the tracker, and through this fake: its log has the prototype's first call, which is the first
+    /// page of the list of every issue, or the failure of a tracker that does not answer. The calls after it are each
+    /// side's own.
+    fn was_called_for(&self, recorded: &Json, what: &str) {
+        let calls = fs::read_to_string(&self.log).unwrap_or_default();
+        let first = recorded.as_list().and_then(<[Json]>::first);
+        let first = first.and_then(Json::as_str).unwrap_or_else(|| {
+            panic!("{what}: the recording has no call of the prototype to the fake `gh`")
+        });
+        assert!(
+            calls.lines().any(|call| call == first),
+            "{what}: no {first:?} among the product's calls to the fake `gh`: {calls:?}"
+        );
+    }
+}
+
+/// A `command` step: the product's binary on the step's arguments in the product's names, with the issues of the case's
+/// file or, for a step with `gh`, of the tracker.
 fn command_step(step: &Object, recorded: &Object, root: &Path, ids: &mut Ids, what: &str) {
     let args: Vec<String> = step
         .value("args")
@@ -587,7 +682,12 @@ fn command_step(step: &Object, recorded: &Object, root: &Path, ids: &mut Ids, wh
         .map(|(name, value)| (name.to_owned(), value.as_str().unwrap().to_owned()))
         .collect();
     let stdin = step.value("stdin").as_str().map(|input| ids.product(input));
-    let ran = launch(
+    let gh = step
+        .get("gh")
+        .map(|answers| FakeGh::answering(answers.as_str().unwrap(), root));
+    let ran = launch_with(
+        gh.as_ref()
+            .map_or(Issues::File, |gh| Issues::Tracker(&gh.path)),
         &args,
         root,
         now.as_deref().unwrap_or(text(step, "now")),
@@ -611,16 +711,24 @@ fn command_step(step: &Object, recorded: &Object, root: &Path, ids: &mut Ids, wh
         );
     }
     let same_up_to = step.get("same_up_to").and_then(Json::as_str);
+    let reason = gh.as_ref().and_then(|gh| gh.reason.as_deref());
     as_the_prototype(
         &ran,
         exit,
         stdout,
         recorded.value("stderr").as_str().unwrap(),
-        same_up_to,
+        match (same_up_to, reason) {
+            (Some(words), _) => Sentence::UpTo(words),
+            (None, Some(reason)) => Sentence::Reason(reason),
+            (None, None) => Sentence::Whole,
+        },
         root,
         ids,
         what,
     );
+    if let Some(gh) = gh {
+        gh.was_called_for(recorded.value("calls"), what);
+    }
 }
 
 // ---------------------------------------------------------------- the steps
@@ -1046,6 +1154,9 @@ cases! {
     own_a_direction_created_then_its_opener_undone => "own-a-direction-created-then-its-opener-undone",
     cli_own_errors_of_the_writers => "cli-own-errors-of-the-writers",
     cli_own_due_caps_from_the_environment => "cli-own-due-caps-from-the-environment",
+    cli_own_due_from_the_tracker => "cli-own-due-from-the-tracker",
+    cli_own_collect_from_the_tracker => "cli-own-collect-from-the-tracker",
+    cli_own_a_tracker_that_does_not_answer => "cli-own-a-tracker-that-does-not-answer",
 }
 
 /// The recording's dossier has the same first commit as the one the product's side makes.
@@ -1097,12 +1208,16 @@ fn the_prototype_gives_the_recorded_answers() {
     if work.exists() {
         remove(&work);
     }
-    fs::create_dir_all(&work).unwrap();
+    // The oracle's steps on the tracker look `gh` up on PATH, where the harness's fake comes first. Until a step names its
+    // answers, that `gh` is one of a tracker that does not answer.
+    common::built(&BINARIES);
+    let state = work.join("state");
+    fs::create_dir_all(&state).unwrap();
     let interpreter = Pin::resolve(Program::Python).expect("a Python interpreter");
     let mut argv: Vec<String> = python::FLAGS.map(str::to_owned).to_vec();
     argv.extend([script.display().to_string(), work.display().to_string()]);
-    let output = regia_exec::harness::program(&interpreter, &argv, &home)
-        .limits(PROTOTYPE_LIMITS)
+    let launch = regia_exec::harness::program(&interpreter, &argv, &home).limits(PROTOTYPE_LIMITS);
+    let output = fixture_for_python(launch, &fixtures().join("responses-down.json"), &state)
         .env(&prototype_env_var("HOME"), &home)
         .run()
         .expect("run the oracle");
