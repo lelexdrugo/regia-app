@@ -1,8 +1,9 @@
 //! The dailies (#479; F220–F227, F271 and F272 of the inventory), wired as `load_brief` is: the configuration, its
 //! binding, the tracker read once with its closed issues, the brief of the open ones, the registry's projects, each
 //! project's facts since its start (`moviola::collect` of #492, through the dossier's git) and the core's story
-//! (`regia_core::daily`); then the closing note, written once in the regia's home and committed alone
-//! (`regia_git::sync_only`). Nothing here takes a lock, opens a step or starts a worker (the reference's §6).
+//! (`regia_core::daily`); then the closing note, written once in the folder that holds the notes, the prototype's or
+//! the desk's (`notes_home`, #975), and committed alone (`regia_git::sync_only`). Nothing here takes a lock, opens a
+//! step or starts a worker (the reference's §6).
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
@@ -19,12 +20,13 @@ use regia_core::{
     Brief, BriefOptions, IssueState, RawIssue, Registry, Status, Task, Tracker, TrackerBinding,
     TrackerConfigV1, build_brief, parse_date, project_entry,
 };
-use regia_git::{Checkpoint, Git, sync_only};
+use regia_git::{Checkpoint, Git, is_repo, sync_only};
 pub use regia_git::{DossierSync, Outcome};
 use regia_github::GhTracker;
-use regia_identity::{PRODUCT_NAME, config_dir, env_var, prototype_env_var, state_dir};
+use regia_identity::{PRODUCT_NAME, env_var};
 
-use crate::{BriefError, dossier_dir};
+use crate::BriefError;
+use crate::setup::{Machine, installed_desk};
 
 /// «What it is about» of a task of the queue (§3): what its spec wants, and what came of its newest report.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -42,14 +44,33 @@ pub enum Unread {
     Failed(String),
 }
 
+/// The folder that holds the notes, and whose it is (`notes_home`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum NotesHome {
+    /// The prototype's, which `REGIA_HOME` names.
+    Prototype(PathBuf),
+    /// The desk's, there when it was found: a repo or not, and never made in its place.
+    Desk(PathBuf),
+}
+
+impl NotesHome {
+    #[must_use]
+    pub fn folder(&self) -> &Path {
+        match self {
+            NotesHome::Prototype(folder) | NotesHome::Desk(folder) => folder,
+        }
+    }
+}
+
 /// The dailies as they open: read once, and kept by the app until they close, so the note says what was shown.
 #[derive(Debug, Clone)]
 pub struct DailyRead {
     pub brief: Brief,
     /// The instant the dailies opened: its UTC minute names the note (§1.1, §7).
     pub opened: Timestamp,
-    /// The regia's home, where the notes are: none when it is not known.
-    pub home: Option<PathBuf>,
+    /// The folder that holds the notes, found once, when the dailies open: the note they close with goes there. None
+    /// when this computer has none.
+    pub home: Option<NotesHome>,
     /// The newest note, by name: the start of the projects it covers.
     pub last_note: Option<String>,
     /// Each project's start, in the registry's order.
@@ -66,7 +87,7 @@ pub struct DailyRead {
     pub blocking: BTreeMap<u64, Vec<QueueItem>>,
 }
 
-/// The notes' folder in the regia's home.
+/// The notes' folder in `home`, the folder that holds them.
 pub fn notes_folder(home: &Path) -> PathBuf {
     home.join(&daily::words().note.folder)
 }
@@ -124,6 +145,21 @@ fn registry(issues: &[(Task, String)], owner: &str) -> Result<Vec<Entry>, regia_
     Ok(out)
 }
 
+/// The folder that holds the notes on `machine`, by the one rule the app and the chat follow (the skill's reference on
+/// the dailies says the same), so each reads the other's notes. While `REGIA_HOME` names the prototype's folder, that
+/// one. Without it, the folder `registry` gives the desk, the project the agents' skill names on this machine
+/// ([`installed_desk`]), when it is a whole path and is there. None when the desk was never made or its folder is on
+/// another computer: nothing is made in its place.
+fn notes_home(machine: &Machine, registry: &[Entry]) -> Option<NotesHome> {
+    if let Some(prototype) = &machine.regia_home {
+        return Some(NotesHome::Prototype(prototype.clone()));
+    }
+    let desk = installed_desk(machine)?;
+    let entry = registry.iter().find(|entry| entry.id == desk)?;
+    let folder = PathBuf::from(&entry.folder);
+    (folder.is_absolute() && folder.is_dir()).then_some(NotesHome::Desk(folder))
+}
+
 /// The last milestone's «in brief», when the project's moviola has one.
 fn in_brief(folder: &Path) -> Option<InBrief> {
     let last = moviola::read_milestones(folder).ok()?.pop()?;
@@ -140,8 +176,8 @@ fn item(task: &Task) -> QueueItem {
 }
 
 /// What the dailies need from `issues`, the tracker's, open and closed: the brief of the open ones, each project's
-/// story since its start (`notes` give the starts), «what it is about» of the queue. `git` reads each dossier's
-/// commits; `links` give an issue its address when the tracker gave none.
+/// story since its start (the notes `machine` holds give the starts), «what it is about» of the queue. `git` reads
+/// each dossier's commits; `links` give an issue its address when the tracker gave none.
 #[allow(
     clippy::too_many_arguments,
     reason = "the parts the composition takes from the environment, one by one, so a test gives its own"
@@ -152,7 +188,7 @@ pub fn compose(
     owner: &str,
     links: &LinkSettings,
     git: &dyn ProjectGit,
-    home: Option<&Path>,
+    machine: &Machine,
     options: &BriefOptions,
     now: Timestamp,
 ) -> Result<DailyRead, BriefError> {
@@ -171,8 +207,9 @@ pub fn compose(
         BriefError::Tracker(regia_core::TrackerError::Unavailable(error.to_string()))
     })?;
     let ids: Vec<String> = entries.iter().map(|entry| entry.id.clone()).collect();
-    let notes = match home {
-        Some(home) => daily::read_notes(&notes_folder(home)).unwrap_or_default(),
+    let home = notes_home(machine, &entries);
+    let notes = match &home {
+        Some(home) => daily::read_notes(&notes_folder(home.folder())).unwrap_or_default(),
         None => Vec::new(),
     };
     let since = since_of(&ids, &notes, now);
@@ -248,7 +285,7 @@ pub fn compose(
     Ok(DailyRead {
         brief,
         opened: now,
-        home: home.map(Path::to_path_buf),
+        home,
         last_note: notes.last().map(|note| note.name.clone()),
         since,
         stories,
@@ -260,18 +297,19 @@ pub fn compose(
     })
 }
 
-/// The dailies of this machine, read now: the configuration, `gh`, the regia's home and the dossiers' git. The brief's
-/// day follows `REGIA_TODAY`, as `load_brief`'s.
+/// The dailies of this machine, read now: the configuration, `gh`, the folder of the notes and the dossiers' git. The
+/// brief's day follows `REGIA_TODAY`, as `load_brief`'s.
 pub fn read_dailies(now: Timestamp) -> Result<DailyRead, BriefError> {
     let mut options = BriefOptions::default();
     let name = env_var("TODAY");
     if let Ok(value) = std::env::var(&name) {
         options.today = Some(parse_date(&value).ok_or(BriefError::Today { name, value })?);
     }
+    let machine = Machine::detect();
     let config = TrackerConfigV1::load(
-        state_dir().as_deref(),
-        dossier_dir().as_deref(),
-        config_dir().as_deref(),
+        machine.state_dir.as_deref(),
+        machine.regia_home.as_deref(),
+        machine.config_dir.as_deref(),
     )?;
     let binding = TrackerBinding::new(&config)?;
     let raw = GhTracker::new(&config).all_issues()?;
@@ -287,7 +325,7 @@ pub fn read_dailies(now: Timestamp) -> Result<DailyRead, BriefError> {
         &config.owner,
         &links,
         &DossierGit(Git::resolve().ok()),
-        dossier_dir().as_deref(),
+        &machine,
         &options,
         now,
     )
@@ -420,9 +458,9 @@ pub fn closing(
 /// Why the note was not written.
 #[derive(Debug, thiserror::Error)]
 pub enum CloseError {
-    /// No home is known for the notes.
-    #[error("the regia's home is not known: set {0} to the folder of its dossier")]
-    NoHome(String),
+    /// This computer has no folder for the notes ([`DailyRead::home`]).
+    #[error("this computer has no folder for the notes: the desk has none here")]
+    NoHome,
     /// A note of that minute is there already: those dailies are closed, and a note is never written twice.
     #[error("the note {0} is there already: these dailies are closed")]
     Exists(String),
@@ -441,14 +479,15 @@ pub fn commit_message(name: &str) -> String {
     format!("{PRODUCT_NAME}: {} {stamp}", daily::words().note.commit)
 }
 
-/// Writes the note `text`, named `name`, in the notes' folder of `home`, only if no note has that name, then commits
-/// and pushes it alone with the user's git (§7: never `checkpoint`, which would take the dossier's state and decisions
-/// along). The outcome of the commit is git's, as `checkpoint` reports it; a commit that does not go leaves the note
-/// written.
-pub fn write_note_in(home: &Path, name: &str, text: &str) -> Result<DossierSync, CloseError> {
-    let folder = notes_folder(home);
+/// Writes the note `text`, named `name`, in `folder`, only if no note has that name; `make` makes the folder first.
+fn put(
+    folder: &Path,
+    name: &str,
+    text: &str,
+    make: impl FnOnce() -> std::io::Result<()>,
+) -> Result<(), CloseError> {
     let write = || -> std::io::Result<()> {
-        fs::create_dir_all(&folder)?;
+        make()?;
         let mut file = fs::OpenOptions::new()
             .write(true)
             .create_new(true)
@@ -456,18 +495,19 @@ pub fn write_note_in(home: &Path, name: &str, text: &str) -> Result<DossierSync,
         file.write_all(text.as_bytes())?;
         file.sync_all()
     };
-    match write() {
-        Ok(()) => {}
-        Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {
-            return Err(CloseError::Exists(name.to_owned()));
+    write().map_err(|source| {
+        let name = name.to_owned();
+        if source.kind() == std::io::ErrorKind::AlreadyExists {
+            CloseError::Exists(name)
+        } else {
+            CloseError::Write { name, source }
         }
-        Err(source) => {
-            return Err(CloseError::Write {
-                name: name.to_owned(),
-                source,
-            });
-        }
-    }
+    })
+}
+
+/// The note `name` of `home`, committed and pushed alone with the user's git (§7: never `checkpoint`, which would take
+/// the dossier's state and decisions along).
+fn commit(home: &Path, name: &str) -> DossierSync {
     let file = format!("{}/{name}", daily::words().note.folder);
     let message = commit_message(name);
     let folder_text = home.to_string_lossy().into_owned();
@@ -477,11 +517,59 @@ pub fn write_note_in(home: &Path, name: &str, text: &str) -> Result<DossierSync,
         files: &[file],
         date: None,
     };
-    Ok(sync_only(&request, &|_| false))
+    sync_only(&request, &|_| false)
 }
 
-/// [`write_note_in`] in the regia's home of this machine.
-pub fn write_note(name: &str, text: &str) -> Result<DossierSync, CloseError> {
-    let home = dossier_dir().ok_or_else(|| CloseError::NoHome(prototype_env_var("HOME")))?;
-    write_note_in(&home, name, text)
+/// Writes the note `text`, named `name`, in the notes' folder of `home`, only if no note has that name, then commits
+/// and pushes it alone. The outcome of the commit is git's, as `checkpoint` reports it; a commit that does not go leaves
+/// the note written.
+pub fn write_note_in(home: &Path, name: &str, text: &str) -> Result<DossierSync, CloseError> {
+    let folder = notes_folder(home);
+    put(&folder, name, text, || fs::create_dir_all(&folder))?;
+    Ok(commit(home, name))
+}
+
+/// [`write_note_in`] for the desk's folder `desk` (#975). It is never made: gone since the dailies opened, moved or on a
+/// disk no longer there, it would come back with the note alone, so only what is missing below it is, a level at a time.
+/// A desk that is no repo of its own, as the app makes it, has nothing to commit and no copy elsewhere, and that is no
+/// error: `no_remote`, with no commit and no reason.
+fn write_note_in_desk(desk: &Path, name: &str, text: &str) -> Result<DossierSync, CloseError> {
+    put(&notes_folder(desk), name, text, || {
+        let mut folder = desk.to_path_buf();
+        for level in Path::new(&daily::words().note.folder) {
+            folder.push(level);
+            match fs::create_dir(&folder) {
+                Err(error) if error.kind() != std::io::ErrorKind::AlreadyExists => {
+                    return Err(error);
+                }
+                _ => {}
+            }
+        }
+        Ok(())
+    })?;
+    if is_repo(desk) {
+        return Ok(commit(desk, name));
+    }
+    Ok(DossierSync {
+        outcome: Outcome::NoRemote,
+        folder: Some(desk.to_string_lossy().into_owned()),
+        branch: None,
+        sha: None,
+        files: Vec::new(),
+        reason: None,
+        ahead: None,
+    })
+}
+
+/// Writes the note in `home`, the folder the dailies found when they opened ([`DailyRead::home`]): it is not looked for
+/// again, so the note goes where their story started from.
+pub fn write_note(
+    home: Option<&NotesHome>,
+    name: &str,
+    text: &str,
+) -> Result<DossierSync, CloseError> {
+    match home.ok_or(CloseError::NoHome)? {
+        NotesHome::Prototype(folder) => write_note_in(folder, name, text),
+        NotesHome::Desk(folder) => write_note_in_desk(folder, name, text),
+    }
 }
