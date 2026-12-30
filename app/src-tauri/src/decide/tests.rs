@@ -64,6 +64,7 @@ pub(crate) fn detail(number: u64, status: Status, memo: Option<&str>) -> TaskDet
         task,
         body,
         memo: memo.map(|text| read_memo(text).expect("a memo of the corpus")),
+        memo_text: memo.map(str::to_owned),
         memo_at: memo.map(|_| "2026-12-21T08:00:00Z".to_owned()),
         waiting_on: Vec::new(),
         irreversible: false,
@@ -522,6 +523,169 @@ fn the_view_shows_the_memo_and_what_each_choice_writes() {
             Some(StatusView::Discarded)
         )
     );
+}
+
+/// A memo of the core's corpus.
+macro_rules! corpus {
+    ($name:literal) => {
+        include_str!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../crates/regia-core/corpus/memo/",
+            $name,
+            ".md"
+        ))
+    };
+}
+
+/// #969, acceptance 1 and 2: a memo with several questions gives each the number it has in the memo, and an answer by
+/// those numbers, which the webview sends as words, is one comment, as it was sent, and the status.
+#[test]
+fn a_memo_with_several_questions_is_answered_by_their_numbers() {
+    for (memo, letters, unread, sent) in [
+        (
+            corpus!("three-questions"),
+            &["A", "C", "B"][..],
+            &[][..],
+            "1: A; 2: C; 3: B",
+        ),
+        (
+            corpus!("first-unlettered"),
+            &["A", "B"],
+            &["1"],
+            "2: A; 3: B",
+        ),
+    ] {
+        let gate = detail(5, Status::Decision, Some(memo));
+        let view = TaskDetailView::from(&gate);
+        let shown = view.memo.expect("the memo");
+        assert_eq!(shown.unread, unread);
+        let answer = shown
+            .questions
+            .iter()
+            .zip(letters)
+            .map(|(question, letter)| format!("{}: {letter}", question.number.expect("a number")))
+            .collect::<Vec<_>>()
+            .join("; ");
+        assert_eq!(answer, sent, "as the webview composes it (Memo.svelte)");
+        assert!(
+            shown
+                .questions
+                .iter()
+                .flat_map(|question| &question.options)
+                .all(|option| option.writes.is_none()),
+            "no letter alone answers a memo with several questions"
+        );
+
+        let paper = Paper::with([gate.clone()]);
+        let dir = folder("numbers");
+        let decisions = Decisions::new(
+            Arc::clone(&paper) as Arc<dyn Desk>,
+            Arc::new(Recorded::default()),
+            Some(dir.clone()),
+        );
+        let ask = DecisionRequest {
+            words: Some(&answer),
+            ..request(&gate, decision::Verdict::Answer, None)
+        };
+        let done = decisions.decide(&ask, Confirmation::new(false).as_ref(), &catalog(), &said);
+        assert_eq!(done.outcome, DecidedOutcome::Written);
+        let plan = Plan {
+            comment: Some(format!("{} {sent}", view.answer_prefix)),
+            status: Some(Status::Approved),
+        };
+        assert_eq!(paper.written(), [(5, plan)], "one comment, and no other");
+        assert_eq!(journal(&dir)[0]["words"], sent);
+    }
+}
+
+/// #969: in a memo with several questions the pane has each option to its end, also one whose title the core cuts; and
+/// the recommended one marked, question by question.
+#[test]
+fn each_option_of_several_questions_is_whole() {
+    let gate = detail(5, Status::Decision, Some(corpus!("three-questions")));
+    let core = gate.memo.clone().expect("the memo").questions;
+    let shown = TaskDetailView::from(&gate)
+        .memo
+        .expect("the memo")
+        .questions;
+    let (cut, long) = (&core[1].options[2], &shown[1].options[2]);
+    assert!(cut.title.ends_with('…') && cut.detail.is_empty(), "{cut:?}");
+    assert_eq!((&long.title, long.detail.as_str()), (&cut.text, ""));
+    assert_eq!(shown[0].options[1].detail, core[0].options[1].detail);
+    let recommended: Vec<Vec<&str>> = shown
+        .iter()
+        .map(|question| {
+            let marked = question.options.iter().filter(|option| option.recommended);
+            marked.map(|option| option.letter.as_str()).collect()
+        })
+        .collect();
+    assert_eq!(recommended, [vec!["A"], vec!["C"], vec![]]);
+}
+
+/// #969: the pane has the memo's whole comment, as written but for the signature, with nothing hidden in it; and one
+/// longer than the core's cap says that it is cut.
+#[test]
+fn the_whole_memo_reaches_the_pane() {
+    let whole = |memo: &str| {
+        let view = TaskDetailView::from(&detail(5, Status::Decision, Some(memo)));
+        view.memo.expect("the memo").whole
+    };
+    let memo = corpus!("three-questions").replace("\r\n", "\n");
+    let shown = whole(&memo);
+    let (text, signature) = memo.split_at(shown.text.len());
+    assert_eq!(shown.text, text);
+    assert!(signature.contains("<!--") && !shown.text.contains("<!--"));
+    let last = memo.lines().rfind(|line| line.starts_with("- **"));
+    assert!(shown.text.ends_with(last.expect("the last field")));
+    assert!(!shown.truncated);
+
+    let hidden = whole(&memo.replacen("the plain one", "<b>the</b> \u{202e}plain one", 1));
+    assert!(hidden.text.contains("<b>the</b> ‹U+202E›plain one"));
+    let long = whole(&format!("{memo}\n{}", "x".repeat(300 * 1024)));
+    assert!(long.truncated);
+}
+
+/// The memos the interface's proofs render, by name: those of the corpus as this build reads them, and one whose
+/// questions 1 and 2 have the same number.
+fn harness_memos() -> String {
+    let same = corpus!("three-questions").replacen("\n2. ", "\n1. ", 1);
+    let memos: BTreeMap<&str, crate::ipc::MemoView> = [
+        ("three-questions", corpus!("three-questions")),
+        ("first-unlettered", corpus!("first-unlettered")),
+        ("lettered-and-not", corpus!("lettered-and-not")),
+        ("plain-list", corpus!("plain-list")),
+        ("bold-headings", corpus!("bold-headings")),
+        ("open-points", corpus!("open-points")),
+        ("same-number", &same),
+    ]
+    .into_iter()
+    .map(|(name, text)| {
+        let text = text.replace("\r\n", "\n");
+        let view = TaskDetailView::from(&detail(5, Status::Decision, Some(&text)));
+        (name, view.memo.expect("the memo"))
+    })
+    .collect();
+    serde_json::to_string_pretty(&memos).unwrap() + "\n"
+}
+
+fn harness_memos_path() -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../ui/harness/memos.json")
+}
+
+#[test]
+fn the_harness_has_the_memos_of_this_build() {
+    let committed = std::fs::read_to_string(harness_memos_path()).expect("harness/memos.json");
+    assert_eq!(
+        committed.replace("\r\n", "\n"),
+        harness_memos(),
+        "stale harness: run the ignored test write_harness_memos"
+    );
+}
+
+#[test]
+#[ignore = "writes app/ui/harness/memos.json"]
+fn write_harness_memos() {
+    std::fs::write(harness_memos_path(), harness_memos()).unwrap();
 }
 
 /// Noon on this machine, so a few hours before and after are the same day in every zone.

@@ -1,0 +1,425 @@
+{
+  "bold-headings": {
+    "question": "three choices for the synthetic choir's evening",
+    "questions": [
+      {
+        "number": 1,
+        "title": "three choices for the synthetic choir's evening",
+        "options": [
+          {
+            "letter": "A",
+            "title": "the slow one",
+            "detail": "",
+            "recommended": true,
+            "writes": {
+              "comment": "Decisione: A) the slow one",
+              "status": "approved"
+            }
+          },
+          {
+            "letter": "B",
+            "title": "the round",
+            "detail": "",
+            "recommended": false,
+            "writes": {
+              "comment": "Decisione: B) the round",
+              "status": "approved"
+            }
+          }
+        ],
+        "advice": null
+      }
+    ],
+    "unread": [
+      "2",
+      "3"
+    ],
+    "whole": {
+      "text": "**Decisione richiesta: three choices for the synthetic choir's evening**\n- **Contesto:** The hall is booked, and three points are open.\n\n**1. The first song.** The choir knows both by heart.\n- **Opzioni:** A) the slow one · B) the round\n- **Consiglio:** A.\n\n**2. The chairs.**\n- **Opzioni:** A) in rows · B) in a half circle\n- **Consiglio:** B.\n\n**3.** What is said between the two halves is still to be written, in your words.\n- **Se non rispondi:** resto fermo",
+      "truncated": false
+    },
+    "at": "2026-12-21T08:00:00Z",
+    "context": "The hall is booked, and three points are open.",
+    "fact": null,
+    "gaps": null,
+    "proofs": null,
+    "criterion": null,
+    "advice": "A.",
+    "silence": "resto fermo"
+  },
+  "first-unlettered": {
+    "question": "what grows in the synthetic garden this spring?",
+    "questions": [
+      {
+        "number": 2,
+        "title": "The north bed.",
+        "options": [
+          {
+            "letter": "A",
+            "title": "ferns",
+            "detail": "",
+            "recommended": true,
+            "writes": null
+          },
+          {
+            "letter": "B",
+            "title": "moss.",
+            "detail": "",
+            "recommended": false,
+            "writes": null
+          }
+        ],
+        "advice": null
+      },
+      {
+        "number": 3,
+        "title": "The south bed.",
+        "options": [
+          {
+            "letter": "A",
+            "title": "beans",
+            "detail": "",
+            "recommended": false,
+            "writes": null
+          },
+          {
+            "letter": "B",
+            "title": "marigolds",
+            "detail": "",
+            "recommended": true,
+            "writes": null
+          },
+          {
+            "letter": "C",
+            "title": "nothing this year.",
+            "detail": "",
+            "recommended": false,
+            "writes": null
+          }
+        ],
+        "advice": null
+      }
+    ],
+    "unread": [
+      "1"
+    ],
+    "whole": {
+      "text": "**Decisione richiesta: what grows in the synthetic garden this spring?**\n- **Contesto:** The beds are empty, and the seeds are bought in March.\n\n1. **The path.** Straight or around the pond: say how you picture it, in a line or two.\n   - *Straight:* it is short, and the bench moves.\n   - *Around:* the bench stays where it is.\n2. **The north bed.** A) ferns · B) moss. **Consiglio: A.**\n3. **The south bed.** A) beans · B) marigolds · C) nothing this year. **Consiglio: B**, the bees come early.\n\n- **Se non rispondi:** resto fermo",
+      "truncated": false
+    },
+    "at": "2026-12-21T08:00:00Z",
+    "context": "The beds are empty, and the seeds are bought in March.",
+    "fact": null,
+    "gaps": null,
+    "proofs": null,
+    "criterion": null,
+    "advice": null,
+    "silence": "resto fermo"
+  },
+  "lettered-and-not": {
+    "question": "which lamp goes in the synthetic lighthouse?",
+    "questions": [
+      {
+        "number": 1,
+        "title": "which lamp goes in the synthetic lighthouse?",
+        "options": [
+          {
+            "letter": "A",
+            "title": "the brass one",
+            "detail": "it is heavier, and needs no wiring.",
+            "recommended": true,
+            "writes": {
+              "comment": "Decisione: A) the brass one",
+              "status": "approved"
+            }
+          },
+          {
+            "letter": "B",
+            "title": "the glass one",
+            "detail": "it needs a new switch on the stairs.",
+            "recommended": false,
+            "writes": {
+              "comment": "Decisione: B) the glass one",
+              "status": "approved"
+            }
+          }
+        ],
+        "advice": null
+      }
+    ],
+    "unread": [
+      "2"
+    ],
+    "whole": {
+      "text": "**Decisione richiesta: which lamp goes in the synthetic lighthouse?**\n- **Contesto:** The old lamp went out in November, and two others are in the store.\n\n**Domanda 1. Which lamp?**\n- **A)** the brass one: it is heavier, and needs no wiring.\n- **B)** the glass one: it needs a new switch on the stairs.\n- **Consiglio:** A, the stairs are dry only in summer.\n\n**Domanda 2 (no hurry). The lighthouse's logbook has two empty columns, and whoever keeps it would like to know what they were for before the next winter:**\n- the third has a date and nothing under it;\n- the last is ruled in red, and no page says why.\n- **Se non rispondi:** both stay empty.",
+      "truncated": false
+    },
+    "at": "2026-12-21T08:00:00Z",
+    "context": "The old lamp went out in November, and two others are in the store.",
+    "fact": null,
+    "gaps": null,
+    "proofs": null,
+    "criterion": null,
+    "advice": "A, the stairs are dry only in summer.",
+    "silence": "both stay empty."
+  },
+  "open-points": {
+    "question": "how did the synthetic kites fly?",
+    "questions": [],
+    "unread": [
+      "1",
+      "2"
+    ],
+    "whole": {
+      "text": "**Decisione richiesta: how did the synthetic kites fly?**\n- **Contesto:** The kites are back in their boxes, and the page about the day has two gaps.\n\n## Still to write\n\n1. Which kite flew highest, and in whose hands?\n2. A word on the wind.\n   - Without one, the page keeps the forecast's.\n- **Se non rispondi:** the page stays with its gaps.",
+      "truncated": false
+    },
+    "at": "2026-12-21T08:00:00Z",
+    "context": "The kites are back in their boxes, and the page about the day has two gaps.",
+    "fact": null,
+    "gaps": null,
+    "proofs": null,
+    "criterion": null,
+    "advice": null,
+    "silence": "the page stays with its gaps."
+  },
+  "plain-list": {
+    "question": "does the synthetic bakery open on Mondays?",
+    "questions": [
+      {
+        "number": null,
+        "title": "does the synthetic bakery open on Mondays?",
+        "options": [
+          {
+            "letter": "A",
+            "title": "open until one",
+            "detail": "",
+            "recommended": true,
+            "writes": {
+              "comment": "Decisione: A) open until one",
+              "status": "approved"
+            }
+          },
+          {
+            "letter": "B",
+            "title": "stay closed",
+            "detail": "",
+            "recommended": false,
+            "writes": {
+              "comment": "Decisione: B) stay closed",
+              "status": "approved"
+            }
+          }
+        ],
+        "advice": null
+      }
+    ],
+    "unread": [
+      "1",
+      "2",
+      "3"
+    ],
+    "whole": {
+      "text": "**Decisione richiesta: does the synthetic bakery open on Mondays?**\n- **Contesto:** The oven is still warm from Sunday night, and the street is quiet until noon.\n- **Fatto:** on the last Monday it sold:\n  1. forty loaves before nine;\n  2. six cakes, all of them to the school;\n  3. nothing after one o'clock.\n- **Opzioni:** A) open until one · B) stay closed\n- **Consiglio:** A, the loaves pay for the morning.\n- **Se non rispondi:** it stays closed.",
+      "truncated": false
+    },
+    "at": "2026-12-21T08:00:00Z",
+    "context": "The oven is still warm from Sunday night, and the street is quiet until noon.",
+    "fact": "on the last Monday it sold:\n1. forty loaves before nine;\n2. six cakes, all of them to the school;\n3. nothing after one o'clock.",
+    "gaps": null,
+    "proofs": null,
+    "criterion": null,
+    "advice": "A, the loaves pay for the morning.",
+    "silence": "it stays closed."
+  },
+  "same-number": {
+    "question": "how does the synthetic catalogue go out?",
+    "questions": [
+      {
+        "number": null,
+        "title": "Which cover?",
+        "options": [
+          {
+            "letter": "A",
+            "title": "the plain one",
+            "detail": "",
+            "recommended": true,
+            "writes": null
+          },
+          {
+            "letter": "B",
+            "title": "the one with the map",
+            "detail": "it takes a day more, and the map is drawn already.",
+            "recommended": false,
+            "writes": null
+          }
+        ],
+        "advice": null
+      },
+      {
+        "number": null,
+        "title": "Which paper?",
+        "options": [
+          {
+            "letter": "A",
+            "title": "the thin one",
+            "detail": "",
+            "recommended": false,
+            "writes": null
+          },
+          {
+            "letter": "B",
+            "title": "the thick one",
+            "detail": "",
+            "recommended": false,
+            "writes": null
+          },
+          {
+            "letter": "C",
+            "title": "the recycled one, which the synthetic printer keeps on its shelves in two weights and three shades of white, so nothing has to be ordered before the first copies are cut.",
+            "detail": "",
+            "recommended": true,
+            "writes": null
+          }
+        ],
+        "advice": null
+      },
+      {
+        "number": null,
+        "title": "Who gets the first copies?",
+        "options": [
+          {
+            "letter": "A",
+            "title": "the readers who asked for one",
+            "detail": "",
+            "recommended": false,
+            "writes": null
+          },
+          {
+            "letter": "B",
+            "title": "the shops",
+            "detail": "",
+            "recommended": false,
+            "writes": null
+          },
+          {
+            "letter": "C",
+            "title": "nobody until the second print",
+            "detail": "",
+            "recommended": false,
+            "writes": null
+          }
+        ],
+        "advice": null
+      }
+    ],
+    "unread": [],
+    "whole": {
+      "text": "**Decisione richiesta: how does the synthetic catalogue go out?**\n- **Contesto:** The catalogue is ready and needs three choices before it goes out.\n- **Domande:**\n1. **Which cover?** A) the plain one · B) the one with the map: it takes a day more, and the map is drawn already. Consiglio A.\n1. Which paper? A) the thin one · B) the thick one · C) the recycled one, which the synthetic printer keeps on its shelves in two weights and three shades of white, so nothing has to be ordered before the first copies are cut. Consiglio C, it costs the same.\n3. Who gets the first copies?\n   - A) the readers who asked for one\n   - B) the shops\n   - C) nobody until the second print\n- **Se non rispondi:** resto fermo",
+      "truncated": false
+    },
+    "at": "2026-12-21T08:00:00Z",
+    "context": "The catalogue is ready and needs three choices before it goes out.",
+    "fact": null,
+    "gaps": null,
+    "proofs": null,
+    "criterion": null,
+    "advice": null,
+    "silence": "resto fermo"
+  },
+  "three-questions": {
+    "question": "how does the synthetic catalogue go out?",
+    "questions": [
+      {
+        "number": 1,
+        "title": "Which cover?",
+        "options": [
+          {
+            "letter": "A",
+            "title": "the plain one",
+            "detail": "",
+            "recommended": true,
+            "writes": null
+          },
+          {
+            "letter": "B",
+            "title": "the one with the map",
+            "detail": "it takes a day more, and the map is drawn already.",
+            "recommended": false,
+            "writes": null
+          }
+        ],
+        "advice": null
+      },
+      {
+        "number": 2,
+        "title": "Which paper?",
+        "options": [
+          {
+            "letter": "A",
+            "title": "the thin one",
+            "detail": "",
+            "recommended": false,
+            "writes": null
+          },
+          {
+            "letter": "B",
+            "title": "the thick one",
+            "detail": "",
+            "recommended": false,
+            "writes": null
+          },
+          {
+            "letter": "C",
+            "title": "the recycled one, which the synthetic printer keeps on its shelves in two weights and three shades of white, so nothing has to be ordered before the first copies are cut.",
+            "detail": "",
+            "recommended": true,
+            "writes": null
+          }
+        ],
+        "advice": null
+      },
+      {
+        "number": 3,
+        "title": "Who gets the first copies?",
+        "options": [
+          {
+            "letter": "A",
+            "title": "the readers who asked for one",
+            "detail": "",
+            "recommended": false,
+            "writes": null
+          },
+          {
+            "letter": "B",
+            "title": "the shops",
+            "detail": "",
+            "recommended": false,
+            "writes": null
+          },
+          {
+            "letter": "C",
+            "title": "nobody until the second print",
+            "detail": "",
+            "recommended": false,
+            "writes": null
+          }
+        ],
+        "advice": null
+      }
+    ],
+    "unread": [],
+    "whole": {
+      "text": "**Decisione richiesta: how does the synthetic catalogue go out?**\n- **Contesto:** The catalogue is ready and needs three choices before it goes out.\n- **Domande:**\n1. **Which cover?** A) the plain one · B) the one with the map: it takes a day more, and the map is drawn already. Consiglio A.\n2. Which paper? A) the thin one · B) the thick one · C) the recycled one, which the synthetic printer keeps on its shelves in two weights and three shades of white, so nothing has to be ordered before the first copies are cut. Consiglio C, it costs the same.\n3. Who gets the first copies?\n   - A) the readers who asked for one\n   - B) the shops\n   - C) nobody until the second print\n- **Se non rispondi:** resto fermo",
+      "truncated": false
+    },
+    "at": "2026-12-21T08:00:00Z",
+    "context": "The catalogue is ready and needs three choices before it goes out.",
+    "fact": null,
+    "gaps": null,
+    "proofs": null,
+    "criterion": null,
+    "advice": null,
+    "silence": "resto fermo"
+  }
+}

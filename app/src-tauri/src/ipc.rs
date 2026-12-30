@@ -803,9 +803,10 @@ pub use decisions::*;
 /// The memo's pane and the decisions (#477, F033, F059): a task read now, with its memo as the core reads it, and what
 /// each choice writes, as the core plans it. The webview composes no write: it shows these and sends a letter.
 mod decisions {
+    use regia_core::comment::without_signature;
     use regia_core::decision::{self, Answer, Plan, Verdict};
     use regia_core::memo::answer_prefix;
-    use regia_core::{Memo, MemoOption, Task, normalize};
+    use regia_core::{Memo, MemoOption, Task, normalize, normalize_document};
     use regia_runtime::TaskDetail;
     use serde::{Deserialize, Serialize};
 
@@ -847,14 +848,27 @@ mod decisions {
         pub status: Option<StatusView>,
     }
 
-    /// A memo as the core reads it: the request's line, the questions with their options, the numbered questions
-    /// left without options, and the template's fields, as written.
+    /// A text of the tracker as it was written, which the webview shows as text and never as markup (threat model
+    /// §3.7). `truncated` when the core's cap cut its end, which the screen then says.
+    #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+    #[cfg_attr(test, derive(ts_rs::TS))]
+    pub struct TextView {
+        pub text: String,
+        pub truncated: bool,
+    }
+
+    /// A memo as the core reads it: the request's line, the questions with their options, and the template's fields, as
+    /// written.
     #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
     #[cfg_attr(test, derive(ts_rs::TS))]
     pub struct MemoView {
         pub question: String,
         pub questions: Vec<QuestionView>,
-        pub skipped: Vec<String>,
+        /// The numbered points that are none of `questions`, by their number as written (#969): one may be a question
+        /// the owner did not answer, so the pane says they are there before the confirmation.
+        pub unread: Vec<String>,
+        /// The whole comment, without its signature.
+        pub whole: TextView,
         /// When the memo's comment was written, as the tracker says.
         pub at: Option<String>,
         pub context: Option<String>,
@@ -870,6 +884,9 @@ mod decisions {
     #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
     #[cfg_attr(test, derive(ts_rs::TS))]
     pub struct QuestionView {
+        /// The number an answer names it by («1: A; 2: B»), as the memo gives it; `null` when an answer by number could
+        /// be taken for another point's, and a memo with several questions is then answered in words.
+        pub number: Option<u32>,
         pub title: String,
         pub options: Vec<OptionView>,
         /// The recommendation's text when it names none of the options.
@@ -883,7 +900,8 @@ mod decisions {
         pub title: String,
         pub detail: String,
         pub recommended: bool,
-        /// What choosing it writes; `null` when the core refuses it: a session's first road opens a chat instead.
+        /// What choosing it writes; `null` when the core refuses it, as a session's first road, which opens a chat
+        /// instead, and in a memo with several questions, whose answers go together as words.
         pub writes: Option<PlanView>,
     }
 
@@ -1016,26 +1034,48 @@ mod decisions {
         ))
     }
 
+    fn text_view(text: &str) -> TextView {
+        let read = normalize_document(text);
+        TextView {
+            text: read.text,
+            truncated: read.truncated,
+        }
+    }
+
+    /// An option's title and what comes after it. Where a memo has several questions, one whose title the reader cut is
+    /// whole in its title: the pane is all the owner has of it before the memo's text.
+    fn option_text(option: &MemoOption, several: bool) -> (String, String) {
+        if several && !option.text.starts_with(&option.title) {
+            return (normalize(&option.text), String::new());
+        }
+        (line(&option.title), normalize(&option.detail))
+    }
+
     fn memo_view(detail: &TaskDetail, memo: &Memo) -> MemoView {
+        let several = memo.questions.len() > 1;
         let questions = memo
             .questions
             .iter()
             .map(|question| QuestionView {
-                title: line(&question.title),
+                number: question.number,
+                title: normalize(&question.title),
                 advice: text(question.advice.as_ref()),
                 options: question
                     .options
                     .iter()
-                    .map(|option| OptionView {
-                        letter: option.letter.clone(),
-                        title: line(&option.title),
-                        detail: normalize(&option.detail),
-                        recommended: question.recommended.as_deref()
-                            == Some(option.letter.as_str()),
-                        // Only a memo with one question is answered with a letter: the others in words.
-                        writes: (memo.questions.len() == 1)
-                            .then(|| plan_of(detail, Verdict::Answer, Some(option)))
-                            .flatten(),
+                    .map(|option| {
+                        let (title, detail_text) = option_text(option, several);
+                        OptionView {
+                            letter: option.letter.clone(),
+                            title,
+                            detail: detail_text,
+                            recommended: question.recommended.as_deref()
+                                == Some(option.letter.as_str()),
+                            // Only a memo with one question is answered with a letter: the others in words.
+                            writes: (!several)
+                                .then(|| plan_of(detail, Verdict::Answer, Some(option)))
+                                .flatten(),
+                        }
                     })
                     .collect(),
             })
@@ -1044,7 +1084,10 @@ mod decisions {
         MemoView {
             question: normalize(&memo.question),
             questions,
-            skipped: memo.skipped.iter().map(|skipped| line(skipped)).collect(),
+            unread: memo.unread.clone(),
+            whole: text_view(&without_signature(
+                detail.memo_text.as_deref().unwrap_or_default(),
+            )),
             at: detail.memo_at.clone(),
             context: text(fields.context.as_ref()),
             fact: text(fields.fact.as_ref()),
@@ -1403,6 +1446,7 @@ pub(crate) mod tests {
             DoneDecision::decl(&config),
             DecidedOutcome::decl(&config),
             TaskDetailView::decl(&config),
+            TextView::decl(&config),
             TaskRefView::decl(&config),
             MemoView::decl(&config),
             QuestionView::decl(&config),

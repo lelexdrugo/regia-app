@@ -124,15 +124,31 @@ approve: PlanView | null, discard: PlanView | null,
  */
 answer_prefix: string, };
 
+export type TextView = { text: string, truncated: boolean, };
+
 export type TaskRefView = { number: number, title: string, status: StatusView | null, };
 
-export type MemoView = { question: string, questions: Array<QuestionView>, skipped: Array<string>, 
+export type MemoView = { question: string, questions: Array<QuestionView>, 
+/**
+ * The numbered points that are none of `questions`, by their number as written (#969): one may be a question
+ * the owner did not answer, so the pane says they are there before the confirmation.
+ */
+unread: Array<string>, 
+/**
+ * The whole comment, without its signature.
+ */
+whole: TextView, 
 /**
  * When the memo's comment was written, as the tracker says.
  */
 at: string | null, context: string | null, fact: string | null, gaps: string | null, proofs: string | null, criterion: string | null, advice: string | null, silence: string | null, };
 
-export type QuestionView = { title: string, options: Array<OptionView>, 
+export type QuestionView = { 
+/**
+ * The number an answer names it by («1: A; 2: B»), as the memo gives it; `null` when an answer by number could
+ * be taken for another point's, and a memo with several questions is then answered in words.
+ */
+number: number | null, title: string, options: Array<OptionView>, 
 /**
  * The recommendation's text when it names none of the options.
  */
@@ -140,7 +156,8 @@ advice: string | null, };
 
 export type OptionView = { letter: string, title: string, detail: string, recommended: boolean, 
 /**
- * What choosing it writes; `null` when the core refuses it: a session's first road opens a chat instead.
+ * What choosing it writes; `null` when the core refuses it, as a session's first road, which opens a chat
+ * instead, and in a memo with several questions, whose answers go together as words.
  */
 writes: PlanView | null, };
 

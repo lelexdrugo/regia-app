@@ -7,9 +7,15 @@
   // Text of the tracker is text, in elements marked data-raw (threat model §3.7). The same pane is the dailies'
   // question (#479): there it lives at the dailies' address, offers «Next» on a task already answered and says the end
   // of the queue (#439/D20), and «Let's discuss it» copies the context for a chat and goes on.
+  //
+  // A memo often asks more than one thing (#969). Each question with letters is a group of its own, under the number the
+  // memo gives it, and the answers go in one comment by those numbers, as the contract has it: «1: A; 2: B». A digit
+  // answers the question with the focus and moves on to the next. The memo's whole text opens under the options; where
+  // it has numbered points that are no question here, a line says so before the confirmation, the text is open and a
+  // field takes the answer to them, never required: the app cannot tell a question from a list.
   import { onMount, tick } from "svelte";
 
-  import type { OptionView, PlanView, TaskDetailView } from "../../lib/bindings";
+  import type { OptionView, PlanView, TaskDetailView, TextView } from "../../lib/bindings";
   import type { Decisions, Done, GateRequest, Reading } from "../../lib/decisions.svelte";
   import { isUnavailable } from "../../lib/demo/unavailable";
   import type { Catalog } from "../../lib/i18n";
@@ -60,27 +66,105 @@
     ondiscuss,
   }: Props = $props();
 
+  /** The longest `answer_text` the core takes, in bytes (`MAX_ANSWER_BYTES`, threat model §3.4). */
+  const ANSWER_BYTES = 8192;
+
+  /** A question the pane offers: with its number in a memo of several, alone and with no number otherwise. */
+  interface Ask {
+    number: number | null;
+    title: string;
+    options: OptionView[];
+  }
+
+  /** What the owner chose for a question: a letter of the memo, `other` for an answer in words, or none. */
+  interface Pick {
+    choice: string | null;
+    words: string;
+  }
+
   type State = { kind: "loading" } | { kind: "ready"; task: TaskDetailView } | { kind: "failed"; reason: string };
   let view: State = $state({ kind: "loading" });
-  /** A letter of the memo, `other` for an answer in words, or none. */
-  let choice: string | null = $state(null);
-  let words = $state("");
+  /** One for each of `asks`, in their order. */
+  let picks: Pick[] = $state([]);
   let why = $state("");
-  let group: HTMLElement | undefined = $state();
+  /** The answer to the numbered points that are no question here. */
+  let rest = $state("");
+  let groups: HTMLElement[] = $state([]);
+  /** The question that has the focus, of several. */
+  let within: number | null = $state(null);
 
   let task = $derived.by(() => (view.kind === "ready" ? view.task : null));
-  /** The options answered with a letter: a memo of one question. One of several questions is answered in words. */
-  let options: OptionView[] = $derived(task?.memo?.questions.length === 1 ? (task.memo.questions[0]?.options ?? []) : []);
   let proposal = $derived(task?.status === "proposal");
+  let asks: Ask[] = $derived(task ? asksOf(task) : []);
+  let several = $derived(asks.length > 1);
+  /** The options answered with a letter alone: a memo of one question. */
+  let options: OptionView[] = $derived(several ? [] : (asks[0]?.options ?? []));
+  let choice = $derived(several ? null : (picks[0]?.choice ?? null));
+  /** The questions still without an answer, by their place in `asks`. */
+  let missing = $derived(asks.flatMap((_, index) => (answered(picks[index]) ? [] : [index])));
+  /** The question a digit answers now, whose options show their digits: the one with the focus, or the first missing. */
+  let current = $derived(several ? (within ?? missing[0] ?? null) : 0);
+  /** The memo has numbered points that are no question here. A session's lists its gaps, which have their own place. */
+  let points = $derived(task !== null && !task.session && (task.memo?.unread.length ?? 0) > 0);
+  /** Their answer has a field of its own, unless the whole answer is in words already. */
+  let apart = $derived(points && (several || options.length > 0));
+  /** The memo's text is open where the pane does not offer all of it to answer: points left out, or no option at all. */
+  let unfolded = $derived(points || (task !== null && !task.session && !proposal && !several && options.length === 0));
   /** The row that holds the task: a decision blocks the options; a deferral does not, and a decision replaces it. */
   let held: Done | null = $derived(decisions.held(number, reading));
   let decided: Done | null = $derived(held && held.state !== "deferred" ? held : null);
   let chosen = $derived(options.find((option) => option.letter === choice) ?? null);
-  let ready = $derived(task !== null && decided === null && (chosen?.writes != null || (choice === "other" && words.trim() !== "")));
+  /** What the core gets with the decision: with a letter alone the reason, otherwise the answer and the reason after it;
+   * then the answer to the other points. */
+  let text = $derived.by(() => {
+    const more = apart ? rest : "";
+    if (several) {
+      return paragraphs(byNumber(), why, more);
+    }
+    return choice === "other" ? paragraphs(picks[0]?.words ?? "", more) : paragraphs(why, more);
+  });
+  let tooLong = $derived(new TextEncoder().encode(text).length > ANSWER_BYTES);
+  let ready = $derived(task !== null && decided === null && missing.length === 0 && !tooLong && (several || choice === "other" || chosen?.writes != null));
+
+  /** The questions of `task` to answer here. Several have a group each, by the numbers the core gives them; without
+   * those, one answer in words for all. A session's memo is never split, since its first letter opens a chat, nor is a
+   * Proposal's, which keeps its two buttons. */
+  function asksOf(task: TaskDetailView): Ask[] {
+    const questions = task.memo?.questions ?? [];
+    if (questions.length > 1 && !task.session && task.status !== "proposal" && questions.every((question) => question.number !== null)) {
+      return questions;
+    }
+    return [{ number: null, title: "", options: questions.length === 1 ? (questions[0]?.options ?? []) : [] }];
+  }
+
+  function answered(pick: Pick | undefined): boolean {
+    return pick !== undefined && pick.choice !== null && (pick.choice !== "other" || pick.words.trim() !== "");
+  }
+
+  /** The answers by number, as the contract writes them: «1: A; 2: B». One in words is on one line, so what follows a
+   * number is always that question's; on the confirmation's button it is a «…». */
+  function byNumber(short = false): string {
+    return asks
+      .map((ask, index) => {
+        const pick = picks[index];
+        const words = short ? "…" : (pick?.words.trim().replace(/\s+/g, " ") ?? "");
+        return `${ask.number}: ${pick?.choice === "other" ? words : (pick?.choice ?? "")}`;
+      })
+      .join("; ");
+  }
+
+  function paragraphs(...parts: string[]): string {
+    return parts
+      .map((part) => part.trim())
+      .filter((part) => part !== "")
+      .join("\n\n");
+  }
 
   async function load(): Promise<void> {
     try {
-      view = { kind: "ready", task: await decisions.source.task(number) };
+      const read = await decisions.source.task(number);
+      picks = asksOf(read).map(() => ({ choice: null, words: "" }));
+      view = { kind: "ready", task: read };
     } catch (error) {
       view = { kind: "failed", reason: String(error) };
     }
@@ -114,10 +198,10 @@
 
   let planned = $derived.by(() => {
     if (chosen) {
-      return chosen.writes ? writes(chosen.writes, why) : null;
+      return chosen.writes ? writes(chosen.writes, text) : null;
     }
-    if (choice === "other" && task) {
-      const plan: PlanView = { comment: `${task.answer_prefix} ${words.trim()}`, status: task.status === "decision" || proposal ? "approved" : null };
+    if (task && (several ? missing.length === 0 : choice === "other")) {
+      const plan: PlanView = { comment: `${task.answer_prefix} ${text}`, status: task.status === "decision" || proposal ? "approved" : null };
       return writes(plan, "");
     }
     return null;
@@ -140,9 +224,7 @@
     if (!ready) {
       return;
     }
-    const option = choice === "other" ? null : choice;
-    const text = choice === "other" ? words.trim() : why.trim() || null;
-    decisions.decide(named(), request("answer", option, text));
+    decisions.decide(named(), request("answer", chosen?.letter ?? null, text || null));
     advance();
   }
 
@@ -183,10 +265,27 @@
     advance();
   }
 
-  async function choose(letter: string): Promise<void> {
-    choice = letter;
+  /** The question a digit answers, pressed on `target`; none when all have an answer and none has the focus. */
+  function asked(target: HTMLElement | null): number | null {
+    const inside = target?.closest<HTMLElement>("[data-ask]")?.dataset["ask"];
+    return inside === undefined ? (several ? (missing[0] ?? null) : 0) : Number(inside);
+  }
+
+  /** A digit's choice. Of several questions the focus goes on to the next with no answer, whole on the screen; after
+   * the last it stays, and Enter confirms. */
+  async function choose(index: number, letter: string): Promise<void> {
+    const pick = picks[index];
+    if (!pick) {
+      return;
+    }
+    pick.choice = letter;
     await tick();
-    group?.querySelector<HTMLInputElement>(`input[value="${letter}"]`)?.focus();
+    const next = missing.find((other) => other > index) ?? missing[0] ?? index;
+    const group = groups[next];
+    (group?.querySelector<HTMLInputElement>("input:checked") ?? group?.querySelector("input"))?.focus();
+    if (next !== index) {
+      group?.scrollIntoView({ block: "nearest" });
+    }
   }
 
   function keydown(event: KeyboardEvent): void {
@@ -199,10 +298,11 @@
     }
     const digit = /^[1-9]$/.test(event.key) ? Number(event.key) : null;
     if (digit !== null && decided === null) {
-      const option = options[digit - 1];
-      if (option) {
+      const index = asked(target);
+      const option = index === null ? undefined : asks[index]?.options[digit - 1];
+      if (index !== null && option) {
         event.preventDefault();
-        void choose(option.letter);
+        void choose(index, option.letter);
       }
     } else if (event.key === "Enter" && !target?.matches("button, a, summary")) {
       event.preventDefault();
@@ -269,6 +369,19 @@
   {/if}
 {/snippet}
 
+<!-- A whole text of the tracker, closed or open: as it was written, never as markup (threat model §3.7). -->
+{#snippet written(label: string, whole: TextView, open: boolean)}
+  <details class="memo-whole" {open}>
+    <summary>{label}</summary>
+    <p class="memo-text" data-raw>{whole.text}</p>
+    {#if whole.truncated}<p class="note">{strings.message("content-truncated", { limit: "256 KiB" })}</p>{/if}
+  </details>
+{/snippet}
+
+{#snippet notice()}
+  <p class="memo-notice" id="memo-points">{strings.message("memo-points")}</p>
+{/snippet}
+
 {#snippet answer(task: TaskDetailView)}
   {#if held}
     <p class="memo-held" role="status">
@@ -280,7 +393,9 @@
   {/if}
   {#if decided}
     <!-- Decided: no options, no «What it will write», no deferral (#439/D10, D27). -->
+    {#if task.memo}{@render written(strings.message("memo-whole"), task.memo.whole, false)}{/if}
   {:else if proposal && options.length === 0}
+    {#if points}{@render notice()}{/if}
     <div class="memo-actions">
       <button type="button" class="btn primary" onclick={() => judge("approve")}>{strings.message("proposal-approve")}</button>
       <button type="button" class="btn" onclick={() => judge("discard")}>{strings.message("proposal-discard")}</button>
@@ -290,38 +405,67 @@
       {#if task.approve?.status}<p>{strings.message("proposal-approve")}: {writes(task.approve, "").status}</p>{/if}
       {#if task.discard?.status}<p>{strings.message("proposal-discard")}: {writes(task.discard, "").status}</p>{/if}
     </div>
+    {#if task.memo}{@render written(strings.message("memo-whole"), task.memo.whole, unfolded)}{/if}
   {:else}
-    <fieldset class="memo-options" bind:this={group}>
-      <legend id="memo-options">{strings.message("memo-options")}</legend>
-      {#each options as option, index (option.letter)}
-        <label class="memo-option" class:recommended={option.recommended}>
-          <input type="radio" name="memo-choice" value={option.letter} bind:group={choice} />
-          <span class="memo-key" aria-hidden="true">{index + 1}</span>
-          <span class="memo-option-text">
-            <span class="memo-option-title" data-raw><span class="mono">{option.letter})</span> {option.title}</span>
-            {#if option.recommended}<span class="pill accent">{strings.message("memo-recommended")}</span>{/if}
-            {#if option.detail}<span class="memo-option-detail" data-raw>{option.detail}</span>{/if}
-          </span>
+    {#each picks as pick, index (index)}
+      {@const ask = asks[index]}
+      {@const name = several ? `memo-choice-${ask?.number}` : "memo-choice"}
+      <fieldset
+        class="memo-options"
+        data-ask={several ? index : undefined}
+        aria-describedby={points && index === 0 ? "memo-points" : undefined}
+        bind:this={groups[index]}
+        onfocusin={() => (within = index)}
+        onfocusout={() => (within = null)}
+      >
+        {#if several}
+          <legend class="memo-ask"><span class="mono">{ask?.number}.</span> <span data-raw>{ask?.title}</span></legend>
+        {:else}
+          <legend id="memo-options">{strings.message("memo-options")}</legend>
+        {/if}
+        {#each ask?.options ?? [] as option, place (option.letter)}
+          <label class="memo-option" class:recommended={option.recommended}>
+            <input type="radio" {name} value={option.letter} bind:group={pick.choice} />
+            <span class="memo-key" class:idle={index !== current} aria-hidden="true">{place + 1}</span>
+            <span class="memo-option-text">
+              <span class="memo-option-title" data-raw><span class="mono">{option.letter})</span> {option.title}</span>
+              {#if option.recommended}<span class="pill accent">{strings.message("memo-recommended")}</span>{/if}
+              {#if option.detail}<span class="memo-option-detail" data-raw>{option.detail}</span>{/if}
+            </span>
+          </label>
+        {/each}
+        <label class="memo-option">
+          <input type="radio" {name} value="other" bind:group={pick.choice} />
+          <span class="memo-key" aria-hidden="true"></span>
+          <span class="memo-option-text">{strings.message("memo-other")}</span>
         </label>
-      {/each}
-      <label class="memo-option">
-        <input type="radio" name="memo-choice" value="other" bind:group={choice} />
-        <span class="memo-key" aria-hidden="true"></span>
-        <span class="memo-option-text">{strings.message("memo-other")}</span>
+        {#if pick.choice === "other"}
+          <textarea class="memo-words" bind:value={pick.words} maxlength={ANSWER_BYTES} placeholder={strings.message("memo-other-placeholder")}></textarea>
+        {/if}
+      </fieldset>
+    {/each}
+    {#if points}{@render notice()}{/if}
+    {#if task.memo}{@render written(strings.message("memo-whole"), task.memo.whole, unfolded)}{/if}
+    {#if apart}
+      <label class="memo-rest">
+        <span>{strings.message("memo-points-answer")}</span>
+        <textarea bind:value={rest} maxlength={ANSWER_BYTES} placeholder={strings.message("memo-points-placeholder", { number: task.memo?.unread[0] ?? "" })}></textarea>
       </label>
-      {#if choice === "other"}
-        <textarea class="memo-words" bind:value={words} maxlength="8192" placeholder={strings.message("memo-other-placeholder")}></textarea>
-      {/if}
-    </fieldset>
+    {/if}
     {#if choice !== "other"}
       <details class="memo-why">
         <summary>{strings.message("memo-why-toggle")}</summary>
-        <textarea bind:value={why} maxlength="8192" placeholder={strings.message("memo-why-placeholder")}></textarea>
+        <textarea bind:value={why} maxlength={ANSWER_BYTES} placeholder={strings.message("memo-why-placeholder")}></textarea>
       </details>
     {/if}
+    {#if tooLong}<p class="memo-too-long" role="alert">{strings.message("memo-too-long")}</p>{/if}
     <div class="memo-actions">
-      <button type="button" class="btn primary" disabled={!ready} onclick={confirm}>
-        {#if chosen}
+      <button type="button" class="btn primary" disabled={!ready} aria-describedby={points ? "memo-points" : undefined} onclick={confirm}>
+        {#if several}
+          {missing.length === 0
+            ? strings.message("memo-confirm", { choice: byNumber(true) })
+            : strings.message("memo-confirm-missing", { count: missing.length, numbers: missing.map((index) => asks[index]?.number).join(", ") })}
+        {:else if chosen}
           {strings.message("memo-confirm", { choice: chosen.letter })}
         {:else if choice === "other"}
           {strings.message("memo-confirm-words")}
@@ -387,7 +531,7 @@
     {/if}
     {#if task.memo}
       <p class="memo-question" data-raw>{task.memo.question}</p>
-      {#if task.memo.questions.length > 1}
+      {#if task.memo.questions.length > 1 && !several}
         <p class="note">{strings.message("memo-question-many")}</p>
         {#each task.memo.questions as question, index (index)}
           <p class="memo-text" data-raw>{question.title}: {question.options.map((option: OptionView) => `${option.letter}) ${option.title}`).join(" · ")}</p>

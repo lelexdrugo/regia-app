@@ -9,9 +9,15 @@
 // each read, and a deferral only while it holds, as `Decisions::today` gives them (app/src-tauri/src/decide.rs);
 // `disk=<name>` keeps the journal through a reload, which is the app restarted. The day ends at this machine's midnight,
 // by `Date.now()`, which a proof may move.
-import type { BriefView, DecidedOutcome, DoneView, OptionView, PlanView, StatusView, TaskDetailView, TaskView } from "../src/lib/bindings";
+//
+// `memo=<name>` gives every Decision but the session's a memo of the core's corpus, as the core reads it (memos.json,
+// #969): several questions, numbered points that are no question. Two controls of prove/memo.js go after its name:
+// `:position`, a core that numbers the questions by their place, and `:untold`, one that says nothing of the points left
+// out.
+import type { BriefView, DecidedOutcome, DoneView, MemoView, OptionView, PlanView, StatusView, TaskDetailView, TaskView } from "../src/lib/bindings";
 import type { DecisionSource, GateRequest } from "../src/lib/decisions.svelte";
 import format from "./decisions.json";
+import memos from "./memos.json";
 
 declare global {
   interface Window {
@@ -46,8 +52,22 @@ function option(letter: string, title: string, detail: string, recommended: bool
   return { letter, title, detail, recommended, writes };
 }
 
+/** The memo `memo=` names, as its control has it, or none. */
+function corpusMemo(asked: string | null): MemoView | null {
+  const [name = "", control] = (asked ?? "").split(":");
+  const memo = (memos as Record<string, MemoView>)[name];
+  if (!memo) {
+    return null;
+  }
+  return {
+    ...memo,
+    questions: memo.questions.map((question, index) => (control === "position" ? { ...question, number: index + 1 } : question)),
+    unread: control === "untold" ? [] : memo.unread,
+  };
+}
+
 /** The memo of a Decision: three options, B recommended; the session's has a first road that writes nothing. */
-function detailOf(task: TaskView): TaskDetailView {
+function detailOf(task: TaskView, corpus: MemoView | null): TaskDetailView {
   const decision = task.status === "decision";
   const session = task.number === 105;
   const irreversible = task.number === 104;
@@ -63,27 +83,30 @@ function detailOf(task: TaskView): TaskDetailView {
         option("B", "use the second synthetic layout", "it reads better at the smallest window", true, answered("B", "use the second synthetic layout")),
         option("C", "drop both and start again", "", false, answered("C", "drop both and start again")),
       ];
+  const question = `Which way for ${task.title.toLowerCase()}?`;
+  const context = irreversible ? LONG : "The synthetic task needs one choice before it goes on.";
+  const fact = irreversible ? LONG : "Two layouts are drawn; both pass the checks.";
+  const own: MemoView = {
+    question,
+    questions: [{ number: null, title: task.title, options, advice: null }],
+    unread: [],
+    whole: { text: [question, context, fact, ...options.map((option) => `${option.letter}) ${option.title}`)].join("\n\n"), truncated: false },
+    at: "2026-12-21T08:00:00Z",
+    context,
+    fact,
+    gaps: session ? "the budget\nthe deadline\nwho reviews" : null,
+    proofs: "https://github.com/example/tracker/issues/7",
+    criterion: "reading against speed",
+    advice: "B, because it reads better.",
+    silence: "I stay put.",
+  };
   return {
     number: task.number,
     title: task.title,
     status: task.status,
     project: task.project,
     url: `https://github.com/example/tracker/issues/${task.number}`,
-    memo: decision
-      ? {
-          question: `Which way for ${task.title.toLowerCase()}?`,
-          questions: [{ title: task.title, options, advice: null }],
-          skipped: [],
-          at: "2026-12-21T08:00:00Z",
-          context: irreversible ? LONG : "The synthetic task needs one choice before it goes on.",
-          fact: irreversible ? LONG : "Two layouts are drawn; both pass the checks.",
-          gaps: session ? "the budget\nthe deadline\nwho reviews" : null,
-          proofs: "https://github.com/example/tracker/issues/7",
-          criterion: "reading against speed",
-          advice: "B, because it reads better.",
-          silence: "I stay put.",
-        }
-      : null,
+    memo: decision ? ((session ? null : corpus) ?? own) : null,
     blocks: task.number === 101 ? [{ number: 140, title: "Draw the welcome screen in the chosen direction", status: "approved" }] : [],
     irreversible,
     session,
@@ -104,7 +127,20 @@ function askedAgain(detail: TaskDetailView): TaskDetailView {
     spec_hash: (detail.number + 0xa000).toString(16).padStart(64, "0"),
     approve: null,
     discard: null,
-    memo: { question: "The layout is in: are the proofs printed now?", questions: [{ title: detail.title, options, advice: null }], skipped: [], at: null, context: null, fact: null, gaps: null, proofs: null, criterion: null, advice: null, silence: null },
+    memo: {
+      question: "The layout is in: are the proofs printed now?",
+      questions: [{ number: null, title: detail.title, options, advice: null }],
+      unread: [],
+      whole: { text: "The layout is in: are the proofs printed now?", truncated: false },
+      at: null,
+      context: null,
+      fact: null,
+      gaps: null,
+      proofs: null,
+      criterion: null,
+      advice: null,
+      silence: null,
+    },
   };
 }
 
@@ -117,6 +153,7 @@ export function decisionsOf(brief: BriefView | null, params: URLSearchParams): D
   window.harnessDecided = [];
   window.harnessCopied = [];
   window.harnessDeferred = [];
+  const corpus = corpusMemo(params.get("memo"));
   const next = new Map((params.get("then") ?? "").split(",").map((entry) => entry.split(":") as [string, string]));
   const disk = params.get("disk");
   const journal: DoneView[] = disk === null ? [] : JSON.parse(sessionStorage.getItem(disk) ?? "[]");
@@ -147,7 +184,7 @@ export function decisionsOf(brief: BriefView | null, params: URLSearchParams): D
       if (!task) {
         throw `#${number} is not an open task of the tracker`;
       }
-      const detail = detailOf(task);
+      const detail = detailOf(task, corpus);
       switch (after(number)) {
         case "approved":
           return { ...detail, status: "approved" };
