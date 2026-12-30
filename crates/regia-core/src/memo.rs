@@ -8,6 +8,10 @@
 //! gaps, the evidence, the criterion, what happens without an answer). Those are this module's own reading, one line
 //! of the template each, with the lines indented under it.
 //!
+//! And two things an answer needs (#969): the number the memo gives each question, and the numbered points that are none
+//! of the questions, in any form, so the app can say they are there before the owner confirms. Both are this module's own
+//! too: which options a memo has, and of which question, stays the prototype's reading.
+//!
 //! A memo whose question has fewer than two lettered options is an error for `matrice.py`; here it is a memo with no
 //! options, which the app answers in words. The words are data of format v1 (`formats/tracker_v1.toml`, `[memo]`).
 
@@ -51,8 +55,10 @@ struct Patterns {
     question: Regex,
     /// `LETTERA`: a capital letter and `)`, not inside a word, a parenthesis or a path.
     letter: fancy_regex::Regex,
-    /// `DOMANDA`: a numbered question, «1. …» or «Domanda 1».
+    /// `DOMANDA`: a numbered question, «1. …» or «Domanda 1», with its number.
     numbered: Regex,
+    /// A numbered point in the forms `DOMANDA` does not know: «1) …», «(1) …», and a number in bold or in a heading.
+    other_point: Regex,
     /// `CONSIGLIO_LETTERA`.
     advice_letter: fancy_regex::Regex,
     /// `TAGLIO`: where an option's text ends, at the recommendation or at the line on silence.
@@ -121,7 +127,11 @@ fn patterns() -> &'static Patterns {
             )),
             letter: fancy(r"(?<![{W}(/])\*{0,2}([A-Z])\)(?=\*{0,2}[{SP}])"),
             numbered: regex(&format!(
-                r"^({{S}}*)(?:[-*]{{S}}+)?(?:\*{{0,2}}{{S}}*{}{{S}}+\d+|\d+\.{{S}})",
+                r"^{{S}}*(?:[-*]{{S}}+)?(?:(?P<bold>\*{{0,2}}){{S}}*{}{{S}}+(?P<named>\d+)|(?P<listed>\d+)\.{{S}})",
+                regex::escape(&words.numbered_question)
+            )),
+            other_point: regex(&format!(
+                r"^{{S}}*(?:[-*+]{{S}}+)?(?P<heading>#{{1,6}}{{S}}+)?(?P<bold>\*\*|__)?{{S}}*(?:{}{{S}}+(?P<named>[0-9]+)|\(?(?P<listed>[0-9]{{1,3}})[.)](?:{{S}}|\*|_|$))",
                 regex::escape(&words.numbered_question)
             )),
             advice_letter: fancy(&format!(r"(?:{advice})\b[{{SP}}:*]*([A-Z])(?![A-Za-z0-9])")),
@@ -197,6 +207,9 @@ pub struct MemoOption {
 /// one of the options; `advice` is the recommendation's text when it names none.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Question {
+    /// The number the memo gives it, which an answer names it by («1: A; 2: B»), never its place among the questions.
+    /// None of a memo's questions has one when an answer by number could be taken for another point's ([`numbers`]).
+    pub number: Option<u32>,
     pub title: String,
     pub options: Vec<MemoOption>,
     pub recommended: Option<String>,
@@ -217,12 +230,15 @@ pub struct MemoFields {
 }
 
 /// A memo read: the question of its first line, the questions with options (one, or one per numbered question that
-/// has its own), the numbered questions left without options, and the fields.
+/// has its own), the numbered questions left without options as the prototype lists them, and the fields. `unread` is
+/// every numbered point that is none of `questions`, by its number as written: `skipped` names those of the forms the
+/// prototype knows, and leaves out a point with options of its own when the memo's question has others.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Memo {
     pub question: String,
     pub questions: Vec<Question>,
     pub skipped: Vec<String>,
+    pub unread: Vec<String>,
     pub fields: MemoFields,
 }
 
@@ -368,8 +384,87 @@ fn question_blocks(lines: &[&str]) -> Vec<(usize, usize)> {
     blocks
 }
 
-/// `_blocco_opzioni`: the field of the options, its line and the list under it, as text.
-fn options_block(lines: &[&str]) -> Option<String> {
+/// A numbered point: its line, its number as written, and whether that line is a heading of its own, in bold, with `#`,
+/// or by the word for a question, and not an entry of a list.
+struct Point<'a> {
+    line: usize,
+    number: &'a str,
+    heading: bool,
+}
+
+/// Every numbered point of a memo, in any form. A line of a block of code is not one, nor is one that is quoted.
+fn points<'a>(lines: &[&'a str]) -> Vec<Point<'a>> {
+    let p = patterns();
+    let mut fenced = false;
+    let mut found = Vec::new();
+    for (at, &line) in lines.iter().enumerate() {
+        let opens = line.trim_start_matches(pystr::is_space);
+        if opens.starts_with("```") || opens.starts_with("~~~") {
+            fenced = !fenced;
+            continue;
+        }
+        let read = p
+            .numbered
+            .captures(line)
+            .or_else(|| p.other_point.captures(line));
+        let Some(captures) = read.filter(|_| !fenced) else {
+            continue;
+        };
+        let named = captures.name("named");
+        let marked = |group: &str| captures.name(group).is_some_and(|m| !m.is_empty());
+        if let Some(number) = named.or_else(|| captures.name("listed")) {
+            found.push(Point {
+                line: at,
+                number: number.as_str(),
+                heading: named.is_some() || marked("bold") || marked("heading"),
+            });
+        }
+    }
+    found
+}
+
+/// The point whose options are those of the line `at`: the numbered block that line is in, or the last heading above it
+/// that is not further in. An entry of a list, as the facts of a memo often are, has no options under it.
+fn point_of(
+    at: usize,
+    lines: &[&str],
+    blocks: &[(usize, usize)],
+    points: &[Point<'_>],
+) -> Option<usize> {
+    let indent = |line: &str| line.len() - line.trim_start_matches(pystr::is_space).len();
+    let block = blocks
+        .iter()
+        .find(|(start, end)| (*start..*end).contains(&at));
+    block.map(|block| block.0).or_else(|| {
+        points
+            .iter()
+            .rev()
+            .find(|point| {
+                point.line < at && point.heading && indent(lines[point.line]) <= indent(lines[at])
+            })
+            .map(|point| point.line)
+    })
+}
+
+/// The number of each question, whose points are on the lines `own`. None for all of them when one has no number that
+/// reads, or has the same as another point of the memo: the answer would not say which it is for.
+fn numbers(points: &[Point<'_>], own: &[Option<usize>]) -> Vec<Option<u32>> {
+    let read: Vec<Option<u32>> = points.iter().map(|p| p.number.parse().ok()).collect();
+    let alone = |line: &Option<usize>| {
+        let at = points.iter().position(|point| Some(point.line) == *line)?;
+        let number = read[at]?;
+        let same = read.iter().filter(|other| **other == Some(number));
+        (same.count() == 1).then_some(number)
+    };
+    let found: Option<Vec<u32>> = own.iter().map(alone).collect();
+    match found {
+        Some(numbers) => numbers.into_iter().map(Some).collect(),
+        None => vec![None; own.len()],
+    }
+}
+
+/// `_blocco_opzioni`: the field of the options, its line and the list under it, as text; and where that line is.
+fn options_block(lines: &[&str]) -> Option<(usize, String)> {
     let p = patterns();
     for (i, line) in lines.iter().enumerate() {
         let Some(captures) = p.options_line.captures(line) else {
@@ -391,7 +486,7 @@ fn options_block(lines: &[&str]) -> Option<String> {
             }
             parts.push((*next).to_owned());
         }
-        return Some(parts.join("\n"));
+        return Some((i, parts.join("\n")));
     }
     None
 }
@@ -473,7 +568,8 @@ fn skipped_line(line: &str) -> String {
 }
 
 /// `leggi_memo`, without the tables: the question, the questions with their options and recommendation, and the
-/// numbered questions that have none. Plus the fields of the template.
+/// numbered questions that have none. Plus the questions' numbers, the points left unread, and the fields of the
+/// template.
 pub fn read_memo(text: &str) -> Result<Memo, MemoError> {
     let lines = pystr::split_lines(text);
     let question = memo_question(text).ok_or(MemoError::NoQuestion)?;
@@ -485,11 +581,14 @@ pub fn read_memo(text: &str) -> Result<Memo, MemoError> {
             (found.len() >= 2).then_some((start, end, found))
         })
         .collect();
-    let global_options = options_block(&lines)
-        .map(|block| options(&block))
+    let points = points(&lines);
+    let (options_line, global_options) = options_block(&lines)
+        .map(|(at, block)| (at, options(&block)))
         .unwrap_or_default();
     let (advice_letter, advice_text) = global_advice(&lines);
     let mut questions = Vec::new();
+    // The line of the numbered point each question comes from.
+    let mut own: Vec<Option<usize>> = Vec::new();
     if with_options.len() >= 2 {
         let in_order = letters_in_order(advice_text.as_deref());
         let valid = with_options.len() <= in_order.len() && in_order.len() <= blocks.len();
@@ -509,7 +608,9 @@ pub fn read_memo(text: &str) -> Result<Memo, MemoError> {
                     .and_then(|at| in_order.get(at).copied())
                     .filter(|l| allowed.contains(l));
             }
+            own.push(Some(*start));
             questions.push(Question {
+                number: None,
                 title: question_title(&block),
                 options: found.clone(),
                 recommended: letter.map(String::from),
@@ -518,17 +619,20 @@ pub fn read_memo(text: &str) -> Result<Memo, MemoError> {
         }
     } else {
         let chosen = if global_options.len() >= 2 {
-            Some((global_options, advice_letter))
+            let point = point_of(options_line, &lines, &blocks, &points);
+            Some((global_options, advice_letter, point))
         } else if let [(start, end, found)] = with_options.as_slice() {
             let block = lines[*start..*end].join("\n");
             let letter = block_advice(&block, &letters(found)).or(advice_letter);
-            Some((found.clone(), letter))
+            Some((found.clone(), letter, Some(*start)))
         } else {
             None
         };
-        if let Some((found, letter)) = chosen {
+        if let Some((found, letter, point)) = chosen {
             let letter = letter.filter(|l| letters(&found).contains(l));
+            own.push(point);
             questions.push(Question {
+                number: None,
                 title: question.clone(),
                 options: found,
                 recommended: letter.map(String::from),
@@ -540,6 +644,14 @@ pub fn read_memo(text: &str) -> Result<Memo, MemoError> {
             });
         }
     }
+    for (question, number) in questions.iter_mut().zip(numbers(&points, &own)) {
+        question.number = number;
+    }
+    let unread = points
+        .iter()
+        .filter(|point| !own.contains(&Some(point.line)))
+        .map(|point| point.number.to_owned())
+        .collect();
     let used: Vec<(usize, usize)> = with_options.iter().map(|(a, b, _)| (*a, *b)).collect();
     let skipped = blocks
         .iter()
@@ -550,6 +662,7 @@ pub fn read_memo(text: &str) -> Result<Memo, MemoError> {
         question,
         questions,
         skipped,
+        unread,
         fields: MemoFields {
             advice: advice_text,
             ..fields(&lines)
@@ -627,6 +740,13 @@ mod tests {
             "out-of-sequence" => include_str!("../corpus/memo/out-of-sequence.md"),
             "no-options" => include_str!("../corpus/memo/no-options.md"),
             "session" => include_str!("../corpus/memo/session.md"),
+            "three-questions" => include_str!("../corpus/memo/three-questions.md"),
+            "first-unlettered" => include_str!("../corpus/memo/first-unlettered.md"),
+            "lettered-and-not" => include_str!("../corpus/memo/lettered-and-not.md"),
+            "plain-list" => include_str!("../corpus/memo/plain-list.md"),
+            "bold-headings" => include_str!("../corpus/memo/bold-headings.md"),
+            "one-heading" => include_str!("../corpus/memo/one-heading.md"),
+            "open-points" => include_str!("../corpus/memo/open-points.md"),
             "specs" => include_str!("../corpus/memo/specs.md"),
             _ => panic!("no memo {name}"),
         }
@@ -638,6 +758,10 @@ mod tests {
             .iter()
             .map(|option| option.letter.as_str())
             .collect()
+    }
+
+    fn numbers_of(memo: &Memo) -> Vec<Option<u32>> {
+        memo.questions.iter().map(|q| q.number).collect()
     }
 
     #[test]
@@ -695,6 +819,94 @@ mod tests {
         assert_eq!(letters_of(&read.questions[1]), ["A", "B", "C"]);
         assert_eq!(read.questions[1].recommended.as_deref(), Some("C"));
         assert_eq!(read.skipped, ["3. A question with no options."]);
+        assert_eq!(numbers_of(&read), [Some(1), Some(2)]);
+        assert_eq!(read.unread, ["3"]);
+    }
+
+    /// #969: the number is the one the memo gives, so a first question with no letters does not shift the others.
+    #[test]
+    fn a_question_has_the_number_the_memo_gives_it() {
+        let read = read_memo(memo("first-unlettered")).unwrap();
+        assert_eq!(numbers_of(&read), [Some(2), Some(3)]);
+        assert_eq!(read.questions[0].title, "The north bed.");
+        assert_eq!(read.unread, ["1"]);
+        let read = read_memo(memo("three-questions")).unwrap();
+        assert_eq!(numbers_of(&read), [Some(1), Some(2), Some(3)]);
+        assert!(read.unread.is_empty());
+    }
+
+    /// #969: an answer by number is not offered where the number could be taken for another point's, or does not read.
+    #[test]
+    fn a_number_that_two_points_have_or_that_does_not_read_numbers_no_question() {
+        let three = memo("three-questions");
+        for (what, text) in [
+            ("two questions 1", three.replacen("\n2. ", "\n1. ", 1)),
+            (
+                "a point 3 before the questions",
+                three.replacen("\n1. ", "\n**3)** A point.\n1. ", 1),
+            ),
+            ("too long", three.replacen("\n2. ", "\n99999999999. ", 1)),
+            (
+                "not a digit an answer writes",
+                three.replacen("\n2. ", "\n\u{0662}. ", 1),
+            ),
+        ] {
+            let read = read_memo(&text).unwrap();
+            assert_eq!(numbers_of(&read), [None, None, None], "{what}");
+            assert_eq!(read.questions.len(), 3, "{what}");
+        }
+    }
+
+    /// #969: a numbered point that is none of the questions is told in whatever form it is written, the ones the
+    /// prototype does not read included; the point whose options are the question's is not one of them.
+    #[test]
+    fn the_numbered_points_that_are_no_question_are_told() {
+        for (name, unread) in [
+            ("single", &[][..]),
+            ("one-heading", &[]),
+            ("lettered-and-not", &["2"]),
+            ("plain-list", &["1", "2", "3"]),
+            ("bold-headings", &["2", "3"]),
+            ("open-points", &["1", "2"]),
+        ] {
+            assert_eq!(read_memo(memo(name)).unwrap().unread, unread, "{name}");
+        }
+        assert!(
+            read_memo(memo("bold-headings")).unwrap().skipped.is_empty(),
+            "the prototype does not see them"
+        );
+        let single = memo("single");
+        for (line, told) in [
+            ("1) a point", true),
+            ("(1) a point", true),
+            ("- **1.** a point", true),
+            ("### 1. A point", true),
+            ("__1. A point__", true),
+            ("1.5 GB more", false),
+            ("2026) a year", false),
+            ("> 1. a line quoted", false),
+            ("```\n1. a line of code\n```", false),
+            ("a sentence with 1. inside", false),
+        ] {
+            let read = read_memo(&format!("{single}\n\n{line}\n")).unwrap();
+            assert_eq!(!read.unread.is_empty(), told, "{line}");
+        }
+    }
+
+    /// #969: the memo's question has options of its own, and a numbered question has others. The prototype reads the
+    /// first and leaves the second out of what it skipped too; here it is told.
+    #[test]
+    fn a_question_the_prototype_drops_in_silence_is_told() {
+        let text = memo("plain-list").replacen(
+            "  2. six cakes",
+            "  2. More cakes? A) yes \u{b7} B) no; six cakes",
+            1,
+        );
+        let read = read_memo(&text).unwrap();
+        assert_eq!(read.questions.len(), 1);
+        assert_eq!(read.questions[0].options[0].text, "open until one");
+        assert_eq!(read.skipped.len(), 2, "{:?}", read.skipped);
+        assert_eq!(read.unread, ["1", "2", "3"]);
     }
 
     #[test]
@@ -754,14 +966,14 @@ mod tests {
     }
 
     /// The oracle: `corpus/memo/oracle.json` is what the prototype's own `leggi_memo` read on these memos (recorded on
-    /// 2026-12-22 from the dossier's `tools/matrice.py`), question by question and option by option. A memo it refuses
+    /// 2026-12-22 from the dossier's `tools/matrice.py`, #969's on 2026-12-30), question by question and option by option. A memo it refuses
     /// for want of options is, here, a memo with no options.
     #[test]
     fn each_memo_reads_as_the_prototype_reads_it() {
         let oracle: serde_json::Value =
             serde_json::from_str(include_str!("../corpus/memo/oracle.json")).unwrap();
         let oracle = oracle.as_object().unwrap();
-        assert_eq!(oracle.len(), 7);
+        assert_eq!(oracle.len(), 14);
         for (name, expected) in oracle {
             let read = read_memo(memo(name)).unwrap();
             assert_eq!(read.question, expected["question"], "{name}");
