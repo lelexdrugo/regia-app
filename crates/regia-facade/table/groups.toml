@@ -5,7 +5,7 @@
 schema = 1
 
 [groups.reads]
-route = "prototype"
+route = "native"
 
 [groups.writes]
 route = "prototype"
