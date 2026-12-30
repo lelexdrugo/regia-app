@@ -118,6 +118,14 @@
     await refresh();
   }
 
+  /** A stopped session was let go (#992): the state the core answered, then the whole feed, whose journal has it now. */
+  function letGo(status: ControllerStatusView): void {
+    if (feed) {
+      feed = { ...feed, status };
+    }
+    void refresh();
+  }
+
   async function older(): Promise<void> {
     rounds = (rounds ?? PAGE) + PAGE;
     await refresh();
@@ -295,7 +303,7 @@
       {#if feed.warnings}
         <section class="qgroup" aria-labelledby="console-warnings" data-warnings>
           <header class="qgroup-head"><h2 id="console-warnings">{strings.message("brief-controller")}</h2></header>
-          <Controller {strings} controller={feed.warnings} link={false} />
+          <Controller {strings} controller={feed.warnings} link={false} {source} {status} onrelease={letGo} />
         </section>
       {/if}
 

@@ -11,7 +11,8 @@
 // calls it off (#958), one run alone by a button of its own (#960); the owner's actions say what happened, a run called off
 // as called off, and another version's word as it was written (#961); after each button pressed by keys the focus is on a
 // button of the console, and Tab goes on to the others, the new ones too (#961); what is in use says by whom and until when, and the
-// console has none of the words the demo's tour uses for its own steps (#952); each state has its buttons, and an
+// console has none of the words the demo's tour uses for its own steps (#952); a session to resume by hand is let go from the
+// brief and from the console, after reading what happens, and stays let go once the app is opened again (#992); each state has its buttons, and an
 // action goes through the system's window, whose no starts nothing; hostile text stays text. Each check has its
 // negative control: the same check on a page that must fail it.
 import { readFileSync } from "node:fs";
@@ -351,7 +352,8 @@ const pressedOnes = new Set();
  * does: while the console waits it stays there, and the second press does nothing. Once `until` holds, what is wrong with
  * the place of the focus. */
 async function pressByKeys(page, selector, key, until) {
-  for (const name of await page.evaluate(`[...document.querySelectorAll("[data-console] button")].map(${NAMED})`)) met.add(name);
+  // The buttons of a stopped session are pressed by `lettingGo`.
+  for (const name of await page.evaluate(`[...document.querySelectorAll("[data-console] button")].filter((button) => !button.closest("[data-stopped]")).map(${NAMED})`)) met.add(name);
   await page.evaluate(`document.querySelector("[data-console] h1").focus()`);
   const there = `document.activeElement.matches(${JSON.stringify(`[data-console] ${selector}`)})`;
   for (let tabs = 0; tabs < 200 && !(await page.evaluate(there)); tabs++) await page.press("Tab");
@@ -393,6 +395,95 @@ async function click(page, action, until) {
 }
 
 const stateIs = (state) => `document.querySelector("[data-console] .qgroup-head [data-state]")?.dataset.state === ${JSON.stringify(state)}`;
+
+/** The sessions to resume by hand, on the brief or on the console (#992): the buttons of each, whether it was let go, what
+ * it says, and what has the focus in it. */
+const STOPPED = `[...document.querySelectorAll("[data-stopped]")].map((row) => {
+  const text = (node) => node.textContent.replace(/\\s+/g, " ").trim();
+  return {
+    session: row.dataset.stopped,
+    gone: row.dataset.released === "true",
+    buttons: [...row.querySelectorAll("button")].map(text),
+    text: text(row),
+    focus: row.contains(document.activeElement) ? text(document.activeElement) : null,
+  };
+})`;
+
+/** #992: the way out beside a stopped session, by keys, on the two screens and in both languages. */
+async function lettingGo({ ui, page, read, check, control, journal }) {
+  const rows = () => page.evaluate(STOPPED);
+  const asked = () => page.evaluate("window.harnessLetGo");
+  const until = (expression) => page.waitFor(expression, 3000).then(() => sleep(40), () => {});
+  const lacks = (row, sentence) => (row?.text.includes(sentence) ? [] : [`does not say "${sentence}"`]);
+  for (const language of ["en", "it"]) {
+    const say = speaker(ui, language);
+    const [button, confirm, cancel, failed] = ["", "-confirm", "-cancel", "-failed"].map((end) => say(`brief-controller-release${end}`));
+    const what = (others) => say("brief-controller-release-what", { others });
+    const gone = (state) => say("brief-controller-released", { state });
+    for (const screen of ["brief", "console"]) {
+      const name = `${language}, ${screen}`;
+      const route = (more) => `#/${screen}?data=demo&lang=${language}${more}`;
+      const opened = async (more) => {
+        await read(route(more));
+        await until(`document.querySelector("[data-stopped] :is(button, [data-gone])") !== null`);
+      };
+      await opened("&delay=120");
+      const [before] = await rows();
+      await page.evaluate(`document.querySelector("[data-stopped] button")?.focus()`);
+      await page.press("Enter");
+      const [asking] = await rows();
+      await page.press("Tab");
+      await page.press("Tab");
+      await page.press("Enter");
+      const [left] = await rows();
+      check(`${name}: a stopped session has its button, which says what happens before the confirmation; cancelled, nothing changes`, [
+        ...same(before?.buttons, [button], "buttons"),
+        ...lacks(asking, what("no")),
+        ...same(asking?.buttons, [button, confirm, cancel], "asking"),
+        ...same(left, { ...before, focus: button }, "cancelled"),
+        ...same(await asked(), [], "asked"),
+      ]);
+      await page.press("Enter");
+      await page.press("Tab");
+      await page.press("Enter");
+      await page.press("Enter");
+      await until(`document.querySelector("[data-gone]") !== null`);
+      const [after] = await rows();
+      check(`${name}: confirmed by keys, twice in a row, it is asked once, and stays in the list without the button, the focus on what comes of it`, [
+        ...same(await asked(), [before?.session], "asked"),
+        ...same([after?.gone, after?.buttons, after?.focus], [true, [], gone("on")], "after"),
+      ]);
+      if (screen === "console") {
+        await until(`document.querySelectorAll("[data-console] li[data-by=you]").length === ${journal + 1}`);
+        const mine = (await page.evaluate(READ)).entries.filter((entry) => entry.by === "you");
+        const told = (entry) => [say("console-journal", { action: "release_session" }), before?.session].flatMap((part) => lacks(entry, part));
+        check(`${name}: the log has the gesture, with the session`, [...same(mine.length, journal + 1, "the owner's actions"), ...told(mine[0])]);
+        control(`${name}: the action before it taken for it`, told(mine[1]));
+      }
+      for (const [state, says] of [["on", "on"], ["blocked", "on"], ["off", "off"], ["failed", "off"], ["paused", "paused"]]) {
+        await opened(`&letgo=1&controller=${state}`);
+        const [again] = await rows();
+        check(`${name}: opened again with the controller ${state}, it is still let go, and says from when`, [...same(again?.buttons, [], "buttons"), ...lacks(again, gone(says))]);
+        control(`${name}: with the controller ${state}, the sentence of another state`, lacks(again, gone(says === "on" ? "off" : "on")));
+      }
+      control(`${name}: a session let go taken for one to decide on`, same((await rows())[0]?.buttons, [button], "buttons"));
+      await opened("&letgo=refused");
+      await page.evaluate(`document.querySelector("[data-stopped] button")?.click()`);
+      await until(`document.querySelectorAll("[data-stopped] button").length === 3`);
+      await page.evaluate(`document.querySelectorAll("[data-stopped] button")[1]?.click()`);
+      await until(`document.querySelector("[data-stopped] [data-raw].warning, [data-stopped] .warning") !== null`);
+      const [no] = await rows();
+      check(`${name}: refused, it says that nothing changed and why, and can be asked again`, [...lacks(no, failed), ...lacks(no, "the disk is full"), ...same([no?.gone, no?.buttons.length], [false, 3], "after")]);
+    }
+    await read(`#/brief?data=worst&lang=${language}`);
+    await until(`document.querySelector("[data-stopped] button") !== null`);
+    await page.evaluate(`document.querySelector("[data-stopped] button")?.click()`);
+    await until(`document.querySelectorAll("[data-stopped] button").length === 3`);
+    const worst = await rows();
+    check(`${language}, worst: beside another one it says that the controller still waits, and one without an id has no button`, [...lacks(worst[0], what("yes")), ...same(worst[1]?.buttons, [], "buttons")]);
+    control(`${language}, worst: the sentence of the only one`, lacks(worst[0], what("no")));
+  }
+}
 
 export const console_ = {
   browser: true,
@@ -679,6 +770,8 @@ export const console_ = {
       ...(journal.at(-1)?.text.includes(en["console-journal-consent"]) ? [] : ["the first start does not carry the consent"]),
       ...(yes.all.includes(en["console-consent-missing"]) ? ["the consent is still missing"] : []),
     ]);
+
+    await lettingGo({ ui, page, read, check, control, journal: demo.journal.length });
 
     // Hostile text stays text: on screen as written, nothing run, no element from it.
     const hostile = fixtures.worst.journal.find((action) => action.detail?.includes("<script>"))?.detail ?? "";

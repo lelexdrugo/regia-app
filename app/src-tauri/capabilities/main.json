@@ -16,6 +16,7 @@
     "allow-set-settings",
     "allow-get-controller-status",
     "allow-set-controller-state",
+    "allow-release-session",
     "allow-get-console-feed",
     "allow-get-task",
     "allow-decide-gate",

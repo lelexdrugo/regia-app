@@ -1699,3 +1699,44 @@ fn actions_at_the_same_moment_keep_one_resident_and_one_line_each() {
     assert_eq!(stand.holder(), None);
     assert_eq!(host.status().state, State::Off);
 }
+
+/// #992: the whole gesture on the app's own controller. A step that a usage limit stopped, and that the controller does
+/// not resume by itself, holds every round though a task is ready; once the owner lets it go, an agent starts on that
+/// task. The journal has the gesture once, with the session and its project, and nothing of a session that is not there.
+#[test]
+fn a_session_let_go_starts_the_work_that_waited() {
+    let stand = Arc::new(Stand::new("let-go"));
+    let an_hour_ago = jiff::Timestamp::now().as_second() as f64 - 3600.0;
+    rt::stop_a_step(&stand.store(), &stand.state(), "beta", "s-one", an_hour_ago).unwrap();
+    stand.work.store(true, Ordering::SeqCst);
+    let host = stand.host();
+    turn_on(&host).unwrap();
+    assert!(wait_rounds(&stand, 4) >= 4);
+    let started = rt::rounds(&stand.state(), 10_000)
+        .iter()
+        .any(|round| !round.launched.is_empty());
+    assert!(!started, "a task is ready, and nobody let the session go");
+
+    assert_eq!(
+        host.release_session("s-two"),
+        Err(rt::NotReleased::NotListed)
+    );
+    host.release_session("s-one").unwrap();
+    let launch = stand
+        .first_launch()
+        .expect("the next round starts an agent");
+    assert_eq!(launch.project.as_deref(), Some(PROJECT));
+
+    host.stop().unwrap();
+    assert!(host.idle(Duration::from_secs(5)));
+    let told: Vec<_> = host
+        .journal()
+        .into_iter()
+        .filter(|entry| entry.action == Word::Known(Action::ReleaseSession))
+        .map(|entry| (entry.outcome, entry.detail))
+        .collect();
+    assert_eq!(
+        told,
+        [(Word::Known(Outcome::Done), Some("beta · s-one".to_owned()))]
+    );
+}

@@ -118,6 +118,19 @@ brief-controller-budget = { $rounds ->
 brief-controller-budget-since = Sconosciuto dal { $when }.
 brief-controller-open = Da aprire a mano, oggi:
 brief-controller-resume = Fermata, da riprendere a mano:
+brief-controller-release = Non la riprendo
+brief-controller-release-what = { $others ->
+        [no] Dal prossimo giro il controller smette di aspettarla e torna a far partire agenti.
+       *[yes] Dal prossimo giro il controller smette di aspettarla, ma resta fermo finché in questo elenco ce n'è un'altra.
+    } La chat resta dov'è e non si cancella niente. Se la riapri e si ferma per un nuovo limite, la ritrovi qui.
+brief-controller-release-confirm = Conferma: non la riprendo
+brief-controller-release-cancel = Annulla
+brief-controller-release-failed = Non è cambiato niente:
+brief-controller-released = { $state ->
+        [off] Hai detto che non la riprendi. Il controller è fermo: quando lo riaccendi, non la aspetta più.
+        [paused] Hai detto che non la riprendi. Il controller è in pausa: quando lo fai ripartire, non la aspetta più.
+       *[on] Hai detto che non la riprendi: dal prossimo giro il controller non la aspetta più.
+    }
 brief-controller-held-next = { $dated ->
         [no] La chat di prima è ancora aperta: manca il suo file di chiusura.
        *[yes] La chat di prima ({ $when }) è ancora aperta: manca il suo file di chiusura.

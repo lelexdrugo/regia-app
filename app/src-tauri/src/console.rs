@@ -1,5 +1,5 @@
-//! The console's commands (#481, threat model §3.4): `get_controller_status`, `set_controller_state` and
-//! `get_console_feed`, and the feed they read. The fast reads (the log, the state file, the registry, the locks)
+//! The console's commands (#481, threat model §3.4): `get_controller_status`, `set_controller_state`,
+//! `get_console_feed` and `release_session` (#992), and the feed they read. The fast reads (the log, the state file, the registry, the locks)
 //! run at each call; the slow ones (the budget, which may ask an endpoint, and the dossiers, which read the tracker
 //! and run git) run off the call, at most every few minutes, and the feed shows the last ones.
 
@@ -261,6 +261,11 @@ pub fn status_view(host: &ControllerHost, status: &Status) -> ControllerStatusVi
         minutes: controller::minutes(),
         agent: status.agent.as_ref().map(agent_view),
         next_agent: next_agent.as_ref().map(agent_view),
+        released: host
+            .folder()
+            .ok()
+            .map(|folder| rt::released(&folder))
+            .filter(|sessions| !sessions.is_empty()),
     }
 }
 
@@ -360,6 +365,7 @@ fn journal_view(entry: &controller::Entry) -> JournalView {
                 Action::Round => JournalAction::Round,
                 Action::CancelRound => JournalAction::CancelRound,
                 Action::Quit => JournalAction::Quit,
+                Action::ReleaseSession => JournalAction::ReleaseSession,
             },
             None,
         ),
@@ -703,6 +709,34 @@ pub fn set_controller_state<R: Runtime>(
     }?;
     crate::tray::refresh(&app);
     Ok(status_view(&host, &status))
+}
+
+/// `session` let go for the window: the status after it, or why nothing changed, in the app's language.
+fn let_go(
+    host: &ControllerHost,
+    session: &str,
+    catalog: &Catalog,
+) -> Result<ControllerStatusView, String> {
+    let status = host
+        .release_session(session)
+        .map_err(|refused| match refused {
+            rt::NotReleased::NotListed => catalog.message("console-release-not-listed"),
+            rt::NotReleased::NotWritten(error) => error,
+        })?;
+    Ok(status_view(host, &status))
+}
+
+/// «I won't resume it» (#992), for a session the controller left to resume by hand and for nothing else: from its next
+/// round the controller stops waiting for it, and starts agents again. No native question: it turns nothing on, ends no
+/// chat and deletes nothing, and the window says what it does before the owner confirms. Off the main thread: it reads
+/// and writes the disk.
+#[tauri::command(async)]
+pub fn release_session(
+    host: State<'_, ControllerHost>,
+    store: State<'_, Store>,
+    session: String,
+) -> Result<ControllerStatusView, String> {
+    let_go(&host, &session, &Catalog::new(store.load().speaks()))
 }
 
 /// Off the main thread: the first read of the log and the registry takes a moment.

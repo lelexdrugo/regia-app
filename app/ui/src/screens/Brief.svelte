@@ -20,6 +20,7 @@
   import type { BriefView, DossierView, MachineSectionsView, OutsideTrackerView } from "../lib/bindings";
   import { clock, day, finding, groups, type MachineMarker, type Marker, problem, type Ranked } from "../lib/brief";
   import { pending, queue } from "../lib/daily.svelte";
+  import type { ConsoleSource } from "../lib/console";
   import type { Decisions, Done, Reading } from "../lib/decisions.svelte";
   import type { Catalog } from "../lib/i18n";
   import Controller from "./brief/Controller.svelte";
@@ -33,6 +34,8 @@
     load: () => Promise<BriefView>;
     /** The second phase (#450): the sections of this machine that take long, asked once the queue is drawn. */
     loadMachine: () => Promise<MachineSectionsView>;
+    /** The controller's state, and what lets go of a session to resume by hand (#992). */
+    consoleSource: ConsoleSource;
     /** The decisions (#477): what they hold is out of the queue of this read (#968), and they fill «Done today». */
     decisions: Decisions;
     /** The task whose memo is open (`#/brief/<n>`), or none for the queue. */
@@ -47,7 +50,7 @@
     onsettled?: () => void;
   }
 
-  let { strings, load, loadMachine, decisions, task = null, fieldsFirst = false, stay = false, onsettled }: Props = $props();
+  let { strings, load, loadMachine, consoleSource, decisions, task = null, fieldsFirst = false, stay = false, onsettled }: Props = $props();
 
   type State = { kind: "loading" } | { kind: "ready"; brief: BriefView; read: Date; began: number } | { kind: "failed"; reason: string };
   let view: State = $state({ kind: "loading" });
@@ -308,7 +311,7 @@
       {#if brief.controller}
         <section class="qgroup">
           <header class="qgroup-head"><h2>{strings.message("brief-controller")}</h2></header>
-          <Controller {strings} controller={brief.controller} />
+          <Controller {strings} controller={brief.controller} source={consoleSource} />
         </section>
       {/if}
       {#if brief.graph || brief.due_ignored.length > 0}

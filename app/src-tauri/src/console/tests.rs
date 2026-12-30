@@ -758,3 +758,58 @@ fn the_views_say_surface_and_service() {
         "the fixture still has launches to look at"
     );
 }
+
+/// #992, acceptances 3 and 4: a session to resume by hand is let go, the app is closed and opened again before the
+/// controller's next round, and the console still has it in the list, among the ones let go, with the owner's action in
+/// the journal. The next round takes it out. A session that is not in the list changes nothing, and the answer says so
+/// in the app's language.
+#[test]
+fn a_session_let_go_stays_so_across_a_restart_until_the_next_round() {
+    let catalog = Catalog::new(regia_i18n::Language::En);
+    let stand = Arc::new(Stand::new("console-let-go-restart"));
+    let an_hour_ago = jiff::Timestamp::now().as_second() as f64 - 3600.0;
+    rt::stop_a_step(&stand.store(), &stand.state(), "beta", "s-one", an_hour_ago).unwrap();
+    let a_round = |host: &ControllerHost| {
+        host.round(Answer::new(true).as_ref(), &catalog).unwrap();
+        assert!(host.idle(Duration::from_secs(5)));
+    };
+    let shown = |host: &ControllerHost| {
+        let feed = feed(host, &quiet(), None, &noon(), &[]).unwrap();
+        let listed: Vec<Option<String>> = feed
+            .warnings
+            .map(|warnings| warnings.to_resume)
+            .unwrap_or_default()
+            .into_iter()
+            .map(|stopped| stopped.session)
+            .collect();
+        let told = feed
+            .journal
+            .into_iter()
+            .filter(|entry| entry.action == JournalAction::ReleaseSession)
+            .map(|entry| (entry.outcome, entry.detail.unwrap_or_default()))
+            .collect::<Vec<_>>();
+        (listed, feed.status.released, told)
+    };
+    let one = || vec![Some("s-one".to_owned())];
+
+    let host = stand.host();
+    a_round(&host);
+    assert_eq!(shown(&host), (one(), None, vec![]));
+    for wrong in ["", "*", "s-two"] {
+        assert_eq!(
+            let_go(&host, wrong, &catalog),
+            Err(catalog.message("console-release-not-listed")),
+            "{wrong:?}"
+        );
+    }
+    assert_eq!(shown(&host), (one(), None, vec![]), "nothing changed");
+    let released = Some(vec!["s-one".to_owned()]);
+    assert_eq!(let_go(&host, "s-one", &catalog).unwrap().released, released);
+    drop(host);
+
+    let again = stand.host();
+    let told = vec![(JournalOutcome::Done, "beta · s-one".to_owned())];
+    assert_eq!(shown(&again), (one(), released, told.clone()));
+    a_round(&again);
+    assert_eq!(shown(&again), (vec![], None, told), "the round applied it");
+}

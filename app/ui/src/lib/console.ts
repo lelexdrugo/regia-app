@@ -11,6 +11,11 @@ export interface ConsoleSource {
   feed: (rounds: number | null) => Promise<ConsoleFeedView>;
   /** An action of the owner: starting, resuming and one round ask the system's own confirmation first. */
   act: (action: ControllerAction) => Promise<ControllerStatusView>;
+  /** The controller's state alone, for a screen without the feed. */
+  status: () => Promise<ControllerStatusView>;
+  /** The owner won't resume a session the controller left to resume by hand, by its id (#992). The answer is the state
+   * after it; rejects with the reason, as text. */
+  release: (session: string) => Promise<ControllerStatusView>;
 }
 
 /** How often the console reads again while it is shown. */

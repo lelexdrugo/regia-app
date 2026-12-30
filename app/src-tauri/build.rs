@@ -10,7 +10,7 @@ use tauri_build::{AppManifest, Attributes};
 #[rustfmt::skip]
 const COMMANDS: &[&str] = &[
     "get_app_info", "check_for_update", "install_update", "get_brief", "list_projects", "get_timeline", "get_snapshot", "get_story", "get_settings",
-    "set_settings", "get_controller_status", "set_controller_state", "get_console_feed", "get_task", "decide_gate", "defer_gate",
+    "set_settings", "get_controller_status", "set_controller_state", "release_session", "get_console_feed", "get_task", "decide_gate", "defer_gate",
     "copy_context_pack", "get_daily", "close_daily", "get_machine_sections", "leave_idea", "get_session", "open_session",
     "get_session_transcript", "stop_session", "list_sessions", "get_levers", "get_project_levers", "set_project_levers",
     "set_budget_levers", "get_dailies_schedule", "set_dailies_schedule", "start_dailies",

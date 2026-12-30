@@ -21,7 +21,7 @@ const CSP: &str = "default-src 'none'; script-src 'self'; style-src 'self'; img-
 /// (#479), with its row there. `get_machine_sections` is the brief's second phase (#450), with its row there.
 /// `get_story` is the story as text, the document of `moviola export`, with its row there. `run_first_project_step` makes
 /// the first project (#846), and its row is to add.
-const COMMANDS_OF_THE_MODEL: [&str; 44] = [
+const COMMANDS_OF_THE_MODEL: [&str; 45] = [
     "get_app_info",
     "get_setup_status",
     "get_brief",
@@ -51,6 +51,7 @@ const COMMANDS_OF_THE_MODEL: [&str; 44] = [
     "get_session",
     "stop_session",
     "set_controller_state",
+    "release_session",
     "check_for_update",
     "install_update",
     "export_diagnostics",
