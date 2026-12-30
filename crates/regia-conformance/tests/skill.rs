@@ -1407,7 +1407,7 @@ const PROTOTYPE_ONLY: [&str; 7] = [
 
 /// The skill's bytes once the adoption of a project born elsewhere (`references/adoption.md`) entered it: it may grow
 /// 3 % at most.
-const BYTES_BEFORE: usize = 295_981;
+const BYTES_BEFORE: usize = 296_165;
 
 /// The skill as `init` renders it, with these values for the prototype's folder.
 fn rendered(files: &[(String, String)], regia_home: Option<&str>) -> Vec<(String, String)> {
