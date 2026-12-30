@@ -60,7 +60,7 @@ pub(crate) fn read(now: Timestamp) -> DailyRead {
     DailyRead {
         brief,
         opened: now,
-        home: Some(PathBuf::from("home")),
+        home: Some(NotesHome::Prototype(PathBuf::from("home"))),
         last_note: None,
         since: Vec::new(),
         stories: Vec::new(),
@@ -73,24 +73,52 @@ pub(crate) fn read(now: Timestamp) -> DailyRead {
 }
 
 /// A source of paper: the dailies of [`read`], and a home that keeps the notes it is given.
-#[derive(Default)]
 pub(crate) struct Notes {
     pub(crate) reads: AtomicUsize,
+    /// The folder of the notes the next read finds.
+    pub(crate) home: Mutex<Option<PathBuf>>,
     pub(crate) written: Mutex<Vec<(String, String)>>,
+    /// The folder each note was written in.
+    pub(crate) written_in: Mutex<Vec<PathBuf>>,
     /// A note of that minute is there already.
     pub(crate) there: AtomicBool,
+}
+
+impl Default for Notes {
+    fn default() -> Notes {
+        Notes {
+            reads: AtomicUsize::default(),
+            home: Mutex::new(Some(PathBuf::from("home"))),
+            written: Mutex::default(),
+            written_in: Mutex::default(),
+            there: AtomicBool::default(),
+        }
+    }
 }
 
 impl Source for Notes {
     fn read(&self, now: Timestamp) -> Result<DailyRead, BriefError> {
         self.reads.fetch_add(1, Ordering::SeqCst);
-        Ok(read(now))
+        Ok(DailyRead {
+            home: self.home.lock().unwrap().clone().map(NotesHome::Desk),
+            ..read(now)
+        })
     }
 
-    fn write(&self, name: &str, text: &str) -> Result<DossierSync, CloseError> {
+    fn write(
+        &self,
+        home: Option<&NotesHome>,
+        name: &str,
+        text: &str,
+    ) -> Result<DossierSync, CloseError> {
+        let home = home.ok_or(CloseError::NoHome)?;
         if self.there.load(Ordering::SeqCst) {
             return Err(CloseError::Exists(name.to_owned()));
         }
+        self.written_in
+            .lock()
+            .unwrap()
+            .push(home.folder().to_path_buf());
         self.written
             .lock()
             .unwrap()
@@ -394,6 +422,59 @@ fn a_note_already_there_closes_the_dailies_and_is_not_written_over() {
     assert!(notes.written.lock().unwrap().is_empty());
     dailies.open(&quiet()).unwrap();
     assert_eq!(notes.reads.load(Ordering::SeqCst), 2, "read anew");
+}
+
+/// #975: the note goes in the folder the dailies found when they opened, where their story started from, whatever this
+/// computer would answer when they close.
+#[test]
+fn the_note_goes_in_the_folder_the_dailies_found_when_they_opened() {
+    let notes = Arc::new(Notes::default());
+    *notes.home.lock().unwrap() = Some(PathBuf::from("desk"));
+    let dailies = dailies(&notes, &Arc::new(Mutex::new(opened())));
+    assert!(dailies.open(&quiet()).unwrap().home);
+    *notes.home.lock().unwrap() = Some(PathBuf::from("elsewhere"));
+    dailies
+        .close(&decisions("daily-folder", &[]), &[], &[])
+        .unwrap();
+    assert_eq!(*notes.written_in.lock().unwrap(), [PathBuf::from("desk")]);
+}
+
+/// #975: with no folder for their note the dailies do not close and nothing is written; once the desk is made, as the
+/// screen says to do, the same dailies opened again find its folder, and their note has the answers given before it.
+#[test]
+fn dailies_with_no_folder_for_their_note_find_the_desk_made_since() {
+    let notes = Arc::new(Notes::default());
+    *notes.home.lock().unwrap() = None;
+    let clock = Arc::new(Mutex::new(opened()));
+    let dailies = dailies(&notes, &clock);
+    let answer = line(
+        2,
+        60,
+        GateDecision::Answer,
+        Some("B"),
+        DecidedOutcome::Written,
+        Some(StatusView::Approved),
+        None,
+    );
+    let decisions = decisions("daily-no-folder", &[answer]);
+    let first = dailies.open(&quiet()).unwrap();
+    assert!(!first.home);
+    let refused = dailies.close(&decisions, &[], &[]).unwrap_err();
+    assert_eq!(refused, CloseError::NoHome.to_string());
+    assert!(notes.written.lock().unwrap().is_empty());
+    *clock.lock().unwrap() = opened() + SignedDuration::from_mins(20);
+    *notes.home.lock().unwrap() = Some(PathBuf::from("desk"));
+    let again = dailies.open(&quiet()).unwrap();
+    assert!(again.home);
+    assert_eq!((again.opened, again.note), (first.opened, first.note));
+    let closed = dailies.close(&decisions, &[], &[]).unwrap();
+    let sixty = lines_of(&closed.text, "- #60 ");
+    assert!(
+        sixty.len() == 1 && sixty[0].contains(" → B; "),
+        "{}",
+        closed.text
+    );
+    assert_eq!(*notes.written_in.lock().unwrap(), [PathBuf::from("desk")]);
 }
 
 #[test]
