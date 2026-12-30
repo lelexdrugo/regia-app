@@ -151,10 +151,10 @@ It is a **principle to apply with judgment, not a mechanical rule.** The session
 
 ## 7. Work done outside
 
-The work done by hand continues, and the regia reconciles it by reading the new commits of the products. **A commit made by hand never closes a task**, because a task closed that way would have neither Acceptance nor report. It produces an observation or a Proposal: «superseded?», or a check.
+The work done by hand continues, and the regia reconciles it by reading the new commits of the products. **A commit made by hand never closes a task**, because a task closed that way would have neither Acceptance nor report. It produces an observation, a Proposal («superseded?») or a check.
 
 **The project's file.** `.regia/lavoro-fuori.json`, versioned in the dossier, says which branches of each product are followed and up to which commit each was seen: the cursor. A dossier that has it is an adopted project. The session writes it at its closing (§3), in two moves:
-1. The branches: each product's reference and integration branch (§3 point 2), from the `rev` of the inventory's last round, so that the first step sees what was done since. The name is the local one (`main`), which also has the commits not pushed yet, or `origin/main` if there is no local one. For each branch, only with the prototype (SKILL §5), from `<prototype>`: `python tools/lavoro_fuori.py avvia --cartella <dossier> --prodotto <owner>/<repo> --ramo <branch> --da <rev> [--sede radice/<path>]`, the last option for a clone that is not next to the dossier.
+1. The branches: each product's reference and integration branch (§3 point 2), from the `rev` of the inventory's last round, so that the first step sees what was done since. The name is the local one (`main`), which also has the unpushed commits, or else `origin/main`. For each branch, only with the prototype (SKILL §5), from `<prototype>`: `python tools/lavoro_fuori.py avvia --cartella <dossier> --prodotto <owner>/<repo> --ramo <branch> --da <rev> [--sede radice/<path>]` (the last option if the clone is not next to the dossier).
 2. By hand, in the same file: `registri`, the files the project updates as it goes (§3 point 7), and `piano`, the plan file that acts as the spec (§3 point 6), if there is one.
 
 ```json
@@ -166,9 +166,9 @@ The work done by hand continues, and the regia reconciles it by reading the new 
             "fatta": "^- \\[x\\]", "task": "tasks#(\\d+)", "validazione": ["Phase 3"]}}]}
 ```
 
-`fase`, `fatta` and `task` are regular expressions: the line that opens a phase, with its name in parentheses; the mark of a phase done; how the file cites the task, with its number in parentheses. `fatta` and `task` are looked for on the phase's line, or up to the next phase with `"ambito": "blocco"`. `validazione` lists the phases whose exit is a validation by the owner. A phase without a #N is not compared: the step that reads the report of the task of §4, which writes the numbers, checks that `task` recognises them.
+`fase`, `fatta` and `task` are regular expressions: the line that opens a phase, with its name in parentheses; the mark of a phase done; the task cited, with its number in parentheses. The last two are looked for on the phase's line, or up to the next phase with `"ambito": "blocco"`. `validazione` lists the phases whose exit is a validation by the owner. A phase without a #N is not compared: once the task of §4 has written the numbers, check that `task` recognises them.
 
-**Whose a commit is.** It is the regia's if its message ends with the line `Regia-Task: <N>` (protocol §2 point 3 bis), if its full sha is in a report's `branch:`, or if it touches only `.regia/` in a product that is also the dossier. Every other one is by hand, merges included. If you know that one listed as by hand is the regia's (a PR merged from its page, a forgotten line), the observation says so.
+**Whose a commit is.** It is the regia's if its message ends with the line `Regia-Task: <N>` (protocol §2 point 3 bis), if its full sha is in the `branch:` of the reports of one task only, or if it touches only `.regia/` in a product that is also the dossier. Every other one is by hand, merges included. If one of them is the regia's (a PR merged from its page, a forgotten line), the observation says so.
 
 **At every step** (protocol §1.1 point 4). Save the output of `regia task list --project <id> --include-closed --json` in a file, `<states>`. Then, only with the prototype (SKILL §5), from `<prototype>`:
 
@@ -177,25 +177,25 @@ python tools/lavoro_fuori.py osserva --cartella <dossier> --stati <states> --jso
 python tools/lavoro_fuori.py avanza --cartella <dossier> --da <seen>
 ```
 
-`<states>` and `<seen>` are in `<runtime>`, never in git: they hold the machine's paths and the commits' titles. With rules on personal data (§8), `osserva --senza-testi` leaves out the titles and the registers' lines. If `osserva` returns 3, it looked only in part (no network, a missing clone): what it shows holds, and the brief says what was not looked at. If it returns 2, the command or a file is wrong and nothing was looked at.
+`<states>` and `<seen>` are in `<runtime>`, never in git: they hold the machine's paths and the commits' titles. With rules on personal data (§8), `osserva --senza-testi` leaves out the titles and the registers' lines: read those in the product. If `osserva` returns 3, it looked only in part (no network, a register not found): what it shows holds, the brief says what is missing, and a register is read before `avanza`, which would skip it. If it returns 2, the command or a file is wrong and nothing was looked at.
 
 Between the two commands treat **every** entry:
 
 | What it shows | What the step does |
 |---|---|
-| Commits by hand | An observation for each piece of work: a dated line in `decisioni.md` with product, shas, what changed and the #N it concerns. If the work seems to do what an open task asks, also a Proposal «superseded?» that blocks that task (protocol §1.2 point 7), or a check: a task that runs that Acceptance on the new state |
-| Lines added to a register | A decision goes into «Ereditate» (§5), a next step into Inbox. Against a decision in force or the Mandate: a Proposal |
+| Commits by hand | An observation for each piece of work: a dated line in `decisioni.md` with product, shas, what changed and the #N it concerns. If the work seems to do what an open task asks, also a check, that is, a task that runs that Acceptance on the new state; if there is something to choose, a Proposal «superseded?» that blocks that task (protocol §1.2 point 7) |
+| Lines added to a register | A decision becomes a dated entry in `decisioni.md` (§5, «New decisions»), a next step an idea in Inbox. Against a decision in force or the Mandate: a Proposal |
 | Uncommitted files | No worker gets them (protocol §1.3, «Files with changes made by hand»), and you do not commit, move or restore them |
 | A branch nobody follows | An observation; if the work continues there, a Proposal to follow it |
 | A remote ahead, different or gone | The brief says so: its commits are not seen until the clone is updated (protocol §1.3, «Integration», point 5) |
 | A phase done in the file, open in the tracker | The tracker is authoritative (§4) and the task stays open: a Proposal or a check, as for the commits. If only the owner's validation is missing, a comment on the task that carries the exit ✋ |
-| A phase done in the tracker, open in the file | A task with the file in its Ownership aligns it (§4) |
+| A phase done in the tracker, open in the file | A task with the file in its Ownership aligns it; if the phase waits for the owner's validation, only the task of its exit ✋ (§4) |
 
-`avanza` comes last: it moves the cursors, and `.regia/lavoro-fuori.json` goes among the files of `step finish --file`. After it, commits, registers' lines and new branches do not come back. Uncommitted files, remotes and phases come back as long as they last: what already has a line or an open issue is not written again.
+`avanza` comes last: it moves the cursors, and `.regia/lavoro-fuori.json` goes among the files of `step finish --file`. After it, what was new on the branches it moved does not come back. Uncommitted files, remotes and phases come back as long as they last: do not write again what has a line or an open issue.
 
 A commit by hand does not wake the controller: the first step that starts for another reason sees it.
 
-**Without the prototype** the same is done by hand, and so is the file. For each followed branch `git -C <clone> log <cursor>..<branch>`, where `<cursor>` is its `visto`; in each worktree of `git -C <clone> worktree list`, `git -C <worktree> status --porcelain`; then the plan file against the tracker. When every entry is treated, `visto` takes the full sha of the last commit read.
+**Without the prototype** do the same by hand, the file too. For each followed branch note the full sha of its tip, `<tip>`, then `git -C <clone> log -p <cursor>..<tip>`, where `<cursor>` is its `visto`: the diffs show the registers' lines. In each worktree of `git -C <clone> worktree list`, `git -C <worktree> status --porcelain`. The other branches and the remote as in §1, «Where to start from», points 1 and 4; then the plan file against the tracker. When every entry is treated, `visto` takes `<tip>`.
 
 ## 8. Personal data
 
