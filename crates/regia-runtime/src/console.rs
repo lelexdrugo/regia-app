@@ -1227,13 +1227,34 @@ pub fn locks(store: &Store, projects: &BTreeSet<String>) -> Result<Vec<LockRow>,
     Ok(rows)
 }
 
-/// The holder of the controller's lock, when one holds it and it has not expired.
+/// Who holds the controller's lock, as far as the state says now.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ControllerHolder {
+    /// A lock that has not expired, and its holder when the row names one.
+    Held(Option<String>),
+    /// Nobody holds it, or its holder let it expire.
+    Free,
+    /// The state did not say: another program holds it, or it does not read. That is not a free lock (#980).
+    Unknown,
+}
+
+/// The holder of the controller's lock. In a state another program holds, the lock the last write left names its holder
+/// all the same; when it names none, that program may be taking it now, and nobody knows.
 #[must_use]
-pub fn controller_holder(store: &Store) -> Option<String> {
-    let status = store.lock_status(&reserved().ok()?).ok()?;
+pub fn controller_holder(store: &Store) -> ControllerHolder {
+    let Ok(lock) = reserved() else {
+        return ControllerHolder::Unknown;
+    };
+    let status = match store.lock_status(&lock) {
+        Ok(LockStatus::Contended) | Err(_) => match store.last_lock(&lock) {
+            Ok(held @ LockStatus::Held(_)) => held,
+            _ => return ControllerHolder::Unknown,
+        },
+        Ok(status) => status,
+    };
     match status {
-        LockStatus::Held(view) => view.holder().map(str::to_owned),
-        _ => None,
+        LockStatus::Held(view) => ControllerHolder::Held(view.holder().map(str::to_owned)),
+        _ => ControllerHolder::Free,
     }
 }
 
@@ -1421,6 +1442,31 @@ pub fn hold_controller_lock(store: &Store, holder: &str, take: bool) -> Result<b
     outcome
         .map(|outcome| outcome.is_ok())
         .map_err(|error| error.to_string())
+}
+
+/// Holds the state for as long as `meanwhile` runs, as the transaction of another program does: for a test.
+///
+/// # Errors
+///
+/// A state the store cannot use.
+#[doc(hidden)]
+pub fn hold_state(store: &Store, meanwhile: impl FnOnce()) -> Result<(), String> {
+    let text = |error: &dyn std::fmt::Display| error.to_string();
+    let project = ProjectId::new("another").map_err(|error| text(&error))?;
+    let holder = regia_store::Holder::new("another program").map_err(|error| text(&error))?;
+    let name = CursorName::new("another").map_err(|error| text(&error))?;
+    let ttl = regia_store::Ttl::from_secs(600).map_err(|error| text(&error))?;
+    store
+        .acquire_lock(&project, &holder, ttl)
+        .map_err(|error| text(&error))?;
+    store
+        .as_holder(&project, &holder)
+        .write_cursor(&project, &name, |_| {
+            meanwhile();
+            (None, ())
+        })
+        .map(|_| ())
+        .map_err(|error| text(&error))
 }
 
 /// A precheck that answers the same line at every round: idle, nothing new.

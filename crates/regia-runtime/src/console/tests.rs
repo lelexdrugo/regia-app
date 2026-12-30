@@ -584,7 +584,11 @@ fn a_dry_resident_runs_one_round_and_respects_another_holder() {
     );
     assert!(ran[0].launched.is_empty(), "nothing launched");
     let store = Store::at(&folder).unwrap();
-    assert_eq!(controller_holder(&store), None, "released at the exit");
+    assert_eq!(
+        controller_holder(&store),
+        ControllerHolder::Free,
+        "released at the exit"
+    );
     let locks = locks(&store, &BTreeSet::from(["alpha".to_owned()])).unwrap();
     assert_eq!(
         locks
@@ -626,14 +630,40 @@ fn a_dry_resident_runs_one_round_and_respects_another_holder() {
         "no round under another's lock"
     );
     assert_eq!(
-        controller_holder(&store).as_deref(),
-        Some(other.as_str()),
+        controller_holder(&store),
+        ControllerHolder::Held(Some(other.as_str().to_owned())),
         "another's lock is left alone"
     );
     assert!(
         steps(&store).unwrap().is_empty(),
         "a Dry round launches nothing"
     );
+}
+
+/// #980: a state another program holds never reads as one whose lock is free. The lock the last write left names its
+/// holder all the same; without one, or with one that expired, nobody knows until that program lets go.
+#[test]
+fn a_busy_state_never_reads_as_a_free_lock() {
+    let clock = ManualClock::new(WallTime::now(), 1000.0, "rust/test");
+    let store = Store::at(folder("console-busy"))
+        .unwrap()
+        .with_clock(clock.clone())
+        .with_busy_wait(Duration::from_millis(5));
+    let while_held = |expected: ControllerHolder| {
+        hold_state(&store, || assert_eq!(controller_holder(&store), expected)).unwrap();
+    };
+    while_held(ControllerHolder::Unknown);
+    assert_eq!(controller_holder(&store), ControllerHolder::Free);
+
+    let holder = format!("{}-424242-0badc0de", c("reserved_project"));
+    assert!(hold_controller_lock(&store, &holder, true).unwrap());
+    let held = ControllerHolder::Held(Some(holder));
+    while_held(held.clone());
+    assert_eq!(controller_holder(&store), held);
+
+    clock.advance(601.0);
+    while_held(ControllerHolder::Unknown);
+    assert_eq!(controller_holder(&store), ControllerHolder::Free, "expired");
 }
 
 /// An instant the controller keeps as a number of seconds, as the feed writes it: cut to the second, a text as it is,

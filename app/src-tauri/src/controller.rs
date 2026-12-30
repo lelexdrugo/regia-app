@@ -581,8 +581,10 @@ impl Shared {
     fn resident(&self, rounds: u64) -> Result<Made, Ended> {
         let folder = self.engine.folder().map_err(Ended::Failed)?;
         let store = self.engine.store(&folder).map_err(Ended::Failed)?;
-        if let Some(holder) = rt::controller_holder(&store) {
-            return Err(Ended::Another(Some(holder)));
+        // A state that does not say whose the lock is refuses nothing here: the resident asks for the lock itself, and
+        // waits for the answer (#980).
+        if let rt::ControllerHolder::Held(holder) = rt::controller_holder(&store) {
+            return Err(Ended::Another(holder));
         }
         let settings = self.engine.settings().map_err(Ended::Failed)?;
         let stop = Arc::new(AtomicBool::new(false));

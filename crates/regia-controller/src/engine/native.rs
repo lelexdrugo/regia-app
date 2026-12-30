@@ -10,15 +10,19 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::hash::{BuildHasher, Hasher, RandomState};
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Mutex, MutexGuard};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{Arc, Mutex, MutexGuard};
+use std::time::{Duration, Instant};
 
 use regia_core::{
     Registry, Tracker, TrackerBinding, TrackerConfigV1, TrackerLabels, project_entry,
 };
 use regia_github::GhTracker;
 use regia_identity::{config_dir, prototype_env_var, state_dir};
-use regia_store::{CursorName, Fenced, Holder, ProjectId, Store, Ttl, WallTime};
+use regia_store::{
+    Clock, CursorName, Fenced, Holder, LockOutcome, ProjectId, Store, StoreError, Ttl, ViewField,
+    WallTime,
+};
 use serde_json::{Map, Value, json};
 
 use super::words::format as words;
@@ -27,10 +31,14 @@ use super::{
     Signals, StateError, Steps, iso,
 };
 use crate::precheck::{Fault, Verdict, evaluate, live_sources_in};
+use crate::resident::Sleep;
 
 /// How long the controller's lock lasts from a renewal: the prototype's `LOCK_TTL_S`, the TTL both languages
 /// share (ADR 0001 §7). Longer than a precheck and a launch; a tick renews it at each of its launch points.
 pub const LOCK_TTL_S: u64 = 600;
+
+/// The pause before a state that did not answer is asked again.
+pub(crate) const RETRY_PAUSE_S: f64 = 2.0;
 
 /// The precheck of this crate, in this process: the same reads and line as the `precheck` command. The
 /// tick's deadline is checked between the reads of the tracker, and each call to the tracker ends by it, a hung
@@ -212,13 +220,18 @@ fn reserved() -> Result<ProjectId, StateError> {
         .map_err(|error| StateError::Failed(error.to_string()))
 }
 
-/// The lock passed to someone else, or to nobody: `what` was neither read nor written.
-fn lost(what: &str, holder: Option<&Value>) -> StateError {
-    let now = match holder {
+/// Whose the lock is now that it is not this controller's.
+fn whose(holder: Option<&Value>) -> String {
+    match holder {
         Some(Value::String(holder)) => format!("{holder} holds it"),
         Some(other) => format!("{other} holds it"),
         None => "nobody holds it".to_owned(),
-    };
+    }
+}
+
+/// The lock passed to someone else, or to nobody: `what` was neither read nor written.
+fn lost(what: &str, holder: Option<&Value>) -> StateError {
+    let now = whose(holder);
     StateError::LockLost(LockLost(format!(
         "the controller's lock is no longer ours ({now}): {what} is left alone"
     )))
@@ -236,32 +249,154 @@ fn fenced<T>(
     }
 }
 
+/// How a controller waits for a state that does not answer: another program holds the database, or an antivirus its file.
+/// That says nothing of whose the lock is, so the controller does nothing until it knows (#980). It asks again after a
+/// pause until the state answers, a stop is asked, or the tries have failed in a row for as long as the lock lasts: by
+/// then the lock has expired, and nobody renewed it.
+///
+/// The time runs from the first try that failed, not from the last renewal: a machine that wakes up with the lock expired
+/// and its disk busy has as long to find out whose the lock is.
+#[derive(Clone)]
+pub struct Patience {
+    clock: Arc<dyn Clock>,
+    sleep: Arc<dyn Sleep>,
+    stop: Arc<AtomicBool>,
+    lasts: Duration,
+    /// When the first of the tries failing in a row failed: on the controller's clock, and on one that moves even when
+    /// that clock is fixed. Clones share it: the lock and the registry are the same state.
+    failing: Arc<Mutex<Option<(f64, Instant)>>>,
+}
+
+impl std::fmt::Debug for Patience {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Patience")
+            .field("lasts", &self.lasts)
+            .finish_non_exhaustive()
+    }
+}
+
+impl Patience {
+    /// The patience of a controller on `clock`, which pauses with `sleep` and gives up at once when `stop` is set.
+    #[must_use]
+    pub fn new(clock: Arc<dyn Clock>, sleep: Arc<dyn Sleep>, stop: Arc<AtomicBool>) -> Patience {
+        Patience {
+            clock,
+            sleep,
+            stop,
+            lasts: Duration::from_secs(LOCK_TTL_S),
+            failing: Arc::default(),
+        }
+    }
+
+    /// What `ask` answers, asked again while the state does not answer. A lost lock is an answer.
+    ///
+    /// # Errors
+    ///
+    /// The lock is lost; or the state did not answer until a stop was asked, or for as long as the lock lasts.
+    pub fn until_answered<T>(
+        &self,
+        mut ask: impl FnMut() -> Result<T, StateError>,
+    ) -> Result<T, StateError> {
+        loop {
+            let error = match ask() {
+                Err(StateError::Failed(error)) => error,
+                answer => {
+                    if let Ok(mut failing) = self.failing.lock() {
+                        *failing = None;
+                    }
+                    return answer;
+                }
+            };
+            if self.ran_out() {
+                return Err(StateError::Failed(format!(
+                    "the controller could not use its state for {} minutes, as long as its lock lasts: {error}",
+                    self.lasts.as_secs() / 60
+                )));
+            }
+            self.sleep.sleep(RETRY_PAUSE_S);
+            if self.stop.load(Ordering::SeqCst) {
+                return Err(StateError::Failed(error));
+            }
+        }
+    }
+
+    /// Whether the tries have failed for as long as the lock lasts, this one included.
+    fn ran_out(&self) -> bool {
+        let Ok(mut failing) = self.failing.lock() else {
+            return true;
+        };
+        let now = self.clock.monotonic();
+        let (first, at) = *failing.get_or_insert_with(|| (now, Instant::now()));
+        now - first >= self.lasts.as_secs_f64() || at.elapsed() >= self.lasts
+    }
+}
+
+/// `ask` with the patience of a controller, or once without one.
+fn patiently<T>(
+    patience: Option<&Patience>,
+    mut ask: impl FnMut() -> Result<T, StateError>,
+) -> Result<T, StateError> {
+    match patience {
+        Some(patience) => patience.until_answered(ask),
+        None => ask(),
+    }
+}
+
 /// The controller's lock in the state database: renewed by its holder, for [`LOCK_TTL_S`].
 #[derive(Debug, Clone)]
 pub struct StoreLock {
     store: Store,
     holder: Holder,
+    patience: Option<Patience>,
 }
 
 impl StoreLock {
     #[must_use]
     pub fn new(store: Store, holder: Holder) -> StoreLock {
-        StoreLock { store, holder }
+        StoreLock {
+            store,
+            holder,
+            patience: None,
+        }
+    }
+
+    /// Waits for a state that does not answer, where a renewal would fail at once.
+    #[must_use]
+    pub fn patient(mut self, patience: Patience) -> StoreLock {
+        self.patience = Some(patience);
+        self
+    }
+
+    /// One try. The lock is lost when its row is another's or gone; a state that does not answer says neither (#980).
+    fn try_renew(&self) -> Result<(), StateError> {
+        let failed = |error: String| StateError::Failed(error);
+        let ttl = Ttl::from_secs(LOCK_TTL_S).map_err(|error| failed(error.to_string()))?;
+        let outcome = self
+            .store
+            .renew_lock(&reserved()?, &self.holder, ttl)
+            .map_err(|error| failed(error.to_string()))?;
+        let ours = Some(self.holder.as_str());
+        let holder = match &outcome {
+            renewed if renewed.is_ok() => return Ok(()),
+            LockOutcome::Contended { current }
+                if current.as_ref().is_none_or(|lock| lock.holder() == ours) =>
+            {
+                return Err(failed(StoreError::InUse.to_string()));
+            }
+            refused => refused
+                .lock()
+                .and_then(|lock| lock.field(ViewField::Holder)),
+        };
+        Err(StateError::LockLost(LockLost(format!(
+            "the controller's lock is no longer ours ({})",
+            whose(holder)
+        ))))
     }
 }
 
 impl ControllerLock for StoreLock {
     fn renew(&self) -> Result<(), StateError> {
-        let ttl =
-            Ttl::from_secs(LOCK_TTL_S).map_err(|error| StateError::Failed(error.to_string()))?;
-        match self.store.renew_lock(&reserved()?, &self.holder, ttl) {
-            Ok(outcome) if outcome.is_ok() => Ok(()),
-            Ok(outcome) => Err(StateError::LockLost(LockLost(format!(
-                "the controller's lock is no longer ours ({:?}): another controller is active",
-                outcome.state()
-            )))),
-            Err(error) => Err(StateError::Failed(error.to_string())),
-        }
+        patiently(self.patience.as_ref(), || self.try_renew())
     }
 }
 
@@ -334,6 +469,7 @@ pub fn random_id() -> String {
 pub struct StoreSteps {
     store: Store,
     holder: Holder,
+    patience: Option<Patience>,
     memory: Mutex<Memory>,
 }
 
@@ -416,8 +552,17 @@ impl StoreSteps {
         StoreSteps {
             store,
             holder,
+            patience: None,
             memory: Mutex::new(Memory::default()),
         }
+    }
+
+    /// Waits for a state that does not answer, where a load or a save would fail at once: a step just launched whose
+    /// record is not written is one the next tick does not know, and launches again (#980).
+    #[must_use]
+    pub fn patient(mut self, patience: Patience) -> StoreSteps {
+        self.patience = Some(patience);
+        self
     }
 
     /// Reads the registry, in a transaction that first checks the lock is still `holder`'s: the number of records.
@@ -427,12 +572,14 @@ impl StoreSteps {
     /// The lock is not `holder`'s, or the state cannot be read.
     pub fn load(&self) -> Result<usize, StateError> {
         let (lock, name) = (reserved()?, registry_cursor()?);
-        let doc = fenced(
-            self.store
-                .as_holder(&lock, &self.holder)
-                .cursor(&lock, &name),
-            "the steps registry",
-        )?;
+        let doc = patiently(self.patience.as_ref(), || {
+            fenced(
+                self.store
+                    .as_holder(&lock, &self.holder)
+                    .cursor(&lock, &name),
+                "the steps registry",
+            )
+        })?;
         let records = stored_records(&doc);
         let mut memory = self.memory()?;
         *memory = Memory {
@@ -516,10 +663,11 @@ impl StoreSteps {
         let (lock, name) = (reserved()?, registry_cursor()?);
         let r = &words().registry;
         let known: &Memory = memory;
-        let written =
-            self.store
-                .as_holder(&lock, &self.holder)
-                .write_cursor(&lock, &name, |stored| {
+        let (merged, dropped) = patiently(self.patience.as_ref(), || {
+            let written = self.store.as_holder(&lock, &self.holder).write_cursor(
+                &lock,
+                &name,
+                |stored| {
                     let mut merged = stored_records(&stored);
                     let mut dropped = BTreeSet::new();
                     for key in &known.changed {
@@ -537,8 +685,10 @@ impl StoreSteps {
                     let doc =
                         json!({r.v.as_str(): 1, r.steps.as_str(): Value::Object(merged.clone())});
                     (Some(doc), (merged, dropped))
-                });
-        let (merged, dropped) = fenced(written, "the steps registry")?;
+                },
+            );
+            fenced(written, "the steps registry")
+        })?;
         memory.bases = read_back(&merged);
         memory.records = merged;
         let changed = std::mem::take(&mut memory.changed);
@@ -673,6 +823,27 @@ mod tests {
         assert_eq!(a.len(), 8);
         assert!(a.chars().all(|c| c.is_ascii_hexdigit()));
         assert_ne!(a, b);
+    }
+
+    /// Under a clock that does not move, as `REGIA_NOW` fixes it, a state that never answers is given up all the same.
+    #[test]
+    fn a_patience_runs_out_on_a_clock_that_stands_still() {
+        struct Moment;
+        impl Sleep for Moment {
+            fn sleep(&self, _secs: f64) {
+                std::thread::sleep(Duration::from_millis(1));
+            }
+        }
+        let clock = regia_store::ManualClock::fixed(WallTime::from_unix_micros(0).unwrap());
+        let mut patience = Patience::new(Arc::new(clock), Arc::new(Moment), Arc::default());
+        patience.lasts = Duration::from_millis(60);
+        let mut asked = 0;
+        let answer: Result<(), StateError> = patience.until_answered(|| {
+            asked += 1;
+            Err(StateError::Failed("busy".to_owned()))
+        });
+        assert!(matches!(answer, Err(StateError::Failed(_))), "{answer:?}");
+        assert!(asked > 1, "asked again before giving up");
     }
 
     #[test]

@@ -17,6 +17,10 @@
 //!   postponements and the registry.
 //! - **The wait** (F174, F175): in slices, the lock renewed after each; far more time than the interval since the
 //!   last tick is a suspension of the machine, and a tick runs at once.
+//! - **A state that does not answer is not a lost lock** (#980). When another program holds the state for more than three
+//!   seconds the prototype stops, and says that another controller is active. Here the resident launches nothing and asks
+//!   again ([`Patience`]). It stops when the lock is another's or nobody's, or when the state has not answered for as long
+//!   as the lock lasts, and says which.
 //!
 //! It prints nothing and names no surface: what its user reads comes as typed [`Notice`]s and an [`Exit`], which
 //! the command renders in the user's language. The command line, the scheduled operations and the resume of the
@@ -35,10 +39,14 @@ use regia_agents::{
     WakeOutcome, WakeUp,
 };
 use regia_core::time::from_micros;
-use regia_store::{Clock, Holder, LockView, ProjectId, Store, Ttl, WallTime};
+use regia_store::{
+    Clock, Holder, LockOutcome, LockView, ProjectId, Store, StoreError, Ttl, WallTime,
+};
 use serde_json::{Map, Value, json};
 
-use crate::engine::native::{LOCK_TTL_S, StoreLock, StoreSignals, StoreSteps, random_id};
+use crate::engine::native::{
+    LOCK_TTL_S, Patience, RETRY_PAUSE_S, StoreLock, StoreSignals, StoreSteps, random_id,
+};
 use crate::engine::words::format as words;
 use crate::engine::{
     self, BeforePrecheck, Controller, Folders, Host, Liveness, Options, Precheck, StateError,
@@ -294,7 +302,7 @@ pub enum Exit {
     Stopped,
     /// Another controller held the lock, and holds it still: `holder` names it, when its row says.
     AnotherController { holder: Option<String> },
-    /// The lock passed to another controller while this one ran.
+    /// The lock passed to another controller, or to nobody, while this one ran.
     LockLost(String),
     /// An option the resident refuses.
     BadConfig(BadConfig),
@@ -456,25 +464,17 @@ pub struct Resident {
     before_precheck: Vec<Box<dyn BeforePrecheck>>,
     on_lock: Option<Box<dyn FnOnce() -> bool + Send>>,
     holder: Holder,
+    /// It took the lock, so it has one to release.
+    taken: bool,
     started: f64,
 }
 
+/// How many times a resident that ends asks a state that does not answer to release its lock: within the 15 seconds the
+/// app gives it to quit, at three each.
+const RELEASE_TRIES: u32 = 3;
+
 fn reserved() -> Result<ProjectId, String> {
     ProjectId::new(words().reserved_project.clone()).map_err(|error| error.to_string())
-}
-
-fn state_exit(error: StateError) -> Exit {
-    match error {
-        StateError::LockLost(lost) => Exit::LockLost(lost.0),
-        StateError::Failed(error) => Exit::Failed(error),
-    }
-}
-
-fn tick_exit(error: TickError) -> Exit {
-    match error {
-        TickError::LockLost(lost) => Exit::LockLost(lost.0),
-        TickError::Failed(error) => Exit::Failed(error),
-    }
 }
 
 /// A value as the prototype writes its log and its state file: compact, ASCII, with Python's floats.
@@ -532,6 +532,7 @@ impl Resident {
             before_precheck: Vec::new(),
             on_lock: None,
             holder,
+            taken: false,
             started,
         }
     }
@@ -570,11 +571,32 @@ impl Resident {
             return Exit::BadConfig(bad);
         }
         let exit = self.hold();
-        if let Ok(lock) = reserved() {
-            // Releasing a lock that is someone else's, or nobody's, changes nothing.
-            let _ = self.ports.store.release_lock(&lock, &self.holder);
-        }
+        self.release();
         exit
+    }
+
+    /// Releasing a lock that is someone else's, or nobody's, changes nothing. One of its own left behind says for ten
+    /// minutes that a controller is active, so a state that does not answer is asked again, a few times (#980).
+    fn release(&self) {
+        let Ok(lock) = reserved() else { return };
+        let tries = if self.taken { RELEASE_TRIES } else { 1 };
+        for next in 1..=tries {
+            match self.ports.store.release_lock(&lock, &self.holder) {
+                Ok(LockOutcome::Contended { .. }) | Err(_) if next < tries => {
+                    self.ports.sleep.sleep(RETRY_PAUSE_S);
+                }
+                _ => return,
+            }
+        }
+    }
+
+    /// The exit an error ends the run with: a stop, when a stop is what ended the wait for the state.
+    fn ended(&self, error: TickError) -> Exit {
+        match error {
+            TickError::LockLost(lost) => Exit::LockLost(lost.0),
+            TickError::Failed(_) if self.ports.stop.load(Ordering::SeqCst) => Exit::Stopped,
+            TickError::Failed(error) => Exit::Failed(error),
+        }
     }
 
     fn now(&self) -> f64 {
@@ -592,20 +614,21 @@ impl Resident {
             Ok(lock) => lock,
             Err(error) => return Exit::Failed(error),
         };
-        let ttl = Ttl::from_secs(LOCK_TTL_S).expect("a ttl above 0");
-        match self.ports.store.acquire_lock(&lock, &self.holder, ttl) {
-            Ok(outcome) if outcome.is_ok() => {}
-            Ok(outcome) => {
-                return Exit::AnotherController {
-                    holder: outcome.lock().and_then(LockView::holder).map(str::to_owned),
-                };
-            }
-            Err(error) => return Exit::Failed(error.to_string()),
+        let patience = Patience::new(
+            Arc::clone(&self.ports.clock),
+            Arc::clone(&self.ports.sleep),
+            Arc::clone(&self.ports.stop),
+        );
+        match patience.until_answered(|| self.take(&lock)) {
+            Ok(Ok(())) => self.taken = true,
+            Ok(Err(refused)) => return refused,
+            Err(error) => return self.ended(error.into()),
         }
         let (store, holder) = (&self.ports.store, &self.holder);
-        let steps = Arc::new(StoreSteps::new(store.clone(), holder.clone()));
+        let steps =
+            Arc::new(StoreSteps::new(store.clone(), holder.clone()).patient(patience.clone()));
         if let Err(error) = steps.load() {
-            return state_exit(error);
+            return self.ended(error.into());
         }
         let earlier = Earlier::read(&self.config.folder);
         let surface: Arc<dyn LaunchSurface + Send + Sync> = match &self.ports.token_expiry {
@@ -621,7 +644,7 @@ impl Resident {
             folders: Arc::clone(&self.ports.folders),
             liveness: Arc::clone(&self.ports.liveness),
             surface,
-            lock: Arc::new(StoreLock::new(store.clone(), holder.clone())),
+            lock: Arc::new(StoreLock::new(store.clone(), holder.clone()).patient(patience)),
             signals: Arc::new(StoreSignals::new(store.clone(), holder.clone())),
             steps: steps.clone(),
             ids: Arc::clone(&self.ports.ids),
@@ -639,6 +662,31 @@ impl Resident {
             return Exit::Stopped;
         }
         self.cycle(&mut controller)
+    }
+
+    /// One try at the lock: taken, or the exit of a run that cannot have it. A state that is only busy says neither, unless
+    /// a valid lock of another's can be read in it.
+    fn take(&self, lock: &ProjectId) -> Result<Result<(), Exit>, StateError> {
+        let ttl = Ttl::from_secs(LOCK_TTL_S).expect("a ttl above 0");
+        let busy = |error: StoreError| StateError::Failed(error.to_string());
+        let outcome = match self.ports.store.acquire_lock(lock, &self.holder, ttl) {
+            Ok(outcome) => outcome,
+            Err(StoreError::WriteFailed(error)) if error.is_busy() => {
+                return Err(busy(StoreError::InUse));
+            }
+            Err(error) => return Ok(Err(Exit::Failed(error.to_string()))),
+        };
+        Ok(match &outcome {
+            taken if taken.is_ok() => Ok(()),
+            LockOutcome::Contended { current }
+                if current.as_ref().is_none_or(LockView::is_expired) =>
+            {
+                return Err(busy(StoreError::InUse));
+            }
+            refused => Err(Exit::AnotherController {
+                holder: refused.lock().and_then(LockView::holder).map(str::to_owned),
+            }),
+        })
     }
 
     /// F175: a tick, then the wait, until the ticks asked for are done. A tick that fails is logged and the next
@@ -687,7 +735,7 @@ impl Resident {
             }
             self.ports.sleep.sleep(left.min(r.slice_s));
             if let Err(error) = controller.guard() {
-                return Waited::Exit(tick_exit(error));
+                return Waited::Exit(self.ended(error));
             }
         }
     }
