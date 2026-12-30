@@ -161,9 +161,10 @@ export const proposal = {
       await page.evaluate(`document.querySelector(".memo-why").open = true, true`);
       const reasoned = await type(".memo-why textarea", "it is late");
       check("4 · a reason written holds Discard, and a line says why", button(reasoned, discard)?.on === false && reasoned.notes.includes(say("proposal-unsent-discard")), reasoned.buttons);
-      await type(".memo-why textarea", "");
       await choose("other");
-      await type(".memo-words", "neither");
+      const both = await type(".memo-words", "neither");
+      check("4 · a reason already written stays with an answer in words, and goes with it", both.why === "it is late" && same(both.comments, [`${format.answer_prefix} neither\n\nit is late`]), { why: both.why, comments: both.comments });
+      await type(".memo-why textarea", "");
       await choose("A");
       const left = await read();
       check("4 · words left under another choice are still there, and hold it too", left.chosen === "A" && left.field && button(left, discard)?.on === false, { chosen: left.chosen, field: left.field });
