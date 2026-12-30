@@ -2,9 +2,9 @@
 //! `tools/tests/test_cronista.py` on the engine's tick, as `controller_schedule.rs` runs the other operations: the
 //! state's own database under `target/`, an injected clock, the local time injected as UTC, and the chronicler's
 //! ports faked as the prototype fakes them: the moviola (`MoviolaFinta`), the registry's active projects (`attivi`),
-//! the budget's gate (`budget_ok`) and the surface of its sessions (`LancioFinto`). Nothing starts a session and
-//! nothing reads the tracker. Each case names the prototype's test it ports; the values are the prototype's words,
-//! so a word the format changes fails here.
+//! the budget's gate (`budget_ok`) and the surface of its sessions (`LancioFinto`). Nothing starts a session, and the
+//! only tracker read is the harness's fake `gh`, in the last two cases. Each case names the prototype's test it ports;
+//! the values are the prototype's words, so a word the format changes fails here.
 //!
 //! Not ported, and why:
 //! - `test_un_sync_che_fallisce_non_ferma_i_due`: the product has no `moviola sync` before the v0.1 (DD3 of the
@@ -18,6 +18,10 @@
 //! case of #493's Acceptance 2: a new synthetic project with its own git and remote, a tick with the product's
 //! moviola, and a fake agent that records a milestone and commits it with the product's binary, as the session's
 //! last phases do. 2026-10-22 is a Thursday.
+//!
+//! Last, the product's moviola with no file of issues (#826): it reads the tracker with a copy of its own of the
+//! command's read, so on the tracker of the command's cases (`fixtures/moviola-write`) it must say what the command
+//! says.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
@@ -32,7 +36,9 @@ use regia_agents::{
     Dry, LaunchError, LaunchRequest, LaunchSurface, Platform, Policy, ProbeConsent, Receipt, Role,
     ServiceId, Settings, SurfaceKind, WakeOutcome, WakeUp,
 };
-use regia_conformance::{lf, own_folders, regia_binary, workspace_root};
+use regia_conformance::{
+    fake_gh_for_run, lf, own_folders, read_json, regia_binary, workspace_root,
+};
 use regia_controller::engine::native::{StoreLock, StoreSignals};
 use regia_controller::engine::{
     Controller, ControllerLock, Folders, Host, LaunchedStep, Liveness, Options, Ports, Precheck,
@@ -1707,33 +1713,52 @@ struct Ran {
     stderr: String,
 }
 
-/// Where the fake agent runs the product: the case's folder, its registry and issues, and the clock.
+/// Where a run of the product finds the project's issues.
+enum IssuesFrom {
+    /// In this file, which the prototype's variable names.
+    File(PathBuf),
+    /// On the tracker, for which the fake `gh` at this path answers: no file, and no variable.
+    Tracker(PathBuf),
+}
+
+/// Where a case runs the product: the case's folder, its registry and issues, and the clock.
 struct Run {
     root: PathBuf,
     registry: PathBuf,
-    issues: PathBuf,
+    issues: IssuesFrom,
     now: String,
 }
 
 impl Run {
-    /// The product's binary on `args`: the registry and the issues in the prototype's variables, the state folders
-    /// in `rt/` of the case, the clock at `now`, git with no configuration of the machine; nothing of the machine's
-    /// dossier or engine.
+    /// The product's binary on `args`, with the state folders in `rt/` of the case.
     fn product(&self, args: &[&str], stdin: Option<&str>) -> Ran {
         let args: Vec<String> = args.iter().map(|arg| (*arg).to_owned()).collect();
-        let (stall, rounds) = moviola::due_variables();
         let launch = own_folders(
             regia_exec::harness::launch(&regia_binary(), &args, &self.root),
             &self.root.join("rt"),
-        )
-        .env(&env_var("NOW"), &self.now)
-        .env(&env_var("LANG"), "en")
-        .env(moviola::registry_variable(), &self.registry)
-        .env(moviola::issues_variable(), &self.issues)
-        .without(stall)
-        .without(rounds)
-        .without(&env_var("ENGINE"))
-        .without(&prototype_env_var("HOME"));
+        );
+        self.start(launch, stdin)
+    }
+
+    /// `launch` in the case: the registry in the prototype's variable and the issues where the case has them, the clock
+    /// at `now`, git with no configuration of the machine; nothing of the machine's dossier or engine.
+    fn start(&self, launch: regia_exec::Launch, stdin: Option<&str>) -> Ran {
+        let (stall, rounds) = moviola::due_variables();
+        let launch = launch
+            .env(&env_var("NOW"), &self.now)
+            .env(&env_var("LANG"), "en")
+            .env(moviola::registry_variable(), &self.registry)
+            .without(stall)
+            .without(rounds)
+            .without(&env_var("ENGINE"))
+            .without(&prototype_env_var("HOME"));
+        // Without the variable the product reads the tracker: it goes only where the machine's `gh` goes too.
+        let launch = match &self.issues {
+            IssuesFrom::File(file) => launch.env(moviola::issues_variable(), file),
+            IssuesFrom::Tracker(gh) => launch
+                .without(moviola::issues_variable())
+                .env(&Program::Gh.env_name(), gh),
+        };
         let launch = GIT_ENV
             .iter()
             .fold(launch, |launch, (name, value)| launch.env(name, value));
@@ -1741,7 +1766,7 @@ impl Run {
             Some(input) => launch.stdin(input.as_bytes().to_vec()),
             None => launch,
         };
-        let output = launch.run().expect("run the product's binary");
+        let output = launch.run().expect("run the product");
         let text =
             |bytes: Vec<u8>| lf(&String::from_utf8(bytes).expect("the product writes UTF-8"));
         Ran {
@@ -1890,7 +1915,7 @@ fn a_tick_on_a_new_project_ends_with_a_milestone_recorded_and_committed() {
         run: Run {
             root: root.clone(),
             registry,
-            issues: issues.clone(),
+            issues: IssuesFrom::File(issues.clone()),
             now: now.clone(),
         },
         record: record.to_string(),
@@ -1994,4 +2019,206 @@ fn a_tick_on_a_new_project_ends_with_a_milestone_recorded_and_committed() {
         "{}",
         due.reason
     );
+}
+
+// ---------- the tracker's issues, with no file of them (#826) ----------
+
+/// The variable that makes [`the_moviola_on_the_tracker_in_this_process`] run, on the dossier it names, and the start of
+/// its line: without it, it does nothing.
+const ON_THE_TRACKER: &str = "REGIA_CHRONICLER_ON_THE_TRACKER";
+
+/// The project of the command's cases.
+const PROJECT: &str = "prova";
+
+/// The moviola as `controller run` makes it, with neither a file of issues nor links of its own: on one line, what it
+/// says is due and the facts it gathers, each an answer or the error in its place. The issues' variable, the state
+/// folder and `gh` are the process's, which the other tests of this file share: so it runs in a process of its own,
+/// started by [`Run::chronicler`], never by hand.
+#[test]
+#[ignore = "run by the tests on the tracker's issues, in a process of its own"]
+fn the_moviola_on_the_tracker_in_this_process() {
+    let Some(folder) = std::env::var_os(ON_THE_TRACKER).map(PathBuf::from) else {
+        return;
+    };
+    let now = std::env::var(env_var("NOW")).expect("the run's clock");
+    let now = now.parse::<Timestamp>().expect("an instant");
+    let moviola = TrackerMoviola::new(Language::detect());
+    let said = |answer: Result<Value, String>| answer.unwrap_or_else(|why| json!({"error": why}));
+    let due = moviola.due(PROJECT, Some(&folder), now);
+    let facts = moviola.collect(PROJECT, &folder, now);
+    println!(
+        "{ON_THE_TRACKER} {}",
+        json!({"due": said(due.map(|due| due.json())), "collect": said(facts)})
+    );
+}
+
+impl Run {
+    /// What the chronicler's moviola says of the dossier `project`.
+    fn chronicler(&self, project: &Path) -> Value {
+        let args = [
+            "the_moviola_on_the_tracker_in_this_process",
+            "--exact",
+            "--ignored",
+            "--nocapture",
+            "--test-threads=1",
+        ]
+        .map(str::to_owned);
+        let this = std::env::current_exe().expect("this test file");
+        let launch = own_folders(
+            regia_exec::harness::launch(&this, &args, &self.root),
+            &self.root.join("rt"),
+        );
+        let ran = self.start(launch.env(ON_THE_TRACKER, project), None);
+        let (_, said) = ran
+            .stdout
+            .lines()
+            .find_map(|line| line.split_once(ON_THE_TRACKER))
+            .unwrap_or_else(|| panic!("no answer: {}{}", ran.stdout, ran.stderr));
+        serde_json::from_str(said.trim()).expect("the answer is JSON")
+    }
+
+    /// What `moviola due` and `moviola collect` say, in the same shape.
+    fn command(&self) -> Value {
+        let [due, collect] = ["due", "collect"].map(|command| {
+            let ran = self.product(&["moviola", command, "--project", PROJECT], None);
+            match ran.exit {
+                Some(0) => serde_json::from_str(&ran.stdout).expect("the command prints JSON"),
+                _ => json!({"error": ran.stderr.trim_end().strip_prefix("error: ")}),
+            }
+        });
+        json!({"due": due, "collect": collect})
+    }
+}
+
+/// The command's case whose scenario this is, as the prototype recorded it (`moviola_write.rs`): the tracker's
+/// configuration it was given, and the issues it found.
+fn recorded_case() -> (String, Value) {
+    let recording: Value = read_json(&command_fixtures().join("oracle.json"));
+    let steps = recording["cases"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|case| case["name"] == "cli-own-collect-from-the-tracker")
+        .expect("the command's case on the tracker")["steps"]
+        .as_array()
+        .unwrap();
+    let step = |key: &str, value: &str| steps.iter().find(|step| step[key] == value).unwrap();
+    (
+        step("path", "rt/tracker.json")["text"]
+            .as_str()
+            .unwrap()
+            .to_owned(),
+        step("op", "command")["expected"]["result"]["stdout"]["issue"].clone(),
+    )
+}
+
+fn command_fixtures() -> PathBuf {
+    workspace_root().join("fixtures").join("moviola-write")
+}
+
+/// What was said on a tracker, and the log of the fake `gh` that answered for it.
+struct Said {
+    answer: Value,
+    calls: String,
+}
+
+impl Said {
+    /// The read went through the fake: `call` is in its log.
+    fn through_the_fake(&self, call: &str) -> bool {
+        self.calls.lines().any(|line| line == call)
+    }
+}
+
+/// What the chronicler and the command say, in this order, of a dossier with one commit whose issues are on the tracker
+/// that `answers`, a file of the command's fixtures, plays. Each has a fake `gh` of its own.
+fn on_the_tracker(label: &str, answers: &str) -> [Said; 2] {
+    common::built(&BINARIES);
+    let root = PathBuf::from(env!("CARGO_TARGET_TMPDIR"))
+        .join("chronicler-on-the-tracker")
+        .join(label);
+    if root.exists() {
+        remove(&root);
+    }
+    let project = root.join("project");
+    fs::create_dir_all(&project).unwrap();
+    fs::create_dir_all(root.join("rt")).unwrap();
+    fs::write(root.join("rt").join("tracker.json"), recorded_case().0).unwrap();
+    git(&project, &["init", "-q"], None);
+    fs::write(project.join("a.txt"), "a").unwrap();
+    git(&project, &["add", "-A"], None);
+    git(
+        &project,
+        &["commit", "-q", "-m", "first"],
+        Some("2026-10-18T09:00:00Z"),
+    );
+    let registry = root.join("registry.json");
+    fs::write(
+        &registry,
+        json!([{"id": PROJECT, "cartella": project.display().to_string()}]).to_string(),
+    )
+    .unwrap();
+    let said = |reader: &str, ask: &dyn Fn(&Run) -> Value| {
+        let (gh, log) = fake_gh_for_run(&root.join(reader), &command_fixtures().join(answers));
+        let answer = ask(&Run {
+            root: root.clone(),
+            registry: registry.clone(),
+            issues: IssuesFrom::Tracker(gh),
+            now: "2026-10-20T12:00:00Z".to_owned(),
+        });
+        let calls = fs::read_to_string(log).unwrap_or_default();
+        Said { answer, calls }
+    };
+    [
+        said("chronicler", &|run| run.chronicler(&project)),
+        said("command", &Run::command),
+    ]
+}
+
+/// With no file of issues, neither its own nor the variable's, the chronicler's moviola reads the tracker and finds what
+/// the command finds: the same `due`, the same facts, and the prototype's issues among them, so that the two copies of
+/// the read are not wrong together.
+#[test]
+fn the_chronicler_reads_on_the_tracker_the_facts_of_the_command() {
+    let [chronicler, command] = on_the_tracker("facts", "responses.json");
+    assert_eq!(chronicler.answer, command.answer);
+    let numbers = |issues: &Value, key: &str| -> Vec<u64> {
+        let issues = issues.as_array().expect("a list of issues");
+        assert!(!issues.is_empty());
+        issues
+            .iter()
+            .map(|issue| issue[key].as_u64().unwrap())
+            .collect()
+    };
+    let (found, recorded) = (&chronicler.answer["collect"]["issues"], recorded_case().1);
+    for (theirs, ours) in [("chiuse", "closed"), ("cambiate", "changed")] {
+        assert_eq!(
+            numbers(&found[ours], "number"),
+            numbers(&recorded[theirs], "numero"),
+            "{ours}"
+        );
+    }
+    for said in [&chronicler, &command] {
+        assert!(said.through_the_fake("issues-all 0"), "{:?}", said.calls);
+    }
+}
+
+/// A tracker that does not answer is an error of both reads, the command's with the reason `gh` gave: the chronicler
+/// does not take it for a project where nothing happened.
+#[test]
+fn a_tracker_that_does_not_answer_tells_the_chronicler_why() {
+    let [chronicler, command] = on_the_tracker("down", "responses-down.json");
+    assert_eq!(chronicler.answer, command.answer);
+    let down: Value = read_json(&command_fixtures().join("responses-down.json"));
+    let reason = down["fail"]["error"].as_str().unwrap().trim();
+    for read in ["due", "collect"] {
+        let why = chronicler.answer[read]["error"].as_str();
+        assert!(
+            why.is_some_and(|why| why.ends_with(reason)),
+            "{read}: {}",
+            chronicler.answer
+        );
+    }
+    for said in [&chronicler, &command] {
+        assert!(said.through_the_fake("api fail"), "{:?}", said.calls);
+    }
 }

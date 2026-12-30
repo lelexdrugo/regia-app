@@ -6596,6 +6596,426 @@
      }
     }
    ]
+  },
+  {
+   "name": "cli-own-due-from-the-tracker",
+   "from": "own",
+   "steps": [
+    {
+     "op": "git_init",
+     "expected": {
+      "result": "22b92595e5c5e80d5402080941c96b62281b13b4",
+      "files": {
+       "project/a.txt": "a"
+      }
+     }
+    },
+    {
+     "op": "write",
+     "path": "rt/tracker.json",
+     "text": "{\n \"owner\": \"acme\",\n \"repo\": \"tasks\",\n \"project_number\": 7,\n \"project_id\": \"PVT_prova\",\n \"project_url\": \"https://github.com/users/acme/projects/7\",\n \"status_field_id\": \"PVTSSF_prova\",\n \"status_options\": {\n  \"Inbox\": \"opt1\",\n  \"Proposta\": \"opt2\",\n  \"Approvato\": \"opt3\",\n  \"In corso\": \"opt4\",\n  \"Decisione\": \"opt5\",\n  \"Fatto\": \"opt6\",\n  \"Scartato\": \"opt7\"\n }\n}\n",
+     "expected": {
+      "result": null,
+      "files": {
+       "project/a.txt": "a",
+       "rt/tracker.json": "{\n \"owner\": \"acme\",\n \"repo\": \"tasks\",\n \"project_number\": 7,\n \"project_id\": \"PVT_prova\",\n \"project_url\": \"https://github.com/users/acme/projects/7\",\n \"status_field_id\": \"PVTSSF_prova\",\n \"status_options\": {\n  \"Inbox\": \"opt1\",\n  \"Proposta\": \"opt2\",\n  \"Approvato\": \"opt3\",\n  \"In corso\": \"opt4\",\n  \"Decisione\": \"opt5\",\n  \"Fatto\": \"opt6\",\n  \"Scartato\": \"opt7\"\n }\n}\n"
+      }
+     }
+    },
+    {
+     "op": "command",
+     "args": [
+      "due",
+      "--progetto",
+      "prova"
+     ],
+     "now": "2026-10-20T12:00:00Z",
+     "stdin": null,
+     "random": null,
+     "env": {},
+     "gh": "responses.json",
+     "expected": {
+      "result": {
+       "exit": 0,
+       "stdout": {
+        "dovuto": true,
+        "motivo": "delta dall'inizio (nessuna milestone): 5 issue, 0 report, 1 commit",
+        "tipo": "periodico"
+       },
+       "stderr": "",
+       "calls": [
+        "issues-all 0",
+        "issues-all 1"
+       ]
+      },
+      "files": {
+       "project/a.txt": "a",
+       "rt/tracker.json": "{\n \"owner\": \"acme\",\n \"repo\": \"tasks\",\n \"project_number\": 7,\n \"project_id\": \"PVT_prova\",\n \"project_url\": \"https://github.com/users/acme/projects/7\",\n \"status_field_id\": \"PVTSSF_prova\",\n \"status_options\": {\n  \"Inbox\": \"opt1\",\n  \"Proposta\": \"opt2\",\n  \"Approvato\": \"opt3\",\n  \"In corso\": \"opt4\",\n  \"Decisione\": \"opt5\",\n  \"Fatto\": \"opt6\",\n  \"Scartato\": \"opt7\"\n }\n}\n"
+      }
+     }
+    },
+    {
+     "op": "registra",
+     "record": {
+      "tipo": "milestone",
+      "direzione": "principale",
+      "genitori": [],
+      "titolo": "Precheck verificato",
+      "salute": "in salute",
+      "rif": {
+       "issue": [
+        3
+       ]
+      },
+      "autore": {
+       "ruolo": "cronista",
+       "agente": "claude",
+       "modello": "sonnet",
+       "sessione": "ctx_x"
+      },
+      "snapshot": {
+       "cambiato": [
+        "Il precheck esce con 3"
+       ],
+       "direzione": "Si procede con il controller",
+       "decisioni_aperte": [],
+       "rischi": [
+        "Storage Sense"
+       ],
+       "prossimo": "Attivare il giro"
+      }
+     },
+     "ts": "2026-10-19T18:00:00Z",
+     "now": "2026-10-20T12:00:00Z",
+     "random": 1,
+     "expected": {
+      "result": {
+       "id": "01M5AN40800000000000000001",
+       "ts": "2026-10-19T18:00:00Z",
+       "file": "<root>/project/.regia/moviola/milestones.jsonl",
+       "snapshot": "<root>/project/.regia/moviola/snapshot/01M5AN40800000000000000001.json",
+       "processo": {
+        "round": null,
+        "controlli": [],
+        "difetti": {
+         "trovati": null,
+         "chiusi": null
+        }
+       },
+       "direzione_aperta": null
+      },
+      "files": {
+       "project/.regia/moviola/milestones.jsonl": "{\"schema\":\"moviola.milestone/v0\",\"id\":\"01M5AN40800000000000000001\",\"ts\":\"2026-10-19T18:00:00Z\",\"progetto\":\"prova\",\"tipo\":\"milestone\",\"direzione\":\"principale\",\"genitori\":[],\"titolo\":\"Precheck verificato\",\"salute\":\"in salute\",\"rif\":{\"issue\":[3],\"commit\":[],\"report\":[]},\"processo\":{\"round\":null,\"controlli\":[],\"difetti\":{\"trovati\":null,\"chiusi\":null}},\"autore\":{\"ruolo\":\"cronista\",\"agente\":\"claude\",\"modello\":\"sonnet\",\"sessione\":\"ctx_x\"},\"snapshot\":\"snapshot/01M5AN40800000000000000001.json\"}\n",
+       "project/.regia/moviola/snapshot/01M5AN40800000000000000001.json": "{\n \"schema\": \"moviola.snapshot/v0\",\n \"id\": \"01M5AN40800000000000000001\",\n \"progetto\": \"prova\",\n \"ts\": \"2026-10-19T18:00:00Z\",\n \"cambiato\": [\n  \"Il precheck esce con 3\"\n ],\n \"decisioni_aperte\": [],\n \"rischi\": [\n  \"Storage Sense\"\n ],\n \"direzione\": \"Si procede con il controller\",\n \"prossimo\": \"Attivare il giro\",\n \"processo\": {\n  \"round\": null,\n  \"controlli\": [],\n  \"difetti\": {\n   \"trovati\": null,\n   \"chiusi\": null\n  }\n }\n}\n",
+       "project/a.txt": "a",
+       "rt/tracker.json": "{\n \"owner\": \"acme\",\n \"repo\": \"tasks\",\n \"project_number\": 7,\n \"project_id\": \"PVT_prova\",\n \"project_url\": \"https://github.com/users/acme/projects/7\",\n \"status_field_id\": \"PVTSSF_prova\",\n \"status_options\": {\n  \"Inbox\": \"opt1\",\n  \"Proposta\": \"opt2\",\n  \"Approvato\": \"opt3\",\n  \"In corso\": \"opt4\",\n  \"Decisione\": \"opt5\",\n  \"Fatto\": \"opt6\",\n  \"Scartato\": \"opt7\"\n }\n}\n"
+      }
+     }
+    },
+    {
+     "op": "command",
+     "args": [
+      "due",
+      "--progetto",
+      "prova"
+     ],
+     "now": "2026-10-20T12:00:00Z",
+     "stdin": null,
+     "random": null,
+     "env": {},
+     "gh": "responses.json",
+     "expected": {
+      "result": {
+       "exit": 0,
+       "stdout": {
+        "dovuto": true,
+        "motivo": "delta dall'ultima milestone: 3 issue, 0 report, 0 commit",
+        "tipo": "periodico"
+       },
+       "stderr": "",
+       "calls": [
+        "issues-all 0",
+        "issues-all 1"
+       ]
+      },
+      "files": {
+       "project/.regia/moviola/milestones.jsonl": "{\"schema\":\"moviola.milestone/v0\",\"id\":\"01M5AN40800000000000000001\",\"ts\":\"2026-10-19T18:00:00Z\",\"progetto\":\"prova\",\"tipo\":\"milestone\",\"direzione\":\"principale\",\"genitori\":[],\"titolo\":\"Precheck verificato\",\"salute\":\"in salute\",\"rif\":{\"issue\":[3],\"commit\":[],\"report\":[]},\"processo\":{\"round\":null,\"controlli\":[],\"difetti\":{\"trovati\":null,\"chiusi\":null}},\"autore\":{\"ruolo\":\"cronista\",\"agente\":\"claude\",\"modello\":\"sonnet\",\"sessione\":\"ctx_x\"},\"snapshot\":\"snapshot/01M5AN40800000000000000001.json\"}\n",
+       "project/.regia/moviola/snapshot/01M5AN40800000000000000001.json": "{\n \"schema\": \"moviola.snapshot/v0\",\n \"id\": \"01M5AN40800000000000000001\",\n \"progetto\": \"prova\",\n \"ts\": \"2026-10-19T18:00:00Z\",\n \"cambiato\": [\n  \"Il precheck esce con 3\"\n ],\n \"decisioni_aperte\": [],\n \"rischi\": [\n  \"Storage Sense\"\n ],\n \"direzione\": \"Si procede con il controller\",\n \"prossimo\": \"Attivare il giro\",\n \"processo\": {\n  \"round\": null,\n  \"controlli\": [],\n  \"difetti\": {\n   \"trovati\": null,\n   \"chiusi\": null\n  }\n }\n}\n",
+       "project/a.txt": "a",
+       "rt/tracker.json": "{\n \"owner\": \"acme\",\n \"repo\": \"tasks\",\n \"project_number\": 7,\n \"project_id\": \"PVT_prova\",\n \"project_url\": \"https://github.com/users/acme/projects/7\",\n \"status_field_id\": \"PVTSSF_prova\",\n \"status_options\": {\n  \"Inbox\": \"opt1\",\n  \"Proposta\": \"opt2\",\n  \"Approvato\": \"opt3\",\n  \"In corso\": \"opt4\",\n  \"Decisione\": \"opt5\",\n  \"Fatto\": \"opt6\",\n  \"Scartato\": \"opt7\"\n }\n}\n"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "name": "cli-own-collect-from-the-tracker",
+   "from": "own",
+   "steps": [
+    {
+     "op": "git_init",
+     "expected": {
+      "result": "22b92595e5c5e80d5402080941c96b62281b13b4",
+      "files": {
+       "project/a.txt": "a"
+      }
+     }
+    },
+    {
+     "op": "write",
+     "path": "rt/tracker.json",
+     "text": "{\n \"owner\": \"acme\",\n \"repo\": \"tasks\",\n \"project_number\": 7,\n \"project_id\": \"PVT_prova\",\n \"project_url\": \"https://github.com/users/acme/projects/7\",\n \"status_field_id\": \"PVTSSF_prova\",\n \"status_options\": {\n  \"Inbox\": \"opt1\",\n  \"Proposta\": \"opt2\",\n  \"Approvato\": \"opt3\",\n  \"In corso\": \"opt4\",\n  \"Decisione\": \"opt5\",\n  \"Fatto\": \"opt6\",\n  \"Scartato\": \"opt7\"\n }\n}\n",
+     "expected": {
+      "result": null,
+      "files": {
+       "project/a.txt": "a",
+       "rt/tracker.json": "{\n \"owner\": \"acme\",\n \"repo\": \"tasks\",\n \"project_number\": 7,\n \"project_id\": \"PVT_prova\",\n \"project_url\": \"https://github.com/users/acme/projects/7\",\n \"status_field_id\": \"PVTSSF_prova\",\n \"status_options\": {\n  \"Inbox\": \"opt1\",\n  \"Proposta\": \"opt2\",\n  \"Approvato\": \"opt3\",\n  \"In corso\": \"opt4\",\n  \"Decisione\": \"opt5\",\n  \"Fatto\": \"opt6\",\n  \"Scartato\": \"opt7\"\n }\n}\n"
+      }
+     }
+    },
+    {
+     "op": "command",
+     "args": [
+      "raccogli",
+      "--progetto",
+      "prova"
+     ],
+     "now": "2026-10-20T12:00:00Z",
+     "stdin": null,
+     "random": null,
+     "env": {},
+     "gh": "responses.json",
+     "expected": {
+      "result": {
+       "exit": 0,
+       "stdout": {
+        "schema": "moviola.fatti/v0",
+        "progetto": "prova",
+        "dal": {
+         "da": "inizio",
+         "valore": null,
+         "ts": null
+        },
+        "fino_a": "2026-10-20T12:00:00Z",
+        "ultima_milestone": null,
+        "issue": {
+         "chiuse": [
+          {
+           "numero": 5,
+           "url": "https://tracker.invalid/issues/5",
+           "stato": "Fatto",
+           "aggiornata": "2026-10-19T20:00:00Z"
+          }
+         ],
+         "cambiate": [
+          {
+           "numero": 1,
+           "url": "https://tracker.invalid/issues/1",
+           "stato": "Approvato",
+           "aggiornata": "2026-10-19T09:00:00Z",
+           "obiettivo": true,
+           "padre": true
+          },
+          {
+           "numero": 2,
+           "url": "https://tracker.invalid/issues/2",
+           "stato": "In corso",
+           "aggiornata": "2026-10-20T08:00:00Z",
+           "padre": true
+          },
+          {
+           "numero": 3,
+           "url": "https://tracker.invalid/issues/3",
+           "stato": "Approvato",
+           "aggiornata": "2026-10-19T10:00:00Z"
+          },
+          {
+           "numero": 4,
+           "url": "https://tracker.invalid/issues/4",
+           "stato": null,
+           "aggiornata": "2026-10-19T19:00:00Z"
+          }
+         ]
+        },
+        "report": [],
+        "commit": {
+         "elenco": [
+          {
+           "hash": "22b92595e5c5e80d5402080941c96b62281b13b4",
+           "ts": "2026-10-18T09:00:00Z"
+          }
+         ],
+         "troncati": 0
+        },
+        "decisioni": [],
+        "aggregati": []
+       },
+       "stderr": "",
+       "calls": [
+        "issues-all 0",
+        "issues-all 1"
+       ]
+      },
+      "files": {
+       "project/a.txt": "a",
+       "rt/tracker.json": "{\n \"owner\": \"acme\",\n \"repo\": \"tasks\",\n \"project_number\": 7,\n \"project_id\": \"PVT_prova\",\n \"project_url\": \"https://github.com/users/acme/projects/7\",\n \"status_field_id\": \"PVTSSF_prova\",\n \"status_options\": {\n  \"Inbox\": \"opt1\",\n  \"Proposta\": \"opt2\",\n  \"Approvato\": \"opt3\",\n  \"In corso\": \"opt4\",\n  \"Decisione\": \"opt5\",\n  \"Fatto\": \"opt6\",\n  \"Scartato\": \"opt7\"\n }\n}\n"
+      }
+     }
+    },
+    {
+     "op": "command",
+     "args": [
+      "raccogli",
+      "--progetto",
+      "prova",
+      "--dal",
+      "2026-10-19T18:00:00Z"
+     ],
+     "now": "2026-10-20T12:00:00Z",
+     "stdin": null,
+     "random": null,
+     "env": {},
+     "gh": "responses.json",
+     "expected": {
+      "result": {
+       "exit": 0,
+       "stdout": {
+        "schema": "moviola.fatti/v0",
+        "progetto": "prova",
+        "dal": {
+         "da": "data",
+         "valore": "2026-10-19T18:00:00Z",
+         "ts": "2026-10-19T18:00:00Z"
+        },
+        "fino_a": "2026-10-20T12:00:00Z",
+        "ultima_milestone": null,
+        "issue": {
+         "chiuse": [
+          {
+           "numero": 5,
+           "url": "https://tracker.invalid/issues/5",
+           "stato": "Fatto",
+           "aggiornata": "2026-10-19T20:00:00Z"
+          }
+         ],
+         "cambiate": [
+          {
+           "numero": 2,
+           "url": "https://tracker.invalid/issues/2",
+           "stato": "In corso",
+           "aggiornata": "2026-10-20T08:00:00Z",
+           "padre": true
+          },
+          {
+           "numero": 4,
+           "url": "https://tracker.invalid/issues/4",
+           "stato": null,
+           "aggiornata": "2026-10-19T19:00:00Z"
+          }
+         ]
+        },
+        "report": [],
+        "commit": {
+         "elenco": [],
+         "troncati": 0
+        },
+        "decisioni": [],
+        "aggregati": []
+       },
+       "stderr": "",
+       "calls": [
+        "issues-all 0",
+        "issues-all 1"
+       ]
+      },
+      "files": {
+       "project/a.txt": "a",
+       "rt/tracker.json": "{\n \"owner\": \"acme\",\n \"repo\": \"tasks\",\n \"project_number\": 7,\n \"project_id\": \"PVT_prova\",\n \"project_url\": \"https://github.com/users/acme/projects/7\",\n \"status_field_id\": \"PVTSSF_prova\",\n \"status_options\": {\n  \"Inbox\": \"opt1\",\n  \"Proposta\": \"opt2\",\n  \"Approvato\": \"opt3\",\n  \"In corso\": \"opt4\",\n  \"Decisione\": \"opt5\",\n  \"Fatto\": \"opt6\",\n  \"Scartato\": \"opt7\"\n }\n}\n"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "name": "cli-own-a-tracker-that-does-not-answer",
+   "from": "own",
+   "steps": [
+    {
+     "op": "git_init",
+     "expected": {
+      "result": "22b92595e5c5e80d5402080941c96b62281b13b4",
+      "files": {
+       "project/a.txt": "a"
+      }
+     }
+    },
+    {
+     "op": "write",
+     "path": "rt/tracker.json",
+     "text": "{\n \"owner\": \"acme\",\n \"repo\": \"tasks\",\n \"project_number\": 7,\n \"project_id\": \"PVT_prova\",\n \"project_url\": \"https://github.com/users/acme/projects/7\",\n \"status_field_id\": \"PVTSSF_prova\",\n \"status_options\": {\n  \"Inbox\": \"opt1\",\n  \"Proposta\": \"opt2\",\n  \"Approvato\": \"opt3\",\n  \"In corso\": \"opt4\",\n  \"Decisione\": \"opt5\",\n  \"Fatto\": \"opt6\",\n  \"Scartato\": \"opt7\"\n }\n}\n",
+     "expected": {
+      "result": null,
+      "files": {
+       "project/a.txt": "a",
+       "rt/tracker.json": "{\n \"owner\": \"acme\",\n \"repo\": \"tasks\",\n \"project_number\": 7,\n \"project_id\": \"PVT_prova\",\n \"project_url\": \"https://github.com/users/acme/projects/7\",\n \"status_field_id\": \"PVTSSF_prova\",\n \"status_options\": {\n  \"Inbox\": \"opt1\",\n  \"Proposta\": \"opt2\",\n  \"Approvato\": \"opt3\",\n  \"In corso\": \"opt4\",\n  \"Decisione\": \"opt5\",\n  \"Fatto\": \"opt6\",\n  \"Scartato\": \"opt7\"\n }\n}\n"
+      }
+     }
+    },
+    {
+     "op": "command",
+     "args": [
+      "due",
+      "--progetto",
+      "prova"
+     ],
+     "now": "2026-10-20T12:00:00Z",
+     "stdin": null,
+     "random": null,
+     "env": {},
+     "gh": "responses-down.json",
+     "expected": {
+      "result": {
+       "exit": 1,
+       "stdout": null,
+       "stderr": "errore: regia task list ha fallito (exit 1): errore: gh api graphql -f…: error connecting to tracker.invalid: no route to the host\n",
+       "calls": [
+        "api fail"
+       ]
+      },
+      "files": {
+       "project/a.txt": "a",
+       "rt/tracker.json": "{\n \"owner\": \"acme\",\n \"repo\": \"tasks\",\n \"project_number\": 7,\n \"project_id\": \"PVT_prova\",\n \"project_url\": \"https://github.com/users/acme/projects/7\",\n \"status_field_id\": \"PVTSSF_prova\",\n \"status_options\": {\n  \"Inbox\": \"opt1\",\n  \"Proposta\": \"opt2\",\n  \"Approvato\": \"opt3\",\n  \"In corso\": \"opt4\",\n  \"Decisione\": \"opt5\",\n  \"Fatto\": \"opt6\",\n  \"Scartato\": \"opt7\"\n }\n}\n"
+      }
+     }
+    },
+    {
+     "op": "command",
+     "args": [
+      "raccogli",
+      "--progetto",
+      "prova"
+     ],
+     "now": "2026-10-20T12:00:00Z",
+     "stdin": null,
+     "random": null,
+     "env": {},
+     "gh": "responses-down.json",
+     "expected": {
+      "result": {
+       "exit": 1,
+       "stdout": null,
+       "stderr": "errore: regia task list ha fallito (exit 1): errore: gh api graphql -f…: error connecting to tracker.invalid: no route to the host\n",
+       "calls": [
+        "api fail"
+       ]
+      },
+      "files": {
+       "project/a.txt": "a",
+       "rt/tracker.json": "{\n \"owner\": \"acme\",\n \"repo\": \"tasks\",\n \"project_number\": 7,\n \"project_id\": \"PVT_prova\",\n \"project_url\": \"https://github.com/users/acme/projects/7\",\n \"status_field_id\": \"PVTSSF_prova\",\n \"status_options\": {\n  \"Inbox\": \"opt1\",\n  \"Proposta\": \"opt2\",\n  \"Approvato\": \"opt3\",\n  \"In corso\": \"opt4\",\n  \"Decisione\": \"opt5\",\n  \"Fatto\": \"opt6\",\n  \"Scartato\": \"opt7\"\n }\n}\n"
+      }
+     }
+    }
+   ]
   }
  ]
 }

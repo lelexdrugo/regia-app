@@ -1,0 +1,4 @@
+{
+  "_note": "Synthetic: a tracker that does not answer. Every call of the fake `gh` ends with this failure, as without a network.",
+  "fail": {"error": "error connecting to tracker.invalid: no route to the host\n", "exit": 1}
+}

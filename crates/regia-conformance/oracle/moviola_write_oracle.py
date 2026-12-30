@@ -14,6 +14,12 @@ The ids of the milestones are ULIDs: the oracle fixes the random part of each (`
 same on every run. Paths are written relative to the case's folder, `<root>` and `/`. A command step runs the
 prototype's `cli.main` in this process with its clock fixed, and records its exit, its JSON and its stderr. It prints
 one JSON document.
+
+A command step with `gh` has no issues' list (#826): neither `--tracker` nor MOVIOLA_TASKS, so the prototype reads the
+tracker as it does by itself, with `tools/regia.py --json task list` in a process of its own, which asks the `gh` on
+PATH. The test puts the harness's fake first there, and `gh` names the file of `fixtures/moviola-write/` it answers
+from. No such step starts before the `gh` on PATH has proved to be the fake (`only_the_fake_gh`): run by hand, with the
+real one there, this script stops. The step also records the calls the fake logged, in `calls`.
 """
 import io
 import json
@@ -37,6 +43,9 @@ NOW = "2026-10-20T12:00:00Z"
 FIRST = "2026-10-18T09:00:00Z"
 TS = "2026-10-19T18:00:00Z"
 TITLE = "TITOLO-RISERVATO-DELLA-ISSUE"
+# What the fake `gh` answers: a tracker, and one that does not answer.
+ANSWERS = Path(__file__).resolve().parents[3] / "fixtures" / "moviola-write"
+ON_TRACKER, DOWN = "responses.json", "responses-down.json"
 # Git with no configuration of the machine: the same commits, and the same hashes, on every machine.
 GIT_ENV = {"GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1", "GIT_AUTHOR_NAME": "t",
            "GIT_AUTHOR_EMAIL": "t@example.invalid", "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@example.invalid"}
@@ -107,8 +116,12 @@ def milestone(**kw):
 
 def setup(issues=None):
     """`Base.setUp`: the project's repo with one commit, the runtime's tracker configuration, the issues' list."""
-    return [{"op": "git_init"}, {"op": "write", "path": "rt/tracker.json", "text": TRACKER},
-            {"op": "issues", "issues": BASE_ISSUES if issues is None else issues}]
+    return [*tracked(), {"op": "issues", "issues": BASE_ISSUES if issues is None else issues}]
+
+
+def tracked():
+    """`setup` with no issues' list: the command steps that follow read the tracker."""
+    return [{"op": "git_init"}, {"op": "write", "path": "rt/tracker.json", "text": TRACKER}]
 
 
 def write(path, text):
@@ -141,10 +154,12 @@ def collect(issues, since=None, now=NOW):
     return {"op": "raccogli", "issues": issues, "since": since, "now": now}
 
 
-def command(*args, now=NOW, stdin=None, random=None, env=None, same_up_to=None):
+def command(*args, now=NOW, stdin=None, random=None, env=None, same_up_to=None, gh=None):
     step = {"op": "command", "args": list(args), "now": now, "stdin": stdin, "random": random, "env": env or {}}
     if same_up_to is not None:
         step["same_up_to"] = same_up_to
+    if gh is not None:
+        step["gh"] = gh
     return step
 
 
@@ -318,6 +333,16 @@ def cases(head):
                    command("due", "--progetto", PROJECT),
                    command("due", "--progetto", PROJECT, env={"MOVIOLA_TETTO_ROUND": "2", "MOVIOLA_ORE_STALLO": "12"}),
                    command("raccogli", "--progetto", PROJECT, "--tracker", "<root>/nessuna.json", same_up_to="(")]},
+        # The issues read from the tracker (#826)
+        {"name": "cli-own-due-from-the-tracker", "from": "own",
+         "steps": [*tracked(), command("due", "--progetto", PROJECT, gh=ON_TRACKER),
+                   record(milestone(rif={"issue": [3]})), command("due", "--progetto", PROJECT, gh=ON_TRACKER)]},
+        {"name": "cli-own-collect-from-the-tracker", "from": "own",
+         "steps": [*tracked(), command("raccogli", "--progetto", PROJECT, gh=ON_TRACKER),
+                   command("raccogli", "--progetto", PROJECT, "--dal", TS, gh=ON_TRACKER)]},
+        {"name": "cli-own-a-tracker-that-does-not-answer", "from": "own",
+         "steps": [*tracked(), command("due", "--progetto", PROJECT, gh=DOWN),
+                   command("raccogli", "--progetto", PROJECT, gh=DOWN)]},
     ]
 
 
@@ -376,19 +401,55 @@ def fixed_clock(at):
     return Fixed
 
 
+def set_variables(values):
+    """Each variable as `values` has it; None is one that is not there."""
+    for name, value in values.items():
+        if value is None:
+            os.environ.pop(name, None)
+        else:
+            os.environ[name] = value
+
+
+def fake_gh(answers, log):
+    """The variables the fake `gh` reads: what it answers, and an empty log of its calls."""
+    log.unlink(missing_ok=True)
+    return {"REGIA_FAKE_GH_RESPONSES": str(ANSWERS / answers), "REGIA_FAKE_GH_LOG": str(log)}
+
+
+def calls_of(log):
+    return log.read_text(encoding="utf-8").splitlines() if log.is_file() else []
+
+
+def only_the_fake_gh(root):
+    """Stops the recording unless the `gh` on PATH is the fake one, which logs even this call. The real one would only
+    print its version, and reach nothing. SystemExit, since `run` records an Exception as the prototype's answer."""
+    log = beside(root, ".gh-probe.log")
+    try:
+        subprocess.run(["gh", "--version"], capture_output=True, env={**os.environ, **fake_gh(DOWN, log)})
+    except OSError as error:
+        raise SystemExit(f"no `gh` on PATH, not even the fake one: {error}") from error
+    if not calls_of(log):
+        raise SystemExit("the `gh` on PATH is not the fake one, and would read a real tracker: run this script through "
+                         "the ignored test of tests/moviola_write.rs")
+
+
 def command_line(step, root):
     """`python -m tools.moviola <args>` in this process, as `Base.lancia` runs it, with the clock fixed: its exit, its
     JSON and its stderr. The caps of `due` are read from the environment when the module loads: a step that sets them
-    sets them on the module, as a new process would read them."""
+    sets them on the module, as a new process would read them. A step with `gh` reads the tracker, and gives its calls
+    too."""
     from moviola import cli
     env = {"MOVIOLA_PROGETTI": str(registry_file(root)), "MOVIOLA_TASKS": str(issues_file(root)),
            "REGIA_RUNTIME": str(root / "rt"), "COLUMNS": "100", **step["env"]}
+    log = beside(root, ".gh-calls.log")
+    if "gh" in step:
+        only_the_fake_gh(root)
+        env.update(fake_gh(step["gh"], log), MOVIOLA_TASKS=None)
     saved = {name: os.environ.get(name) for name in env}
     clocks = (cli.datetime, registra.datetime)
     caps = (due_module.ORE_STALLO, due_module.TETTO_ROUND)
     out, err = io.StringIO(), io.StringIO()
-    for name, value in env.items():
-        os.environ[name] = value
+    set_variables(env)
     cli.datetime = registra.datetime = fixed_clock(instant(step["now"]))
     due_module.ORE_STALLO = int(os.environ.get("MOVIOLA_ORE_STALLO", "24"))
     due_module.TETTO_ROUND = int(os.environ.get("MOVIOLA_TETTO_ROUND", "3"))
@@ -405,14 +466,15 @@ def command_line(step, root):
         sys.stdin = stdin
         cli.datetime, registra.datetime = clocks
         due_module.ORE_STALLO, due_module.TETTO_ROUND = caps
-        for name, value in saved.items():
-            if value is None:
-                os.environ.pop(name, None)
-            else:
-                os.environ[name] = value
+        set_variables(saved)
     printed = out.getvalue()
-    return {"exit": code, "stdout": rel(json.loads(printed), str(root)) if printed.strip() else None,
-            "stderr": scrub(err.getvalue(), root)}
+    result = {"exit": code, "stdout": rel(json.loads(printed), str(root)) if printed.strip() else None,
+              "stderr": scrub(err.getvalue(), root)}
+    if "gh" in step:
+        result["calls"] = calls_of(log)
+        if not result["calls"]:
+            raise SystemExit(f"{step['args']}: the tracker was not read through the fake `gh`")
+    return result
 
 
 def execute(step, root):

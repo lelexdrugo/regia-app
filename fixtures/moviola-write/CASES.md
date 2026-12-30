@@ -1,6 +1,6 @@
 # The cases of `due`, `collect` and `record` (#492)
 
-`oracle.json` holds 31 cases, recorded on the prototype by `crates/regia-conformance/oracle/moviola_write_oracle.py`
+`oracle.json` holds 34 cases, recorded on the prototype by `crates/regia-conformance/oracle/moviola_write_oracle.py`
 and replayed on the product, step by step, by `crates/regia-conformance/tests/moviola_write.rs`: one test each,
 named as the case with `_` for `-`, and every case once more through the product's command line,
 `through_the_command::<case>`. Every step must give the prototype's result, fail where the prototype raised, and leave
@@ -55,6 +55,34 @@ The 10 cases of `due` are those of `TestDue`, the 5 of `collect` those of `TestR
 | `own-a-direction-created-then-its-opener-undone` | a direction recorded by hand on the first milestone (`aperta_da`) and a milestone in it, undone alone; a milestone that opens a direction, which `undo` refuses while another milestone is in that direction and removes, with the direction, once it is alone; last the first milestone, whose undo takes away the direction recorded on it and the files left empty |
 | `cli-own-errors-of-the-writers` | through the command line: a `--ts` that is not an instant, a record file that is not there, an id that is not in the moviola, a milestone with a direction recorded on it by hand and its undo, which takes both away, an unknown project |
 | `cli-own-due-caps-from-the-environment` | the stall's hours and the cap of rounds from `MOVIOLA_ORE_STALLO` and `MOVIOLA_TETTO_ROUND`, and an issues file that is not there |
+| `cli-own-due-from-the-tracker` | `due` with the issues read from the tracker, before any milestone and after one: the count of the changed issues, the closed ones among them |
+| `cli-own-collect-from-the-tracker` | `collect` with the issues read from the tracker, from the start and since an instant: number, URL, status, last update, Objective and parent of each |
+| `cli-own-a-tracker-that-does-not-answer` | `due` and `collect` when `gh` fails: exit 1, nothing on stdout, and the reason `gh` gave |
+
+## The issues read from the tracker (#826)
+
+Without `--tracker` and `MOVIOLA_TASKS`, `due` and `collect` read the issues from the tracker by themselves. The last
+three cases above give their commands no issues' list. Instead, a command step names in `gh` the file of this folder
+that the harness's fake `gh` answers from:
+
+- `responses.json`: a tracker whose list is in two pages. The project `prova` has its Objective, a parent with its
+  child, an open issue that is not on the board and so has no status, and a closed one. A sixth issue is another
+  project's. The file also has the list of the open issues alone, `issue_pages`: a reader that forgot the closed ones
+  gets that, so it gives wrong facts instead of failing on a page the fixture does not have.
+- `responses-down.json`: a tracker that does not answer. Every call to `gh` fails.
+
+No test can reach a real tracker. For the prototype the fake is the first `gh` on `PATH`, and before each of these
+steps the oracle makes a call that reaches nothing and stops unless the fake has logged it. For the product the fake is
+the file that `REGIA_GH` names, and the tests take the issues' variable away only where they set that one.
+
+The answers are compared, not the calls, which differ by construction: the prototype runs `tools/regia.py --json task
+list` and reads one page after the other, the product reads the pages at once, with a walk that finds where they end.
+The recording keeps the prototype's calls, in `calls`, and the product's log must have the first of them: both asked for
+the list of every issue, the closed ones too.
+
+The product has this read twice. The command's is `tracker_issues` in `crates/regia-cli/src/moviola/writers.rs`. The
+chronicler's, which the controller runs by itself, is `tracker_issues` in `crates/regia-runtime/src/chronicler.rs`, and
+its tests are in `controller_chronicler.rs`, on the same two files: it must say what the command says.
 
 ## The command line
 
@@ -91,8 +119,12 @@ Differences, declared:
 - **`NaN` or `Infinity` in a record**, which Python's `json` reads, is a record that is not JSON for the product.
 - **A hash of `rif.commit`** that is no value of an argument (a space, a letter outside ASCII) names no commit for
   the product, as an unknown hash for the prototype: the record is refused the same.
-- **Without `--tracker` and `MOVIOLA_TASKS`** both read the tracker; no case covers it, since the oracle gives every
-  command an issues' file.
+- **A tracker that does not answer**: both sentences end with the reason `gh` gave, and what comes before it is each
+  side's own. The prototype quotes the command it ran, `regia task list ha fallito (exit 1): errore: gh api graphql -f…:
+  <reason>`, and keeps 300 characters of what that command said; the product says `non riesco a leggere le issue dalla
+  regia: tracker unavailable: gh api graphql: <reason>`.
+- **How long the read of the tracker may take**: 180 seconds in all for the prototype, 120 for each call to `gh` for the
+  product. No case covers it.
 - **The JSON** is the same document: the product prints it with two spaces, the prototype with its own indentation and
   key order; the files of the moviola are the same bytes.
 
@@ -134,7 +166,8 @@ Differences, declared:
 | `fonti.commit_dal` | `commits_since`, `regia_git::Git::commit_log` | `collect-pointers-since-the-last-milestone`; unit test `commits_after_the_start_oldest_first_and_the_last_ones_only` |
 | `fonti.commit_esiste` | `regia_git::Git::has_commit` | `record-refuses-missing-references` |
 | `fonti.commit_completo` | `regia_git::Git::commit_hash` | the record cases with `rif.commit` |
-| `fonti.carica_issue` | `writers::issues` (CLI): `--tracker`, `MOVIOLA_TASKS`, else the tracker with `issue_record` | every `due-*` and `collect-*` case, by the file |
+| `fonti.carica_issue` | `writers::issues` (CLI): `--tracker`, `MOVIOLA_TASKS`, else the tracker with `issue_record` | every `due-*` and `collect-*` case, by the file; the three cases on the tracker |
+| `fonti.carica_issue`, for the controller | `Reads::issues` of `regia-runtime`'s chronicler, a copy of the command's | `controller_chronicler.rs`: `the_chronicler_reads_on_the_tracker_the_facts_of_the_command`, `a_tracker_that_does_not_answer_tells_the_chronicler_why` |
 | `cli._adesso` | `Clock::read` (`REGIA_NOW`) | `cli-due-from-the-command-line` |
 | `cli.cmd_due`, `cmd_raccogli` | `writers::due`, `writers::collect` | `through_the_command::*` |
 | `cli._leggi_record`, `cmd_registra` | `writers::read_record`, `record_milestone`, `record_direction`, `undo` | `cli-record-a-clear-message-and-exit-1`, `cli-own-errors-of-the-writers`, `through_the_command::*` |
