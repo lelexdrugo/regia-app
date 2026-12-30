@@ -160,10 +160,10 @@ The work done by hand continues, and the regia reconciles it by reading the new 
 ```json
 {"versione": 1, "prodotti": [{
   "repo": "example/greenhouse",
-  "rami": {"main": {"visto": "<full sha of the last commit seen>"}},
+  "rami": {"main": {"visto": "<full sha of the last commit seen>"} },
   "registri": ["docs/decisions.md"],
   "piano": {"file": "docs/plan.md", "ramo": "main", "fase": "^- \\[[ x]\\] (Phase \\d+)",
-            "fatta": "^- \\[x\\]", "task": "tasks#(\\d+)", "validazione": ["Phase 3"]}}]}
+            "fatta": "^- \\[x\\]", "task": "tasks#(\\d+)", "validazione": ["Phase 3"]} }]}
 ```
 
 `fase`, `fatta` and `task` are regular expressions: the line that opens a phase, with its name in parentheses; the mark of a phase done; the task cited, with its number in parentheses. The last two are looked for on the phase's line, or up to the next phase with `"ambito": "blocco"`. `validazione` lists the phases whose exit is a validation by the owner. A phase without a #N is not compared: once the task of §4 has written the numbers, check that `task` recognises them.
