@@ -23,6 +23,8 @@ error-brief-detail = Quando il tracker torna a rispondere, qui si apre il primo 
 toast-decided = #{ $n }: { $outcome ->
         [approve] approvata
         [discard] scartata
+        [discard_option] scelta { $choice }, task scartato
+        [discard_words] risposta a parole, task scartato
         [words] risposta a parole
        *[option] scelta { $choice }
     }.

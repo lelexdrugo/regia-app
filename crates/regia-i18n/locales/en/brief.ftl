@@ -70,6 +70,8 @@ brief-done = Done today
 brief-done-choice = { $outcome ->
         [approve] approved
         [discard] discarded
+        [discard_option] chose { $choice }, task discarded
+        [discard_words] answered in your words, task discarded
         [defer] deferred
         [words] answered in your words
        *[option] chose { $choice }

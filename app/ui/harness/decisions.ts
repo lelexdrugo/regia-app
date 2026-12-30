@@ -13,8 +13,14 @@
 // `memo=<name>` gives every Decision but the session's a memo of the core's corpus, as the core reads it (memos.json,
 // #969): several questions, numbered points that are no question. Two controls of prove/memo.js go after its name:
 // `:position`, a core that numbers the questions by their place, and `:untold`, one that says nothing of the points left
-// out.
-import type { BriefView, DecidedOutcome, DoneView, MemoView, OptionView, PlanView, StatusView, TaskDetailView, TaskView } from "../src/lib/bindings";
+// out. `memo=none` gives them no memo: their question is in the task's text (#972).
+//
+// `proposal=<shape>` is what the Proposals are (#972). Each has a text of its own, with markup and Markdown that stay
+// characters: `long`, one of 16,000 characters; `empty`, none; `letters`, a memo with three options in a comment; `many`,
+// one that asks several questions; `session`, one that asks for a session with the owner, and `session-letters` with its
+// three roads. `reads=held` refuses the first read of a task and makes each later one wait for `window.harnessRead()`, one
+// at a time; with `reads=moved`, the control of prove/proposal.js, the last of two finds another version.
+import type { BriefView, DecidedOutcome, DoneView, MemoView, OptionView, PlanView, StatusView, TaskDetailView, TaskView, TextView } from "../src/lib/bindings";
 import type { DecisionSource, GateRequest } from "../src/lib/decisions.svelte";
 import format from "./decisions.json";
 import memos from "./memos.json";
@@ -25,6 +31,8 @@ declare global {
     harnessCopied?: number[];
     /** The deferrals the page asked the core to keep: the task and the version. */
     harnessDeferred?: [number, string][];
+    /** With `reads=`, answers the oldest read that waits. */
+    harnessRead?: () => void;
   }
 }
 
@@ -43,6 +51,20 @@ const LONG = Array.from(
   (_, index) =>
     `Paragraph ${index + 1} of a synthetic memo written long on purpose: the fixture's pages, the sizes of its two exports and the notes of three reviews, with every figure spelled out so the text wraps over many lines at the smallest window.`,
 ).join("\n");
+
+/** The text of an issue as the core gives it, its data block last, of at least `length` characters. */
+function issueText(length = 0): TextView {
+  const head = [
+    "**In brief.** A synthetic proposal: the <b>tool shed</b> moves next to the [greenhouse](https://example.invalid/shed).",
+    "1. Which side of the path? A) north · B) south\n2. When? A) before the rain · B) after it",
+  ];
+  const tail = ["The last line of the synthetic proposal.", "```yaml\nproject: garden\nsize: S\n```"];
+  const text = () => [...head, ...tail].join("\n\n");
+  for (let n = 1; text().length < length; n++) {
+    head.push(`Paragraph ${n} of a text written long on purpose: what the shed holds today, what each path around it is for, and who passes there in a week, so that it wraps over many lines.`);
+  }
+  return { text: text(), truncated: false };
+}
 
 function plan(status: StatusView | null, comment: string | null): PlanView {
   return { comment, status };
@@ -66,10 +88,11 @@ function corpusMemo(asked: string | null): MemoView | null {
   };
 }
 
-/** The memo of a Decision: three options, B recommended; the session's has a first road that writes nothing. */
-function detailOf(task: TaskView, corpus: MemoView | null): TaskDetailView {
+/** The memo of a Decision: three options, B recommended; the session's has a first road that writes nothing. A Proposal
+ * is what `shape` says. */
+function detailOf(task: TaskView, corpus: MemoView | null, memoless: boolean, shape: string | null): TaskDetailView {
   const decision = task.status === "decision";
-  const session = task.number === 105;
+  const session = task.number === 105 || (!decision && (shape?.startsWith("session") ?? false));
   const irreversible = task.number === 104;
   const answered = (letter: string, title: string, status: StatusView | null = "approved") => plan(status, `${PREFIX} ${letter}) ${title}`);
   const options = session
@@ -100,13 +123,20 @@ function detailOf(task: TaskView, corpus: MemoView | null): TaskDetailView {
     advice: "B, because it reads better.",
     silence: "I stay put.",
   };
+  const asked = (): MemoView | null => {
+    if (decision) {
+      return session ? own : memoless ? null : (corpus ?? own);
+    }
+    return shape === "many" ? corpusMemo("three-questions") : shape?.endsWith("letters") ? own : null;
+  };
   return {
     number: task.number,
     title: task.title,
     status: task.status,
     project: task.project,
     url: `https://github.com/example/tracker/issues/${task.number}`,
-    memo: decision ? ((session ? null : corpus) ?? own) : null,
+    body: !decision && shape === "empty" ? null : issueText(shape === "long" ? 16_000 : 0),
+    memo: asked(),
     blocks: task.number === 101 ? [{ number: 140, title: "Draw the welcome screen in the chosen direction", status: "approved" }] : [],
     irreversible,
     session,
@@ -114,6 +144,7 @@ function detailOf(task: TaskView, corpus: MemoView | null): TaskDetailView {
     approve: decision ? null : plan("approved", null),
     discard: decision ? null : plan("discarded", null),
     answer_prefix: PREFIX,
+    discard_line: format.discard_line,
   };
 }
 
@@ -154,6 +185,11 @@ export function decisionsOf(brief: BriefView | null, params: URLSearchParams): D
   window.harnessCopied = [];
   window.harnessDeferred = [];
   const corpus = corpusMemo(params.get("memo"));
+  const memoless = params.get("memo") === "none";
+  const reads = params.get("reads");
+  let turns = 0;
+  const waiting: (() => void)[] = [];
+  window.harnessRead = () => waiting.shift()?.();
   const next = new Map((params.get("then") ?? "").split(",").map((entry) => entry.split(":") as [string, string]));
   const disk = params.get("disk");
   const journal: DoneView[] = disk === null ? [] : JSON.parse(sessionStorage.getItem(disk) ?? "[]");
@@ -184,7 +220,15 @@ export function decisionsOf(brief: BriefView | null, params: URLSearchParams): D
       if (!task) {
         throw `#${number} is not an open task of the tracker`;
       }
-      const detail = detailOf(task, corpus);
+      const detail = detailOf(task, corpus, memoless, params.get("proposal"));
+      if (reads !== null) {
+        const turn = turns++;
+        if (turn === 0) {
+          throw "the synthetic tracker did not answer";
+        }
+        await new Promise<void>((resolve) => waiting.push(resolve));
+        return reads === "moved" && turn > 1 ? { ...detail, spec_hash: "f".repeat(64) } : detail;
+      }
       switch (after(number)) {
         case "approved":
           return { ...detail, status: "approved" };
@@ -208,7 +252,7 @@ export function decisionsOf(brief: BriefView | null, params: URLSearchParams): D
         option: request.option,
         outcome,
         status: outcome === "written" ? status : null,
-        comment_url: written && request.decision === "answer" ? `https://github.com/example/tracker/issues/${request.task_ref}#issuecomment-1` : null,
+        comment_url: written && (request.option !== null || request.answer_text !== null) ? `https://github.com/example/tracker/issues/${request.task_ref}#issuecomment-1` : null,
         reason: written && outcome === "written" ? null : "the synthetic tracker said no",
       });
     },

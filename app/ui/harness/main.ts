@@ -516,7 +516,7 @@ let mounts = 0;
 function parts(route: string) {
   const [path = "", query = ""] = route.replace(/^#\/?/, "").split("?");
   const params = new URLSearchParams(query);
-  const fixture = ["data", "lang", "dir", "density", "save", "help", "quota", "sort", "theme", "notes", "list", "text", "confirm", "cause", "login", "update", "memo", "decide", "machine", "phases", "unchecked", "why", "details", "agent", "offtracker", "again", "host", "busy", "principal", "ideafail", "tabs", "inbox", "lines", "levers", "dailies", "programs", "dailiesfile", "github", "refused", "case", "delay", "configured", "tour", "demo", "tourfocus", "ends", "then", "disk", "slow", "endless"].map((name) => params.get(name)).join("&");
+  const fixture = ["data", "lang", "dir", "density", "save", "help", "quota", "sort", "theme", "notes", "list", "text", "confirm", "cause", "login", "update", "memo", "decide", "machine", "phases", "unchecked", "why", "details", "agent", "offtracker", "again", "host", "busy", "principal", "ideafail", "tabs", "inbox", "lines", "levers", "dailies", "programs", "dailiesfile", "github", "refused", "case", "delay", "configured", "tour", "demo", "tourfocus", "ends", "then", "disk", "slow", "endless", "proposal", "reads", "task"].map((name) => params.get(name)).join("&");
   return { view: path.split("/")[0] ?? "", query, params, fixture };
 }
 
@@ -682,8 +682,9 @@ async function show(): Promise<void> {
       mounted.push(mount(Stopped, { target: root, props: { brief: fixtureOf(data) } }));
       break;
     case "speaking":
-      // #/speaking?data=demo&lang=it: one memo, whose language the proof changes under it with `window.harnessSpeak` (#968).
-      mounted.push(mount(Speaking, { target: root, props: { strings: catalogOf, catalogFor: strings, source: decisionsOf(fixtureOf(data), params).source, onready: drawn } }));
+      // #/speaking?data=demo&lang=it: one memo, whose language the proof changes under it with `window.harnessSpeak` (#968);
+      // `task=<number>` is another task's (#972).
+      mounted.push(mount(Speaking, { target: root, props: { strings: catalogOf, catalogFor: strings, source: decisionsOf(fixtureOf(data), params).source, number: Number(params.get("task") ?? 101), onready: drawn } }));
       return;
     case "bench":
       // #/bench?scale=1&list=1: the cost of the moviola's list of moments on a synthetic timeline (#490,

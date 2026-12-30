@@ -52,7 +52,8 @@ decide-confirm-question = La spec dice che non si può annullare. Procedo?
 memo-back = Torna al brief
 memo-loading = Leggo il task…
 memo-error = Il task non è stato letto:
-memo-none = Nessun memo: rispondi con parole tue.
+memo-none = Nessun memo nei commenti: la domanda può essere nel testo del task, qui sotto. Rispondi con parole tue.
+memo-none-bare = Nessun memo nei commenti: rispondi con parole tue.
 memo-question-many = Questo memo fa più domande: rispondi con parole tue.
 memo-confirm-words = Decidi con le tue parole
 memo-will-chat = Niente qui: la sessione si apre in una chat.
@@ -83,3 +84,22 @@ proposal-will = Che cosa fa la tua risposta
 proposal-will-start = il lavoro può cominciare (stato { $state })
 proposal-will-close = non comincia niente, e il task si chiude (stato { $state })
 proposal-fact = Che cosa comporta
+
+## The task's own text, and the answers it takes (#972). { $button } is the name of the button that discards, as it stands on
+## the screen; after memo-will-discard comes the line itself, as the core writes it.
+
+task-text = Il testo del task su GitHub
+task-text-none = Questo task non ha un testo su GitHub.
+memo-not-to-do = Se la tua scelta è di non fare il lavoro, usa «{ $button }».
+memo-discard = Decidi { $choice } e scarta il task
+memo-discard-words = Decidi con le tue parole e scarta il task
+memo-discard-none = Decidi e scarta il task
+memo-will-discard = il task si chiude (stato { $state }), e in fondo al commento c'è anche:
+proposal-answer = Rispondi con parole tue
+proposal-answer-label = Se il testo ti fa una domanda, rispondi qui
+proposal-answer-placeholder = Per esempio «B», oppure «1: A; 2: B»
+proposal-will-answer = un commento firmato per te, poi il lavoro può cominciare (stato { $state })
+proposal-will-close-alone = senza quel commento: non comincia niente, e il task si chiude (stato { $state })
+proposal-unsent = «Approva» e «Scarta» non manderebbero quello che hai scritto: per usarli, svuota il campo.
+proposal-unsent-discard = «Scarta» non manderebbe quello che hai scritto: per usarlo, svuota il campo.
+proposal-session = Questa proposta chiede una sessione con te: si apre in una chat, non da qui.

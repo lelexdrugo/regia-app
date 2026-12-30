@@ -317,6 +317,32 @@ fn after_spec(lines: &[&str]) -> usize {
     }
 }
 
+/// `body` with the spec's data block after everything else, when it opens with one: a person meets the proposal first
+/// (#972). Nothing is taken out, and the rest keeps its order. A first block of another kind is part of the text and stays
+/// where it is, and so does one that never closes.
+pub fn data_last(body: &str) -> String {
+    let lines: Vec<&str> = body.split_inclusive('\n').collect();
+    let data = lines
+        .iter()
+        .map(|line| pystr::strip(line))
+        .find(|line| !line.is_empty())
+        .and_then(|line| line.strip_prefix("```"))
+        .is_some_and(|kind| matches!(kind.to_lowercase().as_str(), "yaml" | "yml"));
+    let end = lines[..after_spec(&lines)]
+        .iter()
+        .map(|line| line.len())
+        .sum();
+    let (block, rest) = body.split_at(end);
+    if !data || pystr::strip(rest).is_empty() {
+        return body.to_owned();
+    }
+    format!(
+        "{}\n\n{}",
+        rest.trim_start_matches(['\r', '\n']).trim_end(),
+        block.trim()
+    )
+}
+
 /// The paragraph that starts at `from`: its lines up to the first blank one.
 fn paragraph(lines: &[&str], from: usize) -> String {
     lines[from..]
@@ -884,6 +910,33 @@ mod tests {
         NoteFile {
             name: name.to_owned(),
             text: format!("# heading\n\n{body}\n"),
+        }
+    }
+
+    /// #972: the data block that opens a spec goes after the proposal, whole, and nothing else moves.
+    #[test]
+    fn the_data_block_that_opens_a_text_is_shown_last() {
+        let data = "```yaml\nproject: garden\nsize: S\n```";
+        let text =
+            "    shed, then pond\n\n```yaml\nkept: here\n```\n\n1. Where? A) north · B) south";
+        assert_eq!(
+            data_last(&format!("{data}\n\n{text}\n")),
+            format!("{text}\n\n{data}")
+        );
+        let windows = format!("\n{data}\nMove the pond.\n").replace('\n', "\r\n");
+        assert_eq!(
+            data_last(&windows).replace("\r\n", "\n"),
+            format!("Move the pond.\n\n{data}")
+        );
+        for same in [
+            text,
+            data,
+            "",
+            "```yaml\nnever: closed\n\nMove the pond.",
+            "```text\na drawing\n```\n\nMove the pond.",
+            "Move the pond.\n\n```yaml\nsize: S\n```\n",
+        ] {
+            assert_eq!(data_last(same), same);
         }
     }
 

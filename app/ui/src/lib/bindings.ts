@@ -101,7 +101,12 @@ export type TaskDetailView = { number: number, title: string, status: StatusView
 /**
  * The issue's address, from the configuration: `null` without an owner and a repo.
  */
-url: string | null, memo: MemoView | null, 
+url: string | null, 
+/**
+ * The issue's own text, its data block last (#972): where a Proposal has its question, and a Decision with no
+ * memo. `null` when the issue has none.
+ */
+body: TextView | null, memo: MemoView | null, 
 /**
  * The open tasks whose dependencies name this one (#397/D20): what a decision unblocks.
  */
@@ -116,13 +121,17 @@ irreversible: boolean,
 session: boolean, spec_hash: string, 
 /**
  * What approving and discarding write, as the core plans them; `null` where the core refuses: a Decision is
- * answered, not approved.
+ * answered, not approved, and discarded only with an answer.
  */
 approve: PlanView | null, discard: PlanView | null, 
 /**
  * The words that open an answer in the owner's own words: format v1's, never translated.
  */
-answer_prefix: string, };
+answer_prefix: string, 
+/**
+ * The line that ends the comment of a Decision discarded, after the answer (#972): format v1's, never translated.
+ */
+discard_line: string, };
 
 export type TextView = { text: string, truncated: boolean, };
 

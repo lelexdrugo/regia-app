@@ -20,6 +20,10 @@ export const VIEWS = [
   // A memo that asks more than one thing (#969): several questions, one of them with no letters, points numbered in
   // bold, no letters at all, and two questions with the same number, answered in words.
   ...["three-questions", "first-unlettered", "bold-headings", "open-points", "same-number"].map((shape) => `#/brief/101?data=demo&memo=${shape}`),
+  // A Proposal's own text (#972): long, none, under a memo with letters or with several questions, of one that asks for a
+  // session; a Decision with no memo; and a memo of one question with a long option.
+  ...["long", "empty", "letters", "many", "session", "session-letters"].map((shape) => `#/brief/102?data=demo&proposal=${shape}`),
+  ...["none", "long-option"].map((shape) => `#/brief/101?data=demo&memo=${shape}`),
   ...["moviola", "console", "settings"].map((section) => `#/${section}?data=demo`),
   // The dailies (#479) in each state of their fixtures, a question, a computer with no folder for the note, with and
   // without projects (#975), a closing refused, and their end once closed, with a copy elsewhere and with none.

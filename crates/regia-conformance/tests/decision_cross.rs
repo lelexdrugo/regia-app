@@ -4,7 +4,8 @@
 //! The same synthetic tracker (the `task` cases', with a memo added on #5) answers two fake `gh`s. On one the CLI runs
 //! what the skill runs for each case (`giornalieri.md` §5 of the dossier): `comment --on-behalf-of-owner` and then
 //! `task status approved` for a Decision answered, `task status approved` for a Proposal approved, `task status
-//! discarded` for a Proposal discarded. On the other the app's path runs in process: `regia-runtime`'s `prepare` and
+//! discarded` for a Proposal discarded. A Proposal answered in words has the calls of a Decision answered, and a Decision
+//! discarded the comment, which ends by saying so, and then `task status discarded` (#972). On the other the app's path runs in process: `regia-runtime`'s `prepare` and
 //! `write`, the functions `decide_gate` calls. The calls compare equal, reads included and in order, and so do the
 //! writes, bodies included.
 //!
@@ -23,7 +24,7 @@ use regia_conformance::{
     SESSION_VARIABLES, app_config_dir, fake_gh_for_run, fixture_for_rust, prepare_state_dir,
     read_json, regia_binary, workspace_root, writes_of_run,
 };
-use regia_core::decision::Verdict;
+use regia_core::decision::{Verdict, discarded_line};
 use regia_exec::Program;
 use regia_i18n::{Catalog, Language};
 use regia_identity::{config_dir_var, env_var, prototype_env_var};
@@ -110,7 +111,13 @@ fn as_the_app(state: &Path, responses: &Path) -> PathBuf {
 
 /// The app's path on one case: the task read as `get_task` reads it, then the decision as `decide_gate` takes it. The
 /// calls of the decision alone, by kind.
-fn app(label: &str, number: u64, verdict: Verdict, option: Option<&str>) -> (PathBuf, Vec<String>) {
+fn app(
+    label: &str,
+    number: u64,
+    verdict: Verdict,
+    option: Option<&str>,
+    words: Option<&str>,
+) -> (PathBuf, Vec<String>) {
     let state = prepare_state_dir(label);
     let responses = responses(&state);
     let log = as_the_app(&state, &responses);
@@ -120,7 +127,7 @@ fn app(label: &str, number: u64, verdict: Verdict, option: Option<&str>) -> (Pat
         number,
         verdict,
         option,
-        words: None,
+        words,
         why: None,
         spec_hash: &detail.spec_hash,
     };
@@ -178,7 +185,13 @@ fn a_decision_from_the_app_makes_the_cli_s_calls() {
                 &["task", "status", "5", "approved"],
             ],
         ),
-        app("decision-cross-app-answer", 5, Verdict::Answer, Some("A")),
+        app(
+            "decision-cross-app-answer",
+            5,
+            Verdict::Answer,
+            Some("A"),
+            None,
+        ),
     );
     compare(
         "a Proposal approved",
@@ -187,7 +200,13 @@ fn a_decision_from_the_app_makes_the_cli_s_calls() {
             "decision-cross-cli-approve",
             &[&["task", "status", "4", "approved"]],
         ),
-        app("decision-cross-app-approve", 4, Verdict::Approve, None),
+        app(
+            "decision-cross-app-approve",
+            4,
+            Verdict::Approve,
+            None,
+            None,
+        ),
     );
     compare(
         "a Proposal discarded",
@@ -196,7 +215,57 @@ fn a_decision_from_the_app_makes_the_cli_s_calls() {
             "decision-cross-cli-discard",
             &[&["task", "status", "4", "discarded"]],
         ),
-        app("decision-cross-app-discard", 4, Verdict::Discard, None),
+        app(
+            "decision-cross-app-discard",
+            4,
+            Verdict::Discard,
+            None,
+            None,
+        ),
+    );
+    let discarded = format!("{body}\n\n{}", discarded_line());
+    compare(
+        "a Decision discarded",
+        5,
+        cli(
+            "decision-cross-cli-drop",
+            &[
+                &["comment", "5", "--body", &discarded, "--on-behalf-of-owner"],
+                &["task", "status", "5", "discarded"],
+            ],
+        ),
+        app(
+            "decision-cross-app-drop",
+            5,
+            Verdict::Discard,
+            Some("A"),
+            None,
+        ),
+    );
+    let words = "1: A; 2: B";
+    compare(
+        "a Proposal answered in words",
+        4,
+        cli(
+            "decision-cross-cli-words",
+            &[
+                &[
+                    "comment",
+                    "4",
+                    "--body",
+                    &format!("Decisione: {words}"),
+                    "--on-behalf-of-owner",
+                ],
+                &["task", "status", "4", "approved"],
+            ],
+        ),
+        app(
+            "decision-cross-app-words",
+            4,
+            Verdict::Answer,
+            None,
+            Some(words),
+        ),
     );
 
     // The answer's comment is the owner's, with no session, and says the option: what the precheck counts as an answer.

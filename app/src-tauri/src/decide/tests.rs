@@ -645,10 +645,122 @@ fn the_whole_memo_reaches_the_pane() {
     assert!(long.truncated);
 }
 
-/// The memos the interface's proofs render, by name: those of the corpus as this build reads them, and one whose
-/// questions 1 and 2 have the same number.
+/// An option of more than 120 characters, whose title the core's reader cuts.
+const LONG_OPTION: &str = "keep the old catalogue open to everyone for one more season, with a short note on each page that says where the new one is kept";
+
+/// #972: with one question too, the pane has an option to its last word.
+#[test]
+fn an_option_is_whole_in_a_memo_of_one_question() {
+    let memo = MEMO.replacen("drop the cache now", LONG_OPTION, 1);
+    let gate = detail(5, Status::Decision, Some(&memo));
+    let core = &gate.memo.as_ref().expect("the memo").questions[0].options[0];
+    assert!(LONG_OPTION.chars().count() >= 120 && core.title.ends_with('…'));
+    let shown = TaskDetailView::from(&gate).memo.expect("the memo");
+    let options = &shown.questions[0].options;
+    assert_eq!(
+        (options[0].title.as_str(), options[0].detail.as_str()),
+        (LONG_OPTION, "")
+    );
+    assert!(options.iter().all(|option| option.writes.is_some()));
+}
+
+/// #972, acceptance 1 and 2: the issue's text reaches the pane whole, the proposal first and the data block that opens it
+/// last, as it was written; an issue with no text has none; one longer than the core's cap says that it is cut.
+#[test]
+fn the_issue_s_text_reaches_the_pane_with_its_data_last() {
+    let shown = |body: &str| {
+        let mut proposal = detail(4, Status::Proposal, None);
+        proposal.body = body.to_owned();
+        TaskDetailView::from(&proposal).body
+    };
+    let data = "```yaml\nproject: garden\nsize: S\n```";
+    let paragraphs: String = (1..=130)
+        .map(|n| {
+            format!("Paragraph {n}: what the <b>shed</b> holds, and [who](https://example.invalid) passes by it in a week.\n\n")
+        })
+        .collect();
+    let text = format!("**In brief.** The shed moves.\n\n{paragraphs}The last line.");
+    assert!(text.len() >= 12_000);
+    let whole = shown(&format!("{data}\n\n{text}\n")).expect("the text");
+    assert_eq!(whole.text, format!("{text}\n\n{data}"));
+    assert!(!whole.truncated);
+
+    assert_eq!(shown(""), None);
+    assert_eq!(shown(" \r\n"), None);
+    let hidden = shown("the \u{202e}shed").expect("the text");
+    assert_eq!(hidden.text, "the ‹U+202E›shed");
+    let long = shown(&format!("{data}\n\n{}", "x".repeat(300 * 1024))).expect("the text");
+    assert!(long.truncated && long.text.starts_with("xx"));
+}
+
+/// #972, acceptance 3 and 11: a Proposal answered in words is one comment, and approved. A Decision discarded is one
+/// comment too, the answer it was given and the line that says it is discarded, which the pane has; then discarded.
+#[test]
+fn a_proposal_is_answered_in_words_and_a_decision_is_discarded_with_its_answer() {
+    let proposal = detail(4, Status::Proposal, None);
+    let gate = detail(5, Status::Decision, Some(MEMO));
+    let shown = TaskDetailView::from(&gate);
+    assert_eq!(shown.discard, None, "nothing to write without an answer");
+    let answered = shown.memo.as_ref().expect("the memo").questions[0].options[0]
+        .writes
+        .clone()
+        .and_then(|writes| writes.comment)
+        .expect("the comment of A");
+    let why = "it costs more than it gives";
+    let ending = shown.discard_line.as_str();
+    let cases = [
+        (
+            DecisionRequest {
+                words: Some("1: A; 2: B"),
+                ..request(&proposal, decision::Verdict::Answer, None)
+            },
+            format!("{} 1: A; 2: B", shown.answer_prefix),
+            Status::Approved,
+        ),
+        (
+            DecisionRequest {
+                why: Some(why),
+                ..request(&gate, decision::Verdict::Discard, Some("A"))
+            },
+            format!("{answered}\n\n{why}\n\n{ending}"),
+            Status::Discarded,
+        ),
+        (
+            DecisionRequest {
+                words: Some("none of them"),
+                ..request(&gate, decision::Verdict::Discard, None)
+            },
+            format!("{} none of them\n\n{ending}", shown.answer_prefix),
+            Status::Discarded,
+        ),
+    ];
+    for (ask, comment, status) in cases {
+        let paper = Paper::with([gate.clone(), proposal.clone()]);
+        let decisions = Decisions::new(
+            Arc::clone(&paper) as Arc<dyn Desk>,
+            Arc::new(Recorded::default()),
+            None,
+        );
+        let done = decisions.decide(&ask, Confirmation::new(false).as_ref(), &catalog(), &said);
+        assert_eq!(done.outcome, DecidedOutcome::Written, "{ask:?}");
+        assert_eq!(done.option.as_deref(), ask.option);
+        let plan = Plan {
+            comment: Some(comment),
+            status: Some(status),
+        };
+        assert_eq!(
+            paper.written(),
+            [(ask.number, plan)],
+            "one comment, and no other"
+        );
+    }
+}
+
+/// The memos the interface's proofs render, by name: those of the corpus as this build reads them, one whose questions 1
+/// and 2 have the same number, and one with an option of more than 120 characters.
 fn harness_memos() -> String {
     let same = corpus!("three-questions").replacen("\n2. ", "\n1. ", 1);
+    let long = MEMO.replacen("drop the cache now", LONG_OPTION, 1);
     let memos: BTreeMap<&str, crate::ipc::MemoView> = [
         ("three-questions", corpus!("three-questions")),
         ("first-unlettered", corpus!("first-unlettered")),
@@ -657,6 +769,7 @@ fn harness_memos() -> String {
         ("bold-headings", corpus!("bold-headings")),
         ("open-points", corpus!("open-points")),
         ("same-number", &same),
+        ("long-option", &long),
     ]
     .into_iter()
     .map(|(name, text)| {

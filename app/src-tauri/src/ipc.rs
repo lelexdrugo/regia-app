@@ -804,6 +804,7 @@ pub use decisions::*;
 /// each choice writes, as the core plans it. The webview composes no write: it shows these and sends a letter.
 mod decisions {
     use regia_core::comment::without_signature;
+    use regia_core::daily::data_last;
     use regia_core::decision::{self, Answer, Plan, Verdict};
     use regia_core::memo::answer_prefix;
     use regia_core::{Memo, MemoOption, Task, normalize, normalize_document};
@@ -823,6 +824,9 @@ mod decisions {
         pub project: Option<String>,
         /// The issue's address, from the configuration: `null` without an owner and a repo.
         pub url: Option<String>,
+        /// The issue's own text, its data block last (#972): where a Proposal has its question, and a Decision with no
+        /// memo. `null` when the issue has none.
+        pub body: Option<TextView>,
         pub memo: Option<MemoView>,
         /// The open tasks whose dependencies name this one (#397/D20): what a decision unblocks.
         pub blocks: Vec<TaskRefView>,
@@ -832,11 +836,13 @@ mod decisions {
         pub session: bool,
         pub spec_hash: String,
         /// What approving and discarding write, as the core plans them; `null` where the core refuses: a Decision is
-        /// answered, not approved.
+        /// answered, not approved, and discarded only with an answer.
         pub approve: Option<PlanView>,
         pub discard: Option<PlanView>,
         /// The words that open an answer in the owner's own words: format v1's, never translated.
         pub answer_prefix: String,
+        /// The line that ends the comment of a Decision discarded, after the answer (#972): format v1's, never translated.
+        pub discard_line: String,
     }
 
     /// A task named by another, as a list shows it.
@@ -1042,10 +1048,10 @@ mod decisions {
         }
     }
 
-    /// An option's title and what comes after it. Where a memo has several questions, one whose title the reader cut is
-    /// whole in its title: the pane is all the owner has of it before the memo's text.
-    fn option_text(option: &MemoOption, several: bool) -> (String, String) {
-        if several && !option.text.starts_with(&option.title) {
+    /// An option's title and what comes after it. One whose title the reader cut is whole in its title: the pane is all
+    /// the owner has of it before the memo's text.
+    fn option_text(option: &MemoOption) -> (String, String) {
+        if !option.text.starts_with(&option.title) {
             return (normalize(&option.text), String::new());
         }
         (line(&option.title), normalize(&option.detail))
@@ -1064,7 +1070,7 @@ mod decisions {
                     .options
                     .iter()
                     .map(|option| {
-                        let (title, detail_text) = option_text(option, several);
+                        let (title, detail_text) = option_text(option);
                         OptionView {
                             letter: option.letter.clone(),
                             title,
@@ -1112,6 +1118,8 @@ mod decisions {
                     .filter(|project| !project.is_empty())
                     .map(line),
                 url: detail.url.clone(),
+                body: Some(text_view(&data_last(&detail.body)))
+                    .filter(|body| !body.text.trim().is_empty()),
                 memo: detail.memo.as_ref().map(|memo| memo_view(detail, memo)),
                 blocks: detail.waiting_on.iter().map(task_ref).collect(),
                 irreversible: detail.irreversible,
@@ -1120,6 +1128,7 @@ mod decisions {
                 approve: plan_of(detail, Verdict::Approve, None),
                 discard: plan_of(detail, Verdict::Discard, None),
                 answer_prefix: answer_prefix().to_owned(),
+                discard_line: decision::discarded_line().to_owned(),
             }
         }
     }

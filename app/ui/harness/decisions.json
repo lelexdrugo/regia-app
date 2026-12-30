@@ -1,3 +1,4 @@
 {
-  "answer_prefix": "Decisione:"
+  "answer_prefix": "Decisione:",
+  "discard_line": "Il task si scarta: il lavoro non si fa."
 }
