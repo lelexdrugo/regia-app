@@ -17,6 +17,9 @@ export const VIEWS = [
   // The memo of a task (#477): a Decision with what it unblocks, a long irreversible one, a session's, a Proposal, and
   // a number the tracker does not have.
   ...["101", "104", "105", "102", "999"].map((task) => `#/brief/${task}?data=demo`),
+  // A memo that asks more than one thing (#969): several questions, one of them with no letters, points numbered in
+  // bold, no letters at all, and two questions with the same number, answered in words.
+  ...["three-questions", "first-unlettered", "bold-headings", "open-points", "same-number"].map((shape) => `#/brief/101?data=demo&memo=${shape}`),
   ...["moviola", "console", "settings"].map((section) => `#/${section}?data=demo`),
   // The dailies (#479) in each state of their fixtures, a question, a machine with no dossier, a closing refused, and
   // their end once closed.
