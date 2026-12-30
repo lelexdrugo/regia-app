@@ -42,6 +42,14 @@ function rgb(hex) {
 
 const near = (a, b) => a.every((v, i) => Math.abs(v - b[i]) <= 2);
 
+/** The numbers of a computed colour, alone or at the end of a border: red, green, blue and the alpha, 1 if not written. */
+function channels(text) {
+  const numbers = text.slice(text.indexOf("rgb")).match(/[\d.]+/g).map(Number);
+  return numbers.length === 3 ? [...numbers, 1] : numbers;
+}
+
+const sameColour = (a, b) => channels(a).join() === channels(b).join();
+
 const data = (page, name) => page.evaluate(`${CANVAS}.dataset.${name}`);
 
 /** A key as a keyboard sends it, for the keys prove/cdp.js does not name. */
@@ -528,10 +536,11 @@ async function forcedColours(page, harness, first, check) {
     const probe = document.createElement("span");
     probe.style.cssText = "position:absolute;forced-color-adjust:none";
     document.body.append(probe);
-    const out = {};
+    const out = { written: {} };
     for (const name of ["Canvas", "CanvasText", "Highlight", "GrayText"]) {
       probe.style.color = name;
-      out[name] = getComputedStyle(probe).color.match(/\\d+/g).slice(0, 3).map(Number);
+      out.written[name] = getComputedStyle(probe).color;
+      out[name] = out.written[name].match(/\\d+/g).slice(0, 3).map(Number);
     }
     probe.remove();
     return out;
@@ -556,25 +565,17 @@ async function forcedColours(page, harness, first, check) {
     `ground ${ground} for ${colours.Canvas}, node ${node} for ${colours.CanvasText}; the tokens' ${tokens[0]}`);
   check("forced colours: an icon of the transport keeps its button's text colour, not the ground's", ink === text && ink !== behind, `icon ${ink}, text ${text}, button ${behind}`);
   // The theme draws a transparent border too: a name's line is seen when it has a width and not the ground's colour.
-  const [highlight, canvas] = [colours.Highlight, colours.Canvas].map((colour) => `rgb(${colour.join(", ")})`);
+  // Chrome's Highlight has an alpha on Linux and none on Windows, so the colours are compared as numbers.
+  const { Highlight: highlight, Canvas: canvas } = colours.written;
   const unmarked = (cards) => failing(cards, (card) => [
-    [card.borders.filter((border) => border.endsWith(highlight)).length === (card.chosen ? 4 : 0), "border"],
-    [(!card.line.startsWith("0px") && !card.line.endsWith(canvas)) === card.chosen, "line"],
+    [card.borders.filter((border) => sameColour(border, highlight)).length === (card.chosen ? 4 : 0), "border"],
+    [(!card.line.startsWith("0px") && !sameColour(card.line, canvas)) === card.chosen, "line"],
   ]);
   const cards = await choose(page, "probe-b");
-  const raw = await page.evaluate(`(() => {
-    const probe = document.createElement("span");
-    probe.style.cssText = "position:absolute;forced-color-adjust:none";
-    document.body.append(probe);
-    const read = (name) => (probe.style.color = name, getComputedStyle(probe).color);
-    const out = { Highlight: read("Highlight"), Canvas: read("Canvas") };
-    probe.remove();
-    return out;
-  })()`);
   const wrong = unmarked(cards);
   const [on, off] = [true, false].map((chosen) => cards.filter((card) => card.chosen === chosen));
   check("forced colours: the direction chosen has the highlight around its card and the only line under a name",
-    highlight !== canvas && on.length === 1 && off.length > 0 && wrong.length === 0, `${wrong.length ? `${wrong.join("; ")}: ` : ""}${on[0]?.borders[0]}, the others ${off[0]?.borders[0]}; Highlight ${raw.Highlight}, Canvas ${raw.Canvas}`);
+    !sameColour(highlight, canvas) && on.length === 1 && off.length > 0 && wrong.length === 0, `${wrong.length ? `${wrong.join("; ")}: ` : ""}${on[0]?.borders[0]}, the others ${off[0]?.borders[0]}; Highlight ${highlight}, Canvas ${canvas}`);
   await restyle(page, ["@media (forced-colors: active) { .lane-card.chosen { border-color: var(--border); } .lane-name { border-bottom-color: transparent; } }"]);
   const bare = unmarked(await page.evaluate(CARDS));
   const caughtCards = cards.every((card) => bare.includes(`${card.id} ${card.chosen ? "border" : "line"}`));
