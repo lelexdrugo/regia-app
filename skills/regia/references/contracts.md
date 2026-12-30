@@ -30,7 +30,11 @@ git_status:                # same: the lines of `git status --porcelain` noted d
 
 **Target:** file, component or environment at stake.
 **Change:** the concrete result to produce.
-**Constraints:** invariants, things not to touch. The lines of the repo's `AGENTS.md` are not copied again: copy only the rules that the dossier keeps for a product without the file ([agents-md.md](agents-md.md) §6). If the spec goes against a line of that file, it says so here: the line and the #N that decides it (protocol §2 point 1).
+**Constraints:** invariants, things not to touch. The lines of the repo's `AGENTS.md` are not copied again. Copy only:
+- the rules that the dossier keeps for a product without the file ([agents-md.md](agents-md.md) §6);
+- in an adopted project, the `regola` (rule) lines of «Ereditate» for the task's type, with the reference (below, «Inherited decisions»): they are rules of the product written outside its harness.
+
+If the spec goes against a line of the repo's `AGENTS.md`, it says so here: the line and the #N that decides it (protocol §2 point 1).
 **Ownership:** what whoever executes may modify; boundaries with other workers. If the task is isolated, also why (which shared file or suite). The task that creates or changes an `AGENTS.md` has in its Ownership that file and the `CLAUDE.md` next to it. It always includes the task's evidence folder, `.regia/prove/<N>/`, and for an evidence file over 50 MB `{archivio}/<N>/` (protocol §2 point 3 bis). In a worktree it holds for the files of the branch, plus its own report in the dossier and, if the worktree belongs to another repo, the evidence folder in the dossier: the rest is read only.
 **Acceptance:** test or observable evidence that proves the result.
 If the spec refers to another issue (the parent, a gate, a nearby task), it writes `regia task show M --comments`: the owner's answers are often in the comments, not in the body.
@@ -183,6 +187,29 @@ Never an absolute path (`C:\…`, `/c/…`, `/home/…`), never `..`. A bare roo
 **How to show them.** With `regia path <reference> [--project X]`, never by joining paths by hand: it gives the kind (`relative`, `data`, `absolute`, `outside`, `not_a_path`; in the prototype `relativo`, `dati`, `assoluto`, `fuori`, `non-percorso`), the path, whether a file or a folder exists (`is_folder` says which) and, if it does not resolve, the `reason`. Pass it only the path, relative to the dossier or `{dati}/…`. `absolute` and `outside` are forms to correct. A link, a command, `~/…`, `%VAR%` or `<name>` are not paths: they come out `not_a_path`, with the `reason` saying which form it is. `{dati}/…` comes out `data` and «non presente su questa macchina» (not present on this machine) until the root is configured: it means «not resolved», not «does not exist».
 
 **What came before.** What was written before 2026-11-10 is not corrected by hand: a separate migration handles it, and the `absolute-path` check counts only what was written after. `stato.md` conforms at its first rewrite.
+
+## Inherited decisions (`decisioni.md` of an adopted project)
+
+An adopted project ([adoption.md](adoption.md) §5) has in `decisioni.md` the section «Ereditate» (inherited). The closing of the adoption session writes it; afterwards, the steps update it.
+
+```markdown
+## Ereditate
+<!-- Adozione del AAAA-MM-GG, sessione #<S>. Righe senza data: compact-decisions non le sposta. Tetto: 8.000 caratteri. -->
+- ADR-0004 · vigente · <object, at most 12 words> · https://github.com/<owner>/<repo>/blob/<rev>/docs/adr/0004-<name>.md
+- D-12 · proposta · <object> · https://github.com/<owner>/<repo>/blob/<rev>/<path>#<anchor> · #<N>
+- implicita · vigente · <the decision, at most 25 words> · confermata in #<S> · <reference to the entry of the product's register, if there is one>
+- regola · <type of task> · <the rule in one line> · https://github.com/<owner>/<repo>/blob/<rev>/<path>#L<a>-L<b> · gate: sì | no
+```
+
+The comment says: adoption of <date>, session #<S>; lines without a date, which `compact-decisions` does not move; cap of 8,000 characters. «confermata in» is «confirmed in».
+
+- **The reference is per entry.** The entry's id (ADR-0004, D-12), or file and anchor or lines; never the register alone. The link follows «References»: `blob/<rev>`, where `<rev>` is the sha of the reference branch fixed in the session (the adoption reads the right branch, not `main`). A product without a remote is cited with the path inside the repo and the repo's name.
+- **The status** is one of three: `vigente` (in force), `superata` (superseded), `proposta` (proposed). The lines are those of the entries in force, of the proposed ones and of the confirmed implicit ones. A `proposta` that waits for the owner carries the #N of the issue that takes it to Proposal or Decision. A `superata` has no line (it stays in the reconstruction, `.regia/prove/<R>/`), unless the session wants it visible; then it writes `superata da <id>` (superseded by <id>). The status changes by rewriting the line, in the step that sees the change.
+- **`implicita`** (implicit): a decision confirmed by the owner in the session, which is in no document. No quotes from the chats: the decision in words, and where the session confirmed it.
+- **`regola`** (rule): a rule of the product that a worker does not load by itself, by type of task (adoption.md §5); `gate: sì` (yes) if it is stricter than one of the regia's, and then it is also in the Mandate's line «Gate obbligatori».
+- **Where it goes.** At the top of the file, after the title, the comment and the line «Voci fino al …» (Entries up to …) with the «Riassunto», if they are there, and before the first dated entry. The lines do not start with a date, so they are not entries. The compaction, only with the prototype (SKILL §5), never moves them (`regia compact-decisions`), and it puts the section back before the entries if it ends up among them.
+- **Cap: 8,000 characters** for the section, which stays in the file even after every compaction and must leave room for the entries under the 15,000. If the lines do not fit, first they are shortened: no object, only the id, the status and the link. If they still do not fit, the reference per entry stays and the cap is not circumvented: the closing of the session stops, and the choice goes to the owner in a Decision. The possible ways are a higher cap, which leaves less room for the dated entries, or part of the lines in another file of the dossier. The lines are never grouped by register.
+- The rest of `decisioni.md` does not change: the choices of the session and of the later work are dated entries. A new decision on the product, also recorded in the product's register, refers to its entry (protocol §1.2 point 3).
 
 ## Evidence manifest (`.regia/prove/<N>/MANIFEST.json`)
 
