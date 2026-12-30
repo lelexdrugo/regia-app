@@ -164,6 +164,8 @@ export function sampleOf(language: string, now: number): Sample {
       writes: { comment: `${prefix} ${letter}) ${name}`, status: "approved" },
     };
   };
+  /** The whole text of a sample memo: what its fields say, a paragraph each. */
+  const whole = (...parts: string[]) => ({ text: parts.join("\n\n"), truncated: false });
   const hash = (number: number): string => number.toString(16).padStart(64, "0");
   const plain = (number: number, status: TaskView["status"]): TaskDetailView => ({
     number,
@@ -187,8 +189,15 @@ export function sampleOf(language: string, now: number): Sample {
         ...plain(DECISION, "decision"),
         memo: {
           question: say("memo-7-question"),
-          questions: [{ title: title(DECISION), options: [option("A", false), option("B", true), option("C", false)], advice: null }],
-          skipped: [],
+          questions: [{ number: null, title: title(DECISION), options: [option("A", false), option("B", true), option("C", false)], advice: null }],
+          unread: [],
+          whole: whole(
+            say("memo-7-question"),
+            say("memo-7-context"),
+            say("memo-7-fact"),
+            ["a", "b", "c"].map((letter) => `${letter.toUpperCase()}) ${say(`memo-7-${letter}`)}: ${say(`memo-7-${letter}-detail`)}`).join("\n"),
+            say("memo-7-advice"),
+          ),
           at: ago(26 * 60),
           context: say("memo-7-context"),
           fact: say("memo-7-fact"),
@@ -211,7 +220,8 @@ export function sampleOf(language: string, now: number): Sample {
         memo: {
           question: say("memo-8-question"),
           questions: [],
-          skipped: [],
+          unread: [],
+          whole: whole(say("memo-8-question"), say("memo-8-context"), say("memo-8-fact"), say("memo-8-advice")),
           at: ago(5 * 60),
           context: say("memo-8-context"),
           fact: say("memo-8-fact"),

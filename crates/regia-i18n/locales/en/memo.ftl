@@ -64,6 +64,18 @@ memo-next = Next
 memo-discuss-copy = Let's discuss it: copy for a chat
 memo-discussed = Copied for a chat. It stays in the queue.
 
+## A memo with several questions, and what it asks beyond its options (#969). { $numbers } are the questions still without an
+## answer, by the number the memo gives them; { $number } the number of the first point that is no question here.
+memo-confirm-missing = { $count ->
+        [one] Answer question { $numbers }
+       *[other] Answer questions { $numbers }
+    }
+memo-whole = Read the whole memo
+memo-points = This memo has other numbered points: read them before you confirm.
+memo-points-answer = Answer to the other points (optional)
+memo-points-placeholder = Start with the point's number, for example «{ $number }: …»
+memo-too-long = The answer is too long: shorten it to confirm.
+
 ## A Proposal's own words (#949): its work has not started, so nothing restarts; and what a Decision's memo calls done so
 ## far is, in a Proposal, the plan and what it costs.
 

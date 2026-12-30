@@ -2191,6 +2191,18 @@ a.qrow-title {
   font-size: var(--fs-small);
 }
 
+/* A question of several (#969): its number and its text over its options. The digits show on the one they answer. */
+.memo-options .memo-ask {
+  color: var(--text);
+  font-size: inherit;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.memo-key.idle {
+  visibility: hidden;
+}
+
 .memo-option {
   display: grid;
   grid-template-columns: auto auto 1fr;
@@ -2233,6 +2245,7 @@ a.qrow-title {
 }
 
 .memo-words,
+.memo-rest textarea,
 .memo-why textarea {
   width: 100%;
   min-height: 4.5em;
@@ -2245,9 +2258,41 @@ a.qrow-title {
   padding: 6px 8px;
 }
 
-.memo-why summary {
+.memo-why summary,
+.memo-whole summary {
   cursor: pointer;
   color: var(--muted);
+}
+
+/* The memo's whole text, and the line that says it has numbered points that are no question here (#969). */
+.memo-whole .memo-text {
+  max-width: 72ch;
+  margin-top: 6px;
+  padding: 8px 10px;
+  background: var(--surface);
+  border-radius: var(--radius-control);
+}
+
+.memo-notice {
+  margin: 0;
+  padding: 6px 10px;
+  border-left: 3px solid var(--line-control);
+  background: var(--surface);
+}
+
+.memo-rest {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.memo-rest span {
+  color: var(--muted);
+  font-size: var(--fs-small);
+}
+
+.memo-too-long {
+  margin: 0;
 }
 
 .memo-actions {

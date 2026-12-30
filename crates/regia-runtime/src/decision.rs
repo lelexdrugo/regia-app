@@ -23,6 +23,8 @@ pub struct TaskDetail {
     pub task: Task,
     pub body: String,
     pub memo: Option<Memo>,
+    /// The memo's comment as it is on the tracker, whole.
+    pub memo_text: Option<String>,
     /// When the memo's comment was written.
     pub memo_at: Option<String>,
     /// The open tasks whose `blocked_by` names this one: what a decision unblocks.
@@ -128,6 +130,7 @@ fn read(wired: &Wired, number: u64) -> Result<TaskDetail, DecideError> {
         spec_hash: spec_hash(&task.title, &body, memo_text),
         url: wired.tracker.issue_url(number),
         memo,
+        memo_text: memo_text.map(str::to_owned),
         memo_at,
         body,
         task,

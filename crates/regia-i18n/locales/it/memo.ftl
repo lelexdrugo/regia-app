@@ -64,6 +64,18 @@ memo-next = Avanti
 memo-discuss-copy = Discutiamone: copia per la chat
 memo-discussed = Copiato per la chat. Resta in coda.
 
+## A memo with several questions, and what it asks beyond its options (#969). { $numbers } are the questions still without an
+## answer, by the number the memo gives them; { $number } the number of the first point that is no question here.
+memo-confirm-missing = { $count ->
+        [one] Rispondi alla domanda { $numbers }
+       *[other] Rispondi alle domande { $numbers }
+    }
+memo-whole = Leggi tutto il memo
+memo-points = Questo memo ha altri punti numerati: leggili prima di confermare.
+memo-points-answer = Risposta agli altri punti (facoltativa)
+memo-points-placeholder = Comincia dal numero del punto, per esempio «{ $number }: …»
+memo-too-long = La risposta è troppo lunga: accorciala per confermare.
+
 ## A Proposal's own words (#949): its work has not started, so nothing restarts; and what a Decision's memo calls done so
 ## far is, in a Proposal, the plan and what it costs.
 
