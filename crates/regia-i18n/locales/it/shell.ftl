@@ -33,3 +33,10 @@ nav-quota-used-left = { $used } % usato, { $left } % rimasto
 ## «Leave an idea» (#478).
 
 nav-idea = Lascia un'idea
+
+## The app did not open (#895): the system's own message, with the error under it.
+
+not-opened =
+    { -product } non si è aperta. Aspetta qualche secondo e riprova. Se succede ancora, riavvia il computer.
+
+    Dettaglio: { $error }

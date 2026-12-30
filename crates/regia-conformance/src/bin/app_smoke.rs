@@ -10,6 +10,10 @@
 //! here, and the run says the views were not photographed. The core case's Objectives point at the moviola's
 //! fixtures, so the views have a story to show.
 //!
+//! On Windows the core case runs once more with WebView2's folder held for its first seconds (#895), as the app that
+//! was there before can hold it: the app tries again until its window opens, and then shows the same brief. And once
+//! with WebView2 not installed, where no other attempt can end otherwise: the app ends at once.
+//!
 //! Then the guided setup (#483), four runs at alternate languages on a computer with no configuration and an empty
 //! home, which the app opens in the setup and the webview walks by its screens (`setupSmoke` in
 //! `app/ui/src/lib/smoke.ts`): the plan's items, by id and outcome, are `regia init plan`'s on the same fake `gh`;
@@ -42,6 +46,17 @@ use serde_json::{Value, json};
 
 /// A language's run, the views included; the app's own watchdog ends a run that never reports before this.
 const TIMEOUT: Duration = Duration::from_secs(180);
+
+/// How long the app goes on trying to open its window, and how it ends when it did not (`app/src-tauri/src/main.rs`).
+const OPENING_LIMIT: Duration = Duration::from_secs(10);
+const NOT_OPENED: i32 = 3;
+
+/// How long WebView2's folder is held in the run of [`check`] that holds it: less than [`OPENING_LIMIT`], and more than
+/// an app takes to make its first attempt on a slow machine.
+const HELD: Duration = Duration::from_secs(5);
+
+/// What WebView2 answers about a folder in use, as the app's first attempt writes it on stderr.
+const IN_USE: &str = "0x800700AA";
 
 /// The view the checks leave the app on, photographed first.
 const FIRST: &str = "brief";
@@ -337,15 +352,17 @@ fn headings(expected: &Value) -> Vec<&'static str> {
 }
 
 /// One run of the app on `case` in `language`: on `tracker` in place of the case's responses when there is one, and
-/// photographing the views with `camera` when there is one.
+/// photographing the views with `camera` when there is one. With `held`, WebView2's folder is in use for that long.
 fn check(
     language: Language,
     case: &Case,
     tracker: Option<&Path>,
     expected: &Value,
     camera: Option<&Camera>,
+    held: Option<Duration>,
 ) -> Result<(), String> {
-    let (state, responses) = prepared(&format!("smoke-{}-{language}", case.name), case);
+    let run = if held.is_some() { "-held" } else { "" };
+    let (state, responses) = prepared(&format!("smoke-{}-{language}{run}", case.name), case);
     let responses = tracker.map_or(responses, Path::to_path_buf);
     let out = state.join("smoke.json");
     let (launch, _) = fixture_for_rust(
@@ -357,6 +374,13 @@ fn check(
     let shots = state.join("shots");
 
     let start = Instant::now();
+    if let Some(held) = held {
+        let lock = hold(&webview_folder(&state));
+        std::thread::spawn(move || {
+            std::thread::sleep(held);
+            drop(lock);
+        });
+    }
     let output = match camera {
         Some(camera) => {
             fs::create_dir_all(&shots).expect("the screenshots' folder");
@@ -375,13 +399,19 @@ fn check(
     }
     let report: Report = read_json(&out);
     println!(
-        "{}, {language}: reported after {:.1}s: {:?}",
+        "{}, {language}{run}: reported after {:.1}s: {:?}",
         case.name,
         start.elapsed().as_secs_f32(),
         report.sections
     );
 
     let mut problems = Vec::new();
+    if held.is_some() && !String::from_utf8_lossy(&output.stderr).contains(IN_USE) {
+        problems.push(format!(
+            "no attempt found WebView2's folder in use, held for {} s: this run proves nothing",
+            HELD.as_secs()
+        ));
+    }
     if report.language != language.tag() {
         problems.push(format!("language is {}", report.language));
     }
@@ -444,14 +474,63 @@ fn app_binary() -> PathBuf {
     ))
 }
 
+/// The app where WebView2 is not installed: it ends at once and says why, with no other attempt, since Tauri's release
+/// build shows its own message at each. How long it took, or what went wrong.
+fn without_webview2() -> Result<Duration, String> {
+    let (state, responses) = prepared("smoke-no-webview2", &Case::named("core"));
+    let nowhere = state.join("no-webview2");
+    fs::create_dir_all(&nowhere).expect("an empty folder");
+    let (launch, _) = fixture_for_rust(
+        regia_exec::harness::launch(&app_binary(), &[], &state),
+        &responses,
+        &state,
+    );
+    let start = Instant::now();
+    let output = app_launch(launch, Language::ALL[0], &state, &state.join("smoke.json"))
+        .env("WEBVIEW2_BROWSER_EXECUTABLE_FOLDER", &nowhere)
+        .run()
+        .map_err(|error| error.to_string())?;
+    let took = start.elapsed();
+    if output.status.code() == Some(NOT_OPENED) && took < OPENING_LIMIT {
+        Ok(took)
+    } else {
+        Err(format!(
+            "the app exited with {} after {:.1}s: {}",
+            output.status,
+            took.as_secs_f32(),
+            String::from_utf8_lossy(&output.stderr).trim()
+        ))
+    }
+}
+
+/// Where WebView2 keeps its data in a run on `state`.
+fn webview_folder(state: &Path) -> PathBuf {
+    state.join("webview2")
+}
+
+/// Holds WebView2's `folder` as an app that is still ending does: its `lockfile` open and shared with nobody, until the
+/// file is dropped. WebView2 then refuses the folder at once, with the error seen in the wild (0x800700AA, the resource
+/// is in use). A file in the folder's place would prove nothing: WebView2 waits a minute for it by itself, and opens.
+fn hold(folder: &Path) -> fs::File {
+    let own = folder.join("EBWebView");
+    fs::create_dir_all(&own).expect("WebView2's folder");
+    let mut options = fs::OpenOptions::new();
+    options.write(true).create(true).truncate(true);
+    #[cfg(windows)]
+    std::os::windows::fs::OpenOptionsExt::share_mode(&mut options, 0);
+    options
+        .open(own.join("lockfile"))
+        .expect("WebView2's lockfile")
+}
+
 /// The app's run in `language`, reporting to `out` in `state`.
 fn app_launch(launch: Launch, language: Language, state: &Path, out: &Path) -> Launch {
     launch
         .env(&env_var("LANG"), language.tag())
         .env(&env_var("SMOKE_OUT"), out)
         // WebView2's folder, the run's own: by default one per app in the machine's local data, which the run
-        // before can still hold for a moment after its app exits, and then the next one fails to start.
-        .env("WEBVIEW2_USER_DATA_FOLDER", state.join("webview2"))
+        // before can still hold for a moment after its app exits, and then the next one starts late.
+        .env("WEBVIEW2_USER_DATA_FOLDER", webview_folder(state))
         .limits(Limits {
             timeout: TIMEOUT,
             stdout: 8 << 20,
@@ -795,9 +874,25 @@ fn main() -> ExitCode {
         for (index, language) in Language::ALL.into_iter().enumerate() {
             // The views once, in the first language of the case whose Objectives point at the moviola.
             let camera = camera.as_ref().filter(|_| tracker.is_some() && index == 0);
-            if let Err(message) = check(language, &case, tracker.as_deref(), &expected, camera) {
+            let tracker = tracker.as_deref();
+            if let Err(message) = check(language, &case, tracker, &expected, camera, None) {
                 eprintln!("FAILED {message}");
                 failed = true;
+            }
+        }
+        // WebView2 is Windows's, and so are the app's other attempts.
+        if name == "core" && cfg!(windows) {
+            let (language, tracker) = (Language::ALL[0], tracker.as_deref());
+            if let Err(message) = check(language, &case, tracker, &expected, None, Some(HELD)) {
+                eprintln!("FAILED with WebView2's folder held: {message}");
+                failed = true;
+            }
+            match without_webview2() {
+                Ok(took) => println!("without WebView2: ended after {:.1}s", took.as_secs_f32()),
+                Err(message) => {
+                    eprintln!("FAILED without WebView2: {message}");
+                    failed = true;
+                }
             }
         }
     }
