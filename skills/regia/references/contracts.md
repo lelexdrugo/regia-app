@@ -30,7 +30,7 @@ git_status:                # same: the lines of `git status --porcelain` noted d
 
 **Target:** file, component or environment at stake.
 **Change:** the concrete result to produce.
-**Constraints:** invariants, things not to touch. The lines of the repo's `AGENTS.md` are not copied again. Copy only:
+**Constraints:** invariants, things not to touch. The lines of the repo's `AGENTS.md` are not copied. Copy only:
 - the rules that the dossier keeps for a product without the file ([agents-md.md](agents-md.md) §6);
 - in an adopted project, the `regola` (rule) lines of «Ereditate» for the task's type, with the reference (below, «Inherited decisions»): they are rules of the product written outside its harness.
 
@@ -195,8 +195,8 @@ An adopted project ([adoption.md](adoption.md) §5) has in `decisioni.md` the se
 ```markdown
 ## Ereditate
 <!-- Adozione del AAAA-MM-GG, sessione #<S>. Righe senza data: compact-decisions non le sposta. Tetto: 8.000 caratteri. -->
-- ADR-0004 · vigente · <object, at most 12 words> · https://github.com/<owner>/<repo>/blob/<rev>/docs/adr/0004-<name>.md
-- D-12 · proposta · <object> · https://github.com/<owner>/<repo>/blob/<rev>/<path>#<anchor> · #<N>
+- ADR-0004 · vigente · <subject, at most 12 words> · https://github.com/<owner>/<repo>/blob/<rev>/docs/adr/0004-<name>.md
+- D-12 · proposta · <subject> · https://github.com/<owner>/<repo>/blob/<rev>/<path>#<anchor> · #<N>
 - implicita · vigente · <the decision, at most 25 words> · confermata in #<S> · <reference to the entry of the product's register, if there is one>
 - regola · <type of task> · <the rule in one line> · https://github.com/<owner>/<repo>/blob/<rev>/<path>#L<a>-L<b> · gate: sì | no
 ```
@@ -208,7 +208,7 @@ The comment says: adoption of <date>, session #<S>; lines without a date, which 
 - **`implicita`** (implicit): a decision confirmed by the owner in the session, which is in no document. No quotes from the chats: the decision in words, and where the session confirmed it.
 - **`regola`** (rule): a rule of the product that a worker does not load by itself, by type of task (adoption.md §5); `gate: sì` (yes) if it is stricter than one of the regia's, and then it is also in the Mandate's line «Gate obbligatori».
 - **Where it goes.** At the top of the file, after the title, the comment and the line «Voci fino al …» (Entries up to …) with the «Riassunto», if they are there, and before the first dated entry. The lines do not start with a date, so they are not entries. The compaction, only with the prototype (SKILL §5), never moves them (`regia compact-decisions`), and it puts the section back before the entries if it ends up among them.
-- **Cap: 8,000 characters** for the section, which stays in the file even after every compaction and must leave room for the entries under the 15,000. If the lines do not fit, first they are shortened: no object, only the id, the status and the link. If they still do not fit, the reference per entry stays and the cap is not circumvented: the closing of the session stops, and the choice goes to the owner in a Decision. The possible ways are a higher cap, which leaves less room for the dated entries, or part of the lines in another file of the dossier. The lines are never grouped by register.
+- **Cap: 8,000 characters** for the section, which stays in the file even after every compaction and must leave room for the dated entries within the 15,000 to which the compaction brings the whole file back. If the lines do not fit, first they are shortened: no subject, only the id, the status and the link. If they still do not fit, the reference per entry stays and the cap is not circumvented: the closing of the session stops, and the choice goes to the owner in a Decision. The possible ways are a higher cap, which leaves less room for the dated entries, or part of the lines in another file of the dossier. The lines are never grouped by register.
 - The rest of `decisioni.md` does not change: the choices of the session and of the later work are dated entries. A new decision on the product, also recorded in the product's register, refers to its entry (protocol §1.2 point 3).
 
 ## Evidence manifest (`.regia/prove/<N>/MANIFEST.json`)
