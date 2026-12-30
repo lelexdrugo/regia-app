@@ -203,7 +203,7 @@ console-journal = { $action ->
     [round] You asked for a run.
     [cancel_round] You cancelled the run you asked for.
     [quit] You quit the app.
-   *[other] An action this version of the app doesn't know:
+   *[other] An action the app doesn't know:
 }
 console-journal-outcome = { $outcome ->
     [not_confirmed] Not confirmed: nothing started.
@@ -212,7 +212,7 @@ console-journal-outcome = { $outcome ->
     [cancelled] Cancelled: nothing started.
     [failed] Failed:
     [done] Done.
-   *[other] An outcome this version of the app doesn't know:
+   *[other] An outcome the app doesn't know:
 }
 console-journal-consent = You also agreed that the controller's agents work without asking your permission, with access to your files, your programs and the network.
 

@@ -203,7 +203,7 @@ console-journal = { $action ->
     [round] Hai chiesto un giro.
     [cancel_round] Hai annullato il giro che avevi chiesto.
     [quit] Hai chiuso l'app.
-   *[other] Un'azione che questa versione dell'app non conosce:
+   *[other] Un'azione che l'app non conosce:
 }
 console-journal-outcome = { $outcome ->
     [not_confirmed] Non confermato: non è partito niente.
@@ -212,7 +212,7 @@ console-journal-outcome = { $outcome ->
     [cancelled] Annullato: non è partito niente.
     [failed] Non è riuscito:
     [done] Fatto.
-   *[other] Un esito che questa versione dell'app non conosce:
+   *[other] Un esito che l'app non conosce:
 }
 console-journal-consent = Hai anche accettato che gli agenti del controller lavorino senza chiederti il permesso, con accesso ai tuoi file, ai programmi e alla rete.
 
