@@ -127,13 +127,13 @@
   let decided: Done | null = $derived(held && held.state !== "deferred" ? held : null);
   let chosen = $derived(options.find((option) => option.letter === choice) ?? null);
   /** What the core gets with the decision: with a letter alone the reason, otherwise the answer and the reason after it;
-   * then the answer to the other points. */
+   * then the answer to the other points. A reason written before the words of a Proposal's answer stays, and goes too. */
   let text = $derived.by(() => {
     const more = apart ? rest : "";
     if (several) {
       return paragraphs(byNumber(), why, more);
     }
-    return choice === "other" ? paragraphs(picks[0]?.words ?? "", more) : paragraphs(why, more);
+    return choice === "other" ? paragraphs(picks[0]?.words ?? "", proposal ? why : "", more) : paragraphs(why, more);
   });
   let tooLong = $derived(new TextEncoder().encode(text).length > ANSWER_BYTES);
   let ready = $derived(task !== null && decided === null && missing.length === 0 && !tooLong && (several || choice === "other" || chosen?.writes != null));
