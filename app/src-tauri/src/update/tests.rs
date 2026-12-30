@@ -18,7 +18,7 @@ use tauri::{App, Resource};
 
 use super::*;
 use crate::controller::tests::{Answer as Gesture, Stand, actions, quitting_within};
-use crate::controller::{Action, Ended, Outcome, State};
+use crate::controller::{Action, Ended, Outcome, State, Waiting};
 use crate::moviola::Moviola;
 use crate::settings::{Login, Store};
 
@@ -61,22 +61,23 @@ fn app() -> App<MockRuntime> {
 }
 
 fn app_with(console: crate::Console) -> App<MockRuntime> {
-    crate::builder(
-        mock_builder(),
-        crate::Managed {
-            store: Store::new(None),
-            moviola: Moviola::default(),
-            console,
-            decisions: crate::decide::tests::quiet(),
-            dailies: crate::daily::Dailies::new(std::sync::Arc::new(
-                crate::daily::tests::Notes::default(),
-            )),
-            sessions: crate::session::tests::quiet(),
-            programs: crate::programs::tests::quiet(),
-        },
-    )
-    .build(tauri::generate_context!())
-    .expect("the mock app")
+    crate::builder(mock_builder(), managed(console))
+        .build(tauri::generate_context!())
+        .expect("the mock app")
+}
+
+fn managed(console: crate::Console) -> crate::Managed {
+    crate::Managed {
+        store: Store::new(None),
+        moviola: Moviola::default(),
+        console,
+        decisions: crate::decide::tests::quiet(),
+        dailies: crate::daily::Dailies::new(std::sync::Arc::new(
+            crate::daily::tests::Notes::default(),
+        )),
+        sessions: crate::session::tests::quiet(),
+        programs: crate::programs::tests::quiet(),
+    }
 }
 
 fn url() -> String {
@@ -577,4 +578,226 @@ fn an_update_leaves_a_paused_controller_paused() {
             (Action::Pause, Outcome::Done),
         ]
     );
+}
+
+// The installer Windows does not start (#999) -----------------------------------------------------------
+
+/// What the plugin says when Windows does not start the installer, in place of its own words.
+const REFUSED: &str = "the system did not start the installer";
+
+/// An install whose installer Windows refuses, with the app gone by then: through the plugin's own `install` up to the
+/// [`Tripwire`], in whose place comes the error the plugin returns when the installer does not start.
+fn refused(app: &App<MockRuntime>) -> Result<(), String> {
+    attempt(app.handle(), || {
+        left(leave(app));
+        Err(REFUSED.to_owned())
+    })
+}
+
+/// #999: when the installer does not start, the app that had left for it is back, its controller on and at work with no
+/// gesture, and it leaves as ever later on.
+#[test]
+fn an_installer_that_does_not_start_gives_the_controller_back() {
+    let stand = Arc::new(Stand::new("update-no-installer"));
+    let app = app_at_work(&stand);
+    assert_eq!(refused(&app), Err(REFUSED.to_owned()));
+    let host = app.state::<ControllerHost>();
+    assert_eq!(stand.residents(2), 2, "at work again");
+    let status = host.status();
+    assert_eq!(
+        (status.state, status.stopping, status.ended),
+        (State::On, false, None)
+    );
+    assert!(stand.holder().is_some(), "it holds its lock");
+    host.quit();
+    assert_eq!(stand.holder(), None, "released at the app's own end");
+    assert_eq!(
+        actions(&host),
+        [
+            (Action::Start, Outcome::Done),
+            (Action::Quit, Outcome::Done),
+            (Action::Start, Outcome::Done),
+            (Action::Quit, Outcome::Done),
+        ]
+    );
+}
+
+/// #999: a controller the owner had paused is paused still, and nobody holds the lock.
+#[test]
+fn an_installer_that_does_not_start_leaves_a_paused_controller_paused() {
+    let stand = Arc::new(Stand::new("update-no-installer-paused"));
+    let app = app_at_work(&stand);
+    let host = app.state::<ControllerHost>();
+    host.pause().unwrap();
+    assert!(host.idle(Duration::from_secs(5)));
+    assert_eq!(refused(&app), Err(REFUSED.to_owned()));
+    assert_eq!(host.status().state, State::Paused);
+    assert!(host.idle(Duration::ZERO), "nothing started");
+    assert_eq!(stand.holder(), None);
+    assert_eq!(
+        actions(&host),
+        [
+            (Action::Start, Outcome::Done),
+            (Action::Pause, Outcome::Done),
+        ]
+    );
+}
+
+/// #999: a round longer than the quit's limit still goes on when the app comes back: the controller is on, and at work
+/// again once that round ends, never beside it.
+#[test]
+fn an_installer_that_does_not_start_waits_for_a_long_round() {
+    let stand = Arc::new(Stand::new("update-no-installer-long-round"));
+    let mut console = console_of(&stand);
+    console.host = quitting_within(console.host, Duration::from_millis(200));
+    let app = at_work(&stand, console);
+    let held = stand.hold_a_round();
+    assert_eq!(refused(&app), Err(REFUSED.to_owned()));
+    let host = app.state::<ControllerHost>();
+    let status = host.status();
+    assert_eq!(
+        (status.state, status.waiting, status.ended),
+        (State::On, Some(Waiting::Controller), None)
+    );
+    assert_eq!(stand.residents(1), 1, "one at a time");
+    held.open();
+    assert_eq!(stand.residents(2), 2, "at work again");
+    assert_eq!(host.status().state, State::On);
+    host.quit();
+    assert_eq!(stand.holder(), None);
+}
+
+/// #999: a second click that ends the same way brings the app back the same way.
+#[test]
+fn an_installer_that_does_not_start_twice_gives_the_controller_back_twice() {
+    let stand = Arc::new(Stand::new("update-no-installer-twice"));
+    let app = app_at_work(&stand);
+    for residents in [2, 3] {
+        // Not through the plugin: the first Tripwire's panic leaves the mock app's table of resources unusable.
+        let again = attempt(app.handle(), || {
+            before_exit(app.handle());
+            Err(REFUSED.to_owned())
+        });
+        assert_eq!(again, Err(REFUSED.to_owned()));
+        assert_eq!(stand.residents(residents), residents);
+    }
+    app.state::<ControllerHost>().quit();
+    assert_eq!(stand.holder(), None);
+}
+
+/// #999: a «Quit» asked for while the app leaves for the update is kept: the app is ending, so nothing starts that would
+/// die with the lock in its hands.
+#[test]
+fn a_quit_meanwhile_is_not_taken_back() {
+    let stand = Arc::new(Stand::new("update-no-installer-quit"));
+    let app = app_at_work(&stand);
+    let host = app.state::<ControllerHost>();
+    let ended = attempt(app.handle(), || {
+        before_exit(app.handle());
+        host.quit();
+        Err(REFUSED.to_owned())
+    });
+    assert_eq!(ended, Err(REFUSED.to_owned()));
+    assert!(host.idle(Duration::ZERO), "nothing started");
+    assert_eq!(stand.holder(), None);
+    assert_eq!(
+        actions(&host),
+        [
+            (Action::Start, Outcome::Done),
+            (Action::Quit, Outcome::Done)
+        ]
+    );
+}
+
+/// #999: a package refused before the app leaves brings nothing back, since nothing was taken away. On a controller that
+/// another one blocks, coming back would show: it is another start.
+#[test]
+fn a_refused_package_brings_nothing_back() {
+    let stand = Arc::new(Stand::new("update-refused-attempt"));
+    let another = stand.take_lock();
+    let app = app_with(console_of(&stand));
+    let host = app.state::<ControllerHost>();
+    let words = regia_i18n::Catalog::new(regia_i18n::Language::En);
+    host.start(Gesture::new(true).as_ref(), &words).unwrap();
+    assert_eq!(host.status().state, State::Blocked);
+    let (ours, theirs) = (TestKey::new(), TestKey::new());
+    let ready = waiting(&app, &ours, &theirs, b"a package");
+    assert!(attempt(app.handle(), || ready.install()).is_err());
+    assert_eq!(host.status().state, State::Blocked);
+    assert_eq!(actions(&host), [(Action::Start, Outcome::Blocked)]);
+    assert_eq!(stand.holder(), Some(another));
+}
+
+/// #999 on the system's own window and icon, which the mock runtime has not: both gone when the app leaves, both back
+/// when the installer does not start. By hand, since it shows them for a moment:
+/// `cargo test -p regia-app the_window_and_the_icon -- --ignored`.
+#[cfg(windows)]
+#[test]
+#[ignore = "shows a window and an icon in the notification area"]
+fn the_window_and_the_icon_come_back() {
+    type Seen = (bool, bool);
+    /// On the main thread, after what the app had asked of it before.
+    fn seen(app: &AppHandle) -> Seen {
+        let (tell, told) = std::sync::mpsc::channel();
+        let handle = app.clone();
+        app.run_on_main_thread(move || {
+            let window = handle.get_webview_window("main").expect("the window");
+            // The shell's answer, not Tauri's: it knows where the icon is only while there is one.
+            let icon = handle.tray_by_id(tray::ID);
+            let icon = icon.is_some_and(|icon| icon.rect().is_ok_and(|rect| rect.is_some()));
+            tell.send((window.is_visible().unwrap(), icon)).unwrap();
+        })
+        .unwrap();
+        told.recv().unwrap()
+    }
+    let stand = Arc::new(Stand::new("update-no-installer-window"));
+    let state = managed(console_of(&stand));
+    let app = crate::builder(tauri::Builder::default().any_thread(), state)
+        .build(crate::app_context())
+        .expect("the app");
+    let blank = tauri::WebviewUrl::External("about:blank".parse().unwrap());
+    tauri::WebviewWindowBuilder::new(&app, "main", blank)
+        .data_directory(stand.folder.join("webview"))
+        .inner_size(320.0, 200.0)
+        .build()
+        .expect("the window");
+    tray::build(app.handle()).expect("the icon");
+    let words = regia_i18n::Catalog::new(regia_i18n::Language::En);
+    app.state::<ControllerHost>()
+        .start(Gesture::new(true).as_ref(), &words)
+        .unwrap();
+    let (tell, told) = std::sync::mpsc::channel::<(&str, Seen)>();
+    let handle = app.handle().clone();
+    let clicked = std::thread::spawn(move || {
+        tell.send(("open", seen(&handle))).unwrap();
+        for _ in 0..2 {
+            let failed = attempt(&handle, || {
+                before_exit(&handle);
+                tell.send(("left", seen(&handle))).unwrap();
+                Err(REFUSED.to_owned())
+            });
+            assert_eq!(failed, Err(REFUSED.to_owned()));
+            tell.send(("back", seen(&handle))).unwrap();
+        }
+        let state = handle.state::<ControllerHost>().status().state;
+        handle.exit(0);
+        state
+    });
+    app.run_return(|app, event| {
+        if let tauri::RunEvent::Exit = event {
+            app.state::<ControllerHost>().quit();
+        }
+    });
+    assert_eq!(clicked.join().unwrap(), State::On);
+    assert_eq!(
+        told.iter().collect::<Vec<_>>(),
+        [
+            ("open", (true, true)),
+            ("left", (false, false)),
+            ("back", (true, true)),
+            ("left", (false, false)),
+            ("back", (true, true)),
+        ]
+    );
+    assert_eq!(stand.holder(), None, "released at the app's own end");
 }

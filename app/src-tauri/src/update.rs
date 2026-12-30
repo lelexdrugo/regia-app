@@ -30,6 +30,7 @@ use tauri::{AppHandle, Manager, Runtime, Url};
 use tauri_plugin_updater::{Update, UpdaterExt};
 
 use crate::controller::ControllerHost;
+use crate::tray;
 
 #[cfg(not(feature = "smoke"))]
 pub use native::{check, install};
@@ -90,12 +91,16 @@ impl Ready {
 
 /// The update that waits for the click, in the app's state.
 #[derive(Default)]
-pub struct Pending(Mutex<Option<Ready>>);
+pub struct Pending {
+    ready: Mutex<Option<Ready>>,
+    /// The app has left for an update ([`before_exit`]): an install that fails from then on has to bring it back.
+    left: AtomicBool,
+}
 
 impl Pending {
     /// The version waiting, if any.
     pub fn version(&self) -> Option<String> {
-        self.0
+        self.ready
             .lock()
             .ok()?
             .as_ref()
@@ -103,13 +108,13 @@ impl Pending {
     }
 
     pub fn put(&self, ready: Box<Ready>) {
-        if let Ok(mut slot) = self.0.lock() {
+        if let Ok(mut slot) = self.ready.lock() {
             *slot = Some(*ready);
         }
     }
 
     pub fn take(&self) -> Option<Ready> {
-        self.0.lock().ok()?.take()
+        self.ready.lock().ok()?.take()
     }
 }
 
@@ -137,8 +142,36 @@ fn endpoint() -> Url {
 /// opens would find it held (#996). Then Tauri's own cleanup, which is all the plugin's default does. Only Windows needs
 /// it: there the plugin ends the process itself, and elsewhere the restart passes through `RunEvent::Exit`.
 fn before_exit<R: Runtime>(app: &AppHandle<R>) {
+    app.state::<Pending>().left.store(true, Ordering::Release);
     app.state::<ControllerHost>().quit();
+    tray::remove(app);
     app.cleanup_before_exit();
+}
+
+/// Runs `install`, the plugin's. The plugin starts the installer after [`before_exit`], and when Windows refuses to, it
+/// answers with an error instead of ending the process: the app comes back (#999). A package refused before that has
+/// taken nothing away, and nothing is done.
+fn attempt<R: Runtime>(
+    app: &AppHandle<R>,
+    install: impl FnOnce() -> Result<(), String>,
+) -> Result<(), String> {
+    let installed = install();
+    if installed.is_err() && app.state::<Pending>().left.swap(false, Ordering::AcqRel) {
+        come_back(app);
+    }
+    installed
+}
+
+/// Undoes [`before_exit`] in the same process: the icon, the window and the controller, as the owner left it. The page
+/// behind the window never went away, so it says by itself that the install failed. A restart would do less: after a
+/// round longer than the quit's limit, the new process would find the lock held by the one that ended.
+fn come_back<R: Runtime>(app: &AppHandle<R>) {
+    tray::restore(app);
+    tray::show(app);
+    if let Err(error) = app.state::<ControllerHost>().stay() {
+        eprintln!("console: {error}");
+    }
+    tray::refresh(app);
 }
 
 /// The update the manifest offers this system, with the release's asset its URL names: `None` when the
@@ -198,7 +231,7 @@ mod native {
     use regia_update::{Channel, Selector, Token};
     use tauri::{AppHandle, Manager, Runtime};
 
-    use super::{Found, Pending, Turn, fetch};
+    use super::{Found, Pending, Turn, attempt, fetch};
     use crate::ipc::UpdateCheck;
 
     /// The check, at start and from Settings: a release already downloaded answers at once; otherwise one round,
@@ -236,8 +269,8 @@ mod native {
     }
 
     /// «Restart to update»: the package waiting is verified and installed, then the app starts again (on Windows
-    /// the installer starts it). Nothing waiting, or a package that does not verify, is an error; the next check
-    /// downloads again.
+    /// the installer starts it). Nothing waiting, a package that does not verify, or an installer that does not
+    /// start, is an error; the next check downloads again.
     pub async fn install<R: Runtime>(app: AppHandle<R>) -> Result<(), String> {
         let Some(turn) = Turn::take() else {
             return Err("a round of updates is running".to_owned());
@@ -248,7 +281,7 @@ mod native {
                 .state::<Pending>()
                 .take()
                 .ok_or_else(|| "no update is ready".to_owned())?;
-            ready.install()?;
+            attempt(&app, || ready.install())?;
             app.restart()
         })
         .await;

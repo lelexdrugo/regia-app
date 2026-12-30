@@ -339,6 +339,8 @@ struct Inner {
     journal: Vec<Entry>,
     /// The app is quitting, and waits at most until then: nothing starts any more.
     quitting: Option<Instant>,
+    /// The quits asked for and not taken back ([`ControllerHost::stay`]).
+    quits: u32,
 }
 
 impl Inner {
@@ -711,6 +713,7 @@ impl ControllerHost {
             ended: None,
             journal: read_journal(dir.as_ref()),
             quitting: None,
+            quits: 0,
         };
         ControllerHost {
             shared: Arc::new(Shared {
@@ -927,6 +930,7 @@ impl ControllerHost {
         let by = Instant::now() + shared.quit_wait;
         let mut inner = shared.lock();
         let by = *inner.quitting.get_or_insert(by);
+        inner.quits += 1;
         let was_on = inner.at_work().is_some() || inner.coming.is_some();
         shared.halt(&mut inner);
         if was_on {
@@ -936,6 +940,20 @@ impl ControllerHost {
         let _ = shared
             .changed
             .wait_timeout_while(inner, left, |inner| inner.resident.is_some());
+    }
+
+    /// The app that quit for an update stays, because its installer did not start (#999): takes that [`Self::quit`] back,
+    /// and the controller is found as at the app's start. A round still under way is waited for by the new resident, as by
+    /// any start. With another quit asked for meanwhile the app is still ending, and nothing starts.
+    pub fn stay(&self) -> Result<Status, String> {
+        {
+            let mut inner = self.shared.lock();
+            inner.quits = inner.quits.saturating_sub(1);
+            if inner.quits == 0 {
+                inner.quitting = None;
+            }
+        }
+        self.boot()
     }
 
     /// At the app's start, at login too: a controller left on starts again only with a consent to the current

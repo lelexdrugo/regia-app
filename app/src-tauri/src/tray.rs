@@ -3,6 +3,9 @@
 //! controller, and quits. «Quit» stops the controller and releases its lock before the app exits. The menu is a
 //! native gesture: it asks no confirmation. A smoke run has no icon.
 
+use std::sync::mpsc;
+use std::time::Duration;
+
 use regia_i18n::Catalog;
 use tauri::menu::{Menu, MenuItem};
 use tauri::tray::TrayIconBuilder;
@@ -14,8 +17,15 @@ use crate::settings::Store;
 /// The icon's id: the app has one.
 pub const ID: &str = "main";
 
-/// The menu's item that pauses or resumes, whose words follow the controller.
-pub struct TrayToggle<R: Runtime>(MenuItem<R>);
+/// How long [`remove`] waits for the main thread: the app's end does not hang on its icon.
+const REMOVE_WAIT: Duration = Duration::from_secs(2);
+
+/// The icon's menu, kept for an icon made again ([`restore`]).
+pub struct TrayMenu<R: Runtime> {
+    menu: Menu<R>,
+    /// The item that pauses or resumes, whose words follow the controller.
+    toggle: MenuItem<R>,
+}
 
 fn catalog<R: Runtime>(app: &AppHandle<R>) -> Catalog {
     Catalog::new(app.state::<Store>().load().speaks())
@@ -45,27 +55,69 @@ pub fn build<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<()> {
         None::<&str>,
     )?;
     let menu = Menu::with_items(app, &[&open_item, &toggle_item, &quit_item])?;
-    let mut tray = TrayIconBuilder::with_id(ID)
-        .tooltip(regia_identity::PRODUCT_NAME)
-        .menu(&menu)
-        .show_menu_on_left_click(true)
-        .on_menu_event(|app, event| match event.id().as_ref() {
-            "open" => show(app),
-            "toggle" => toggle_controller(app),
-            "quit" => quit(app),
-            _ => {}
-        });
-    if let Some(icon) = app.default_window_icon() {
-        tray = tray.icon(icon.clone());
-    }
-    tray.build(app)?;
-    app.manage(TrayToggle(toggle_item));
+    // The app's own listener, not the icon's: Tauri keeps an icon's after the icon is gone, so one for each icon made
+    // would do every action twice.
+    app.on_menu_event(|app, event| match event.id().as_ref() {
+        "open" => show(app),
+        "toggle" => toggle_controller(app),
+        "quit" => quit(app),
+        _ => {}
+    });
+    icon(app, &menu)?;
+    app.manage(TrayMenu {
+        menu,
+        toggle: toggle_item,
+    });
     // A controller that ends by itself, and a start that waited for a round, change the words with no action after them.
     let changed = app.clone();
     app.state::<ControllerHost>()
         .on_change(move || refresh(&changed));
     refresh(app);
     Ok(())
+}
+
+fn icon<R: Runtime>(app: &AppHandle<R>, menu: &Menu<R>) -> tauri::Result<()> {
+    let mut tray = TrayIconBuilder::with_id(ID)
+        .tooltip(regia_identity::PRODUCT_NAME)
+        .menu(menu)
+        .show_menu_on_left_click(true);
+    if let Some(icon) = app.default_window_icon() {
+        tray = tray.icon(icon.clone());
+    }
+    tray.build(app)?;
+    Ok(())
+}
+
+/// Takes the icon away, before Tauri's own cleanup does: on the main thread, the only one that can destroy the icon's
+/// hidden window. Left alive, that window would show a second icon once Explorer starts again.
+pub fn remove<R: Runtime>(app: &AppHandle<R>) {
+    if app.try_state::<TrayMenu<R>>().is_none() {
+        return;
+    }
+    let (removed, wait) = mpsc::channel();
+    let handle = app.clone();
+    let asked = app.run_on_main_thread(move || {
+        drop(handle.remove_tray_by_id(ID));
+        let _ = removed.send(());
+    });
+    if asked.is_ok() {
+        let _ = wait.recv_timeout(REMOVE_WAIT);
+    }
+}
+
+/// The icon again, with its menu, in an app that had taken it away and stays (#999). Nothing where [`build`] made none.
+pub fn restore<R: Runtime>(app: &AppHandle<R>) {
+    let handle = app.clone();
+    let _ = app.run_on_main_thread(move || {
+        let Some(kept) = handle.try_state::<TrayMenu<R>>() else {
+            return;
+        };
+        if handle.tray_by_id(ID).is_none()
+            && let Err(error) = icon(&handle, &kept.menu)
+        {
+            eprintln!("tray: {error}");
+        }
+    });
 }
 
 /// The main window, shown and in front.
@@ -110,7 +162,7 @@ pub fn quit<R: Runtime>(app: &AppHandle<R>) {
 pub fn refresh<R: Runtime>(app: &AppHandle<R>) {
     let handle = app.clone();
     let _ = app.run_on_main_thread(move || {
-        let Some(toggle) = handle.try_state::<TrayToggle<R>>() else {
+        let Some(kept) = handle.try_state::<TrayMenu<R>>() else {
             return;
         };
         let (id, enabled) = match handle.state::<ControllerHost>().status().state {
@@ -118,7 +170,7 @@ pub fn refresh<R: Runtime>(app: &AppHandle<R>) {
             State::Paused | State::Blocked | State::Failed => ("console-tray-resume", true),
             State::Off => ("console-tray-pause", false),
         };
-        let _ = toggle.0.set_text(catalog(&handle).message(id));
-        let _ = toggle.0.set_enabled(enabled);
+        let _ = kept.toggle.set_text(catalog(&handle).message(id));
+        let _ = kept.toggle.set_enabled(enabled);
     });
 }
