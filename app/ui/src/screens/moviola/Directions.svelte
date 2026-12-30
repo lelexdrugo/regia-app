@@ -49,7 +49,7 @@
       {#each cards as card (card.lane.id)}
         {@const lane = card.lane}
         {@const open = chosen === lane.index}
-        <li class="lane-card lane-{lane.status}" class:chosen={open} data-lane={lane.id}>
+        <li class="lane-card" class:chosen={open} data-lane={lane.id}>
           <button type="button" class="lane-toggle" aria-expanded={open} onclick={() => onchoose(open ? -1 : lane.index)}>
             {#if lane.id === main}
               <span class="lane-name">{strings.message("moviola-direction-main-title")}</span>

@@ -1,9 +1,9 @@
 // WCAG contrast of the colour tokens (src/tokens.css), in each of the design system's three directions, for
-// every pair the design uses: the UX prototype's prove-contrast, on the app's copy of the tokens. Text needs
-// 4.5:1; a mark that carries meaning but is not text needs 3:1 (WCAG 1.4.11). The negative control: the
-// faintest text of the default direction made fainter still must fall under the threshold. First, the copy is
-// the dossier's file, unchanged: a token edited here instead of in the design system fails, and so does one
-// character changed in memory.
+// every pair the design uses: the UX prototype's prove-contrast, on the app's copy of the tokens, and the pairs
+// the app added since. Text needs 4.5:1; a mark that carries meaning but is not text needs 3:1 (WCAG 1.4.11).
+// The negative control: the faintest text of the default direction made fainter still must fall under the
+// threshold. First, the copy is the dossier's file, unchanged: a token edited here instead of in the design
+// system fails, and so does one character changed in memory.
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -50,6 +50,7 @@ const PAIRS = [
   ["line-control", "surface", 3, "the border of controls (not text)"],
   ["line-control", "ground", 3, "the border of fields (not text)"],
   ["accent", "active", 3, "the selection line (not text)"],
+  ["accent", "raised", 3, "the selection line on a card (not text)"],
   ["node", "surface", 3, "the timeline's marks (not text)"],
   ["node", "lane", 3, "a mark on a lane (not text)"],
   ["accent", "lane", 3, "a gate on a lane (not text)"],

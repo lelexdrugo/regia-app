@@ -1,11 +1,12 @@
 // The frame of a moment in Chrome, on the harness (#487): the moment the address opens, and the one the stage
-// chooses. The summary first when the sidecar has one, and the frame as before when it has none (Acceptance 3);
+// chooses. The summary first when the sidecar has one, and the frame as before when it has none (Acceptance 3); its
+// ground sets it apart, and no border in the lamp's colour, which is for decisions, selection and time (#748);
 // a `#N` of each of the three sections that link them points at the issue the prototype points at, and a text
 // with `<` stays text (Acceptance 3); for a moment with reviews, the checks, the defects found and closed and the
 // models are on screen without opening anything, and for a task with no session and no tokens, the colleague
 // without sync, the frame says the data is not here (Acceptance 1); «Then» and the steps choose another moment
 // on the stage, the close button lets it go. The negative controls: the links' check on a frame whose notes were
-// refused, and the summary's check on a moment with none, must both fail.
+// refused, the summary's check on a moment with none, and its borders' check with the stripe it had, must all fail.
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
@@ -38,6 +39,20 @@ const READ = `(() => {
 })()`;
 
 const read = (page) => page.evaluate(READ);
+
+/** What sets the summary apart, in the browser's computed styles: its borders in the lamp's colour, and its ground. */
+const APART = `(() => {
+  const probe = document.body.appendChild(document.createElement("span"));
+  const token = (name) => ((probe.style.color = "var(" + name + ")"), getComputedStyle(probe).color);
+  const [lamp, raised] = [token("--accent"), token("--raised")];
+  probe.remove();
+  const style = getComputedStyle(document.querySelector(".frame-brief"));
+  const lit = ["Top", "Right", "Bottom", "Left"].filter((side) => parseFloat(style["border" + side + "Width"]) > 0 && style["border" + side + "Color"] === lamp);
+  return { lit: lit.map((side) => side.toLowerCase() + " " + style["border" + side + "Width"]), raised: style.backgroundColor === raised };
+})()`;
+
+/** The stripe the summary had before #748. */
+const STRIPE = ".frame-brief { border-left: 3px solid var(--accent); }";
 
 async function waitFrame(page, moment) {
   await page.waitFor(`document.querySelector(${JSON.stringify(FRAME)})?.dataset.moment === ${JSON.stringify(moment)}
@@ -75,6 +90,16 @@ export const frame = {
     check("the address opens its moment, chosen on the stage too", f0.moment === first && f0.status === first, `${f0.moment} ${f0.status}`);
     check("in brief first, above the why", order[0] === "brief" && order[1] === en["moviola-why"], order.slice(0, 3).join(" · "));
     check("the summary is the sidecar's", f0.sections[0].text.includes(recorded("frame", first).inBrief));
+    const plain = ({ lit, raised }) => lit.length === 0 && raised;
+    const apart = await page.evaluate(APART);
+    check("the summary has the raised ground and no border in the lamp's colour", plain(apart), JSON.stringify(apart));
+    const striped = await page.evaluate(`(() => {
+      const sheet = document.styleSheets[0];
+      const at = sheet.insertRule(${JSON.stringify(STRIPE)}, sheet.cssRules.length);
+      const found = ${APART};
+      sheet.deleteRule(at);
+      return found;
+    })()`);
 
     // A #N of each of the three sections opens the prototype's issue.
     const expected = recorded("frame", first);
@@ -157,13 +182,15 @@ export const frame = {
     const refused = await waitFrame(page, second);
     const caughtLinks = refused.notes === "failed" && (await linksOk(refused)).some(([, ok]) => !ok);
     const caughtBrief = !(f1.sections[0]?.brief === true);
+    const caughtStripe = !plain(striped);
 
     for (const [name, ok, detail] of checks) console.log(`${ok ? "ok " : "NO "} ${name}${detail ? `  → ${detail}` : ""}`);
     console.log(`negative control, the links' check on refused notes: ${caughtLinks ? "caught" : "NOT CAUGHT"}`);
     console.log(`negative control, the summary's check on a moment without one: ${caughtBrief ? "caught" : "NOT CAUGHT"}`);
+    console.log(`negative control, the summary with the stripe it had: ${caughtStripe ? "caught" : "NOT CAUGHT"} (${JSON.stringify(striped)})`);
     const newErrors = page.consoleErrors.slice(errors);
     console.log(`errors in the console: ${newErrors.length}`);
     for (const error of [...new Set(newErrors)].slice(0, 10)) console.log(`  ${error}`);
-    return checks.every(([, ok]) => ok) && caughtLinks && caughtBrief && newErrors.length === 0;
+    return checks.every(([, ok]) => ok) && caughtLinks && caughtBrief && caughtStripe && newErrors.length === 0;
   },
 };

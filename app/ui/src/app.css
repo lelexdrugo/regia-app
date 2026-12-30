@@ -1540,7 +1540,6 @@ a.reel-name:hover {
 .frame-brief {
   padding: 8px 10px;
   background: var(--raised);
-  border-left: 3px solid var(--accent);
   border-radius: var(--radius-control);
 }
 
@@ -1862,23 +1861,13 @@ a.reel-name:hover {
   flex-direction: column;
   gap: 4px;
   min-width: 0;
-  padding: 6px 8px 8px 10px;
+  padding: 6px 8px 8px;
   border: 1px solid var(--border);
-  border-left: 3px solid var(--rule);
   border-radius: var(--radius-control);
-}
-
-.lane-card.lane-abandoned {
-  border-left-style: dashed;
-}
-
-.lane-card.lane-rejoined {
-  border-left-style: dotted;
 }
 
 .lane-card.chosen {
   background: var(--raised);
-  border-left-color: var(--accent);
 }
 
 .lane-toggle {
@@ -1890,9 +1879,16 @@ a.reel-name:hover {
   font-weight: 600;
 }
 
+/* The selection mark, as in the sidebar: its line is there from the start, transparent, so that choosing a direction
+   moves no text. */
 .lane-name {
   min-width: 0;
   overflow-wrap: anywhere;
+  border-bottom: 1px solid transparent;
+}
+
+.lane-card.chosen .lane-name {
+  border-bottom-color: var(--accent);
 }
 
 .lane-toggle .pill {
@@ -2021,9 +2017,14 @@ a.reel-name:hover {
     outline: 2px solid Highlight;
   }
 
-  /* The direction chosen was a tint of the card, which forced colours drop. */
+  /* The direction chosen was a tint of its card, which forced colours drop, and a line under its name, which they
+     would draw under every name, the transparent ones included (#748). */
   .lane-card.chosen {
     border-color: Highlight;
+  }
+
+  .lane-name {
+    border-bottom-color: Canvas;
   }
 }
 

@@ -7,9 +7,10 @@
 // a drag on the stage, and a click on the tape. Then the portfolio: every project of the fixture with its health and
 // its last milestone, and a link only for a project with a story (Acceptance 2). Forced colours (#490): under Chrome's
 // emulated contrast theme the stage draws in the system's colours and the transport's icons keep their buttons' text
-// colour. The negative controls: a stage that does not hear the direction (`theme=fixed`) must be caught keeping the
-// old colours, under a new direction and under forced colours, and the prototype's timecode must not pass for the
-// catalog's.
+// colour. The directions' cards (#748): the same border on the four sides, the lamp's line under the chosen one's name
+// alone, the state in words. The negative controls: a stage that does not hear the direction (`theme=fixed`) must be
+// caught keeping the old colours, under a new direction and under forced colours, and the prototype's timecode must
+// not pass for the catalog's.
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
@@ -226,6 +227,111 @@ async function overview(ui, page, harness, m, fixture, model, check) {
     `${JSON.stringify(listed)}; the main lane's first node ${main} → ${dimmed}`);
 }
 
+/** The directions' cards as the browser lays them out: each one's four borders, the line under its name and the name's
+ * box, where its texts are from the card's corner, and the words of its state. */
+const CARDS = `[...document.querySelectorAll("li.lane-card")].map((card) => {
+  const corner = card.getBoundingClientRect();
+  const round = (value) => Math.round(value * 100) / 100;
+  const place = (selector) => {
+    const range = document.createRange();
+    range.selectNodeContents(card.querySelector(selector));
+    const r = range.getBoundingClientRect();
+    return [r.left - corner.left, r.top - corner.top, r.width, r.height].map(round);
+  };
+  const edge = (element, side) => ["Width", "Style", "Color"].map((part) => getComputedStyle(element)["border" + side + part]).join(" ");
+  const name = card.querySelector(".lane-name");
+  return {
+    id: card.dataset.lane,
+    chosen: card.querySelector(".lane-toggle").getAttribute("aria-expanded") === "true",
+    borders: ["Top", "Right", "Bottom", "Left"].map((side) => edge(card, side)),
+    line: edge(name, "Bottom"),
+    width: round(name.getBoundingClientRect().width),
+    texts: [".lane-name", ".pill", ".lane-facts", ".lane-reason"].map(place),
+    state: card.querySelector(".pill").textContent.trim(),
+  };
+})`;
+
+/** Adds `rules` after the page's own, until its next load. */
+const restyle = (page, rules) =>
+  page.evaluate(`(() => { const sheet = document.styleSheets[0]; for (const rule of ${JSON.stringify(rules)}) sheet.insertRule(rule, sheet.cssRules.length); return true; })()`);
+
+/** Chooses the direction `id` by its card, and reads the cards once it is open. */
+async function choose(page, id) {
+  const toggle = `document.querySelector('[data-lane=${JSON.stringify(id)}] .lane-toggle')`;
+  await page.evaluate(`${toggle}.click(), true`);
+  await page.waitFor(`${toggle}.getAttribute("aria-expanded") === "true"`, 5_000).catch(() => {});
+  return page.evaluate(CARDS);
+}
+
+/** The names of the checks that fail, card by card: `checks` gives a card's, each with its outcome. */
+const failing = (cards, checks) => cards.flatMap((card, i) => checks(card, i).filter(([ok]) => !ok).map(([, what]) => `${card.id} ${what}`));
+
+/**
+ * The directions' cards (#748), alpha's, each direction chosen in turn, at both densities. A card has the same border on
+ * its four sides, whatever the state; the one chosen has the lamp's line under its name, as wide as the name, and no
+ * other has it; choosing it moves none of its texts. Every card says its state in words, the record's or that nobody
+ * declared it, in both languages. The negative controls: the rules the cards had, a stripe on the left and nothing under
+ * the name; a line that takes its room only once it is there, at the comfortable density, since at the compact one the
+ * state's pill is taller than the name and hides it; the English cards read in the Italian words.
+ */
+async function directionCards(ui, page, harness, model, check) {
+  let loads = 0;
+  const load = async (language, density = "compact", rules = []) => {
+    const route = `#/moviola/alpha?data=demo&lang=${language}&density=${density}`;
+    loads += 1;
+    await page.goto(`${harness}?load=cards${loads}${route}`);
+    await page.waitFor(`document.documentElement.dataset.settled === ${JSON.stringify(route)}`);
+    await page.evaluate("document.fonts.ready.then(() => true)");
+    await restyle(page, rules);
+    return page.evaluate(CARDS);
+  };
+  const walk = async (ids, density, rules) => {
+    const none = await load("en", density, rules);
+    const lamp = `rgb(${rgb(await token(page, "--accent")).join(", ")})`;
+    const wrong = [];
+    for (const id of ids) {
+      wrong.push(...failing(await choose(page, id), (card, i) => [
+        [new Set(card.borders).size === 1 && card.borders[0].startsWith("1px solid "), "borders"],
+        [card.chosen === (card.id === id) && card.line === `1px solid ${card.chosen ? lamp : "rgba(0, 0, 0, 0)"}`, "line"],
+        [Math.abs(card.width - card.texts[0][2]) <= 1, "width"],
+        [JSON.stringify(card.texts) === JSON.stringify(none[i].texts), "moved"],
+      ]));
+    }
+    return wrong;
+  };
+
+  // The state each card must say: the record's, the main line's own, or that no record declares one.
+  const main = model.timeline.main_direction;
+  const declared = Object.fromEntries([[main, "active"], ...model.timeline.directions.map((record) => [record.id, record.status])]);
+  const word = (language) => {
+    const say = messages(ui, language);
+    return (id) => say[declared[id] ? `moviola-lane-${declared[id]}` : "moviola-direction-undeclared"];
+  };
+  const [en, it] = [await load("en"), await load("it")];
+  const said = (cards, words) => cards.length > 0 && cards.every((card) => card.state !== "" && card.state === words(card.id));
+  const states = new Set(en.map((card) => declared[card.id]));
+  check("each direction's card says its state in words, in both languages, the four there are", states.size === 4 && said(en, word("en")) && said(it, word("it")),
+    `${en.map((card) => card.state).join(", ")}; ${it.map((card) => card.state).join(", ")}`);
+
+  const ids = en.map((card) => card.id);
+  const wrong = [...(await walk(ids, "compact")), ...(await walk(ids, "comfortable"))];
+  check("each card has four borders alike, the one chosen the lamp's line under its name, and choosing it moves no text", ids.length === model.lanes.length && wrong.length === 0,
+    wrong.join("; ") || `${ids.length} cards, each chosen in turn at both densities`);
+
+  const [id] = ids;
+  const before = await walk([id], "compact", [
+    ".lane-card { border-left: 3px solid var(--rule); }",
+    ".lane-card.chosen { border-left-color: var(--accent); }",
+    ".lane-card .lane-name, .lane-card.chosen .lane-name { border-bottom: 0; }",
+  ]);
+  const roomless = await walk([id], "comfortable", [".lane-card:not(.chosen) .lane-name { border-bottom: 0; }"]);
+  return {
+    striped: ids.every((each) => before.includes(`${each} borders`)) && before.includes(`${id} line`),
+    roomless: roomless.includes(`${id} moved`),
+    foreign: !said(en, word("it")),
+  };
+}
+
 /**
  * The world from tiles against the world drawn directly (#489), on the stage as it is: still wheels at the same zoom
  * until a frame's world comes from tiles (`data-world`), then a new direction and back, whose frame draws it
@@ -412,8 +518,10 @@ async function groups(page, harness, m, check) {
 /**
  * Forced colours (#490), in a fresh page: Chrome's emulated contrast theme. The stage draws again in the system's
  * colours, resolved on a probe that keeps its own: its ground in Canvas, a node in CanvasText; an icon of the transport
- * keeps the colour of its button's text instead of vanishing into Canvas; the theme gone, the tokens again. The
- * negative control: a stage deaf to a new palette (`theme=fixed`) keeps the tokens' colours.
+ * keeps the colour of its button's text instead of vanishing into Canvas; the chosen direction's card is told from the
+ * others by the highlight around it, and by the only line under a name (#748); the theme gone, the tokens again. The
+ * negative controls: a stage deaf to a new palette (`theme=fixed`) keeps the tokens' colours, and the cards without
+ * their rules for the theme.
  */
 async function forcedColours(page, harness, first, check) {
   const system = () => page.evaluate(`(() => {
@@ -447,6 +555,20 @@ async function forcedColours(page, harness, first, check) {
     (await data(page, "forced")) === "true" && near(ground, colours.Canvas) && near(node, colours.CanvasText) && !near(colours.Canvas, tokens[0]),
     `ground ${ground} for ${colours.Canvas}, node ${node} for ${colours.CanvasText}; the tokens' ${tokens[0]}`);
   check("forced colours: an icon of the transport keeps its button's text colour, not the ground's", ink === text && ink !== behind, `icon ${ink}, text ${text}, button ${behind}`);
+  // The theme draws a transparent border too: a name's line is seen when it has a width and not the ground's colour.
+  const [highlight, canvas] = [colours.Highlight, colours.Canvas].map((colour) => `rgb(${colour.join(", ")})`);
+  const unmarked = (cards) => failing(cards, (card) => [
+    [card.borders.filter((border) => border.endsWith(highlight)).length === (card.chosen ? 4 : 0), "border"],
+    [(!card.line.startsWith("0px") && !card.line.endsWith(canvas)) === card.chosen, "line"],
+  ]);
+  const cards = await choose(page, "probe-b");
+  const wrong = unmarked(cards);
+  const [on, off] = [true, false].map((chosen) => cards.filter((card) => card.chosen === chosen));
+  check("forced colours: the direction chosen has the highlight around its card and the only line under a name",
+    highlight !== canvas && on.length === 1 && off.length > 0 && wrong.length === 0, wrong.join("; ") || `${on[0].borders[0]}, the others ${off[0].borders[0]}`);
+  await restyle(page, ["@media (forced-colors: active) { .lane-card.chosen { border-color: var(--border); } .lane-name { border-bottom-color: transparent; } }"]);
+  const bare = unmarked(await page.evaluate(CARDS));
+  const caughtCards = cards.every((card) => bare.includes(`${card.id} ${card.chosen ? "border" : "line"}`));
   await emulate(false);
   await page.waitFor(`${CANVAS}.dataset.forced === "false"`, 5_000).catch(() => {});
   await sleep(100);
@@ -461,7 +583,7 @@ async function forcedColours(page, harness, first, check) {
   const deaf = await pixel(page, 2, 30);
   const deafColours = await system();
   await emulate(false);
-  return { caught: !near(deaf, deafColours.Canvas) && near(deaf, tokens[0]), deaf };
+  return { caught: !near(deaf, deafColours.Canvas) && near(deaf, tokens[0]), deaf, caughtCards };
 }
 
 export const stage = {
@@ -596,6 +718,7 @@ export const stage = {
     check("a click on the tape moves the playhead", tTape < model.t0, new Date(tTape).toISOString());
 
     await overview(ui, page, harness, m, fixture, model, check);
+    const cards = await directionCards(ui, page, harness, model, check);
     const grouped = await groups(page, harness, m, check);
     const roomless = await legendRoom(page, harness, check);
     await page.resize(1440, 900);
@@ -631,9 +754,14 @@ export const stage = {
     console.log(`negative control, a legend out of sight that leaves no room: ${roomless ? "caught" : "NOT CAUGHT"}`);
     console.log(`negative control, the world one device pixel off: ${grouped.caughtMoved ? "caught" : "NOT CAUGHT"} (${(grouped.moved * 100).toFixed(2)} % of the stage differs)`);
     console.log(`negative control, a stage deaf to forced colours: ${forced.caught ? "caught" : "NOT CAUGHT"} (kept ${forced.deaf})`);
+    console.log(`negative control, the directions' cards with the stripes they had: ${cards.striped ? "caught" : "NOT CAUGHT"}`);
+    console.log(`negative control, a line under the name that takes its room only when chosen: ${cards.roomless ? "caught" : "NOT CAUGHT"}`);
+    console.log(`negative control, the English cards in the Italian words: ${cards.foreign ? "caught" : "NOT CAUGHT"}`);
+    console.log(`negative control, the cards without their rules for forced colours: ${forced.caughtCards ? "caught" : "NOT CAUGHT"}`);
     const newErrors = page.consoleErrors.slice(errors);
     console.log(`errors in the console: ${newErrors.length}`);
     for (const error of [...new Set(newErrors)].slice(0, 10)) console.log(`  ${error}`);
-    return results.every(([, ok]) => ok) && caughtFormat && caughtTheme && roomless && grouped.caught && grouped.caughtMoved && forced.caught && newErrors.length === 0;
+    return results.every(([, ok]) => ok) && caughtFormat && caughtTheme && roomless && grouped.caught && grouped.caughtMoved && forced.caught
+      && cards.striped && cards.roomless && cards.foreign && forced.caughtCards && newErrors.length === 0;
   },
 };
