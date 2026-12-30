@@ -36,8 +36,10 @@ mod smoke;
 mod tray;
 mod update;
 
+use std::io::Write as _;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, PoisonError};
+use std::time::{Duration, Instant};
 
 use regia_core::{Brief, BriefOptions};
 use regia_i18n::Catalog;
@@ -232,10 +234,69 @@ fn settings_dir() -> Option<PathBuf> {
     dir
 }
 
+/// How long the app goes on trying to open its window on Windows, and the pause between two attempts (#895): the
+/// folder where WebView2 keeps its data can still be held for a moment by the app that was there before.
+const OPENING_LIMIT: Duration = Duration::from_secs(10);
+const OPENING_PAUSE: Duration = Duration::from_millis(250);
+
+/// How the process ends when the app did not open. A smoke run has its own 1 and 2 (`smoke.rs`).
+const NOT_OPENED: i32 = 3;
+
+/// Tries `open` until it works, `pause` apart, while `again` says of its error that another attempt can end otherwise;
+/// none starts after `limit`. The last attempt's error, when none works.
+fn persist<T, E>(
+    limit: Duration,
+    pause: Duration,
+    again: impl Fn(&E) -> bool,
+    mut open: impl FnMut() -> Result<T, E>,
+) -> Result<T, E> {
+    let start = Instant::now();
+    loop {
+        match open() {
+            Err(error) if start.elapsed() + pause < limit && again(&error) => {
+                std::thread::sleep(pause);
+            }
+            outcome => return outcome,
+        }
+    }
+}
+
+/// Opens the main window; on Windows, more than once if it has to ([`OPENING_LIMIT`]). Without WebView2 there is one
+/// attempt: no other would end otherwise, and Tauri shows its own message at each. Every attempt makes a window and,
+/// when it fails, takes it away: from the second on it is a hidden one, shown once it is whole, so nothing flashes on
+/// the screen meanwhile.
+fn open_main_window<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<()> {
+    let limit = if cfg!(windows) {
+        OPENING_LIMIT
+    } else {
+        Duration::ZERO
+    };
+    let mut attempts = 0;
+    let window = persist(
+        limit,
+        OPENING_PAUSE,
+        |error| !without_webview2(error),
+        || {
+            attempts += 1;
+            let made = main_window(app, attempts == 1);
+            if let (1, Err(error)) = (attempts, &made) {
+                say(&format!(
+                    "the window did not open at the first attempt: {error}"
+                ));
+            }
+            made
+        },
+    )?;
+    if attempts > 1 {
+        window.show()?;
+    }
+    Ok(())
+}
+
 /// The main window keeps its size and title in `tauri.conf.json`, where `create: false` leaves it to this
 /// function: the two handlers that keep the webview inside the app exist only on the builder (V09). Its
 /// colour is the saved direction's ground from the start, so the frame before the page is not white.
-fn open_main_window<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<()> {
+fn main_window<R: Runtime>(app: &AppHandle<R>, shown: bool) -> tauri::Result<WebviewWindow<R>> {
     let config = app
         .config()
         .app
@@ -247,14 +308,14 @@ fn open_main_window<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<()> {
     let direction = app.state::<Store>().load().direction;
     let origin = AppOrigin::current();
     let window = WebviewWindowBuilder::from_config(app, &config)?
+        .visible(shown && config.visible)
         .background_color(direction.ground())
         .theme(Some(direction.theme()))
         .on_navigation(move |url| origin.allows(url))
         .on_new_window(|_, _| NewWindowResponse::Deny);
     #[cfg(feature = "measure")]
     let window = window.initialization_script(measure::SCRIPT);
-    window.build()?;
-    Ok(())
+    window.build()
 }
 
 /// What the app manages besides its settings and the moviola: the controller, the console's slow reads, and the
@@ -694,6 +755,76 @@ fn programs_of_this_machine() -> Programs {
     Programs::of_this_machine(settings_dir()).with_confirm(Arc::new(controller::Agree))
 }
 
+/// What the app opens once its loop runs: the window, the question about the programs, the icon and the controller.
+fn start<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<()> {
+    open_main_window(app)?;
+    // A smoke run shows no icon in the tray: it proves the webview, alone.
+    #[cfg(not(feature = "smoke"))]
+    tray::build(app)?;
+    // The question about the programs to confirm, modal on the window; the controller below does not wait for it. After
+    // all that can fail: an app that says it did not open asks nothing else.
+    programs::ask_at_start(app);
+    // A controller left on starts again only with the owner's consent to the current permission mode.
+    if let Err(error) = app.state::<ControllerHost>().boot() {
+        eprintln!("console: {error}");
+    }
+    tray::refresh(app);
+    // The end of work of the regia's workers in the host app (R06), a reading a minute; never in a smoke run, nor
+    // in a measured one: it can change what the host app shows, and a measure only reads.
+    #[cfg(not(feature = "smoke"))]
+    if !cfg!(feature = "measure") {
+        session::watch_end_of_work(app.clone());
+    }
+    Ok(())
+}
+
+/// Whether `error` says that WebView2 is not installed. By the name of the variant, whose type Tauri does not export;
+/// `app-smoke` fails if the name changes. Asking the system again would not do: Tauri asks once, at its start.
+fn without_webview2(error: &tauri::Error) -> bool {
+    matches!(error, tauri::Error::Runtime(error) if format!("{error:?}") == "WebviewRuntimeNotInstalled")
+}
+
+/// A line on stderr, for who started the app from a terminal. Unlike `eprintln!`, it goes on when nobody can read it
+/// any more: the attempts and the message still have to come.
+fn say(line: &str) {
+    let _ = writeln!(std::io::stderr(), "{line}");
+}
+
+/// The app did not open (#895): the system's own message says so, in the language of the settings and with the error
+/// under it, and then the process ends with [`NOT_OPENED`]. The error alone, on stderr, in a smoke run, where nobody
+/// would close a message, and without WebView2 on Windows, where Tauri's release build has shown its own already.
+///
+/// On Linux this function comes back, and the caller goes on to the event loop: the message is drawn by GTK's, which
+/// belongs to the main thread, so a main thread that waited here would never let it appear.
+fn not_opened(store: &Store, error: &tauri::Error) {
+    say(&format!("the app did not open: {error}"));
+    let told = cfg!(all(windows, not(debug_assertions))) && without_webview2(error);
+    let text = (!cfg!(feature = "smoke") && !told).then(|| {
+        Catalog::new(store.load().speaks()).message_with("not-opened", "error", &error.to_string())
+    });
+    let end = move || {
+        if let Some(text) = text {
+            rfd::MessageDialog::new()
+                .set_level(rfd::MessageLevel::Error)
+                .set_title(regia_identity::PRODUCT_NAME)
+                .set_description(text)
+                .set_buttons(rfd::MessageButtons::Ok)
+                .show();
+        }
+        std::process::exit(NOT_OPENED)
+    };
+    if cfg!(any(windows, target_os = "macos")) {
+        end();
+    } else {
+        std::thread::spawn(end);
+    }
+}
+
+/// `tauri.conf.json` and the files of the page, embedded once.
+fn app_context() -> tauri::Context {
+    tauri::generate_context!()
+}
+
 fn main() {
     // First of all: from here on only a program the owner confirmed starts in this process (threat model T06).
     let programs = programs_of_this_machine();
@@ -702,7 +833,8 @@ fn main() {
     #[cfg(feature = "measure")]
     measure::start();
     let store = Store::new(settings_dir());
-    let mut context = tauri::generate_context!();
+    let settings = store.clone();
+    let mut context = app_context();
     settings::draw_first_paint(&mut context, store.clone());
     let app = builder(
         tauri::Builder::default(),
@@ -719,34 +851,98 @@ fn main() {
     .setup(|app| {
         #[cfg(feature = "smoke")]
         smoke::start_pings(app.handle().clone());
-        open_main_window(app.handle())?;
-        // The question about the programs to confirm, modal on the window; the controller below does not wait for it.
-        programs::ask_at_start(app.handle());
-        // A smoke run shows no icon in the tray: it proves the webview, alone.
-        #[cfg(not(feature = "smoke"))]
-        tray::build(app.handle())?;
-        // A controller left on starts again only with the owner's consent to the current permission mode.
-        if let Err(error) = app.state::<ControllerHost>().boot() {
-            eprintln!("console: {error}");
-        }
-        tray::refresh(app.handle());
-        // The end of work of the regia's workers in the host app (R06), a reading a minute; never in a smoke run, nor
-        // in a measured one: it can change what the host app shows, and a measure only reads.
-        #[cfg(not(feature = "smoke"))]
-        if !cfg!(feature = "measure") {
-            session::watch_end_of_work(app.handle().clone());
+        // The error ends here: Tauri panics on one that `setup` returns, and a release build's panic says nothing.
+        if let Err(error) = start(app.handle()) {
+            // A window already up, when what failed came after it, would say the opposite of the message.
+            if let Some(window) = app.get_webview_window("main") {
+                let _ = window.hide();
+            }
+            not_opened(&app.state::<Store>(), &error);
         }
         Ok(())
     })
     .on_window_event(close_to_tray)
     .build(context)
-    .expect("the app builds");
+    .unwrap_or_else(|error| {
+        not_opened(&settings, &error);
+        // Only Linux gets here: the message needs an event loop, and the app that would have run it was not built. A bare
+        // one, with no plugin and no window, runs it.
+        if let Ok(bare) = tauri::Builder::default().build(app_context()) {
+            bare.run(|_, _| {});
+        }
+        std::process::exit(NOT_OPENED)
+    });
     app.run(|app, event| {
         // However the app ends, the resident stops at its round's end and releases the lock.
         if let RunEvent::Exit = event {
             app.state::<ControllerHost>().quit();
         }
     });
+}
+
+/// #895: the attempts to open the window, and what the message says when none worked.
+#[cfg(test)]
+mod opening {
+    use std::cell::Cell;
+
+    use regia_i18n::Language;
+
+    use super::*;
+
+    /// How many attempts `persist` makes on a window that opens at the attempt `opens`, and how it ended.
+    fn attempts(limit: Duration, again: bool, opens: Option<u32>) -> (u32, Result<u32, u32>) {
+        let made = Cell::new(0);
+        let outcome = persist(
+            limit,
+            Duration::from_millis(1),
+            |_| again,
+            || {
+                made.set(made.get() + 1);
+                if opens == Some(made.get()) {
+                    Ok(made.get())
+                } else {
+                    Err(made.get())
+                }
+            },
+        );
+        (made.get(), outcome)
+    }
+
+    #[test]
+    fn a_window_that_opens_later_is_waited_for() {
+        assert_eq!(attempts(OPENING_LIMIT, true, Some(1)), (1, Ok(1)));
+        assert_eq!(attempts(OPENING_LIMIT, true, Some(4)), (4, Ok(4)));
+    }
+
+    #[test]
+    fn a_window_that_never_opens_ends_with_the_last_error() {
+        let (made, outcome) = attempts(Duration::from_millis(40), true, None);
+        assert!(made > 1, "{made} attempts in 40 ms");
+        assert_eq!(outcome, Err(made));
+        // No limit is the other systems': one attempt.
+        assert_eq!(attempts(Duration::ZERO, true, None), (1, Err(1)));
+    }
+
+    /// Without WebView2 ([`without_webview2`]): Tauri shows its message at each attempt, so a second one would show it
+    /// twice.
+    #[test]
+    fn no_attempt_follows_one_that_no_other_can_better() {
+        assert_eq!(attempts(OPENING_LIMIT, false, None), (1, Err(1)));
+    }
+
+    #[test]
+    fn the_message_says_what_to_do_and_then_the_error() {
+        for language in Language::ALL {
+            let text = Catalog::new(language).message_with("not-opened", "error", "0x800700AA");
+            let (said, detail) = text.split_once("\n\n").expect("two paragraphs");
+            assert!(
+                said.starts_with(regia_identity::PRODUCT_NAME),
+                "{language}: {said}"
+            );
+            assert!(!said.contains("0x800700AA"), "{language}: {said}");
+            assert!(detail.ends_with(": 0x800700AA"), "{language}: {detail}");
+        }
+    }
 }
 
 /// #767, #750/V3: the brief says an error of the tracker's configuration in the language of the app's settings.

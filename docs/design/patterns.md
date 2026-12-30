@@ -38,6 +38,8 @@ A notice is a small floating panel in the bottom-right corner of the window, abo
 
 Only for the actions listed in §3.8 of the threat model: approving, discarding or answering a gate, turning the controller on, the setup steps that write, opening a host other than github.com. The dialog is the operating system's, opened by the core, with a summary the core computes itself. Its buttons name the action ("Turn on", "Approve"), never just "Yes".
 
+One dialog confirms nothing: when the app can't open, the system's own message says so, because there is no window to say it in. It says what happened and what to do, then the error as it is, on its own line: with no window and no log yet, that line is all a person can report. Its only button closes it, and the app ends.
+
 Installing an update is not on that list (decision of 17/12/2026, issue 834): the core installs only an official, signed release newer than the running one, which it reads itself. The worst a forged click can do is restart regia early into that version.
 
 ## Updates
