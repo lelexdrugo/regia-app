@@ -124,7 +124,7 @@ brief-controller-release = I won't resume it
 brief-controller-release-what = { $others ->
         [no] From its next run the controller stops waiting for it and starts agents again.
        *[yes] From its next run the controller stops waiting for it, but starts nothing while another one is in this list.
-    } The chat stays where it is and nothing is deleted. If you reopen it and it stops at a new limit, it comes back here.
+    } The chat stays where it is and nothing is deleted. If you reopen it after that run and it stops at a new limit, it comes back here.
 brief-controller-release-confirm = Confirm: I won't resume it
 brief-controller-release-cancel = Cancel
 brief-controller-release-failed = Nothing changed:

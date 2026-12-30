@@ -395,7 +395,8 @@ const consoleFixtures = consoles as unknown as Record<string, ConsoleFeedView>;
  * last. `again=yes` on `error` has only the first read refused; `again=lost` on the others, only the second.
  * A session to resume by hand is let go in the fixture, too (#992): `letgo=1` starts with the first one let go already, as
  * an app opened again before the controller's next round, and `letgo=refused` is a core that refuses. `controller=<state>`
- * is the controller's state in place of the fixture's.
+ * is the controller's state in place of the fixture's. `letgo=applied` is a round that takes the session out of the list by
+ * the second read after the gesture, and `stopped=two` adds a second session to the console's list.
  * The negative control `cause=other` gives the console warnings of another cause than the brief's.
  */
 function consoleOf(data: string, params: URLSearchParams): ConsoleSource {
@@ -414,7 +415,9 @@ function consoleOf(data: string, params: URLSearchParams): ConsoleSource {
   if (!found) {
     throw new Error(`no console fixture named ${data}`);
   }
-  const brief = BRIEFS[data]?.controller ?? null;
+  const given = BRIEFS[data]?.controller ?? null;
+  const another = { project: "atlas", session: "7b1e0c52-9d3a-4c86-8f20-1a5be7c3d944", resumes: null, how: null, reason: "the same limit stopped it twice" };
+  const brief = given && params.get("stopped") === "two" ? { ...given, to_resume: [...given.to_resume, another] } : given;
   const warnings =
     brief && params.get("cause") === "other"
       ? { ...brief, to_open: brief.to_open.map((open) => ({ ...open, reason: "another cause" })), to_resume: brief.to_resume.map((stop) => ({ ...stop, reason: "another cause" })) }
@@ -452,6 +455,7 @@ function consoleOf(data: string, params: URLSearchParams): ConsoleSource {
   let coming: JournalView | null = null;
   let waited = 0;
   let reads = 0;
+  let rested = 0;
   const act = async (action: ControllerAction) => {
     window.harnessActed?.push(action);
     await later();
@@ -482,6 +486,10 @@ function consoleOf(data: string, params: URLSearchParams): ConsoleSource {
         feed = { ...feed, status: { ...feed.status, stopping: false, round: feed.status.waiting === "round", waiting: null }, journal: [...feed.journal, coming] };
         coming = null;
       }
+    }
+    const left = feed.status.released;
+    if (params.get("letgo") === "applied" && left && feed.warnings && ++rested > 1) {
+      feed = { ...feed, warnings: { ...feed.warnings, to_resume: feed.warnings.to_resume.filter((one) => !left.includes(one.session ?? "")) } };
     }
     return { ...feed, more: feed.more && rounds === null };
   };
@@ -536,7 +544,7 @@ let mounts = 0;
 function parts(route: string) {
   const [path = "", query = ""] = route.replace(/^#\/?/, "").split("?");
   const params = new URLSearchParams(query);
-  const fixture = ["data", "lang", "dir", "density", "save", "help", "quota", "sort", "theme", "notes", "list", "text", "confirm", "cause", "login", "update", "memo", "decide", "machine", "phases", "unchecked", "why", "details", "agent", "offtracker", "again", "host", "busy", "principal", "ideafail", "tabs", "inbox", "lines", "levers", "dailies", "programs", "dailiesfile", "github", "refused", "case", "delay", "configured", "tour", "demo", "tourfocus", "ends", "then", "disk", "slow", "endless", "proposal", "reads", "letgo", "controller", "task"].map((name) => params.get(name)).join("&");
+  const fixture = ["data", "lang", "dir", "density", "save", "help", "quota", "sort", "theme", "notes", "list", "text", "confirm", "cause", "login", "update", "memo", "decide", "machine", "phases", "unchecked", "why", "details", "agent", "offtracker", "again", "host", "busy", "principal", "ideafail", "tabs", "inbox", "lines", "levers", "dailies", "programs", "dailiesfile", "github", "refused", "case", "delay", "configured", "tour", "demo", "tourfocus", "ends", "then", "disk", "slow", "endless", "proposal", "reads", "letgo", "controller", "stopped", "task"].map((name) => params.get(name)).join("&");
   return { view: path.split("/")[0] ?? "", query, params, fixture };
 }
 

@@ -57,10 +57,11 @@
   let gone = false;
 
   /** Draws `change` and keeps the keyboard's place (#961): when the button that has the focus goes, by a press or by a
-   * later read, the first of the controller's takes it, and Tab goes on to every other, the new ones too. */
+   * later read, the first of the controller's takes it, and Tab goes on to every other, the new ones too. So when what goes is
+   * the sentence of a session let go, which took its button's place (#992). */
   async function draw(change: () => void): Promise<void> {
     const held = document.activeElement;
-    const ours = held instanceof HTMLButtonElement && screen?.contains(held);
+    const ours = held instanceof HTMLElement && held.matches("button, [data-gone]") && screen?.contains(held);
     change();
     await tick();
     if (ours && !held.isConnected) {

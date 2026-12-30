@@ -122,7 +122,7 @@ brief-controller-release = Non la riprendo
 brief-controller-release-what = { $others ->
         [no] Dal prossimo giro il controller smette di aspettarla e torna a far partire agenti.
        *[yes] Dal prossimo giro il controller smette di aspettarla, ma resta fermo finché in questo elenco ce n'è un'altra.
-    } La chat resta dov'è e non si cancella niente. Se la riapri e si ferma per un nuovo limite, la ritrovi qui.
+    } La chat resta dov'è e non si cancella niente. Se la riapri dopo quel giro e si ferma per un nuovo limite, la ritrovi qui.
 brief-controller-release-confirm = Conferma: non la riprendo
 brief-controller-release-cancel = Annulla
 brief-controller-release-failed = Non è cambiato niente:

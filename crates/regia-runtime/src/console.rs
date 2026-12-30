@@ -838,8 +838,11 @@ pub fn released(folder: &Path) -> Vec<String> {
         .filter_map(|entry| {
             let session = text(entry, r("to_resume.session"))?;
             let chat = text(entry, r("to_resume.surface_session"));
-            let gone =
-                every || named.contains(&session) || chat.is_some_and(|chat| named.contains(&chat));
+            let project = text(entry, r("to_resume.project")).unwrap_or_default();
+            let gone = every
+                || named.contains(&session)
+                || named.contains(&format!("{project}/{session}"))
+                || chat.is_some_and(|chat| named.contains(&chat));
             gone.then_some(session)
         })
         .collect()

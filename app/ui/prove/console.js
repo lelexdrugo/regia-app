@@ -483,6 +483,28 @@ async function lettingGo({ ui, page, read, check, control, journal }) {
     check(`${language}, worst: beside another one it says that the controller still waits, and one without an id has no button`, [...lacks(worst[0], what("yes")), ...same(worst[1]?.buttons, [], "buttons")]);
     control(`${language}, worst: the sentence of the only one`, lacks(worst[0], what("no")));
   }
+  // Of two, the one confirmed and no other; and once a round took it out of the list, the focus is on the console's buttons.
+  const letGo = async (route, at) => {
+    const row = `document.querySelectorAll("[data-stopped]")[${at}]`;
+    await read(route);
+    await until(`${row}?.querySelector("button") != null`);
+    const before = await rows();
+    await page.evaluate(`${row}?.querySelector("button")?.click()`);
+    await until(`${row}?.querySelectorAll("button").length === 3`);
+    await page.evaluate(`${row}?.querySelectorAll("button")[1]?.click()`);
+    await until(`${row}?.dataset.released === "true"`);
+    return before;
+  };
+  const [first, second] = await letGo("#/console?data=demo&lang=en&stopped=two", 1);
+  const [kept] = await rows();
+  check("en, console: of two stopped sessions the second is let go, and the first stays as it was", [...same(await asked(), [second?.session], "asked"), ...same(kept, first, "the first")]);
+  control("en, console: the first of two taken for the one let go", same(await asked(), [first?.session], "asked"));
+  await letGo("#/console?data=demo&lang=en&letgo=applied", 0);
+  await page.waitFor(`document.querySelector("[data-stopped]") === null`, 9_000).then(() => sleep(60), () => {});
+  const focused = () => page.evaluate("document.activeElement?.dataset?.action ?? null");
+  check("en, console: once a round took it out of the list, the focus is on the controller's first button", [...same((await rows()).length, 0, "sessions"), ...same(await focused(), "pause", "focus")]);
+  await page.evaluate("document.activeElement.blur()");
+  control("en, console: the focus lost with the session's row", same(await focused(), "pause", "focus"));
 }
 
 export const console_ = {

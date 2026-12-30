@@ -917,13 +917,13 @@ fn a_release_that_is_not_written_is_an_error() {
     assert!(released(&turns.folder).is_empty());
 }
 
-/// The prototype's command line writes releases too, for a session, for its chat or for every one: the list says them
-/// all let go, and only the ones it has.
+/// The prototype's command line writes releases too, for a session, its chat, its record's key or every one: the list
+/// says them all let go, and only the ones it has.
 #[test]
 fn a_release_the_command_line_wrote_counts_as_well() {
     let turns = Turns::new("console-let-go-by-hand");
     let r = |path: &str| word(&format().resume, path).to_owned();
-    let session = |id: &str, chat: &str| json!({ r("to_resume.session"): id, r("to_resume.surface_session"): chat });
+    let session = |id: &str, chat: &str| json!({ r("to_resume.project"): "beta", r("to_resume.session"): id, r("to_resume.surface_session"): chat });
     let list =
         json!({ r("to_resume.sessions"): [session("s-one", "c-one"), session("s-two", "c-two")] });
     fs::write(turns.folder.join(r("files.to_resume")), list.to_string()).unwrap();
@@ -931,6 +931,10 @@ fn a_release_the_command_line_wrote_counts_as_well() {
     assert!(released(&turns.folder).is_empty());
     release(&turns.folder, "c-two", turns.seconds()).unwrap();
     assert_eq!(released(&turns.folder), ["s-two"]);
+    release(&turns.folder, "beta/s-one", turns.seconds()).unwrap();
+    assert_eq!(released(&turns.folder), ["s-one", "s-two"]);
+    fs::remove_dir_all(turns.folder.join(r("files.releases"))).unwrap();
+    assert!(released(&turns.folder).is_empty());
     release(&turns.folder, &r("release.all"), turns.seconds()).unwrap();
     assert_eq!(released(&turns.folder), ["s-one", "s-two"]);
 }
