@@ -61,14 +61,15 @@ The 10 cases of `due` are those of `TestDue`, the 5 of `collect` those of `TestR
 
 ## The issues read from the tracker (#826)
 
-Without `--tracker` and `MOVIOLA_TASKS`, `due` and `collect` read the issues from the tracker by themselves. The last
-three cases above give their commands no issues' list. Instead, a command step names in `gh` the file of this folder
-that the harness's fake `gh` answers from:
+Without `--tracker` and `MOVIOLA_TASKS`, `collect` and `due` read the issues from the tracker by themselves (`due` by
+hand, with `--manual`, needs no issue and reads none). The last three cases above give their commands no issues' list.
+Instead, a command step names in `gh` the file of this folder that the harness's fake `gh` answers from:
 
 - `responses.json`: a tracker whose list is in two pages. The project `prova` has its Objective, a parent with its
-  child, an open issue that is not on the board and so has no status, and a closed one. A sixth issue is another
-  project's. The file also has the list of the open issues alone, `issue_pages`: a reader that forgot the closed ones
-  gets that, so it gives wrong facts instead of failing on a page the fixture does not have.
+  child, an open issue with no parent that is not on the board and so has no status, and a discarded one, updated after
+  it was closed. A sixth issue is another project's, whose name starts with the same word. The file also has the list
+  of the open issues alone, `issue_pages`: a reader that forgot the closed ones gets that, so it gives wrong facts
+  instead of failing on a page the fixture does not have.
 - `responses-down.json`: a tracker that does not answer. Every call to `gh` fails.
 
 No test can reach a real tracker. For the prototype the fake is the first `gh` on `PATH`, and before each of these
@@ -77,8 +78,7 @@ the file that `REGIA_GH` names, and the tests take the issues' variable away onl
 
 The answers are compared, not the calls, which differ by construction: the prototype runs `tools/regia.py --json task
 list` and reads one page after the other, the product reads the pages at once, with a walk that finds where they end.
-The recording keeps the prototype's calls, in `calls`, and the product's log must have the first of them: both asked for
-the list of every issue, the closed ones too.
+On each side the fake's log must only show that the read went through it.
 
 The product has this read twice. The command's is `tracker_issues` in `crates/regia-cli/src/moviola/writers.rs`. The
 chronicler's, which the controller runs by itself, is `tracker_issues` in `crates/regia-runtime/src/chronicler.rs`, and
