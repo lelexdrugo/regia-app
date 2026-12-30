@@ -40,6 +40,7 @@ cd "<prototype>" && python -m tools.moviola <sync|build> …
 7. **Versioning** (by the owner's choice, the chronicler versions its own outputs). From `<the project's folder>`, only if in this session you wrote something (`record`, `build`, `sync`, `consolidate`):
    - `git fetch`, then `git pull --ff-only`;
    - `git add <file>` with the explicit paths of only the files of `.regia/moviola/` that you wrote. Never `git add -A` or `.`; **not** `regia checkpoint`, which also commits `stato.md` and `decisioni.md`, which an orchestrator's step may be writing at the same moment;
+   - the `.html` and `.svg` files of `build` are **never added**: they are regenerated from the JSON files and stay on disk (by the owner's choice). The dossier's `.gitignore` excludes them; if the lines `.regia/moviola/snapshot/*.html` and `.regia/moviola/snapshot/*.svg` are missing, add them there and commit that file too;
    - `git commit` with a message that names the milestone, then `git push`;
    - never `--force`, no stash or reset. If the pull or the push fails, leave the local commit and write a line in the final message. If you wrote nothing, do not commit.
 
