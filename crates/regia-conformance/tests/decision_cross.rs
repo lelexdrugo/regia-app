@@ -223,14 +223,15 @@ fn a_decision_from_the_app_makes_the_cli_s_calls() {
             None,
         ),
     );
-    let discarded = format!("{body}\n\n{}", discarded_line());
+    let discarded = "Decisione: A) keep it\n\nIl task si scarta: il lavoro non si fa.";
+    assert_eq!(discarded, format!("{body}\n\n{}", discarded_line()));
     compare(
         "a Decision discarded",
         5,
         cli(
             "decision-cross-cli-drop",
             &[
-                &["comment", "5", "--body", &discarded, "--on-behalf-of-owner"],
+                &["comment", "5", "--body", discarded, "--on-behalf-of-owner"],
                 &["task", "status", "5", "discarded"],
             ],
         ),
@@ -307,6 +308,20 @@ fn a_decision_from_the_app_makes_the_cli_s_calls() {
     assert!(matches!(
         prepare(&missing),
         Err(regia_runtime::DecideError::NoOption { .. })
+    ));
+    // So is a discard that comes with an answer once the task is a Proposal: only a Decision has an answer to lose (#972).
+    let proposal = load_task(4).expect("get_task");
+    let moved = DecisionRequest {
+        number: 4,
+        verdict: Verdict::Discard,
+        option: None,
+        words: Some("1: A; 2: B"),
+        why: None,
+        spec_hash: &proposal.spec_hash,
+    };
+    assert!(matches!(
+        prepare(&moved),
+        Err(regia_runtime::DecideError::Changed(4))
     ));
     assert_eq!(writes_of_run(&state).len(), before, "nothing was written");
 

@@ -19,7 +19,7 @@
 // characters: `long`, one of 16,000 characters; `empty`, none; `letters`, a memo with three options in a comment; `many`,
 // one that asks several questions; `session`, one that asks for a session with the owner, and `session-letters` with its
 // three roads. `reads=held` refuses the first read of a task and makes each later one wait for `window.harnessRead()`, one
-// at a time; with `reads=moved`, the control of prove/proposal.js, the last of two finds another version.
+// at a time; with `reads=failing` the last of two is refused, and with `reads=moved` it finds another version.
 import type { BriefView, DecidedOutcome, DoneView, MemoView, OptionView, PlanView, StatusView, TaskDetailView, TaskView, TextView } from "../src/lib/bindings";
 import type { DecisionSource, GateRequest } from "../src/lib/decisions.svelte";
 import format from "./decisions.json";
@@ -227,6 +227,9 @@ export function decisionsOf(brief: BriefView | null, params: URLSearchParams): D
           throw "the synthetic tracker did not answer";
         }
         await new Promise<void>((resolve) => waiting.push(resolve));
+        if (reads === "failing" && turn > 1) {
+          throw "the synthetic tracker did not answer";
+        }
         return reads === "moved" && turn > 1 ? { ...detail, spec_hash: "f".repeat(64) } : detail;
       }
       switch (after(number)) {

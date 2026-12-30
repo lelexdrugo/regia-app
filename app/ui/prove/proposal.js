@@ -6,8 +6,8 @@
 // and a Decision with no memo shows the text too. A Decision is discarded with its answer, by the button beside the one
 // that lets it go on, each with its state; Enter is still the answer. «Done today» has the letters of an answer by numbers.
 // Then two leftovers of #969: an option of 120 characters is whole with one question too, and Retry pressed twice keeps the
-// answer given in between. The negative controls: the text closed, a window too short for its first line, and a second read
-// that finds another version, which does drop the answer.
+// answer given in between, also when the second read fails. The negative controls: the text closed, a window too short for
+// its first line, and a second read that finds another version, which does drop the answer and all that was written.
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
@@ -115,6 +115,22 @@ export const proposal = {
       return page.evaluate(`${line}?.textContent.replace(/\\s+/g, " ") ?? ""`);
     };
 
+    /** A task whose first read fails, and Retry pressed twice: an answer is given after the first of the two answers of the
+     * tracker, and the pane is read then and after the second, which `second` says how it goes. */
+    const twice = async (second) => {
+      await start(101, `&reads=${second}`);
+      await click(say("error-retry"));
+      await click(say("error-retry"));
+      await page.evaluate("window.harnessRead?.(), true");
+      await page.waitFor(`document.querySelector(".memo-options") !== null`, 2_000).catch(() => {});
+      await press("1");
+      await page.evaluate(`(document.querySelector(".memo-why") ?? {}).open = true, true`);
+      const given = await type(".memo-why textarea", "it holds");
+      await page.evaluate("window.harnessRead?.(), true");
+      await sleep(150);
+      return [given, await read()];
+    };
+
     for (language of ["it", "en"]) {
       say = speaker(ui, language);
       const [approve, discard, answer] = ["proposal-approve", "proposal-discard", "proposal-answer"].map((id) => say(id));
@@ -167,7 +183,7 @@ export const proposal = {
       await type(".memo-why textarea", "");
       await choose("A");
       const left = await read();
-      check("4 · words left under another choice are still there, and hold it too", left.chosen === "A" && left.field && button(left, discard)?.on === false, { chosen: left.chosen, field: left.field });
+      check("4 · words left under another choice are still there, hold it too, and go with the letter", left.chosen === "A" && left.field && button(left, discard)?.on === false && left.comments[0]?.startsWith(`${format.answer_prefix} A) `) && left.comments[0].endsWith("\n\nneither"), { chosen: left.chosen, field: left.field, comments: left.comments });
       await type(".memo-words", "");
       const dropped = await sent(() => click(discard));
       check("5 · discarding it sends the status alone", same(dropped, [["discard", null, null]]), dropped);
@@ -183,6 +199,15 @@ export const proposal = {
       check("a Proposal with no text says so", blank.notes.includes(say("task-text-none")) && blank.label === "", blank.notes);
       const memoless = await start(101, "&memo=none");
       check("6 · a Decision with no memo shows the task's text, open, and says where the question may be", memoless.shown && memoless.text.startsWith(FIRST) && memoless.label === say("task-text") && memoless.notes.includes(say("memo-none")) && memoless.radios === 1, { shown: memoless.shown, notes: memoless.notes });
+
+      await at(`#/brief/101?${data}&memo=none`);
+      await choose("other");
+      await type(".memo-words", "as last year");
+      await click(say("memo-confirm-words"));
+      await page.evaluate(`location.hash = "#/brief/101", true`);
+      await page.waitFor(`document.querySelector(".memo-held") !== null`, 3_000).catch(() => {});
+      const answered = await read();
+      check("6 · once answered it asks for nothing more, and its text is closed", answered.radios === 0 && !answered.notes.includes(say("memo-none")) && answered.label === say("task-text") && !answered.shown, { notes: answered.notes, shown: answered.shown });
 
       // A Decision discarded with its answer: a letter and its reason, words, and letters by number.
       const off = await start(101);
@@ -239,16 +264,10 @@ export const proposal = {
       check("an option of 120 characters is whole in a memo of one question", title.length >= 120 && long.options[0] === `A) ${title}` && !long.options[0].includes("…"), long.options[0] ?? "");
 
       // Retry pressed twice: the second answer of the tracker keeps what was answered after the first.
-      await start(101, "&reads=held");
-      await click(say("error-retry"));
-      await click(say("error-retry"));
-      await page.evaluate("window.harnessRead?.(), true");
-      await page.waitFor(`document.querySelector(".memo-options") !== null`, 2_000).catch(() => {});
-      await press("1");
-      await page.evaluate("window.harnessRead?.(), true");
-      await sleep(150);
-      const kept = await read();
-      check("Retry pressed twice: the second read keeps the answer given after the first", kept.chosen === "A" && kept.radios === 4, { chosen: kept.chosen, radios: kept.radios });
+      for (const second of ["held", "failing"]) {
+        const [, kept] = await twice(second);
+        check(`Retry pressed twice: the second read (${second}) keeps the answer given after the first`, kept.chosen === "A" && kept.why === "it holds" && kept.radios === 4, { chosen: kept.chosen, why: kept.why, radios: kept.radios });
+      }
     }
 
     // The controls, in English: each check on a page that must fail it.
@@ -259,15 +278,8 @@ export const proposal = {
     const short = await at("#/brief/102?data=demo&lang=en&proposal=long");
     const shortCaught = short.shown && !short.first;
     await page.resize(1440, 900);
-    await start(101, "&reads=moved");
-    await click(say("error-retry"));
-    await click(say("error-retry"));
-    await page.evaluate("window.harnessRead?.(), true");
-    await page.waitFor(`document.querySelector(".memo-options") !== null`, 2_000).catch(() => {});
-    const before = await press("1");
-    await page.evaluate("window.harnessRead?.(), true");
-    await sleep(150);
-    const movedCaught = before.chosen === "A" && (await read()).chosen === null;
+    const [given, moved] = await twice("moved");
+    const movedCaught = given.chosen === "A" && given.why === "it holds" && moved.chosen === null && moved.why === "";
 
     const failed = results.filter(([, ok]) => !ok);
     console.log(`checks: ${results.length}, failed: ${failed.length}`);

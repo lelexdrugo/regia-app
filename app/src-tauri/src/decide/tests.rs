@@ -785,6 +785,24 @@ fn harness_memos_path() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../ui/harness/memos.json")
 }
 
+/// The words of format v1 that the interface's fixtures hold, the harness's and the guided demo's, are the core's (#972).
+#[test]
+fn the_fixtures_have_the_words_of_the_core() {
+    let read = |path: &str| {
+        let path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(path);
+        let text = std::fs::read_to_string(path).expect("the fixture");
+        serde_json::from_str::<serde_json::Value>(&text).expect("JSON")
+    };
+    let view = TaskDetailView::from(&detail(5, Status::Decision, None));
+    for words in [
+        &read("../ui/harness/decisions.json"),
+        &read("../ui/src/lib/demo/sample.json")["format"],
+    ] {
+        assert_eq!(words["answer_prefix"], view.answer_prefix.as_str());
+        assert_eq!(words["discard_line"], view.discard_line.as_str());
+    }
+}
+
 #[test]
 fn the_harness_has_the_memos_of_this_build() {
     let committed = std::fs::read_to_string(harness_memos_path()).expect("harness/memos.json");

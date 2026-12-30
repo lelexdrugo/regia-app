@@ -127,13 +127,17 @@
   let decided: Done | null = $derived(held && held.state !== "deferred" ? held : null);
   let chosen = $derived(options.find((option) => option.letter === choice) ?? null);
   /** What the core gets with the decision: with a letter alone the reason, otherwise the answer and the reason after it;
-   * then the answer to the other points. A reason written before the words of a Proposal's answer stays, and goes too. */
+   * then the answer to the other points. In a Proposal what is written stays on the screen whatever is chosen after it,
+   * and all of it goes. */
   let text = $derived.by(() => {
     const more = apart ? rest : "";
     if (several) {
       return paragraphs(byNumber(), why, more);
     }
-    return choice === "other" ? paragraphs(picks[0]?.words ?? "", proposal ? why : "", more) : paragraphs(why, more);
+    if (proposal) {
+      return paragraphs(picks[0]?.words ?? "", why, more);
+    }
+    return choice === "other" ? paragraphs(picks[0]?.words ?? "", more) : paragraphs(why, more);
   });
   let tooLong = $derived(new TextEncoder().encode(text).length > ANSWER_BYTES);
   let ready = $derived(task !== null && decided === null && missing.length === 0 && !tooLong && (several || choice === "other" || chosen?.writes != null));
@@ -203,10 +207,15 @@
       if (task?.spec_hash !== read.spec_hash) {
         // A Proposal with no letters has one answer to give, in words: nothing to choose first.
         picks = asksOf(read).map((ask) => ({ choice: read.status === "proposal" && ask.options.length === 0 ? "other" : null, words: "" }));
+        why = "";
+        rest = "";
       }
       view = { kind: "ready", task: read };
     } catch (error) {
-      view = { kind: "failed", reason: String(error) };
+      // The other press of Retry already has the task, and perhaps an answer in it.
+      if (view.kind !== "ready") {
+        view = { kind: "failed", reason: String(error) };
+      }
     }
     await tick();
     onready?.();
@@ -606,12 +615,12 @@
     {#if task.memo}
       <p class="memo-question" data-raw>{task.memo.question}</p>
       {#if task.memo.questions.length > 1 && !several}
-        {#if !inChat}<p class="note">{strings.message("memo-question-many")}</p>{/if}
+        {#if !inChat && decided === null}<p class="note">{strings.message("memo-question-many")}</p>{/if}
         {#each task.memo.questions as question, index (index)}
           <p class="memo-text" data-raw>{question.title}: {question.options.map((option: OptionView) => `${option.letter}) ${option.title}`).join(" · ")}</p>
         {/each}
       {/if}
-    {:else if !proposal}
+    {:else if !proposal && decided === null}
       <p class="note">{strings.message(task.body ? "memo-none" : "memo-none-bare")}</p>
     {/if}
     {#if fieldsFirst}
