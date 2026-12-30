@@ -12,7 +12,7 @@
   import type { Decisions, Done, Reading } from "../lib/decisions.svelte";
   import { isUnavailable } from "../lib/demo/unavailable";
   import type { Catalog } from "../lib/i18n";
-  import { dailyHref, href } from "../lib/route";
+  import { dailyHref, href, setupHref } from "../lib/route";
   import Memo from "./brief/Memo.svelte";
 
   interface Props {
@@ -389,7 +389,8 @@
             <p class="note">{strings.message("daily-close-file", { name: daily.note, local: local(daily.opened) })}</p>
           </details>
           {#if !daily.home}
-            <p class="note" role="status">{strings.message("daily-close-home")}</p>
+            <!-- #975: where the note goes and what to do. With no project at all the first idea makes the desk, one click away. -->
+            <p class="note" role="status">{strings.message(daily.since.length === 0 ? "daily-close-home-first" : "daily-close-home")}</p>
           {:else if busy > 0}
             <p class="note" role="status">{strings.message("daily-close-wait", { n: busy })}</p>
           {:else if closing.kind === "closing"}
@@ -405,6 +406,9 @@
             <button type="button" data-close class={waiting.length === 0 ? "btn primary" : "btn"} disabled={!daily.home || busy > 0 || closing.kind === "closing"} onclick={close}>
               {strings.message("daily-close")}
             </button>
+            {#if !daily.home && daily.since.length === 0}
+              <a class="btn" href={setupHref("first")}>{strings.message("first-open")}</a>
+            {/if}
           </div>
         </section>
       </div>

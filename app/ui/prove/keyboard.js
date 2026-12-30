@@ -645,6 +645,36 @@ export const keyboard = {
       failedClose.text,
     );
 
+    // #975: no folder for the note on this computer. The button is off and a sentence says where the note goes and what to
+    // do: with projects, the other computer or a chat; with none, the first idea, which makes the desk, by keys alone. The
+    // control is a computer that has the folder. A note saved where there is no copy elsewhere is no error, and no commit.
+    const closing = async (address) => {
+      await fresh(page, harness, address);
+      return page.evaluate(`(() => {
+        const box = document.querySelector(".daily-close");
+        return { off: box?.querySelector("button[data-close]")?.disabled ?? null, text: box?.innerText.replace(/\\s+/g, " ") ?? "" };
+      })()`);
+    };
+    const lead = (id) => en[id].split(". ")[0];
+    /** The whole sentence, with the product's name wherever the catalog has it. */
+    const whole = (text, id) => en[id].split("{ -product }").every((part) => text.includes(part.trim()));
+    const withFolder = await closing("#/daily?data=demo&lang=en");
+    check("with a folder for the note the button is on, and no sentence sends elsewhere", withFolder.off === false && !withFolder.text.includes(lead("daily-close-home")) && !withFolder.text.includes(lead("daily-close-home-first")), JSON.stringify(withFolder));
+    const noFolder = await closing("#/daily?data=demo&lang=en&home=none");
+    check("with none the button is off, and the sentence says where the note goes and what to do (#975)", noFolder.off === true && whole(noFolder.text, "daily-close-home") && !noFolder.text.includes(en["first-open"]), JSON.stringify(noFolder));
+    const noProject = await closing("#/daily?data=empty&lang=en&home=first");
+    const firstIdea = await find(page, "link", en["first-open"]);
+    if (firstIdea) {
+      await focus(page, firstIdea);
+      await page.press("Enter");
+      await sleep(200);
+    }
+    check("with no project either, Enter on the way beside it opens the first idea, which makes the desk (#975)", noProject.off === true && whole(noProject.text, "daily-close-home-first") && (await hash(page)) === "#/setup/first", `${JSON.stringify(noProject)} · ${await hash(page)}`);
+    await fresh(page, harness, "#/daily?data=demo&lang=en&close=1&sync=no_remote");
+    await page.waitFor(`!!document.querySelector("[data-closed]")`, 5_000).catch(() => {});
+    const alone = await page.evaluate(`({ text: document.querySelector("[data-closed]")?.innerText.replace(/\\s+/g, " ") ?? "", error: !!document.querySelector(".error-box") })`);
+    check("a note saved in a folder with no copy elsewhere says so, with no error and no commit (#975)", !alone.error && alone.text.includes(en["daily-end-noremote"]) && !alone.text.includes(`${en["daily-end-commit"]} `), JSON.stringify(alone));
+
     // #478 and #475/V8: the first field of text, «Leave an idea». g and ? typed in it stay words; Esc leaves it.
     await fresh(page, harness, "#/idea?data=demo&lang=en");
     const field = await find(page, "textbox", en["idea-text"]);

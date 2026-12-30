@@ -21,12 +21,14 @@ export const VIEWS = [
   // bold, no letters at all, and two questions with the same number, answered in words.
   ...["three-questions", "first-unlettered", "bold-headings", "open-points", "same-number"].map((shape) => `#/brief/101?data=demo&memo=${shape}`),
   ...["moviola", "console", "settings"].map((section) => `#/${section}?data=demo`),
-  // The dailies (#479) in each state of their fixtures, a question, a machine with no dossier, a closing refused, and
-  // their end once closed.
+  // The dailies (#479) in each state of their fixtures, a question, a computer with no folder for the note, with and
+  // without projects (#975), a closing refused, and their end once closed, with a copy elsewhere and with none.
   ...["demo", "worst", "empty", "one", "huge", "loading", "error"].map((data) => `#/daily?data=${data}`),
   "#/daily/101?data=demo",
   "#/daily?data=demo&home=none",
+  "#/daily?data=empty&home=first",
   "#/daily?data=demo&close=1",
+  "#/daily?data=demo&close=1&sync=no_remote",
   "#/daily?data=demo&close=fail",
   // The moviola: the portfolio in each state, then each project's lanes, one with no milestone, one unknown.
   ...["empty", "error", "loading"].map((data) => `#/moviola?data=${data}`),
