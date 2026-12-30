@@ -7,34 +7,104 @@
 //! of an irreversible decision (threat model §3.8, V26), and keeps every outcome in the decisions' journal, next to the
 //! console's. A decision that is not irreversible asks nothing: the webview's eight seconds to undo come first, and
 //! the write starts only after them.
+//!
+//! The journal also says what is still in the queue (#968). An answer is the answer to one question: a task that waits
+//! again is back, and only a read too early to know the answer is corrected ([`Decisions::settle`]). A deferral
+//! (`defer_gate`) lasts until the day ends on this machine, or until its task changes, across a restart too
+//! ([`Decisions::today`]); it writes nothing to the tracker.
 
+use std::collections::BTreeMap;
 use std::fs;
 use std::io::Write as _;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, PoisonError};
 
-use jiff::Timestamp;
+use jiff::{SignedDuration, Timestamp};
 use regia_core::decision::{ApplyError, MAX_ANSWER_BYTES, Plan, Written};
 use regia_core::time::{self, Zone};
+use regia_core::{Brief, Status, Task};
 use regia_i18n::Catalog;
 use regia_runtime::{DecideError, DecisionRequest, Prepared, TaskDetail, config_message};
 use tauri::{AppHandle, Runtime, State};
 
 use crate::controller::{Confirm, Native};
-use crate::ipc::{DecidedOutcome, DoneView, GateDecision, StatusView, TaskDetailView};
+use crate::ipc::{
+    DecidedOutcome, DoneDecision, DoneView, GateDecision, StatusView, TaskDetailView,
+};
 use crate::settings::Store;
 
 /// The decisions' journal, one JSON line per outcome, in the folder of the console's.
 pub const JOURNAL: &str = "decision-journal.jsonl";
 
-/// A line of the journal: the decision as `decide_gate` answered it, and the owner's words when the answer had no
-/// option, which the dailies' note quotes (#479). A line written before the words were kept reads without them.
+/// How long after a write the tracker may still give the status of before (#968). GitHub promises no figure: this is far
+/// more than the seconds it takes, and far less than an agent needs to ask the same question again.
+const STALE: SignedDuration = SignedDuration::from_mins(2);
+
+/// The webview's seconds to undo (`UNDO_SECONDS`): a deferral reaches the core once they are over.
+const UNDO: SignedDuration = SignedDuration::from_secs(8);
+
+/// The question an answer or a deferral was about (#968): the task's status, the version of its spec and memo the owner
+/// saw, and when the tracker said it changed last.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct Question {
+    pub status: Option<StatusView>,
+    pub spec_hash: String,
+    pub updated_at: String,
+}
+
+impl Question {
+    fn of(detail: &TaskDetail) -> Question {
+        Question {
+            status: detail.task.status.map(StatusView::from),
+            spec_hash: detail.spec_hash.clone(),
+            updated_at: detail.task.updated_at.clone(),
+        }
+    }
+
+    /// Whether `task`, as a read of the whole queue gives it, may ask something else by now: another status, or a change
+    /// after the one the owner saw. A new memo is a comment, and a comment moves `updated_at`; so does one that asks
+    /// nothing, and telling them apart would take a read of each deferred task.
+    fn moved(&self, task: &Task) -> bool {
+        let later = match (
+            time::rfc3339(&self.updated_at),
+            time::rfc3339(&task.updated_at),
+        ) {
+            (Some(seen), Some(now)) => now.timestamp() > seen.timestamp(),
+            _ => self.updated_at != task.updated_at,
+        };
+        later || self.status != task.status.map(StatusView::from)
+    }
+}
+
+/// A line of the journal: the decision or the deferral as the core answered it; the owner's words when the answer had no
+/// option, which the dailies' note quotes (#479); and the question it was about (#968). A line written before either was
+/// kept reads without it.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Entry {
     #[serde(flatten)]
     pub done: DoneView,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub words: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub question: Option<Question>,
+}
+
+impl Entry {
+    fn at(&self) -> Option<Timestamp> {
+        time::rfc3339(&self.done.at).map(|at| at.timestamp())
+    }
+
+    fn deferral(&self) -> bool {
+        self.done.decision == DoneDecision::Defer
+    }
+
+    /// The answer reached the tracker: all of it, or its comment alone.
+    fn reached(&self) -> bool {
+        matches!(
+            self.done.outcome,
+            DecidedOutcome::Written | DecidedOutcome::Partial
+        )
+    }
 }
 
 /// The tracker as the decisions see it: the machine's, through `regia_runtime`, or a test's.
@@ -173,8 +243,14 @@ impl Clipboard for NoClipboard {
 pub struct Decisions {
     desk: Arc<dyn Desk>,
     clipboard: Arc<dyn Clipboard>,
-    /// Where the journal is: `None` keeps no journal.
+    /// Where the journal is: `None` keeps it in memory.
     dir: Option<PathBuf>,
+    /// The lines the journal did not take, for as long as the app is on: what was answered stays answered (#968).
+    unsaved: Mutex<Vec<Entry>>,
+    /// The title and the question of each task as `get_task` last gave it: what a deferral is about.
+    shown: Mutex<BTreeMap<u64, (String, Question)>>,
+    /// When the app started.
+    started: Timestamp,
     /// In place of the native dialog: a smoke run's, which says no, or a test's.
     confirm: Option<Arc<dyn Confirm>>,
     now: Arc<dyn Fn() -> Timestamp + Send + Sync>,
@@ -192,6 +268,9 @@ impl Decisions {
             desk,
             clipboard,
             dir,
+            unsaved: Mutex::default(),
+            shown: Mutex::default(),
+            started: Timestamp::now(),
             confirm: None,
             now: Arc::new(Timestamp::now),
             writing: Mutex::new(()),
@@ -208,6 +287,7 @@ impl Decisions {
     /// On a clock of the test's own.
     #[cfg(test)]
     pub fn with_clock(mut self, now: Arc<dyn Fn() -> Timestamp + Send + Sync>) -> Decisions {
+        self.started = now();
         self.now = now;
         self
     }
@@ -223,15 +303,12 @@ impl Decisions {
     ) -> DoneView {
         let _one = self.writing.lock().unwrap_or_else(PoisonError::into_inner);
         let mut done = DoneView {
-            at: (self.now)().strftime("%Y-%m-%dT%H:%M:%SZ").to_string(),
-            number: request.number,
-            title: String::new(),
-            decision: gate_decision(request),
             option: request.option.map(str::to_owned),
-            outcome: DecidedOutcome::Failed,
-            status: None,
-            comment_url: None,
-            reason: None,
+            ..blank(
+                request.number,
+                gate_decision(request).into(),
+                DecidedOutcome::Failed,
+            )
         };
         let ready = match self.desk.prepare(request) {
             Ok(ready) => ready,
@@ -241,9 +318,10 @@ impl Decisions {
                     _ => DecidedOutcome::Failed,
                 };
                 done.reason = Some(said(&error));
-                return self.record(done, request.words);
+                return self.record((self.now)(), done, request.words, None);
             }
         };
+        let question = Some(Question::of(ready.detail()));
         done.title = crate::ipc::line(&ready.detail().task.title);
         if ready.detail().irreversible
             && !confirm.confirm(
@@ -252,7 +330,7 @@ impl Decisions {
             )
         {
             done.outcome = DecidedOutcome::Declined;
-            return self.record(done, request.words);
+            return self.record((self.now)(), done, request.words, question);
         }
         match ready.write() {
             Ok(written) => {
@@ -267,69 +345,229 @@ impl Decisions {
             }
             Err(error) => done.reason = Some(said(&error)),
         }
-        self.record(done, request.words)
+        // The time is the outcome's: the native confirmation may have waited for minutes.
+        self.record((self.now)(), done, request.words, question)
     }
 
-    /// Appends `done` to the journal, and gives it back. A journal not written does not undo a write: it is said on
-    /// the standard error, as the console's.
-    fn record(&self, done: DoneView, words: Option<&str>) -> DoneView {
-        let Some(dir) = &self.dir else {
-            return done;
+    /// The deferral of task `number` in the version `spec_hash`, as `get_task` showed it (#968): a line of the journal,
+    /// and nothing read or written on the tracker. Its time is the owner's press, eight seconds ago, so one made just
+    /// before midnight is not of the day after.
+    fn defer(&self, number: u64, spec_hash: &str) -> Result<DoneView, String> {
+        let shown = self
+            .shown
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .get(&number)
+            .cloned();
+        let (title, question) = shown
+            .filter(|(_, question)| question.spec_hash == spec_hash)
+            .ok_or_else(|| format!("#{number} was not shown in that version"))?;
+        if !matches!(
+            question.status,
+            Some(StatusView::Decision | StatusView::Proposal)
+        ) {
+            return Err(format!("#{number} does not wait for the owner"));
+        }
+        let _one = self.writing.lock().unwrap_or_else(PoisonError::into_inner);
+        let at = (self.now)();
+        let done = DoneView {
+            title,
+            ..blank(number, DoneDecision::Defer, DecidedOutcome::Deferred)
         };
+        Ok(self.record(
+            at.checked_sub(UNDO).unwrap_or(at),
+            done,
+            None,
+            Some(question),
+        ))
+    }
+
+    /// Keeps task `detail` as the memo's pane shows it.
+    fn show(&self, detail: &TaskDetail) {
+        let shown = (crate::ipc::line(&detail.task.title), Question::of(detail));
+        self.shown
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .insert(detail.task.number, shown);
+    }
+
+    /// Appends `done`, of the instant `at`, to the journal, and gives it back dated. A journal not written does not undo
+    /// a write: it is said on the standard error, as the console's, and the line stays in memory.
+    fn record(
+        &self,
+        at: Timestamp,
+        mut done: DoneView,
+        words: Option<&str>,
+        question: Option<Question>,
+    ) -> DoneView {
+        done.at = stamp(at);
         let entry = Entry {
             done,
             words: words.map(str::to_owned),
+            question,
         };
         let line = serde_json::to_string(&entry).unwrap_or_default();
-        let appended = fs::create_dir_all(dir)
-            .and_then(|()| {
-                fs::OpenOptions::new()
-                    .create(true)
-                    .append(true)
-                    .open(dir.join(JOURNAL))
-            })
-            .and_then(|mut file| writeln!(file, "{line}"));
-        if let Err(error) = appended {
+        let appended = self.dir.as_ref().map(|dir| {
+            fs::create_dir_all(dir)
+                .and_then(|()| {
+                    fs::OpenOptions::new()
+                        .create(true)
+                        .append(true)
+                        .open(dir.join(JOURNAL))
+                })
+                .and_then(|mut file| writeln!(file, "{line}"))
+        });
+        if let Some(Err(error)) = &appended {
             eprintln!("decisions: the journal was not written: {error}");
         }
-        entry.done
+        let view = dated(&entry.done, at);
+        if !matches!(appended, Some(Ok(()))) {
+            self.unsaved
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .push(entry);
+        }
+        view
+    }
+
+    /// The journal's lines, oldest first, then those it did not take. A line that does not read is skipped.
+    fn lines(&self) -> Vec<Entry> {
+        let text = self
+            .dir
+            .as_ref()
+            .and_then(|dir| fs::read_to_string(dir.join(JOURNAL)).ok())
+            .unwrap_or_default();
+        let unsaved = self.unsaved.lock().unwrap_or_else(PoisonError::into_inner);
+        text.lines()
+            .filter_map(|line| serde_json::from_str(line).ok())
+            .chain(unsaved.iter().cloned())
+            .collect()
+    }
+
+    /// Takes out of the queue of `brief`, whose read began at `began`, the tasks it still has there only because it is
+    /// older than the owner's answer, and those whose answer left the status as it was (#968). Any other task that waits
+    /// is asking, whatever was answered before.
+    pub fn settle(&self, brief: &mut Brief, began: Timestamp) {
+        let lines = self.lines();
+        let answered: Vec<u64> = brief
+            .waiting_on_owner
+            .iter()
+            .map(|entry| &entry.task)
+            .filter(|task| {
+                lines
+                    .iter()
+                    .rev()
+                    .find(|line| line.done.number == task.number && line.reached())
+                    .is_some_and(|line| self.answers(line, task, began))
+            })
+            .map(|task| task.number)
+            .collect();
+        for section in [&mut brief.waiting_on_owner, &mut brief.session] {
+            section.retain(|entry| !answered.contains(&entry.task.number));
+        }
+    }
+
+    /// Whether the answer of `line` is the answer to what `task` asks, in a read that began at `began`. With the status
+    /// written, only while the read may be older than the write. With the comment alone (half written, or a session's
+    /// road that leaves the status to the agents) for as long as the app is on, or the day: answering again would make
+    /// two comments. Another status is another question; behind the same one the task is read once more, and another
+    /// memo or spec is another question. With no answer from the tracker, the question is taken for the one answered.
+    fn answers(&self, line: &Entry, task: &Task, began: Timestamp) -> bool {
+        let (Some(question), Some(at)) = (&line.question, line.at()) else {
+            return false;
+        };
+        let lasts = if line.done.status.is_some() {
+            at.checked_add(STALE).is_ok_and(|until| began < until)
+        } else {
+            at >= self.started || same_day(at, (self.now)())
+        };
+        if !lasts || question.status != task.status.map(StatusView::from) {
+            return false;
+        }
+        match self.desk.task(task.number) {
+            Ok(now) if now.task.status.is_some_and(Status::waits_on_owner) => {
+                let now = Question::of(&now);
+                now.status == question.status && now.spec_hash == question.spec_hash
+            }
+            _ => true,
+        }
     }
 
     /// The journal's lines from `from` on, to the second, oldest first: the dailies' answers (#479). A decision being
     /// written finishes first, so its line is there. A line that does not read is skipped.
     pub fn since(&self, from: Timestamp) -> Vec<Entry> {
         let _one = self.writing.lock().unwrap_or_else(PoisonError::into_inner);
-        let Some(text) = self
-            .dir
-            .as_ref()
-            .and_then(|dir| fs::read_to_string(dir.join(JOURNAL)).ok())
-        else {
-            return Vec::new();
+        let mut lines = self.lines();
+        lines.retain(|line| {
+            line.at()
+                .is_some_and(|at| at.as_second() >= from.as_second())
+        });
+        lines
+    }
+
+    /// «Done today»: the journal's decisions of the local day, oldest first, and of its deferrals those that still hold
+    /// their task out of the queue of `brief` (#968): the last thing done to a task that waits, and did not move since.
+    pub fn today(&self, brief: &Brief) -> Vec<DoneView> {
+        let (lines, now) = (self.lines(), (self.now)());
+        let holds = |index: usize, line: &Entry| {
+            let number = line.done.number;
+            !lines[index + 1..]
+                .iter()
+                .any(|later| later.done.number == number)
+                && brief
+                    .waiting_on_owner
+                    .iter()
+                    .find(|entry| entry.task.number == number)
+                    .zip(line.question.as_ref())
+                    .is_some_and(|(entry, question)| !question.moved(&entry.task))
         };
-        text.lines()
-            .filter_map(|line| serde_json::from_str::<Entry>(line).ok())
-            .filter(|entry| {
-                time::rfc3339(&entry.done.at)
-                    .is_some_and(|at| at.timestamp().as_second() >= from.as_second())
+        lines
+            .iter()
+            .enumerate()
+            .filter_map(|(index, line)| {
+                let at = line.at().filter(|at| same_day(*at, now))?;
+                (!line.deferral() || holds(index, line)).then(|| dated(&line.done, at))
             })
             .collect()
     }
+}
 
-    /// «Done today»: the journal's decisions of the local day, oldest first. A line that does not read is skipped.
-    pub fn today(&self) -> Vec<DoneView> {
-        let Some(text) = self
-            .dir
-            .as_ref()
-            .and_then(|dir| fs::read_to_string(dir.join(JOURNAL)).ok())
-        else {
-            return Vec::new();
-        };
-        let day = |at: Timestamp| Zone::System.local(at).date();
-        let today = day((self.now)());
-        text.lines()
-            .filter_map(|line| serde_json::from_str::<DoneView>(line).ok())
-            .filter(|done| time::rfc3339(&done.at).is_some_and(|at| day(at.timestamp()) == today))
-            .collect()
+/// A row of the journal with nothing written yet.
+fn blank(number: u64, decision: DoneDecision, outcome: DecidedOutcome) -> DoneView {
+    DoneView {
+        at: String::new(),
+        until: None,
+        number,
+        title: String::new(),
+        decision,
+        option: None,
+        outcome,
+        status: None,
+        comment_url: None,
+        reason: None,
+    }
+}
+
+fn stamp(at: Timestamp) -> String {
+    at.strftime("%Y-%m-%dT%H:%M:%SZ").to_string()
+}
+
+/// Whether two instants fall on the same day of this machine.
+pub(crate) fn same_day(a: Timestamp, b: Timestamp) -> bool {
+    Zone::System.local(a).date() == Zone::System.local(b).date()
+}
+
+/// `done`, made at `at`, with the end of its day on this machine: the next midnight, or where the clock skips it the
+/// instant it does.
+fn dated(done: &DoneView, at: Timestamp) -> DoneView {
+    let day = Zone::System.local(at).date();
+    let midnight = day.tomorrow().unwrap_or(day).at(0, 0, 0, 0);
+    let offset = Zone::System
+        .offset_of_local(midnight)
+        .unwrap_or_else(|| Zone::System.offset(at));
+    DoneView {
+        until: Some(stamp(time::at(midnight, offset))),
+        ..done.clone()
     }
 }
 
@@ -393,7 +631,15 @@ pub fn get_task(
         .desk
         .task(number(task_ref)?)
         .map_err(|error| said(&error, &store))?;
+    decisions.show(&detail);
     Ok(TaskDetailView::from(&detail))
+}
+
+/// A version of a task, as `get_task` gives it: a SHA-256 in hex.
+fn version(spec_hash: &str) -> Result<(), String> {
+    (spec_hash.len() == 64 && spec_hash.bytes().all(|b| b.is_ascii_hexdigit()))
+        .then_some(())
+        .ok_or_else(|| "not a version of the task".to_owned())
 }
 
 /// The owner's decision on task `task_ref` (threat model §3.4): `option` is the letter of one of the memo's options;
@@ -428,9 +674,7 @@ pub fn decide_gate<R: Runtime>(
             "the answer is longer than {MAX_ANSWER_BYTES} bytes"
         ));
     }
-    if !(spec_hash.len() == 64 && spec_hash.bytes().all(|b| b.is_ascii_hexdigit())) {
-        return Err("not a version of the task".to_owned());
-    }
+    version(&spec_hash)?;
     let (words, why) = match option {
         Some(_) => (None, answer_text.as_deref()),
         None => (answer_text.as_deref(), None),
@@ -450,6 +694,20 @@ pub fn decide_gate<R: Runtime>(
         .unwrap_or_else(|| Arc::new(Native { app }));
     let said = |error: &DecideError| said(error, &store);
     Ok(decisions.decide(&request, confirm.as_ref(), &catalog, &said))
+}
+
+/// «Defer» (#968, threat model §3.4), once its seconds to undo are over: the core keeps on this machine that task
+/// `task_ref`, in the version `spec_hash` `get_task` gave, is out of the queue until the day ends. The title and the
+/// question come from what the core showed, not from the webview, and nothing goes to the tracker.
+#[tauri::command(async, rename_all = "snake_case")]
+pub fn defer_gate(
+    decisions: State<'_, Decisions>,
+    task_ref: u32,
+    spec_hash: String,
+) -> Result<DoneView, String> {
+    let number = number(task_ref)?;
+    version(&spec_hash)?;
+    decisions.defer(number, &spec_hash)
 }
 
 /// «Copy for chat» (R08): the context pack of task `task_ref`, composed by the core in the app's language and written

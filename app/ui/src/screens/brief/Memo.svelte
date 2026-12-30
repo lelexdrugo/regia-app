@@ -10,7 +10,7 @@
   import { onMount, tick } from "svelte";
 
   import type { OptionView, PlanView, TaskDetailView } from "../../lib/bindings";
-  import type { Decisions, Done, GateRequest } from "../../lib/decisions.svelte";
+  import type { Decisions, Done, GateRequest, Reading } from "../../lib/decisions.svelte";
   import { isUnavailable } from "../../lib/demo/unavailable";
   import type { Catalog } from "../../lib/i18n";
   import { href, taskHref } from "../../lib/route";
@@ -24,6 +24,8 @@
     /** The waiting task before or after `number`, in the queue's order; `remaining` is the first still undecided. */
     step: (from: number, by: 1 | -1) => number | null;
     remaining: (besides: number) => number | null;
+    /** The read whose queue the pane is in, or none while it loads: an answer it knows of holds nothing (#968). */
+    reading: Reading | null;
     /** The harness's negative control puts the fields first; the app never does. */
     fieldsFirst?: boolean;
     onready?: () => void;
@@ -47,6 +49,7 @@
     due,
     step,
     remaining,
+    reading,
     fieldsFirst = false,
     onready,
     back,
@@ -70,7 +73,7 @@
   let options: OptionView[] = $derived(task?.memo?.questions.length === 1 ? (task.memo.questions[0]?.options ?? []) : []);
   let proposal = $derived(task?.status === "proposal");
   /** The row that holds the task: a decision blocks the options; a deferral does not, and a decision replaces it. */
-  let held: Done | null = $derived(decisions.held(number));
+  let held: Done | null = $derived(decisions.held(number, reading));
   let decided: Done | null = $derived(held && held.state !== "deferred" ? held : null);
   let chosen = $derived(options.find((option) => option.letter === choice) ?? null);
   let ready = $derived(task !== null && decided === null && (chosen?.writes != null || (choice === "other" && words.trim() !== "")));
@@ -152,7 +155,7 @@
   }
 
   function defer(): void {
-    if (task !== null && decisions.defer(named())) {
+    if (task !== null && decisions.defer(named(), task.spec_hash, reading)) {
       advance();
     }
   }

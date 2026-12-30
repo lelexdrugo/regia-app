@@ -43,7 +43,8 @@ outside_tracker: { [key in string]: OutsideTrackerView },
  */
 not_ported: Array<string>, 
 /**
- * The decisions taken in the app today, from the decisions' journal (#477): what was chosen, and what was written.
+ * The decisions taken in the app today, from the decisions' journal (#477): what was chosen, and what was written;
+ * and the deferrals that still hold their tasks (#968).
  */
 done_today: Array<DoneView>, };
 
@@ -69,9 +70,14 @@ export type IgnoredDueView = { number: number, value: string, };
 
 export type DoneView = { 
 /**
- * When, in UTC.
+ * When, in UTC: a decision's outcome, or the owner's press for a deferral.
  */
-at: string, number: number, title: string, decision: GateDecision, option: string | null, outcome: DecidedOutcome, 
+at: string, 
+/**
+ * When the day it was made in ends on this machine, in UTC (#968): «Done today» lists it until then, and a
+ * deferral lasts as long. The core computes it from `at`, and the journal does not keep it.
+ */
+until?: string, number: number, title: string, decision: DoneDecision, option: string | null, outcome: DecidedOutcome, 
 /**
  * The status written; `null` when none was.
  */
@@ -87,7 +93,9 @@ reason: string | null, };
 
 export type GateDecision = "approve" | "discard" | "answer";
 
-export type DecidedOutcome = "written" | "partial" | "declined" | "changed" | "failed";
+export type DoneDecision = "approve" | "discard" | "answer" | "defer";
+
+export type DecidedOutcome = "written" | "partial" | "declined" | "changed" | "failed" | "deferred";
 
 export type TaskDetailView = { number: number, title: string, status: StatusView | null, project: string | null, 
 /**

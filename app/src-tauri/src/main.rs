@@ -97,7 +97,8 @@ async fn install_update<R: Runtime>(app: AppHandle<R>) -> Result<(), String> {
 
 /// The brief's first phase (#450, round 2): the queue, from the tracker's open issues, and what the controller left.
 /// Runs off the main thread: reading the tracker takes seconds. The sections of this machine come after, from
-/// `get_machine_sections`, which reads them from what this read kept. «Done today» comes from the decisions' journal.
+/// `get_machine_sections`, which reads them from what this read kept. «Done today» comes from the decisions' journal, and so
+/// does what leaves the queue: a task whose answer this read was too early to know (#968).
 #[tauri::command(async)]
 fn get_brief(
     store: State<'_, Store>,
@@ -108,12 +109,16 @@ fn get_brief(
     // The first brief waits for the owner's answer about the programs it starts (threat model T06), at most ten
     // minutes: after a no, it hears why its read was refused.
     programs.wait_settled(std::time::Duration::from_secs(600));
-    let read = load_queue(&BriefOptions::default()).map(|(brief, reader)| {
+    let began = jiff::Timestamp::now();
+    let mut done = Vec::new();
+    let read = load_queue(&BriefOptions::default()).map(|(mut brief, reader)| {
         machine.keep(reader);
+        decisions.settle(&mut brief, began);
+        done = decisions.today(&brief);
         brief
     });
     let mut view = brief_view(read, &store)?;
-    view.done_today = decisions.today();
+    view.done_today = done;
     #[cfg(feature = "measure")]
     measure::slow_brief();
     Ok(view)
@@ -522,6 +527,7 @@ fn builder<R: Runtime>(builder: tauri::Builder<R>, state: Managed) -> tauri::Bui
         console::get_console_feed,
         decide::get_task,
         decide::decide_gate,
+        decide::defer_gate,
         decide::copy_context_pack,
         daily::get_daily,
         daily::close_daily,
@@ -567,6 +573,7 @@ fn builder<R: Runtime>(builder: tauri::Builder<R>, state: Managed) -> tauri::Bui
         console::get_console_feed,
         decide::get_task,
         decide::decide_gate,
+        decide::defer_gate,
         decide::copy_context_pack,
         daily::get_daily,
         daily::close_daily,
@@ -610,6 +617,7 @@ fn builder<R: Runtime>(builder: tauri::Builder<R>, state: Managed) -> tauri::Bui
         console::get_console_feed,
         decide::get_task,
         decide::decide_gate,
+        decide::defer_gate,
         decide::copy_context_pack,
         daily::get_daily,
         daily::close_daily,
@@ -1668,6 +1676,96 @@ mod acl {
             1,
             "nothing more written"
         );
+    }
+
+    /// A deferral through the IPC and a restart (#968, acceptance 4): `defer_gate` keeps a line and writes nothing on the
+    /// tracker; the app opened again the same day has it in the dailies, whose note says it is deferred; the day after the
+    /// task just waits. A version not shown, arguments of another shape and a remote page keep nothing.
+    #[test]
+    fn a_deferral_answers_through_the_ipc_and_outlives_a_restart() {
+        use crate::daily::tests::{Notes, dailies, opened};
+        use crate::decide::tests::{MEMO, Paper, app, detail, folder};
+        use regia_core::Status;
+        let mut gate = detail(60, Status::Decision, Some(MEMO));
+        // As the queue of these dailies has it.
+        gate.task.updated_at = String::new();
+        let paper = Paper::with([gate]);
+        let notes = Arc::new(Notes::default());
+        let clock = Arc::new(Mutex::new(opened()));
+        let dir = folder("ipc-defer");
+        let start = || {
+            window_of_dailies(
+                Store::new(None),
+                Moviola::default(),
+                Console::quiet(),
+                app(&paper, &dir, &clock),
+                dailies(&notes, &clock),
+            )
+        };
+        let window = start();
+        let view = invoke(&window, "get_task", json!({ "task_ref": 60 }), origin()).unwrap();
+        let hash = view["spec_hash"].as_str().unwrap().to_owned();
+        for wrong in [
+            json!({ "task_ref": 60 }),
+            json!({ "task_ref": 0, "spec_hash": hash }),
+            json!({ "task_ref": "60", "spec_hash": hash }),
+            json!({ "task_ref": 60, "spec_hash": "abc" }),
+            json!({ "task_ref": 60, "spec_hash": "0".repeat(64) }),
+            json!({ "task_ref": 21, "spec_hash": hash }),
+        ] {
+            let outcome = invoke(&window, "defer_gate", wrong.clone(), origin());
+            assert!(outcome.is_err(), "{wrong} was accepted: {outcome:?}");
+        }
+        let args = json!({ "task_ref": 60, "spec_hash": hash, "title": "ignored" });
+        assert_refused(
+            invoke(
+                &window,
+                "defer_gate",
+                args.clone(),
+                "https://example.invalid",
+            ),
+            "defer_gate from a remote page",
+        );
+        assert!(!dir.join(decide::JOURNAL).exists(), "nothing kept yet");
+        let kept = invoke(&window, "defer_gate", args, origin()).expect("defer_gate is allowed");
+        assert_eq!(
+            (kept["decision"].clone(), kept["title"].clone()),
+            (json!("defer"), json!("Synthetic task 60"))
+        );
+        assert!(paper.written().is_empty(), "nothing goes to the tracker");
+
+        let deferred = |view: &Value| -> Vec<u64> {
+            let rows = view["brief"]["done_today"].as_array().unwrap().iter();
+            rows.filter(|row| row["outcome"] == "deferred")
+                .map(|row| row["number"].as_u64().unwrap())
+                .collect()
+        };
+        let window = start();
+        let view = invoke(&window, "get_daily", json!({}), origin()).unwrap();
+        assert_eq!(deferred(&view), [60], "restarted the same day");
+        let answers = json!({ "deferred": [60], "discussed": [] });
+        let closed = invoke(&window, "close_daily", answers, origin()).unwrap();
+        assert_eq!(
+            (closed["applied"].clone(), closed["left"].clone()),
+            (json!(0), json!(5))
+        );
+        let words = &regia_core::daily::words().answer;
+        let text = closed["text"].as_str().unwrap();
+        let sixty: Vec<&str> = text
+            .lines()
+            .filter(|line| line.starts_with("- #60 "))
+            .collect();
+        assert!(
+            sixty.len() == 2 && sixty[1].ends_with(&words.deferred),
+            "deferred, and still in the queue: {text}"
+        );
+
+        *clock.lock().unwrap() += jiff::SignedDuration::from_hours(24);
+        for (when, window) in [("the app still on", window), ("restarted", start())] {
+            let view = invoke(&window, "get_daily", json!({}), origin()).unwrap();
+            assert_eq!(deferred(&view), Vec::<u64>::new(), "the day after, {when}");
+            assert_eq!(view["brief"]["waiting_on_owner"][0]["number"], 60, "{when}");
+        }
     }
 
     /// The moviola's fixtures, known as the registry would give them, so the commands never read the tracker.

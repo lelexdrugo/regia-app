@@ -2,24 +2,32 @@
 //! The real sequence of calls is proved on a fake `gh`, next to the CLI's, by the conformance test `decision_cross`.
 
 use std::collections::BTreeMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
+use jiff::{SignedDuration, Timestamp};
 use regia_core::decision::{self, Answer, ApplyError, Plan, Written};
-use regia_core::{IssueState, Status, Task, read_memo, spec_hash};
+use regia_core::time::{self, Zone};
+use regia_core::{Brief, BriefTask, DueMark, IssueState, Status, Task, read_memo, spec_hash};
 use regia_i18n::{Catalog, Language};
 use regia_runtime::{DecideError, DecisionRequest, TaskDetail};
 
 use super::{Clipboard, Decisions, Desk, JOURNAL, Ready};
 use crate::controller::tests::Answer as Confirmation;
-use crate::ipc::{DecidedOutcome, GateDecision, StatusView, TaskDetailView};
+use crate::ipc::{DecidedOutcome, DoneDecision, StatusView, TaskDetailView};
 
 /// A memo of three options, B recommended, from the core's corpus: its words are format v1's, which stay out of the
 /// app's sources.
 pub(crate) const MEMO: &str = include_str!(concat!(
     env!("CARGO_MANIFEST_DIR"),
     "/../../crates/regia-core/corpus/memo/single.md"
+));
+
+/// Another question, of the same corpus.
+const OTHER_MEMO: &str = include_str!(concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/../../crates/regia-core/corpus/memo/no-options.md"
 ));
 
 pub(crate) fn task(number: u64, status: Status, title: &str) -> Task {
@@ -69,6 +77,8 @@ pub(crate) struct Paper {
     pub tasks: Mutex<BTreeMap<u64, TaskDetail>>,
     pub writes: Arc<Mutex<Vec<(u64, Plan)>>>,
     pub status_fails: Arc<AtomicBool>,
+    /// How many times one task was read.
+    pub reads: AtomicUsize,
 }
 
 impl Paper {
@@ -79,6 +89,15 @@ impl Paper {
             .map(|detail| (detail.task.number, detail))
             .collect();
         Arc::new(paper)
+    }
+
+    /// The tracker says `detail` of its task from now on; without one, it does not answer about any.
+    fn says(&self, detail: Option<&TaskDetail>) {
+        let mut tasks = self.tasks.lock().unwrap();
+        match detail {
+            Some(detail) => drop(tasks.insert(detail.task.number, detail.clone())),
+            None => tasks.clear(),
+        }
     }
 
     pub(crate) fn written(&self) -> Vec<(u64, Plan)> {
@@ -133,6 +152,7 @@ impl Ready for PaperReady {
 
 impl Desk for Paper {
     fn task(&self, number: u64) -> Result<TaskDetail, DecideError> {
+        self.reads.fetch_add(1, Ordering::SeqCst);
         let tasks = self.tasks.lock().unwrap();
         tasks
             .get(&number)
@@ -426,7 +446,7 @@ fn done_today_reads_the_journal_of_the_day() {
         &catalog(),
         &said,
     );
-    let today = decisions.today();
+    let today = decisions.today(&crate::ipc::tests::brief());
     assert_eq!(today.len(), 1, "yesterday's discard stays out: {today:?}");
     let done = &today[0];
     assert_eq!(
@@ -439,7 +459,7 @@ fn done_today_reads_the_journal_of_the_day() {
         ),
         (
             5,
-            GateDecision::Answer,
+            DoneDecision::Answer,
             Some("B"),
             DecidedOutcome::Written,
             Some(StatusView::Approved)
@@ -502,4 +522,422 @@ fn the_view_shows_the_memo_and_what_each_choice_writes() {
             Some(StatusView::Discarded)
         )
     );
+}
+
+/// Noon on this machine, so a few hours before and after are the same day in every zone.
+fn noon() -> Timestamp {
+    let noon = jiff::civil::date(2026, 12, 21).at(12, 0, 0, 0);
+    time::at(noon, Zone::System.offset_of_local(noon).unwrap())
+}
+
+/// The app on `paper`, with its journal in `dir` and a clock the test moves: called again, it is the app restarted.
+pub(crate) fn app(paper: &Arc<Paper>, dir: &Path, clock: &Arc<Mutex<Timestamp>>) -> Decisions {
+    let clock = Arc::clone(clock);
+    Decisions::new(
+        Arc::clone(paper) as Arc<dyn Desk>,
+        Arc::new(Recorded::default()),
+        Some(dir.to_owned()),
+    )
+    .with_clock(Arc::new(move || *clock.lock().unwrap()))
+}
+
+/// The brief of a read whose queue is `waiting`.
+fn queue(waiting: &[&TaskDetail]) -> Brief {
+    let mut brief = crate::ipc::tests::brief();
+    brief.waiting_on_owner = waiting
+        .iter()
+        .map(|detail| BriefTask {
+            task: detail.task.clone(),
+            metrics: None,
+            due: DueMark::default(),
+        })
+        .collect();
+    brief.session = brief.waiting_on_owner.clone();
+    brief
+}
+
+/// Whether the task of `detail`, waiting in a read that began at `began`, is still in the queue once `app` settled it.
+fn asks(app: &Decisions, detail: &TaskDetail, began: Timestamp) -> bool {
+    let mut brief = queue(&[detail]);
+    app.settle(&mut brief, began);
+    assert_eq!(
+        brief.waiting_on_owner.len(),
+        brief.session.len(),
+        "the two lists agree"
+    );
+    !brief.waiting_on_owner.is_empty()
+}
+
+fn answer(app: &Decisions, detail: &TaskDetail, verdict: decision::Verdict, option: Option<&str>) {
+    app.decide(
+        &request(detail, verdict, option),
+        Confirmation::new(true).as_ref(),
+        &catalog(),
+        &said,
+    );
+}
+
+/// #968, acceptance 1 to 3. An answer written is the answer to its own question: the read made just after it, which may
+/// still give the state of before, does not ask it again; another memo or another status does, at once, and so does the
+/// same question once no read can be that old. All of it after a restart too. The task is read once more only where the
+/// two could be taken for each other.
+#[test]
+fn a_task_that_asks_again_is_back_in_the_queue() {
+    let gate = detail(5, Status::Decision, Some(MEMO));
+    let proposal = detail(4, Status::Proposal, None);
+    let asking = detail(5, Status::Decision, Some(OTHER_MEMO));
+    let silent = detail(5, Status::Decision, None);
+    let done = detail(5, Status::Approved, Some(MEMO));
+    let stopped = detail(4, Status::Decision, None);
+    let after = SignedDuration::from_secs;
+    // The answered task; what the queue and the tracker say of it; the seconds from the answer to the read; whether it is
+    // in the queue, and how many more reads that took.
+    let cases = [
+        (
+            "a read from just after",
+            &gate,
+            &gate,
+            Some(&gate),
+            5,
+            false,
+            1,
+        ),
+        ("one from before", &gate, &gate, Some(&gate), -5, false, 1),
+        (
+            "just after, and approved by now",
+            &gate,
+            &gate,
+            Some(&done),
+            5,
+            false,
+            1,
+        ),
+        (
+            "just after, and no answer since",
+            &gate,
+            &gate,
+            None,
+            5,
+            false,
+            1,
+        ),
+        (
+            "another memo at once",
+            &gate,
+            &asking,
+            Some(&asking),
+            5,
+            true,
+            1,
+        ),
+        ("no memo at once", &gate, &silent, Some(&silent), 5, true, 1),
+        (
+            "the same memo later",
+            &gate,
+            &gate,
+            Some(&gate),
+            121,
+            true,
+            0,
+        ),
+        (
+            "another memo later",
+            &gate,
+            &asking,
+            Some(&asking),
+            7200,
+            true,
+            0,
+        ),
+        (
+            "a Proposal just approved",
+            &proposal,
+            &proposal,
+            Some(&proposal),
+            5,
+            false,
+            1,
+        ),
+        (
+            "approved, then stopped on a Decision",
+            &proposal,
+            &stopped,
+            Some(&stopped),
+            5,
+            true,
+            0,
+        ),
+    ];
+    for (name, answered, queued, says, seconds, back, reads) in cases {
+        let paper = Paper::with([answered.clone()]);
+        let dir = folder("asks-again");
+        let clock = Arc::new(Mutex::new(noon()));
+        let on = app(&paper, &dir, &clock);
+        match answered.task.status {
+            Some(Status::Proposal) => answer(&on, answered, decision::Verdict::Approve, None),
+            _ => answer(&on, answered, decision::Verdict::Answer, Some("A")),
+        }
+        paper.says(says);
+        let began = noon() + after(seconds);
+        *clock.lock().unwrap() = began + after(3);
+        for (when, app) in [("app on", &on), ("restarted", &app(&paper, &dir, &clock))] {
+            let before = paper.reads.load(Ordering::SeqCst);
+            assert_eq!(asks(app, queued, began), back, "{name}, {when}");
+            let read = paper.reads.load(Ordering::SeqCst) - before;
+            assert_eq!(read, reads, "{name}, {when}: more reads of the tracker");
+        }
+        // The answer of before stays in «Done today», whatever the task asks now.
+        let today = on.today(&queue(&[queued]));
+        assert_eq!(
+            (today.len(), today[0].outcome),
+            (1, DecidedOutcome::Written),
+            "{name}"
+        );
+    }
+}
+
+/// The comment on the tracker and the status where it was: half written, or a session's second road, which leaves the
+/// status to the agents. Answering again would make two comments, so the same question is not asked again, for as long as
+/// the app is on and after a restart that day; another one is.
+#[test]
+fn a_comment_without_its_status_is_not_asked_for_again() {
+    let mut session = detail(5, Status::Decision, Some(MEMO));
+    session.session = true;
+    for (name, gate, half) in [
+        (
+            "half written",
+            detail(5, Status::Decision, Some(MEMO)),
+            true,
+        ),
+        ("a session's second road", session, false),
+    ] {
+        let paper = Paper::with([gate.clone()]);
+        paper.status_fails.store(half, Ordering::SeqCst);
+        let dir = folder("comment-alone");
+        let clock = Arc::new(Mutex::new(noon()));
+        let on = app(&paper, &dir, &clock);
+        answer(&on, &gate, decision::Verdict::Answer, Some("B"));
+        let line = &journal(&dir)[0];
+        let outcome = if half { "partial" } else { "written" };
+        assert_eq!(
+            (&line["outcome"], &line["status"]),
+            (&outcome.into(), &serde_json::Value::Null)
+        );
+
+        let later = noon() + SignedDuration::from_hours(3);
+        *clock.lock().unwrap() = later;
+        assert!(!asks(&on, &gate, later), "{name}: three hours later");
+        assert!(
+            !asks(&app(&paper, &dir, &clock), &gate, later),
+            "{name}: restarted"
+        );
+        let asking = detail(5, Status::Decision, Some(OTHER_MEMO));
+        paper.says(Some(&asking));
+        assert!(asks(&on, &asking, later), "{name}: another question");
+        paper.says(Some(&gate));
+
+        let tomorrow = noon() + SignedDuration::from_hours(24);
+        *clock.lock().unwrap() = tomorrow;
+        assert!(!asks(&on, &gate, tomorrow), "{name}: the app still on");
+        assert!(
+            on.today(&queue(&[&gate])).is_empty(),
+            "{name}: «Done today» is of today"
+        );
+        assert!(
+            asks(&app(&paper, &dir, &clock), &gate, tomorrow),
+            "{name}: restarted the day after, as before #968"
+        );
+    }
+}
+
+/// #968, acceptance 4: a deferral is a line of the journal and nothing on the tracker, not even a read; it holds until
+/// this machine's midnight, across a restart too, and ends before if the question changed or the owner went on to decide.
+#[test]
+fn a_deferral_lasts_until_the_day_ends() {
+    let gate = detail(5, Status::Decision, Some(MEMO));
+    let paper = Paper::with([gate.clone()]);
+    let dir = folder("deferral");
+    let clock = Arc::new(Mutex::new(noon()));
+    let on = app(&paper, &dir, &clock);
+    assert!(on.defer(5, &gate.spec_hash).is_err(), "never shown");
+    on.show(&gate);
+    assert!(on.defer(5, &"0".repeat(64)).is_err(), "another version");
+    on.show(&detail(6, Status::Approved, None));
+    let approved = detail(6, Status::Approved, None).spec_hash;
+    assert!(on.defer(6, &approved).is_err(), "it does not wait");
+    assert!(!dir.join(JOURNAL).exists(), "nothing kept of those");
+
+    let kept = on.defer(5, &gate.spec_hash).unwrap();
+    assert_eq!(
+        (
+            kept.decision,
+            kept.outcome,
+            kept.title.as_str(),
+            kept.status
+        ),
+        (
+            DoneDecision::Defer,
+            DecidedOutcome::Deferred,
+            "Synthetic task 5",
+            None
+        )
+    );
+    let midnight = noon() + SignedDuration::from_hours(12);
+    assert_eq!(
+        kept.until,
+        Some(super::stamp(midnight)),
+        "this machine's midnight"
+    );
+    assert_eq!(journal(&dir).len(), 1);
+    assert!(
+        journal(&dir)[0].get("until").is_none(),
+        "the day's end is not kept: it is of this machine"
+    );
+    assert!(
+        paper.written().is_empty() && paper.reads.load(Ordering::SeqCst) == 0,
+        "the tracker never heard"
+    );
+
+    let holds = |app: &Decisions, detail: &TaskDetail| {
+        assert!(
+            asks(app, detail, noon()),
+            "a deferred task still waits: the dailies list it"
+        );
+        app.today(&queue(&[detail]))
+            .iter()
+            .any(|done| done.decision == DoneDecision::Defer)
+    };
+    let restarted = || app(&paper, &dir, &clock);
+    *clock.lock().unwrap() = midnight - SignedDuration::from_secs(1);
+    assert!(
+        holds(&on, &gate) && holds(&restarted(), &gate),
+        "until the last second"
+    );
+    assert!(
+        on.today(&queue(&[])).is_empty(),
+        "answered elsewhere: nothing is deferred any more"
+    );
+
+    let mut commented = gate.clone();
+    commented.task.updated_at = "2026-12-20T09:00:01Z".to_owned();
+    assert!(
+        !holds(&on, &commented),
+        "the task changed after it was deferred"
+    );
+    let mut older = gate.clone();
+    older.task.updated_at = "2026-12-20T08:59:59Z".to_owned();
+    assert!(holds(&on, &older), "a read from before is no change");
+    assert!(
+        !holds(&on, &detail(5, Status::Proposal, Some(MEMO))),
+        "another status"
+    );
+
+    *clock.lock().unwrap() = midnight;
+    assert!(
+        !holds(&on, &gate) && !holds(&restarted(), &gate),
+        "back with the new day"
+    );
+
+    // The owner went on to decide, and nothing was written: the task is in the queue, not deferred.
+    *clock.lock().unwrap() = noon();
+    answer(&on, &gate, decision::Verdict::Approve, None);
+    assert!(
+        !holds(&on, &gate),
+        "the last thing done is a decision that failed"
+    );
+    let rows: Vec<_> = on
+        .today(&queue(&[&gate]))
+        .iter()
+        .map(|done| done.outcome)
+        .collect();
+    assert_eq!(rows, [DecidedOutcome::Failed]);
+}
+
+/// A deferral comes to the core eight seconds after the owner pressed: one pressed just before midnight is of the day that
+/// was ending. A decision's time is its outcome's instead, however long the system's window waited.
+#[test]
+fn a_row_is_of_the_day_it_was_made_in() {
+    struct Slow(Arc<Mutex<Timestamp>>);
+    impl crate::controller::Confirm for Slow {
+        fn confirm(&self, _title: &str, _text: &str) -> bool {
+            *self.0.lock().unwrap() += SignedDuration::from_mins(5);
+            true
+        }
+        fn tell(&self, _title: &str, _text: &str) {}
+    }
+    let mut gate = detail(5, Status::Decision, Some(MEMO));
+    gate.irreversible = true;
+    let paper = Paper::with([gate.clone()]);
+    let dir = folder("midnight");
+    let midnight = noon() + SignedDuration::from_hours(12);
+    let clock = Arc::new(Mutex::new(midnight + SignedDuration::from_secs(5)));
+    let on = app(&paper, &dir, &clock);
+    on.show(&gate);
+    let kept = on.defer(5, &gate.spec_hash).unwrap();
+    assert_eq!(
+        kept.until,
+        Some(super::stamp(midnight)),
+        "pressed at three seconds to midnight"
+    );
+    assert!(on.today(&queue(&[&gate])).is_empty(), "so it is over");
+
+    let started = *clock.lock().unwrap();
+    let ask = request(&gate, decision::Verdict::Answer, Some("A"));
+    let done = on.decide(&ask, &Slow(Arc::clone(&clock)), &catalog(), &said);
+    let written = started + SignedDuration::from_mins(5);
+    assert_eq!(done.at, super::stamp(written));
+    assert!(
+        !asks(&on, &gate, written - SignedDuration::from_secs(1)),
+        "read while the window waited"
+    );
+}
+
+/// The lines written before #968 have no question, and one of a later version may have words this one does not know: the
+/// first read as they did and hold nothing, the second is skipped.
+#[test]
+fn a_journal_of_before_still_reads() {
+    let dir = folder("before");
+    std::fs::create_dir_all(&dir).unwrap();
+    let at = super::stamp(noon());
+    let line = |number: u64, decision: &str, outcome: &str, rest: &str| {
+        format!(
+            r#"{{"at":"{at}","number":{number},"title":"t","decision":"{decision}","option":null,"outcome":"{outcome}","status":null,"comment_url":null,"reason":null{rest}}}"#
+        )
+    };
+    let lines = [
+        line(5, "answer", "partial", r#","words":"a week""#),
+        line(4, "approve", "declined", ""),
+        line(3, "postpone", "postponed", ""),
+    ];
+    std::fs::write(dir.join(JOURNAL), lines.join("\n") + "\n").unwrap();
+    let gate = detail(5, Status::Decision, Some(MEMO));
+    let clock = Arc::new(Mutex::new(noon()));
+    let on = app(&Paper::with([gate.clone()]), &dir, &clock);
+    let numbers: Vec<u64> = on
+        .today(&queue(&[&gate]))
+        .iter()
+        .map(|done| done.number)
+        .collect();
+    assert_eq!(numbers, [5, 4]);
+    assert_eq!(on.since(noon())[0].words.as_deref(), Some("a week"));
+    assert!(
+        asks(&on, &gate, noon()),
+        "an answer of before says no question to compare"
+    );
+}
+
+/// A journal that cannot be written does not bring a question back while the app is on.
+#[test]
+fn what_the_journal_does_not_take_stays_in_memory() {
+    let gate = detail(5, Status::Decision, Some(MEMO));
+    let paper = Paper::with([gate.clone()]);
+    let dir = folder("unwritable");
+    std::fs::create_dir_all(dir.parent().unwrap()).unwrap();
+    std::fs::write(&dir, "a file where the folder should be").unwrap();
+    let clock = Arc::new(Mutex::new(noon()));
+    let on = app(&paper, &dir, &clock);
+    answer(&on, &gate, decision::Verdict::Answer, Some("A"));
+    assert!(!asks(&on, &gate, noon()));
+    assert_eq!(on.today(&queue(&[])).len(), 1);
+    std::fs::remove_file(&dir).unwrap();
 }

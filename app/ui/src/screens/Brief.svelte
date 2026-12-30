@@ -19,8 +19,8 @@
 
   import type { BriefView, DossierView, MachineSectionsView, OutsideTrackerView } from "../lib/bindings";
   import { clock, day, finding, groups, type MachineMarker, type Marker, problem, type Ranked } from "../lib/brief";
-  import { queue } from "../lib/daily.svelte";
-  import { type Decisions, type Done, fromJournal } from "../lib/decisions.svelte";
+  import { pending, queue } from "../lib/daily.svelte";
+  import type { Decisions, Done, Reading } from "../lib/decisions.svelte";
   import type { Catalog } from "../lib/i18n";
   import Controller from "./brief/Controller.svelte";
   import Memo from "./brief/Memo.svelte";
@@ -33,7 +33,7 @@
     load: () => Promise<BriefView>;
     /** The second phase (#450): the sections of this machine that take long, asked once the queue is drawn. */
     loadMachine: () => Promise<MachineSectionsView>;
-    /** The decisions of this session (#477): they hold their tasks out of the queue, and fill «Done today». */
+    /** The decisions (#477): what they hold is out of the queue of this read (#968), and they fill «Done today». */
     decisions: Decisions;
     /** The task whose memo is open (`#/brief/<n>`), or none for the queue. */
     task?: number | null;
@@ -49,10 +49,11 @@
 
   let { strings, load, loadMachine, decisions, task = null, fieldsFirst = false, stay = false, onsettled }: Props = $props();
 
-  type State = { kind: "loading" } | { kind: "ready"; brief: BriefView; read: Date } | { kind: "failed"; reason: string };
+  type State = { kind: "loading" } | { kind: "ready"; brief: BriefView; read: Date; began: number } | { kind: "failed"; reason: string };
   let view: State = $state({ kind: "loading" });
   let marker: Marker = $derived.by(() => view.kind);
   let sorted = $derived.by(() => (view.kind === "ready" ? groups(view.brief) : null));
+  let reading: Reading | null = $derived.by(() => (view.kind === "ready" ? { brief: view.brief, began: view.began } : null));
 
   /** The second phase: not asked yet (the queue is loading, or did not read), asked, or answered. */
   type Machine =
@@ -87,8 +88,9 @@
     machine = { kind: "idle" };
     again = false;
     tried = null;
+    const began = Date.now();
     try {
-      view = { kind: "ready", brief: await load(), read: new Date() };
+      view = { kind: "ready", brief: await load(), read: new Date(), began };
       machine = { kind: "checking" };
     } catch (error) {
       view = { kind: "failed", reason: String(error) };
@@ -153,9 +155,14 @@
     settle();
   }
 
-  /** The waiting tasks still in the queue: a decision or a deferral of this session holds a task out of it. */
+  /** The waiting tasks still in the queue: a decision or a deferral holds a task out of it. */
   function open(rows: Ranked[] | undefined): Ranked[] | null {
-    return rows ? rows.filter((row) => decisions.held(row.task.number) === null) : null;
+    return rows ? rows.filter((row) => decisions.held(row.task.number, reading) === null) : null;
+  }
+
+  /** The brief with only what is still in the queue: the line under the title counts what the queue shows. */
+  function queued(brief: BriefView): BriefView {
+    return { ...brief, waiting_on_owner: pending(brief.waiting_on_owner, decisions, reading), session: pending(brief.session, decisions, reading) };
   }
 
   /** The queue's waiting tasks, in the order it shows them, decided ones included: what j and k walk. */
@@ -170,11 +177,11 @@
     if (stay) {
       return null;
     }
-    return order.find((entry) => entry.number !== besides && decisions.held(entry.number) === null)?.number ?? null;
+    return order.find((entry) => entry.number !== besides && decisions.held(entry.number, reading) === null)?.number ?? null;
   }
 
-  /** «Done today»: the journal's decisions of earlier sessions, then this session's, oldest first. */
-  let done: Done[] = $derived.by(() => [...(view.kind === "ready" ? fromJournal(view.brief.done_today, decisions.since) : []), ...decisions.rows]);
+  /** «Done today»: the journal's rows, then this session's newer ones, oldest first. */
+  let done: Done[] = $derived(decisions.done(reading));
 
   function doneChoice(row: Done): string {
     const outcome = row.decision === "answer" ? (row.option ? "option" : "words") : row.decision;
@@ -219,7 +226,10 @@
     return problem(warning.problem, warning.ahead, strings);
   }
 
-  onMount(read);
+  onMount(() => {
+    void read();
+    return decisions.watch();
+  });
 </script>
 
 {#snippet group(heading: string, rows: Ranked[] | null, empty: string, status: boolean)}
@@ -261,6 +271,7 @@
         due={order.find((entry) => entry.number === task)?.due ?? null}
         {step}
         {remaining}
+        {reading}
         {fieldsFirst}
         onready={memoDrawn}
       />
@@ -272,7 +283,7 @@
       {#if view.kind === "loading"}
         <p class="titlerow-sub" role="status">{strings.message("brief-loading")}</p>
       {:else if view.kind === "ready"}
-        <p class="titlerow-sub">{finding(view.brief, strings)}</p>
+        <p class="titlerow-sub">{finding(queued(view.brief), strings)}</p>
       {/if}
     </div>
     {#if view.kind === "ready"}

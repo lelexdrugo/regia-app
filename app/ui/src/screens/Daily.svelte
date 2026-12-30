@@ -9,7 +9,7 @@
 
   import type { AboutView, ClosedView, DailyView, ReportView, SinceView, TaskView } from "../lib/bindings";
   import { byProject, type DailySource, type Discussed, deferred, pending, queue } from "../lib/daily.svelte";
-  import type { Decisions, Done } from "../lib/decisions.svelte";
+  import type { Decisions, Done, Reading } from "../lib/decisions.svelte";
   import { isUnavailable } from "../lib/demo/unavailable";
   import type { Catalog } from "../lib/i18n";
   import { dailyHref, href } from "../lib/route";
@@ -18,7 +18,7 @@
   interface Props {
     strings: Catalog;
     source: DailySource;
-    /** The decisions of this session (#477): the brief's, the same rows. */
+    /** The decisions (#477): the brief's, the same rows. */
     decisions: Decisions;
     /** The tasks taken to a chat, kept by the shell. */
     discussed: Discussed;
@@ -37,7 +37,9 @@
   let screen: HTMLElement | undefined = $state();
 
   let tasks: TaskView[] = $derived.by(() => (view.kind === "ready" ? queue(view.daily.brief) : []));
-  let waiting: TaskView[] = $derived(pending(tasks, decisions));
+  /** The read these dailies opened with: they stay as they were then, and what is asked after is in the next (#968). */
+  let reading: Reading | null = $derived.by(() => (view.kind === "ready" ? { brief: view.daily.brief, began: Date.parse(view.daily.opened), still: true } : null));
+  let waiting: TaskView[] = $derived(pending(tasks, decisions, reading));
   /** Decisions still in their seconds or being written: the note waits for them, so it says what was written (D28). */
   let busy: number = $derived(decisions.rows.filter((row) => row.state === "waiting" || row.state === "writing").length);
 
@@ -145,7 +147,7 @@
     }
     closing = { kind: "closing" };
     try {
-      const closed = await source.close(deferred(tasks, decisions), tasks.filter((entry) => discussed.has(entry.number)).map((entry) => entry.number));
+      const closed = await source.close(deferred(tasks, decisions, reading), tasks.filter((entry) => discussed.has(entry.number)).map((entry) => entry.number));
       discussed.clear();
       closing = { kind: "closed", closed };
     } catch (error) {
@@ -227,6 +229,7 @@
         due={tasks.find((entry) => entry.number === task)?.due ?? null}
         {step}
         {remaining}
+        {reading}
         onready={memoDrawn}
         back={{ href: href("daily"), label: "daily-back-story" }}
         address={dailyHref}
@@ -325,7 +328,7 @@
             {/if}
             <ul class="qlist">
               {#each tasks as entry (entry.number)}
-                {@const held = decisions.held(entry.number)}
+                {@const held = decisions.held(entry.number, reading)}
                 {@const what = about(entry.number)}
                 <li class="qrow daily-item" data-daily-item={entry.number} data-state={held?.state ?? (discussed.has(entry.number) ? "discussed" : "waiting")}>
                   <a class="qrow-top" href={dailyHref(entry.number)}>
@@ -350,7 +353,7 @@
           {/if}
         </section>
 
-        {#if byProject(daily.brief, decisions).length > 0}
+        {#if byProject(daily.brief, decisions, reading).length > 0}
           <section class="qgroup">
             <header class="qgroup-head"><h2>{strings.message("daily-per-project")}</h2></header>
             <table class="daily-table">
@@ -363,7 +366,7 @@
                 </tr>
               </thead>
               <tbody>
-                {#each byProject(daily.brief, decisions) as row (row.project)}
+                {#each byProject(daily.brief, decisions, reading) as row (row.project)}
                   <tr>
                     <th scope="row"><span class="project" data-raw>{row.project || "—"}</span></th>
                     <td>{count(row.waiting)}</td>

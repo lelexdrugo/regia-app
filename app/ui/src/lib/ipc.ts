@@ -142,6 +142,12 @@ export function decideGate(request: GateRequest): Promise<DoneView> {
   return invoke<DoneView>("decide_gate", { ...request });
 }
 
+/** «Defer», after its eight seconds (#968): the core keeps on this machine that the task, in the version shown, is out of
+ * the queue until the day ends. Nothing goes to the tracker. Rejects on a version it did not show. */
+export function deferGate(number: number, specHash: string): Promise<DoneView> {
+  return invoke<DoneView>("defer_gate", { task_ref: number, spec_hash: specHash });
+}
+
 /** «Copy for chat»: the core composes the pack and writes it to the clipboard; the webview never reads it. */
 export function copyContextPack(number: number): Promise<void> {
   return invoke<void>("copy_context_pack", { task_ref: number });

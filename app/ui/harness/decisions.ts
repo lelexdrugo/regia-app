@@ -2,7 +2,14 @@
 // or discarded with their status alone, a session's memo whose first road opens a chat, and a long irreversible memo
 // for the first screen at 1024×700. Nothing is written anywhere: the calls are kept in `window.harnessDecided` and
 // `window.harnessCopied`, for the proofs. `decide=<outcome>` makes every decision end that way (written by default).
-import type { BriefView, DecidedOutcome, OptionView, PlanView, StatusView, TaskDetailView, TaskView } from "../src/lib/bindings";
+//
+// The tracker and the core behind it move with what the owner does (#968): `read` gives the brief of a read made now. A
+// task answered is approved, so it no longer waits, unless `then=<task>:<what>,…` says what it does next: `ask`, a
+// Decision with another memo; `none`, a Decision with no memo; `same`, the question it had. The journal's rows come with
+// each read, and a deferral only while it holds, as `Decisions::today` gives them (app/src-tauri/src/decide.rs);
+// `disk=<name>` keeps the journal through a reload, which is the app restarted. The day ends at this machine's midnight,
+// by `Date.now()`, which a proof may move.
+import type { BriefView, DecidedOutcome, DoneView, OptionView, PlanView, StatusView, TaskDetailView, TaskView } from "../src/lib/bindings";
 import type { DecisionSource, GateRequest } from "../src/lib/decisions.svelte";
 import format from "./decisions.json";
 
@@ -10,7 +17,15 @@ declare global {
   interface Window {
     harnessDecided?: GateRequest[];
     harnessCopied?: number[];
+    /** The deferrals the page asked the core to keep: the task and the version. */
+    harnessDeferred?: [number, string][];
   }
+}
+
+/** The fixture's core: the memo's commands, and what a read of the brief gives at that moment. */
+export interface Desk {
+  source: DecisionSource;
+  read(view: BriefView): BriefView;
 }
 
 /** Format v1's prefix of an answer, as the core sends it: a protocol word, never translated, so it is data, in
@@ -79,29 +94,77 @@ function detailOf(task: TaskView): TaskDetailView {
   };
 }
 
+/** The question a task asks after the one answered: other options, C recommended. */
+function askedAgain(detail: TaskDetailView): TaskDetailView {
+  const second = (letter: string, title: string, recommended = false) => option(letter, title, "", recommended, plan("approved", `${PREFIX} ${letter}) ${title}`));
+  const options = [second("A", "print the synthetic proofs first"), second("C", "send them without a print", true)];
+  return {
+    ...detail,
+    status: "decision",
+    spec_hash: (detail.number + 0xa000).toString(16).padStart(64, "0"),
+    approve: null,
+    discard: null,
+    memo: { question: "The layout is in: are the proofs printed now?", questions: [{ title: detail.title, options, advice: null }], skipped: [], at: null, context: null, fact: null, gaps: null, proofs: null, criterion: null, advice: null, silence: null },
+  };
+}
+
 const OUTCOMES: readonly DecidedOutcome[] = ["written", "partial", "declined", "changed", "failed"];
 
-export function decisionsOf(brief: BriefView | null, params: URLSearchParams): DecisionSource {
+export function decisionsOf(brief: BriefView | null, params: URLSearchParams): Desk {
   const tasks = brief ? [...brief.waiting_on_owner, ...brief.session, ...brief.ready, ...brief.in_progress] : [];
   const asked = params.get("decide");
   const outcome: DecidedOutcome = OUTCOMES.find((name) => name === asked) ?? "written";
   window.harnessDecided = [];
   window.harnessCopied = [];
-  return {
+  window.harnessDeferred = [];
+  const next = new Map((params.get("then") ?? "").split(",").map((entry) => entry.split(":") as [string, string]));
+  const disk = params.get("disk");
+  const journal: DoneView[] = disk === null ? [] : JSON.parse(sessionStorage.getItem(disk) ?? "[]");
+  const keep = (done: Omit<DoneView, "at" | "until">, ago = 0): DoneView => {
+    const at = new Date(Date.now() - ago);
+    const until = new Date(at);
+    until.setHours(24, 0, 0, 0);
+    const instant = (date: Date) => date.toISOString().replace(/\.\d+Z$/, "Z");
+    const row = { at: instant(at), until: instant(until), ...done };
+    journal.push(row);
+    if (disk !== null) sessionStorage.setItem(disk, JSON.stringify(journal));
+    return row;
+  };
+  /** What the tracker does with task `number` once it was answered, or none before. */
+  const after = (number: number): string | null =>
+    journal.some((row) => row.number === number && (row.outcome === "written" || row.outcome === "partial")) ? (next.get(String(number)) ?? "approved") : null;
+  const read = (view: BriefView): BriefView => {
+    const queue = (tasks: TaskView[]) =>
+      tasks.filter((task) => after(task.number) !== "approved").map((task) => (after(task.number) === null || after(task.number) === "same" ? task : { ...task, status: "decision" as const }));
+    const waiting = queue(view.waiting_on_owner);
+    const holds = (row: DoneView) => journal.filter((other) => other.number === row.number).at(-1) === row && waiting.some((task) => task.number === row.number);
+    const rows = journal.filter((row) => Date.now() < Date.parse(row.until ?? "") && (row.decision !== "defer" || holds(row)));
+    return { ...view, waiting_on_owner: waiting, session: queue(view.session), done_today: [...view.done_today, ...rows] };
+  };
+  const source: DecisionSource = {
     task: async (number) => {
       const task = tasks.find((entry) => entry.number === number);
       if (!task) {
         throw `#${number} is not an open task of the tracker`;
       }
-      return detailOf(task);
+      const detail = detailOf(task);
+      switch (after(number)) {
+        case "approved":
+          return { ...detail, status: "approved" };
+        case "ask":
+          return askedAgain(detail);
+        case "none":
+          return { ...detail, status: "decision", memo: null, approve: null, discard: null };
+        default:
+          return detail;
+      }
     },
     decide: async (request) => {
       window.harnessDecided?.push(request);
       const task = tasks.find((entry) => entry.number === request.task_ref);
       const written = outcome === "written" || outcome === "partial";
       const status: StatusView | null = request.decision === "discard" ? "discarded" : "approved";
-      return {
-        at: new Date().toISOString().replace(/\.\d+Z$/, "Z"),
+      return keep({
         number: request.task_ref,
         title: task?.title ?? "",
         decision: request.decision,
@@ -110,10 +173,16 @@ export function decisionsOf(brief: BriefView | null, params: URLSearchParams): D
         status: outcome === "written" ? status : null,
         comment_url: written && request.decision === "answer" ? `https://github.com/example/tracker/issues/${request.task_ref}#issuecomment-1` : null,
         reason: written && outcome === "written" ? null : "the synthetic tracker said no",
-      };
+      });
     },
     copy: async (number) => {
       window.harnessCopied?.push(number);
     },
+    defer: async (number, version) => {
+      window.harnessDeferred?.push([number, version]);
+      const title = tasks.find((entry) => entry.number === number)?.title ?? "";
+      return keep({ number, title, decision: "defer", option: null, outcome: "deferred", status: null, comment_url: null, reason: null }, 8_000);
+    },
   };
+  return { source, read };
 }

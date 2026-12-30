@@ -1,10 +1,13 @@
 // The dailies' fixtures (#479): the brief's fixture as their queue, the story of daily.json, and a close that writes
 // nothing and answers as the core would, from the harness's decisions (`window.harnessDecided`). The calls are kept in
 // `window.harnessClosed`, for the proofs. `close=fail` makes the close refuse, as a note already there does;
-// `home=none` is a machine with no dossier; `worst` stretches every text and count.
+// `home=none` is a machine with no dossier; `worst` stretches every text and count. The dailies opened long ago, before
+// anything the proofs do; with `disk=` (decisions.ts) they open at their first read instead, with the queue of that
+// moment, and stay so until they close, as the core keeps them (#968).
 import type { BriefView, ClosedView, DailyView, ReportView } from "../src/lib/bindings";
 import { type DailySource, queue } from "../src/lib/daily.svelte";
 import story from "./daily.json";
+import type { Desk } from "./decisions";
 
 declare global {
   interface Window {
@@ -44,7 +47,7 @@ function worst(daily: DailyView): DailyView {
   };
 }
 
-export function dailyOf(brief: BriefView | null, data: string, params: URLSearchParams, error: string): DailySource {
+export function dailyOf(brief: BriefView | null, data: string, params: URLSearchParams, error: string, desk: Desk): DailySource {
   window.harnessClosed = [];
   if (data === "loading") {
     return { read: () => new Promise<DailyView>(() => {}), close: () => new Promise<ClosedView>(() => {}) };
@@ -65,8 +68,13 @@ export function dailyOf(brief: BriefView | null, data: string, params: URLSearch
   } else if (data === "worst") {
     daily = worst(daily);
   }
+  let open: DailyView | null = null;
   return {
-    read: async () => daily,
+    read: async () => {
+      if (!params.has("disk")) return daily;
+      open ??= { ...daily, opened: new Date(Date.now()).toISOString().replace(/\.\d+Z$/, "Z"), brief: desk.read(brief) };
+      return { ...open, brief: { ...open.brief, done_today: desk.read(brief).done_today } };
+    },
     close: async (deferred, discussed) => {
       window.harnessClosed?.push({ deferred, discussed });
       if (params.get("close") === "fail") {
@@ -74,7 +82,8 @@ export function dailyOf(brief: BriefView | null, data: string, params: URLSearch
       }
       // As the core answers (crates/regia-runtime/src/daily.rs, `closing`): a decision that reached the tracker, then
       // the chat, then the deferral, then a decision that reached nothing, which stays in the queue.
-      const numbers = queue(brief).map((task) => task.number);
+      const numbers = queue(open?.brief ?? brief).map((task) => task.number);
+      open = null;
       const asked = new Set((window.harnessDecided ?? []).map((request) => request.task_ref).filter((number) => numbers.includes(number)));
       const reached = !["declined", "changed", "failed"].includes(params.get("decide") ?? "");
       const decided = reached ? asked : new Set<number>();

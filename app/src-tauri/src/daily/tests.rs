@@ -10,9 +10,9 @@ use regia_core::daily::{QueueItem, ReportLine};
 use regia_runtime::daily::{About, Outcome, Unread};
 
 use super::*;
-use crate::decide::tests::{Paper as Desk, Recorded, folder};
+use crate::decide::tests::{Paper as Desk, Recorded, folder, quiet};
 use crate::decide::{Decisions, JOURNAL};
-use crate::ipc::{DoneView, NoteSync};
+use crate::ipc::{DoneView, GateDecision, NoteSync};
 
 /// The minute the dailies of these tests open.
 pub(crate) fn opened() -> Timestamp {
@@ -129,9 +129,10 @@ pub(crate) fn line(
             at: (opened() + SignedDuration::from_mins(minutes))
                 .strftime("%Y-%m-%dT%H:%M:%SZ")
                 .to_string(),
+            until: None,
             number,
             title: String::new(),
-            decision,
+            decision: decision.into(),
             option: option.map(str::to_owned),
             outcome,
             status,
@@ -141,6 +142,7 @@ pub(crate) fn line(
             reason: (outcome == DecidedOutcome::Failed).then(|| "the tracker said no".to_owned()),
         },
         words: words.map(str::to_owned),
+        question: None,
     };
     serde_json::to_string(&entry).unwrap()
 }
@@ -163,9 +165,9 @@ fn the_dailies_stay_open_until_their_note_is_written() {
     let notes = Arc::new(Notes::default());
     let clock = Arc::new(Mutex::new(opened()));
     let dailies = dailies(&notes, &clock);
-    let first = dailies.open().unwrap();
+    let first = dailies.open(&quiet()).unwrap();
     *clock.lock().unwrap() = opened() + SignedDuration::from_mins(20);
-    let again = dailies.open().unwrap();
+    let again = dailies.open(&quiet()).unwrap();
     assert_eq!(notes.reads.load(Ordering::SeqCst), 1, "read once");
     assert_eq!(first, again, "the same dailies, at the same minute");
     assert_eq!(first.note, "2026-03-04-0930.md");
@@ -273,7 +275,7 @@ fn the_dailies_stay_open_until_their_note_is_written() {
         "the dailies are not open",
         "closed once"
     );
-    let next = dailies.open().unwrap();
+    let next = dailies.open(&quiet()).unwrap();
     assert_eq!(
         notes.reads.load(Ordering::SeqCst),
         2,
@@ -291,7 +293,7 @@ fn a_decision_written_is_the_answer_and_a_refusal_after_it_is_not() {
     let notes = Arc::new(Notes::default());
     let clock = Arc::new(Mutex::new(opened()));
     let dailies = dailies(&notes, &clock);
-    dailies.open().unwrap();
+    dailies.open(&quiet()).unwrap();
     let answer = |minutes, number, option, outcome, status| {
         line(
             minutes,
@@ -359,7 +361,7 @@ fn a_task_out_of_the_queue_is_refused_and_nothing_is_written() {
     let notes = Arc::new(Notes::default());
     let clock = Arc::new(Mutex::new(opened()));
     let dailies = dailies(&notes, &clock);
-    dailies.open().unwrap();
+    dailies.open(&quiet()).unwrap();
     let decisions = decisions("daily-refused", &[]);
     for (deferred, discussed) in [(vec![999], vec![]), (vec![60], vec![70]), (vec![0], vec![])] {
         let refused = dailies.close(&decisions, &deferred, &discussed);
@@ -385,12 +387,12 @@ fn a_note_already_there_closes_the_dailies_and_is_not_written_over() {
     notes.there.store(true, Ordering::SeqCst);
     let clock = Arc::new(Mutex::new(opened()));
     let dailies = dailies(&notes, &clock);
-    dailies.open().unwrap();
+    dailies.open(&quiet()).unwrap();
     let decisions = decisions("daily-there", &[]);
     let error = dailies.close(&decisions, &[], &[]).unwrap_err();
     assert!(error.contains("2026-03-04-0930.md"), "{error}");
     assert!(notes.written.lock().unwrap().is_empty());
-    dailies.open().unwrap();
+    dailies.open(&quiet()).unwrap();
     assert_eq!(notes.reads.load(Ordering::SeqCst), 2, "read anew");
 }
 
@@ -399,9 +401,51 @@ fn the_dailies_of_an_earlier_day_are_read_again() {
     let notes = Arc::new(Notes::default());
     let clock = Arc::new(Mutex::new(opened()));
     let dailies = dailies(&notes, &clock);
-    dailies.open().unwrap();
+    dailies.open(&quiet()).unwrap();
     *clock.lock().unwrap() = opened() + SignedDuration::from_hours(24);
-    let next = dailies.open().unwrap();
+    let next = dailies.open(&quiet()).unwrap();
     assert_eq!(notes.reads.load(Ordering::SeqCst), 2);
     assert_eq!(next.note, "2026-03-05-0930.md");
+}
+
+/// #968: a task answered just before the dailies opened, which their read still has waiting, is not in their queue nor in
+/// their note; one that asks something else is.
+#[test]
+fn a_task_answered_just_before_is_not_asked_in_the_dailies() {
+    use crate::decide::tests::{MEMO, app, detail};
+    let ago = opened() - SignedDuration::from_secs(20);
+    let clock = Arc::new(Mutex::new(ago));
+    let dir = folder("daily-settled");
+    std::fs::create_dir_all(&dir).unwrap();
+    let gate = detail(60, Status::Decision, Some(MEMO));
+    let line = serde_json::json!({
+        "at": ago.strftime("%Y-%m-%dT%H:%M:%SZ").to_string(), "number": 60, "title": "b", "decision": "answer",
+        "option": "B", "outcome": "written", "status": "approved", "comment_url": null, "reason": null,
+        "question": { "status": "decision", "spec_hash": gate.spec_hash, "updated_at": "" }
+    });
+    std::fs::write(dir.join(JOURNAL), format!("{line}\n")).unwrap();
+    *clock.lock().unwrap() = opened();
+    for (memo, waits) in [(Some(MEMO), false), (None, true)] {
+        let notes = Arc::new(Notes::default());
+        let decisions = app(
+            &Desk::with([detail(60, Status::Decision, memo)]),
+            &dir,
+            &clock,
+        );
+        let dailies = dailies(&notes, &clock);
+        let view = dailies.open(&decisions).unwrap();
+        let asked = view
+            .brief
+            .waiting_on_owner
+            .iter()
+            .any(|task| task.number == 60);
+        let closed = dailies.close(&decisions, &[], &[]).unwrap();
+        assert_eq!(
+            (asked, closed.left),
+            (waits, 4 + usize::from(waits) as u64),
+            "{}",
+            closed.text
+        );
+        assert_eq!(closed.text.contains("- #60 "), waits, "{}", closed.text);
+    }
 }

@@ -33,7 +33,7 @@ import type { ListMode } from "../src/lib/moviola/listbox";
 import type { MoviolaSource, ProjectSummary, Snapshot, Timeline } from "../src/lib/moviola/types";
 import { benchList, type ListBench } from "./bench";
 import { dailyOf } from "./daily";
-import { decisionsOf } from "./decisions";
+import { decisionsOf, type Desk } from "./decisions";
 import { type DemoFactory, movedTo, sampleDemo } from "../src/lib/demo/sources";
 import { sessionsOf } from "./session";
 import { SECTIONS } from "../src/lib/route";
@@ -48,6 +48,7 @@ import documentsFile from "./documents.json";
 import moviolaFile from "./moviola.json";
 import storiesFile from "./stories.json";
 import { pseudo } from "./pseudo";
+import Speaking from "./Speaking.svelte";
 import Stopped from "./Stopped.svelte";
 import { signedTimeline, syntheticTimeline } from "./synthetic";
 import { leversOf } from "./levers";
@@ -65,6 +66,8 @@ declare global {
     harnessActed?: ControllerAction[];
     /** With `machine=hold`, answers the brief's second phase that waits (#450), for prove/brief.js. */
     harnessRelease?: () => void;
+    /** Changes the language of `#/speaking`'s memo, for prove/queue.js. */
+    harnessSpeak?: (language: string) => void;
     /** Every command of the app something asked for, through Tauri's own `invoke`: the harness has no core, so the
      * guided demo's proof (#845) can count them. */
     harnessInvoked?: string[];
@@ -219,9 +222,10 @@ function updatesOf(params: URLSearchParams): Updates | null {
 
 /**
  * The brief's answer for the address. A negative control of prove/brief.js changes what the view is given, as a
- * view with the mistake would show it: `sort=number`, each list sorted by number.
+ * view with the mistake would show it: `sort=number`, each list sorted by number. What the owner did before a read is in
+ * it, by `desk` (#968); `slow=<ms>` makes each read take that long, and give what was there when it began.
  */
-function brief(data: string, params: URLSearchParams): () => Promise<BriefView> {
+function brief(data: string, params: URLSearchParams, desk: Desk): () => Promise<BriefView> {
   if (data === "loading") {
     return () => new Promise<BriefView>(() => {});
   }
@@ -238,7 +242,9 @@ function brief(data: string, params: URLSearchParams): () => Promise<BriefView> 
       const sorted = (tasks: BriefView["ready"]) => [...tasks].sort((a, b) => a.number - b.number);
       view = { ...view, waiting_on_owner: sorted(view.waiting_on_owner), session: sorted(view.session), ready: sorted(view.ready), in_progress: sorted(view.in_progress) };
     }
-    return Promise.resolve({ ...view, dossier: [], outside_tracker: {} });
+    const read = { ...desk.read(view), dossier: [], outside_tracker: {} };
+    const slow = Number(params.get("slow") ?? 0);
+    return slow === 0 ? Promise.resolve(read) : new Promise<BriefView>((resolve) => setTimeout(() => resolve(read), slow));
   };
   // phases=one: the negative control of prove/brief.js, a view that draws nothing until the second phase answers, and
   // nothing at all if it fails, as the brief did in one read.
@@ -510,7 +516,7 @@ let mounts = 0;
 function parts(route: string) {
   const [path = "", query = ""] = route.replace(/^#\/?/, "").split("?");
   const params = new URLSearchParams(query);
-  const fixture = ["data", "lang", "dir", "density", "save", "help", "quota", "sort", "theme", "notes", "list", "text", "confirm", "cause", "login", "update", "memo", "decide", "machine", "phases", "unchecked", "why", "details", "agent", "offtracker", "again", "host", "busy", "principal", "ideafail", "tabs", "inbox", "lines", "levers", "dailies", "programs", "dailiesfile", "github", "refused", "case", "delay", "configured", "tour", "demo", "tourfocus", "ends"].map((name) => params.get(name)).join("&");
+  const fixture = ["data", "lang", "dir", "density", "save", "help", "quota", "sort", "theme", "notes", "list", "text", "confirm", "cause", "login", "update", "memo", "decide", "machine", "phases", "unchecked", "why", "details", "agent", "offtracker", "again", "host", "busy", "principal", "ideafail", "tabs", "inbox", "lines", "levers", "dailies", "programs", "dailiesfile", "github", "refused", "case", "delay", "configured", "tour", "demo", "tourfocus", "ends", "then", "disk", "slow", "endless"].map((name) => params.get(name)).join("&");
   return { view: path.split("/")[0] ?? "", query, params, fixture };
 }
 
@@ -593,10 +599,10 @@ async function show(): Promise<void> {
     const quota = used === null ? null : { service: "claude", used: Number(used), threshold: 75 };
     // The memo's commands on the brief's fixture (#477); memo=late is the negative control of the memo's first screen:
     // its fields before its options.
-    const decisionSource = decisionsOf(data === "huge" || BRIEFS[data] ? fixtureOf(data) : null, params);
+    const desk = decisionsOf(data === "huge" || BRIEFS[data] ? fixtureOf(data) : null, params);
     const memoFieldsFirst = params.get("memo") === "late";
     // The dailies' commands on the same fixture (#479): their queue is the brief's.
-    const dailySource = dailyOf(data === "huge" || BRIEFS[data] ? fixtureOf(data) : null, data, params, String(fixtures.error));
+    const dailySource = dailyOf(data === "huge" || BRIEFS[data] ? fixtureOf(data) : null, data, params, String(fixtures.error), desk);
     // theme=fixed: the negative control of the moviola's redraw on a new direction (prove/moviola-canvas.js).
     const observeTheme = params.get("theme") !== "fixed";
     // list=capped|none: the negative controls of the list of moments (#490, prove/access.js): the renderer spike's
@@ -611,11 +617,13 @@ async function show(): Promise<void> {
       strings: catalogOf,
       catalogFor,
       product: tauri.productName,
-      load: countedCall("load", brief(data, params)),
+      load: countedCall("load", brief(data, params, desk)),
       loadMachine: countedCall("loadMachine", machine(data, params)),
-      decisionSource: counted("decisionSource", decisionSource),
+      decisionSource: counted("decisionSource", desk.source),
       dailySource: counted("dailySource", dailySource),
       memoFieldsFirst,
+      // endless=1: the negative control of prove/queue.js, decisions that hold for as long as the app is on.
+      endless: params.get("endless") === "1",
       settings: saved.settings,
       save: countedCall("save", saved.save),
       quota,
@@ -673,6 +681,10 @@ async function show(): Promise<void> {
     case "stopped":
       mounted.push(mount(Stopped, { target: root, props: { brief: fixtureOf(data) } }));
       break;
+    case "speaking":
+      // #/speaking?data=demo&lang=it: one memo, whose language the proof changes under it with `window.harnessSpeak` (#968).
+      mounted.push(mount(Speaking, { target: root, props: { strings: catalogOf, catalogFor: strings, source: decisionsOf(fixtureOf(data), params).source, onready: drawn } }));
+      return;
     case "bench":
       // #/bench?scale=1&list=1: the cost of the moviola's list of moments on a synthetic timeline (#490,
       // harness/bench.ts). The time per frame is the product's bench's, crates/regia-moviola-bench (#683).

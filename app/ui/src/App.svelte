@@ -11,7 +11,7 @@
   import type { BriefView, HostTabs, LanguageTag, MachineSectionsView, Settings as Saved, SettingsChange } from "./lib/bindings";
   import type { ConsoleSource } from "./lib/console";
   import { type DailySource, Discussed } from "./lib/daily.svelte";
-  import { Decisions, type DecisionSource } from "./lib/decisions.svelte";
+  import { Decisions, type DecisionSource, UNDO_SECONDS } from "./lib/decisions.svelte";
   import type { DemoFactory, DemoSources } from "./lib/demo/sources";
   import { STEPS, stepIndex, Tour } from "./lib/demo/tour.svelte";
   import type { Catalog } from "./lib/i18n";
@@ -54,6 +54,9 @@
     dailySource: DailySource;
     /** On only for the harness's negative control: a memo with its fields before its options (prove/limits.js). */
     memoFieldsFirst?: boolean;
+    /** On only for the harness's negative control: decisions that hold their tasks for as long as the app is on, as all
+     * did before #968 (prove/queue.js). */
+    endless?: boolean;
     /** The settings as `get_settings` answered them, before the shell was drawn. */
     settings: Saved;
     /** Saves the fields given, and answers what is saved (`set_settings`). */
@@ -92,7 +95,7 @@
     onsettled?: () => void;
   }
 
-  let { strings, catalogFor, product, load, loadMachine, decisionSource, dailySource, memoFieldsFirst = false, settings, save, quota = null, levers = null, updates = null, moviola, consoleSource, sessionSource, host = false, setupSource = null, configured = true, demo = null, tour = null, tourFocus = true, observeTheme = true, listMode = "window", onsettled }: Props =
+  let { strings, catalogFor, product, load, loadMachine, decisionSource, dailySource, memoFieldsFirst = false, endless = false, settings, save, quota = null, levers = null, updates = null, moviola, consoleSource, sessionSource, host = false, setupSource = null, configured = true, demo = null, tour = null, tourFocus = true, observeTheme = true, listMode = "window", onsettled }: Props =
     $props();
 
   // The principal's quota, from the levers' read: only with the owner's consent to the probes, read at start,
@@ -109,7 +112,7 @@
   }
 
   // The decisions of this session: they outlive the screens, so a decision keeps its seconds while the owner moves on.
-  const ownDecisions = new Decisions(untrack(() => decisionSource));
+  const ownDecisions = untrack(() => new Decisions(decisionSource, UNDO_SECONDS, endless));
   // The tasks the dailies took to a chat: they outlive the screen too, until the dailies close.
   const ownDiscussed = new Discussed();
 
@@ -149,7 +152,8 @@
 
   function opening(factory: DemoFactory, index: number, back: string): Open {
     const sources = factory(() => words.language);
-    return { sources, decisions: new Decisions(sources.decisionSource), discussed: new Discussed(), tour: new Tour(index), back };
+    // The sample tracker never changes: what is decided on it holds until the demo closes.
+    return { sources, decisions: new Decisions(sources.decisionSource, UNDO_SECONDS, true), discussed: new Discussed(), tour: new Tour(index), back };
   }
 
   // The harness's views of the demo open it at a step from the start; the app never does (#845: never by itself).

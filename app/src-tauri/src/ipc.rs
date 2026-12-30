@@ -129,7 +129,8 @@ pub struct BriefView {
     pub outside_tracker: BTreeMap<String, OutsideTrackerView>,
     /// The sections of the contract this build does not produce: the view says so, instead of an all-clear.
     pub not_ported: Vec<String>,
-    /// The decisions taken in the app today, from the decisions' journal (#477): what was chosen, and what was written.
+    /// The decisions taken in the app today, from the decisions' journal (#477): what was chosen, and what was written;
+    /// and the deferrals that still hold their tasks (#968).
     pub done_today: Vec<DoneView>,
 }
 
@@ -914,7 +915,29 @@ mod decisions {
         }
     }
 
-    /// What `decide_gate` did. Only `written` and `partial` reached the tracker.
+    /// What the owner did, as «Done today» says it: one of `decide_gate`'s decisions, or a deferral (`defer_gate`,
+    /// #968), which answers nothing and is no decision to ask `decide_gate` for.
+    #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+    #[cfg_attr(test, derive(ts_rs::TS))]
+    #[serde(rename_all = "snake_case")]
+    pub enum DoneDecision {
+        Approve,
+        Discard,
+        Answer,
+        Defer,
+    }
+
+    impl From<GateDecision> for DoneDecision {
+        fn from(decision: GateDecision) -> Self {
+            match decision {
+                GateDecision::Approve => DoneDecision::Approve,
+                GateDecision::Discard => DoneDecision::Discard,
+                GateDecision::Answer => DoneDecision::Answer,
+            }
+        }
+    }
+
+    /// What `decide_gate` or `defer_gate` did. Only `written` and `partial` reached the tracker.
     #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
     #[cfg_attr(test, derive(ts_rs::TS))]
     #[serde(rename_all = "snake_case")]
@@ -929,17 +952,24 @@ mod decisions {
         Changed,
         /// The core refused it, or the tracker did not take it: nothing written.
         Failed,
+        /// Put off until the day ends (#968): the journal keeps it on this machine, and nothing goes to the tracker.
+        Deferred,
     }
 
-    /// A decision, as `decide_gate` answers it and as «Done today» lists it (the decisions' journal).
+    /// A decision or a deferral, as the core answers it and as «Done today» lists it (the decisions' journal).
     #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
     #[cfg_attr(test, derive(ts_rs::TS))]
     pub struct DoneView {
-        /// When, in UTC.
+        /// When, in UTC: a decision's outcome, or the owner's press for a deferral.
         pub at: String,
+        /// When the day it was made in ends on this machine, in UTC (#968): «Done today» lists it until then, and a
+        /// deferral lasts as long. The core computes it from `at`, and the journal does not keep it.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(test, ts(optional))]
+        pub until: Option<String>,
         pub number: u64,
         pub title: String,
-        pub decision: GateDecision,
+        pub decision: DoneDecision,
         pub option: Option<String>,
         pub outcome: DecidedOutcome,
         /// The status written; `null` when none was.
@@ -1370,6 +1400,7 @@ pub(crate) mod tests {
             IgnoredDueView::decl(&config),
             DoneView::decl(&config),
             GateDecision::decl(&config),
+            DoneDecision::decl(&config),
             DecidedOutcome::decl(&config),
             TaskDetailView::decl(&config),
             TaskRefView::decl(&config),

@@ -6,7 +6,9 @@
 //! close, so the note says what was shown and takes its name from the minute they opened (the reference's §7). The
 //! questions are the memo's pane of #477 with its decisions, the same in the brief and here: the note takes the answers
 //! from the decisions' journal, never from the webview, which sends only the numbers of the tasks it deferred or took to
-//! a chat, each checked against the queue. The note is written once, never over another one, and committed alone.
+//! a chat, each checked against the queue. The note is written once, never over another one, and committed alone. The
+//! queue is without the tasks answered just before the dailies opened, whose answer the read was too early to know, and
+//! comes with the deferrals of the day, those of before a restart too (#968).
 //! Nothing here takes a lock, opens a step or starts a worker (§6).
 
 use std::sync::{Arc, Mutex, PoisonError};
@@ -14,14 +16,13 @@ use std::sync::{Arc, Mutex, PoisonError};
 use jiff::Timestamp;
 use regia_core::Status;
 use regia_core::daily::{Applied, Choice};
-use regia_core::time::Zone;
 use regia_i18n::Catalog;
 use regia_runtime::daily::{Answer, CloseError, DailyRead, DossierSync, closing};
 use regia_runtime::{BriefError, config_message};
 use tauri::State;
 
-use crate::decide::{Decisions, Entry};
-use crate::ipc::{ClosedView, DailyView, DecidedOutcome, GateDecision, StatusView};
+use crate::decide::{Decisions, Entry, same_day};
+use crate::ipc::{ClosedView, DailyView, DecidedOutcome, DoneDecision, StatusView};
 use crate::settings::Store;
 
 /// The most numbers a list of `close_daily` may carry: more than any queue has.
@@ -95,14 +96,20 @@ impl Dailies {
 
     /// The dailies open, or read now when none are: those opened on an earlier day of this machine are read again, as
     /// today's. Two calls at once read once.
-    fn open(&self) -> Result<DailyView, BriefError> {
+    fn open(&self, decisions: &Decisions) -> Result<DailyView, BriefError> {
         let now = (self.now)();
         let mut open = self.open.lock().unwrap_or_else(PoisonError::into_inner);
+        let view = |read: &DailyRead| {
+            let mut view = DailyView::from(read);
+            view.brief.done_today = decisions.today(&read.brief);
+            view
+        };
         if let Some(read) = open.as_ref().filter(|read| same_day(read.opened, now)) {
-            return Ok(DailyView::from(read));
+            return Ok(view(read));
         }
-        let read = self.source.read(now)?;
-        let view = DailyView::from(&read);
+        let mut read = self.source.read(now)?;
+        decisions.settle(&mut read.brief, now);
+        let view = view(&read);
         *open = Some(read);
         Ok(view)
     }
@@ -122,7 +129,11 @@ impl Dailies {
             .ok_or_else(|| "the dailies are not open".to_owned())?;
         let deferred = numbers(deferred, read)?;
         let discussed = numbers(discussed, read)?;
-        let answers: Vec<Answer> = decisions.since(read.opened).iter().map(answer).collect();
+        let answers: Vec<Answer> = decisions
+            .since(read.opened)
+            .iter()
+            .filter_map(answer)
+            .collect();
         let note = closing(read, &answers, &deferred, &discussed);
         match self.source.write(&note.name, &note.text) {
             Ok(sync) => {
@@ -136,11 +147,6 @@ impl Dailies {
             Err(error) => Err(error.to_string()),
         }
     }
-}
-
-/// Whether two instants fall on the same day of this machine.
-fn same_day(a: Timestamp, b: Timestamp) -> bool {
-    Zone::System.local(a).date() == Zone::System.local(b).date()
 }
 
 /// The tasks of `list`, each one of the queue of `read`; any other is refused, and the whole list with it.
@@ -172,14 +178,16 @@ fn status(view: StatusView) -> Status {
     }
 }
 
-/// A line of the journal as the note says it: the choice, and what was written.
-fn answer(entry: &Entry) -> Answer {
+/// A line of the journal as the note says it: the choice, and what was written. A deferral is no answer (#968): the note
+/// has it from the queue.
+fn answer(entry: &Entry) -> Option<Answer> {
     let done = &entry.done;
     let choice = match (done.decision, &done.option) {
-        (GateDecision::Approve, _) => Choice::Approve,
-        (GateDecision::Discard, _) => Choice::Discard,
-        (GateDecision::Answer, Some(letter)) => Choice::Option(letter.clone()),
-        (GateDecision::Answer, None) => Choice::Words(entry.words.clone().unwrap_or_default()),
+        (DoneDecision::Approve, _) => Choice::Approve,
+        (DoneDecision::Discard, _) => Choice::Discard,
+        (DoneDecision::Answer, Some(letter)) => Choice::Option(letter.clone()),
+        (DoneDecision::Answer, None) => Choice::Words(entry.words.clone().unwrap_or_default()),
+        (DoneDecision::Defer, _) => return None,
     };
     let reason = || done.reason.clone().unwrap_or_default();
     let applied = match done.outcome {
@@ -194,12 +202,13 @@ fn answer(entry: &Entry) -> Answer {
         DecidedOutcome::Declined => Applied::Declined,
         DecidedOutcome::Changed => Applied::Changed,
         DecidedOutcome::Failed => Applied::Failed { reason: reason() },
+        DecidedOutcome::Deferred => return None,
     };
-    Answer {
+    Some(Answer {
         number: done.number,
         choice,
         applied,
-    }
+    })
 }
 
 /// An error of the tracker's configuration in the catalog's words and the app's language, as the brief says it; any
@@ -215,9 +224,12 @@ fn said(error: BriefError, store: &Store) -> String {
 #[tauri::command(async)]
 pub fn get_daily(
     dailies: State<'_, Dailies>,
+    decisions: State<'_, Decisions>,
     store: State<'_, Store>,
 ) -> Result<DailyView, String> {
-    dailies.open().map_err(|error| said(error, &store))
+    dailies
+        .open(&decisions)
+        .map_err(|error| said(error, &store))
 }
 
 /// Closes the dailies open with their note (threat model §3.4): `deferred` and `discussed` are the numbers of the tasks
