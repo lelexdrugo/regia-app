@@ -14,6 +14,8 @@
 //! - #576/V9 (#765): with a step of the app stopped by the usage limit, past its hour, a live round sends it the resume's
 //!   message through the fake `orca`; a shadow round of the same state sends nothing, and no registry is left with the
 //!   attempt being sent.
+//! - #769: the line of a round that starts nothing, by `--shadow` or by `--launcher fake`, ends by saying so; a live
+//!   round's does not.
 
 use std::collections::BTreeMap;
 use std::fs;
@@ -582,6 +584,25 @@ fn a_round_s_line_in_italian() {
 const APP_SESSION: &str = "s-passo";
 const APP_CHAT: &str = "claude_shadow_1";
 
+/// The end of a round's line in a run that starts nothing (#769), in each language.
+const DRY_RUN: [(&str, &str); 2] = [
+    ("en", "[dry run: nothing was launched, resumed or sent]"),
+    (
+        "it",
+        "[a secco: niente è stato lanciato, ripreso o inviato]",
+    ),
+];
+
+/// The line of the run's only round, among what the command printed.
+fn round_line(out: &str) -> &str {
+    let lines: Vec<&str> = out
+        .lines()
+        .filter(|line| line.starts_with("round 1 ") || line.starts_with("giro 1 "))
+        .collect();
+    assert_eq!(lines.len(), 1, "{out}");
+    lines[0]
+}
+
 /// The registry of the steps in a state folder, by key: the controller's cursor `passi`.
 fn registry(folder: &Path) -> Map<String, Value> {
     let doc = Store::at(folder)
@@ -768,6 +789,47 @@ fn a_live_round_sends_the_resume_s_message_to_a_stopped_step_of_the_app() {
         )),
         "the summary names the message: {out}"
     );
+    assert!(
+        round_line(&out).ends_with("(passo: inviato)]"),
+        "a live round's line ends as the prototype's: {out}"
+    );
+    for (_, dry_run) in DRY_RUN {
+        assert!(!out.contains(dry_run), "not a dry run: {out}");
+    }
+}
+
+/// #769: the same state in a round of `--launcher fake` on the live folder. No message reaches the fake `orca`, and the
+/// round's line, whose parts read as a live round's, ends by saying that nothing went. The live registry keeps the
+/// attempt as sent, without the app's id: the difference `docs/contract/commands.md` declares.
+#[test]
+fn a_fake_launcher_s_round_says_that_nothing_was_sent() {
+    for (language, dry_run) in DRY_RUN {
+        let fixture = Fixture::new(&format!("nudge-fake-{language}"));
+        let key = fixture.stopped_app_step();
+        fixture.without_the_live_controller();
+        let run = fixture.command(
+            &["controller", "run", "--once", "--launcher", "fake"],
+            language,
+        );
+        assert_eq!(run.code, Some(0), "{}\n{}", stdout(&run), stderr(&run));
+        assert_eq!(fixture.orca_sends(), 0, "no message: the resume is dry");
+        assert_eq!(fixture.orca_calls_besides_the_reads(), Vec::<String>::new());
+        assert!(!fixture.beat.exists());
+        let record = &registry(&fixture.live)[&key];
+        assert_eq!(outcomes(record), [json!("inviato")], "{record}");
+        assert_eq!(
+            record["nudge"][0].get("messaggio"),
+            Some(&Value::Null),
+            "no id of a message: {record}"
+        );
+        let out = stdout(&run);
+        let line = round_line(&out);
+        assert!(
+            line.contains(&format!("{APP_SESSION} (passo: inviato)]")),
+            "the parts of the line stay: {out}"
+        );
+        assert!(line.ends_with(dry_run), "{out}");
+    }
 }
 
 /// Change 2 of #765 (#576/V9): the same state in a shadow round. The shadow decides as the live controller would, so
@@ -818,4 +880,6 @@ fn a_shadow_round_sends_no_resume_message_to_a_stopped_step_of_the_app() {
         (json!(APP_SESSION), json!("passo")),
         "{line}"
     );
+    let out = stdout(&run);
+    assert!(round_line(&out).ends_with(DRY_RUN[0].1), "{out}");
 }

@@ -14,6 +14,8 @@ controller-wake-ok = ok
 controller-wake-failed = fallita ({ $error })
 controller-wake-renewed = , token rinnovato
 controller-after-suspension = (risveglio)
+# The end of a round's line in a run that starts nothing, --shadow or --launcher fake (#769).
+controller-dry-run = [a secco: niente è stato lanciato, ripreso o inviato]
 # "<allarme> <dal><ferma> <motivo>".
 controller-budget-alarm = ATTENZIONE: budget di Claude sconosciuto da { $rounds } giri
 controller-budget-since = (dal { $since })
