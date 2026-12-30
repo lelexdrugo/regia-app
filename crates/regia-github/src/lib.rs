@@ -30,7 +30,9 @@ use regia_exec::{ExecError, Limits, Output, Pin, Program};
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
 
-/// The list of issues; `{STATES}` is the filter on their state, empty for every state.
+/// The list of issues, each whole: its labels, and every field of its Project items, so that the status is found by its
+/// field's id whatever the field is called. Nine points a page: it is the rule, and the read only falls back on it
+/// (`read`). `{STATES}` is the filter on their state, empty for every state.
 const ISSUES_QUERY: &str = r#"query($o:String!,$r:String!,$after:String){repository(owner:$o,name:$r){
   issues(first:100,after:$after,{STATES}orderBy:{field:CREATED_AT,direction:ASC}){
     pageInfo{hasNextPage endCursor}
@@ -42,11 +44,42 @@ const ISSUES_QUERY: &str = r#"query($o:String!,$r:String!,$after:String){reposit
       projectItems(first:5){nodes{project{id} fieldValues(first:50){nodes{... on ProjectV2ItemFieldSingleSelectValue{optionId name field{... on ProjectV2SingleSelectField{id name}}}}}}}
     }}}}"#;
 
-/// Where the pages of the list end, and nothing else: the walk that gives the full pages their cursors
-/// (`read`). It has the arguments of the list, so the same pages end at the same cursors.
+/// The page of the list as the read asks for it (`read`), for three points. GitHub charges a query by the lists nested in
+/// it, each once for every node it can hang from, a point for a hundred: one list an issue is a point a page, and the
+/// fields of five items an issue, read as a list, are five. So the two fields that mean something are asked by name,
+/// `{FIELD}` being the one that mirrors the project label, each with its id, by which the status is still told; the
+/// labels come with the walk ([`ENDS_QUERY`]); and a hundred sub-issues or blockers cost what twenty do, and spare the
+/// calls that read the rest.
+const PAGE_QUERY: &str = r#"query($o:String!,$r:String!,$after:String){repository(owner:$o,name:$r){
+  issues(first:100,after:$after,{STATES}orderBy:{field:CREATED_AT,direction:ASC}){
+    pageInfo{hasNextPage endCursor}
+    nodes{number title state stateReason body url updatedAt createdAt closedAt
+      parent{number}
+      subIssues(first:100){totalCount nodes{number state}}
+      blockedBy(first:100){totalCount nodes{number state}}
+      projectItems(first:5){nodes{project{id}
+        status:fieldValueByName(name:"Status"){... on ProjectV2ItemFieldSingleSelectValue{optionId name field{... on ProjectV2SingleSelectField{id name}}}}
+        mirror:fieldValueByName(name:{FIELD}){... on ProjectV2ItemFieldSingleSelectValue{optionId name field{... on ProjectV2SingleSelectField{id name}}}}}}
+    }}}}"#;
+
+/// Where the pages of the list end, and the labels of their issues: the walk that gives the pages their cursors (`read`).
+/// It has the arguments of the list, so the same pages end at the same cursors. A call costs a point even when it reads
+/// no list, and one list an issue is still a point: the labels, the quickest of the four to read, are here for nothing.
 const ENDS_QUERY: &str = r#"query($o:String!,$r:String!,$after:String){repository(owner:$o,name:$r){
   issues(first:100,after:$after,{STATES}orderBy:{field:CREATED_AT,direction:ASC}){
-    pageInfo{hasNextPage endCursor}}}}"#;
+    pageInfo{hasNextPage endCursor} nodes{number updatedAt labels(first:20){nodes{name}}}}}}"#;
+
+/// One issue as the list has it, whole, for a point: what `task show` asks for, without the list.
+const ISSUE_QUERY: &str = r#"query($o:String!,$r:String!,$n:Int!){repository(owner:$o,name:$r){issue(number:$n){
+  number title state stateReason body url updatedAt createdAt closedAt
+  labels(first:20){nodes{name}}
+  parent{number}
+  subIssues(first:100){totalCount nodes{number state}}
+  blockedBy(first:100){totalCount nodes{number state}}
+  projectItems(first:5){nodes{project{id} fieldValues(first:50){nodes{... on ProjectV2ItemFieldSingleSelectValue{optionId name field{... on ProjectV2SingleSelectField{id name}}}}}}}}}}"#;
+
+/// What GitHub says of a number no issue has; `gh` prints it and ends with an error.
+const NO_SUCH_ISSUE: &str = "Could not resolve to an Issue with the number of";
 
 const BLOCKERS_QUERY: &str = r#"query($o:String!,$r:String!,$n:Int!,$after:String){repository(owner:$o,name:$r){issue(number:$n){
   blockedBy(first:100,after:$after){pageInfo{hasNextPage endCursor} nodes{number state}}}}}"#;
@@ -346,9 +379,26 @@ impl read::Wire for GhTracker {
         Ok(data.repository.issues)
     }
 
-    fn list_ends(&self, states: &str, after: Option<&str>) -> Result<PageInfo, TrackerError> {
+    fn page(&self, states: &str, after: Option<&str>) -> Result<IssueConnection, TrackerError> {
+        let mirror = init::literal(&regia_core::project_field_name());
+        let query = PAGE_QUERY
+            .replace("{STATES}", states)
+            .replace("{FIELD}", &mirror);
+        let data: IssuesData = self.graphql(&query, None, after)?;
+        Ok(data.repository.issues)
+    }
+
+    fn list_ends(&self, states: &str, after: Option<&str>) -> Result<EndsConnection, TrackerError> {
         let data: EndsData = self.graphql(&ENDS_QUERY.replace("{STATES}", states), None, after)?;
-        Ok(data.repository.issues.page_info)
+        Ok(data.repository.issues)
+    }
+
+    fn issue(&self, number: u64) -> Result<Option<IssueNode>, TrackerError> {
+        // A number GraphQL's `Int` does not hold is no issue's, and GitHub would refuse the request.
+        if i32::try_from(number).is_err() {
+            return Ok(None);
+        }
+        issue_of(self.graphql(ISSUE_QUERY, Some(number), None))
     }
 
     fn connection(
@@ -366,15 +416,39 @@ impl read::Wire for GhTracker {
     }
 }
 
+/// The issue of an answer to [`ISSUE_QUERY`]: none when the tracker has no issue of that number, which `gh` reports as a
+/// failure. Any other failure stays one, a repo that is not there too.
+fn issue_of(answer: Result<IssueData, TrackerError>) -> Result<Option<IssueNode>, TrackerError> {
+    match answer {
+        Ok(data) => Ok(data.repository.issue),
+        Err(TrackerError::Unavailable(said)) if said.contains(NO_SUCH_ISSUE) => Ok(None),
+        Err(error) => Err(error),
+    }
+}
+
 impl GhTracker {
     /// The issues `states` lets through, in tracker order, each with its blockers and sub-issues read in
     /// full where the list cuts them.
     fn issues(&self, states: &str) -> Result<Vec<RawIssue>, TrackerError> {
-        let project = read::Project {
+        read::issues(self, &self.project(), states)
+    }
+
+    /// Issue `number`, open or closed, as [`all_issues`](Tracker::all_issues) has it, read alone: a point, where the list
+    /// of every issue is dozens. `None` if the tracker has no such issue.
+    ///
+    /// # Errors
+    ///
+    /// When the tracker does not answer, or not as the query asks; and, for an issue of the Project without a status, when
+    /// no issue of the tracker has one, as the list says it.
+    pub fn issue_alone(&self, number: u64) -> Result<Option<RawIssue>, TrackerError> {
+        read::issue(self, &self.project(), number)
+    }
+
+    fn project(&self) -> read::Project<'_> {
+        read::Project {
             id: &self.project_id,
             status_field_id: &self.status_field_id,
-        };
-        read::issues(self, &project, states)
+        }
     }
 }
 
@@ -609,7 +683,7 @@ struct EditedIssue {
     last_edited_at: Option<String>,
 }
 
-/// The answer of the walk that only reads where the pages end.
+/// The answer of the walk, which reads where the pages end and the labels of their issues.
 #[derive(Deserialize)]
 struct EndsData {
     repository: EndsRepository,
@@ -624,6 +698,27 @@ struct EndsRepository {
 struct EndsConnection {
     #[serde(rename = "pageInfo")]
     page_info: PageInfo,
+    nodes: Vec<EndsNode>,
+}
+
+/// An issue as the walk reads it: its labels, and when it was last updated, which says whether they are still those of the
+/// issue its page read.
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct EndsNode {
+    number: u64,
+    updated_at: String,
+    labels: Nodes<LabelNode>,
+}
+
+#[derive(Deserialize)]
+struct IssueData {
+    repository: IssueRepository,
+}
+
+#[derive(Deserialize)]
+struct IssueRepository {
+    issue: Option<IssueNode>,
 }
 
 #[derive(Deserialize)]
@@ -663,7 +758,8 @@ struct IssueNode {
     updated_at: String,
     created_at: Option<String>,
     closed_at: Option<String>,
-    labels: Nodes<LabelNode>,
+    /// `None` in a page read without them: the walk has them.
+    labels: Option<Nodes<LabelNode>>,
     parent: Option<NumberNode>,
     sub_issues: CountedList,
     blocked_by: CountedList,
@@ -703,7 +799,21 @@ struct CountedList {
 #[serde(rename_all = "camelCase")]
 struct ProjectItem {
     project: ProjectRef,
-    field_values: Nodes<FieldValue>,
+    /// Every field of the item, when the query reads them as a list; else the two it asks by name.
+    field_values: Option<Nodes<FieldValue>>,
+    status: Option<FieldValue>,
+    mirror: Option<FieldValue>,
+}
+
+impl ProjectItem {
+    fn values(self) -> impl Iterator<Item = FieldValue> {
+        let listed = self.field_values.map(|values| values.nodes);
+        listed
+            .unwrap_or_default()
+            .into_iter()
+            .chain(self.status)
+            .chain(self.mirror)
+    }
 }
 
 #[derive(Deserialize)]
@@ -1006,7 +1116,82 @@ mod tests {
     /// `TestTaskListJson.test_la_query_chiede_createdAt_e_closedAt` of the dossier: the list reads both dates.
     #[test]
     fn the_list_asks_for_the_dates_of_creation_and_closing() {
-        assert!(ISSUES_QUERY.contains("createdAt closedAt"));
+        for query in [ISSUES_QUERY, PAGE_QUERY, ISSUE_QUERY] {
+            assert!(query.contains("createdAt closedAt"));
+        }
+    }
+
+    /// The points of `query` by the rule GitHub publishes: a request for each list, once for every node it can hang from,
+    /// a point for a hundred requests, rounded, and a point at least.
+    fn points(query: &str) -> u64 {
+        let (mut parents, mut requests) = (vec![1], 0);
+        let (mut listed, mut arguments) = (None, 0);
+        for (at, c) in query.char_indices() {
+            match c {
+                '(' => arguments += 1,
+                ')' => arguments -= 1,
+                '{' if arguments == 0 => {
+                    let nodes = parents.last().copied().unwrap_or(1);
+                    requests += listed.map_or(0, |_| nodes);
+                    parents.push(nodes * listed.take().unwrap_or(1));
+                }
+                '}' if arguments == 0 => drop(parents.pop()),
+                _ if arguments > 0 => {
+                    if let Some(rest) = query[at..].strip_prefix("first:") {
+                        let digits = rest.find(|c: char| !c.is_ascii_digit()).unwrap_or(0);
+                        listed = rest[..digits].parse::<u64>().ok();
+                    }
+                }
+                _ => {}
+            }
+        }
+        ((requests + 50) / 100).max(1)
+    }
+
+    /// #978: the hour's points are one budget for every agent of the machine, so a list nested in the wrong place is a
+    /// defect. A page of the list and the walk's step for it cost the four points of the prototype's page, an issue
+    /// alone one. The numbers are those GitHub gives (`rateLimit(dryRun:true){cost}`), the whole page's nine too.
+    #[test]
+    fn the_reads_cost_no_more_points_than_the_prototype_s() {
+        assert_eq!(points(ISSUES_QUERY), 9, "the page whole, the rule");
+        assert_eq!((points(PAGE_QUERY), points(ENDS_QUERY)), (3, 1));
+        for query in [
+            ISSUE_QUERY,
+            COMMENTS_QUERY,
+            EDITED_QUERY,
+            BLOCKERS_QUERY,
+            SUB_ISSUES_QUERY,
+        ] {
+            assert_eq!(points(query), 1, "{query}");
+        }
+    }
+
+    /// A number no issue has: `gh` ends with an error and GitHub's words, and it is no such issue, not a tracker that
+    /// does not answer. A repo that is not there stays an error, and so does any other failure.
+    #[test]
+    fn a_number_with_no_issue_is_none_and_a_missing_repo_an_error() {
+        let ended = |said: &str| {
+            issue_of(
+                envelope_of(&reply(false, r#"{"data":{"repository":null}}"#, said))
+                    .and_then(GhTracker::data_of),
+            )
+        };
+        assert!(matches!(
+            ended("gh: Could not resolve to an Issue with the number of 9.\n"),
+            Ok(None)
+        ));
+        for said in [
+            "gh: Could not resolve to a Repository with the name 'a/b'.\n",
+            "gh: API rate limit already exceeded\n",
+        ] {
+            assert!(matches!(ended(said), Err(TrackerError::Unavailable(_))));
+        }
+        // A number GraphQL cannot hold is asked of nobody: this tracker has no `gh`, and would fail.
+        assert!(matches!(
+            tracker(1).issue_alone(u64::from(u32::MAX)),
+            Ok(None)
+        ));
+        assert!(tracker(1).issue_alone(9).is_err());
     }
 
     /// `TestTaskListJson.test_normalize_senza_i_campi_nuovi_non_si_rompe`: a node without the two dates reads,

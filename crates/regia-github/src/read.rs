@@ -1,44 +1,65 @@
-//! Reading the issue list, with its calls in parallel (#572).
+//! Reading the issue list, with its calls in parallel (#572) and for few of GitHub's points (#978).
 //!
-//! Every call to GitHub is a process of `gh`, and the list is read through three kinds of them: a page of
-//! the list in full (100 issues, with their sub-issues, blockers and Project items: 2 to 4 seconds on the
-//! server), a page of only where it ends (under a second), and the rest of an issue's sub-issues or
-//! blockers when the list cut them. Read one after the other, they were the whole of the time the brief
-//! waited for the tracker. Two things let them overlap without changing what is read:
+//! Every call to GitHub is a process of `gh`, and spends points of an hour's budget that everything on the machine
+//! shares. A query costs a point for every hundred lists nested in it, however long they are, and a point at least. The
+//! list is read through four kinds of calls:
+//!
+//! - the **walk**: where a page of the list ends, with the labels of its hundred issues, which cost nothing there. A
+//!   point, under a second on the server;
+//! - a **page**: the same issues with all the rest, the sub-issues, the blockers and the Project items. Three points, 2 to
+//!   4 seconds on the server;
+//! - the rest of an issue's sub-issues or blockers, when its page cut them. A point;
+//! - a page **whole**, labels and every field of every item included. Nine points: it is the rule, and it is read only
+//!   where the others cannot tell.
+//!
+//! Read one after the other, the pages were the whole of the time the brief waited for the tracker. Two things let
+//! them overlap without changing what is read:
 //!
 //! - A cursor of the list is a position (`createdAt` and the id of the issue it follows), so the cursors of
-//!   all the pages can be had by walking the list without its nodes, while the full pages are read from
-//!   them, each as soon as its cursor is known.
+//!   all the pages can be had by the walk, while the pages are read from them, each as soon as its cursor is known.
 //! - The rest of an issue's sub-issues, and of its blockers, each read after the page the issue came from,
 //!   do not depend on any other issue.
 //!
 //! The result is assembled in the order of the pages and of the nodes, never in the order the calls end.
 //! The parallel read is only an acceleration of the sequential one, which stays the rule: where the two
-//! could differ, because the tracker moved between the calls, the sequential read is what answers.
+//! could differ, because the tracker moved between the calls, the sequential read is what answers. In the same way a page
+//! gives way to the page whole where an issue changed after the walk read its labels, or where no item of the page has a
+//! status by the field's name: the field may have another name, and only its id says which it is.
+//!
+//! One issue is read alone ([`issue`]), as the list has it.
 
 use std::thread;
 
 use regia_core::{IssueState, RawIssue, TrackerError};
 
-use super::{IssueConnection, IssueNode, PageInfo, PagedConnection, ProjectItem};
+use super::{
+    EndsConnection, EndsNode, IssueConnection, IssueNode, LabelNode, Nodes, PageInfo,
+    PagedConnection, ProjectItem,
+};
 
 /// Which of an issue's connections is read page by page.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Connection {
-    /// The list query reads the first 20 `blockedBy`.
+    /// A page reads the first hundred `blockedBy`, and the first 20 when it is read whole.
     Blockers,
-    /// The list query reads the first 50 sub-issues.
+    /// A page reads the first hundred sub-issues, and the first 50 when it is read whole.
     SubIssues,
 }
 
 /// The calls a read of the list makes. `GhTracker` makes them with `gh`; a test makes them with a
 /// tracker it holds, to answer in any order.
 pub(crate) trait Wire: Sync {
-    /// A page of the list in full; `after` is the cursor the previous page ended at.
+    /// A page of the list whole; `after` is the cursor the previous page ended at.
     fn list(&self, states: &str, after: Option<&str>) -> Result<IssueConnection, TrackerError>;
 
-    /// Where the page after `after` ends, and whether another follows, without its issues.
-    fn list_ends(&self, states: &str, after: Option<&str>) -> Result<PageInfo, TrackerError>;
+    /// The same page without the labels, and with the fields of its items asked by name.
+    fn page(&self, states: &str, after: Option<&str>) -> Result<IssueConnection, TrackerError>;
+
+    /// The walk: where the page after `after` ends, whether another follows, and the labels of its issues.
+    fn list_ends(&self, states: &str, after: Option<&str>) -> Result<EndsConnection, TrackerError>;
+
+    /// One issue whole, by its number; `None` if the tracker has no such issue.
+    fn issue(&self, number: u64) -> Result<Option<IssueNode>, TrackerError>;
 
     /// A page of an issue's blockers or sub-issues.
     fn connection(
@@ -69,6 +90,37 @@ pub(crate) fn issues<W: Wire>(
     add_children_and_check(project, read)
 }
 
+/// Issue `number`, in any state, as the list of every issue has it, read alone; `None` if the tracker has no such issue.
+///
+/// Two answers depend on more than the issue, and are given as the list gives them. An issue of the Project without a
+/// status can be a config that names another field: a page of the list says which, by one status found there. And where
+/// the rest of its sub-issues or blockers cannot be read, the list still has the children that name it as their parent.
+pub(crate) fn issue<W: Wire>(
+    wire: &W,
+    project: &Project,
+    number: u64,
+) -> Result<Option<RawIssue>, TrackerError> {
+    let Some(node) = wire.issue(number)? else {
+        return Ok(None);
+    };
+    let sub_issues_total = node.sub_issues.total_count;
+    let mut items_seen = 0;
+    let mut issue = to_raw(project, node, &mut items_seen);
+    complete(wire, &mut issue, sub_issues_total);
+    let doubtful = items_seen > 0 && issue.status_option_id.is_none();
+    if needs_completing(&issue, sub_issues_total)
+        || doubtful && !has_a_status(&segment(wire, project, "", None, false)?.read.issues)
+    {
+        let mut every = issues(wire, project, "")?.into_iter();
+        return Ok(every.find(|issue| issue.number == number));
+    }
+    Ok(Some(issue))
+}
+
+fn has_a_status(issues: &[RawIssue]) -> bool {
+    issues.iter().any(|issue| issue.status_option_id.is_some())
+}
+
 /// What a read of the list found, before the rules that need all of it.
 pub(crate) struct Read {
     pub issues: Vec<RawIssue>,
@@ -84,7 +136,7 @@ fn add_children_and_check(project: &Project, read: Read) -> Result<Vec<RawIssue>
     regia_core::add_children_from_parents(&mut issues);
     // Every task in the Project without a status means the config is wrong, not that the plan is
     // empty: reporting that as an empty brief would be a false all-clear.
-    if items_seen > 0 && issues.iter().all(|issue| issue.status_option_id.is_none()) {
+    if items_seen > 0 && !has_a_status(&issues) {
         return Err(TrackerError::BadResponse(format!(
             "none of the {items_seen} items in the Project has a value for status field {}: check tracker.json",
             project.status_field_id
@@ -123,6 +175,8 @@ pub(crate) fn sequential<W: Wire>(
 struct Segment {
     read: Read,
     ends: PageInfo,
+    /// It was read whole, its labels too; else the walk has them.
+    whole: bool,
 }
 
 /// The parallel read, or `None` where it cannot be trusted to stand for the sequential one: the walk
@@ -136,20 +190,21 @@ fn in_parallel<W: Wire>(
 ) -> Result<Option<Read>, TrackerError> {
     let segments = thread::scope(|scope| {
         // The page without a cursor starts at once, with the walk.
-        let mut pages = vec![scope.spawn(|| segment(wire, project, states, None))];
+        let mut pages = vec![scope.spawn(|| segment(wire, project, states, None, false))];
         let mut walk = Vec::new();
         let mut after: Option<String> = None;
         loop {
-            let Ok(ends) = wire.list_ends(states, after.as_deref()) else {
+            let Ok(walked) = wire.list_ends(states, after.as_deref()) else {
                 return None;
             };
+            let ends = &walked.page_info;
             let next = ends.has_next_page.then(|| ends.end_cursor.clone());
-            walk.push(ends);
+            walk.push((after, walked));
             let Some(next) = next else { break };
             // A page that is said to follow and has no cursor is a response that does not read.
             let cursor = next?;
             after = Some(cursor.clone());
-            pages.push(scope.spawn(move || segment(wire, project, states, Some(cursor))));
+            pages.push(scope.spawn(move || segment(wire, project, states, Some(&cursor), false)));
         }
         // The pages are taken in their order, which is not the order they end in.
         let pages: Vec<_> = pages
@@ -170,26 +225,54 @@ fn in_parallel<W: Wire>(
         || segments
             .iter()
             .zip(&walk)
-            .any(|(segment, ends)| segment.ends != *ends)
+            .any(|(segment, (_, walked))| segment.ends != walked.page_info)
     {
         return Ok(None);
     }
     let mut issues = Vec::new();
     let mut items_seen = 0;
-    for segment in segments {
-        items_seen += segment.read.items_seen;
-        issues.extend(segment.read.issues);
+    for (mut page, (after, walked)) in segments.into_iter().zip(walk) {
+        if !page.whole && !label(&mut page.read.issues, walked.nodes) {
+            page = segment(wire, project, states, after.as_deref(), true)?;
+            if page.ends != walked.page_info {
+                return Ok(None);
+            }
+        }
+        items_seen += page.read.items_seen;
+        issues.extend(page.read.issues);
     }
     Ok(Some(Read { issues, items_seen }))
 }
 
+/// Gives the issues of a page the labels the walk read, and says whether it could: not when an issue came, left or was
+/// updated between the two calls, since its labels could be others by then.
+fn label(issues: &mut [RawIssue], walked: Vec<EndsNode>) -> bool {
+    let same = issues.len() == walked.len()
+        && issues.iter().zip(&walked).all(|(issue, walked)| {
+            issue.number == walked.number && issue.updated_at == walked.updated_at
+        });
+    if same {
+        for (issue, walked) in issues.iter_mut().zip(walked) {
+            issue.labels = names(walked.labels);
+        }
+    }
+    same
+}
+
+/// The page of the list after `after`, its issues completed; `whole`, by the page that is the rule. A page with items of
+/// the Project and no status on any of them is read whole too: the status field may not have the name it was asked by.
 fn segment<W: Wire>(
     wire: &W,
     project: &Project,
     states: &str,
-    after: Option<String>,
+    after: Option<&str>,
+    whole: bool,
 ) -> Result<Segment, TrackerError> {
-    let connection = wire.list(states, after.as_deref())?;
+    let connection = if whole {
+        wire.list(states, after)?
+    } else {
+        wire.page(states, after)?
+    };
     let mut items_seen = 0;
     let mut pending: Vec<(RawIssue, u64)> = connection
         .nodes
@@ -199,6 +282,10 @@ fn segment<W: Wire>(
             (to_raw(project, node, &mut items_seen), sub_issues_total)
         })
         .collect();
+    let mut statuses = pending.iter().map(|(raw, _)| &raw.status_option_id);
+    if !whole && items_seen > 0 && statuses.all(Option::is_none) {
+        return segment(wire, project, states, after, true);
+    }
     // Each issue completes on its own, as soon as the page is here; the issues stay where they are.
     thread::scope(|scope| {
         for (raw, sub_issues_total) in &mut pending {
@@ -211,6 +298,7 @@ fn segment<W: Wire>(
     Ok(Segment {
         read: Read { issues, items_seen },
         ends: connection.page_info,
+        whole,
     })
 }
 
@@ -219,7 +307,7 @@ fn needs_completing(issue: &RawIssue, sub_issues_total: u64) -> bool {
         || sub_issues_total > issue.sub_issues.len() as u64
 }
 
-/// The list query reads the first 20 `blockedBy` and the first 50 sub-issues. Issues above the limits read
+/// A query reads the first `blockedBy` and the first sub-issues of an issue. Issues above the limits read
 /// the rest here, blockers first. If a page fails the total stays above what was read, and the rules treat
 /// the task as incomplete; the open children in the list still reach their parent
 /// (`add_children_from_parents`).
@@ -281,10 +369,7 @@ fn to_raw(project: &Project, node: IssueNode, items_seen: &mut u64) -> RawIssue 
         .filter(|item| item.project.id == project.id)
         .collect();
     *items_seen += items.len() as u64;
-    let values: Vec<_> = items
-        .into_iter()
-        .flat_map(|item| item.field_values.nodes)
-        .collect();
+    let values: Vec<_> = items.into_iter().flat_map(ProjectItem::values).collect();
     let status_option_id = values
         .iter()
         .filter(|value| {
@@ -309,12 +394,7 @@ fn to_raw(project: &Project, node: IssueNode, items_seen: &mut u64) -> RawIssue 
         updated_at: node.updated_at,
         created_at: node.created_at,
         closed_at: node.closed_at,
-        labels: node
-            .labels
-            .nodes
-            .into_iter()
-            .map(|label| label.name)
-            .collect(),
+        labels: node.labels.map(names).unwrap_or_default(),
         parent: node.parent.map(|parent| parent.number),
         sub_issues: node
             .sub_issues
@@ -332,6 +412,10 @@ fn to_raw(project: &Project, node: IssueNode, items_seen: &mut u64) -> RawIssue 
         status_option_id,
         field_values,
     }
+}
+
+fn names(labels: Nodes<LabelNode>) -> Vec<String> {
+    labels.nodes.into_iter().map(|label| label.name).collect()
 }
 
 #[cfg(test)]
@@ -365,6 +449,12 @@ mod tests {
         failing_page: Option<usize>,
         /// The issue whose sub-issues fail after their second page.
         failing_sub_issues_of: Option<u64>,
+        /// The issue updated after the walk read its labels, which are others by then.
+        updated: Option<u64>,
+        /// The status field has another name than the one a page asks for.
+        renamed: bool,
+        /// The issue that has no status.
+        no_status_of: Option<u64>,
         delay: Duration,
         log: Mutex<Vec<String>>,
     }
@@ -379,6 +469,9 @@ mod tests {
                 blockers_of: None,
                 failing_page: None,
                 failing_sub_issues_of: None,
+                updated: None,
+                renamed: false,
+                no_status_of: None,
                 delay: Duration::from_millis(25),
                 log: Mutex::new(Vec::new()),
             }
@@ -430,15 +523,56 @@ mod tests {
                     .collect();
                 json!({"totalCount": total, "nodes": nodes})
             };
+            let values = if self.no_status_of == Some(number) {
+                json!([])
+            } else {
+                json!([{"optionId": format!("option-{number}"), "name": "Todo", "field": {"id": STATUS_FIELD, "name": "Status"}}])
+            };
             json!({
                 "number": number, "title": format!("task {number}"), "state": "OPEN", "stateReason": null,
                 "body": "", "url": format!("u/{number}"), "updatedAt": "d", "createdAt": null, "closedAt": null,
-                "labels": {"nodes": [{"name": "l"}]}, "parent": null,
+                "labels": {"nodes": [{"name": format!("label-{number}")}]}, "parent": null,
                 "subIssues": cut(self.sub_issues_of, 2), "blockedBy": cut(self.blockers_of, 1),
-                "projectItems": {"nodes": [{"project": {"id": "project"}, "fieldValues": {"nodes": [
-                    {"optionId": format!("option-{number}"), "name": "Todo", "field": {"id": STATUS_FIELD, "name": "Status"}}
-                ]}}]},
+                "projectItems": {"nodes": [{"project": {"id": "project"}, "fieldValues": {"nodes": values}}]},
             })
+        }
+
+        /// The issue as a page has it: no labels, and the status by its field's name.
+        fn light(&self, number: u64) -> Value {
+            let mut node = self.node(number);
+            node.as_object_mut().unwrap().remove("labels");
+            let item = &mut node["projectItems"]["nodes"][0];
+            let status = item["fieldValues"]["nodes"]
+                .get_mut(0)
+                .map_or(Value::Null, Value::take);
+            item.as_object_mut().unwrap().remove("fieldValues");
+            item["status"] = if self.renamed { Value::Null } else { status };
+            node
+        }
+
+        /// A page of the list, whole or not, logged as `kind`.
+        fn answer(
+            &self,
+            kind: &str,
+            after: Option<&str>,
+            node: impl Fn(u64) -> Value,
+        ) -> Result<IssueConnection, TrackerError> {
+            let start = Self::start(after);
+            let index = start / self.page;
+            self.note(format!("{kind} {index}"));
+            // The first pages are the slowest, the last the quickest.
+            thread::sleep(self.delay * (self.pages() - index) as u32);
+            if self.failing_page == Some(index) {
+                return Err(TrackerError::Unavailable(format!("page {index}")));
+            }
+            let end = (start + self.page).min(self.issues);
+            let nodes: Vec<Value> = (start..end).map(|n| node(n as u64 + 1)).collect();
+            let page_info = self.ends(start, self.page);
+            Ok(serde_json::from_value(json!({
+                "pageInfo": {"hasNextPage": page_info.has_next_page, "endCursor": page_info.end_cursor},
+                "nodes": nodes,
+            }))
+            .expect("a page"))
         }
 
         fn ends(&self, start: usize, size: usize) -> PageInfo {
@@ -456,29 +590,46 @@ mod tests {
             _states: &str,
             after: Option<&str>,
         ) -> Result<IssueConnection, TrackerError> {
-            let start = Self::start(after);
-            let index = start / self.page;
-            self.note(format!("list {index}"));
-            // The first pages are the slowest, the last the quickest.
-            thread::sleep(self.delay * (self.pages() - index) as u32);
-            if self.failing_page == Some(index) {
-                return Err(TrackerError::Unavailable(format!("page {index}")));
-            }
-            let end = (start + self.page).min(self.issues);
-            let nodes: Vec<Value> = (start..end).map(|n| self.node(n as u64 + 1)).collect();
-            let page_info = self.ends(start, self.page);
-            Ok(serde_json::from_value(json!({
-                "pageInfo": {"hasNextPage": page_info.has_next_page, "endCursor": page_info.end_cursor},
-                "nodes": nodes,
-            }))
-            .expect("a page"))
+            self.answer("list", after, |number| self.node(number))
         }
 
-        fn list_ends(&self, _states: &str, after: Option<&str>) -> Result<PageInfo, TrackerError> {
+        fn page(
+            &self,
+            _states: &str,
+            after: Option<&str>,
+        ) -> Result<IssueConnection, TrackerError> {
+            self.answer("page", after, |number| self.light(number))
+        }
+
+        fn list_ends(
+            &self,
+            _states: &str,
+            after: Option<&str>,
+        ) -> Result<EndsConnection, TrackerError> {
             let start = Self::start(after);
             self.note(format!("ends {}", start / self.walk_page));
             thread::sleep(self.delay / 5);
-            Ok(self.ends(start, self.walk_page))
+            let end = (start + self.walk_page).min(self.issues);
+            let nodes: Vec<Value> = (start as u64 + 1..=end as u64)
+                .map(|number| {
+                    let mut node = self.node(number);
+                    if self.updated == Some(number) {
+                        node["updatedAt"] = json!("before");
+                        node["labels"]["nodes"][0]["name"] = json!("an old label");
+                    }
+                    json!({"number": number, "updatedAt": node["updatedAt"], "labels": node["labels"]})
+                })
+                .collect();
+            Ok(EndsConnection {
+                page_info: self.ends(start, self.walk_page),
+                nodes: serde_json::from_value(json!(nodes)).expect("the walk's issues"),
+            })
+        }
+
+        fn issue(&self, number: u64) -> Result<Option<IssueNode>, TrackerError> {
+            self.note(format!("issue {number}"));
+            Ok((number <= self.issues as u64)
+                .then(|| serde_json::from_value(self.node(number)).expect("an issue")))
         }
 
         fn connection(
@@ -578,20 +729,120 @@ mod tests {
         assert_eq!(parallel.items_seen, sequential.items_seen);
     }
 
+    /// What the fake was asked, in one order, and nothing after.
+    fn asked(fake: &Fake) -> Vec<String> {
+        let mut log = std::mem::take(&mut *fake.log.lock().unwrap());
+        log.sort();
+        log
+    }
+
     /// The read goes through the walk and the pages in parallel, not through the sequential read that
-    /// answers where they disagree: every page is read once, and the walk of the cursors once more.
+    /// answers where they disagree: every page is read once, the walk of the cursors once more, and none whole, which is
+    /// what the points are spent on (#978).
     #[test]
     fn the_parallel_read_asks_each_page_once_and_walks_the_cursors() {
         let fake = Fake::new(10, 3);
         issues(&fake, &PROJECT, "").expect("a read");
-        let mut log = fake.log.lock().unwrap().clone();
-        log.sort();
         assert_eq!(
-            log,
+            asked(&fake),
             [
-                "ends 0", "ends 1", "ends 2", "ends 3", "list 0", "list 1", "list 2", "list 3"
+                "ends 0", "ends 1", "ends 2", "ends 3", "page 0", "page 1", "page 2", "page 3"
             ]
         );
+    }
+
+    /// An issue updated after the walk read its labels: its page alone is read whole, and the labels are those the
+    /// issue has with the rest, not the walk's.
+    #[test]
+    fn an_issue_updated_after_the_walk_has_its_page_read_whole() {
+        let mut fake = Fake::new(10, 3);
+        fake.updated = Some(5);
+        let read = issues(&fake, &PROJECT, "").expect("a read");
+        assert_eq!(issue(&read, 5).labels, ["label-5"]);
+        assert_eq!(
+            asked(&fake)
+                .iter()
+                .filter(|call| call.starts_with("list"))
+                .collect::<Vec<_>>(),
+            ["list 1"]
+        );
+        assert_eq!(
+            read,
+            sequential(&fake, &PROJECT, "").expect("sequential").issues
+        );
+    }
+
+    /// A status field with another name than the one the pages ask for is found by its id, in the pages whole: the
+    /// statuses are those of the sequential read, not an error and not an empty plan.
+    #[test]
+    fn a_status_field_with_another_name_is_found_by_its_id() {
+        let mut fake = Fake::new(4, 3);
+        fake.renamed = true;
+        let read = issues(&fake, &PROJECT, "").expect("a read");
+        assert_eq!(
+            issue(&read, 4).status_option_id.as_deref(),
+            Some("option-4")
+        );
+        assert_eq!(
+            asked(&fake),
+            ["ends 0", "ends 1", "list 0", "list 1", "page 0", "page 1"]
+        );
+    }
+
+    /// One issue is what the list has for it, with a call for it and one for each page the query cuts, and no list; a
+    /// number no issue has is none.
+    #[test]
+    fn an_issue_alone_is_the_one_of_the_list_and_asks_for_no_list() {
+        let mut fake = Fake::new(10, 3);
+        fake.sub_issues_of = Some((2, 7));
+        let list = issues(&fake, &PROJECT, "").expect("a read");
+        asked(&fake);
+        let alone = super::issue(&fake, &PROJECT, 2).expect("a read");
+        assert_eq!(alone.as_ref(), Some(issue(&list, 2)));
+        assert_eq!(
+            asked(&fake),
+            [
+                "SubIssues 2 0",
+                "SubIssues 2 2",
+                "SubIssues 2 4",
+                "SubIssues 2 6",
+                "issue 2"
+            ]
+        );
+        assert_eq!(super::issue(&fake, &PROJECT, 11).expect("a read"), None);
+        assert_eq!(asked(&fake), ["issue 11"]);
+    }
+
+    /// An issue of the Project without a status: one page of the list tells it from a config that names another field,
+    /// which is the list's error, read whole to say how many items it saw.
+    #[test]
+    fn an_issue_without_a_status_asks_a_page_whether_the_config_is_right() {
+        let mut fake = Fake::new(10, 3);
+        fake.no_status_of = Some(7);
+        let alone = super::issue(&fake, &PROJECT, 7).expect("a read");
+        assert_eq!(alone.expect("the issue").status_option_id, None);
+        assert_eq!(asked(&fake), ["issue 7", "page 0"]);
+        let other = Project {
+            id: "project",
+            status_field_id: "another-field",
+        };
+        let error = super::issue(&fake, &other, 7).expect_err("no status anywhere");
+        assert!(
+            error.to_string().contains("none of the 10 items"),
+            "{error}"
+        );
+    }
+
+    /// Where the rest of an issue's sub-issues cannot be read, the list answers for the issue too: it has the children
+    /// that name their parent.
+    #[test]
+    fn an_issue_whose_rest_cannot_be_read_is_the_list_s() {
+        let mut fake = Fake::new(10, 3);
+        fake.sub_issues_of = Some((2, 7));
+        fake.failing_sub_issues_of = Some(2);
+        let alone = super::issue(&fake, &PROJECT, 2).expect("a read");
+        let list = issues(&fake, &PROJECT, "").expect("a read");
+        assert_eq!(alone.as_ref(), Some(issue(&list, 2)));
     }
 
     /// A page that does not end where the walk said it would (the tracker moved between the calls) does not
@@ -605,12 +856,13 @@ mod tests {
                 .expect("no failure")
                 .is_none()
         );
-        fake.log.lock().unwrap().clear();
+        asked(&fake);
         let read = issues(&fake, &PROJECT, "").expect("a read");
         assert_eq!(numbers(&read), (1..=10).collect::<Vec<u64>>());
-        let log = fake.log.lock().unwrap().clone();
-        assert!(
-            log.iter().filter(|entry| entry.starts_with("list")).count() > 4,
+        let log = asked(&fake);
+        assert_eq!(
+            log.iter().filter(|entry| entry.starts_with("list")).count(),
+            4,
             "the sequential read came after: {log:?}"
         );
     }

@@ -188,6 +188,133 @@ fn with_responses(case: &Case, label: &str, change: impl FnOnce(&mut Value)) -> 
     }
 }
 
+/// The calls a run made to `gh`, as the fake logged them, in one order: the product makes some at once.
+fn calls(run: &CliRun) -> Vec<String> {
+    let log = fs::read_to_string(run.state.join("fake-gh").join("calls.log")).unwrap_or_default();
+    let mut calls: Vec<String> = log.lines().map(str::to_owned).collect();
+    calls.sort();
+    calls
+}
+
+/// #978, Acceptance 3: `task show` asks for its issue alone, and for its comments when they are asked for, never for the
+/// list of the issues, whose points are dozens where these are one each: that holds for every recorded case, an issue
+/// that is not there too.
+#[test]
+fn task_show_asks_for_its_issue_and_never_for_the_list() {
+    let mut shown = 0;
+    for case in read_cases() {
+        if case.command_name() != "task show" {
+            continue;
+        }
+        shown += 1;
+        let calls = calls(&native(&format!("calls-{}", case.name), &case));
+        assert!(
+            calls.iter().any(|call| call.starts_with("issue-alone "))
+                && !calls.iter().any(|call| call.starts_with("issues")),
+            "{}: {calls:?}",
+            case.name
+        );
+    }
+    assert!(shown >= 10, "the cases of task show are missing: {shown}");
+    let exact = |name: &str| calls(&native(&format!("calls-exact-{name}"), &Case::named(name)));
+    assert_eq!(exact("show-closed"), ["issue-alone 7"]);
+    assert_eq!(exact("show-missing"), ["issue-alone 99"]);
+    assert_eq!(exact("show-comments"), ["issue 5", "issue-alone 5"]);
+    assert_eq!(
+        exact("show-since-json-edited-after"),
+        ["issue 3", "issue 3", "issue-alone 3"]
+    );
+}
+
+/// #978, Acceptance 4: a task with more than fifty sub-issues, more than twenty blockers or more than a hundred comments
+/// is shown whole, in the tracker's order. The fake gives a hundred of each at most, as GitHub does, so the hundred and
+/// thirty blockers and the comments take the calls for the rest, and the sixty sub-issues none.
+#[test]
+fn a_task_with_more_than_a_page_of_anything_is_shown_whole() {
+    let pairs = |count: u64| -> Vec<Value> {
+        (0..count)
+            .map(|k| json!({"number": 1000 + k, "state": if k % 3 == 0 { "OPEN" } else { "CLOSED" }}))
+            .collect()
+    };
+    let shown = |label: &str, change: &dyn Fn(&mut Value, &mut Value)| -> (Value, Vec<String>) {
+        let case = with_responses(&Case::named("show-comments"), label, |responses| {
+            let mut node = Value::Null;
+            for page in responses["all_pages"].as_array_mut().unwrap() {
+                for found in page["repository"]["issues"]["nodes"]
+                    .as_array_mut()
+                    .unwrap()
+                {
+                    if found["number"] == 5 {
+                        node = found.take();
+                        *found = json!({"number": 5});
+                    }
+                }
+            }
+            change(&mut node, responses);
+            for page in responses["all_pages"].as_array_mut().unwrap() {
+                for found in page["repository"]["issues"]["nodes"]
+                    .as_array_mut()
+                    .unwrap()
+                {
+                    if found["number"] == 5 {
+                        *found = node.clone();
+                    }
+                }
+            }
+        });
+        let run = native(label, &case);
+        assert_eq!(run.exit, Some(0), "{label}: {}", run.stderr);
+        (serde_json::from_slice(&run.stdout).unwrap(), calls(&run))
+    };
+    let as_shown = |pairs: &[Value]| -> Vec<Value> {
+        pairs
+            .iter()
+            .map(|pair| json!([pair["number"], pair["state"]]))
+            .collect()
+    };
+
+    let (task, asked) = shown("show-sixty-sub-issues", &|node, _| {
+        node["subIssues"] = json!({"totalCount": 60, "nodes": pairs(60)});
+    });
+    assert_eq!(task["sub_issues"], json!(as_shown(&pairs(60))));
+    assert_eq!(asked, ["issue 5", "issue-alone 5"]);
+
+    let page = |nodes: &[Value], next: Option<&str>| {
+        json!({"repository": {"issue": {"blockedBy": {
+            "pageInfo": {"hasNextPage": next.is_some(), "endCursor": next}, "nodes": nodes}}}})
+    };
+    let (task, asked) = shown("show-many-blockers", &|node, responses| {
+        let all = pairs(130);
+        node["blockedBy"] = json!({"totalCount": 130, "nodes": all});
+        responses["blocker_pages"]["5"] =
+            json!([page(&all[..100], Some("page-1")), page(&all[100..], None)]);
+    });
+    assert_eq!(task["blocked_by"], json!(as_shown(&pairs(130))));
+    assert_eq!(task["blocked_by_total"], 130);
+    assert_eq!(
+        asked,
+        ["blockers 5 0", "blockers 5 1", "issue 5", "issue-alone 5"]
+    );
+
+    let (task, asked) = shown("show-many-comments-of-a-task", &|_, responses| {
+        let comments: Vec<Value> = (0..230)
+            .map(|k| json!({"databaseId": k, "createdAt": "2026-01-03T00:00:00Z", "body": format!("c{k}"), "url": format!("https://tracker.invalid/issues/5#{k}")}))
+            .collect();
+        responses["issues"]["5"]["comments"]["nodes"] = json!(comments);
+    });
+    let ids: Vec<u64> = task["comments"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|comment| comment["id"].as_u64().unwrap())
+        .collect();
+    assert_eq!(ids, (0..230).collect::<Vec<u64>>());
+    assert_eq!(
+        asked,
+        ["issue 5", "issue 5 1", "issue 5 2", "issue-alone 5"]
+    );
+}
+
 /// `edit` on the body of every Objective in the responses, open lists and lists of every state alike.
 fn edit_objective_bodies(responses: &mut Value, edit: impl Fn(&str) -> String) {
     for key in ["issue_pages", "all_pages"] {

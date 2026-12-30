@@ -71,8 +71,8 @@ fn mutations(query: &str) -> Vec<(&'static str, String, &'static str)> {
             "subIssues",
         ),
         (
-            "more blockers than the prototype reads",
-            swap("blockedBy(first:20)", "blockedBy(first:100)"),
+            "blockers neither as the prototype reads them nor as the product's page",
+            swap("blockedBy(first:20)", "blockedBy(first:50)"),
             "blockedBy",
         ),
         (
@@ -219,7 +219,7 @@ fn the_fake_gh_answers_the_products_query_and_refuses_the_wrong_ones() {
     }
 }
 
-/// The product's walk of the cursors (`ENDS_QUERY`, #572: the list with no nodes), answered with the
+/// The product's walk of the cursors (`ENDS_QUERY`, #572: where a page ends and the labels of its issues), answered with the
 /// fixture's pages and logged as a kind of its own, `issues-walk <page>`, so that a test counts it apart
 /// from the full pages (#559/V19); and the log of calls made at once keeps one line to a call, whole
 /// (the lines came out mixed when `append` wrote the text and the newline in two writes).
@@ -265,9 +265,13 @@ fn the_walk_of_the_cursors_is_logged_apart_and_calls_at_once_do_not_mix_their_li
     );
     let page: Value = serde_json::from_slice(&answered.stdout).unwrap();
     assert!(page["data"]["repository"]["issues"]["pageInfo"]["hasNextPage"].is_boolean());
-    assert!(
-        page["data"]["repository"]["issues"].get("nodes").is_none(),
-        "the walk answers no nodes"
+    let walked = &page["data"]["repository"]["issues"]["nodes"][0];
+    let mut fields: Vec<&String> = walked.as_object().expect("an issue").keys().collect();
+    fields.sort_unstable();
+    assert_eq!(
+        fields,
+        ["labels", "number", "updatedAt"],
+        "the walk answers no more of an issue than it asks for"
     );
     // Twelve calls at once, the walk and the full page alternating.
     let full = issues_query();
@@ -415,6 +419,8 @@ fn a_fixture_with_the_repo_s_labels_answers_them_and_refuses_a_label_the_repo_ha
 fn every_read() -> Vec<(String, String)> {
     let mut reads: Vec<(String, String)> = [
         ("lib.rs", "ISSUES_QUERY"),
+        ("lib.rs", "PAGE_QUERY"),
+        ("lib.rs", "ISSUE_QUERY"),
         ("lib.rs", "ENDS_QUERY"),
         ("lib.rs", "BLOCKERS_QUERY"),
         ("lib.rs", "COMMENTS_QUERY"),
@@ -503,6 +509,11 @@ fn the_list_of_the_issues_is_read_from_its_arguments() {
     let open = issues_query();
     let kinds = [
         (open.clone(), IssuesList::Open, false),
+        (
+            product_query("lib.rs", "PAGE_QUERY"),
+            IssuesList::Open,
+            false,
+        ),
         (
             product_query("lib.rs", "ENDS_QUERY"),
             IssuesList::Open,
@@ -624,7 +635,7 @@ fn false_greens() -> Vec<FalseGreen> {
             "options",
         ),
         green(
-            "a list with no `nodes` that reads its count (ENDS_QUERY)",
+            "the walk that reads the count of the list too (ENDS_QUERY)",
             swap(
                 &ends,
                 "pageInfo{hasNextPage endCursor}",
@@ -635,7 +646,40 @@ fn false_greens() -> Vec<FalseGreen> {
             "walk",
         ),
         green(
-            "a list with no `nodes` that reads more of the page (ENDS_QUERY)",
+            "a list with no `nodes`, which was the walk before #978 (ENDS_QUERY)",
+            swap(
+                &ends,
+                "nodes{number updatedAt labels(first:20){nodes{name}}}",
+                "",
+            ),
+            &repo,
+            &tracker,
+            "walk",
+        ),
+        green(
+            "a page with all of its fields dropped but the walk's labels (PAGE_QUERY)",
+            swap(
+                &ends,
+                "nodes{number updatedAt labels(first:20){nodes{name}}}",
+                "nodes{number labels(first:20){nodes{name}}}",
+            ),
+            &repo,
+            &tracker,
+            "walk",
+        ),
+        green(
+            "an issue alone with more of its items' fields than the list reads (ISSUE_QUERY)",
+            swap(
+                &product_query("lib.rs", "ISSUE_QUERY"),
+                "fieldValues(first:50)",
+                "fieldValues(first:100)",
+            ),
+            &json!({"o": "example", "r": "tracker", "n": 3}),
+            &tracker,
+            "fieldValues",
+        ),
+        green(
+            "the walk that reads more of the page (ENDS_QUERY)",
             swap(
                 &ends,
                 "pageInfo{hasNextPage endCursor}",
