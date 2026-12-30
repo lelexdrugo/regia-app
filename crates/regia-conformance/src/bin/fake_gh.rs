@@ -560,13 +560,14 @@ fn answer(args: &[String]) -> Result<Reply, String> {
 /// The issue `number` of the fixture's lists, of every issue or of the open ones, with the first hundred of its sub-issues
 /// and of its blockers, as GitHub answers `first:100`; how many there are in all stays what it is.
 fn issue_of_the_lists(responses: &Value, number: &str) -> Option<Value> {
+    let wanted: u64 = number.parse().ok()?;
     let mut issue = ["all_pages", "issue_pages"]
         .iter()
         .filter_map(|pages| responses[*pages].as_array())
         .flatten()
         .filter_map(|page| page["repository"]["issues"]["nodes"].as_array())
         .flatten()
-        .find(|issue| issue["number"].to_string() == number)?
+        .find(|issue| issue["number"].as_u64() == Some(wanted))?
         .clone();
     for connection in ["subIssues", "blockedBy"] {
         if let Some(nodes) = issue[connection]["nodes"].as_array_mut() {
