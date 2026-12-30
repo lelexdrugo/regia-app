@@ -8,10 +8,14 @@
 // window saying no never reach the control room, and the clean computer's tools let Continue through. Then the rail of the
 // steps under forced colours (#993): the only line is the current step's; without its rules every step has one. In a
 // window 720 px wide, where the names are out of sight (#995), the line is under the current step's number alone, at a
-// step to do and at one already done, in the lamp's colour and, under forced colours, in the system's highlight.
-import { onlyCurrent } from "./forced.js";
+// step to do and at one already done, in the lamp's colour and, under forced colours, in the system's highlight. There
+// too (#997) a real click on the mark of each step reached opens it, on a mark still to reach does nothing, and the
+// focus ring goes around the whole row; without the rule that lays the links on their rows, both fail.
+import { emulate, onlyCurrent } from "./forced.js";
 import { messages } from "./messages.js";
 import { find, focus, named } from "./roles.js";
+
+const SETUP_STEPS = ["welcome", "tools", "github", "tracker", "services", "finish"];
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -120,6 +124,100 @@ async function applyButton(page) {
     await sleep(50);
   }
   return undefined;
+}
+
+/** The rail's rows at 720 px: whether each has a link, its box, the box of the points where the
+ * mouse meets its link, and how many points meet two links. */
+const rows720 = (page) => page.evaluate(`(() => {
+  const met = new Map();
+  let shared = 0;
+  const { right, bottom } = document.querySelector(".setup-side").getBoundingClientRect();
+  for (let y = 0; y < bottom; y++) {
+    for (let x = 0; x < right; x++) {
+      const links = document.elementsFromPoint(x + 0.5, y + 0.5).filter((element) => element.matches(".rail a"));
+      if (links.length > 1) shared++;
+      for (const link of links) {
+        const [x0, y0, x1, y1] = met.get(link) ?? [x, y, x, y];
+        met.set(link, [Math.min(x0, x), Math.min(y0, y), Math.max(x1, x), Math.max(y1, y)]);
+      }
+    }
+  }
+  return { shared, rows: [...document.querySelectorAll(".rail li")].map((row) => {
+    const link = row.querySelector("a");
+    const box = row.getBoundingClientRect();
+    const [x0, y0, x1, y1] = met.get(link) ?? [0, 0, -1, -1];
+    return { linked: link !== null, box: [box.left, box.top, box.right, box.bottom], width: x1 - x0 + 1, height: y1 - y0 + 1 };
+  }) };
+})()`);
+
+/** Lets the rail's links go back into the flow, as they are in a wide window, until the page's next load. How many rules. */
+const unlay = (page) => page.evaluate(`(() => {
+  let gone = 0;
+  for (const sheet of document.styleSheets) for (const media of sheet.cssRules) {
+    if (!media.media?.mediaText.includes("width")) continue;
+    for (const rule of media.cssRules) {
+      if (rule.selectorText !== ".rail li a" || rule.style.position !== "absolute") continue;
+      rule.style.position = "static";
+      gone += 1;
+    }
+  }
+  return gone;
+})()`);
+
+/** From the step `step` at 720 px, a real click in the middle of each mark, each on a fresh page: the step it leaves
+ * open. `bare` lays no link on its row. */
+async function clickMarks(page, harness, step, bare) {
+  const opened = [];
+  for (let index = 0; index < SETUP_STEPS.length; index++) {
+    await fresh(page, harness, `#/setup/${step}?data=demo&lang=en`);
+    if (bare) await unlay(page);
+    const { x, y } = await page.evaluate(`(() => {
+      const box = document.querySelectorAll(".rail-mark")[${index}].getBoundingClientRect();
+      return { x: box.left + box.width / 2, y: box.top + box.height / 2 };
+    })()`);
+    for (const type of ["mousePressed", "mouseReleased"]) {
+      await page.send("Input.dispatchMouseEvent", { type, x, y, button: "left", clickCount: 1 });
+    }
+    await sleep(120);
+    opened.push(await page.evaluate(`document.querySelector(".setup")?.dataset.step ?? null`));
+  }
+  return opened;
+}
+
+/** The rail's links reached with Shift+Tab from the main area at 720 px: for each, whether the pixels the focus changes
+ * are a ring, unbroken on its four sides but for the corners, around the box of its row. */
+async function rings(page) {
+  const shot = async () => (await page.send("Page.captureScreenshot", { format: "png", clip: { x: 0, y: 0, width: 60, height: 400, scale: 1 } })).data;
+  await page.evaluate(`document.querySelector("#main").focus()`);
+  const plain = await shot();
+  const { rows } = await rows720(page);
+  const seen = [];
+  for (let keys = 0; keys < 12 && seen.length < rows.length; keys++) {
+    await page.press("Tab", 8);
+    const index = await page.evaluate(`[...document.querySelectorAll(".rail li")].findIndex((row) => row.querySelector("a") === document.activeElement)`);
+    if (index < 0) continue;
+    const [x0, y0, x1, y1, whole] = await page.evaluate(`(async () => {
+      const pixels = async (text) => {
+        const image = await createImageBitmap(new Blob([Uint8Array.from(atob(text), (c) => c.charCodeAt(0))]));
+        const canvas = new OffscreenCanvas(image.width, image.height).getContext("2d");
+        canvas.drawImage(image, 0, 0);
+        return canvas.getImageData(0, 0, image.width, image.height);
+      };
+      const [before, now] = [await pixels(${JSON.stringify(plain)}), await pixels(${JSON.stringify(await shot())})];
+      const changed = (x, y) => [0, 1, 2].some((k) => before.data[(y * now.width + x) * 4 + k] !== now.data[(y * now.width + x) * 4 + k]);
+      let [x0, y0, x1, y1] = [now.width, now.height, -1, -1];
+      for (let y = 0; y < now.height; y++) for (let x = 0; x < now.width; x++) {
+        if (changed(x, y)) [x0, y0, x1, y1] = [Math.min(x0, x), Math.min(y0, y), Math.max(x1, x), Math.max(y1, y)];
+      }
+      let whole = x1 >= 0;
+      for (let x = x0 + 4; x <= x1 - 4; x++) whole &&= changed(x, y0) && changed(x, y1);
+      for (let y = y0 + 4; y <= y1 - 4; y++) whole &&= changed(x0, y) && changed(x1, y);
+      return [x0, y0, x1 + 1, y1 + 1, whole];
+    })()`);
+    const [left, top, right, bottom] = rows[index].box;
+    seen.push({ index, ok: whole && x0 < left && y0 < top && x1 > right && y1 > bottom, size: `${x1 - x0} × ${y1 - y0}` });
+  }
+  return seen;
 }
 
 export const setup = {
@@ -280,6 +378,7 @@ export const setup = {
 
     // The rail in a narrow window (#995), whose names are out of sight: the current step's number has the line.
     const narrow = [];
+    const laid = [];
     await page.resize(720, 900);
     try {
       for (const [step, done] of [["tracker", false], ["github", true]]) {
@@ -292,7 +391,33 @@ export const setup = {
           narrow.push([where, mark]);
         }
       }
+
+      // The same rail under the mouse and the keyboard (#997): at the last step, whose others are all behind it, and at
+      // one in the middle, with two still to reach.
+      for (const step of ["finish", "tracker"]) {
+        const last = SETUP_STEPS.indexOf(step);
+        const wanted = SETUP_STEPS.map((id, index) => (index <= last ? id : step));
+        await fresh(page, harness, `#/setup/${step}?data=demo&lang=en`);
+        const { shared, rows } = await rows720(page);
+        const linked = rows.filter((row) => row.linked);
+        const opened = await clickMarks(page, harness, step, false);
+        check(`720 px: at «${step}» a click on a step's mark opens it if it was reached, and does nothing if not`, opened.join() === wanted.join() && linked.length === last + 1, opened.join(", "));
+        check(`720 px: at «${step}» each link takes at least 24 × 24 px, and no point has two`, shared === 0 && linked.every(({ width, height }) => width >= 24 && height >= 24), `${linked.map(({ width, height }) => `${width} × ${height}`).join(", ")}; ${shared} shared`);
+      }
+      const bareClicks = await clickMarks(page, harness, "finish", true);
+      laid.push(["the clicks on the marks", bareClicks.every((id) => id === "finish"), bareClicks.join(", ")]);
+      for (const forced of [false, true]) {
+        const where = forced ? "under forced colours" : "in the lamp's colour";
+        await emulate(page, forced);
+        await fresh(page, harness, "#/setup/finish?data=demo&lang=en");
+        const around = await rings(page);
+        check(`720 px: the focus from the keyboard has its whole ring around each step's row, ${where}`, around.length === SETUP_STEPS.length && around.every(({ ok }) => ok), around.map(({ index, size }) => `${SETUP_STEPS[index]} ${size}`).join(", "));
+        const gone = await unlay(page);
+        const bare = await rings(page);
+        laid.push([`the focus ring ${where}`, gone > 0 && bare.length === SETUP_STEPS.length && bare.every(({ ok }) => !ok), bare.map(({ index, size }) => `${SETUP_STEPS[index]} ${size}`).join(", ")]);
+      }
     } finally {
+      await emulate(page, false);
       await page.resize(1440, 900);
     }
 
@@ -303,9 +428,10 @@ export const setup = {
     console.log(`negative control, the eight clicks with the window saying no, the clean tools, and the ids in place of the names: ${caught ? "caught" : "NOT CAUGHT"} (ended at ${control8.end} after ${control8.clicked.length} clicks; clean Continue ${cleanTools ? "enabled" : "disabled"})`);
     console.log(`negative control, the rail without its rules for forced colours: ${rail.caught ? "caught" : "NOT CAUGHT"} (${rail.control})`);
     for (const [where, mark] of narrow) console.log(`negative control, the narrow rail without its rule, ${where}: ${mark.caught ? "caught" : "NOT CAUGHT"} (${mark.control})`);
+    for (const [what, fell, detail] of laid) console.log(`negative control, the narrow rail's links off their rows, ${what}: ${fell ? "caught" : "NOT CAUGHT"} (${detail})`);
     const newErrors = page.consoleErrors.slice(errors);
     console.log(`errors in the console: ${newErrors.length}`);
     for (const error of [...new Set(newErrors)].slice(0, 10)) console.log(`  ${error}`);
-    return failed === 0 && caught && rail.caught && narrow.every(([, mark]) => mark.caught) && newErrors.length === 0;
+    return failed === 0 && caught && rail.caught && narrow.every(([, mark]) => mark.caught) && laid.every(([, fell]) => fell) && newErrors.length === 0;
   },
 };
