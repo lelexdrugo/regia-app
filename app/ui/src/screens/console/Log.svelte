@@ -19,6 +19,22 @@
 
   let filter: Filter = $state("all");
   let onlyFailures = $state(false);
+  /** A button of the log stays once it was pressed, even with nothing more to do: gone, it would take the focus with it
+   * (#961). */
+  let counted = $state(false);
+  let asked = $state(false);
+
+  function older(): void {
+    if (feed.more) {
+      asked = true;
+      onmore();
+    }
+  }
+
+  function toggle(): void {
+    counted = true;
+    onlyFailures = !onlyFailures;
+  }
 
   let entries: Entry[] = $derived(timeline(feed));
   let failures = $derived(entries.filter(failed).length);
@@ -54,8 +70,8 @@
       </label>
     {/each}
   </div>
-  {#if failures > 0 || onlyFailures}
-    <button type="button" class="btn" aria-pressed={onlyFailures} data-failures={failures} onclick={() => (onlyFailures = !onlyFailures)}>
+  {#if failures > 0 || counted}
+    <button type="button" class="btn" aria-pressed={onlyFailures} data-failures={failures} onclick={toggle}>
       <span class="pill negative">{strings.message("console-log-failures", { n: failures })}</span>
       {strings.message(onlyFailures ? "console-log-everything" : "console-log-failures-only")}
     </button>
@@ -123,7 +139,9 @@
           </span>
           <span class="mini-what">
             {strings.message("console-journal", { action: action.action })}
+            {#if action.action_word}<span class="mono" data-raw>{action.action_word}</span>.{/if}
             {strings.message("console-journal-outcome", { outcome: action.outcome })}
+            {#if action.outcome_word}<span class="mono" data-raw>{action.outcome_word}</span>{/if}
             {#if action.detail}<span class="mono" data-raw>{action.detail}</span>{/if}
           </span>
           {#if action.consent}<span class="mini-detail">{strings.message("console-journal-consent")}</span>{/if}
@@ -132,6 +150,6 @@
     {/each}
   </ul>
 {/if}
-{#if feed.more}
-  <p class="more-line"><button type="button" class="btn" onclick={onmore}>{strings.message("console-log-more")}</button></p>
+{#if feed.more || asked}
+  <p class="more-line"><button type="button" class="btn" data-older aria-disabled={feed.more ? undefined : "true"} onclick={older}>{strings.message("console-log-more")}</button></p>
 {/if}

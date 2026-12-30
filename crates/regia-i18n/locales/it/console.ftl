@@ -201,14 +201,18 @@ console-journal = { $action ->
     [resume] Hai ripreso il controller.
     [stop] Hai spento il controller.
     [round] Hai chiesto un giro.
-   *[quit] Hai chiuso l'app.
+    [cancel_round] Hai annullato il giro che avevi chiesto.
+    [quit] Hai chiuso l'app.
+   *[other] Un'azione che questa versione dell'app non conosce:
 }
 console-journal-outcome = { $outcome ->
     [not_confirmed] Non confermato: non è partito niente.
     [blocked] Un altro controller era già al lavoro: non è partito niente.
     [not_now] Non possibile in quello stato.
+    [cancelled] Annullato: non è partito niente.
     [failed] Non è riuscito:
-   *[done] Fatto.
+    [done] Fatto.
+   *[other] Un esito che questa versione dell'app non conosce:
 }
 console-journal-consent = Hai anche accettato che gli agenti del controller lavorino senza chiederti il permesso, con accesso ai tuoi file, ai programmi e alla rete.
 

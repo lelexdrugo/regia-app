@@ -418,7 +418,15 @@ mod console_views {
     pub struct JournalView {
         pub t: String,
         pub action: JournalAction,
+        /// The action as the journal has it, when it is `other`: a word this version does not know (#961).
+        #[serde(skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(test, ts(optional))]
+        pub action_word: Option<String>,
         pub outcome: JournalOutcome,
+        /// The outcome as the journal has it, when it is `other`.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(test, ts(optional))]
+        pub outcome_word: Option<String>,
         pub detail: Option<String>,
         /// The consent was given with this action.
         pub consent: bool,
@@ -433,7 +441,10 @@ mod console_views {
         Resume,
         Stop,
         Round,
+        CancelRound,
         Quit,
+        /// Another version's, whose word goes with it.
+        Other,
     }
 
     #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -444,7 +455,10 @@ mod console_views {
         NotConfirmed,
         Blocked,
         NotNow,
+        Cancelled,
         Failed,
+        /// Another version's, whose word goes with it.
+        Other,
     }
 
     /// A step of the controller's registry, with its service and its surface, named as in [`LaunchView`].

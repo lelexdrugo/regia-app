@@ -65,7 +65,7 @@ console-blocked-by = The other controller:
 console-error-lead = What happened:
 console-pause = Pause
 console-resume = Resume
-console-round = Run now
+console-round = Start a run
 console-round-cancel = Cancel the run you asked for
 console-acting = Waiting for your answer in the system dialog…
 console-act-failed = The controller didn't respond:
@@ -201,14 +201,18 @@ console-journal = { $action ->
     [resume] You resumed the controller.
     [stop] You turned the controller off.
     [round] You asked for a run.
-   *[quit] You quit the app.
+    [cancel_round] You cancelled the run you asked for.
+    [quit] You quit the app.
+   *[other] An action this version of the app doesn't know:
 }
 console-journal-outcome = { $outcome ->
     [not_confirmed] Not confirmed: nothing started.
     [blocked] Another controller was already at work: nothing started.
     [not_now] Not possible in that state.
+    [cancelled] Cancelled: nothing started.
     [failed] Failed:
-   *[done] Done.
+    [done] Done.
+   *[other] An outcome this version of the app doesn't know:
 }
 console-journal-consent = You also agreed that the controller's agents work without asking your permission, with access to your files, your programs and the network.
 

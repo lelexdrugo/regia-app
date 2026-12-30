@@ -8,7 +8,9 @@
 // (N1); the warnings are the
 // brief's, with the same causes (#476/V11); the agent named is the one the controller started with, and beside it the one
 // the settings name since, with what to do about it (#954); a start that waits for the run under way is said, with what
-// calls it off (#958), one run alone by a button of its own (#960); what is in use says by whom and until when, and the
+// calls it off (#958), one run alone by a button of its own (#960); the owner's actions say what happened, a run called off
+// as called off, and another version's word as it was written (#961); after each button pressed by keys the focus is on a
+// button of the console, and Tab goes on to the others, the new ones too (#961); what is in use says by whom and until when, and the
 // console has none of the words the demo's tour uses for its own steps (#952); each state has its buttons, and an
 // action goes through the system's window, whose no starts nothing; hostile text stays text. Each check has its
 // negative control: the same check on a page that must fail it.
@@ -242,6 +244,53 @@ function buttonsSaid(page, { state, waiting }, say) {
   return same(page.offered, wanted[state], "the buttons");
 }
 
+/** #961: each of the owner's actions as the journal has it, what they did and how it ended; a word of another version as it
+ * was written, beside a sentence that says so, never as an action or an end this version knows. */
+function journalSaid(page, journal, say) {
+  const squeeze = (text) => text.replace(/\s+/g, " ").trim();
+  return journal.flatMap((entry, index) => {
+    const shown = page.entries.find((seen) => seen.key === `you-${index}`)?.text ?? "";
+    const said = [
+      say("console-journal", { action: entry.action }),
+      ...(entry.action_word ? [`${entry.action_word}.`] : []),
+      say("console-journal-outcome", { outcome: entry.outcome }),
+      ...(entry.outcome_word ? [entry.outcome_word] : []),
+      ...(entry.detail ? [entry.detail] : []),
+    ].join(" ");
+    return shown.includes(squeeze(said)) ? [] : [`«${shown.slice(0, 120)}» lacks «${said.slice(0, 120)}»`];
+  });
+}
+
+/** A button by what it does where its words follow its state, else by its words. */
+const NAMED = `((button) => ["failures", "older"].find((kind) => kind in button.dataset) ?? (button.textContent ?? "").replace(/\\s+/g, " ").trim().slice(0, 60))`;
+
+/** What holds the focus, and the row of the controller's buttons. */
+const FOCUS = `(() => {
+  const held = document.activeElement;
+  const row = [...document.querySelectorAll("[data-console] button[data-action]")];
+  const { outlineStyle, outlineWidth } = getComputedStyle(held);
+  return {
+    button: held.matches("[data-console] button"),
+    name: ${NAMED}(held),
+    at: row.indexOf(held),
+    row: row.map((button) => button.dataset.action),
+    ring: outlineStyle !== "none" && parseFloat(outlineWidth) >= 1,
+  };
+})()`;
+
+/** #961: where the focus is after a press of a button, `after`, with the controller's buttons as they were, `before`: on a
+ * button of the console that shows it, the one pressed or the first of the controller's now. `reached` are the controller's
+ * buttons that Tab alone goes on to from there. */
+function keepsThePlace(after, pressed, before, reached) {
+  const fresh = after.row.filter((action) => !before.includes(action));
+  return [
+    ...(after.button ? [] : [`the focus is on «${after.name}», no button of the console`]),
+    ...(after.ring ? [] : ["it does not show"]),
+    ...(after.name === pressed || after.at === 0 ? [] : [`it went to «${after.name}»`]),
+    ...fresh.filter((action) => !reached.includes(action)).map((action) => `Tab does not reach the new «${action}»`),
+  ];
+}
+
 /** #952: the words the demo's tour has for its steps and for itself, which stand for nothing else in the console: read in
  * the whole catalog of the console, the system's window included. */
 function ofTheTour(ui, language, text) {
@@ -293,6 +342,46 @@ function dossiers(page, en) {
 function parity(briefPage, consolePage) {
   return briefPage.briefWarnings.length === 0 ? ["the brief shows no warning"] : same(consolePage.warnings, briefPage.briefWarnings, "the console's warnings");
 }
+
+/** The buttons of the console that `pressByKeys` found and the ones it pressed. */
+const met = new Set();
+const pressedOnes = new Set();
+
+/** #961: from the console's heading, Tab goes to the button `selector` and `key` presses it twice, as an impatient person
+ * does: while the console waits it stays there, and the second press does nothing. Once `until` holds, what is wrong with
+ * the place of the focus. */
+async function pressByKeys(page, selector, key, until) {
+  for (const name of await page.evaluate(`[...document.querySelectorAll("[data-console] button")].map(${NAMED})`)) met.add(name);
+  await page.evaluate(`document.querySelector("[data-console] h1").focus()`);
+  const there = `document.activeElement.matches(${JSON.stringify(`[data-console] ${selector}`)})`;
+  for (let tabs = 0; tabs < 200 && !(await page.evaluate(there)); tabs++) await page.press("Tab");
+  if (!(await page.evaluate(there))) return [`Tab never reaches ${selector}`];
+  const before = await page.evaluate(FOCUS);
+  pressedOnes.add(before.name);
+  const asked = await page.evaluate("window.harnessActed.length");
+  await page.press(key);
+  const waiting = await page.evaluate(FOCUS);
+  const once = before.at >= 0;
+  if (once) await page.press(key);
+  const done = await page.waitFor(until, 9_000).then(() => true, () => false);
+  await sleep(40);
+  const after = await page.evaluate(FOCUS);
+  const acted = (await page.evaluate("window.harnessActed.length")) - asked;
+  const reached = after.at >= 0 ? [after.row[after.at]] : [];
+  for (let tabs = 0; tabs < after.row.length; tabs++) {
+    await page.press("Tab");
+    const at = await page.evaluate(FOCUS);
+    if (at.at >= 0) reached.push(at.row[at.at]);
+  }
+  return [
+    ...(done ? [] : ["nothing came of it"]),
+    ...(waiting.button && (!once || waiting.name === before.name) ? [] : [`while it waits the focus is on «${waiting.name}»`]),
+    ...(once && acted !== 1 ? [`${acted} actions for one`] : []),
+    ...keepsThePlace(after, before.name, before.row, reached),
+  ].map((problem) => `${before.name}: ${problem}`);
+}
+
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 /** Clicks the button of `action`, and waits until `until` holds; false if it never does. */
 async function click(page, action, until) {
@@ -435,8 +524,79 @@ export const console_ = {
         const status = { ...from, state, waiting };
         wrong.push(...[...(moved ? [] : ["nothing changed"]), ...waitsSaid(seen, status, say), ...agentsSaid(seen, status, say), ...buttonsSaid(seen, status, say)].map((problem) => `${action}, then ${state}: ${problem}`));
       }
-      const mine = (await page.evaluate(READ)).entries.filter((entry) => entry.by === "you").slice(0, -fixtures.paused.journal.length);
-      check(`${language}: one run, a resume and a start wait for the run under way; one run is called off alone, the controller as it was, and a stop calls off any`, [...wrong, ...same(mine.map((entry) => entry.outcome).reverse(), Array(5).fill(["not_now", "done"]).flat(), "the journal")]);
+      const seen = await page.evaluate(READ);
+      const mine = seen.entries.filter((entry) => entry.by === "you").slice(0, -fixtures.paused.journal.length);
+      check(`${language}: one run, a resume and a start wait for the run under way; one run is called off alone, the controller as it was, and a stop calls off any`, [...wrong, ...same(mine.map((entry) => entry.outcome).reverse(), Array(5).fill(["cancelled", "done"]).flat(), "the journal")]);
+
+      // #961: what the log says of it: what was asked for was called off, one run by its own words, and only the pause of a
+      // controller that was on is a pause.
+      const told = [["round", "cancel_round"], ["resume", "stop"], ["round", "cancel_round"], ["start", "pause"], ["round", "stop"]]
+        .flatMap(([asked, by]) => [{ action: asked, outcome: "cancelled" }, { action: by, outcome: "done" }]);
+      const whole = [...fixtures.paused.journal, ...told];
+      check(`${language}: the log says that what waited was called off, and one run by no word of a pause`, journalSaid(seen, whole, say));
+      control(`${language}: one run called off told as a pause, and as not possible, as before #961`, journalSaid(seen, whole.map((entry) => (entry.action === "cancel_round" ? { ...entry, action: "pause" } : entry.outcome === "cancelled" ? { ...entry, outcome: "not_now" } : entry)), say));
+      for (const data of ["demo", "worst", "blocked", "failed"]) {
+        check(`${data}, ${language}: the owner's actions as the journal has them, a word it does not know as written`, journalSaid(await read(`#/console?data=${data}&lang=${language}`), fixtures[data].journal, say));
+      }
+      const unknown = fixtures.worst.journal.map(({ action_word, outcome_word, ...entry }) => ({ ...entry, action: action_word ? "quit" : entry.action, outcome: outcome_word ? "done" : entry.outcome }));
+      control(`${language}: a word it does not know told as one it knows, as before #961`, journalSaid(await read(`#/console?data=worst&lang=${language}`), unknown, say));
+    }
+
+    // #961: every button of the console, pressed by keys. The question takes a moment and is answered no, then yes; a run
+    // under way makes a start wait; the first read, or a later one, is refused and then works; and what waits begins by
+    // itself, so the button that called it off goes with nobody pressing it.
+    for (const language of ["en", "it"]) {
+      const say = speaker(ui, language);
+      met.clear();
+      pressedOnes.clear();
+      const action = (name) => `button[data-action="${name}"]`;
+      const row = (...names) => `JSON.stringify([...document.querySelectorAll("[data-console] button[data-action]")].map((button) => button.dataset.action)) === ${JSON.stringify(JSON.stringify(names))} && !document.querySelector("[data-console] button[data-action][aria-disabled]")`;
+      const mine = (count) => `document.querySelectorAll("[data-console] li[data-by=you]").length === ${count}`;
+      const [OFF, ON, PAUSED, CANCEL, CANCEL_PAUSED, BLOCKED] = [["start", "round"], ["pause", "stop"], ["resume", "stop", "round"], ["pause"], ["pause", "stop"], ["resume", "stop"]];
+      const noError = `document.querySelector("[data-console] [role=alert]") === null`;
+      const walks = [
+        ["the question answered no", "data=empty", [[action("start"), `${row(...OFF)} && ${mine(1)}`], [action("round"), `${row(...OFF)} && ${mine(2)}`]]],
+        ["the question answered yes", "data=empty&confirm=yes", [[action("start"), row(...ON)], [action("pause"), row(...PAUSED)], [action("resume"), row(...ON)], [action("stop"), row(...OFF)]]],
+        ["what waits, called off", "data=paused&confirm=yes", [
+          [action("round"), row(...CANCEL_PAUSED)], [action("pause"), row(...PAUSED)], [action("resume"), row(...ON)], [action("stop"), row(...OFF)],
+          [action("round"), row(...CANCEL)], [action("pause"), row(...OFF)], [action("start"), row(...ON)], [action("pause"), row(...PAUSED)], [action("stop"), row(...OFF)],
+        ]],
+        ["a blocked start, tried again", "data=blocked&confirm=yes", [[action("resume"), row(...ON)]]],
+        ["a failed one, not", "data=failed", [[action("resume"), `${row(...BLOCKED)} && ${mine(2)}`]]],
+        ["the others", "data=demo", [
+          ["button[data-url]", "document.querySelector('[data-console] .frame-address') !== null"],
+          ["button[data-failures]", "document.querySelector('[data-failures]').getAttribute('aria-pressed') === 'true'"],
+          ["button[data-failures]", "document.querySelector('[data-failures]').getAttribute('aria-pressed') === 'false'"],
+          ["button[data-older]", "document.querySelector('[data-older]').getAttribute('aria-disabled') === 'true'"],
+          [".session-ask button", "true"],
+        ]],
+        ["a first read that fails, twice", "data=error", [["[role=alert] button", "document.querySelector('[data-console] [role=alert]') !== null"]]],
+        ["a first read that fails, once", "data=error&again=yes", [["[role=alert] button", noError]]],
+        ["a later read that fails, once", "data=demo&again=lost&confirm=yes", [[action("stop"), "document.querySelector('[data-console] [role=alert]') !== null"], ["[role=alert] button", noError]]],
+      ];
+      for (const [name, query, presses] of walks) {
+        await open(page, harness, `#/console?${query}&delay=90&lang=${language}`);
+        const wrong = [];
+        for (const [index, [selector, until]] of presses.entries()) wrong.push(...(await pressByKeys(page, selector, index % 2 === 0 ? "Enter" : " ", until)));
+        check(`${language}: ${name}: after each button pressed by keys the focus is on one, and Tab goes on to the new ones`, wrong);
+      }
+      check(`${language}: every button of the console was pressed`, [...met].filter((name) => !pressedOnes.has(name)));
+      await open(page, harness, `#/console?data=paused&confirm=yes&ends=1&delay=90&lang=${language}`);
+      const waits = await pressByKeys(page, action("round"), "Enter", row(...CANCEL_PAUSED));
+      await page.evaluate(`document.querySelector('[data-console] ${action("pause")}').focus()`);
+      const calls = await page.evaluate(FOCUS);
+      const began = await page.waitFor(row("resume", "stop"), 9_000).then(() => true, () => false);
+      await sleep(40);
+      const after = await page.evaluate(FOCUS);
+      check(`${language}: the run that waited begins by itself, and the focus is on the first button now`, [
+        ...waits,
+        ...(began ? [] : ["it never began"]),
+        ...same([calls.name, after.name], [say("console-round-cancel"), say("console-resume")], "the focus"),
+        ...keepsThePlace(after, "", calls.row, after.row),
+      ]);
+      await page.evaluate("document.activeElement.blur()");
+      control(`${language}: the focus lost to the page, as before #961`, keepsThePlace(await page.evaluate(FOCUS), "", calls.row, after.row));
+      control(`${language}: a new button that Tab skips, as before #961`, keepsThePlace(after, "", ["stop"], []));
     }
 
     // N11: what is left, its meter and when it resets; «not measured» when the probes are refused, no missing value.

@@ -2051,9 +2051,14 @@ a.reel-name:hover {
   border-color: var(--primary);
 }
 
-.console .btn:disabled {
+.console .btn:disabled,
+.console .btn[aria-disabled="true"] {
   opacity: 0.6;
   cursor: default;
+}
+
+.console .btn[aria-disabled="true"]:active {
+  transform: none;
 }
 
 .console .warning {

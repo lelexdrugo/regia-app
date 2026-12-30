@@ -153,6 +153,8 @@ pub struct Stand {
     door: Arc<Door>,
     /// Where a start passes when it opens the state.
     opening: Arc<Door>,
+    /// Another controller takes the lock of the next resident once the host has found it free (#961).
+    beaten: AtomicBool,
 }
 
 impl Stand {
@@ -168,6 +170,7 @@ impl Stand {
             work: Arc::default(),
             door: Arc::default(),
             opening: Arc::default(),
+            beaten: AtomicBool::new(false),
         }
     }
 
@@ -262,6 +265,9 @@ impl Engine for Stand {
         stop: Arc<AtomicBool>,
         console: Arc<dyn Console>,
     ) -> ResidentSpec {
+        if self.beaten.swap(false, Ordering::SeqCst) {
+            self.take_lock();
+        }
         let mut spec = ResidentSpec::new(folder, Wiring::Dry, Arc::clone(&stop), console);
         spec.rounds = rounds;
         spec.home = None;
@@ -327,8 +333,23 @@ fn english() -> Catalog {
 fn actions(host: &ControllerHost) -> Vec<(Action, Outcome)> {
     host.journal()
         .iter()
-        .map(|entry| (entry.action, entry.outcome))
+        .map(|entry| match (&entry.action, &entry.outcome) {
+            (Word::Known(action), Word::Known(outcome)) => (*action, *outcome),
+            _ => panic!("not this version's: {entry:?}"),
+        })
         .collect()
+}
+
+/// Until it is known how every start so far ended, for at most five seconds.
+fn settled(host: &ControllerHost) {
+    let unknown = |inner: &mut Inner| inner.on_its_way().is_some();
+    let shared = &host.shared;
+    let (inner, late) = shared
+        .changed
+        .wait_timeout_while(shared.lock(), Duration::from_secs(5), unknown)
+        .unwrap();
+    drop(inner);
+    assert!(!late.timed_out(), "a start that never ends");
 }
 
 /// Until `rounds` rounds are in the log, for at most five seconds of the test's time.
@@ -403,10 +424,7 @@ fn the_first_start_asks_the_consent_and_a_no_starts_nothing() {
     );
     an_hour_passes(&stand);
     assert_eq!(stand.rounds(), 0, "a no starts nothing");
-    assert_eq!(
-        host.journal().last().map(|entry| entry.outcome),
-        Some(Outcome::NotConfirmed)
-    );
+    assert_eq!(actions(&host), [(Action::Start, Outcome::NotConfirmed)]);
     assert!(
         !stand.prefs().join(FILE).exists() || read_prefs(Some(&stand.prefs())).consent.is_none()
     );
@@ -418,14 +436,9 @@ fn the_first_start_asks_the_consent_and_a_no_starts_nothing() {
         status.consent.as_ref().map(|consent| consent.mode.clone()),
         Some(mode())
     );
-    assert!(
-        host.journal()
-            .last()
-            .is_some_and(|entry| entry.action == Action::Start
-                && entry.outcome == Outcome::Done
-                && entry.consent)
-    );
     assert!(wait_rounds(&stand, 1) >= 1, "the controller runs");
+    assert_eq!(actions(&host)[1..], [(Action::Start, Outcome::Done)]);
+    assert!(host.journal()[1].consent);
     assert_eq!(read_prefs(Some(&stand.prefs())).desired, Desired::On);
 
     host.stop().unwrap();
@@ -495,12 +508,12 @@ fn pause_runs_no_round_and_resume_starts_one_under_the_lock_rule() {
         "another controller holds the lock"
     );
     assert_eq!(status.ended, Some(Ended::Another(Some(holder.clone()))));
-    assert!(
-        host.journal()
-            .last()
-            .is_some_and(|entry| entry.outcome == Outcome::Blocked
-                && entry.detail.as_deref() == Some(holder.as_str()))
+    assert_eq!(
+        actions(&host).last(),
+        Some(&(Action::Resume, Outcome::Blocked))
     );
+    let detail = host.journal().pop().and_then(|entry| entry.detail);
+    assert_eq!(detail.as_deref(), Some(holder.as_str()));
     assert_eq!(
         rt::controller_holder(&stand.store()).as_deref(),
         Some(holder.as_str()),
@@ -603,7 +616,7 @@ fn one_round_is_one_tick_and_another_holder_blocks_it() {
     assert_eq!(status.state, State::Blocked);
     an_hour_passes(&stand);
     assert_eq!(stand.rounds(), 1, "nothing ran under another's lock");
-    let outcomes: Vec<Outcome> = host.journal().iter().map(|entry| entry.outcome).collect();
+    let outcomes: Vec<Outcome> = actions(&host).iter().map(|entry| entry.1).collect();
     assert_eq!(
         outcomes,
         [Outcome::Done, Outcome::Blocked, Outcome::Blocked]
@@ -694,10 +707,7 @@ fn quit_stops_the_resident_and_releases_the_lock() {
         Desired::On,
         "the next start finds it on"
     );
-    assert_eq!(
-        host.journal().last().map(|entry| entry.action),
-        Some(Action::Quit)
-    );
+    assert_eq!(actions(&host).last(), Some(&(Action::Quit, Outcome::Done)));
 }
 
 /// The journal keeps every action, in the order done, across a restart (#439/D14): never only the last state.
@@ -708,10 +718,12 @@ fn the_journal_keeps_every_action_in_order() {
     let host = stand.host();
     let yes = Answer::new(true);
     host.start(yes.as_ref(), &english()).unwrap();
+    settled(&host);
     host.pause().unwrap();
     host.pause().unwrap();
     assert!(host.idle(Duration::from_secs(5)));
     host.resume(Some(yes.as_ref()), &english()).unwrap();
+    settled(&host);
     host.stop().unwrap();
     assert!(host.idle(Duration::from_secs(5)));
     let expected = [
@@ -822,7 +834,7 @@ fn a_start_waits_for_the_round_under_way_while_everything_answers() {
 }
 
 /// #958: a stop or a pause while a start waits answers within a second and calls it off. Nothing starts by itself at the
-/// round's end, the journal has the start once, as one that could not run, and the next start is as any other.
+/// round's end, the journal has the start once, as called off (#961), and the next start is as any other.
 #[test]
 fn a_stop_or_a_pause_calls_off_the_start_that_waits() {
     type Act = fn(&ControllerHost) -> Result<Status, String>;
@@ -860,7 +872,7 @@ fn a_stop_or_a_pause_calls_off_the_start_that_waits() {
         assert_eq!(rt::controller_holder(&stand.store()), None, "{name}");
         assert_eq!(
             actions(&host)[2..],
-            [(Action::Start, Outcome::NotNow), (action, Outcome::Done)],
+            [(Action::Start, Outcome::Cancelled), (action, Outcome::Done)],
             "{name}: each action once, the start first"
         );
         assert_eq!(turn_on(&host).unwrap().state, State::On, "{name}: on again");
@@ -872,8 +884,8 @@ fn a_stop_or_a_pause_calls_off_the_start_that_waits() {
 }
 
 /// #958, #960: a round asked for meanwhile waits too, with the controller off or paused. A pause, the console's button that
-/// calls off the round alone, leaves the controller as it was; a stop leaves it off. The round under way ends, and no other
-/// follows by itself.
+/// calls off the round alone, leaves the controller as it was, and the journal has that, not a pause (#961); a stop leaves it
+/// off. The round under way ends, and no other follows by itself.
 #[test]
 fn a_round_that_waits_is_called_off_too() {
     type Act = fn(&ControllerHost) -> Result<Status, String>;
@@ -924,7 +936,11 @@ fn a_round_that_waits_is_called_off_too() {
         );
         assert_eq!(host.status().state, state, "{name}");
         assert_eq!(read_prefs(Some(&stand.prefs())).desired, after.1, "{name}");
-        let called_off = [(Action::Round, Outcome::NotNow), (by, Outcome::Done)];
+        let by = match by {
+            Action::Pause => Action::CancelRound,
+            by => by,
+        };
+        let called_off = [(Action::Round, Outcome::Cancelled), (by, Outcome::Done)];
         assert_eq!(actions(&host)[1], (left, Outcome::Done), "{name}");
         assert_eq!(actions(&host)[2..], called_off.repeat(2), "{name}");
     }
@@ -1024,7 +1040,7 @@ fn quit_keeps_to_its_limit_with_a_start_waiting() {
     assert_eq!(
         actions(&host)[2..],
         [
-            (Action::Start, Outcome::NotNow),
+            (Action::Start, Outcome::Cancelled),
             (Action::Quit, Outcome::Done),
             (Action::Start, Outcome::NotNow),
         ]
@@ -1143,9 +1159,10 @@ fn another_controller_during_the_wait_blocks_the_start() {
     assert_eq!(stand.residents(1), 1);
     let last = host.journal().pop().unwrap();
     assert_eq!(
-        (last.action, last.outcome, last.detail.as_deref()),
-        (Action::Start, Outcome::Blocked, Some(holder.as_str()))
+        actions(&host).last(),
+        Some(&(Action::Start, Outcome::Blocked))
     );
+    assert_eq!(last.detail.as_deref(), Some(holder.as_str()));
     let holds = rt::controller_holder(&stand.store());
     assert_eq!(holds.as_deref(), Some(holder.as_str()), "left alone");
 }
@@ -1163,8 +1180,8 @@ fn a_start_that_fails_after_the_wait_says_why() {
     let fails = |status: &Status| {
         let last = host.journal().pop().unwrap();
         assert_eq!(
-            (last.action, last.outcome),
-            (Action::Start, Outcome::Failed)
+            actions(&host).last(),
+            Some(&(Action::Start, Outcome::Failed))
         );
         assert_eq!((status.state, status.waiting), (State::Failed, None));
         assert_eq!(status.ended, last.detail.map(Ended::Failed));
@@ -1242,6 +1259,7 @@ fn the_host_answers_while_its_question_is_open() {
         .unwrap()
         .unwrap();
     assert_eq!(status.state, State::On);
+    settled(&host);
     assert_eq!(
         actions(&host),
         [
@@ -1266,7 +1284,7 @@ fn a_yes_after_a_stop_or_a_quit_starts_nothing() {
             Action::Stop => drop(soon(&host, ControllerHost::stop).unwrap()),
             _ => soon(&host, ControllerHost::quit),
         }
-        let written = [(Action::Start, Outcome::NotNow), (action, Outcome::Done)];
+        let written = [(Action::Start, Outcome::Cancelled), (action, Outcome::Done)];
         assert_eq!(actions(&host), written, "{name}: before any answer");
         answer.send(true).unwrap();
         let status = started
@@ -1315,7 +1333,7 @@ fn a_start_is_called_off_while_it_is_made() {
     assert_eq!(
         actions(&host),
         [
-            (Action::Start, Outcome::NotNow),
+            (Action::Start, Outcome::Cancelled),
             (Action::Stop, Outcome::Done)
         ]
     );
@@ -1336,14 +1354,227 @@ fn a_resident_stopped_before_it_begins_runs_no_round() {
     let made = Made {
         agent: rt::step_agent(host.settings().unwrap()).unwrap(),
         stop: Arc::new(AtomicBool::new(true)),
-        run: Box::new(move || {
+        run: Box::new(move |_| {
             runs.store(true, Ordering::SeqCst);
             Exit::Done
         }),
     };
-    assert!(host.shared.put_to_work(made, 0).is_ok());
+    let start = host.shared.lock().book(Action::Start, 0);
+    assert!(host.shared.put_to_work(made, start).is_ok());
     assert_eq!(hears.recv_timeout(Duration::from_secs(5)), Ok(()));
     assert!(!ran.load(Ordering::SeqCst));
+}
+
+/// The ways a person's start comes, each asking the question or not, and the state it leaves blocked.
+type Way = fn(&ControllerHost) -> Result<Status, String>;
+
+/// #961: another controller can take the lock between the host's look at it and the resident's own try. The journal then has
+/// the start as blocked, with the holder, as the state says it, and never as done: whichever way it came, at once or after
+/// the round under way.
+#[test]
+fn a_start_beaten_to_the_lock_is_not_written_as_done() {
+    let ways: [(&str, Way, Action); 5] = [
+        ("start", turn_on, Action::Start),
+        (
+            "resume",
+            |host| host.resume(Some(Answer::new(true).as_ref()), &english()),
+            Action::Resume,
+        ),
+        ("icon", |host| host.resume(None, &english()), Action::Resume),
+        (
+            "round",
+            |host| host.round(Answer::new(true).as_ref(), &english()),
+            Action::Round,
+        ),
+        (
+            "boot",
+            |host| {
+                host.shared.lock().prefs.desired = Desired::On;
+                host.boot()
+            },
+            Action::Start,
+        ),
+    ];
+    for (name, way, action) in ways {
+        for waits in [false, true] {
+            let name = format!("{name}, waits: {waits}");
+            let stand = Arc::new(Stand::new("app-beaten"));
+            consented(&stand);
+            let host = Arc::new(stand.host());
+            turn_on(&host).unwrap();
+            let held = stand.hold_a_round();
+            host.pause().unwrap();
+            let held = waits.then_some(held);
+            assert!(waits || host.idle(Duration::from_secs(5)));
+            stand.beaten.store(true, Ordering::SeqCst);
+            way(&host).unwrap();
+            drop(held);
+            assert!(host.idle(Duration::from_secs(5)), "{name}");
+            let holder = rt::controller_holder(&stand.store());
+            assert!(holder.is_some(), "{name}: the other one has the lock");
+            // What happened: nothing ran here, and the state says who was at work.
+            assert_eq!(stand.residents(1), 1, "{name}");
+            let status = host.status();
+            assert_eq!(status.ended, Some(Ended::Another(holder.clone())), "{name}");
+            let state = match action {
+                Action::Round => State::Paused,
+                _ => State::Blocked,
+            };
+            assert_eq!(status.state, state, "{name}");
+            // What the journal says of it.
+            assert_eq!(actions(&host)[2..], [(action, Outcome::Blocked)], "{name}");
+            assert_eq!(host.journal()[2].detail, holder, "{name}");
+        }
+    }
+}
+
+/// #961: until a resident holds the lock nobody knows how its start ends, and the journal says nothing of it. Everything
+/// answers meanwhile, the window's command too, which waits for that a moment and no more. A stop or a quit then calls the
+/// start off, and the console's button a single round: the journal says so, and no round runs though the resident gets the
+/// lock after.
+#[test]
+fn a_start_is_called_off_until_its_resident_is_at_work() {
+    for (name, asked, action) in [
+        ("stop", Action::Start, Action::Stop),
+        ("quit", Action::Start, Action::Quit),
+        ("cancel", Action::Round, Action::CancelRound),
+    ] {
+        let stand = Arc::new(Stand::new(&format!("app-not-at-work-{name}")));
+        let host = Arc::new(stand.host());
+        let taking = Held::shut(&stand.opening);
+        let (door, went_on) = (Arc::clone(&stand.opening), Arc::new(AtomicBool::new(false)));
+        let ran = Arc::clone(&went_on);
+        let made = Made {
+            agent: rt::step_agent(host.settings().unwrap()).unwrap(),
+            stop: Arc::default(),
+            run: Box::new(move |on_lock| {
+                door.pass(false);
+                ran.store(on_lock(), Ordering::SeqCst);
+                Exit::Stopped
+            }),
+        };
+        {
+            let mut inner = host.shared.lock();
+            let start = inner.book(asked, u64::from(asked == Action::Round));
+            inner.coming = None;
+            inner.resident = Some(host.shared.put_to_work(made, start).unwrap());
+        }
+        stand.opening.wait_for_one();
+        soon(&host, |host| host.shared.settle());
+        assert!(soon(&host, ControllerHost::status).agent.is_some());
+        assert_eq!(soon(&host, actions), [], "{name}: not known yet");
+        match action {
+            Action::Stop => drop(soon(&host, ControllerHost::stop).unwrap()),
+            Action::CancelRound => drop(soon(&host, ControllerHost::pause).unwrap()),
+            // It waits for the resident, which gets the lock only later.
+            _ => drop(std::thread::spawn({
+                let host = Arc::clone(&host);
+                move || host.quit()
+            })),
+        }
+        let written = [(asked, Outcome::Cancelled), (action, Outcome::Done)];
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while actions(&host).len() < written.len() && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert_eq!(actions(&host), written, "{name}");
+        taking.open();
+        assert!(host.idle(Duration::from_secs(5)), "{name}");
+        assert!(!went_on.load(Ordering::SeqCst), "{name}: no round");
+        assert_eq!(actions(&host), written, "{name}: once");
+        assert_eq!(host.status().ended, None, "{name}");
+    }
+}
+
+/// #961: the console offers to call off the round that waits until its next read, a few seconds after the round began. The
+/// journal then says that it could not be called off, and not that a controller that is off or paused was paused.
+#[test]
+fn a_round_that_began_cannot_be_called_off() {
+    for (name, leave) in [
+        ("off", ControllerHost::stop as Way),
+        ("paused", ControllerHost::pause),
+    ] {
+        let stand = Arc::new(Stand::new(&format!("app-too-late-{name}")));
+        consented(&stand);
+        let host = Arc::new(stand.host());
+        turn_on(&host).unwrap();
+        let held = stand.hold_a_round();
+        leave(&host).unwrap();
+        host.round(Answer::new(true).as_ref(), &english()).unwrap();
+        held.open();
+        assert_eq!(stand.residents(2), 2, "{name}: the round began");
+        let before = host.status().desired;
+        assert_eq!(host.pause().unwrap().desired, before, "{name}");
+        assert!(host.idle(Duration::from_secs(5)), "{name}");
+        assert_eq!(
+            actions(&host)[2..],
+            [
+                (Action::Round, Outcome::Done),
+                (Action::CancelRound, Outcome::NotNow)
+            ],
+            "{name}"
+        );
+    }
+}
+
+/// #961: a round the owner said no to was never asked for: a pause after it is a pause, not possible on a controller that is
+/// off, and calls off no round.
+#[test]
+fn a_round_declined_is_not_one_to_call_off() {
+    let stand = Arc::new(Stand::new("app-declined-round"));
+    let host = stand.host();
+    host.round(Answer::new(false).as_ref(), &english()).unwrap();
+    host.pause().unwrap();
+    let written = [
+        (Action::Round, Outcome::NotConfirmed),
+        (Action::Pause, Outcome::NotNow),
+    ];
+    assert_eq!(actions(&host), written);
+}
+
+/// The journal as the version before #961 wrote it, every action and every outcome it had: a start and a round called off
+/// were «not now», and the round's end a pause.
+const BEFORE: &str = r#"{"t":"2026-12-25T08:00:00Z","action":"start","outcome":"not_confirmed","detail":null,"consent":false}
+{"t":"2026-12-25T08:01:00Z","action":"start","outcome":"done","detail":null,"consent":true}
+{"t":"2026-12-25T08:02:00Z","action":"pause","outcome":"done","detail":null,"consent":false}
+{"t":"2026-12-25T08:03:00Z","action":"resume","outcome":"blocked","detail":"controller-424242-0badc0de","consent":false}
+{"t":"2026-12-25T08:04:00Z","action":"stop","outcome":"done","detail":null,"consent":false}
+{"t":"2026-12-25T08:05:00Z","action":"round","outcome":"not_now","detail":null,"consent":false}
+{"t":"2026-12-25T08:05:00Z","action":"pause","outcome":"done","detail":null,"consent":false}
+{"t":"2026-12-25T08:06:00Z","action":"start","outcome":"failed","detail":"the settings do not parse","consent":false}
+{"t":"2026-12-25T08:07:00Z","action":"quit","outcome":"done","detail":null,"consent":false}
+"#;
+
+/// #961: a journal of the version before reads as it was written, and stays so when this version adds its own lines. A word
+/// this version does not know, an action or an outcome, keeps its line, and reaches the console as it is.
+#[test]
+fn a_journal_of_another_version_is_read_and_kept() {
+    let stand = Arc::new(Stand::new("app-journal-before"));
+    consented(&stand);
+    let file = stand.prefs().join(JOURNAL);
+    let later =
+        r#"{"t":"2026-12-26T09:00:00Z","action":"restart","outcome":"postponed","detail":null}"#;
+    let text = format!("{BEFORE}{later}\n");
+    fs::write(&file, &text).unwrap();
+    let host = stand.host();
+    host.stop().unwrap();
+    let after = fs::read_to_string(&file).unwrap();
+    assert!(after.starts_with(&text), "what was there is as it was");
+    let quiet = crate::console::ConsoleReads::new(Arc::new(crate::console::QuietReads), false);
+    let now = regia_core::time::Zone::System.now();
+    let shown = crate::console::feed(&host, &quiet, None, &now, &[]).unwrap();
+    let shown = serde_json::to_value(shown.journal).unwrap();
+    let mut wanted: Vec<serde_json::Value> = BEFORE
+        .lines()
+        .map(|line| serde_json::from_str(line).unwrap())
+        .collect();
+    wanted.push(serde_json::json!({
+        "t": "2026-12-26T09:00:00Z", "action": "other", "action_word": "restart",
+        "outcome": "other", "outcome_word": "postponed", "detail": null, "consent": false,
+    }));
+    let last = after.lines().last().unwrap();
+    wanted.push(serde_json::from_str(last).unwrap());
+    assert_eq!(shown, serde_json::Value::Array(wanted));
 }
 
 /// #958: a change no action answers for reaches the listener, the icon's: the end of a round asked for, and the start
@@ -1373,7 +1604,8 @@ fn the_listener_hears_what_no_action_answers_for() {
 }
 
 /// #958: starts, stops, pauses, resumes and rounds from four threads at once. No two residents are ever at work together,
-/// none finds the app's own lock, each action is in the journal once, and there is a resident for each start that says so.
+/// none finds the app's own lock, each action is in the journal once, and a resident came to a round for each start that
+/// says it was done, no more and no less (#961). One is at its round before the hands begin, whatever their turns are.
 #[test]
 fn actions_at_the_same_moment_keep_one_resident_and_one_line_each() {
     const HANDS: u32 = 4;
@@ -1381,6 +1613,8 @@ fn actions_at_the_same_moment_keep_one_resident_and_one_line_each() {
     let stand = Arc::new(Stand::new("app-at-once"));
     consented(&stand);
     let host = Arc::new(stand.host());
+    turn_on(&host).unwrap();
+    assert_eq!(stand.residents(1), 1, "one at work before the hands begin");
     let (done, hands) = mpsc::channel();
     for hand in 1..=HANDS {
         let (host, done) = (Arc::clone(&host), done.clone());
@@ -1410,23 +1644,23 @@ fn actions_at_the_same_moment_keep_one_resident_and_one_line_each() {
     host.stop().unwrap();
     assert!(host.idle(Duration::from_secs(10)));
     let journal = actions(&host);
-    assert_eq!(journal.len(), HANDS as usize * EACH + 1, "each action once");
+    assert_eq!(journal.len(), HANDS as usize * EACH + 2, "each action once");
     let odd: Vec<_> = journal
         .iter()
-        .filter(|(_, outcome)| !matches!(outcome, Outcome::Done | Outcome::NotNow))
+        .filter(|(_, outcome)| matches!(outcome, Outcome::Blocked | Outcome::Failed))
         .collect();
     assert!(odd.is_empty(), "none failed or found a lock: {odd:?}");
-    let starts = [Action::Start, Action::Resume, Action::Round];
-    let started = journal
-        .iter()
-        .filter(|(action, outcome)| starts.contains(action) && *outcome == Outcome::Done)
-        .count();
-    assert!(started > 1, "the hands started something");
-    let came = stand.residents(1);
-    assert!(
-        (1..=started).contains(&came),
-        "{came} residents came to a round, of {started}: one stopped before it began does not"
-    );
+    let starts = |ended: Outcome| {
+        journal
+            .iter()
+            .filter(|(action, _)| [Action::Start, Action::Resume, Action::Round].contains(action))
+            .filter(|(_, outcome)| *outcome == ended)
+            .count()
+    };
+    // Of the hands' own some went on their way: a stop comes before a start in each hand's turns.
+    let (done, called_off) = (starts(Outcome::Done), starts(Outcome::Cancelled));
+    assert!(done + called_off > 1, "the hands started something");
+    assert_eq!(stand.residents(done), done, "{called_off} called off");
     assert_eq!(stand.door.seen.lock().unwrap().most, 1, "one at a time");
     assert_eq!(rt::controller_holder(&stand.store()), None);
     assert_eq!(host.status().state, State::Off);

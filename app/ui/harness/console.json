@@ -9750,6 +9750,22 @@
     "outcome": "done",
     "detail": null,
     "consent": false
+   },
+   {
+    "t": "2026-11-02T00:07:00Z",
+    "action": "other",
+    "action_word": "restart",
+    "outcome": "cancelled",
+    "detail": null,
+    "consent": false
+   },
+   {
+    "t": "2026-11-02T00:08:00Z",
+    "action": "cancel_round",
+    "outcome": "other",
+    "outcome_word": "<img src=x onerror=\"window.__pwned=1\"> postponed",
+    "detail": null,
+    "consent": false
    }
   ],
   "steps": [

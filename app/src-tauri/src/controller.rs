@@ -18,7 +18,8 @@
 //!   a new one, which reads the settings then and never again. The status says which one is at work, from the resident
 //!   and not from the settings, which may name another by now.
 //! - **The journal** keeps what the owner did, appended and never rewritten (#439/D14): each action with its time and
-//!   how it ended.
+//!   how it ended. A start is written once it is known (#961): done when its resident holds the lock, and never before.
+//!   Called off by then, it runs no round. A word another version wrote is kept as it is.
 //! - **The native confirmation** (§3.8, V26) asks before anything starts at the webview's request. The tray's menu is
 //!   a native gesture already: it pauses and resumes without asking again.
 
@@ -45,6 +46,9 @@ const JOURNAL_KEPT: usize = 200;
 /// How long «Quit» waits for a round under way before the app exits; the lock of a round that did not end
 /// expires after its TTL (600 s), as a resident that dies does.
 const QUIT_WAIT: Duration = Duration::from_secs(15);
+/// How long the window's command waits, off the main thread, to answer how its start ended: the lock takes a moment,
+/// unless another program keeps the state busy.
+const SETTLE_WAIT: Duration = Duration::from_millis(500);
 
 /// What the owner asked the controller to be.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -99,6 +103,8 @@ pub enum Action {
     Resume,
     Stop,
     Round,
+    /// The one round asked for is called off, and the controller stays as it was (#961).
+    CancelRound,
     Quit,
 }
 
@@ -111,18 +117,27 @@ pub enum Outcome {
     NotConfirmed,
     /// Another controller holds the lock: nothing started.
     Blocked,
-    /// It could not run now: the controller was not in a state that allows it. A start called off before its resident
-    /// was made ends so too: when its turn came, the controller had been stopped or paused.
+    /// It could not run now: the controller was not in a state that allows it.
     NotNow,
+    /// A start the owner called off before its resident was at work: no round ran (#961).
+    Cancelled,
     Failed,
+}
+
+/// A word of the journal: one this version writes, or another version's, which is kept and shown as it was written.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(untagged)]
+pub enum Word<T> {
+    Known(T),
+    Other(String),
 }
 
 /// A line of the journal.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Entry {
     pub t: String,
-    pub action: Action,
-    pub outcome: Outcome,
+    pub action: Word<Action>,
+    pub outcome: Word<Outcome>,
     /// The holder of a lock, or an error, as it was.
     pub detail: Option<String>,
     /// The consent was given with this action.
@@ -148,6 +163,16 @@ pub enum Ended {
     Another(Option<String>),
     LockLost(String),
     Failed(String),
+}
+
+impl Ended {
+    /// How the journal has a start that ended so before its resident was at work.
+    fn outcome(&self) -> (Outcome, Option<String>) {
+        match self {
+            Ended::Another(holder) => (Outcome::Blocked, holder.clone()),
+            Ended::LockLost(error) | Ended::Failed(error) => (Outcome::Failed, Some(error.clone())),
+        }
+    }
 }
 
 /// What starts once the round under way ends.
@@ -265,6 +290,8 @@ struct Running {
     agent: StepAgent,
     /// Asks it to stop at its round's end, when it releases the lock.
     stop: Arc<AtomicBool>,
+    /// The start that made it, until it is known whether it took the lock.
+    starting: Option<Coming>,
 }
 
 impl Running {
@@ -277,11 +304,15 @@ impl Running {
 struct Made {
     agent: StepAgent,
     stop: Arc<AtomicBool>,
-    run: Box<dyn FnOnce() -> Exit + Send>,
+    /// Runs it. What it is given hears that it holds the lock, and says whether it goes on.
+    run: Box<dyn FnOnce(OnLock) -> Exit + Send>,
 }
 
-/// A start on its way: from the owner's gesture until its resident is at work, or it is known that none will be.
-/// Whoever takes it out of its place writes how it ended, so the journal has it once.
+type OnLock = Box<dyn FnOnce() -> bool + Send>;
+
+/// A start on its way: from the owner's gesture until its resident is at work, or it is known that none will be. Once
+/// the resident is made, it goes with it ([`Running::starting`]). Whoever takes it out of its place writes how it
+/// ended, so the journal has it once.
 #[derive(Clone, Copy)]
 struct Coming {
     /// Tells it from the next one, once it was called off.
@@ -302,6 +333,8 @@ struct Inner {
     coming: Option<Coming>,
     /// The starts so far, for their ids.
     starts: u64,
+    /// The action of the last one the owner agreed to.
+    last: Option<Action>,
     ended: Option<Ended>,
     journal: Vec<Entry>,
     /// The app is quitting, and waits at most until then: nothing starts any more.
@@ -313,6 +346,12 @@ impl Inner {
         self.resident
             .as_ref()
             .filter(|resident| !resident.stopping())
+    }
+
+    /// The start on its way, the one of a resident that is not at work yet included.
+    fn on_its_way(&self) -> Option<Coming> {
+        let made = self.resident.as_ref();
+        self.coming.or(made.and_then(|resident| resident.starting))
     }
 
     /// The start the owner agreed to, not made yet.
@@ -427,8 +466,8 @@ impl Shared {
     ) {
         let entry = Entry {
             t: (self.now)(),
-            action,
-            outcome,
+            action: Word::Known(action),
+            outcome: Word::Known(outcome),
             detail,
             consent,
         };
@@ -467,6 +506,7 @@ impl Shared {
                 None,
                 false,
             );
+            self.changed.notify_all();
             return Ok(());
         }
         let mut prefs = inner.prefs.clone();
@@ -483,11 +523,13 @@ impl Shared {
             if let Err(error) = self.save(&prefs) {
                 let detail = Some(error.clone());
                 self.record(&mut inner, booked.action, Outcome::Failed, detail, false);
+                self.changed.notify_all();
                 return Err(error);
             }
             inner.prefs = prefs;
         }
         inner.ended = None;
+        inner.last = Some(booked.action);
         inner.coming = Some(Coming {
             consent: first,
             agreed: true,
@@ -502,31 +544,37 @@ impl Shared {
     }
 
     /// Makes the resident of `start` and puts it to work, unless the start was called off by then. A start that waited
-    /// comes here at the end of the round, so the lock and the settings are the ones of that moment.
+    /// comes here at the end of the round, so the lock and the settings are the ones of that moment. Its line comes when
+    /// the resident is at work, or with the reason why none is.
     fn make(self: &Arc<Self>, start: Coming) {
         let made = self.resident(start.rounds);
         let mut inner = self.lock();
         let Some(start) = inner.coming.take_if(|coming| coming.id == start.id) else {
             return;
         };
-        let (outcome, detail) = match made.and_then(|made| self.put_to_work(made, start.rounds)) {
-            Ok(running) => {
-                inner.resident = Some(running);
-                (Outcome::Done, None)
-            }
+        match made.and_then(|made| self.put_to_work(made, start)) {
+            Ok(running) => inner.resident = Some(running),
             Err(ended) => {
-                let why = match &ended {
-                    Ended::Another(holder) => (Outcome::Blocked, holder.clone()),
-                    Ended::LockLost(error) | Ended::Failed(error) => {
-                        (Outcome::Failed, Some(error.clone()))
-                    }
-                };
+                let (outcome, detail) = ended.outcome();
                 inner.ended = Some(ended);
-                why
+                self.record(&mut inner, start.action, outcome, detail, start.consent);
             }
-        };
-        self.record(&mut inner, start.action, outcome, detail, start.consent);
+        }
         self.changed.notify_all();
+    }
+
+    /// The resident is at work: its start is done, and it goes on, unless the start was called off by then (#961).
+    fn began(&self) -> bool {
+        let mut inner = self.lock();
+        let start = inner
+            .resident
+            .as_mut()
+            .and_then(|resident| resident.starting.take());
+        if let Some(start) = start {
+            self.record(&mut inner, start.action, Outcome::Done, None, start.consent);
+            self.changed.notify_all();
+        }
+        start.is_some()
     }
 
     /// A resident of `rounds` rounds on the settings of now, unless another controller holds the lock.
@@ -541,46 +589,48 @@ impl Shared {
         let spec = self
             .engine
             .spec(folder, rounds, Arc::clone(&stop), self.notices.clone());
-        let mut resident = rt::resident(spec, settings).map_err(Ended::Failed)?;
+        let resident = rt::resident(spec, settings).map_err(Ended::Failed)?;
         Ok(Made {
             agent: rt::resident_agent(&resident),
             stop,
-            run: Box::new(move || resident.run()),
+            run: Box::new(move |on_lock| resident.with_on_lock(on_lock).run()),
         })
     }
 
-    fn put_to_work(self: &Arc<Self>, made: Made, rounds: u64) -> Result<Running, Ended> {
+    fn put_to_work(self: &Arc<Self>, made: Made, start: Coming) -> Result<Running, Ended> {
         let (shared, stop, run) = (Arc::clone(self), Arc::clone(&made.stop), made.run);
         std::thread::Builder::new()
             .name("controller".to_owned())
             .spawn(move || {
-                // It looks at the flag only after a round: one asked to stop before it began runs none.
+                // It looks at the flag only after a round: one asked to stop before it was at work runs none.
                 let exit = if stop.load(Ordering::SeqCst) {
                     Exit::Stopped
                 } else {
-                    std::panic::catch_unwind(std::panic::AssertUnwindSafe(run)).unwrap_or_else(
-                        |_| Exit::Failed("the controller's thread panicked".to_owned()),
-                    )
+                    let host = Arc::clone(&shared);
+                    let on_lock: OnLock = Box::new(move || host.began());
+                    let run = std::panic::AssertUnwindSafe(move || run(on_lock));
+                    std::panic::catch_unwind(run).unwrap_or_else(|_| {
+                        Exit::Failed("the controller's thread panicked".to_owned())
+                    })
                 };
                 shared.over(exit);
             })
             .map_err(|error| Ended::Failed(error.to_string()))?;
         Ok(Running {
-            round: rounds == 1,
+            round: start.rounds == 1,
             agent: made.agent,
             stop: made.stop,
+            starting: Some(start),
         })
     }
 
     /// The end of the resident, on its own thread, the lock released: keeps why when nobody asked for it, and gives its
-    /// place to the start that waited for it.
+    /// place to the start that waited for it. One that was never at work ends its own start so too.
     fn over(self: &Arc<Self>, exit: Exit) {
         let next = {
             let mut inner = self.lock();
-            let asked = inner
-                .resident
-                .take()
-                .is_some_and(|resident| resident.stopping());
+            let resident = inner.resident.take();
+            let asked = resident.as_ref().is_some_and(Running::stopping);
             if !asked {
                 inner.ended = match exit {
                     Exit::Done | Exit::Stopped => None,
@@ -589,6 +639,13 @@ impl Shared {
                     Exit::BadConfig(bad) => Some(Ended::Failed(format!("{bad:?}"))),
                     Exit::Failed(error) => Some(Ended::Failed(error)),
                 };
+            }
+            if let Some(start) = resident.and_then(|resident| resident.starting) {
+                let (outcome, detail) = inner
+                    .ended
+                    .as_ref()
+                    .map_or((Outcome::Done, None), Ended::outcome);
+                self.record(&mut inner, start.action, outcome, detail, start.consent);
             }
             inner.agreed()
         };
@@ -601,16 +658,32 @@ impl Shared {
         }
     }
 
-    /// Nothing new from here on: calls off the start on its way, and asks the resident to stop at its round's end, when
-    /// it releases the lock.
+    /// Nothing new from here on: calls off the start on its way, the one of a resident not at work yet included, and asks
+    /// the resident to stop at its round's end, when it releases the lock.
     fn halt(&self, inner: &mut Inner) {
-        if let Some(start) = inner.coming.take() {
-            self.record(inner, start.action, Outcome::NotNow, None, start.consent);
+        let made = inner
+            .resident
+            .as_mut()
+            .and_then(|resident| resident.starting.take());
+        if let Some(start) = inner.coming.take().or(made) {
+            self.record(inner, start.action, Outcome::Cancelled, None, start.consent);
         }
         if let Some(resident) = &inner.resident {
             resident.stop.store(true, Ordering::SeqCst);
         }
         self.changed.notify_all();
+    }
+
+    /// Waits, for [`SETTLE_WAIT`] at most and with nothing held, until it is known how the start just made ended. One that
+    /// waits for a round has no resident of its own yet, and is not waited for.
+    fn settle(&self) {
+        let _ = self
+            .changed
+            .wait_timeout_while(self.lock(), SETTLE_WAIT, |inner| {
+                inner
+                    .at_work()
+                    .is_some_and(|resident| resident.starting.is_some())
+            });
     }
 
     /// Stops what runs and what waits, whatever becomes of the file, and keeps `desired` as the owner's choice.
@@ -632,6 +705,7 @@ impl ControllerHost {
             resident: None,
             coming: None,
             starts: 0,
+            last: None,
             ended: None,
             journal: read_journal(dir.as_ref()),
             quitting: None,
@@ -746,8 +820,10 @@ impl ControllerHost {
         text.join("\n\n")
     }
 
-    /// A start, a resume or a round of the owner's. `confirm` asks first, with nothing held while the answer is to come;
-    /// `None` asks nothing, as the tray's own gesture, and needs the consent given before.
+    /// A start, a resume or a round of the owner's. `confirm` asks first, with nothing held while the answer is to come,
+    /// and then the answer is how it ended, when it is known at once: this is the window's command, off the main thread,
+    /// and the window reads the journal after it. `None` asks nothing, as the tray's own gesture, and needs the consent
+    /// given before.
     fn begin(
         &self,
         action: Action,
@@ -777,6 +853,9 @@ impl ControllerHost {
                 )
             });
             shared.answer(booked, first, yes)?;
+            if confirm.is_some() {
+                shared.settle();
+            }
         }
         Ok(self.status())
     }
@@ -801,20 +880,32 @@ impl ControllerHost {
         self.begin(Action::Round, 1, Some(confirm), catalog)
     }
 
-    /// Pauses: no new round, the lock released at the current round's end. A round that waits is called off too, and
-    /// leaves the controller off or paused, as it was.
+    /// Pauses: no new round, the lock released at the current round's end. Where the controller is not on, the console asks
+    /// this to call off the one round that waits: the controller stays off or paused, as it was (#960), and the journal says
+    /// that the round was called off, or that it could not be once it had begun, never that the controller was paused
+    /// (#961). A start whose question is open is called off too.
     pub fn pause(&self) -> Result<Status, String> {
         {
-            let mut inner = self.shared.lock();
-            let desired = match inner.prefs.desired {
-                Desired::On => Some(Desired::Paused),
-                kept => inner.coming.map(|_| kept),
-            };
-            if let Some(desired) = desired {
-                self.shared.lessen(&mut inner, Action::Pause, desired)?;
-            } else {
-                self.shared
-                    .record(&mut inner, Action::Pause, Outcome::NotNow, None, false);
+            let shared = &self.shared;
+            let mut inner = shared.lock();
+            let coming = inner.on_its_way();
+            let one_round = coming.map(|start| start.action).or(inner.last) == Some(Action::Round);
+            match (inner.prefs.desired, coming) {
+                (Desired::On, _) => shared.lessen(&mut inner, Action::Pause, Desired::Paused)?,
+                (kept, Some(_)) if one_round => {
+                    shared.lessen(&mut inner, Action::CancelRound, kept)?;
+                }
+                (_, coming) => {
+                    if coming.is_some() {
+                        shared.halt(&mut inner);
+                    }
+                    let action = if one_round {
+                        Action::CancelRound
+                    } else {
+                        Action::Pause
+                    };
+                    shared.record(&mut inner, action, Outcome::NotNow, None, false);
+                }
             }
         }
         Ok(self.status())

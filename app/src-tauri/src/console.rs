@@ -14,7 +14,9 @@ use regia_runtime::console::{
 };
 use tauri::{AppHandle, Runtime, State};
 
-use crate::controller::{self, Action, Confirm, ControllerHost, Ended, Native, Outcome, Status};
+use crate::controller::{
+    self, Action, Confirm, ControllerHost, Ended, Native, Outcome, Status, Word,
+};
 use crate::ipc::{
     AgentView, BudgetView, ConsoleFeedView, ControllerAction, ControllerBudgetView,
     ControllerHeldView, ControllerStateView, ControllerStatusView, ControllerToOpenView,
@@ -348,23 +350,41 @@ fn round_view(round: &rt::Round) -> RoundView {
 }
 
 fn journal_view(entry: &controller::Entry) -> JournalView {
+    let (action, action_word) = match &entry.action {
+        Word::Known(action) => (
+            match action {
+                Action::Start => JournalAction::Start,
+                Action::Pause => JournalAction::Pause,
+                Action::Resume => JournalAction::Resume,
+                Action::Stop => JournalAction::Stop,
+                Action::Round => JournalAction::Round,
+                Action::CancelRound => JournalAction::CancelRound,
+                Action::Quit => JournalAction::Quit,
+            },
+            None,
+        ),
+        Word::Other(word) => (JournalAction::Other, Some(word.clone())),
+    };
+    let (outcome, outcome_word) = match &entry.outcome {
+        Word::Known(outcome) => (
+            match outcome {
+                Outcome::Done => JournalOutcome::Done,
+                Outcome::NotConfirmed => JournalOutcome::NotConfirmed,
+                Outcome::Blocked => JournalOutcome::Blocked,
+                Outcome::NotNow => JournalOutcome::NotNow,
+                Outcome::Cancelled => JournalOutcome::Cancelled,
+                Outcome::Failed => JournalOutcome::Failed,
+            },
+            None,
+        ),
+        Word::Other(word) => (JournalOutcome::Other, Some(word.clone())),
+    };
     JournalView {
         t: entry.t.clone(),
-        action: match entry.action {
-            Action::Start => JournalAction::Start,
-            Action::Pause => JournalAction::Pause,
-            Action::Resume => JournalAction::Resume,
-            Action::Stop => JournalAction::Stop,
-            Action::Round => JournalAction::Round,
-            Action::Quit => JournalAction::Quit,
-        },
-        outcome: match entry.outcome {
-            Outcome::Done => JournalOutcome::Done,
-            Outcome::NotConfirmed => JournalOutcome::NotConfirmed,
-            Outcome::Blocked => JournalOutcome::Blocked,
-            Outcome::NotNow => JournalOutcome::NotNow,
-            Outcome::Failed => JournalOutcome::Failed,
-        },
+        action,
+        action_word,
+        outcome,
+        outcome_word,
         detail: entry.detail.clone(),
         consent: entry.consent,
     }

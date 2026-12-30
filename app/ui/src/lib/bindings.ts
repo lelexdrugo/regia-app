@@ -257,15 +257,23 @@ surface: string | null,
  */
 service: string | null, model: string | null, effort: string | null, };
 
-export type JournalView = { t: string, action: JournalAction, outcome: JournalOutcome, detail: string | null, 
+export type JournalView = { t: string, action: JournalAction, 
+/**
+ * The action as the journal has it, when it is `other`: a word this version does not know (#961).
+ */
+action_word?: string, outcome: JournalOutcome, 
+/**
+ * The outcome as the journal has it, when it is `other`.
+ */
+outcome_word?: string, detail: string | null, 
 /**
  * The consent was given with this action.
  */
 consent: boolean, };
 
-export type JournalAction = "start" | "pause" | "resume" | "stop" | "round" | "quit";
+export type JournalAction = "start" | "pause" | "resume" | "stop" | "round" | "cancel_round" | "quit" | "other";
 
-export type JournalOutcome = "done" | "not_confirmed" | "blocked" | "not_now" | "failed";
+export type JournalOutcome = "done" | "not_confirmed" | "blocked" | "not_now" | "cancelled" | "failed" | "other";
 
 export type StepView = { project: string | null, 
 /**

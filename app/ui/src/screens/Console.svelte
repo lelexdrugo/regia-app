@@ -51,9 +51,22 @@
   let opened: string | null = $state(null);
   let marker = $derived(feed ? "ready" : failure !== null ? "failed" : "loading");
 
+  let screen: HTMLElement | null = $state(null);
   let timer: ReturnType<typeof setTimeout> | null = null;
   let settled = false;
   let gone = false;
+
+  /** Draws `change` and keeps the keyboard's place (#961): when the button that has the focus goes, by a press or by a
+   * later read, the first of the controller's takes it, and Tab goes on to every other, the new ones too. */
+  async function draw(change: () => void): Promise<void> {
+    const held = document.activeElement;
+    const ours = held instanceof HTMLButtonElement && screen?.contains(held);
+    change();
+    await tick();
+    if (ours && !held.isConnected) {
+      screen?.querySelector<HTMLButtonElement>("[data-action]")?.focus();
+    }
+  }
 
   async function refresh(): Promise<void> {
     if (timer !== null) {
@@ -61,9 +74,12 @@
       timer = null;
     }
     try {
-      feed = await source.feed(rounds);
-      failure = null;
-      read = new Date();
+      const next = await source.feed(rounds);
+      await draw(() => {
+        feed = next;
+        failure = null;
+        read = new Date();
+      });
     } catch (error) {
       failure = String(error);
     }
@@ -83,13 +99,18 @@
 
   /** The state answered at once, then the whole feed: the journal has the action now. */
   async function act(action: ControllerAction): Promise<void> {
+    if (acting !== null) {
+      return;
+    }
     acting = action;
     refused = null;
     try {
       const status: ControllerStatusView = await source.act(action);
-      if (feed) {
-        feed = { ...feed, status };
-      }
+      await draw(() => {
+        if (feed) {
+          feed = { ...feed, status };
+        }
+      });
     } catch (error) {
       refused = String(error);
     }
@@ -163,7 +184,7 @@
   });
 </script>
 
-<div class="screen console" data-console={marker} aria-busy={marker === "loading"}>
+<div class="screen console" data-console={marker} aria-busy={marker === "loading"} bind:this={screen}>
   <header class="titlerow">
     <div class="titlerow-main">
       <h1 tabindex="-1">{strings.message("console-title")}</h1>
@@ -214,8 +235,9 @@
             <p class="note warning">{strings.message("console-error-lead")} <span data-raw>{status.error}</span></p>
           {/if}
           <div class="console-actions">
+            <!-- Not disabled while one waits for its answer: a disabled button would lose the focus (#961, as #952). -->
             {#each actions(status) as action (action)}
-              <button type="button" class="btn" class:primary={action === "start" || action === "resume"} disabled={acting !== null} data-action={action} onclick={() => void act(action)}>
+              <button type="button" class="btn" class:primary={action === "start" || action === "resume"} aria-disabled={acting !== null ? "true" : undefined} data-action={action} onclick={() => void act(action)}>
                 {strings.message(label(action, status))}
               </button>
             {/each}

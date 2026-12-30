@@ -454,6 +454,7 @@ pub struct Resident {
     config: Config,
     ports: HostPorts,
     before_precheck: Vec<Box<dyn BeforePrecheck>>,
+    on_lock: Option<Box<dyn FnOnce() -> bool + Send>>,
     holder: Holder,
     started: f64,
 }
@@ -529,6 +530,7 @@ impl Resident {
             config,
             ports,
             before_precheck: Vec::new(),
+            on_lock: None,
             holder,
             started,
         }
@@ -539,6 +541,15 @@ impl Resident {
     #[must_use]
     pub fn with_before_precheck(mut self, hook: Box<dyn BeforePrecheck>) -> Resident {
         self.before_precheck.push(hook);
+        self
+    }
+
+    /// What hears that this resident holds the lock and is about to tick for the first time: until then another
+    /// controller may still have taken the lock, so only then does its host know that it started (#961). A no ends the
+    /// run with no tick, as a stop does, and the lock is released.
+    #[must_use]
+    pub fn with_on_lock(mut self, hook: Box<dyn FnOnce() -> bool + Send>) -> Resident {
+        self.on_lock = Some(hook);
         self
     }
 
@@ -623,6 +634,9 @@ impl Resident {
         }
         for step in steps.launched_steps(self.started) {
             controller.restore(step);
+        }
+        if self.on_lock.take().is_some_and(|goes_on| !goes_on()) {
+            return Exit::Stopped;
         }
         self.cycle(&mut controller)
     }

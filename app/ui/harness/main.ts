@@ -381,7 +381,10 @@ const consoleFixtures = consoles as unknown as Record<string, ConsoleFeedView>;
  * show the same warnings, with the same causes (#476/V11): `demo` and `worst` take theirs. An action changes the
  * state as the core would after the system's window: `confirm=yes` says yes, else no, as a smoke run. On a fixture whose
  * run finishes (`stopping`), a start waits for it, for ever here, and a stop or a pause calls it off (#958): the journal
- * has the start only then. A pause that finds one run waiting calls that off and leaves the controller as it was (#960).
+ * has the start only then. A pause that finds one run waiting calls that off and leaves the controller as it was (#960),
+ * and the journal says so (#961). With `ends=1` the run under way ends at the second read after the start: what waited
+ * begins with no press. `delay=<ms>` makes each read and each action take that long. The older rounds asked for are the
+ * last. `again=yes` on `error` has only the first read refused; `again=lost` on the others, only the second.
  * The negative control `cause=other` gives the console warnings of another cause than the brief's.
  */
 function consoleOf(data: string, params: URLSearchParams): ConsoleSource {
@@ -389,10 +392,13 @@ function consoleOf(data: string, params: URLSearchParams): ConsoleSource {
     const pending = () => new Promise<never>(() => {});
     return { feed: pending, act: pending };
   }
-  if (data === "error") {
+  const again = params.get("again");
+  if (data === "error" && again !== "yes") {
     const refused = () => Promise.reject(fixtures.error);
     return { feed: refused, act: refused };
   }
+  const delay = Math.max(0, Number(params.get("delay") ?? 0) || 0);
+  const later = () => (delay === 0 ? Promise.resolve() : new Promise<void>((resolve) => setTimeout(resolve, delay)));
   const found = consoleFixtures[data] ?? consoleFixtures["demo"];
   if (!found) {
     throw new Error(`no console fixture named ${data}`);
@@ -418,22 +424,42 @@ function consoleOf(data: string, params: URLSearchParams): ConsoleSource {
   window.harnessActed = [];
   const NEXT: Record<ControllerAction, ControllerStateView | null> = { start: "on", resume: "on", pause: "paused", stop: "off", round: null };
   let coming: JournalView | null = null;
-  const act = (action: ControllerAction) => {
+  let waited = 0;
+  let reads = 0;
+  const act = async (action: ControllerAction) => {
     window.harnessActed?.push(action);
+    await later();
     const asked = action === "start" || action === "resume" || action === "round";
     const done = !asked || yes;
     const kept = action === "pause" && feed.status.waiting === "round" ? feed.status.state : null;
     const to = done ? (kept ?? NEXT[action]) : null;
-    const entry: JournalView = { t: new Date().toISOString(), action, outcome: done ? "done" : "not_confirmed", detail: null, consent: done && asked && feed.status.consent_at === null };
+    const entry: JournalView = { t: new Date().toISOString(), action: kept ? "cancel_round" : action, outcome: done ? "done" : "not_confirmed", detail: null, consent: done && asked && feed.status.consent_at === null };
     const waits = done && asked && feed.status.stopping;
-    const calledOff: JournalView[] = !asked && coming ? [{ ...coming, t: entry.t, outcome: "not_now" }] : [];
+    const calledOff: JournalView[] = !asked && coming ? [{ ...coming, t: entry.t, outcome: "cancelled" }] : [];
     coming = waits ? entry : asked ? coming : null;
+    waited = 0;
     const moved = to ? movedTo(feed.status, to) : { ...feed.status, waiting: waits ? ("round" as const) : feed.status.waiting };
     const status = { ...moved, blocked_by: null, error: null, consent_at: entry.consent ? entry.t : feed.status.consent_at };
     feed = { ...feed, status, journal: [...feed.journal, ...calledOff, ...(waits ? [] : [entry])] };
-    return Promise.resolve(status);
+    return status;
   };
-  return { feed: () => Promise.resolve(feed), act };
+  const read = async (rounds: number | null) => {
+    reads += 1;
+    const refuses = (data === "error" && reads === 1) || (again === "lost" && reads === 2);
+    await later();
+    if (refuses) {
+      throw fixtures.error;
+    }
+    if (params.get("ends") === "1" && coming) {
+      waited += 1;
+      if (waited > 1) {
+        feed = { ...feed, status: { ...feed.status, stopping: false, round: feed.status.waiting === "round", waiting: null }, journal: [...feed.journal, coming] };
+        coming = null;
+      }
+    }
+    return { ...feed, more: feed.more && rounds === null };
+  };
+  return { feed: read, act };
 }
 
 function documentOf(data: string): Document {
@@ -484,7 +510,7 @@ let mounts = 0;
 function parts(route: string) {
   const [path = "", query = ""] = route.replace(/^#\/?/, "").split("?");
   const params = new URLSearchParams(query);
-  const fixture = ["data", "lang", "dir", "density", "save", "help", "quota", "sort", "theme", "notes", "list", "text", "confirm", "cause", "login", "update", "memo", "decide", "machine", "phases", "unchecked", "why", "details", "agent", "offtracker", "again", "host", "busy", "principal", "ideafail", "tabs", "inbox", "lines", "levers", "dailies", "programs", "dailiesfile", "github", "refused", "case", "delay", "configured", "tour", "demo", "tourfocus"].map((name) => params.get(name)).join("&");
+  const fixture = ["data", "lang", "dir", "density", "save", "help", "quota", "sort", "theme", "notes", "list", "text", "confirm", "cause", "login", "update", "memo", "decide", "machine", "phases", "unchecked", "why", "details", "agent", "offtracker", "again", "host", "busy", "principal", "ideafail", "tabs", "inbox", "lines", "levers", "dailies", "programs", "dailiesfile", "github", "refused", "case", "delay", "configured", "tour", "demo", "tourfocus", "ends"].map((name) => params.get(name)).join("&");
   return { view: path.split("/")[0] ?? "", query, params, fixture };
 }
 
