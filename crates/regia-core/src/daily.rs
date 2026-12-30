@@ -317,30 +317,44 @@ fn after_spec(lines: &[&str]) -> usize {
     }
 }
 
+/// The backticks of a line that opens or closes a block of code, and what follows them; none on any other line. One
+/// indented by four spaces is text of the block it is in.
+fn fence(line: &str) -> Option<(usize, &str)> {
+    let mark = line.trim_start_matches(' ');
+    let kind = mark.trim_start_matches('`');
+    let ticks = mark.len() - kind.len();
+    (ticks >= 3 && line.len() - mark.len() < 4).then(|| (ticks, pystr::strip(kind)))
+}
+
 /// `body` with the spec's data block after everything else, when it opens with one: a person meets the proposal first
-/// (#972). Nothing is taken out, and the rest keeps its order. A first block of another kind is part of the text and stays
-/// where it is, and so does one that never closes.
+/// (#972). Nothing is taken out but the line breaks where the two meet, and the rest keeps its order. A first block of
+/// another kind is part of the text and stays where it is, and so does one that never closes.
 pub fn data_last(body: &str) -> String {
-    let lines: Vec<&str> = body.split_inclusive('\n').collect();
-    let data = lines
-        .iter()
-        .map(|line| pystr::strip(line))
-        .find(|line| !line.is_empty())
-        .and_then(|line| line.strip_prefix("```"))
-        .is_some_and(|kind| matches!(kind.to_lowercase().as_str(), "yaml" | "yml"));
-    let end = lines[..after_spec(&lines)]
-        .iter()
-        .map(|line| line.len())
-        .sum();
-    let (block, rest) = body.split_at(end);
-    if !data || pystr::strip(rest).is_empty() {
-        return body.to_owned();
+    let mut lines = body
+        .split_inclusive('\n')
+        .scan(0, |end, line| {
+            *end += line.len();
+            Some((*end, line))
+        })
+        .skip_while(|(_, line)| pystr::strip(line).is_empty());
+    let close = lines
+        .next()
+        .and_then(|(_, line)| fence(line))
+        .filter(|(_, kind)| matches!(kind.to_lowercase().as_str(), "yaml" | "yml"))
+        .and_then(|(ticks, _)| {
+            lines.find(|(_, line)| {
+                fence(line).is_some_and(|(closing, rest)| closing >= ticks && rest.is_empty())
+            })
+        });
+    let breaks = ['\r', '\n'];
+    match close.map(|(end, _)| body.split_at(end)) {
+        Some((block, rest)) if !pystr::strip(rest).is_empty() => format!(
+            "{}\n\n{}",
+            rest.trim_matches(breaks),
+            block.trim_matches(breaks)
+        ),
+        _ => body.to_owned(),
     }
-    format!(
-        "{}\n\n{}",
-        rest.trim_start_matches(['\r', '\n']).trim_end(),
-        block.trim()
-    )
 }
 
 /// The paragraph that starts at `from`: its lines up to the first blank one.
@@ -928,6 +942,19 @@ mod tests {
             data_last(&windows).replace("\r\n", "\n"),
             format!("Move the pond.\n\n{data}")
         );
+        // A fence within the data does not end it, and the spaces of either part stay.
+        for (body, shown) in [
+            (
+                "```yaml\nexample: |\n    ```js\n    dig()\n```\nMove the shed.",
+                "Move the shed.\n\n```yaml\nexample: |\n    ```js\n    dig()\n```",
+            ),
+            (
+                "  ````yml\nsize: S\n```\n  ````\n\nMove it.  \t\n",
+                "Move it.  \t\n\n  ````yml\nsize: S\n```\n  ````",
+            ),
+        ] {
+            assert_eq!(data_last(body), shown);
+        }
         for same in [
             text,
             data,

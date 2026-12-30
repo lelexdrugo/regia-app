@@ -10,8 +10,8 @@
 use regia_core::decision::{self, Answer, Plan, Refusal, Verdict, Written};
 use regia_core::pack::{self, PackWords};
 use regia_core::{
-    Memo, MemoOption, Task, Tracker, TrackerBinding, TrackerConfigV1, TrackerError, V1Error,
-    is_irreversible, last_memo, read_memo, spec_hash, waiting_on,
+    Memo, MemoOption, Status, Task, Tracker, TrackerBinding, TrackerConfigV1, TrackerError,
+    V1Error, is_irreversible, last_memo, read_memo, spec_hash, waiting_on,
 };
 use regia_github::GhTracker;
 use regia_i18n::Catalog;
@@ -171,6 +171,14 @@ pub fn prepare(request: &DecisionRequest<'_>) -> Result<Prepared, DecideError> {
     let wired = wired()?;
     let detail = read(&wired, request.number)?;
     if detail.spec_hash != request.spec_hash {
+        return Err(DecideError::Changed(request.number));
+    }
+    // A Proposal is discarded with its status alone: an answer that comes with the discard was a Decision's, so the task has
+    // moved since the owner saw it, and the answer would be lost (#972).
+    if request.verdict == Verdict::Discard
+        && detail.task.status == Some(Status::Proposal)
+        && (request.option.is_some() || request.words.is_some())
+    {
         return Err(DecideError::Changed(request.number));
     }
     let option = request

@@ -68,8 +68,8 @@ brief-done = Fatte oggi
 brief-done-choice = { $outcome ->
         [approve] approvata
         [discard] scartata
-        [discard_option] scelta { $choice }, task scartato
-        [discard_words] risposta a parole, task scartato
+        [discard_option] scelta { $choice }, per scartare il task
+        [discard_words] risposta a parole, per scartare il task
         [defer] rimandata
         [words] risposta a parole
        *[option] scelta { $choice }
