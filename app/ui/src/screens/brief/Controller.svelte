@@ -54,8 +54,12 @@
     return session !== null && (now?.released?.includes(session) ?? false);
   }
 
-  /** Opens the confirmation of `session`, or closes it; the focus is back on its button. */
+  /** Opens the confirmation of `session`, or closes it; the focus is back on its button. Not while one is being let go:
+   * its answer is about that one. */
   async function ask(session: string, open: boolean): Promise<void> {
+    if (releasing) {
+      return;
+    }
     asking = open ? session : null;
     refused = null;
     await focus(session, "button");
