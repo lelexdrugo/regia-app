@@ -63,7 +63,7 @@ use regia_core::time::from_micros;
 use regia_core::{IssueState, RawIssue, Tracker, TrackerBinding, TrackerConfigV1, TrackerError};
 use regia_i18n::{Catalog, Language};
 use regia_identity::{BIN_NAME, env_var, prototype_env_var};
-use regia_runtime::chronicler_agent;
+use regia_runtime::{chronicler_agent, due_reason};
 use regia_store::{Clock as _, Holder, ManualClock, ProjectId, Reading, Store, Ttl, WallTime};
 use serde_json::{Map, Value, json};
 
@@ -569,33 +569,6 @@ fn reason_of(sentence: &str) -> DueReason {
     }
 }
 
-/// `due`'s reason in `catalog`'s words, as the product's `moviola due` prints it, for the kinds of the case.
-fn sentence(reason: &DueReason, catalog: &Catalog) -> String {
-    match reason {
-        DueReason::DailyCap(id) => catalog.message_with("moviola-due-daily-cap", "id", id),
-        DueReason::Changes {
-            since_start,
-            issues,
-            reports,
-            commits,
-        } => {
-            let since = catalog.message(if *since_start {
-                "moviola-due-changes-since-start"
-            } else {
-                "moviola-due-changes-since-last"
-            });
-            let counts = [
-                ("moviola-due-issues", issues),
-                ("moviola-due-reports", reports),
-                ("moviola-due-commits", commits),
-            ]
-            .map(|(id, count)| catalog.message_with(id, "n", &count.to_string()));
-            format!("{since}: {}", counts.join(", "))
-        }
-        other => panic!("a reason the case does not have: {other:?}"),
-    }
-}
-
 /// The product's moviola on the case's answers: what `due` and `collect` say on the same facts, `due`'s reason in
 /// `language`. The calls in order, as the prototype's driver lists them: the command, in the prototype's word, and the
 /// project.
@@ -629,7 +602,7 @@ impl Moviola for CaseMoviola {
         let reason = reason_of(answer["motivo"].as_str().expect("a reason"));
         Ok(Due {
             due: answer["dovuto"].as_bool().expect("whether it is due"),
-            reason: sentence(&reason, &Catalog::new(self.language)),
+            reason: due_reason(&reason, &Catalog::new(self.language)),
             kind: answer["tipo"].as_str().map(product_kind),
         })
     }
@@ -1107,7 +1080,7 @@ fn due_reasons(case: &CaseFiles, side: Side) -> BTreeMap<String, String> {
             let python = answers["due"]["json"]["motivo"].as_str()?;
             let text = match side {
                 Side::Python => python.to_owned(),
-                Side::Rust => sentence(&reason_of(python), &catalog),
+                Side::Rust => due_reason(&reason_of(python), &catalog),
             };
             Some((project.clone(), text))
         })
@@ -1387,12 +1360,15 @@ fn the_chronicler_s_trace_comes_out_of_the_rust_tick_with_dry() {
     );
 }
 
-/// The negative control: a changed answer of the moviola (beta's `due` says a snapshot is due) changes the trace.
+/// The negative control: a changed answer of the moviola (beta's `due` says a snapshot is due, with the reason the
+/// prototype's driver gives for the same alteration) changes the trace.
 #[test]
 fn the_comparison_notices_a_changed_answer_of_the_moviola() {
     let case = the_case();
     let run = run_case(&case, "controller-chronicler-shadow-altered", |answers| {
         answers["beta"]["due"]["json"]["dovuto"] = json!(true);
+        answers["beta"]["due"]["json"]["motivo"] =
+            json!("delta dall'ultima milestone: 1 issue, 0 report, 0 commit");
         answers["beta"]["due"]["json"]["tipo"] = json!("periodico");
     });
     let (_, _, found) = compare(&case, &run);
@@ -1412,9 +1388,9 @@ fn the_prototype_s_reasons_of_due_are_the_italian_catalog_s() {
     assert!(!reasons.is_empty(), "the case has reasons of `due`");
     for (project, python) in &reasons {
         let reason = reason_of(python);
-        assert_eq!(&sentence(&reason, &italian), python, "{project}");
+        assert_eq!(&due_reason(&reason, &italian), python, "{project}");
         assert_ne!(
-            &sentence(&reason, &english),
+            &due_reason(&reason, &english),
             python,
             "{project}: English is another language"
         );

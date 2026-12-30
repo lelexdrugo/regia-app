@@ -133,7 +133,7 @@ Differences, declared:
 | Python | Rust | Covered by |
 |---|---|---|
 | `due.ORE_STALLO`, `due.TETTO_ROUND` | `DueSettings` (its default from the format), `due_variables` | `due-a-stall-once`, `due-the-cap-of-rounds-from-the-aggregates`, `cli-own-due-caps-from-the-environment` |
-| `due._esito` | `Due` and `DueReason`; the sentence in `writers::reason` (CLI) | every `due-*` case; through the command, the sentence word for word |
+| `due._esito` | `Due` and `DueReason`; the sentence in `due_reason` of `regia-runtime`, the command's and the chronicler's | every `due-*` case; through the command, the sentence word for word |
 | `due._eccezioni` | `due::due` (the exceptions), `due::at_cap` | `due-an-exception-passes-the-cap`, `due-a-failed-report-once-cited-does-not-return`, `due-a-stall-once`, `due-the-cap-of-rounds-from-the-aggregates` |
 | `due.due` | `due` | every `due-*` case, `cli-due-from-the-command-line` |
 | `util.oggi_utc` | the day of `now` in UTC, in `due` | `due-daily-cap-and-the-next-day` |

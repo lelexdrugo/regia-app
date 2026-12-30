@@ -37,8 +37,8 @@ pub use decision::{
 };
 pub use idea::{IdeaError, Left, leave_idea, leave_idea_in};
 pub use moviola::{
-    MoviolaError, export_error, export_story, export_words, moviola_projects, project_links,
-    project_remote, registry_projects, tracker_links,
+    MoviolaError, due_reason, export_error, export_story, export_words, moviola_projects,
+    project_links, project_remote, registry_projects, tracker_links,
 };
 pub use session::{Purpose, Target, TargetError, session_prompt, session_target};
 // An error of the tracker's configuration as the user reads it, in a catalog's language: `regia-i18n`'s function, under

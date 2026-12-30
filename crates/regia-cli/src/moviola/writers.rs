@@ -26,8 +26,8 @@ use std::path::{Path, PathBuf};
 use jiff::Timestamp;
 use regia_core::moviola::pyjson::{self, Json, Object};
 use regia_core::moviola::{
-    self, CollectError, DueReason, DueSettings, Exception, LinkSettings, MilestoneRequest, Problem,
-    ProblemKind, ProjectGit, RecordError,
+    self, CollectError, DueSettings, LinkSettings, MilestoneRequest, Problem, ProblemKind,
+    ProjectGit, RecordError,
 };
 use regia_core::{Tracker, TrackerBinding};
 use regia_git::{Checkpoint, Git, Outcome};
@@ -189,7 +189,9 @@ pub(super) fn due(
         &dossier_git(),
     )
     .map_err(|error| collect_error(&error, catalog))?;
-    json_text!(json!({"due": due.due, "reason": reason(&due.reason, catalog), "kind": due.kind}))
+    json_text!(
+        json!({"due": due.due, "reason": regia_runtime::due_reason(&due.reason, catalog), "kind": due.kind})
+    )
 }
 
 /// `moviola collect`: the facts, as pointers.
@@ -426,73 +428,8 @@ fn problem_text(problem: &Problem, catalog: &Catalog) -> String {
     format!("{}: {sentence}", problem.path)
 }
 
-/// Why a snapshot is due, or not, in the prototype's sentences.
-fn reason(reason: &DueReason, catalog: &Catalog) -> String {
-    match reason {
-        DueReason::Manual => catalog.message("moviola-due-manual"),
-        DueReason::Exceptions(found) => found
-            .iter()
-            .map(|found| exception(found, catalog))
-            .collect::<Vec<_>>()
-            .join("; "),
-        DueReason::DailyCap(id) => catalog.message_with("moviola-due-daily-cap", "id", id),
-        DueReason::NoChange => catalog.message("moviola-due-no-change"),
-        DueReason::EndOfPhase(numbers) => {
-            let numbers: Vec<String> = numbers
-                .iter()
-                .map(|number| format!("#{}", number.py_str()))
-                .collect();
-            catalog.message_with("moviola-due-end-of-phase", "issues", &numbers.join(", "))
-        }
-        DueReason::Changes {
-            since_start,
-            issues,
-            reports,
-            commits,
-        } => {
-            let since = catalog.message(if *since_start {
-                "moviola-due-changes-since-start"
-            } else {
-                "moviola-due-changes-since-last"
-            });
-            let counts = [
-                ("moviola-due-issues", issues),
-                ("moviola-due-reports", reports),
-                ("moviola-due-commits", commits),
-            ]
-            .map(|(id, count)| catalog.message_with(id, "n", &count.to_string()));
-            format!("{since}: {}", counts.join(", "))
-        }
-    }
-}
-
-fn exception(exception: &Exception, catalog: &Catalog) -> String {
-    match exception {
-        Exception::Failed { task, path } => format!(
-            "{} ({path})",
-            catalog.message_with("moviola-due-failed", "task", &task.to_string())
-        ),
-        Exception::Defects { task, path } => format!(
-            "{} ({path})",
-            catalog.message_with("moviola-due-defects", "task", &task.to_string())
-        ),
-        Exception::Stall { number, hours } => format!(
-            "{} {}",
-            catalog.message_with("moviola-due-stall", "issue", &number.py_str()),
-            catalog.message_with("moviola-due-stall-hours", "hours", &hours.to_string())
-        ),
-        Exception::Rounds { task, round, cap } => format!(
-            "#{} {} ({})",
-            task.py_str(),
-            catalog.message_with("moviola-due-rounds", "round", &round.py_str()),
-            catalog.message_with("moviola-due-cap", "cap", &cap.to_string())
-        ),
-    }
-}
-
 #[cfg(test)]
 mod tests {
-    use regia_core::moviola::pyjson::Json;
     use regia_i18n::Language;
 
     use super::*;
@@ -534,42 +471,10 @@ mod tests {
         );
     }
 
-    /// The pieces of a reason, joined as the prototype joins its sentence.
+    /// Why a record is not undone, in one sentence: the direction still in use, the milestone that is not there.
     #[test]
-    fn why_a_snapshot_is_due_joins_its_pieces() {
+    fn an_undo_that_is_refused_says_why() {
         let en = Catalog::new(Language::En);
-        let found = DueReason::Exceptions(vec![
-            Exception::Stall {
-                number: Json::Int(40),
-                hours: 16,
-            },
-            Exception::Rounds {
-                task: Json::Int(50),
-                round: Json::Int(2),
-                cap: 2,
-            },
-        ]);
-        assert_eq!(
-            reason(&found, &en),
-            "stall: #40 in progress with no update for 16 h; #50 is at round 2 (cap 2)"
-        );
-        let changes = DueReason::Changes {
-            since_start: true,
-            issues: 1,
-            reports: 0,
-            commits: 1,
-        };
-        assert_eq!(
-            reason(&changes, &en),
-            "changes since the start (no milestone): issues 1, reports 0, commits 1"
-        );
-        assert_eq!(
-            reason(
-                &DueReason::EndOfPhase(vec![Json::Int(38), Json::Int(40)]),
-                &en
-            ),
-            "end of a phase: the parent issue closed, #38, #40"
-        );
         let undo = RecordError::DirectionInUse {
             direction: "branch".to_owned(),
             id: "01A".to_owned(),
