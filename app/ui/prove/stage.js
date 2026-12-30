@@ -562,10 +562,19 @@ async function forcedColours(page, harness, first, check) {
     [(!card.line.startsWith("0px") && !card.line.endsWith(canvas)) === card.chosen, "line"],
   ]);
   const cards = await choose(page, "probe-b");
+  const raw = await page.evaluate(`(() => {
+    const probe = document.createElement("span");
+    probe.style.cssText = "position:absolute;forced-color-adjust:none";
+    document.body.append(probe);
+    const read = (name) => (probe.style.color = name, getComputedStyle(probe).color);
+    const out = { Highlight: read("Highlight"), Canvas: read("Canvas") };
+    probe.remove();
+    return out;
+  })()`);
   const wrong = unmarked(cards);
   const [on, off] = [true, false].map((chosen) => cards.filter((card) => card.chosen === chosen));
   check("forced colours: the direction chosen has the highlight around its card and the only line under a name",
-    highlight !== canvas && on.length === 1 && off.length > 0 && wrong.length === 0, wrong.join("; ") || `${on[0].borders[0]}, the others ${off[0].borders[0]}`);
+    highlight !== canvas && on.length === 1 && off.length > 0 && wrong.length === 0, `${wrong.length ? `${wrong.join("; ")}: ` : ""}${on[0]?.borders[0]}, the others ${off[0]?.borders[0]}; Highlight ${raw.Highlight}, Canvas ${raw.Canvas}`);
   await restyle(page, ["@media (forced-colors: active) { .lane-card.chosen { border-color: var(--border); } .lane-name { border-bottom-color: transparent; } }"]);
   const bare = unmarked(await page.evaluate(CARDS));
   const caughtCards = cards.every((card) => bare.includes(`${card.id} ${card.chosen ? "border" : "line"}`));
