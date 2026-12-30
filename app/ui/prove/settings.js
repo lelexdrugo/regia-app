@@ -12,8 +12,10 @@
 //   the budget's new duration chosen with the arrows;
 // - the current entry (#993): under the area open, and under no other, a line of 1 px in the lamp's colour, as wide as
 //   the name, and no name moves from one area to the next; under forced colours, there and in the sidebar, a line in the
-//   system's highlight under the current entry alone.
-import { onlyCurrent, sameColour } from "./forced.js";
+//   system's highlight under the current entry alone;
+// - the sidebar folded to its icons (#995), in a window 720 px wide under forced colours: in three sections, the line is
+//   under the current entry's icon alone, as wide as the icon, and no icon moves from one section to the next.
+import { emulate, onlyCurrent, sameColour } from "./forced.js";
 import { messages } from "./messages.js";
 import { find, focus, focused, named } from "./roles.js";
 import { open, show } from "./views.js";
@@ -287,6 +289,41 @@ async function current(page, harness) {
   return { results, controls };
 }
 
+/** The sidebar folded to its icons (#995), under forced colours, in three sections: the line of the current one, and
+ * where the icons are, which a line that takes its room would move. */
+async function folded(page, harness) {
+  const results = [];
+  const controls = [];
+  const icons = () => page.evaluate(`[...document.querySelectorAll(".nav-item .icon")].map((icon) => { const { left, top } = icon.getBoundingClientRect(); return [left, top]; })`);
+  const place = { entries: ".sidebar .nav-item", after: true, under: ".icon", rules: [".nav-item.on:"] };
+  let first;
+  let widest = 0;
+  const unmoved = [];
+  await page.resize(720, 900);
+  try {
+    for (const section of ["brief", "console", "settings"]) {
+      await open(page, `${harness}?load=folded-${section}`, `#/${section}?data=demo&lang=en`);
+      await emulate(page, true);
+      const at = await icons();
+      first ??= at;
+      const far = (places) => (places.length === first.length ? Math.max(...places.flat().map((value, i) => Math.abs(value - first.flat()[i]))) : Number.POSITIVE_INFINITY);
+      widest = Math.max(widest, far(at));
+      await page.evaluate(`(() => { const sheet = document.styleSheets[0]; sheet.insertRule(".nav-item.on::after { position: static !important; }", sheet.cssRules.length); return true; })()`);
+      if (far(await icons()) === 0) unmoved.push(section);
+      await page.evaluate(`(() => { const sheet = document.styleSheets[0]; sheet.deleteRule(sheet.cssRules.length - 1); return true; })()`);
+      const forced = await onlyCurrent(page, place);
+      results.push([`forced colours, 720 px: in the sidebar's icons, at ${section}, the only line is under the current one, in Highlight, as wide as it  → ${forced.detail}`, forced.ok]);
+      controls.push([`the sidebar's icons at ${section} without their rule for forced colours`, forced.caught, forced.control]);
+    }
+  } finally {
+    await emulate(page, false);
+    await page.resize(1440, 900);
+  }
+  results.push([`720 px: no icon of the sidebar moves from one section to the next (${first.length} icons, ${widest} px)`, first.length > 0 && widest === 0]);
+  controls.push(["a line that takes its room beside the current icon", unmoved.length === 0, unmoved.length ? `no icon moved at ${unmoved.join(", ")}` : "the icon moved in every section"]);
+  return { results, controls };
+}
+
 export const settings = {
   browser: true,
   async run({ ui, page, harness }) {
@@ -294,6 +331,7 @@ export const settings = {
     const catalog = messages(ui, "en");
     const shown = await budget(page, harness);
     const marked = await current(page, harness);
+    const narrow = await folded(page, harness);
     const results = [
       ...shown.results,
       ...(await instants(page, harness, HONOLULU, "honolulu")),
@@ -302,6 +340,7 @@ export const settings = {
       ...(await refused(page, harness)),
       ...(await keys(page, harness, catalog)),
       ...marked.results,
+      ...narrow.results,
     ];
     // The control of the time: the same pages in UTC read the core's day and hour, which Honolulu moved.
     const utc = await instants(page, harness, "UTC", "utc");
@@ -312,10 +351,11 @@ export const settings = {
     console.log(`checks: ${results.length}; failed: ${failed}`);
     console.log(`negative control, a duration alone with no change in use: ${shown.control ? "caught (Save stays off)" : "NOT CAUGHT"}`);
     console.log(`negative control, the same instants in UTC: ${zoneMoved ? "caught (another day and hour)" : "NOT CAUGHT"}`);
-    for (const [name, caught, detail] of marked.controls) console.log(`negative control, ${name}: ${caught ? "caught" : "NOT CAUGHT"} (${detail})`);
+    const controls = [...marked.controls, ...narrow.controls];
+    for (const [name, caught, detail] of controls) console.log(`negative control, ${name}: ${caught ? "caught" : "NOT CAUGHT"} (${detail})`);
     const newErrors = page.consoleErrors.slice(errors);
     console.log(`errors in the console: ${newErrors.length}`);
     for (const error of [...new Set(newErrors)].slice(0, 10)) console.log(`  ${error}`);
-    return failed === 0 && shown.control && zoneMoved && marked.controls.every(([, caught]) => caught) && newErrors.length === 0;
+    return failed === 0 && shown.control && zoneMoved && controls.every(([, caught]) => caught) && newErrors.length === 0;
   },
 };

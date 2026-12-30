@@ -1976,6 +1976,21 @@ a.reel-name:hover {
     color: var(--accent);
   }
 
+  /* Forced colours give every icon one colour: there the current one has a line under it, as wide as the icon (#995).
+     The icon is a mask, which would cut its own border, so the line is the entry's, out of the flow: no icon moves. */
+  .nav-item.on {
+    position: relative;
+  }
+
+  .nav-item.on::after {
+    content: "";
+    position: absolute;
+    top: calc(50% + 10px);
+    left: calc(50% - 8px);
+    width: 16px;
+    border-bottom: 1px solid transparent;
+  }
+
   .setting {
     grid-template-columns: minmax(0, 1fr);
     gap: 8px;
@@ -2040,6 +2055,12 @@ a.reel-name:hover {
   .nav-item.on .nav-text,
   nav.settings-nav a[aria-current="page"],
   ol.rail li.now a {
+    border-bottom-color: Highlight;
+  }
+
+  /* The same line in a narrow window, under the current entry's icon or the current step's number (#995). */
+  .nav-item.on::after,
+  ol.rail li.now .rail-mark::after {
     border-bottom-color: Highlight;
   }
 
@@ -3110,6 +3131,20 @@ a.qrow-title {
   .rail li a,
   .rail li span:not(.rail-mark) {
     font-size: 0;
+  }
+
+  /* The line under the current step's name goes with the name: it is under its number, out of the flow (#995). */
+  .rail li.now .rail-mark {
+    position: relative;
+  }
+
+  .rail li.now .rail-mark::after {
+    content: "";
+    position: absolute;
+    top: 100%;
+    left: 0;
+    width: 100%;
+    border-bottom: 1px solid var(--accent);
   }
 
   .plan-table th,
