@@ -359,6 +359,8 @@ impl Decisions {
             .unwrap_or_else(PoisonError::into_inner)
             .get(&number)
             .cloned();
+        // Before the wait for a decision being written, which may last as long as the system's window.
+        let at = (self.now)();
         let (title, question) = shown
             .filter(|(_, question)| question.spec_hash == spec_hash)
             .ok_or_else(|| format!("#{number} was not shown in that version"))?;
@@ -369,7 +371,6 @@ impl Decisions {
             return Err(format!("#{number} does not wait for the owner"));
         }
         let _one = self.writing.lock().unwrap_or_else(PoisonError::into_inner);
-        let at = (self.now)();
         let done = DoneView {
             title,
             ..blank(number, DoneDecision::Defer, DecidedOutcome::Deferred)

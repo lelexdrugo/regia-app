@@ -82,6 +82,16 @@ export const queue = {
     const letter = await page.evaluate(`JSON.stringify((window.harnessDecided ?? []).map((request) => request.option))`);
     check("another language with an option chosen and not confirmed: the same letter is sent", before.at(-1) !== en["memo-other"] && chosen.startsWith("B)") && letter === '["B"]', { other: before.at(-1), chosen, letter });
 
+    // The dailies closed while a deferral could still be undone: their note has it, so it is kept, and `z` finds nothing.
+    await start("#/daily/104?data=demo&lang=en&disk=late");
+    await page.press("r");
+    await to("#/daily");
+    await page.evaluate(`document.querySelector("button[data-close]").click(), true`);
+    await page.waitFor(`!!document.querySelector("[data-closed]")`, 3_000);
+    await page.press("z");
+    const late = await page.evaluate(`JSON.stringify([window.harnessDeferred.length, document.querySelector(".daily-note pre").textContent.includes("- #104 deferred"), document.querySelector(".corner-top").innerText.includes(${JSON.stringify(en["toast-undo-none"])})])`);
+    check("the dailies closed in a deferral's seconds: the note has it, and it is no longer undone", late === "[1,true,true]", late);
+
     // One evening's work: the dailies open, then 101 is answered B, 102 approved and 104 deferred in the brief.
     await start("#/daily?data=demo&lang=en&disk=day&then=101:ask,102:none");
     const opened = (await page.evaluate(READ)).dailies;

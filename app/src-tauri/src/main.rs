@@ -1702,7 +1702,10 @@ mod acl {
                 dailies(&notes, &clock),
             )
         };
+        // Deferred in dailies already open: a line of the journal after they opened, as an answer's is.
         let window = start();
+        invoke(&window, "get_daily", json!({}), origin()).unwrap();
+        *clock.lock().unwrap() += jiff::SignedDuration::from_mins(1);
         let view = invoke(&window, "get_task", json!({ "task_ref": 60 }), origin()).unwrap();
         let hash = view["spec_hash"].as_str().unwrap().to_owned();
         for wrong in [
@@ -1740,25 +1743,30 @@ mod acl {
                 .map(|row| row["number"].as_u64().unwrap())
                 .collect()
         };
+        // Closes the dailies of `window`, and checks that their note has 60 deferred, and no answer.
+        let close = |window: &WebviewWindow<MockRuntime>| {
+            let answers = json!({ "deferred": [60], "discussed": [] });
+            let closed = invoke(window, "close_daily", answers, origin()).unwrap();
+            assert_eq!(
+                (closed["applied"].clone(), closed["left"].clone()),
+                (json!(0), json!(5))
+            );
+            let words = &regia_core::daily::words().answer;
+            let text = closed["text"].as_str().unwrap();
+            let sixty: Vec<&str> = text
+                .lines()
+                .filter(|line| line.starts_with("- #60 "))
+                .collect();
+            assert!(
+                sixty.len() == 2 && sixty[1].ends_with(&words.deferred),
+                "deferred, and still in the queue: {text}"
+            );
+        };
+        close(&window);
         let window = start();
         let view = invoke(&window, "get_daily", json!({}), origin()).unwrap();
         assert_eq!(deferred(&view), [60], "restarted the same day");
-        let answers = json!({ "deferred": [60], "discussed": [] });
-        let closed = invoke(&window, "close_daily", answers, origin()).unwrap();
-        assert_eq!(
-            (closed["applied"].clone(), closed["left"].clone()),
-            (json!(0), json!(5))
-        );
-        let words = &regia_core::daily::words().answer;
-        let text = closed["text"].as_str().unwrap();
-        let sixty: Vec<&str> = text
-            .lines()
-            .filter(|line| line.starts_with("- #60 "))
-            .collect();
-        assert!(
-            sixty.len() == 2 && sixty[1].ends_with(&words.deferred),
-            "deferred, and still in the queue: {text}"
-        );
+        close(&window);
 
         *clock.lock().unwrap() += jiff::SignedDuration::from_hours(24);
         for (when, window) in [("the app still on", window), ("restarted", start())] {

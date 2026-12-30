@@ -146,6 +146,8 @@
       return;
     }
     closing = { kind: "closing" };
+    // The note says what is deferred, so from here on it is: no `z` leaves the note saying what was undone (#968).
+    decisions.keepDeferrals();
     try {
       const closed = await source.close(deferred(tasks, decisions, reading), tasks.filter((entry) => discussed.has(entry.number)).map((entry) => entry.number));
       discussed.clear();

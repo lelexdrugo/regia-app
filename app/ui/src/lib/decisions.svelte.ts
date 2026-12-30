@@ -104,6 +104,8 @@ export class Decisions {
   /** Every row holds for as long as this object lives: the guided demo's, whose sample tracker never changes. */
   readonly endless: boolean;
   private timers = new Map<string, ReturnType<typeof setTimeout>>();
+  /** The version each deferral still in its seconds is of, by its row's key. */
+  private versions = new Map<string, string>();
   private ticker: ReturnType<typeof setInterval> | null = null;
   private next = 0;
 
@@ -221,9 +223,10 @@ export class Decisions {
     }
     const key = `r${this.next++}`;
     this.rows.push({ ...task, key, decision: "defer", option: null, state: "deferred", deadline: Date.now() + this.seconds * 1000, settled: null, at: null, until: null, reason: null });
+    this.versions.set(key, specHash);
     this.timers.set(
       key,
-      setTimeout(() => void this.keep(key, specHash), this.seconds * 1000),
+      setTimeout(() => void this.keep(key), this.seconds * 1000),
     );
     this.tick();
     return true;
@@ -254,19 +257,30 @@ export class Decisions {
     }, NOTICE_MS);
   }
 
+  /** Ends the seconds of every deferral now, as when they are over. */
+  keepDeferrals(): void {
+    for (const key of [...this.versions.keys()]) {
+      clearTimeout(this.timers.get(key));
+      void this.keep(key);
+    }
+  }
+
   private drop(key: string): void {
     clearTimeout(this.timers.get(key));
     this.timers.delete(key);
+    this.versions.delete(key);
     this.rows = this.rows.filter((row) => row.key !== key);
     this.notices = this.notices.filter((notice) => notice.undo !== key);
   }
 
   /** A deferral past its seconds: the core keeps it, and `z` no longer undoes it. One it does not take lasts until the
    * next read. */
-  private async keep(key: string, specHash: string): Promise<void> {
+  private async keep(key: string): Promise<void> {
+    const specHash = this.versions.get(key);
     this.timers.delete(key);
+    this.versions.delete(key);
     const row = this.rows.find((row) => row.key === key);
-    if (!row) {
+    if (!row || specHash === undefined) {
       return;
     }
     row.deadline = null;
