@@ -5,7 +5,9 @@
 // where a step stops or says something of its own: no gh, the token without `project`, a tracker that has everything,
 // another login, another tracker, another configuration, a desk project to give, a read that fails, gh not confirmed;
 // and the probes' answer, which a window that says no leaves unwritten. The controls: the same eight clicks with the
-// window saying no never reach the control room, and the clean computer's tools let Continue through.
+// window saying no never reach the control room, and the clean computer's tools let Continue through. Then the rail of the
+// steps under forced colours (#993): the only line is the current step's; without its rules every step has one.
+import { onlyCurrent } from "./forced.js";
 import { messages } from "./messages.js";
 import { find, focus, named } from "./roles.js";
 
@@ -269,14 +271,20 @@ export const setup = {
     const after = await control(page, "link", en["setup-leave"]);
     check("a first start offers no way out until the tracker's step has written the configuration", !before && after !== undefined, `before ${before} · after ${named(after)}`);
 
+    // Forced colours (#993), at a step with others before it, which are links, and after it, which are not yet.
+    await fresh(page, harness, "#/setup/tracker?data=demo&lang=en");
+    const rail = await onlyCurrent(page, { entries: ".rail li", mark: "a", rules: ["ol.rail"] });
+    check("forced colours: in the rail the only line is the current step's, in Highlight", rail.ok, rail.detail);
+
     const caught = control8.end !== "#/brief" && cleanTools && wordsCaught;
     for (const [name, ok, detail] of results) console.log(`${ok ? "ok " : "NO "} ${name}${detail ? `  → ${detail}` : ""}`);
     const failed = results.filter(([, ok]) => !ok).length;
     console.log(`setup checks: ${results.length}; failed: ${failed}`);
     console.log(`negative control, the eight clicks with the window saying no, the clean tools, and the ids in place of the names: ${caught ? "caught" : "NOT CAUGHT"} (ended at ${control8.end} after ${control8.clicked.length} clicks; clean Continue ${cleanTools ? "enabled" : "disabled"})`);
+    console.log(`negative control, the rail without its rules for forced colours: ${rail.caught ? "caught" : "NOT CAUGHT"} (${rail.control})`);
     const newErrors = page.consoleErrors.slice(errors);
     console.log(`errors in the console: ${newErrors.length}`);
     for (const error of [...new Set(newErrors)].slice(0, 10)) console.log(`  ${error}`);
-    return failed === 0 && caught && newErrors.length === 0;
+    return failed === 0 && caught && rail.caught && newErrors.length === 0;
   },
 };

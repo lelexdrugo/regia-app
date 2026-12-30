@@ -8,12 +8,14 @@
 // its last milestone, and a link only for a project with a story (Acceptance 2). Forced colours (#490): under Chrome's
 // emulated contrast theme the stage draws in the system's colours and the transport's icons keep their buttons' text
 // colour. The directions' cards (#748): the same border on the four sides, the lamp's line under the chosen one's name
-// alone, the state in words. The negative controls: a stage that does not hear the direction (`theme=fixed`) must be
+// alone, the state in words. Two more choices under forced colours (#993), the search's current result and a session's log
+// or transcript: the line under the one chosen. The negative controls: a stage that does not hear the direction (`theme=fixed`) must be
 // caught keeping the old colours, under a new direction and under forced colours, and the prototype's timecode must
 // not pass for the catalog's.
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
+import { emulate, onlyCurrent, sameColour } from "./forced.js";
 import { messages } from "./messages.js";
 import { open } from "./views.js";
 
@@ -41,14 +43,6 @@ function rgb(hex) {
 }
 
 const near = (a, b) => a.every((v, i) => Math.abs(v - b[i]) <= 2);
-
-/** The numbers of a computed colour, alone or at the end of a border: red, green, blue and the alpha, 1 if not written. */
-function channels(text) {
-  const numbers = text.slice(text.indexOf("rgb")).match(/[\d.]+/g).map(Number);
-  return numbers.length === 3 ? [...numbers, 1] : numbers;
-}
-
-const sameColour = (a, b) => channels(a).join() === channels(b).join();
 
 const data = (page, name) => page.evaluate(`${CANVAS}.dataset.${name}`);
 
@@ -545,7 +539,6 @@ async function forcedColours(page, harness, first, check) {
     probe.remove();
     return out;
   })()`);
-  const emulate = (on) => page.send("Emulation.setEmulatedMedia", { features: on ? [{ name: "forced-colors", value: "active" }] : [] });
   const icon = () => page.evaluate(`(() => {
     const icon = document.querySelector(".transport .icon");
     const button = icon.closest("button");
@@ -554,7 +547,7 @@ async function forcedColours(page, harness, first, check) {
   await page.goto(`${harness}?load=forced${ROUTE}`);
   await page.waitFor(`document.documentElement.dataset.settled === ${JSON.stringify(ROUTE)}`);
   const tokens = [rgb(await token(page, "--surface")), rgb(await token(page, "--node"))];
-  await emulate(true);
+  await emulate(page, true);
   await page.waitFor(`${CANVAS}.dataset.forced === "true"`, 5_000).catch(() => {});
   await sleep(100);
   const colours = await system();
@@ -565,8 +558,6 @@ async function forcedColours(page, harness, first, check) {
     `ground ${ground} for ${colours.Canvas}, node ${node} for ${colours.CanvasText}; the tokens' ${tokens[0]}`);
   check("forced colours: an icon of the transport keeps its button's text colour, not the ground's", ink === text && ink !== behind, `icon ${ink}, text ${text}, button ${behind}`);
   // The theme draws a transparent border too: a name's line is seen when it has a width and not the ground's colour.
-  // Highlight can have an alpha, as Chrome 158 writes it on CI's Linux and Chrome 148 on Windows does not: the colours are
-  // compared as numbers.
   const { Highlight: highlight, Canvas: canvas } = colours.written;
   const unmarked = (cards) => failing(cards, (card) => [
     [card.borders.filter((border) => sameColour(border, highlight)).length === (card.chosen ? 4 : 0), "border"],
@@ -580,7 +571,7 @@ async function forcedColours(page, harness, first, check) {
   await restyle(page, ["@media (forced-colors: active) { .lane-card.chosen { border-color: var(--border); } .lane-name { border-bottom-color: transparent; } }"]);
   const bare = unmarked(await page.evaluate(CARDS));
   const caughtCards = cards.every((card) => bare.includes(`${card.id} ${card.chosen ? "border" : "line"}`));
-  await emulate(false);
+  await emulate(page, false);
   await page.waitFor(`${CANVAS}.dataset.forced === "false"`, 5_000).catch(() => {});
   await sleep(100);
   const after = await pixel(page, 2, 30);
@@ -589,12 +580,28 @@ async function forcedColours(page, harness, first, check) {
   const fixed = `${ROUTE}&theme=fixed`;
   await page.goto(`${harness}?load=forced-fixed${fixed}`);
   await page.waitFor(`document.documentElement.dataset.settled === ${JSON.stringify(fixed)}`);
-  await emulate(true);
+  await emulate(page, true);
   await sleep(400);
   const deaf = await pixel(page, 2, 30);
   const deafColours = await system();
-  await emulate(false);
+  await emulate(page, false);
   return { caught: !near(deaf, deafColours.Canvas) && near(deaf, tokens[0]), deaf, caughtCards };
+}
+
+/** The two choices that were only a ground (#993), under forced colours: the search's current result, and the log or the
+ * transcript of a session without an interface, started by its own button. */
+async function choices(page, harness, check) {
+  await open(page, `${harness}?load=forced-results`, "#/moviola/alpha?data=demo&lang=en&q=probe");
+  await page.evaluate(`document.querySelectorAll(".result")[1].click(), true`);
+  await page.waitFor(`document.querySelector('.result[aria-current="true"]') !== null`, 5_000).catch(() => {});
+  const result = await onlyCurrent(page, { entries: ".result", mark: ".result-title", underline: true, rules: [".result"] });
+  check("forced colours: the search's current result has the only line under a title, in Highlight", result.ok, result.detail);
+  await open(page, `${harness}?load=forced-session`, "#/session/12?data=demo&lang=en");
+  await page.evaluate(`document.querySelector("main .btn.primary").click(), true`);
+  await page.waitFor(`document.querySelector(".session-run-head .seg-item") !== null`, 5_000).catch(() => {});
+  const view = await onlyCurrent(page, { entries: ".session-run-head .seg-item", underline: true, rules: [".session-run-head"] });
+  check("forced colours: a session's log or transcript, the one shown has the only line, in Highlight", view.ok, view.detail);
+  return [["the search's results", result], ["a session's log and transcript", view]];
 }
 
 export const stage = {
@@ -734,6 +741,7 @@ export const stage = {
     const roomless = await legendRoom(page, harness, check);
     await page.resize(1440, 900);
     const forced = await forcedColours(page, harness, first, check);
+    const chosen = await choices(page, harness, check);
 
     // The portfolio (Acceptance 2): each project of the fixture with its health and its last milestone.
     await open(page, harness, "#/moviola?data=demo&lang=en");
@@ -769,10 +777,11 @@ export const stage = {
     console.log(`negative control, a line under the name that takes its room only when chosen: ${cards.roomless ? "caught" : "NOT CAUGHT"}`);
     console.log(`negative control, the English cards in the Italian words: ${cards.foreign ? "caught" : "NOT CAUGHT"}`);
     console.log(`negative control, the cards without their rules for forced colours: ${forced.caughtCards ? "caught" : "NOT CAUGHT"}`);
+    for (const [name, { caught, control }] of chosen) console.log(`negative control, ${name} without their rule for forced colours: ${caught ? "caught" : "NOT CAUGHT"} (${control})`);
     const newErrors = page.consoleErrors.slice(errors);
     console.log(`errors in the console: ${newErrors.length}`);
     for (const error of [...new Set(newErrors)].slice(0, 10)) console.log(`  ${error}`);
     return results.every(([, ok]) => ok) && caughtFormat && caughtTheme && roomless && grouped.caught && grouped.caughtMoved && forced.caught
-      && cards.striped && cards.roomless && cards.foreign && forced.caughtCards && newErrors.length === 0;
+      && cards.striped && cards.roomless && cards.foreign && forced.caughtCards && chosen.every(([, { caught }]) => caught) && newErrors.length === 0;
   },
 };
