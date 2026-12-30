@@ -38,7 +38,12 @@ use crate::resident::Sleep;
 pub const LOCK_TTL_S: u64 = 600;
 
 /// The pause before a state that did not answer is asked again.
-pub(crate) const RETRY_PAUSE_S: f64 = 2.0;
+const RETRY_PAUSE_S: f64 = 2.0;
+
+/// How long a run that ends goes on asking a state that does not answer, for what it must not leave undone: a step it
+/// launched, still to write down, and its lock, still to release. A try takes three seconds and more, and the app gives
+/// the whole end fifteen.
+const CLOSING: Duration = Duration::from_secs(6);
 
 /// The precheck of this crate, in this process: the same reads and line as the `precheck` command. The
 /// tick's deadline is checked between the reads of the tracker, and each call to the tracker ends by it, a hung
@@ -262,10 +267,14 @@ pub struct Patience {
     sleep: Arc<dyn Sleep>,
     stop: Arc<AtomicBool>,
     lasts: Duration,
-    /// When the first of the tries failing in a row failed: on the controller's clock, and on one that moves even when
-    /// that clock is fixed. Clones share it: the lock and the registry are the same state.
-    failing: Arc<Mutex<Option<(f64, Instant)>>>,
+    /// Since when the tries have failed in a row. Clones share it: the lock and the registry are the same state.
+    failing: Arc<Mutex<Option<Since>>>,
+    /// Since when the run has been ending.
+    ending: Arc<Mutex<Option<Since>>>,
 }
+
+/// A moment on the controller's clock, and on one that moves even when that clock is fixed (`REGIA_NOW`).
+type Since = (f64, Instant);
 
 impl std::fmt::Debug for Patience {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -285,6 +294,7 @@ impl Patience {
             stop,
             lasts: Duration::from_secs(LOCK_TTL_S),
             failing: Arc::default(),
+            ending: Arc::default(),
         }
     }
 
@@ -295,6 +305,26 @@ impl Patience {
     /// The lock is lost; or the state did not answer until a stop was asked, or for as long as the lock lasts.
     pub fn until_answered<T>(
         &self,
+        ask: impl FnMut() -> Result<T, StateError>,
+    ) -> Result<T, StateError> {
+        self.ask_until(|| self.stop.load(Ordering::SeqCst), ask)
+    }
+
+    /// As [`Patience::until_answered`], for a write that must not be left undone: a stop gives it a few seconds more.
+    ///
+    /// # Errors
+    ///
+    /// As [`Patience::until_answered`].
+    pub fn until_written<T>(
+        &self,
+        ask: impl FnMut() -> Result<T, StateError>,
+    ) -> Result<T, StateError> {
+        self.ask_until(|| self.stop.load(Ordering::SeqCst) && self.closed(), ask)
+    }
+
+    fn ask_until<T>(
+        &self,
+        ends: impl Fn() -> bool,
         mut ask: impl FnMut() -> Result<T, StateError>,
     ) -> Result<T, StateError> {
         loop {
@@ -307,38 +337,47 @@ impl Patience {
                     return answer;
                 }
             };
-            if self.ran_out() {
+            if self.past(&self.failing, self.lasts) {
                 return Err(StateError::Failed(format!(
                     "the controller could not use its state for {} minutes, as long as its lock lasts: {error}",
                     self.lasts.as_secs() / 60
                 )));
             }
-            self.sleep.sleep(RETRY_PAUSE_S);
-            if self.stop.load(Ordering::SeqCst) {
+            self.pause();
+            if ends() {
                 return Err(StateError::Failed(error));
             }
         }
     }
 
-    /// Whether the tries have failed for as long as the lock lasts, this one included.
-    fn ran_out(&self) -> bool {
-        let Ok(mut failing) = self.failing.lock() else {
+    /// A pause, which a stop cuts short but not to nothing: the state is asked again, not hammered.
+    pub(crate) fn pause(&self) {
+        self.sleep.sleep(RETRY_PAUSE_S);
+        if self.stop.load(Ordering::SeqCst) {
+            std::thread::sleep(Duration::from_millis(50));
+        }
+    }
+
+    /// The state has not answered for as long as the lock lasts: the controller gives up.
+    #[must_use]
+    pub fn gave_up(&self) -> bool {
+        self.failing.lock().is_ok_and(|failing| failing.is_some())
+            && self.past(&self.failing, self.lasts)
+    }
+
+    /// A run that ends has no more time for a state that does not answer: [`CLOSING`] from the first time this is asked.
+    pub(crate) fn closed(&self) -> bool {
+        self.past(&self.ending, CLOSING)
+    }
+
+    /// Whether `span` has passed since the moment in `since`, which is now when it has none yet.
+    fn past(&self, since: &Mutex<Option<Since>>, span: Duration) -> bool {
+        let Ok(mut since) = since.lock() else {
             return true;
         };
         let now = self.clock.monotonic();
-        let (first, at) = *failing.get_or_insert_with(|| (now, Instant::now()));
-        now - first >= self.lasts.as_secs_f64() || at.elapsed() >= self.lasts
-    }
-}
-
-/// `ask` with the patience of a controller, or once without one.
-fn patiently<T>(
-    patience: Option<&Patience>,
-    mut ask: impl FnMut() -> Result<T, StateError>,
-) -> Result<T, StateError> {
-    match patience {
-        Some(patience) => patience.until_answered(ask),
-        None => ask(),
+        let (first, at) = *since.get_or_insert_with(|| (now, Instant::now()));
+        now - first >= span.as_secs_f64() || at.elapsed() >= span
     }
 }
 
@@ -396,7 +435,10 @@ impl StoreLock {
 
 impl ControllerLock for StoreLock {
     fn renew(&self) -> Result<(), StateError> {
-        patiently(self.patience.as_ref(), || self.try_renew())
+        match &self.patience {
+            Some(patience) => patience.until_answered(|| self.try_renew()),
+            None => self.try_renew(),
+        }
     }
 }
 
@@ -572,14 +614,18 @@ impl StoreSteps {
     /// The lock is not `holder`'s, or the state cannot be read.
     pub fn load(&self) -> Result<usize, StateError> {
         let (lock, name) = (reserved()?, registry_cursor()?);
-        let doc = patiently(self.patience.as_ref(), || {
+        let ask = || {
             fenced(
                 self.store
                     .as_holder(&lock, &self.holder)
                     .cursor(&lock, &name),
                 "the steps registry",
             )
-        })?;
+        };
+        let doc = match &self.patience {
+            Some(patience) => patience.until_answered(ask),
+            None => ask(),
+        }?;
         let records = stored_records(&doc);
         let mut memory = self.memory()?;
         *memory = Memory {
@@ -663,7 +709,7 @@ impl StoreSteps {
         let (lock, name) = (reserved()?, registry_cursor()?);
         let r = &words().registry;
         let known: &Memory = memory;
-        let (merged, dropped) = patiently(self.patience.as_ref(), || {
+        let write = || {
             let written = self.store.as_holder(&lock, &self.holder).write_cursor(
                 &lock,
                 &name,
@@ -688,7 +734,11 @@ impl StoreSteps {
                 },
             );
             fenced(written, "the steps registry")
-        })?;
+        };
+        let (merged, dropped) = match &self.patience {
+            Some(patience) => patience.until_written(write),
+            None => write(),
+        }?;
         memory.bases = read_back(&merged);
         memory.records = merged;
         let changed = std::mem::take(&mut memory.changed);

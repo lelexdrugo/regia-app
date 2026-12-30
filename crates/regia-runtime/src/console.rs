@@ -1232,7 +1232,7 @@ pub fn locks(store: &Store, projects: &BTreeSet<String>) -> Result<Vec<LockRow>,
 pub enum ControllerHolder {
     /// A lock that has not expired, and its holder when the row names one.
     Held(Option<String>),
-    /// Nobody holds it, or its holder let it expire.
+    /// Nobody holds it, its holder let it expire, or its row is no lock: whoever asks for it has it.
     Free,
     /// The state did not say: another program holds it, or it does not read. That is not a free lock (#980).
     Unknown,
@@ -1245,16 +1245,17 @@ pub fn controller_holder(store: &Store) -> ControllerHolder {
     let Ok(lock) = reserved() else {
         return ControllerHolder::Unknown;
     };
-    let status = match store.lock_status(&lock) {
+    let held =
+        |view: &regia_store::LockView| ControllerHolder::Held(view.holder().map(str::to_owned));
+    match store.lock_status(&lock) {
+        Ok(LockStatus::Held(view)) => held(&view),
+        Ok(LockStatus::Free | LockStatus::Expired(_) | LockStatus::Unreadable) => {
+            ControllerHolder::Free
+        }
         Ok(LockStatus::Contended) | Err(_) => match store.last_lock(&lock) {
-            Ok(held @ LockStatus::Held(_)) => held,
-            _ => return ControllerHolder::Unknown,
+            Ok(LockStatus::Held(view)) => held(&view),
+            _ => ControllerHolder::Unknown,
         },
-        Ok(status) => status,
-    };
-    match status {
-        LockStatus::Held(view) => ControllerHolder::Held(view.holder().map(str::to_owned)),
-        _ => ControllerHolder::Free,
     }
 }
 
