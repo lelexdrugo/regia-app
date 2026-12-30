@@ -191,5 +191,242 @@
    }
   ],
   "skipped": []
+ },
+ "three-questions": {
+  "question": "how does the synthetic catalogue go out?",
+  "questions": [
+   {
+    "title": "Which cover?",
+    "options": [
+     [
+      "A",
+      "the plain one",
+      "the plain one",
+      ""
+     ],
+     [
+      "B",
+      "the one with the map: it takes a day more, and the map is drawn already.",
+      "the one with the map",
+      "it takes a day more, and the map is drawn already."
+     ]
+    ],
+    "recommended": "A",
+    "advice": null
+   },
+   {
+    "title": "Which paper?",
+    "options": [
+     [
+      "A",
+      "the thin one",
+      "the thin one",
+      ""
+     ],
+     [
+      "B",
+      "the thick one",
+      "the thick one",
+      ""
+     ],
+     [
+      "C",
+      "the recycled one, which the synthetic printer keeps on its shelves in two weights and three shades of white, so nothing has to be ordered before the first copies are cut.",
+      "the recycled one, which the synthetic printer keeps on its shelves in two weights and t…",
+      ""
+     ]
+    ],
+    "recommended": "C",
+    "advice": null
+   },
+   {
+    "title": "Who gets the first copies?",
+    "options": [
+     [
+      "A",
+      "the readers who asked for one",
+      "the readers who asked for one",
+      ""
+     ],
+     [
+      "B",
+      "the shops",
+      "the shops",
+      ""
+     ],
+     [
+      "C",
+      "nobody until the second print",
+      "nobody until the second print",
+      ""
+     ]
+    ],
+    "recommended": null,
+    "advice": null
+   }
+  ],
+  "skipped": []
+ },
+ "first-unlettered": {
+  "question": "what grows in the synthetic garden this spring?",
+  "questions": [
+   {
+    "title": "The north bed.",
+    "options": [
+     [
+      "A",
+      "ferns",
+      "ferns",
+      ""
+     ],
+     [
+      "B",
+      "moss.",
+      "moss.",
+      ""
+     ]
+    ],
+    "recommended": "A",
+    "advice": null
+   },
+   {
+    "title": "The south bed.",
+    "options": [
+     [
+      "A",
+      "beans",
+      "beans",
+      ""
+     ],
+     [
+      "B",
+      "marigolds",
+      "marigolds",
+      ""
+     ],
+     [
+      "C",
+      "nothing this year.",
+      "nothing this year.",
+      ""
+     ]
+    ],
+    "recommended": "B",
+    "advice": null
+   }
+  ],
+  "skipped": [
+   "1. The path. Straight or around the pond: say how you picture it, in a line or two."
+  ]
+ },
+ "lettered-and-not": {
+  "question": "which lamp goes in the synthetic lighthouse?",
+  "questions": [
+   {
+    "title": "which lamp goes in the synthetic lighthouse?",
+    "options": [
+     [
+      "A",
+      "the brass one: it is heavier, and needs no wiring.",
+      "the brass one",
+      "it is heavier, and needs no wiring."
+     ],
+     [
+      "B",
+      "the glass one: it needs a new switch on the stairs.",
+      "the glass one",
+      "it needs a new switch on the stairs."
+     ]
+    ],
+    "recommended": "A",
+    "advice": null
+   }
+  ],
+  "skipped": [
+   "Domanda 2 (no hurry). The lighthouse's logbook has two empty columns, and whoever keeps it would like to know what they "
+  ]
+ },
+ "plain-list": {
+  "question": "does the synthetic bakery open on Mondays?",
+  "questions": [
+   {
+    "title": "does the synthetic bakery open on Mondays?",
+    "options": [
+     [
+      "A",
+      "open until one",
+      "open until one",
+      ""
+     ],
+     [
+      "B",
+      "stay closed",
+      "stay closed",
+      ""
+     ]
+    ],
+    "recommended": "A",
+    "advice": null
+   }
+  ],
+  "skipped": [
+   "1. forty loaves before nine",
+   "2. six cakes, all of them to the school",
+   "3. nothing after one o'clock."
+  ]
+ },
+ "bold-headings": {
+  "question": "three choices for the synthetic choir's evening",
+  "questions": [
+   {
+    "title": "three choices for the synthetic choir's evening",
+    "options": [
+     [
+      "A",
+      "the slow one",
+      "the slow one",
+      ""
+     ],
+     [
+      "B",
+      "the round",
+      "the round",
+      ""
+     ]
+    ],
+    "recommended": "A",
+    "advice": null
+   }
+  ],
+  "skipped": []
+ },
+ "one-heading": {
+  "question": "who opens the synthetic hall?",
+  "questions": [
+   {
+    "title": "who opens the synthetic hall?",
+    "options": [
+     [
+      "A",
+      "whoever lives nearer",
+      "whoever lives nearer",
+      ""
+     ],
+     [
+      "B",
+      "whoever comes first",
+      "whoever comes first",
+      ""
+     ]
+    ],
+    "recommended": "A",
+    "advice": null
+   }
+  ],
+  "skipped": []
+ },
+ "open-points": {
+  "error": true,
+  "question": "how did the synthetic kites fly?"
  }
 }
