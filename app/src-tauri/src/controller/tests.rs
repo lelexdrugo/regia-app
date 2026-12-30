@@ -14,6 +14,11 @@ use super::*;
 /// The agents' settings, in the stand's configuration folder.
 const AGENTS: &str = "agents.toml";
 
+/// Seconds between two rounds of a stand. The resident renews its lock, a write the disk must confirm, after every half
+/// minute of the wait: the format's quarter of an hour is thirty of them a round, which no test here looks at, and on a
+/// slow disk two rounds took more than the five seconds a test gives them (#980).
+const INTERVAL_S: f64 = 60.0;
+
 /// The resident's wait, on the test's clock: each slice moves the clock instead of the time.
 struct ClockSleep {
     clock: ManualClock,
@@ -155,6 +160,8 @@ pub struct Stand {
     opening: Arc<Door>,
     /// Another controller takes the lock of the next resident once the host has found it free (#961).
     beaten: AtomicBool,
+    /// The host waits a moment for a state another program holds, instead of three seconds.
+    hasty: AtomicBool,
 }
 
 impl Stand {
@@ -171,6 +178,7 @@ impl Stand {
             door: Arc::default(),
             opening: Arc::default(),
             beaten: AtomicBool::new(false),
+            hasty: AtomicBool::new(false),
         }
     }
 
@@ -238,6 +246,22 @@ impl Stand {
             .with_clock(self.clock.clone())
     }
 
+    /// Who holds the controller's lock: asked again while the state does not say, for at most five seconds.
+    pub fn holder(&self) -> Option<String> {
+        let deadline = Instant::now() + Duration::from_secs(5);
+        loop {
+            match rt::controller_holder(&self.store()) {
+                rt::ControllerHolder::Held(holder) => {
+                    return Some(holder.expect("a controller's lock names its holder"));
+                }
+                rt::ControllerHolder::Free => return None,
+                rt::ControllerHolder::Unknown => {
+                    assert!(Instant::now() < deadline, "the state never says");
+                }
+            }
+        }
+    }
+
     /// The controller's lock, taken by another controller of this machine.
     pub fn take_lock(&self) -> String {
         let holder = format!(
@@ -270,6 +294,7 @@ impl Engine for Stand {
         }
         let mut spec = ResidentSpec::new(folder, Wiring::Dry, Arc::clone(&stop), console);
         spec.rounds = rounds;
+        spec.interval_s = Some(INTERVAL_S);
         spec.home = None;
         spec.precheck = Some(Arc::new(Queue {
             work: Arc::clone(&self.work),
@@ -291,9 +316,14 @@ impl Engine for Stand {
 
     fn store(&self, folder: &Path) -> Result<rt::Store, String> {
         self.opening.pass(false);
-        rt::Store::at(folder)
+        let store = rt::Store::at(folder)
             .map(|store| store.with_clock(self.clock.clone()))
-            .map_err(|error| error.to_string())
+            .map_err(|error| error.to_string())?;
+        Ok(if self.hasty.load(Ordering::SeqCst) {
+            store.with_busy_wait(Duration::from_millis(5))
+        } else {
+            store
+        })
     }
 }
 
@@ -392,7 +422,7 @@ fn a_fresh_install_is_off_and_launches_nothing_in_an_hour() {
     );
     an_hour_passes(&stand);
     assert_eq!(stand.rounds(), 0, "no round");
-    assert_eq!(rt::controller_holder(&stand.store()), None, "no lock");
+    assert_eq!(stand.holder(), None, "no lock");
     assert!(rt::steps(&stand.store()).unwrap().is_empty(), "no step");
     assert!(
         !host.keeps_running(),
@@ -444,7 +474,7 @@ fn the_first_start_asks_the_consent_and_a_no_starts_nothing() {
     host.stop().unwrap();
     assert!(host.idle(Duration::from_secs(5)));
     assert_eq!(host.status().state, State::Off);
-    assert_eq!(rt::controller_holder(&stand.store()), None, "released");
+    assert_eq!(stand.holder(), None, "released");
     let again = host.round(answer.as_ref(), &english()).unwrap();
     assert!(again.round || host.idle(Duration::from_secs(5)));
     let last = answer.asked.lock().unwrap().last().cloned().unwrap();
@@ -477,11 +507,7 @@ fn pause_runs_no_round_and_resume_starts_one_under_the_lock_rule() {
         host.idle(Duration::from_secs(5)),
         "the resident ends at its round's end"
     );
-    assert_eq!(
-        rt::controller_holder(&stand.store()),
-        None,
-        "the lock is released"
-    );
+    assert_eq!(stand.holder(), None, "the lock is released");
     let paused = stand.rounds();
     an_hour_passes(&stand);
     an_hour_passes(&stand);
@@ -515,7 +541,7 @@ fn pause_runs_no_round_and_resume_starts_one_under_the_lock_rule() {
     let detail = host.journal().pop().and_then(|entry| entry.detail);
     assert_eq!(detail.as_deref(), Some(holder.as_str()));
     assert_eq!(
-        rt::controller_holder(&stand.store()).as_deref(),
+        stand.holder().as_deref(),
         Some(holder.as_str()),
         "another's lock is left alone"
     );
@@ -534,7 +560,7 @@ fn pause_runs_no_round_and_resume_starts_one_under_the_lock_rule() {
     );
     assert_eq!(yes.asked.lock().unwrap().len(), 2, "the tray asked nothing");
     host.quit();
-    assert_eq!(rt::controller_holder(&stand.store()), None);
+    assert_eq!(stand.holder(), None);
 }
 
 /// #481 acceptance 8: off, closing the window closes it, and the app exits; on, it hides the window and the rounds go
@@ -584,11 +610,7 @@ fn closing_the_window_leaves_a_running_controller_running() {
         host.idle(Duration::from_secs(5)),
         "«Quit» stops the resident"
     );
-    assert_eq!(
-        rt::controller_holder(&stand.store()),
-        None,
-        "and the lock is released"
-    );
+    assert_eq!(stand.holder(), None, "and the lock is released");
 }
 
 /// #481 acceptance 2 and R07: one round is one tick under the lock, and another controller's lock stops a start
@@ -607,7 +629,7 @@ fn one_round_is_one_tick_and_another_holder_blocks_it() {
         State::Off,
         "a round does not turn the controller on"
     );
-    assert_eq!(rt::controller_holder(&stand.store()), None);
+    assert_eq!(stand.holder(), None);
 
     let holder = stand.take_lock();
     let status = host.round(yes.as_ref(), &english()).unwrap();
@@ -688,16 +710,9 @@ fn quit_stops_the_resident_and_releases_the_lock() {
     assert!(!host.first_close(), "once");
     assert!(read_prefs(Some(&stand.prefs())).close_told);
     assert!(wait_rounds(&stand, 1) >= 1);
-    assert!(
-        rt::controller_holder(&stand.store()).is_some(),
-        "held while on"
-    );
+    assert!(stand.holder().is_some(), "held while on");
     host.quit();
-    assert_eq!(
-        rt::controller_holder(&stand.store()),
-        None,
-        "released at the exit"
-    );
+    assert_eq!(stand.holder(), None, "released at the exit");
     assert!(host.idle(Duration::from_secs(1)));
     let after = stand.rounds();
     an_hour_passes(&stand);
@@ -830,7 +845,7 @@ fn a_start_waits_for_the_round_under_way_while_everything_answers() {
     assert!(host.idle(Duration::from_secs(5)));
     assert_eq!(stand.residents(2), 2, "one start, one resident");
     assert_eq!(stand.door.seen.lock().unwrap().most, 1, "one at a time");
-    assert_eq!(rt::controller_holder(&stand.store()), None);
+    assert_eq!(stand.holder(), None);
 }
 
 /// #958: a stop or a pause while a start waits answers within a second and calls it off. Nothing starts by itself at the
@@ -869,7 +884,7 @@ fn a_stop_or_a_pause_calls_off_the_start_that_waits() {
         assert_eq!(stand.residents(1), 1, "{name}: nothing started by itself");
         assert_eq!(host.status().state, state, "{name}");
         assert_eq!(read_prefs(Some(&stand.prefs())).desired, desired, "{name}");
-        assert_eq!(rt::controller_holder(&stand.store()), None, "{name}");
+        assert_eq!(stand.holder(), None, "{name}");
         assert_eq!(
             actions(&host)[2..],
             [(Action::Start, Outcome::Cancelled), (action, Outcome::Done)],
@@ -1163,7 +1178,7 @@ fn another_controller_during_the_wait_blocks_the_start() {
         Some(&(Action::Start, Outcome::Blocked))
     );
     assert_eq!(last.detail.as_deref(), Some(holder.as_str()));
-    let holds = rt::controller_holder(&stand.store());
+    let holds = stand.holder();
     assert_eq!(holds.as_deref(), Some(holder.as_str()), "left alone");
 }
 
@@ -1410,7 +1425,7 @@ fn a_start_beaten_to_the_lock_is_not_written_as_done() {
             way(&host).unwrap();
             drop(held);
             assert!(host.idle(Duration::from_secs(5)), "{name}");
-            let holder = rt::controller_holder(&stand.store());
+            let holder = stand.holder();
             assert!(holder.is_some(), "{name}: the other one has the lock");
             // What happened: nothing ran here, and the state says who was at work.
             assert_eq!(stand.residents(1), 1, "{name}");
@@ -1426,6 +1441,20 @@ fn a_start_beaten_to_the_lock_is_not_written_as_done() {
             assert_eq!(host.journal()[2].detail, holder, "{name}");
         }
     }
+}
+
+/// #980: a state another program holds does not say that another controller is at work, so it refuses no start: the resident
+/// is made, and asks for the lock itself. A lock that can be read in it refuses one, as it does on a free state.
+#[test]
+fn a_busy_state_refuses_a_start_only_with_another_s_lock_in_it() {
+    let stand = Arc::new(Stand::new("app-busy"));
+    stand.hasty.store(true, Ordering::SeqCst);
+    let host = stand.host();
+    let made = || host.shared.resident(1).map(|_| ());
+    rt::hold_state(&stand.store(), || assert_eq!(made(), Ok(()))).unwrap();
+    let holder = stand.take_lock();
+    let another = Err(Ended::Another(Some(holder)));
+    rt::hold_state(&stand.store(), || assert_eq!(made(), another)).unwrap();
 }
 
 /// #961: until a resident holds the lock nobody knows how its start ends, and the journal says nothing of it. Everything
@@ -1662,6 +1691,6 @@ fn actions_at_the_same_moment_keep_one_resident_and_one_line_each() {
     assert!(done + called_off > 1, "the hands started something");
     assert_eq!(stand.residents(done), done, "{called_off} called off");
     assert_eq!(stand.door.seen.lock().unwrap().most, 1, "one at a time");
-    assert_eq!(rt::controller_holder(&stand.store()), None);
+    assert_eq!(stand.holder(), None);
     assert_eq!(host.status().state, State::Off);
 }

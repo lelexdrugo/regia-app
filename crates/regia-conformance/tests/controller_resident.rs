@@ -8,7 +8,9 @@
 //! - D2 of `0001-review-codex.md` (round 2): a successor built while the first controller is active does not delete
 //!   its records; and the save record by record with its version check, which only the Rust has (ADR 0001 §7);
 //! - the postponements written under the lock (#467/V4), and the restart: the count of the unknown budget, the
-//!   wake-up's cap and the steps still launched.
+//!   wake-up's cap and the steps still launched;
+//! - a state another process holds for longer than the state's own wait (#980): the resident waits for it and launches
+//!   nothing meanwhile, where the prototype stops and says that another controller is active.
 //!
 //! The values are the prototype's words, so a word the format changes fails here.
 
@@ -17,6 +19,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use regia_agents::{
     Dry, LaunchError, LaunchRequest, LaunchSurface, ProbeConsent, Receipt, SurfaceKind, WakeOutcome,
@@ -31,13 +34,16 @@ use regia_controller::resident::{
     record_alive,
 };
 use regia_exec::{Effort, ModelId};
-use regia_store::{CursorName, Holder, LockStatus, ManualClock, ProjectId, Store, Ttl, WallTime};
+use regia_store::{
+    Clock as _, CursorName, Holder, LockStatus, ManualClock, ProjectId, Store, Ttl, WallTime,
+};
 use serde_json::{Map, Value, json};
 
 const T0: &str = "2026-10-21T10:00:00Z";
 const PID: u32 = 4321;
 
 type Hook = Box<dyn FnMut(usize) + Send>;
+type Then = Mutex<Option<Box<dyn FnOnce() + Send>>>;
 
 fn t0() -> f64 {
     WallTime::parse_iso(T0).unwrap().unix_secs_f64()
@@ -111,11 +117,16 @@ fn unknown_budget() -> PrecheckRun {
 struct FakePrecheck {
     answers: Mutex<Vec<PrecheckRun>>,
     calls: AtomicUsize,
+    /// What happens while the first run reads the tracker.
+    meanwhile: Then,
 }
 
 impl Precheck for FakePrecheck {
     fn run(&self, _projects: &[String], _timeout_s: f64) -> PrecheckRun {
         self.calls.fetch_add(1, Ordering::SeqCst);
+        if let Some(meanwhile) = self.meanwhile.lock().unwrap().take() {
+            meanwhile();
+        }
         let mut answers = self.answers.lock().unwrap();
         if answers.len() > 1 {
             answers.remove(0)
@@ -143,6 +154,8 @@ struct FakeSurface {
     launched: Mutex<Vec<String>>,
     wakes: AtomicUsize,
     real: AtomicBool,
+    /// What happens right after the first launch.
+    then: Then,
 }
 
 impl LaunchSurface for FakeSurface {
@@ -157,6 +170,9 @@ impl LaunchSurface for FakeSurface {
         receipt.surface = SurfaceKind::Cli;
         receipt.pid = self.pid;
         receipt.session = Some(format!("sess-{project}"));
+        if let Some(then) = self.then.lock().unwrap().take() {
+            then();
+        }
         Ok(receipt)
     }
 
@@ -272,12 +288,14 @@ impl Run {
             precheck: Arc::new(FakePrecheck {
                 answers: Mutex::new(answers),
                 calls: AtomicUsize::new(0),
+                meanwhile: Mutex::default(),
             }),
             surface: Arc::new(FakeSurface {
                 pid: Some(4242),
                 launched: Mutex::new(Vec::new()),
                 wakes: AtomicUsize::new(0),
                 real: AtomicBool::new(false),
+                then: Mutex::default(),
             }),
             liveness: Arc::new(FakeLiveness::default()),
             sleep: Arc::new(FakeSleep {
@@ -561,6 +579,257 @@ fn an_option_that_is_not_positive_is_refused_before_the_lock() {
         (Exit::BadConfig(BadConfig::Interval), 1)
     );
     assert!(!run.store.database().exists());
+}
+
+// ---------- a state another process holds (#980) ----------
+
+/// Another program's transaction on the state database, from when a test begins it until it lets go. One that writes
+/// keeps a renewal from beginning; one that only reads lets it begin, and keeps it from being committed.
+#[derive(Clone)]
+struct Other {
+    database: PathBuf,
+    transaction: Arc<Mutex<Option<rusqlite::Connection>>>,
+}
+
+impl Other {
+    fn beside(run: &Run) -> Other {
+        // The database is there, with its table, whoever comes first.
+        run.store.rows().unwrap();
+        Other {
+            database: run.store.database().to_path_buf(),
+            transaction: Arc::default(),
+        }
+    }
+
+    fn begins(&self, how: &str) {
+        let connection = rusqlite::Connection::open(&self.database).unwrap();
+        connection.execute_batch(how).unwrap();
+        connection
+            .query_row("SELECT count(*) FROM sqlite_master", [], |row| {
+                row.get::<_, i64>(0)
+            })
+            .unwrap();
+        *self.transaction.lock().unwrap() = Some(connection);
+    }
+
+    fn writes(&self) {
+        self.begins("BEGIN IMMEDIATE");
+    }
+
+    fn reads(&self) {
+        self.begins("BEGIN");
+    }
+
+    fn lets_go(&self) {
+        *self.transaction.lock().unwrap() = None;
+    }
+}
+
+/// A run whose state waits a moment for another program instead of three seconds: what is tried is the same, sooner.
+fn hasty(label: &str, answers: Vec<PrecheckRun>) -> Run {
+    let mut run = Run::new(label, answers);
+    run.store = run.store.with_busy_wait(Duration::from_millis(5));
+    run
+}
+
+fn at_each_sleep(run: &Run, hook: impl FnMut(usize) + Send + 'static) {
+    *run.sleep.hook.lock().unwrap() = Some(Box::new(hook));
+}
+
+/// #980 acceptance 1: another program holds the state for five seconds, two more than the state waits for it, while the
+/// resident renews its lock between two rounds. Nobody took the lock: the next round runs.
+#[test]
+fn a_state_busy_for_five_seconds_does_not_stop_the_resident() {
+    let run = Run::new("busy-five-seconds", vec![nothing()]);
+    let other = Other::beside(&run);
+    at_each_sleep(&run, move |n| {
+        if n == 1 {
+            other.writes();
+            let other = other.clone();
+            std::thread::spawn(move || {
+                std::thread::sleep(Duration::from_secs(5));
+                other.lets_go();
+            });
+        }
+    });
+    assert_eq!(run.resident(run.config(2, 100.0)).run(), Exit::Done);
+    assert_eq!(decisions(&run.log()), ["attesa-idle", "attesa-idle"]);
+    assert_eq!(run.holder_of_the_lock(), None, "released at the end");
+}
+
+/// Whether the other program writes or reads, the renewal is asked again until it goes through.
+#[test]
+fn a_state_held_by_a_writer_or_by_a_reader_is_asked_again() {
+    for (name, begins) in [
+        ("writer", Other::writes as fn(&Other)),
+        ("reader", Other::reads),
+    ] {
+        let run = hasty(&format!("busy-{name}"), vec![nothing()]);
+        let other = Other::beside(&run);
+        at_each_sleep(&run, move |n| match n {
+            1 => begins(&other),
+            4 => other.lets_go(),
+            _ => {}
+        });
+        assert_eq!(
+            run.resident(run.config(2, 100.0)).run(),
+            Exit::Done,
+            "{name}"
+        );
+        assert_eq!(
+            decisions(&run.log()),
+            ["attesa-idle", "attesa-idle"],
+            "{name}"
+        );
+    }
+}
+
+/// #980 acceptance 2: the state held for longer than the lock lasts, from the start or from the precheck of a round with a
+/// step to launch. The run ends as one that could not write its state, never as one that another controller replaced, and
+/// nothing was launched.
+#[test]
+fn a_state_busy_past_the_lock_s_life_ends_the_run_with_the_true_reason() {
+    for from_the_start in [true, false] {
+        let run = hasty(
+            &format!("busy-for-good-{from_the_start}"),
+            vec![work(&["a"])],
+        );
+        let other = Other::beside(&run);
+        if from_the_start {
+            other.writes();
+        } else {
+            let other = other.clone();
+            *run.precheck.meanwhile.lock().unwrap() = Some(Box::new(move || other.writes()));
+        }
+        // The third pause lasts ten minutes less eight seconds: the tries before the last are as many as they need to be.
+        run.sleep.jumps.lock().unwrap().insert(3, 590.0);
+        let exit = run.resident(run.config(0, 900.0)).run();
+        let Exit::Failed(reason) = &exit else {
+            panic!("from the start: {from_the_start}: {exit:?}")
+        };
+        assert_eq!(exit.code(), 1, "3 says that another controller is active");
+        assert!(
+            reason.contains("for 10 minutes")
+                && reason.contains("in use by another process")
+                && !reason.contains("another controller"),
+            "{reason}"
+        );
+        assert!(run.surface.launched.lock().unwrap().is_empty());
+        let passed = run.clock.now().unix_secs_f64() - t0();
+        assert!((600.0..660.0).contains(&passed), "after {passed} s");
+        let log = run.log();
+        if from_the_start {
+            assert!(log.is_empty(), "no round without the lock: {log:?}");
+        } else {
+            assert_eq!(decisions(&log), ["errore-giro"]);
+            assert_eq!(log[0]["errore"], json!(reason), "the round says it too");
+        }
+        other.lets_go();
+    }
+}
+
+/// #980 acceptance 3 on a busy state: the lock expires while the state is held, and another controller takes it as soon as
+/// it can. The first one, with a step to launch, asks whose the lock is before anything else, and launches nothing.
+#[test]
+fn a_lock_taken_while_the_state_was_busy_ends_the_run_with_no_launch() {
+    let run = hasty("busy-then-stolen", vec![work(&["a"])]);
+    let other = Other::beside(&run);
+    let holds = other.clone();
+    *run.precheck.meanwhile.lock().unwrap() = Some(Box::new(move || holds.writes()));
+    let (store, clock) = (run.store.clone(), run.clock.clone());
+    at_each_sleep(&run, move |n| {
+        if n == 3 {
+            clock.advance(601.0);
+            other.lets_go();
+            let thief = Holder::new("controller-ladro").unwrap();
+            let taken = store.acquire_lock(&reserved(), &thief, ttl()).unwrap();
+            assert!(taken.is_ok(), "{taken:?}");
+        }
+    });
+    let exit = run.resident(run.config(0, 900.0)).run();
+    let Exit::LockLost(reason) = &exit else {
+        panic!("{exit:?}")
+    };
+    assert_eq!(exit.code(), 3);
+    assert!(reason.contains("controller-ladro holds it"), "{reason}");
+    assert!(run.surface.launched.lock().unwrap().is_empty());
+    assert_eq!(
+        run.holder_of_the_lock().as_deref(),
+        Some("controller-ladro")
+    );
+}
+
+/// The state held right after a launch: the step is written once the state answers, so the next round knows that it is
+/// alive and does not launch the project again.
+#[test]
+fn a_step_launched_on_a_busy_state_is_not_forgotten() {
+    let run = hasty("busy-after-launch", vec![work(&["a"])]);
+    run.liveness.alive.lock().unwrap().push(4242);
+    let other = Other::beside(&run);
+    let holds = other.clone();
+    *run.surface.then.lock().unwrap() = Some(Box::new(move || holds.writes()));
+    at_each_sleep(&run, move |_| other.lets_go());
+    assert_eq!(run.resident(run.config(2, 100.0)).run(), Exit::Done);
+    assert_eq!(*run.surface.launched.lock().unwrap(), ["a"], "once");
+    let log = run.log();
+    assert_eq!(log[0]["lanciati"][0]["progetto"], "a");
+    assert_eq!(log[1]["progetti"][0]["azione"], "saltato-passo-vivo");
+    assert_eq!(run.registry()["passi"].as_object().unwrap().len(), 1);
+}
+
+/// A start on a state another program holds waits for it: nothing says that another controller is active. One whose lock is
+/// there to read is said at once, as on a free state.
+#[test]
+fn a_start_on_a_busy_state_is_not_beaten_by_another_controller() {
+    let run = hasty("busy-start", vec![nothing()]);
+    let other = Other::beside(&run);
+    other.writes();
+    at_each_sleep(&run, move |_| other.lets_go());
+    assert_eq!(run.resident(run.config(1, 900.0)).run(), Exit::Done);
+    assert_eq!(run.log().len(), 1);
+
+    let run = hasty("busy-start-taken", vec![nothing()]);
+    run.take("controller-altro");
+    let other = Other::beside(&run);
+    other.writes();
+    let holder = Some("controller-altro".to_owned());
+    assert_eq!(
+        run.resident(run.config(1, 900.0)).run(),
+        Exit::AnotherController { holder }
+    );
+    assert!(run.sleep.slept.lock().unwrap().is_empty(), "at once");
+}
+
+/// A stop asked while the resident waits for the state ends the run as any other stop, during the wait or at the start,
+/// and the lock is released though the state is still held for a moment more.
+#[test]
+fn a_stop_ends_the_wait_for_a_busy_state_and_the_lock_is_released() {
+    for at_the_start in [true, false] {
+        let run = hasty(&format!("busy-stop-{at_the_start}"), vec![nothing()]);
+        let other = Other::beside(&run);
+        let from = if at_the_start {
+            other.writes();
+            0
+        } else {
+            1
+        };
+        let stop = run.stop.clone();
+        at_each_sleep(&run, move |n| {
+            if n == from {
+                other.writes();
+            } else if n == from + 2 {
+                stop.store(true, Ordering::SeqCst);
+            } else if n == from + 3 {
+                other.lets_go();
+            }
+        });
+        let exit = run.resident(run.config(0, 100.0)).run();
+        assert_eq!(exit, Exit::Stopped, "at the start: {at_the_start}");
+        assert_eq!(run.log().len(), usize::from(!at_the_start));
+        if !at_the_start {
+            assert_eq!(run.holder_of_the_lock(), None, "released");
+        }
+    }
 }
 
 // ---------- D2: TestRegistroCaricatoDopoIlLock, and the counterexample of 0001-review-codex.md ----------

@@ -423,13 +423,28 @@ impl Store {
         let read = self
             .db
             .write(|conn| db::select(conn, &format().kinds.lock, project.as_str()));
-        let doc = match read {
-            Ok(doc) => doc,
-            Err(TxError::Busy) => return Ok(LockStatus::Contended),
-            Err(TxError::Failed(error)) => return Err(error),
-        };
+        match read {
+            Ok(doc) => Ok(self.status_of(doc)),
+            Err(TxError::Busy) => Ok(LockStatus::Contended),
+            Err(TxError::Failed(error)) => Err(error),
+        }
+    }
+
+    /// The project's lock as the last write left it, read without the write lock: what can still be said of it when
+    /// [`Store::lock_status`] answers [`LockStatus::Contended`]. The transaction that holds the database may be changing
+    /// it, so this decides nothing: it can name who holds a valid lock, and never says that the lock is free to take.
+    ///
+    /// # Errors
+    ///
+    /// When the database cannot be opened or read, as while another transaction is being committed.
+    pub fn last_lock(&self, project: &ProjectId) -> Result<LockStatus, StoreError> {
+        let doc = self.db.read(&format().kinds.lock, project.as_str())?;
+        Ok(self.status_of(doc))
+    }
+
+    fn status_of(&self, doc: Option<Doc>) -> LockStatus {
         let now = self.clock.now();
-        Ok(match doc {
+        match doc {
             None => LockStatus::Free,
             Some(doc) if doc.is_empty() => LockStatus::Unreadable,
             Some(doc) => {
@@ -440,7 +455,7 @@ impl Store {
                     LockStatus::Held(view)
                 }
             }
-        })
+        }
     }
 
     /// Reads, decides and writes one document in a single `BEGIN IMMEDIATE` transaction.
