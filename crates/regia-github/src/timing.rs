@@ -21,7 +21,7 @@ pub enum CallOutcome {
 /// One call to GitHub, as [`crate::GhTracker::calls_made`] gives it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CallRecord {
-    /// What the call asked for, by its query: `list`, `list-ends`, `comments`, `recent`, ...
+    /// What the call asked for, by its query: `list`, `list-ends`, `issue`, `comments`, `recent`, ...
     pub kind: &'static str,
     pub asked: Instant,
     /// When it had its place; `None` while it waits for one, or when it never had one.
@@ -92,8 +92,12 @@ pub(crate) fn kind_of(query: &str) -> &'static str {
     if has("mutation") {
         "write"
     } else if has("projectItems(first:5)") {
-        "list"
-    } else if has("issues(first:100") && !has("nodes") {
+        if has("issue(number:$n)") {
+            "issue"
+        } else {
+            "list"
+        }
+    } else if has("nodes{number updatedAt labels(") {
         "list-ends"
     } else if has("blockedBy(first:100") {
         "blockers"
@@ -121,6 +125,8 @@ mod tests {
     fn the_queries_have_their_kinds_and_the_log_its_steps() {
         let words: Vec<&str> = [
             crate::ISSUES_QUERY,
+            crate::PAGE_QUERY,
+            crate::ISSUE_QUERY,
             crate::ENDS_QUERY,
             crate::BLOCKERS_QUERY,
             crate::SUB_ISSUES_QUERY,
@@ -137,6 +143,8 @@ mod tests {
             words,
             [
                 "list",
+                "list",
+                "issue",
                 "list-ends",
                 "blockers",
                 "sub-issues",

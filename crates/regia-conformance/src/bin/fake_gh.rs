@@ -1,6 +1,8 @@
 //! A stand-in for `gh`. It answers `gh api graphql` from a fixture and fails loudly on anything else:
 //! the issues, open or all of them, their blockers and sub-issues, one issue by its number, a node by
-//! its id, and for the checks the recent comments and the closed issues.
+//! its id, and for the checks the recent comments and the closed issues. An issue read alone, as the list has it (`task
+//! show`, #978), is the one of that number in the fixture's lists, with no more than a hundred of its sub-issues and
+//! blockers, as the query asks; for a number they do not have it fails as `gh` does.
 //! The fixture is named by the environment (the prototype's runs) or by a file beside the fake (the
 //! product's, which do not pass those variables on). Without either it refuses to run, so it can
 //! never pass for the real tool by accident. It returns only what the query selects, so a fixture richer
@@ -403,19 +405,32 @@ fn answer(args: &[String]) -> Result<Reply, String> {
             .ok_or_else(|| format!("unknown cursor {cursor}"))?,
     };
     // The list of the issues a read is, from the value of its arguments (`states`, `filterBy`, `orderBy`), and whether
-    // it is the walk of the cursors that lets the product read the full pages together (#572): `pageInfo{hasNextPage
-    // endCursor}` and nothing else. The walk is logged as its own kind (`issues-walk 0`), so that a test counts the
-    // pages and the walk apart (#559/V19); a list that reads no `nodes` and is not the walk exactly was refused by the
-    // check above (#559/V20).
+    // it is the walk of the cursors that lets the product read the pages together (#572): where a page ends and the labels of
+    // its issues (#978), and nothing else. The walk is logged as its own kind (`issues-walk 0`), so that a test counts the
+    // pages and the walk apart (#559/V19); a list that reads no more than the walk and is not the walk exactly was refused
+    // by the check above (#559/V20).
     let list = regia_conformance::issues_list(&query)?;
-    let (kind, page) = if query.contains("blockedBy(first:100") {
+    // The issue alone is the one read of an issue that asks for its Project items: logged apart, as `issue-alone 5`, from
+    // the reads of its comments or of its state, `issue 5`.
+    let alone = list.is_none() && query.contains("projectItems(first:5)");
+    let rest_of = |connection: &str| list.is_none() && !alone && query.contains(connection);
+    let (kind, page) = if alone {
+        let number = number.ok_or("issue query without n")?;
+        let kind = format!("issue-alone {number}");
+        let Some(issue) = issue_of_the_lists(&responses, &number) else {
+            log_call(&fixture, &kind)?;
+            let said = "gh: Could not resolve to an Issue with the number of";
+            return Ok(Reply::Fail(format!("{said} {number}.\n"), 1));
+        };
+        (kind, json!({"repository": {"issue": issue}}))
+    } else if rest_of("blockedBy(first:100") {
         let number = number.ok_or("blockers query without n")?;
         let pages = &responses["blocker_pages"][&number];
         if pages.is_string() {
             return Err(format!("simulated failure for #{number}"));
         }
         (format!("blockers {number} {index}"), pages[index].clone())
-    } else if query.contains("subIssues(first:100") {
+    } else if rest_of("subIssues(first:100") {
         let number = number.ok_or("sub-issues query without n")?;
         let pages = &responses["sub_issue_pages"][&number];
         if pages.is_string() {
@@ -540,6 +555,26 @@ fn answer(args: &[String]) -> Result<Reply, String> {
     serde_json::to_string(&json!({ "data": projected }))
         .map(Reply::Out)
         .map_err(|error| error.to_string())
+}
+
+/// The issue `number` of the fixture's lists, of every issue or of the open ones, with the first hundred of its sub-issues
+/// and of its blockers, as GitHub answers `first:100`; how many there are in all stays what it is.
+fn issue_of_the_lists(responses: &Value, number: &str) -> Option<Value> {
+    let wanted: u64 = number.parse().ok()?;
+    let mut issue = ["all_pages", "issue_pages"]
+        .iter()
+        .filter_map(|pages| responses[*pages].as_array())
+        .flatten()
+        .filter_map(|page| page["repository"]["issues"]["nodes"].as_array())
+        .flatten()
+        .find(|issue| issue["number"].as_u64() == Some(wanted))?
+        .clone();
+    for connection in ["subIssues", "blockedBy"] {
+        if let Some(nodes) = issue[connection]["nodes"].as_array_mut() {
+            nodes.truncate(100);
+        }
+    }
+    Some(issue)
 }
 
 /// An instant of the fixture, in microseconds.

@@ -1710,6 +1710,24 @@ struct Selection {
 /// field name, and a name with no value answers null, as on the real API.
 const BY_NAME_FIELD: &str = "fieldValueByName";
 
+/// The value of the field `name` of a Project's item: the one the item's list of values has for it, which says its field
+/// too (#978), else the one of the map by name; null with neither. `None` for an item that holds no value in any form.
+fn value_by_name(item: &serde_json::Map<String, Value>, name: &str) -> Option<Value> {
+    let listed = item
+        .get("fieldValues")
+        .and_then(|list| list["nodes"].as_array());
+    let named = item.get(BY_NAME_FIELD);
+    if listed.is_none() && named.is_none() {
+        return None;
+    }
+    let value = listed
+        .into_iter()
+        .flatten()
+        .find(|value| value["field"]["name"] == name)
+        .or_else(|| named.and_then(|values| values.get(name)));
+    Some(value.cloned().unwrap_or(Value::Null))
+}
+
 fn skip_blank(text: &[char], at: &mut usize) {
     while text
         .get(*at)
@@ -1875,11 +1893,9 @@ fn project(
                     .alias
                     .clone()
                     .unwrap_or_else(|| selection.name.clone());
-                let found = match (&selection.by_name, object.get(&selection.name)) {
-                    (Some(field), Some(values)) if selection.name == BY_NAME_FIELD => {
-                        Some(values.get(field).cloned().unwrap_or(Value::Null))
-                    }
-                    (_, found) => found.cloned(),
+                let found = match &selection.by_name {
+                    Some(field) if selection.name == BY_NAME_FIELD => value_by_name(object, field),
+                    _ => object.get(&selection.name).cloned(),
                 };
                 match found {
                     // An object or a list of objects with no selection set: the real API refuses the query, and
@@ -2002,13 +2018,21 @@ const CONNECTIONS: &[(&str, &[&str])] = &[
     // The list of the issues, as the brief reads it, and the history of a label's Status.
     ("repository.issues", &["first:100,after:$after"]),
     ("repository.issues.nodes.labels", &["first:20"]),
-    ("repository.issues.nodes.subIssues", &["first:50"]),
-    ("repository.issues.nodes.blockedBy", &["first:20"]),
+    // The prototype reads the first fifty and the first twenty. The product's page asks for a hundred of each, for the same
+    // points and with no call for the rest (#978); its page whole asks as the prototype does.
+    (
+        "repository.issues.nodes.subIssues",
+        &["first:50", "first:100"],
+    ),
+    (
+        "repository.issues.nodes.blockedBy",
+        &["first:20", "first:100"],
+    ),
     // Both sides read the first five items of an issue: an issue in more Projects than that does not show
     // its status. The limit is the prototype's, and shared (#439/D2).
     ("repository.issues.nodes.projectItems", &["first:5"]),
-    // Only the product reads the fields of an item as a list, to find the status by its id; the prototype
-    // asks `fieldValueByName`.
+    // Only the product reads the fields of an item as a list, to find the status by its id, in the page whole; the
+    // prototype asks `fieldValueByName`, and so does the product's page (#978).
     (
         "repository.issues.nodes.projectItems.nodes.fieldValues",
         &["first:50"],
@@ -2018,10 +2042,21 @@ const CONNECTIONS: &[(&str, &[&str])] = &[
     // One issue's connections, read a page at a time. The comments' cursor is `$c` in the prototype's
     // `commenti_issue`, `$after` in the product's; `subIssues(first:1)` only counts. The prototype's precheck reads
     // an issue's last hundred comments in one go (`TrackerGh.commenti`).
-    ("repository.issue.blockedBy", &["first:100,after:$after"]),
+    (
+        "repository.issue.blockedBy",
+        &["first:100,after:$after", "first:100"],
+    ),
     (
         "repository.issue.subIssues",
-        &["first:100,after:$after", "first:1"],
+        &["first:100,after:$after", "first:1", "first:100"],
+    ),
+    // One issue alone, as the list has it, which only the product reads (`task show`, #978): the prototype finds it in the
+    // list. Its sub-issues and blockers are the two `first:100` with no cursor above.
+    ("repository.issue.labels", &["first:20"]),
+    ("repository.issue.projectItems", &["first:5"]),
+    (
+        "repository.issue.projectItems.nodes.fieldValues",
+        &["first:50"],
     ),
     // The labels of each sub-issue, which the prototype's `task archive-children` reads to know an archive issue.
     ("repository.issue.subIssues.nodes.labels", &["first:20"]),
@@ -2079,6 +2114,18 @@ const FRAGMENTS: &[(&str, &[&str])] = &[
     (
         "repository.issues.nodes.projectItems.nodes.fieldValueByName",
         &["ProjectV2ItemFieldSingleSelectValue"],
+    ),
+    (
+        "repository.issues.nodes.projectItems.nodes.fieldValueByName.field",
+        &["ProjectV2SingleSelectField"],
+    ),
+    (
+        "repository.issue.projectItems.nodes.fieldValues.nodes",
+        &["ProjectV2ItemFieldSingleSelectValue"],
+    ),
+    (
+        "repository.issue.projectItems.nodes.fieldValues.nodes.field",
+        &["ProjectV2SingleSelectField"],
     ),
     (
         "repository.issues.nodes.timelineItems.nodes",
@@ -2334,9 +2381,10 @@ const BY_UPDATE: &str = "{field:UPDATED_AT,direction:DESC}";
 
 /// The list of the issues a read is, from the value of each argument of its `repository.issues`, not from a text
 /// anywhere in the query, and whether the read is the walk of the cursors (#572): the list with `pageInfo{hasNextPage
-/// endCursor}` and nothing else, no `nodes`. `None` for a read with no list of the issues. A list whose arguments are
-/// those of no list of the prototype is refused, and so is a list that reads no `nodes` and is not the walk exactly
-/// (#559/V20): with `nodes` dropped by mistake it would pass for the walk.
+/// endCursor}` and the number, the last update and the labels of its issues (#978), and nothing else. `None` for a read
+/// with no list of the issues. A list whose arguments are those of no list of the prototype is refused, and so is a list
+/// that reads no more of its issues than the walk does and is not the walk exactly (#559/V20): with a page's fields, or
+/// its `nodes`, dropped by mistake it would pass for the walk.
 pub fn issues_list(query: &str) -> Result<Option<(IssuesList, bool)>, String> {
     let root = parse_root(query)?;
     let Some(issues) = root
@@ -2389,25 +2437,38 @@ pub fn issues_list(query: &str) -> Result<Option<(IssuesList, bool)>, String> {
             ));
         }
     };
-    let walk = !issues.children.iter().any(|child| child.name == "nodes");
+    // The names of the fields of a selection, in one order; an alias is not the field.
+    let fields = |selection: &Selection| {
+        let mut names: Vec<String> = selection
+            .children
+            .iter()
+            .map(|field| match &field.alias {
+                Some(alias) => format!("{alias}:{}", field.name),
+                None => field.name.clone(),
+            })
+            .collect();
+        names.sort_unstable();
+        names
+    };
+    const OF_THE_WALK: [&str; 3] = ["labels", "number", "updatedAt"];
+    let nodes = issues.children.iter().find(|child| child.name == "nodes");
+    let walk = nodes.is_none_or(|nodes| {
+        fields(nodes)
+            .iter()
+            .all(|name| OF_THE_WALK.contains(&name.as_str()))
+    });
     if walk {
-        let page_info = match issues.children.as_slice() {
-            [only] if only.name == "pageInfo" && only.alias.is_none() => Some(only),
-            _ => None,
-        };
-        let exact = page_info.is_some_and(|page_info| {
-            let mut names: Vec<&str> = page_info
-                .children
-                .iter()
-                .map(|field| field.name.as_str())
-                .collect();
-            names.sort_unstable();
-            names == ["endCursor", "hasNextPage"]
-        });
+        let page_info = issues
+            .children
+            .iter()
+            .find(|child| child.name == "pageInfo");
+        let exact = fields(issues) == ["nodes", "pageInfo"]
+            && nodes.is_some_and(|nodes| fields(nodes) == OF_THE_WALK)
+            && page_info.is_some_and(|info| fields(info) == ["endCursor", "hasNextPage"]);
         if !exact {
             return Err(
-                "the list of the issues reads no `nodes` and is not the walk of the cursors, which reads \
-                 `pageInfo{hasNextPage endCursor}` and nothing else"
+                "the list of the issues reads no field of a page and is not the walk of the cursors, which reads \
+                 `pageInfo{hasNextPage endCursor} nodes{number updatedAt labels}` and nothing else"
                     .to_owned(),
             );
         }

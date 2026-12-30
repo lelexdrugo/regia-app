@@ -146,16 +146,17 @@ fn projects(args: ProjectsArgs) -> Result<u8, String> {
     Ok(0)
 }
 
-/// `task show`: the issue in any state, with its body, and with `--comments` or `--since` its comments. Only
+/// `task show`: the issue in any state, with its body, and with `--comments` or `--since` its comments. It is read
+/// alone, not found in the list of every issue, which costs dozens of times its points (#978). Only
 /// its own status is read, so an option the config does not bind on another issue does not hide it.
 fn task_show(args: TaskShowArgs) -> Result<u8, String> {
     let number = python_int(&args.number)
         .ok_or_else(|| format!("argument number: invalid int value: '{}'", args.number))?;
     let (_, binding, tracker) = tracker()?;
-    let issues = tracker.all_issues().map_err(|error| error.to_string())?;
-    let mut issue = issues
-        .into_iter()
-        .find(|issue| i64::try_from(issue.number).is_ok_and(|n| n == number))
+    // A number below zero is no issue's, as it was in the list.
+    let mut issue = u64::try_from(number)
+        .map_or(Ok(None), |number| tracker.issue_alone(number))
+        .map_err(|error| error.to_string())?
         .ok_or_else(|| format!("#{number} not found"))?;
     let body = std::mem::take(&mut issue.body);
     let option = issue.status_option_id.take();

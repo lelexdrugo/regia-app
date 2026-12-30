@@ -239,12 +239,13 @@ fn a_project_with_items_and_no_status_is_a_brief_in_the_prototype_and_an_error_h
         "{stderr}"
     );
     // Declared difference, #572/V6 (this is #559/V19): the product's one page of the list comes with the
-    // walk of the cursors, one light call that the prototype never made; the product reads the page once, and
-    // refuses after it, without a page more or a completion.
+    // walk of the cursors, one light call that the prototype never made. Since #978 a page asks for the status by its
+    // field's name; finding none, the product reads that page once more, whole, to look for the field by its id, and
+    // refuses after it, without another page or a completion.
     assert_eq!(
         calls.len(),
-        2,
-        "one page and its walk, then it refuses: {calls:?}"
+        3,
+        "one page and its walk, the page whole, then it refuses: {calls:?}"
     );
     assert_eq!(walks(&calls).len(), 1, "{calls:?}");
     assert_eq!(
@@ -252,8 +253,8 @@ fn a_project_with_items_and_no_status_is_a_brief_in_the_prototype_and_an_error_h
             .iter()
             .filter(|call| call.starts_with("issues "))
             .count(),
-        1,
-        "it reads the list once and then refuses: {calls:?}"
+        2,
+        "it reads the page by the field's name and by its id, and then refuses: {calls:?}"
     );
 }
 
