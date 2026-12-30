@@ -147,3 +147,8 @@ criterion = "Criterio"
 answer_prefix = "Decisione:"
 irreversible_key = "irreversibile"
 irreversible_true = ["true", "sì", "si", "yes"]
+
+# The last line of the comment that discards a Decision (#972), after the answer and the reason. The status is a second
+# write: where it does not arrive, this line still says on the issue that the work is not to be done.
+[decision]
+discarded = "Il task si scarta: il lavoro non si fa."

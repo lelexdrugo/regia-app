@@ -1,6 +1,7 @@
 {
   "format": {
     "answer_prefix": "Decisione:",
+    "discard_line": "Il task si scarta: il lavoro non si fa.",
     "main_direction": "principale",
     "chronicler": "cronista",
     "words": {

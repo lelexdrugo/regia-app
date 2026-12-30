@@ -52,7 +52,8 @@ decide-confirm-question = The spec says this cannot be undone. Go ahead?
 memo-back = Back to the brief
 memo-loading = Reading the task…
 memo-error = The task wasn't read:
-memo-none = No memo: answer in your own words.
+memo-none = No memo in the comments: the question may be in the task's text, below. Answer in your own words.
+memo-none-bare = No memo in the comments: answer in your own words.
 memo-question-many = This memo asks several questions: answer them in your own words.
 memo-confirm-words = Decide with your words
 memo-will-chat = Nothing here: the session opens in a chat.
@@ -83,3 +84,22 @@ proposal-will = What your answer does
 proposal-will-start = the work can start (state { $state })
 proposal-will-close = nothing starts, and the task closes (state { $state })
 proposal-fact = What it involves
+
+## The task's own text, and the answers it takes (#972). { $button } is the name of the button that discards, as it stands on
+## the screen; after memo-will-discard comes the line itself, as the core writes it.
+
+task-text = The task's text on GitHub
+task-text-none = This task has no text on GitHub.
+memo-not-to-do = If your choice is not to do the work, use "{ $button }".
+memo-discard = Decide { $choice } and discard the task
+memo-discard-words = Decide with your words and discard the task
+memo-discard-none = Decide and discard the task
+memo-will-discard = the task closes (state { $state }), and the comment also ends with:
+proposal-answer = Answer in your own words
+proposal-answer-label = If the text asks you something, answer here
+proposal-answer-placeholder = For example «B», or «1: A; 2: B»
+proposal-will-answer = a comment signed for you, then the work can start (state { $state })
+proposal-will-close-alone = without that comment: nothing starts, and the task closes (state { $state })
+proposal-unsent = "Approve" and "Discard" wouldn't send what you wrote: empty the field to use them.
+proposal-unsent-discard = "Discard" wouldn't send what you wrote: empty the field to use it.
+proposal-session = This proposal asks for a session with you: it opens in a chat, not here.

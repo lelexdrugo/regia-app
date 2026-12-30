@@ -163,6 +163,61 @@
     "advice": "A, the stairs are dry only in summer.",
     "silence": "both stay empty."
   },
+  "long-option": {
+    "question": "keep the cache of the synthetic reports?",
+    "questions": [
+      {
+        "number": null,
+        "title": "keep the cache of the synthetic reports?",
+        "options": [
+          {
+            "letter": "A",
+            "title": "keep the old catalogue open to everyone for one more season, with a short note on each page that says where the new one is kept",
+            "detail": "",
+            "recommended": false,
+            "writes": {
+              "comment": "Decisione: A) keep the old catalogue open to everyone for one more season, with a short note on each…",
+              "status": "approved"
+            }
+          },
+          {
+            "letter": "B",
+            "title": "keep it for a week",
+            "detail": "the reports load at once and a week is enough to compare",
+            "recommended": true,
+            "writes": {
+              "comment": "Decisione: B) keep it for a week",
+              "status": "approved"
+            }
+          },
+          {
+            "letter": "C",
+            "title": "drop it",
+            "detail": "",
+            "recommended": false,
+            "writes": {
+              "comment": "Decisione: C) drop it",
+              "status": "approved"
+            }
+          }
+        ],
+        "advice": null
+      }
+    ],
+    "unread": [],
+    "whole": {
+      "text": "**Decisione richiesta: keep the cache of the synthetic reports?**\n- **Contesto:** The task wanted faster reports; the cache works.\n- **Fatto:** The cache is 40 MB.\n  It is rebuilt every night.\n- **Prove:** https://github.com/example/tracker/issues/7\n- *(se serve)* **Criterio:** disk against speed\n- **Opzioni:** A) keep the old catalogue open to everyone for one more season, with a short note on each page that says where the new one is kept · B) keep it for a week: the reports load at once and a week is enough to compare · C) drop it\n- **Consiglio:** B, because a week is enough to compare.\n- **Se non rispondi:** resto fermo",
+      "truncated": false
+    },
+    "at": "2026-12-21T08:00:00Z",
+    "context": "The task wanted faster reports; the cache works.",
+    "fact": "The cache is 40 MB.\nIt is rebuilt every night.",
+    "gaps": null,
+    "proofs": "https://github.com/example/tracker/issues/7",
+    "criterion": "disk against speed",
+    "advice": "B, because a week is enough to compare.",
+    "silence": "resto fermo"
+  },
   "open-points": {
     "question": "how did the synthetic kites fly?",
     "questions": [],

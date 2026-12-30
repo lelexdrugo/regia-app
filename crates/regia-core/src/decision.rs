@@ -1,6 +1,7 @@
 //! The owner's decision on a task that waits for them, written as the skill writes it (#477, the dossier's
 //! skill reference of the dailies, §5): the answer to a Decision is a comment on behalf of the owner, then the status
-//! approved; a Proposal is approved or discarded with its status alone.
+//! approved; a Proposal is approved or discarded with its status alone. A Decision is discarded with the same answer,
+//! whose comment ends with a line that says so, then the status discarded (#972).
 //!
 //! The writes are the CLI's, call for call: [`apply`] runs the sequence of `comment --on-behalf-of-owner` (the labels
 //! read once, then the signed comment) and then the sequence of `task status` (the issue's node, the close or the
@@ -11,6 +12,7 @@
 //! The comment carries no session: the app has none, so its marker says `-`, as a CLI run without one does. And it
 //! records no id in a step: the owner's comment must stay an event for the controller.
 
+use std::sync::OnceLock;
 use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
@@ -28,6 +30,28 @@ pub const REWRITE_AFTER: Duration = Duration::from_secs(3);
 
 /// The longest answer and the longest reason, in bytes (threat model §3.4: 8 KiB).
 pub const MAX_ANSWER_BYTES: usize = 8 * 1024;
+
+#[derive(Deserialize)]
+struct File {
+    decision: DecisionWords,
+}
+
+/// A decision's words, as format v1 writes them.
+#[derive(Deserialize)]
+struct DecisionWords {
+    discarded: String,
+}
+
+/// The line that ends the comment of a Decision discarded, in format v1. The status is a second write: without the line,
+/// one that fails would leave on the issue an answer that reads as an approval (#972).
+pub fn discarded_line() -> &'static str {
+    static LINE: OnceLock<String> = OnceLock::new();
+    LINE.get_or_init(|| {
+        let file: File =
+            toml::from_str(crate::v1::VOCABULARY).expect("the embedded v1 vocabulary is valid");
+        file.decision.discarded
+    })
+}
 
 /// What the owner does with a task that waits for them (threat model §3.4).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -94,7 +118,8 @@ pub fn answer_body(answer: &Answer<'_>) -> Result<String, Refusal> {
 /// The writes of `verdict` on a task in `status`. A Decision is answered: the comment, then approved; a session's
 /// memo (`session`) opens a chat with its road A and writes nothing, and its road B is the comment with the status as it
 /// is (the dailies' reference, §4). A Proposal is approved or discarded with its status alone, or answered as a Decision is.
-/// Discarding a Decision is the answer «don't do it»: the comment, then discarded.
+/// Discarding a Decision is the answer «don't do it»: the comment, which ends by saying so ([`discarded_line`]), then
+/// discarded.
 pub fn plan(
     status: Option<Status>,
     session: bool,
@@ -117,7 +142,7 @@ pub fn plan(
         }),
         (Status::Decision, Verdict::Approve) => Err(Refusal::DecisionIsAnswered),
         (_, Verdict::Discard) => Ok(Plan {
-            comment: Some(answer_body(answer)?),
+            comment: Some(format!("{}\n\n{}", answer_body(answer)?, discarded_line())),
             status: Some(Status::Discarded),
         }),
         (_, Verdict::Answer) if session && letter == Some("A") => Err(Refusal::SessionOpensAChat),
@@ -372,6 +397,47 @@ mod tests {
         assert_eq!(
             plan(None, false, Verdict::Approve, &none),
             Err(Refusal::NotWaiting)
+        );
+    }
+
+    /// #972: the comment of a Decision discarded is its answer's, reason included, and then the line that says it is
+    /// discarded; no other comment has that line. A Proposal answered in words is one comment, and approved.
+    #[test]
+    fn only_the_comment_of_a_discarded_decision_says_it_is_discarded() {
+        let chosen = option("A", "leave the hedge as it is");
+        let answers = [
+            Answer {
+                option: Some(&chosen),
+                words: None,
+                why: Some("nobody sees it from the road"),
+            },
+            Answer {
+                words: Some("1: A; 2: B"),
+                ..Answer::default()
+            },
+        ];
+        let line = discarded_line();
+        assert_eq!(line.lines().count(), 1);
+        for answer in &answers {
+            let said = answer_body(answer).unwrap();
+            let writes = |status, verdict| plan(Some(status), false, verdict, answer).unwrap();
+            let discarded = Plan {
+                comment: Some(format!("{said}\n\n{line}")),
+                status: Some(Status::Discarded),
+            };
+            assert_eq!(writes(Status::Decision, Verdict::Discard), discarded);
+            let answered = Plan {
+                comment: Some(said),
+                status: Some(Status::Approved),
+            };
+            assert_eq!(writes(Status::Decision, Verdict::Answer), answered);
+            assert_eq!(writes(Status::Proposal, Verdict::Answer), answered);
+            assert_eq!(writes(Status::Proposal, Verdict::Discard).comment, None);
+        }
+        let words = plan(Some(Status::Proposal), false, Verdict::Answer, &answers[1]);
+        assert_eq!(
+            words.unwrap().comment,
+            Some(format!("{} 1: A; 2: B", answer_prefix()))
         );
     }
 

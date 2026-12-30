@@ -48,10 +48,14 @@ export interface Named {
   due: string | null;
 }
 
+/** What a row says was done: the core's word for it, or a Decision discarded, which had an answer too (#972). */
+export type Said = DoneDecision | "discard_option" | "discard_words";
+
 /** A row of «Done today»: a decision in its seconds, being written, or answered by the core; or a deferral. */
 export interface Done extends Named {
   key: string;
-  decision: DoneDecision;
+  decision: Said;
+  /** The letter chosen, or the letters of an answer to several questions, by their numbers. */
   option: string | null;
   state: "waiting" | "writing" | DecidedOutcome;
   /** When its seconds end, while it waits. */
@@ -143,8 +147,8 @@ export class Decisions {
       number: view.number,
       title: view.title,
       due: own?.due ?? task?.due ?? null,
-      decision: view.decision,
-      option: view.option,
+      // The letters of several questions went as words, which the core's row does not have: this session's does.
+      ...(own ? { decision: own.decision, option: own.option } : saying(view.decision, view.option, view.option !== null || view.comment_url !== null)),
       state: view.outcome,
       deadline: null,
       settled: null,
@@ -196,11 +200,11 @@ export class Decisions {
       this.drop(row.key);
     }
     const key = `d${this.next++}`;
+    const letters = request.option ?? lettersOf(request.answer_text);
     this.rows.push({
       ...task,
       key,
-      decision: request.decision,
-      option: request.option,
+      ...saying(request.decision, letters, letters !== null || request.answer_text !== null),
       state: "waiting",
       deadline: Date.now() + this.seconds * 1000,
       settled: null,
@@ -328,6 +332,26 @@ export class Decisions {
       }
     }, 250);
   }
+}
+
+/** What a row says of a decision: its letters, if it has any, and for a Decision discarded that there was an answer. A
+ * Proposal is discarded with none. */
+function saying(decision: DoneDecision, letters: string | null, answered: boolean): Pick<Done, "decision" | "option"> {
+  if (decision === "discard" && answered) {
+    return { decision: letters === null ? "discard_words" : "discard_option", option: letters };
+  }
+  return { decision, option: letters };
+}
+
+/** The letters of an answer that has them, as the contract writes it: «B», or by number «1: A; 2: B», where an answer in
+ * words is a «…» (#969). None for any other. */
+function lettersOf(answer: string | null): string | null {
+  const first = (answer ?? "").trim().split("\n\n")[0] ?? "";
+  if (!/^(?:[A-Z]|\d+: (?:[A-Z]|«.*?»)(?:; \d+: (?:[A-Z]|«.*?»))*)$/.test(first)) {
+    return null;
+  }
+  const short = first.replace(/«.*?»(?=; \d+: |$)/g, "…");
+  return /[A-Z]/.test(short) ? short : null;
 }
 
 /** When the day of `view` ends, as the core says it. */

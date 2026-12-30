@@ -12,10 +12,11 @@
     strings: Catalog;
     catalogFor: (language: string) => Catalog;
     source: DecisionSource;
+    number: number;
     onready: () => void;
   }
 
-  let { strings, catalogFor, source, onready }: Props = $props();
+  let { strings, catalogFor, source, number, onready }: Props = $props();
 
   let words: Catalog = $state.raw(untrack(() => strings));
   const decisions = untrack(() => new Decisions(source, 0.2));
@@ -26,5 +27,5 @@
 </script>
 
 <div class="screen">
-  <Memo strings={words} {decisions} number={101} due={null} step={() => null} remaining={() => null} reading={null} finish="#/speaking" {onready} />
+  <Memo strings={words} {decisions} {number} due={null} step={() => null} remaining={() => null} reading={null} finish="#/speaking" {onready} />
 </div>

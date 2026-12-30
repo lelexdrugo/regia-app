@@ -173,6 +173,8 @@ export function sampleOf(language: string, now: number): Sample {
     status,
     project: PROJECT,
     url: null,
+    // The two that wait have a text of their own; what the others would say, no screen of the tour shows.
+    body: number === DECISION || number === PROPOSAL ? whole(say(`goal-${number}`)) : null,
     memo: null,
     blocks: [],
     irreversible: false,
@@ -181,6 +183,7 @@ export function sampleOf(language: string, now: number): Sample {
     approve: null,
     discard: null,
     answer_prefix: prefix,
+    discard_line: FORMAT.discard_line,
   });
   const details = new Map<number, TaskDetailView>([
     [

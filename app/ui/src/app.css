@@ -2344,6 +2344,19 @@ a.qrow-title {
   gap: 8px;
 }
 
+/* Each button of the answer beside what it does (#972), so the state it leaves is read before it is pressed. A long name
+   wraps, and leaves the state its room. */
+.memo-acts {
+  display: grid;
+  grid-template-columns: fit-content(60%) minmax(0, 1fr);
+  align-items: center;
+  gap: 6px 12px;
+}
+
+.memo-acts .btn {
+  white-space: normal;
+}
+
 .memo .btn.primary {
   background: var(--primary);
   color: var(--primary-ink);

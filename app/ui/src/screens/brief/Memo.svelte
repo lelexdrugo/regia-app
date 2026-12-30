@@ -13,6 +13,12 @@
   // answers the question with the focus and moves on to the next. The memo's whole text opens under the options; where
   // it has numbered points that are no question here, a line says so before the confirmation, the text is open and a
   // field takes the answer to them, never required: the app cannot tell a question from a list.
+  //
+  // The task's own text (#972) is where a Proposal has its question, and a Decision with no memo in its comments. It is
+  // the last thing of the pane, open where no memo asks, so the buttons and its first lines are in the first screen. A
+  // Proposal is approved or discarded with its status alone, or answered in words, which approves it too; what is written
+  // here and those two would not send turns them off. A Decision is discarded with the same answer that lets it go on: an
+  // option may mean «don't do it», and the app does not guess which. Each button has the state it leaves beside it.
   import { onMount, tick } from "svelte";
 
   import type { OptionView, PlanView, TaskDetailView, TextView } from "../../lib/bindings";
@@ -95,10 +101,16 @@
 
   let task = $derived.by(() => (view.kind === "ready" ? view.task : null));
   let proposal = $derived(task?.status === "proposal");
+  /** A Proposal that asks for a session opens in a chat: words written here would approve it (the dailies' reference, §4). */
+  let inChat = $derived(proposal && task?.session === true);
+  /** The task can be discarded here: a Decision that asks for a session is answered in its chat. */
+  let discards = $derived(proposal || (task?.status === "decision" && !task.session));
   let asks: Ask[] = $derived(task ? asksOf(task) : []);
   let several = $derived(asks.length > 1);
   /** The options answered with a letter alone: a memo of one question. */
   let options: OptionView[] = $derived(several ? [] : (asks[0]?.options ?? []));
+  /** A Proposal with no letters to choose: its buttons, and a field to answer in words. */
+  let bare = $derived(proposal && options.length === 0);
   let choice = $derived(several ? null : (picks[0]?.choice ?? null));
   /** The questions still without an answer, by their place in `asks`. */
   let missing = $derived(asks.flatMap((_, index) => (answered(picks[index]) ? [] : [index])));
@@ -126,9 +138,33 @@
   let tooLong = $derived(new TextEncoder().encode(text).length > ANSWER_BYTES);
   let ready = $derived(task !== null && decided === null && missing.length === 0 && !tooLong && (several || choice === "other" || chosen?.writes != null));
 
+  /** In a Proposal, something written here that approving and discarding would not send: they write no comment. */
+  let unsent = $derived(proposal && [why, rest, ...picks.map((pick) => pick.words)].some((written) => written.trim() !== ""));
+  let confirmName = $derived.by(() => {
+    if (several) {
+      return missing.length === 0
+        ? strings.message("memo-confirm", { choice: byNumber(true) })
+        : strings.message("memo-confirm-missing", { count: missing.length, numbers: missing.map((index) => asks[index]?.number).join(", ") });
+    }
+    if (chosen) {
+      return strings.message("memo-confirm", { choice: chosen.letter });
+    }
+    return strings.message(choice === "other" ? "memo-confirm-words" : "memo-confirm-none");
+  });
+  /** The button that discards: a Decision's says the answer it sends too. */
+  let discardName = $derived.by(() => {
+    if (proposal) {
+      return strings.message("proposal-discard");
+    }
+    if (chosen || (several && missing.length === 0)) {
+      return strings.message("memo-discard", { choice: chosen?.letter ?? byNumber(true) });
+    }
+    return strings.message(choice === "other" ? "memo-discard-words" : "memo-discard-none");
+  });
+
   /** The questions of `task` to answer here. Several have a group each, by the numbers the core gives them; without
    * those, one answer in words for all. A session's memo is never split, since its first letter opens a chat, nor is a
-   * Proposal's, which keeps its two buttons. */
+   * Proposal's, which is answered in words. */
   function asksOf(task: TaskDetailView): Ask[] {
     const questions = task.memo?.questions ?? [];
     if (questions.length > 1 && !task.session && task.status !== "proposal" && questions.every((question) => question.number !== null)) {
@@ -165,7 +201,8 @@
       const read = await decisions.source.task(number);
       // Read twice, as by two presses of Retry, the same task keeps what was answered in between.
       if (task?.spec_hash !== read.spec_hash) {
-        picks = asksOf(read).map(() => ({ choice: null, words: "" }));
+        // A Proposal with no letters has one answer to give, in words: nothing to choose first.
+        picks = asksOf(read).map((ask) => ({ choice: read.status === "proposal" && ask.options.length === 0 ? "other" : null, words: "" }));
       }
       view = { kind: "ready", task: read };
     } catch (error) {
@@ -203,7 +240,7 @@
     if (chosen) {
       return chosen.writes ? writes(chosen.writes, text) : null;
     }
-    if (task && (several ? missing.length === 0 : choice === "other")) {
+    if (task && (several || bare ? missing.length === 0 : choice === "other")) {
       const plan: PlanView = { comment: `${task.answer_prefix} ${text}`, status: task.status === "decision" || proposal ? "approved" : null };
       return writes(plan, "");
     }
@@ -223,16 +260,17 @@
     location.hash = next === null ? (finish ?? href("brief")) : address(next);
   }
 
-  function confirm(): void {
+  /** The answer, and what becomes of the task: it goes on, or it is discarded (#972). */
+  function confirm(decision: "answer" | "discard"): void {
     if (!ready) {
       return;
     }
-    decisions.decide(named(), request("answer", chosen?.letter ?? null, text || null));
+    decisions.decide(named(), request(decision, chosen?.letter ?? null, text || null));
     advance();
   }
 
   function judge(decision: "approve" | "discard"): void {
-    if (task === null || decided !== null) {
+    if (task === null || decided !== null || unsent) {
       return;
     }
     decisions.decide(named(), request(decision, null, null));
@@ -310,7 +348,7 @@
       }
     } else if (event.key === "Enter" && !target?.matches("button, a, summary")) {
       event.preventDefault();
-      confirm();
+      confirm("answer");
     } else if (event.key === "r" && held === null) {
       event.preventDefault();
       defer();
@@ -386,6 +424,62 @@
   <p class="memo-notice" id="memo-points">{strings.message("memo-points")}</p>
 {/snippet}
 
+<!-- The issue's own text (#972): open where no memo asks, and until the task is decided. -->
+{#snippet issue(task: TaskDetailView)}
+  {#if task.body}
+    {@render written(strings.message("task-text"), task.body, decided === null && !task.memo)}
+  {:else}
+    <p class="note">{strings.message("task-text-none")}</p>
+  {/if}
+{/snippet}
+
+<!-- A button, and beside it the state it leaves; for a Decision discarded, also the line its comment ends with. -->
+{#snippet act(key: string, name: string, run: () => void, on: boolean, primary: boolean, effect: string | null, ending: string | null = null)}
+  <button type="button" class="btn" class:primary disabled={!on} aria-describedby={points ? "memo-points" : effect ? `memo-does-${key}` : undefined} onclick={run}>{name}</button>
+  <p class="memo-effect" id={`memo-does-${key}`}>
+    {#if effect}
+      <span>{effect}</span>
+      {#if ending}<span data-raw>«{ending}»</span>{/if}
+    {/if}
+  </p>
+{/snippet}
+
+<!-- What the answer writes: the comment, once, then each button with what it does. -->
+{#snippet writing(task: TaskDetailView)}
+  {#if discards && !(bare && inChat)}<p class="note">{strings.message("memo-not-to-do", { button: discardName })}</p>{/if}
+  {#if tooLong}<p class="memo-too-long" role="alert">{strings.message("memo-too-long")}</p>{/if}
+  <div class="memo-writes">
+    <h3>{strings.message(bare && !planned ? "proposal-will" : "memo-will-write")}</h3>
+    <div aria-live="polite">
+      {#if chosen && !chosen.writes}
+        <p>{strings.message("memo-will-chat")}</p>
+      {:else if planned?.comment}
+        <p>{strings.message("memo-will-comment")}</p>
+        <pre class="memo-comment" data-raw>{planned.comment}</pre>
+      {:else if !planned && !bare}
+        <p>{strings.message("memo-will-nothing")}</p>
+      {/if}
+      {#if unsent}<p>{strings.message(bare ? "proposal-unsent" : "proposal-unsent-discard")}</p>{/if}
+    </div>
+    <div class="memo-actions memo-acts">
+      {#if bare}
+        {@render act("approve", strings.message("proposal-approve"), () => judge("approve"), !unsent, !unsent, writes(task.approve, "").status)}
+        {@render act("discard", discardName, () => judge("discard"), !unsent, false, writes(task.discard, "").status)}
+        {#if !inChat}
+          {@render act("answer", strings.message("proposal-answer"), () => confirm("answer"), ready, unsent, strings.message("proposal-will-answer", { state: stateName("approved") }))}
+        {/if}
+      {:else}
+        {@render act("answer", confirmName, () => confirm("answer"), ready, true, planned && (planned.status ?? strings.message("memo-will-status-same")))}
+        {#if proposal}
+          {@render act("discard", discardName, () => judge("discard"), !unsent, false, strings.message(planned?.comment ? "proposal-will-close-alone" : "proposal-will-close", { state: stateName("discarded") }))}
+        {:else if discards}
+          {@render act("discard", discardName, () => confirm("discard"), ready, false, planned && strings.message("memo-will-discard", { state: stateName("discarded") }), task.discard_line)}
+        {/if}
+      {/if}
+    </div>
+  </div>
+{/snippet}
+
 {#snippet answer(task: TaskDetailView)}
   {#if held}
     <p class="memo-held" role="status">
@@ -398,17 +492,19 @@
   {#if decided}
     <!-- Decided: no options, no «What it will write», no deferral (#439/D10, D27). -->
     {#if task.memo}{@render written(strings.message("memo-whole"), task.memo.whole, false)}{/if}
-  {:else if proposal && options.length === 0}
+  {:else if bare}
     {#if points}{@render notice()}{/if}
-    <div class="memo-actions">
-      <button type="button" class="btn primary" onclick={() => judge("approve")}>{strings.message("proposal-approve")}</button>
-      <button type="button" class="btn" onclick={() => judge("discard")}>{strings.message("proposal-discard")}</button>
-    </div>
-    <div class="memo-writes">
-      <h3>{strings.message("proposal-will")}</h3>
-      {#if task.approve?.status}<p>{strings.message("proposal-approve")}: {writes(task.approve, "").status}</p>{/if}
-      {#if task.discard?.status}<p>{strings.message("proposal-discard")}: {writes(task.discard, "").status}</p>{/if}
-    </div>
+    {#if inChat}
+      <p class="note">{strings.message("proposal-session")}</p>
+    {:else}
+      {#each picks as pick, index (index)}
+        <label class="memo-rest">
+          <span>{strings.message("proposal-answer-label")}</span>
+          <textarea class="memo-words" bind:value={pick.words} maxlength={ANSWER_BYTES} placeholder={strings.message("proposal-answer-placeholder")}></textarea>
+        </label>
+      {/each}
+    {/if}
+    {@render writing(task)}
     {#if task.memo}{@render written(strings.message("memo-whole"), task.memo.whole, unfolded)}{/if}
   {:else}
     {#each picks as pick, index (index)}
@@ -438,12 +534,14 @@
             </span>
           </label>
         {/each}
-        <label class="memo-option">
-          <input type="radio" {name} value="other" bind:group={pick.choice} />
-          <span class="memo-key" aria-hidden="true"></span>
-          <span class="memo-option-text">{strings.message("memo-other")}</span>
-        </label>
-        {#if pick.choice === "other"}
+        {#if !inChat}
+          <label class="memo-option">
+            <input type="radio" {name} value="other" bind:group={pick.choice} />
+            <span class="memo-key" aria-hidden="true"></span>
+            <span class="memo-option-text">{strings.message("memo-other")}</span>
+          </label>
+        {/if}
+        {#if pick.choice === "other" || (unsent && pick.words.trim() !== "")}
           <textarea class="memo-words" bind:value={pick.words} maxlength={ANSWER_BYTES} placeholder={strings.message("memo-other-placeholder")}></textarea>
         {/if}
       </fieldset>
@@ -456,42 +554,14 @@
         <textarea bind:value={rest} maxlength={ANSWER_BYTES} placeholder={strings.message("memo-points-placeholder", { number: task.memo?.unread[0] ?? "" })}></textarea>
       </label>
     {/if}
-    {#if choice !== "other"}
+    {#if choice !== "other" || (unsent && why.trim() !== "")}
       <details class="memo-why">
         <summary>{strings.message("memo-why-toggle")}</summary>
         <textarea bind:value={why} maxlength={ANSWER_BYTES} placeholder={strings.message("memo-why-placeholder")}></textarea>
       </details>
     {/if}
-    {#if tooLong}<p class="memo-too-long" role="alert">{strings.message("memo-too-long")}</p>{/if}
-    <div class="memo-actions">
-      <button type="button" class="btn primary" disabled={!ready} aria-describedby={points ? "memo-points" : undefined} onclick={confirm}>
-        {#if several}
-          {missing.length === 0
-            ? strings.message("memo-confirm", { choice: byNumber(true) })
-            : strings.message("memo-confirm-missing", { count: missing.length, numbers: missing.map((index) => asks[index]?.number).join(", ") })}
-        {:else if chosen}
-          {strings.message("memo-confirm", { choice: chosen.letter })}
-        {:else if choice === "other"}
-          {strings.message("memo-confirm-words")}
-        {:else}
-          {strings.message("memo-confirm-none")}
-        {/if}
-      </button>
-    </div>
-    <div class="memo-writes" aria-live="polite">
-      <h3>{strings.message("memo-will-write")}</h3>
-      {#if chosen && !chosen.writes}
-        <p>{strings.message("memo-will-chat")}</p>
-      {:else if planned}
-        {#if planned.comment}
-          <p>{strings.message("memo-will-comment")}</p>
-          <pre class="memo-comment" data-raw>{planned.comment}</pre>
-        {/if}
-        <p>{planned.status ?? strings.message("memo-will-status-same")}</p>
-      {:else}
-        <p>{strings.message("memo-will-nothing")}</p>
-      {/if}
-    </div>
+    {#if inChat}<p class="note">{strings.message("proposal-session")}</p>{/if}
+    {@render writing(task)}
   {/if}
   <div class="memo-actions">
     {#if onward && held !== null}
@@ -536,13 +606,13 @@
     {#if task.memo}
       <p class="memo-question" data-raw>{task.memo.question}</p>
       {#if task.memo.questions.length > 1 && !several}
-        <p class="note">{strings.message("memo-question-many")}</p>
+        {#if !inChat}<p class="note">{strings.message("memo-question-many")}</p>{/if}
         {#each task.memo.questions as question, index (index)}
           <p class="memo-text" data-raw>{question.title}: {question.options.map((option: OptionView) => `${option.letter}) ${option.title}`).join(" · ")}</p>
         {/each}
       {/if}
     {:else if !proposal}
-      <p class="note">{strings.message("memo-none")}</p>
+      <p class="note">{strings.message(task.body ? "memo-none" : "memo-none-bare")}</p>
     {/if}
     {#if fieldsFirst}
       {@render fields(task)}
@@ -551,5 +621,6 @@
       {@render answer(task)}
       {@render fields(task)}
     {/if}
+    {#if proposal || !task.memo}{@render issue(task)}{/if}
   {/if}
 </article>
