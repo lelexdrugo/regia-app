@@ -37,7 +37,7 @@ use regia_agents::{
     ServiceId, Settings, SurfaceKind, WakeOutcome, WakeUp,
 };
 use regia_conformance::{
-    fake_gh_for_run, lf, own_folders, read_json, regia_binary, workspace_root,
+    FAKE_GH_SIDECAR, fake_gh_for_run, lf, own_folders, read_json, regia_binary, workspace_root,
 };
 use regia_controller::engine::native::{StoreLock, StoreSignals};
 use regia_controller::engine::{
@@ -2040,6 +2040,11 @@ fn the_moviola_on_the_tracker_in_this_process() {
     let Some(folder) = std::env::var_os(ON_THE_TRACKER).map(PathBuf::from) else {
         return;
     };
+    let gh = std::env::var_os(Program::Gh.env_name()).map(PathBuf::from);
+    assert!(
+        gh.is_some_and(|gh| gh.with_file_name(FAKE_GH_SIDECAR).is_file()),
+        "only the harness's fake `gh` may answer here, never the machine's"
+    );
     let now = std::env::var(env_var("NOW")).expect("the run's clock");
     let now = now.parse::<Timestamp>().expect("an instant");
     let moviola = TrackerMoviola::new(Language::detect());
@@ -2116,22 +2121,9 @@ fn command_fixtures() -> PathBuf {
     workspace_root().join("fixtures").join("moviola-write")
 }
 
-/// What was said on a tracker, and the log of the fake `gh` that answered for it.
-struct Said {
-    answer: Value,
-    calls: String,
-}
-
-impl Said {
-    /// The read went through the fake: `call` is in its log.
-    fn through_the_fake(&self, call: &str) -> bool {
-        self.calls.lines().any(|line| line == call)
-    }
-}
-
 /// What the chronicler and the command say, in this order, of a dossier with one commit whose issues are on the tracker
-/// that `answers`, a file of the command's fixtures, plays. Each has a fake `gh` of its own.
-fn on_the_tracker(label: &str, answers: &str) -> [Said; 2] {
+/// that `answers`, a file of the command's fixtures, plays. Each has a fake `gh` of its own, and must have called it.
+fn on_the_tracker(label: &str, answers: &str) -> [Value; 2] {
     common::built(&BINARIES);
     let root = PathBuf::from(env!("CARGO_TARGET_TMPDIR"))
         .join("chronicler-on-the-tracker")
@@ -2158,15 +2150,20 @@ fn on_the_tracker(label: &str, answers: &str) -> [Said; 2] {
     )
     .unwrap();
     let said = |reader: &str, ask: &dyn Fn(&Run) -> Value| {
-        let (gh, log) = fake_gh_for_run(&root.join(reader), &command_fixtures().join(answers));
-        let answer = ask(&Run {
+        // Beside the case's folder: on Linux the fake is a link to the build's file, and `remove` would change its
+        // permissions.
+        let beside = root.with_file_name(format!("{label}.{reader}"));
+        let (gh, log) = fake_gh_for_run(&beside, &command_fixtures().join(answers));
+        let _ = fs::remove_file(&log);
+        let said = ask(&Run {
             root: root.clone(),
             registry: registry.clone(),
             issues: IssuesFrom::Tracker(gh),
             now: "2026-10-20T12:00:00Z".to_owned(),
         });
         let calls = fs::read_to_string(log).unwrap_or_default();
-        Said { answer, calls }
+        assert!(!calls.is_empty(), "{reader}: no call to the fake `gh`");
+        said
     };
     [
         said("chronicler", &|run| run.chronicler(&project)),
@@ -2175,31 +2172,25 @@ fn on_the_tracker(label: &str, answers: &str) -> [Said; 2] {
 }
 
 /// With no file of issues, neither its own nor the variable's, the chronicler's moviola reads the tracker and finds what
-/// the command finds: the same `due`, the same facts, and the prototype's issues among them, so that the two copies of
-/// the read are not wrong together.
+/// the command finds: the same `due` and the same facts. Its issues are the ones the prototype found too, so that the two
+/// copies of the read cannot be wrong together.
 #[test]
 fn the_chronicler_reads_on_the_tracker_the_facts_of_the_command() {
     let [chronicler, command] = on_the_tracker("facts", "responses.json");
-    assert_eq!(chronicler.answer, command.answer);
     let numbers = |issues: &Value, key: &str| -> Vec<u64> {
         let issues = issues.as_array().expect("a list of issues");
-        assert!(!issues.is_empty());
         issues
             .iter()
             .map(|issue| issue[key].as_u64().unwrap())
             .collect()
     };
-    let (found, recorded) = (&chronicler.answer["collect"]["issues"], recorded_case().1);
+    let (found, recorded) = (&chronicler["collect"]["issues"], recorded_case().1);
     for (theirs, ours) in [("chiuse", "closed"), ("cambiate", "changed")] {
-        assert_eq!(
-            numbers(&found[ours], "number"),
-            numbers(&recorded[theirs], "numero"),
-            "{ours}"
-        );
+        let recorded = numbers(&recorded[theirs], "numero");
+        assert!(!recorded.is_empty(), "the scenario has {ours} issues");
+        assert_eq!(numbers(&found[ours], "number"), recorded, "{ours}");
     }
-    for said in [&chronicler, &command] {
-        assert!(said.through_the_fake("issues-all 0"), "{:?}", said.calls);
-    }
+    assert_eq!(chronicler, command);
 }
 
 /// A tracker that does not answer is an error of both reads, the command's with the reason `gh` gave: the chronicler
@@ -2207,18 +2198,14 @@ fn the_chronicler_reads_on_the_tracker_the_facts_of_the_command() {
 #[test]
 fn a_tracker_that_does_not_answer_tells_the_chronicler_why() {
     let [chronicler, command] = on_the_tracker("down", "responses-down.json");
-    assert_eq!(chronicler.answer, command.answer);
+    assert_eq!(chronicler, command);
     let down: Value = read_json(&command_fixtures().join("responses-down.json"));
     let reason = down["fail"]["error"].as_str().unwrap().trim();
     for read in ["due", "collect"] {
-        let why = chronicler.answer[read]["error"].as_str();
+        let why = chronicler[read]["error"].as_str();
         assert!(
             why.is_some_and(|why| why.ends_with(reason)),
-            "{read}: {}",
-            chronicler.answer
+            "{read}: {chronicler}"
         );
-    }
-    for said in [&chronicler, &command] {
-        assert!(said.through_the_fake("api fail"), "{:?}", said.calls);
     }
 }

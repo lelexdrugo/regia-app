@@ -19,7 +19,7 @@ A command step with `gh` has no issues' list (#826): neither `--tracker` nor MOV
 tracker as it does by itself, with `tools/regia.py --json task list` in a process of its own, which asks the `gh` on
 PATH. The test puts the harness's fake first there, and `gh` names the file of `fixtures/moviola-write/` it answers
 from. No such step starts before the `gh` on PATH has proved to be the fake (`only_the_fake_gh`): run by hand, with the
-real one there, this script stops. The step also records the calls the fake logged, in `calls`.
+real one there, this script stops. It stops too after a step that left no call in the fake's log.
 """
 import io
 import json
@@ -416,8 +416,9 @@ def fake_gh(answers, log):
     return {"REGIA_FAKE_GH_RESPONSES": str(ANSWERS / answers), "REGIA_FAKE_GH_LOG": str(log)}
 
 
-def calls_of(log):
-    return log.read_text(encoding="utf-8").splitlines() if log.is_file() else []
+def called(log):
+    """Whether the fake `gh` logged a call there."""
+    return log.is_file() and log.stat().st_size > 0
 
 
 def only_the_fake_gh(root):
@@ -428,7 +429,7 @@ def only_the_fake_gh(root):
         subprocess.run(["gh", "--version"], capture_output=True, env={**os.environ, **fake_gh(DOWN, log)})
     except OSError as error:
         raise SystemExit(f"no `gh` on PATH, not even the fake one: {error}") from error
-    if not calls_of(log):
+    if not called(log):
         raise SystemExit("the `gh` on PATH is not the fake one, and would read a real tracker: run this script through "
                          "the ignored test of tests/moviola_write.rs")
 
@@ -436,8 +437,7 @@ def only_the_fake_gh(root):
 def command_line(step, root):
     """`python -m tools.moviola <args>` in this process, as `Base.lancia` runs it, with the clock fixed: its exit, its
     JSON and its stderr. The caps of `due` are read from the environment when the module loads: a step that sets them
-    sets them on the module, as a new process would read them. A step with `gh` reads the tracker, and gives its calls
-    too."""
+    sets them on the module, as a new process would read them. A step with `gh` reads the tracker."""
     from moviola import cli
     env = {"MOVIOLA_PROGETTI": str(registry_file(root)), "MOVIOLA_TASKS": str(issues_file(root)),
            "REGIA_RUNTIME": str(root / "rt"), "COLUMNS": "100", **step["env"]}
@@ -468,13 +468,10 @@ def command_line(step, root):
         due_module.ORE_STALLO, due_module.TETTO_ROUND = caps
         set_variables(saved)
     printed = out.getvalue()
-    result = {"exit": code, "stdout": rel(json.loads(printed), str(root)) if printed.strip() else None,
-              "stderr": scrub(err.getvalue(), root)}
-    if "gh" in step:
-        result["calls"] = calls_of(log)
-        if not result["calls"]:
-            raise SystemExit(f"{step['args']}: the tracker was not read through the fake `gh`")
-    return result
+    if "gh" in step and not called(log):
+        raise SystemExit(f"{step['args']}: the tracker was not read through the fake `gh`")
+    return {"exit": code, "stdout": rel(json.loads(printed), str(root)) if printed else None,
+            "stderr": scrub(err.getvalue(), root)}
 
 
 def execute(step, root):

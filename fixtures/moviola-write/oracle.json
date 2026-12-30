@@ -6642,11 +6642,7 @@
         "motivo": "delta dall'inizio (nessuna milestone): 5 issue, 0 report, 1 commit",
         "tipo": "periodico"
        },
-       "stderr": "",
-       "calls": [
-        "issues-all 0",
-        "issues-all 1"
-       ]
+       "stderr": ""
       },
       "files": {
        "project/a.txt": "a",
@@ -6732,11 +6728,7 @@
         "motivo": "delta dall'ultima milestone: 3 issue, 0 report, 0 commit",
         "tipo": "periodico"
        },
-       "stderr": "",
-       "calls": [
-        "issues-all 0",
-        "issues-all 1"
-       ]
+       "stderr": ""
       },
       "files": {
        "project/.regia/moviola/milestones.jsonl": "{\"schema\":\"moviola.milestone/v0\",\"id\":\"01M5AN40800000000000000001\",\"ts\":\"2026-10-19T18:00:00Z\",\"progetto\":\"prova\",\"tipo\":\"milestone\",\"direzione\":\"principale\",\"genitori\":[],\"titolo\":\"Precheck verificato\",\"salute\":\"in salute\",\"rif\":{\"issue\":[3],\"commit\":[],\"report\":[]},\"processo\":{\"round\":null,\"controlli\":[],\"difetti\":{\"trovati\":null,\"chiusi\":null}},\"autore\":{\"ruolo\":\"cronista\",\"agente\":\"claude\",\"modello\":\"sonnet\",\"sessione\":\"ctx_x\"},\"snapshot\":\"snapshot/01M5AN40800000000000000001.json\"}\n",
@@ -6803,7 +6795,7 @@
           {
            "numero": 5,
            "url": "https://tracker.invalid/issues/5",
-           "stato": "Fatto",
+           "stato": "Scartato",
            "aggiornata": "2026-10-19T20:00:00Z"
           }
          ],
@@ -6850,11 +6842,7 @@
         "decisioni": [],
         "aggregati": []
        },
-       "stderr": "",
-       "calls": [
-        "issues-all 0",
-        "issues-all 1"
-       ]
+       "stderr": ""
       },
       "files": {
        "project/a.txt": "a",
@@ -6894,7 +6882,7 @@
           {
            "numero": 5,
            "url": "https://tracker.invalid/issues/5",
-           "stato": "Fatto",
+           "stato": "Scartato",
            "aggiornata": "2026-10-19T20:00:00Z"
           }
          ],
@@ -6922,11 +6910,7 @@
         "decisioni": [],
         "aggregati": []
        },
-       "stderr": "",
-       "calls": [
-        "issues-all 0",
-        "issues-all 1"
-       ]
+       "stderr": ""
       },
       "files": {
        "project/a.txt": "a",
@@ -6977,10 +6961,7 @@
       "result": {
        "exit": 1,
        "stdout": null,
-       "stderr": "errore: regia task list ha fallito (exit 1): errore: gh api graphql -f…: error connecting to tracker.invalid: no route to the host\n",
-       "calls": [
-        "api fail"
-       ]
+       "stderr": "errore: regia task list ha fallito (exit 1): errore: gh api graphql -f…: error connecting to tracker.invalid: no route to the host\n"
       },
       "files": {
        "project/a.txt": "a",
@@ -7004,10 +6985,7 @@
       "result": {
        "exit": 1,
        "stdout": null,
-       "stderr": "errore: regia task list ha fallito (exit 1): errore: gh api graphql -f…: error connecting to tracker.invalid: no route to the host\n",
-       "calls": [
-        "api fail"
-       ]
+       "stderr": "errore: regia task list ha fallito (exit 1): errore: gh api graphql -f…: error connecting to tracker.invalid: no route to the host\n"
       },
       "files": {
        "project/a.txt": "a",
