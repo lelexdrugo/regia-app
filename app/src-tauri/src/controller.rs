@@ -942,16 +942,31 @@ impl ControllerHost {
             .wait_timeout_while(inner, left, |inner| inner.resident.is_some());
     }
 
+    /// The owner asked to quit, and [`Self::quit`] follows on another thread: from here on nothing starts, and no
+    /// [`Self::stay`] takes it back.
+    pub fn quit_asked(&self) {
+        let mut inner = self.shared.lock();
+        inner.quits += 1;
+        inner
+            .quitting
+            .get_or_insert(Instant::now() + self.shared.quit_wait);
+    }
+
     /// The app that quit for an update stays, because its installer did not start (#999): takes that [`Self::quit`] back,
-    /// and the controller is found as at the app's start. A round still under way is waited for by the new resident, as by
-    /// any start. With another quit asked for meanwhile the app is still ending, and nothing starts.
+    /// and a controller that was on is on again, as at the app's start. A round still under way is waited for by the new
+    /// resident, as by any start. One that was blocked or had failed waits for the owner's «Resume», as it did (ADR 0002,
+    /// §1). With another quit asked for meanwhile the app is still ending, and nothing starts.
     pub fn stay(&self) -> Result<Status, String> {
-        {
+        let waits_for_owner = {
             let mut inner = self.shared.lock();
             inner.quits = inner.quits.saturating_sub(1);
             if inner.quits == 0 {
                 inner.quitting = None;
             }
+            inner.ended.is_some()
+        };
+        if waits_for_owner {
+            return Ok(self.status());
         }
         self.boot()
     }

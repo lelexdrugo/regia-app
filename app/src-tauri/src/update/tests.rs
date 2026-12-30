@@ -409,7 +409,7 @@ fn at_work(stand: &Stand, console: crate::Console) -> App<MockRuntime> {
 
 /// `bytes` offered to `app` as a newer release that waits for the click, signed by `signer` for an app that trusts
 /// `trusted`.
-fn waiting(app: &App<MockRuntime>, trusted: &TestKey, signer: &TestKey, bytes: &[u8]) -> Ready {
+fn waiting<R: Runtime>(app: &App<R>, trusted: &TestKey, signer: &TestKey, bytes: &[u8]) -> Ready {
     let signed = manifest("9.9.9", &url(), &signer.sign(bytes, Some("9.9.9")));
     let (update, _) = offered(app.handle(), &trusted.public(), signed, &release())
         .unwrap()
@@ -421,9 +421,17 @@ fn waiting(app: &App<MockRuntime>, trusted: &TestKey, signer: &TestKey, bytes: &
 /// The app leaves for an update that verifies, until its [`Tripwire`]: on a thread of its own, as `install` has. Only on
 /// Windows does the plugin call `before_exit`, so elsewhere the test does.
 fn leave(app: &App<MockRuntime>) -> JoinHandle<Result<(), String>> {
+    leave_with(app, verified(app))
+}
+
+/// An update that verifies.
+fn verified<R: Runtime>(app: &App<R>) -> Ready {
     let key = TestKey::new();
     // The two letters every Windows program starts with: enough for the plugin to take it as an installer.
-    let ready = waiting(app, &key, &key, b"MZ, and no program");
+    waiting(app, &key, &key, b"MZ, and no program")
+}
+
+fn leave_with(app: &App<MockRuntime>, ready: Ready) -> JoinHandle<Result<(), String>> {
     app.resources_table().add(Tripwire);
     let app = app.handle().clone();
     std::thread::spawn(move || {
@@ -588,10 +596,33 @@ const REFUSED: &str = "the system did not start the installer";
 /// An install whose installer Windows refuses, with the app gone by then: through the plugin's own `install` up to the
 /// [`Tripwire`], in whose place comes the error the plugin returns when the installer does not start.
 fn refused(app: &App<MockRuntime>) -> Result<(), String> {
-    attempt(app.handle(), || {
-        left(leave(app));
-        Err(REFUSED.to_owned())
-    })
+    app.state::<Pending>().put(Box::new(verified(app)));
+    install_waiting(
+        app.handle(),
+        |ready| {
+            left(leave_with(app, ready));
+            Err(REFUSED.to_owned())
+        },
+        no_restart,
+    )
+}
+
+/// The same with `leave` in place of the plugin, for what it cannot do: leave twice, since the first Tripwire's panic
+/// leaves the mock app's table of resources unusable, or have something happen while the app leaves.
+fn refused_after(app: &App<MockRuntime>, leave: impl FnOnce()) -> Result<(), String> {
+    app.state::<Pending>().put(Box::new(verified(app)));
+    install_waiting(
+        app.handle(),
+        |_| {
+            leave();
+            Err(REFUSED.to_owned())
+        },
+        no_restart,
+    )
+}
+
+fn no_restart() {
+    panic!("the app restarted after an install that failed");
 }
 
 /// #999: when the installer does not start, the app that had left for it is back, its controller on and at work with no
@@ -641,6 +672,10 @@ fn an_installer_that_does_not_start_leaves_a_paused_controller_paused() {
             (Action::Pause, Outcome::Done),
         ]
     );
+    let words = regia_i18n::Catalog::new(regia_i18n::Language::En);
+    host.resume(None, &words).unwrap();
+    assert_eq!(stand.residents(2), 2, "and can be resumed");
+    host.quit();
 }
 
 /// #999: a round longer than the quit's limit still goes on when the app comes back: the controller is on, and at work
@@ -673,11 +708,7 @@ fn an_installer_that_does_not_start_twice_gives_the_controller_back_twice() {
     let stand = Arc::new(Stand::new("update-no-installer-twice"));
     let app = app_at_work(&stand);
     for residents in [2, 3] {
-        // Not through the plugin: the first Tripwire's panic leaves the mock app's table of resources unusable.
-        let again = attempt(app.handle(), || {
-            before_exit(app.handle());
-            Err(REFUSED.to_owned())
-        });
+        let again = refused_after(&app, || before_exit(app.handle()));
         assert_eq!(again, Err(REFUSED.to_owned()));
         assert_eq!(stand.residents(residents), residents);
     }
@@ -692,12 +723,13 @@ fn a_quit_meanwhile_is_not_taken_back() {
     let stand = Arc::new(Stand::new("update-no-installer-quit"));
     let app = app_at_work(&stand);
     let host = app.state::<ControllerHost>();
-    let ended = attempt(app.handle(), || {
+    // As the icon's menu asks for it: the quit itself comes later, from another thread.
+    let ended = refused_after(&app, || {
         before_exit(app.handle());
-        host.quit();
-        Err(REFUSED.to_owned())
+        host.quit_asked();
     });
     assert_eq!(ended, Err(REFUSED.to_owned()));
+    host.quit();
     assert!(host.idle(Duration::ZERO), "nothing started");
     assert_eq!(stand.holder(), None);
     assert_eq!(
@@ -709,23 +741,92 @@ fn a_quit_meanwhile_is_not_taken_back() {
     );
 }
 
-/// #999: a package refused before the app leaves brings nothing back, since nothing was taken away. On a controller that
-/// another one blocks, coming back would show: it is another start.
+/// #999: a pause asked from the icon's menu while the app leaves, with a round under way, is kept.
 #[test]
-fn a_refused_package_brings_nothing_back() {
-    let stand = Arc::new(Stand::new("update-refused-attempt"));
+fn a_pause_meanwhile_is_kept() {
+    let stand = Arc::new(Stand::new("update-no-installer-pause"));
+    let mut console = console_of(&stand);
+    console.host = quitting_within(console.host, Duration::from_millis(200));
+    let app = at_work(&stand, console);
+    let host = app.state::<ControllerHost>();
+    let held = stand.hold_a_round();
+    let ended = refused_after(&app, || {
+        before_exit(app.handle());
+        tray::toggle_controller(app.handle());
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while host.status().state != State::Paused {
+            assert!(Instant::now() < deadline, "the pause was dropped");
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    });
+    assert_eq!(ended, Err(REFUSED.to_owned()));
+    held.open();
+    assert!(host.idle(Duration::from_secs(5)));
+    assert_eq!(host.status().state, State::Paused);
+    assert_eq!(stand.residents(1), 1, "nothing started");
+    assert_eq!(stand.holder(), None);
+}
+
+/// #999: a controller another one blocked waits for the owner's «Resume» still, though the lock is free by now.
+#[test]
+fn an_installer_that_does_not_start_leaves_a_blocked_controller_blocked() {
+    let stand = Arc::new(Stand::new("update-no-installer-blocked"));
     let another = stand.take_lock();
     let app = app_with(console_of(&stand));
     let host = app.state::<ControllerHost>();
     let words = regia_i18n::Catalog::new(regia_i18n::Language::En);
     host.start(Gesture::new(true).as_ref(), &words).unwrap();
     assert_eq!(host.status().state, State::Blocked);
+    stand.release_lock(&another);
+    assert_eq!(refused(&app), Err(REFUSED.to_owned()));
+    assert_eq!(host.status().state, State::Blocked);
+    assert!(host.idle(Duration::ZERO), "nothing started");
+    host.resume(None, &words).unwrap();
+    assert_eq!(stand.residents(1), 1, "the owner's own gesture starts it");
+    host.quit();
+}
+
+/// #999: a package refused before the app leaves brings nothing back, since nothing was taken away. Here the owner has
+/// asked to quit meanwhile, and coming back would take that quit away: a controller would start in an app that ends.
+#[test]
+fn a_refused_package_brings_nothing_back() {
+    let stand = Arc::new(Stand::new("update-refused-attempt"));
+    let app = app_at_work(&stand);
+    let host = app.state::<ControllerHost>();
     let (ours, theirs) = (TestKey::new(), TestKey::new());
     let ready = waiting(&app, &ours, &theirs, b"a package");
-    assert!(attempt(app.handle(), || ready.install()).is_err());
-    assert_eq!(host.status().state, State::Blocked);
-    assert_eq!(actions(&host), [(Action::Start, Outcome::Blocked)]);
-    assert_eq!(stand.holder(), Some(another));
+    app.state::<Pending>().put(Box::new(ready));
+    let refused = install_waiting(
+        app.handle(),
+        |ready| {
+            host.quit();
+            ready.install()
+        },
+        no_restart,
+    );
+    assert!(refused.is_err());
+    assert!(host.idle(Duration::ZERO), "nothing started");
+    assert_eq!(stand.holder(), None);
+    assert_eq!(
+        actions(&host),
+        [
+            (Action::Start, Outcome::Done),
+            (Action::Quit, Outcome::Done)
+        ]
+    );
+}
+
+/// An install that succeeds where the plugin comes back from it (not on Windows) restarts the app, and brings nothing
+/// back.
+#[test]
+fn an_install_that_succeeds_restarts_the_app() {
+    let app = app();
+    app.state::<Pending>().put(Box::new(verified(&app)));
+    let mut restarted = false;
+    install_waiting(app.handle(), |_| Ok(()), || restarted = true).unwrap();
+    assert!(restarted);
+    let again = install_waiting(app.handle(), |_| Ok(()), no_restart);
+    assert!(again.is_err(), "the same package could be installed twice");
 }
 
 /// #999 on the system's own window and icon, which the mock runtime has not: both gone when the app leaves, both back
@@ -768,14 +869,17 @@ fn the_window_and_the_icon_come_back() {
         .unwrap();
     let (tell, told) = std::sync::mpsc::channel::<(&str, Seen)>();
     let handle = app.handle().clone();
+    let updates = [verified(&app), verified(&app)];
     let clicked = std::thread::spawn(move || {
         tell.send(("open", seen(&handle))).unwrap();
-        for _ in 0..2 {
-            let failed = attempt(&handle, || {
+        for update in updates {
+            handle.state::<Pending>().put(Box::new(update));
+            let install = |_| {
                 before_exit(&handle);
                 tell.send(("left", seen(&handle))).unwrap();
                 Err(REFUSED.to_owned())
-            });
+            };
+            let failed = install_waiting(&handle, install, no_restart);
             assert_eq!(failed, Err(REFUSED.to_owned()));
             tell.send(("back", seen(&handle))).unwrap();
         }

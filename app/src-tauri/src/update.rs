@@ -148,15 +148,22 @@ fn before_exit<R: Runtime>(app: &AppHandle<R>) {
     app.cleanup_before_exit();
 }
 
-/// Runs `install`, the plugin's. The plugin starts the installer after [`before_exit`], and when Windows refuses to, it
-/// answers with an error instead of ending the process: the app comes back (#999). A package refused before that has
-/// taken nothing away, and nothing is done.
-fn attempt<R: Runtime>(
+/// Installs the release that waits, with `install`, the plugin's, then `restart`s the app. The plugin starts the installer
+/// after [`before_exit`], and when Windows refuses to, it answers with an error instead of ending the process: the app
+/// comes back (#999). A package refused before that has taken nothing away, and nothing is done.
+fn install_waiting<R: Runtime>(
     app: &AppHandle<R>,
-    install: impl FnOnce() -> Result<(), String>,
+    install: impl FnOnce(Ready) -> Result<(), String>,
+    restart: impl FnOnce(),
 ) -> Result<(), String> {
-    let installed = install();
-    if installed.is_err() && app.state::<Pending>().left.swap(false, Ordering::AcqRel) {
+    let pending = app.state::<Pending>();
+    let ready = pending
+        .take()
+        .ok_or_else(|| "no update is ready".to_owned())?;
+    let installed = install(ready);
+    if installed.is_ok() {
+        restart();
+    } else if pending.left.swap(false, Ordering::AcqRel) {
         come_back(app);
     }
     installed
@@ -231,7 +238,7 @@ mod native {
     use regia_update::{Channel, Selector, Token};
     use tauri::{AppHandle, Manager, Runtime};
 
-    use super::{Found, Pending, Turn, attempt, fetch};
+    use super::{Found, Pending, Ready, Turn, fetch, install_waiting};
     use crate::ipc::UpdateCheck;
 
     /// The check, at start and from Settings: a release already downloaded answers at once; otherwise one round,
@@ -277,12 +284,7 @@ mod native {
         };
         let installed = tauri::async_runtime::spawn_blocking(move || -> Result<(), String> {
             let _turn = turn;
-            let ready = app
-                .state::<Pending>()
-                .take()
-                .ok_or_else(|| "no update is ready".to_owned())?;
-            attempt(&app, || ready.install())?;
-            app.restart()
+            install_waiting(&app, Ready::install, || app.restart())
         })
         .await;
         let reason = match installed {

@@ -4,21 +4,17 @@
 //! native gesture: it asks no confirmation. A smoke run has no icon.
 
 use std::sync::mpsc;
-use std::time::Duration;
 
 use regia_i18n::Catalog;
 use tauri::menu::{Menu, MenuItem};
 use tauri::tray::TrayIconBuilder;
 use tauri::{AppHandle, Manager, Runtime};
 
-use crate::controller::{ControllerHost, State};
+use crate::controller::{ControllerHost, Desired, State};
 use crate::settings::Store;
 
 /// The icon's id: the app has one.
 pub const ID: &str = "main";
-
-/// How long [`remove`] waits for the main thread: the app's end does not hang on its icon.
-const REMOVE_WAIT: Duration = Duration::from_secs(2);
 
 /// The icon's menu, kept for an icon made again ([`restore`]).
 pub struct TrayMenu<R: Runtime> {
@@ -88,8 +84,9 @@ fn icon<R: Runtime>(app: &AppHandle<R>, menu: &Menu<R>) -> tauri::Result<()> {
     Ok(())
 }
 
-/// Takes the icon away, before Tauri's own cleanup does: on the main thread, the only one that can destroy the icon's
-/// hidden window. Left alive, that window would show a second icon once Explorer starts again.
+/// Takes the window and the icon away, before Tauri's own cleanup does: on the main thread, the only one that can destroy
+/// the icon's hidden window. Left alive, that window would show a second icon once Explorer starts again. The app's
+/// window goes first: closed with no icon, it would end the app instead of hiding ([`crate::close_to_tray`]).
 pub fn remove<R: Runtime>(app: &AppHandle<R>) {
     if app.try_state::<TrayMenu<R>>().is_none() {
         return;
@@ -97,11 +94,15 @@ pub fn remove<R: Runtime>(app: &AppHandle<R>) {
     let (removed, wait) = mpsc::channel();
     let handle = app.clone();
     let asked = app.run_on_main_thread(move || {
+        if let Some(window) = handle.get_webview_window("main") {
+            let _ = window.hide();
+        }
         drop(handle.remove_tray_by_id(ID));
         let _ = removed.send(());
     });
     if asked.is_ok() {
-        let _ = wait.recv_timeout(REMOVE_WAIT);
+        // An error is a main thread that ended meanwhile, and the icon with it.
+        let _ = wait.recv();
     }
 }
 
@@ -131,12 +132,15 @@ pub fn show<R: Runtime>(app: &AppHandle<R>) {
 
 /// Pauses a controller that is on, resumes one that is paused or was blocked; an off controller is turned on only
 /// from the window, with its confirmation. Off the main thread: both write files, and a resume opens the state.
-fn toggle_controller<R: Runtime>(app: &AppHandle<R>) {
+pub fn toggle_controller<R: Runtime>(app: &AppHandle<R>) {
     let app = app.clone();
     std::thread::spawn(move || {
         let host = app.state::<ControllerHost>();
-        let outcome = match host.status().state {
+        let status = host.status();
+        let outcome = match status.state {
             State::On => host.pause(),
+            // On, and stopping for an update that may still not start (#999): the pause holds in either case.
+            State::Off if status.desired == Desired::On => host.pause(),
             State::Paused | State::Blocked | State::Failed => host.resume(None, &catalog(&app)),
             State::Off => return,
         };
@@ -151,6 +155,7 @@ fn toggle_controller<R: Runtime>(app: &AppHandle<R>) {
 /// would hold.
 pub fn quit<R: Runtime>(app: &AppHandle<R>) {
     let app = app.clone();
+    app.state::<ControllerHost>().quit_asked();
     std::thread::spawn(move || {
         app.state::<ControllerHost>().quit();
         app.exit(0);
