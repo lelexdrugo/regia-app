@@ -9,10 +9,14 @@
 // - the dailies' configuration file: the line that says it is not committed shows only when it is not;
 // - the console: the starts the check refused show, with the link to the area of the programs, and none shows none;
 // - the keyboard alone on what these touches added: the GitHub area's link and «Read again», the console's link, and
-//   the budget's new duration chosen with the arrows.
+//   the budget's new duration chosen with the arrows;
+// - the current entry (#993): under the area open, and under no other, a line of 1 px in the lamp's colour, as wide as
+//   the name, and no name moves from one area to the next; under forced colours, there and in the sidebar, a line in the
+//   system's highlight under the current entry alone.
+import { onlyCurrent, sameColour } from "./forced.js";
 import { messages } from "./messages.js";
 import { find, focus, focused, named } from "./roles.js";
-import { open } from "./views.js";
+import { open, show } from "./views.js";
 
 const HONOLULU = "Pacific/Honolulu";
 
@@ -206,12 +210,90 @@ async function keys(page, harness, catalog) {
   return results;
 }
 
+const AREAS = ["general", "services", "projects", "budget", "dailies", "programs", "github"];
+
+/** The settings' areas opened in turn in one page of their own, named `load`, with `rules` after the page's own: what is
+ * wrong with the line of the current one, and the names that moved from where the first area had them. */
+async function areas(page, harness, load, rules = []) {
+  const wrong = [];
+  const moved = [];
+  let first;
+  for (const area of AREAS) {
+    const route = `#/settings/${area}?data=demo&lang=en`;
+    if (first) {
+      await show(page, route);
+    } else {
+      await open(page, `${harness}?load=${load}`, route);
+      await page.evaluate(`document.fonts.ready.then(() => { const sheet = document.styleSheets[0]; for (const rule of ${JSON.stringify(rules)}) sheet.insertRule(rule, sheet.cssRules.length); return true; })`);
+    }
+    const { lamp, links } = await page.evaluate(`(() => {
+      const probe = document.createElement("span");
+      probe.style.color = "var(--accent)";
+      document.body.append(probe);
+      const lamp = getComputedStyle(probe).color;
+      probe.remove();
+      const links = [...document.querySelectorAll(".settings-nav a")].map((link) => {
+        const range = document.createRange();
+        range.selectNodeContents(link);
+        const [name, box, style] = [range.getBoundingClientRect(), link.getBoundingClientRect(), getComputedStyle(link)];
+        return {
+          name: link.textContent.trim(),
+          current: link.getAttribute("aria-current") === "page",
+          at: [name.left, name.top],
+          line: [Number.parseFloat(style.borderBottomWidth), style.borderBottomColor],
+          under: box.bottom >= name.bottom,
+          off: Math.max(Math.abs(box.left - name.left), Math.abs(box.right - name.right)),
+        };
+      });
+      return { lamp, links };
+    })()`);
+    const current = links.filter((link) => link.current);
+    if (links.length !== AREAS.length || current.length !== 1) wrong.push(`${area}: ${current.length} current of ${links.length}`);
+    for (const { name, current: on, line: [width, colour], under, off } of links) {
+      if (on && !(width === 1 && sameColour(colour, lamp) && under && off <= 1)) wrong.push(`${area}: «${name}» ${width}px ${colour}, ${off.toFixed(2)} px off the name`);
+      if (!on && !sameColour(colour, "rgba(0, 0, 0, 0)")) wrong.push(`${area}: «${name}» ${colour}`);
+    }
+    first ??= links;
+    for (const [i, { name, at }] of links.entries()) {
+      if (at.some((value, axis) => Math.abs(value - first[i].at[axis]) > 0.01)) moved.push(`${area}: «${name}»`);
+    }
+  }
+  return { wrong, moved };
+}
+
+/** The current entry (#993): the settings' areas, then forced colours there and in the sidebar, each with its controls. */
+async function current(page, harness) {
+  const shown = await areas(page, harness, "areas");
+  const thick = await areas(page, harness, "areas-thick", [".settings-nav a { border-bottom-width: 2px; }"]);
+  const roomless = await areas(page, harness, "areas-roomless", [".settings-nav a:not([aria-current]) { border-bottom-width: 0; }"]);
+  const results = [
+    [`areas: a line of 1 px in the lamp's colour under the current one alone, as wide as its name ${shown.wrong.join("; ")}`, shown.wrong.length === 0],
+    [`areas: no name moves from one area to the next ${shown.moved.join("; ")}`, shown.moved.length === 0],
+  ];
+  const controls = [
+    ["the areas with the line of 2 px they had", thick.wrong.length === AREAS.length, `${thick.wrong.length} of ${AREAS.length} areas wrong`],
+    ["a line that takes its room only under the current area", roomless.moved.length > 0, `${roomless.moved.length} names moved`],
+  ];
+  // The rule under all the areas counts as one more entry: it touches their lines, and must not be seen as theirs.
+  for (const [load, name, place] of [
+    ["forced-areas", "the settings' areas", { entries: ".settings-nav, .settings-nav a", rules: ["nav.settings-nav"] }],
+    ["forced-sidebar", "the sidebar", { entries: ".sidebar .nav-item", mark: ".nav-text", rules: [".nav-"] }],
+  ]) {
+    await open(page, `${harness}?load=${load}`, "#/settings/budget?data=demo&lang=en&levers=on");
+    const forced = await onlyCurrent(page, place);
+    results.push([`forced colours: in ${name} the only line is the current entry's, in Highlight  → ${forced.detail}`, forced.ok]);
+    controls.push([`${name} without their rules for forced colours`, forced.caught, forced.control]);
+  }
+  return { results, controls };
+}
+
 export const settings = {
   browser: true,
   async run({ ui, page, harness }) {
     const errors = page.consoleErrors.length;
     const catalog = messages(ui, "en");
     const shown = await budget(page, harness);
+    const marked = await current(page, harness);
     const results = [
       ...shown.results,
       ...(await instants(page, harness, HONOLULU, "honolulu")),
@@ -219,6 +301,7 @@ export const settings = {
       ...(await uncommitted(page, harness)),
       ...(await refused(page, harness)),
       ...(await keys(page, harness, catalog)),
+      ...marked.results,
     ];
     // The control of the time: the same pages in UTC read the core's day and hour, which Honolulu moved.
     const utc = await instants(page, harness, "UTC", "utc");
@@ -229,9 +312,10 @@ export const settings = {
     console.log(`checks: ${results.length}; failed: ${failed}`);
     console.log(`negative control, a duration alone with no change in use: ${shown.control ? "caught (Save stays off)" : "NOT CAUGHT"}`);
     console.log(`negative control, the same instants in UTC: ${zoneMoved ? "caught (another day and hour)" : "NOT CAUGHT"}`);
+    for (const [name, caught, detail] of marked.controls) console.log(`negative control, ${name}: ${caught ? "caught" : "NOT CAUGHT"} (${detail})`);
     const newErrors = page.consoleErrors.slice(errors);
     console.log(`errors in the console: ${newErrors.length}`);
     for (const error of [...new Set(newErrors)].slice(0, 10)) console.log(`  ${error}`);
-    return failed === 0 && shown.control && zoneMoved && newErrors.length === 0;
+    return failed === 0 && shown.control && zoneMoved && marked.controls.every(([, caught]) => caught) && newErrors.length === 0;
   },
 };

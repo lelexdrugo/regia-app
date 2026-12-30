@@ -2026,6 +2026,28 @@ a.reel-name:hover {
   .lane-name {
     border-bottom-color: Canvas;
   }
+
+  /* The current entry of the sidebar, the settings' areas and the setup's steps (#993): the same line, drawn under
+     every name for the same reason. The plain rules of the last two come later in this file: a selector here has to
+     weigh more than theirs. The rule under the settings' areas touches their line, and would underline them all. */
+  .nav-text,
+  nav.settings-nav,
+  nav.settings-nav a,
+  ol.rail li a {
+    border-bottom-color: Canvas;
+  }
+
+  .nav-item.on .nav-text,
+  nav.settings-nav a[aria-current="page"],
+  ol.rail li.now a {
+    border-bottom-color: Highlight;
+  }
+
+  /* Two more choices were only a ground, which forced colours drop: the line, as an underline, takes no room. */
+  .result[aria-current="true"] .result-title,
+  .session-run-head .seg-item.on {
+    text-decoration: underline 1px Highlight;
+  }
 }
 
 /* The console (#481): the controller's block, its buttons, the quota's windows, the log's tools and details. */
@@ -2527,7 +2549,8 @@ a.qrow-title {
   min-height: var(--control);
   color: var(--muted);
   text-decoration: none;
-  border-bottom: 2px solid transparent;
+  padding-bottom: 1px;
+  border-bottom: 1px solid transparent;
 }
 
 .settings-nav a:hover {
