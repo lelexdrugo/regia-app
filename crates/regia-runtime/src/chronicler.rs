@@ -5,8 +5,7 @@
 //! of `due` from the prototype's variables, the tracker's links, and the dossier's git. The project's folder is the
 //! registry's, which the controller already read, and the clock the controller's.
 //!
-//! `due`'s reason is the catalog's sentence, as the command prints it: this module repeats the command's mapping
-//! until the two compositions are one (#493/V2).
+//! `due`'s reason is the catalog's sentence, by the function the command prints it with ([`crate::due_reason`]).
 
 use std::fmt::Display;
 use std::path::{Path, PathBuf};
@@ -18,9 +17,7 @@ use regia_controller::schedule::{
     ChatAgent, Chronicler, Due, Moviola, PrecheckBudget, TrackerProjects,
 };
 use regia_core::moviola::pyjson::{self, Json, Object};
-use regia_core::moviola::{
-    self, CollectError, DueReason, DueSettings, Exception, LinkSettings, ProjectGit,
-};
+use regia_core::moviola::{self, CollectError, DueSettings, LinkSettings, ProjectGit};
 use regia_core::{Tracker, TrackerBinding, TrackerConfigV1};
 use regia_git::Git;
 use regia_github::GhTracker;
@@ -29,7 +26,7 @@ use regia_identity::{config_dir, state_dir};
 use regia_store::WallTime;
 use serde_json::Value;
 
-use crate::{dossier_dir, tracker_links};
+use crate::{dossier_dir, due_reason, tracker_links};
 
 /// The chronicler of a resident on the state folder `folder`, whose sessions start on `surface` (the steps' own,
 /// `Dry` for a run that starts nothing): the moviola and the active projects from the tracker, the precheck's
@@ -265,7 +262,7 @@ impl Moviola for TrackerMoviola {
             .and_then(|kind| kind.as_str().map(str::to_owned));
         Ok(Due {
             due: due.due,
-            reason: reason(&due.reason, &reads.catalog),
+            reason: due_reason(&due.reason, &reads.catalog),
             kind,
         })
     }
@@ -279,69 +276,5 @@ impl Moviola for TrackerMoviola {
         let facts = moviola::collect(project, folder, None, &issues, now, &links, &git)
             .map_err(|error| reads.collect_error(&error))?;
         serde_json::to_value(&facts).map_err(|error| error.to_string())
-    }
-}
-
-/// `due`'s reason in the catalog's words, as `moviola due` prints it.
-fn reason(reason: &DueReason, catalog: &Catalog) -> String {
-    match reason {
-        DueReason::Manual => catalog.message("moviola-due-manual"),
-        DueReason::Exceptions(found) => found
-            .iter()
-            .map(|found| exception(found, catalog))
-            .collect::<Vec<_>>()
-            .join("; "),
-        DueReason::DailyCap(id) => catalog.message_with("moviola-due-daily-cap", "id", id),
-        DueReason::NoChange => catalog.message("moviola-due-no-change"),
-        DueReason::EndOfPhase(numbers) => {
-            let numbers: Vec<String> = numbers
-                .iter()
-                .map(|number| format!("#{}", number.py_str()))
-                .collect();
-            catalog.message_with("moviola-due-end-of-phase", "issues", &numbers.join(", "))
-        }
-        DueReason::Changes {
-            since_start,
-            issues,
-            reports,
-            commits,
-        } => {
-            let since = catalog.message(if *since_start {
-                "moviola-due-changes-since-start"
-            } else {
-                "moviola-due-changes-since-last"
-            });
-            let counts = [
-                ("moviola-due-issues", issues),
-                ("moviola-due-reports", reports),
-                ("moviola-due-commits", commits),
-            ]
-            .map(|(id, count)| catalog.message_with(id, "n", &count.to_string()));
-            format!("{since}: {}", counts.join(", "))
-        }
-    }
-}
-
-fn exception(exception: &Exception, catalog: &Catalog) -> String {
-    match exception {
-        Exception::Failed { task, path } => format!(
-            "{} ({path})",
-            catalog.message_with("moviola-due-failed", "task", &task.to_string())
-        ),
-        Exception::Defects { task, path } => format!(
-            "{} ({path})",
-            catalog.message_with("moviola-due-defects", "task", &task.to_string())
-        ),
-        Exception::Stall { number, hours } => format!(
-            "{} {}",
-            catalog.message_with("moviola-due-stall", "issue", &number.py_str()),
-            catalog.message_with("moviola-due-stall-hours", "hours", &hours.to_string())
-        ),
-        Exception::Rounds { task, round, cap } => format!(
-            "#{} {} ({})",
-            task.py_str(),
-            catalog.message_with("moviola-due-rounds", "round", &round.py_str()),
-            catalog.message_with("moviola-due-cap", "cap", &cap.to_string())
-        ),
     }
 }

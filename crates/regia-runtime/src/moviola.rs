@@ -6,7 +6,7 @@
 use std::path::Path;
 
 use regia_core::moviola::{
-    self, ExportError, ExportRequest, LinkSettings, Project, normalize_remote,
+    self, DueReason, Exception, ExportError, ExportRequest, LinkSettings, Project, normalize_remote,
 };
 use regia_core::{
     EntryError, Registry, Tracker, TrackerBinding, TrackerConfigV1, TrackerError, V1Error,
@@ -165,4 +165,115 @@ pub fn export_story(
     let git = DossierGit(Git::resolve().ok());
     moviola::export(request, &settings, &git, &export_words(catalog))
         .map_err(|error| export_error(&error, catalog))
+}
+
+/// Why a snapshot is due, or not, in `catalog`'s words; the Italian ones are the prototype's sentences. `moviola due`
+/// and the chronicler both say it from here (#880).
+pub fn due_reason(reason: &DueReason, catalog: &Catalog) -> String {
+    match reason {
+        DueReason::Manual => catalog.message("moviola-due-manual"),
+        DueReason::Exceptions(found) => found
+            .iter()
+            .map(|found| due_exception(found, catalog))
+            .collect::<Vec<_>>()
+            .join("; "),
+        DueReason::DailyCap(id) => catalog.message_with("moviola-due-daily-cap", "id", id),
+        DueReason::NoChange => catalog.message("moviola-due-no-change"),
+        DueReason::EndOfPhase(numbers) => {
+            let numbers: Vec<String> = numbers
+                .iter()
+                .map(|number| format!("#{}", number.py_str()))
+                .collect();
+            catalog.message_with("moviola-due-end-of-phase", "issues", &numbers.join(", "))
+        }
+        DueReason::Changes {
+            since_start,
+            issues,
+            reports,
+            commits,
+        } => {
+            let since = catalog.message(if *since_start {
+                "moviola-due-changes-since-start"
+            } else {
+                "moviola-due-changes-since-last"
+            });
+            let counts = [
+                ("moviola-due-issues", issues),
+                ("moviola-due-reports", reports),
+                ("moviola-due-commits", commits),
+            ]
+            .map(|(id, count)| catalog.message_with(id, "n", &count.to_string()));
+            format!("{since}: {}", counts.join(", "))
+        }
+    }
+}
+
+fn due_exception(exception: &Exception, catalog: &Catalog) -> String {
+    match exception {
+        Exception::Failed { task, path } => format!(
+            "{} ({path})",
+            catalog.message_with("moviola-due-failed", "task", &task.to_string())
+        ),
+        Exception::Defects { task, path } => format!(
+            "{} ({path})",
+            catalog.message_with("moviola-due-defects", "task", &task.to_string())
+        ),
+        Exception::Stall { number, hours } => format!(
+            "{} {}",
+            catalog.message_with("moviola-due-stall", "issue", &number.py_str()),
+            catalog.message_with("moviola-due-stall-hours", "hours", &hours.to_string())
+        ),
+        Exception::Rounds { task, round, cap } => format!(
+            "#{} {} ({})",
+            task.py_str(),
+            catalog.message_with("moviola-due-rounds", "round", &round.py_str()),
+            catalog.message_with("moviola-due-cap", "cap", &cap.to_string())
+        ),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use regia_core::moviola::pyjson::Json;
+    use regia_i18n::Language;
+
+    use super::*;
+
+    /// The pieces of a reason, joined as the prototype joins its sentence.
+    #[test]
+    fn why_a_snapshot_is_due_joins_its_pieces() {
+        let en = Catalog::new(Language::En);
+        let found = DueReason::Exceptions(vec![
+            Exception::Stall {
+                number: Json::Int(40),
+                hours: 16,
+            },
+            Exception::Rounds {
+                task: Json::Int(50),
+                round: Json::Int(2),
+                cap: 2,
+            },
+        ]);
+        assert_eq!(
+            due_reason(&found, &en),
+            "stall: #40 in progress with no update for 16 h; #50 is at round 2 (cap 2)"
+        );
+        let changes = DueReason::Changes {
+            since_start: true,
+            issues: 1,
+            reports: 0,
+            commits: 1,
+        };
+        assert_eq!(
+            due_reason(&changes, &en),
+            "changes since the start (no milestone): issues 1, reports 0, commits 1"
+        );
+        assert_eq!(
+            due_reason(
+                &DueReason::EndOfPhase(vec![Json::Int(38), Json::Int(40)]),
+                &en
+            ),
+            "end of a phase: the parent issue closed, #38, #40"
+        );
+    }
 }
