@@ -3133,6 +3133,18 @@ a.qrow-title {
     font-size: 0;
   }
 
+  /* A step's link is as wide as its name, which is out of sight: it covers its row instead, number included, for the
+     mouse and for the focus ring (#997). Its own line would cross the row. */
+  .rail li {
+    position: relative;
+  }
+
+  .rail li a {
+    position: absolute;
+    inset: 0;
+    border-bottom: 0;
+  }
+
   /* The line under the current step's name goes with the name: it is under its number, out of the flow (#995). */
   .rail li.now .rail-mark {
     position: relative;
