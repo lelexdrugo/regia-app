@@ -64,6 +64,8 @@ declare global {
     benchList?: ListBench;
     /** Every action the console asked of the controller, in order, for prove/console.js. */
     harnessActed?: ControllerAction[];
+    /** Every session let go (#992), in order, for prove/console.js. */
+    harnessLetGo?: string[];
     /** With `machine=hold`, answers the brief's second phase that waits (#450), for prove/brief.js. */
     harnessRelease?: () => void;
     /** Changes the language of `#/speaking`'s memo, for prove/queue.js. */
@@ -391,17 +393,20 @@ const consoleFixtures = consoles as unknown as Record<string, ConsoleFeedView>;
  * and the journal says so (#961). With `ends=1` the run under way ends at the second read after the start: what waited
  * begins with no press. `delay=<ms>` makes each read and each action take that long. The older rounds asked for are the
  * last. `again=yes` on `error` has only the first read refused; `again=lost` on the others, only the second.
+ * A session to resume by hand is let go in the fixture, too (#992): `letgo=1` starts with the first one let go already, as
+ * an app opened again before the controller's next round, and `letgo=refused` is a core that refuses. `controller=<state>`
+ * is the controller's state in place of the fixture's.
  * The negative control `cause=other` gives the console warnings of another cause than the brief's.
  */
 function consoleOf(data: string, params: URLSearchParams): ConsoleSource {
   if (data === "loading") {
     const pending = () => new Promise<never>(() => {});
-    return { feed: pending, act: pending };
+    return { feed: pending, act: pending, status: pending, release: pending };
   }
   const again = params.get("again");
   if (data === "error" && again !== "yes") {
     const refused = () => Promise.reject(fixtures.error);
-    return { feed: refused, act: refused };
+    return { feed: refused, act: refused, status: refused, release: refused };
   }
   const delay = Math.max(0, Number(params.get("delay") ?? 0) || 0);
   const later = () => (delay === 0 ? Promise.resolve() : new Promise<void>((resolve) => setTimeout(resolve, delay)));
@@ -425,7 +430,22 @@ function consoleOf(data: string, params: URLSearchParams): ConsoleSource {
       : [];
   // agent=changed: the settings name another agent since the controller started (#954).
   const status = params.get("agent") === "changed" ? { ...found.status, next_agent: { service: "codex", model: "gpt-5-codex", effort: "medium" } } : found.status;
-  let feed: ConsoleFeedView = { ...found, status, warnings, refused };
+  const stopped = brief?.to_resume ?? [];
+  const already = params.get("letgo") === "1" && stopped[0]?.session ? { released: [stopped[0].session] } : {};
+  const state = params.get("controller") as ControllerStateView | null;
+  let feed: ConsoleFeedView = { ...found, status: { ...status, ...(state ? { state } : {}), ...already }, warnings, refused };
+  window.harnessLetGo = [];
+  const release = async (session: string) => {
+    window.harnessLetGo?.push(session);
+    await later();
+    if (params.get("letgo") === "refused") {
+      throw "the disk is full";
+    }
+    const detail = [stopped.find((one) => one.session === session)?.project, session].filter(Boolean).join(" · ");
+    const entry: JournalView = { t: new Date().toISOString(), action: "release_session", outcome: "done", detail, consent: false };
+    feed = { ...feed, status: { ...feed.status, released: [...(feed.status.released ?? []), session] }, journal: [...feed.journal, entry] };
+    return feed.status;
+  };
   const yes = params.get("confirm") === "yes";
   window.harnessActed = [];
   const NEXT: Record<ControllerAction, ControllerStateView | null> = { start: "on", resume: "on", pause: "paused", stop: "off", round: null };
@@ -465,7 +485,7 @@ function consoleOf(data: string, params: URLSearchParams): ConsoleSource {
     }
     return { ...feed, more: feed.more && rounds === null };
   };
-  return { feed: read, act };
+  return { feed: read, act, status: () => later().then(() => feed.status), release };
 }
 
 function documentOf(data: string): Document {
@@ -516,7 +536,7 @@ let mounts = 0;
 function parts(route: string) {
   const [path = "", query = ""] = route.replace(/^#\/?/, "").split("?");
   const params = new URLSearchParams(query);
-  const fixture = ["data", "lang", "dir", "density", "save", "help", "quota", "sort", "theme", "notes", "list", "text", "confirm", "cause", "login", "update", "memo", "decide", "machine", "phases", "unchecked", "why", "details", "agent", "offtracker", "again", "host", "busy", "principal", "ideafail", "tabs", "inbox", "lines", "levers", "dailies", "programs", "dailiesfile", "github", "refused", "case", "delay", "configured", "tour", "demo", "tourfocus", "ends", "then", "disk", "slow", "endless", "proposal", "reads", "task"].map((name) => params.get(name)).join("&");
+  const fixture = ["data", "lang", "dir", "density", "save", "help", "quota", "sort", "theme", "notes", "list", "text", "confirm", "cause", "login", "update", "memo", "decide", "machine", "phases", "unchecked", "why", "details", "agent", "offtracker", "again", "host", "busy", "principal", "ideafail", "tabs", "inbox", "lines", "levers", "dailies", "programs", "dailiesfile", "github", "refused", "case", "delay", "configured", "tour", "demo", "tourfocus", "ends", "then", "disk", "slow", "endless", "proposal", "reads", "letgo", "controller", "task"].map((name) => params.get(name)).join("&");
   return { view: path.split("/")[0] ?? "", query, params, fixture };
 }
 

@@ -84,6 +84,9 @@ export const VIEWS = [
   "#/console?data=waiting-round-paused",
   // The settings name another agent than the one the controller started with (#954).
   "#/console?data=demo&agent=changed",
+  // A stopped session the owner let go (#992), with the controller on and off.
+  "#/console?data=demo&letgo=1",
+  "#/brief?data=demo&letgo=1&controller=off",
   // The setting «open at login» on (#481).
   "#/settings?data=demo&login=on",
   // The levers: the agents' services with the probes refused, read, the settings broken, one service, codex the

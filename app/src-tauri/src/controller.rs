@@ -106,6 +106,8 @@ pub enum Action {
     /// The one round asked for is called off, and the controller stays as it was (#961).
     CancelRound,
     Quit,
+    /// A stopped session the owner won't resume is let go: the controller stops waiting for it (#992).
+    ReleaseSession,
 }
 
 /// How an action ended.
@@ -138,7 +140,7 @@ pub struct Entry {
     pub t: String,
     pub action: Word<Action>,
     pub outcome: Word<Outcome>,
-    /// The holder of a lock, or an error, as it was.
+    /// The holder of a lock, or an error, as it was; the session let go, with its project.
     pub detail: Option<String>,
     /// The consent was given with this action.
     #[serde(default)]
@@ -918,6 +920,30 @@ impl ControllerHost {
         self.shared
             .lessen(&mut self.shared.lock(), Action::Stop, Desired::Off)?;
         Ok(self.status())
+    }
+
+    /// The owner won't resume `session`, one of those the controller left to resume by hand: from its next round, whenever
+    /// that is, the controller waits for it no more (#992). The journal has the session with its project, or why the
+    /// release was not written; a session that is not in the list changes nothing, and has no line.
+    pub fn release_session(&self, session: &str) -> Result<Status, rt::NotReleased> {
+        let folder = self.folder().map_err(rt::NotReleased::NotWritten)?;
+        let now = regia_core::time::Zone::System.now();
+        let released = rt::release_session(&folder, session, &now);
+        let told = match &released {
+            Ok(project) => {
+                let named: Vec<&str> = project.as_deref().into_iter().chain([session]).collect();
+                Some((Outcome::Done, named.join(" · ")))
+            }
+            Err(rt::NotReleased::NotWritten(error)) => Some((Outcome::Failed, error.clone())),
+            Err(rt::NotReleased::NotListed) => None,
+        };
+        if let Some((outcome, detail)) = told {
+            let mut inner = self.shared.lock();
+            let action = Action::ReleaseSession;
+            self.shared
+                .record(&mut inner, action, outcome, Some(detail), false);
+        }
+        released.map(|_| self.status())
     }
 
     /// «Quit»: the resident stops and releases the lock, waited for at most [`QUIT_WAIT`] from the first call, however

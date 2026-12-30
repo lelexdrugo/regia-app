@@ -293,6 +293,11 @@ mod console_views {
         /// The agent the settings give now, which the next start takes, one that waits included: `null` when the
         /// controller is on with it already, and when the settings do not read.
         pub next_agent: Option<AgentView>,
+        /// The sessions to resume by hand that the owner let go (`release_session`, #992), by their ids: they stay in the
+        /// list until the controller's next round, which stops waiting for them. Absent when there is none.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(test, ts(optional))]
+        pub released: Option<Vec<String>>,
     }
 
     /// A start that waits for the round under way: the controller's, turned on or resumed, or one round's.
@@ -444,6 +449,8 @@ mod console_views {
         Round,
         CancelRound,
         Quit,
+        /// A stopped session the owner won't resume was let go (#992).
+        ReleaseSession,
         /// Another version's, whose word goes with it.
         Other,
     }

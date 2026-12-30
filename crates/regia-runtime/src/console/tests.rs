@@ -116,6 +116,9 @@ fn the_words_read_here_are_in_the_format() {
         "to_resume.resets",
         "to_resume.how",
         "to_resume.reason",
+        "to_resume.surface_session",
+        "release.session",
+        "release.all",
     ];
     for path in resume {
         assert!(
@@ -686,4 +689,248 @@ fn a_number_of_seconds_is_an_instant_of_the_feed() {
             "{kept}"
         );
     }
+}
+
+// ---------- a session the owner lets go (#992) ----------
+
+/// A project with a task ready at every round: a controller that waits for nobody starts an agent on it.
+struct Ready;
+
+impl Precheck for Ready {
+    fn run(&self, _projects: &[String], _timeout_s: f64) -> PrecheckRun {
+        let ready = |keys: [&str; 2]| {
+            json!({
+                p(keys[0]): p("outcomes.new_activity.word"),
+                p(keys[1]): p("outcomes.new_activity.reasons.ready"),
+            })
+        };
+        let mut entry = ready(["project.outcome", "project.reason"]);
+        entry[p("project.id")] = json!("alpha");
+        let mut line = ready(["line.keys.outcome", "line.keys.reason"]);
+        line[p("line.keys.exit")] = json!(0);
+        line[p("line.keys.payload")] = json!({ p("payload.projects"): [entry] });
+        PrecheckRun::from_output(Some(0), &line.to_string())
+    }
+}
+
+struct AlphaIn(PathBuf);
+
+impl Folders for AlphaIn {
+    fn folders(&self) -> Result<BTreeMap<String, Option<String>>, String> {
+        Ok([("alpha".to_owned(), Some(self.0.display().to_string()))].into())
+    }
+}
+
+const START_S: i64 = 1_792_000_000;
+
+/// The controller of a state folder of the test's own, a round at a time: each round is the app's resident of one round,
+/// on fake agents and a fake precheck, a quarter of an hour after the one before.
+struct Turns {
+    folder: PathBuf,
+    clock: ManualClock,
+    seconds: std::cell::Cell<i64>,
+}
+
+impl Turns {
+    fn new(name: &str) -> Turns {
+        #[allow(clippy::cast_precision_loss)]
+        let start = WallTime::from_unix_secs_f64(START_S as f64).unwrap();
+        Turns {
+            folder: folder(name),
+            clock: ManualClock::fixed(start),
+            seconds: std::cell::Cell::new(START_S),
+        }
+    }
+
+    #[allow(clippy::cast_precision_loss)]
+    fn seconds(&self) -> f64 {
+        self.seconds.get() as f64
+    }
+
+    fn now(&self) -> jiff::Zoned {
+        Timestamp::from_second(self.seconds.get())
+            .unwrap()
+            .to_zoned(jiff::tz::TimeZone::UTC)
+    }
+
+    /// A step of `project` stopped an hour ago, which the controller will not resume by itself.
+    fn stopped(&self, project: &str, session: &str) {
+        let store = Store::at(&self.folder)
+            .unwrap()
+            .with_clock(self.clock.clone());
+        stop_a_step(
+            &store,
+            &self.folder,
+            project,
+            session,
+            self.seconds() - 3600.0,
+        )
+        .unwrap();
+    }
+
+    /// The next round: what it decided, and the projects it started an agent on.
+    fn round(&self) -> (String, Vec<String>) {
+        self.clock.advance(900.0);
+        self.seconds.set(self.seconds.get() + 900);
+        let mut spec = dry(&self.folder, 1);
+        spec.precheck = Some(Arc::new(Ready));
+        spec.folders = Some(Arc::new(AlphaIn(self.folder.clone())));
+        spec.clock = Some(self.clock.clone());
+        let exit = resident(spec, AgentSettings::default()).unwrap().run();
+        assert_eq!(exit, Exit::Done);
+        let last = rounds(&self.folder, 1).pop().expect("a round in the log");
+        (
+            last.decision.and_then(|word| word.name).unwrap_or_default(),
+            last.launched
+                .into_iter()
+                .filter_map(|launch| launch.project)
+                .collect(),
+        )
+    }
+
+    /// The sessions the console shows to resume by hand.
+    fn listed(&self) -> Vec<String> {
+        controller_warnings(&self.folder, &self.now())
+            .map(|warnings| warnings.to_resume)
+            .unwrap_or_default()
+            .into_iter()
+            .filter_map(|stopped| stopped.session)
+            .collect()
+    }
+
+    fn let_go(&self, session: &str) -> Result<Option<String>, NotReleased> {
+        release_session(&self.folder, session, &self.now())
+    }
+
+    /// The files of the releases that wait.
+    fn waiting(&self) -> usize {
+        fs::read_dir(self.folder.join(word(&format().resume, "files.releases")))
+            .map_or(0, Iterator::count)
+    }
+}
+
+fn waits() -> (String, Vec<String>) {
+    ("to_resume".to_owned(), Vec::new())
+}
+
+fn starts() -> (String, Vec<String>) {
+    ("launch".to_owned(), vec!["alpha".to_owned()])
+}
+
+/// #992, acceptances 1 and 2: with a session to resume by hand no round starts anything, however many go by. Once the
+/// owner lets it go, by the id the list shows, the next round takes it out of the list and starts the step that waited.
+/// The same limit does not bring it back; a new one does.
+#[test]
+fn a_session_let_go_frees_the_controller_until_its_next_limit() {
+    let turns = Turns::new("console-let-go");
+    turns.stopped("beta", "s-one");
+    for _ in 0..3 {
+        assert_eq!(turns.round(), waits(), "nobody let it go");
+    }
+    assert_eq!(turns.listed(), ["s-one"]);
+    assert!(released(&turns.folder).is_empty());
+
+    assert_eq!(turns.let_go("s-one"), Ok(Some("beta".to_owned())));
+    assert_eq!(turns.listed(), ["s-one"], "in the list until the round");
+    assert_eq!(released(&turns.folder), ["s-one"]);
+
+    assert_eq!(turns.round(), starts());
+    assert_eq!((turns.listed().len(), turns.waiting()), (0, 0));
+    assert!(released(&turns.folder).is_empty());
+    for _ in 0..3 {
+        assert_ne!(turns.round().0, "to_resume");
+        assert!(turns.listed().is_empty(), "the limit is still the same");
+    }
+
+    reach_a_limit(&turns.folder, "s-one", turns.seconds() - 60.0).unwrap();
+    assert_eq!(turns.round(), waits(), "it stopped at a new limit");
+    assert_eq!(turns.listed(), ["s-one"]);
+    assert!(released(&turns.folder).is_empty(), "nobody let it go again");
+}
+
+/// #992, acceptance 5: of two sessions, the one let go leaves and the other still holds the controller.
+#[test]
+fn a_session_let_go_leaves_the_others_to_hold_the_controller() {
+    let turns = Turns::new("console-let-one-go");
+    turns.stopped("beta", "s-one");
+    turns.stopped("gamma", "s-two");
+    assert_eq!(turns.round(), waits());
+    assert_eq!(turns.listed(), ["s-one", "s-two"]);
+
+    turns.let_go("s-one").unwrap();
+    assert_eq!(released(&turns.folder), ["s-one"]);
+    assert_eq!(turns.round(), waits(), "the other one is still there");
+    assert_eq!(turns.listed(), ["s-two"]);
+
+    turns.let_go("s-two").unwrap();
+    assert_eq!(turns.round(), starts());
+}
+
+/// #992, acceptance 3: only a session of the list can be let go, by the id the list shows. Nothing else writes a file:
+/// not an empty text, not another session, not the key of the record, not the word for every session, which the list
+/// itself cannot make good.
+#[test]
+fn only_a_session_of_the_list_can_be_let_go() {
+    let turns = Turns::new("console-let-go-refused");
+    assert_eq!(
+        turns.let_go("s-one"),
+        Err(NotReleased::NotListed),
+        "no list"
+    );
+    turns.stopped("beta", "s-one");
+    turns.round();
+    let every = word(&format().resume, "release.all");
+    for wrong in ["", " ", every, "s-two", "S-ONE", "s-one ", "beta/s-one"] {
+        assert_eq!(
+            turns.let_go(wrong),
+            Err(NotReleased::NotListed),
+            "{wrong:?} was let go"
+        );
+    }
+    assert_eq!(turns.waiting(), 0, "nothing written");
+
+    let r = |path: &str| word(&format().resume, path).to_owned();
+    let list = json!({ r("to_resume.sessions"): [
+        { r("to_resume.session"): every },
+        { r("to_resume.session"): "" },
+        { r("to_resume.project"): "beta" },
+    ] });
+    fs::write(turns.folder.join(r("files.to_resume")), list.to_string()).unwrap();
+    for wrong in [every, ""] {
+        assert_eq!(turns.let_go(wrong), Err(NotReleased::NotListed));
+    }
+    assert_eq!(turns.waiting(), 0, "nothing written");
+}
+
+/// A release that cannot be written is said, with the system's words, and the session is not among the released ones.
+#[test]
+fn a_release_that_is_not_written_is_an_error() {
+    let turns = Turns::new("console-let-go-unwritten");
+    turns.stopped("beta", "s-one");
+    turns.round();
+    let folder = turns.folder.join(word(&format().resume, "files.releases"));
+    fs::write(folder, "a file where the folder goes").unwrap();
+    assert!(matches!(
+        turns.let_go("s-one"),
+        Err(NotReleased::NotWritten(error)) if !error.is_empty()
+    ));
+    assert!(released(&turns.folder).is_empty());
+}
+
+/// The prototype's command line writes releases too, for a session, for its chat or for every one: the list says them
+/// all let go, and only the ones it has.
+#[test]
+fn a_release_the_command_line_wrote_counts_as_well() {
+    let turns = Turns::new("console-let-go-by-hand");
+    let r = |path: &str| word(&format().resume, path).to_owned();
+    let session = |id: &str, chat: &str| json!({ r("to_resume.session"): id, r("to_resume.surface_session"): chat });
+    let list =
+        json!({ r("to_resume.sessions"): [session("s-one", "c-one"), session("s-two", "c-two")] });
+    fs::write(turns.folder.join(r("files.to_resume")), list.to_string()).unwrap();
+    release(&turns.folder, "s-gone", turns.seconds()).unwrap();
+    assert!(released(&turns.folder).is_empty());
+    release(&turns.folder, "c-two", turns.seconds()).unwrap();
+    assert_eq!(released(&turns.folder), ["s-two"]);
+    release(&turns.folder, &r("release.all"), turns.seconds()).unwrap();
+    assert_eq!(released(&turns.folder), ["s-one", "s-two"]);
 }

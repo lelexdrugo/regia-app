@@ -23,11 +23,14 @@ use regia_agents::{
     ChatHost, Cli, DryMessenger, Env, Https, LaunchSurface, Messenger, NoChatHost, Policy, Role,
     SurfaceKind, UsageProbes, chat_host, messenger,
 };
-use regia_controller::engine::Options;
-use regia_controller::engine::native::{NativePrecheck, Processes, TrackerFolders, random_id};
+use regia_controller::engine::native::{
+    NativePrecheck, Processes, TrackerFolders, new_record, random_id,
+};
+use regia_controller::engine::{LaunchedStep, Options, StepReceipt};
 use regia_controller::resident::{Config, HostPorts, Resident, StopSleep};
 use regia_controller::resume::{
-    CliResumer, DryResumer, Resume, Resumer, Settings as ResumeSettings, app_sender,
+    CliResumer, DryResumer, Resume, Resumer, Settings as ResumeSettings, app_sender, release,
+    releases,
 };
 use regia_controller::schedule::{
     ChatAgent, ChatSurface, Maintenance, Operations, Source, StoreSchedule, chat_surface_kind,
@@ -39,7 +42,7 @@ use regia_github::GhTracker;
 use regia_identity::{config_dir, state_dir};
 pub use regia_store::Store;
 use regia_store::{CursorName, LockStatus, MIN_INTERVAL_S, ProjectId, SystemClock};
-use serde_json::{Map, Value};
+use serde_json::{Map, Value, json};
 use toml::Table;
 
 pub use regia_agents::{ProbeConsent, Settings as AgentSettings};
@@ -771,16 +774,8 @@ pub fn controller_warnings(folder: &Path, now: &jiff::Zoned) -> Option<Controlle
         })
         .collect();
     let resume = |path: &str| word(&format().resume, path).to_owned();
-    let file = word(&format().resume, "files.to_resume");
-    let sessions = read_json(&folder.join(file)).and_then(|file| {
-        file.get(&resume("to_resume.sessions"))
-            .and_then(Value::as_array)
-            .cloned()
-    });
-    let to_resume = sessions
-        .unwrap_or_default()
+    let to_resume = listed_to_resume(folder)
         .iter()
-        .filter_map(Value::as_object)
         .map(|entry| ToResume {
             project: text(entry, &resume("to_resume.project")),
             session: text(entry, &resume("to_resume.session")),
@@ -802,6 +797,84 @@ pub fn controller_warnings(folder: &Path, now: &jiff::Zoned) -> Option<Controlle
         || !warnings.held_by_previous.is_empty()
         || !warnings.to_resume.is_empty();
     any.then_some(warnings)
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// The sessions to resume by hand, and the ones the owner lets go (#992).
+
+/// The sessions to resume by hand, as the last round listed them: each entry with the controller's own keys.
+fn listed_to_resume(folder: &Path) -> Vec<Map<String, Value>> {
+    let r = |path: &str| word(&format().resume, path);
+    let sessions = read_json(&folder.join(r("files.to_resume")))
+        .and_then(|mut file| file.remove(r("to_resume.sessions")));
+    let Some(Value::Array(entries)) = sessions else {
+        return Vec::new();
+    };
+    entries
+        .into_iter()
+        .filter_map(|entry| match entry {
+            Value::Object(entry) => Some(entry),
+            _ => None,
+        })
+        .collect()
+}
+
+/// The sessions of that list the owner let go, by the id the list shows: the ones a release that waits names, whoever
+/// wrote it. They stay in the list until the next round, which closes them for their limit and stops waiting for them.
+/// The releases' folder says it, so it holds whatever happens to the app meanwhile.
+#[must_use]
+pub fn released(folder: &Path) -> Vec<String> {
+    let r = |path: &str| word(&format().resume, path);
+    let named: BTreeSet<String> = releases(folder)
+        .iter()
+        .filter_map(|(_, release)| text(release, r("release.session")))
+        .collect();
+    if named.is_empty() {
+        return Vec::new();
+    }
+    let every = named.contains(r("release.all"));
+    listed_to_resume(folder)
+        .iter()
+        .filter_map(|entry| {
+            let session = text(entry, r("to_resume.session"))?;
+            let chat = text(entry, r("to_resume.surface_session"));
+            let gone =
+                every || named.contains(&session) || chat.is_some_and(|chat| named.contains(&chat));
+            gone.then_some(session)
+        })
+        .collect()
+}
+
+/// Why a session was not let go.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum NotReleased {
+    /// It is not one of the sessions to resume by hand: nothing was written.
+    NotListed,
+    /// The release could not be written: why, as the system says it.
+    NotWritten(String),
+}
+
+/// The owner won't resume `session`: writes its release, which the controller applies at its next round
+/// ([`regia_controller::resume::release`]). Only for a session that is to resume by hand now, by the id the list shows:
+/// never for an empty text, nor for the format's word for every session, whatever the list says. The session's project.
+///
+/// # Errors
+///
+/// A session that is not in the list, or a release that could not be written.
+pub fn release_session(
+    folder: &Path,
+    session: &str,
+    now: &jiff::Zoned,
+) -> Result<Option<String>, NotReleased> {
+    let r = |path: &str| word(&format().resume, path);
+    let entry = listed_to_resume(folder)
+        .into_iter()
+        .find(|entry| text(entry, r("to_resume.session")).as_deref() == Some(session))
+        .filter(|_| session != r("release.all"))
+        .ok_or(NotReleased::NotListed)?;
+    let at = now.timestamp().as_microsecond() as f64 / 1e6;
+    release(folder, session, at).map_err(|error| NotReleased::NotWritten(error.to_string()))?;
+    Ok(text(&entry, r("to_resume.project")))
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -1028,14 +1101,8 @@ pub fn brief_controller(
             open_since: entry.get(open_since).cloned().unwrap_or(Value::Null),
         })
         .collect();
-    let sessions = read_json(&folder.join(word(&f.resume, "files.to_resume")))
-        .and_then(|file| file.get(word(&f.resume, "to_resume.sessions")).cloned());
-    let to_resume: Vec<Map<String, Value>> = sessions
-        .as_ref()
-        .and_then(Value::as_array)
-        .into_iter()
-        .flatten()
-        .filter_map(Value::as_object)
+    let to_resume: Vec<Map<String, Value>> = listed_to_resume(folder)
+        .iter()
         .map(|entry| renamed(entry, &f.resume, &TO_RESUME_KEYS))
         .collect();
     let any = budget.is_some()
@@ -1468,6 +1535,98 @@ pub fn hold_state(store: &Store, meanwhile: impl FnOnce()) -> Result<(), String>
         })
         .map(|_| ())
         .map_err(|error| text(&error))
+}
+
+/// The transcript of `session`, in `folder`, goes on and stops at a usage limit at `when`, an instant in seconds, whose
+/// hour comes ten minutes later: invented lines, in the shape an agent writes them. For a test. The transcript's path.
+///
+/// # Errors
+///
+/// A transcript that cannot be written.
+#[doc(hidden)]
+pub fn reach_a_limit(folder: &Path, session: &str, when: f64) -> Result<PathBuf, String> {
+    let line = |kind: &str, at: f64, model: &str, said: &str| {
+        #[allow(clippy::cast_possible_truncation)]
+        let at = Timestamp::from_second(at as i64)
+            .map(|at| at.strftime("%Y-%m-%dT%H:%M:%S.000Z").to_string())
+            .unwrap_or_default();
+        json!({
+            "type": kind, "timestamp": at, "sessionId": session, "entrypoint": "sdk-cli",
+            "message": { "role": kind, "model": model, "content": [{ "type": "text", "text": said }] },
+        })
+    };
+    let mut limit = line(
+        "assistant",
+        when,
+        "<synthetic>",
+        "The session limit is reached",
+    );
+    limit["error"] = json!("rate_limit");
+    limit["isApiErrorMessage"] = json!(true);
+    limit["apiErrorStatus"] = json!(429);
+    limit["quotaLimits"] = json!({ "status": "rejected", "resetsAt": when + 600.0 });
+    let path = folder.join(format!("{session}.jsonl"));
+    let mut transcript = fs::read_to_string(&path).unwrap_or_default();
+    for entry in [
+        line("user", when - 60.0, "", "Index the old maps"),
+        line("assistant", when - 30.0, "a-model", "Half of them are done"),
+        limit,
+    ] {
+        transcript.push_str(&format!("{entry}\n"));
+    }
+    fs::write(&path, transcript).map_err(|error| error.to_string())?;
+    Ok(path)
+}
+
+/// A step of `project` that a usage limit stopped at `when`, an instant in seconds, and that the controller resumed in
+/// vain as often as it may: the next round leaves `session` to resume by hand. For a test.
+///
+/// # Errors
+///
+/// A state the store cannot use, or a transcript that cannot be written.
+#[doc(hidden)]
+pub fn stop_a_step(
+    store: &Store,
+    folder: &Path,
+    project: &str,
+    session: &str,
+    when: f64,
+) -> Result<(), String> {
+    let transcript = reach_a_limit(folder, session, when)?;
+    let receipt = StepReceipt {
+        adapter: SurfaceKind::Cli.id().to_owned(),
+        agent: "claude".to_owned(),
+        model: None,
+        effort: None,
+        session: Some(session.to_owned()),
+        transcript: Some(transcript.display().to_string()),
+        pid: None,
+        log: None,
+        started: true,
+        surface_session: None,
+        marker: None,
+    };
+    let step = LaunchedStep {
+        project,
+        folder: &folder.display().to_string(),
+        prompt: "",
+        receipt: &receipt,
+    };
+    let (key, mut record) = new_record(&step, when - 3600.0);
+    let attempts = at(&format().resume, "max_failed").and_then(toml::Value::as_integer);
+    record[word(&format().resume, "record.failed")] = json!(attempts);
+    let cursor =
+        CursorName::new(controller("registry.cursor")).map_err(|error| error.to_string())?;
+    let mut registry = store
+        .cursor(&reserved()?, &cursor)
+        .map_err(|error| error.to_string())?;
+    if !registry.is_object() {
+        registry = json!({ controller("registry.v"): 1, controller("registry.steps"): {} });
+    }
+    registry[controller("registry.steps")][key.as_str()] = record;
+    store
+        .write_cursor(&reserved()?, &cursor, registry)
+        .map_err(|error| error.to_string())
 }
 
 /// A precheck that answers the same line at every round: idle, nothing new.

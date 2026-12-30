@@ -69,6 +69,7 @@ console-round = Fai un giro
 console-round-cancel = Annulla il giro che hai chiesto
 console-acting = In attesa della tua risposta nella finestra di sistema…
 console-act-failed = Il controller non ha risposto:
+console-release-not-listed = questa sessione non è più fra quelle da riprendere a mano, quindi il controller non la aspetta.
 console-consent-given = Il { $when } hai accettato che gli agenti del controller lavorino senza chiederti il permesso, con accesso ai tuoi file, ai programmi e alla rete.
 console-consent-missing = Nessun consenso per ora: ti verrà chiesto alla prima accensione.
 console-mode = Modalità dei permessi: che cosa possono fare gli agenti
@@ -203,6 +204,7 @@ console-journal = { $action ->
     [round] Hai chiesto un giro.
     [cancel_round] Hai annullato il giro che avevi chiesto.
     [quit] Hai chiuso l'app.
+    [release_session] Hai detto che non riprendi una sessione ferma.
    *[other] Un'azione che l'app non conosce:
 }
 console-journal-outcome = { $outcome ->

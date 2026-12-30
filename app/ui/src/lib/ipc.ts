@@ -125,6 +125,12 @@ export function setControllerState(action: ControllerAction): Promise<Controller
   return invoke<ControllerStatusView>("set_controller_state", { action });
 }
 
+/** «I won't resume it» (#992), for a session the controller left to resume by hand, by its id: from its next round the
+ * controller stops waiting for it. The answer is the state after it. Rejects with the reason, as text. */
+export function releaseSession(session: string): Promise<ControllerStatusView> {
+  return invoke<ControllerStatusView>("release_session", { session });
+}
+
 /** The console: the state, the newest `cursor` rounds of the log (the core's default without one), the owner's
  * actions, the steps, the locks, the quota, the projects. Rejects with the core's error, as text. */
 export function getConsoleFeed(cursor: number | null = null): Promise<ConsoleFeedView> {

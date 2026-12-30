@@ -122,6 +122,14 @@ export const sampleDemo: DemoFactory = (language) => {
       feed = { ...current, status, journal: [...current.journal, entry] };
       return status;
     },
+    status: async () => (feed ?? sample().feed).status,
+    release: async (session) => {
+      const current = feed ?? sample().feed;
+      const entry: JournalView = { t: instant(Date.now()), action: "release_session", outcome: "done", detail: session, consent: false };
+      const status = { ...current.status, released: [...(current.status.released ?? []), session] };
+      feed = { ...current, status, journal: [...current.journal, entry] };
+      return status;
+    },
   };
 
   const sessionSource: SessionSource = {

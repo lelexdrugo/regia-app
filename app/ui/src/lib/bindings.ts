@@ -255,7 +255,12 @@ agent: AgentView | null,
  * The agent the settings give now, which the next start takes, one that waits included: `null` when the
  * controller is on with it already, and when the settings do not read.
  */
-next_agent: AgentView | null, };
+next_agent: AgentView | null, 
+/**
+ * The sessions to resume by hand that the owner let go (`release_session`, #992), by their ids: they stay in the
+ * list until the controller's next round, which stops waiting for them. Absent when there is none.
+ */
+released?: Array<string>, };
 
 export type WaitingView = "controller" | "round";
 
@@ -305,7 +310,7 @@ outcome_word?: string, detail: string | null,
  */
 consent: boolean, };
 
-export type JournalAction = "start" | "pause" | "resume" | "stop" | "round" | "cancel_round" | "quit" | "other";
+export type JournalAction = "start" | "pause" | "resume" | "stop" | "round" | "cancel_round" | "quit" | "release_session" | "other";
 
 export type JournalOutcome = "done" | "not_confirmed" | "blocked" | "not_now" | "cancelled" | "failed" | "other";
 

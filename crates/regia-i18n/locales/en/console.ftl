@@ -69,6 +69,7 @@ console-round = Start a run
 console-round-cancel = Cancel the run you asked for
 console-acting = Waiting for your answer in the system dialog…
 console-act-failed = The controller didn't respond:
+console-release-not-listed = this session is no longer one to resume by hand, so the controller isn't waiting for it.
 console-consent-given = On { $when } you agreed that the controller's agents work without asking your permission, with access to your files, your programs and the network.
 console-consent-missing = No consent yet: you'll be asked the first time you turn it on.
 console-mode = Permission mode: what the agents may do
@@ -203,6 +204,7 @@ console-journal = { $action ->
     [round] You asked for a run.
     [cancel_round] You cancelled the run you asked for.
     [quit] You quit the app.
+    [release_session] You said you won't resume a stopped session.
    *[other] An action the app doesn't know:
 }
 console-journal-outcome = { $outcome ->

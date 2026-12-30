@@ -120,6 +120,19 @@ brief-controller-budget = { $rounds ->
 brief-controller-budget-since = Unknown since { $when }.
 brief-controller-open = To open by hand today:
 brief-controller-resume = Stopped, to resume by hand:
+brief-controller-release = I won't resume it
+brief-controller-release-what = { $others ->
+        [no] From its next run the controller stops waiting for it and starts agents again.
+       *[yes] From its next run the controller stops waiting for it, but starts nothing while another one is in this list.
+    } The chat stays where it is and nothing is deleted. If you reopen it and it stops at a new limit, it comes back here.
+brief-controller-release-confirm = Confirm: I won't resume it
+brief-controller-release-cancel = Cancel
+brief-controller-release-failed = Nothing changed:
+brief-controller-released = { $state ->
+        [off] You said you won't resume it. The controller is off: once you turn it on again, it won't wait for it.
+        [paused] You said you won't resume it. The controller is paused: once it starts again, it won't wait for it.
+       *[on] You said you won't resume it: from its next run the controller won't wait for it.
+    }
 brief-controller-held-next = { $dated ->
         [no] The chat before it is still open: its closing file is missing.
        *[yes] The chat before it ({ $when }) is still open: its closing file is missing.
