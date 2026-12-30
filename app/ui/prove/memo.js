@@ -101,6 +101,9 @@ export const memo = {
       check("the digits show on the first question alone", same(opened.groups.map((group) => group.digits > 0), [true, false, false]), opened.groups.map((group) => group.digits));
       const first = await press("1");
       check("a digit answers the first question and the focus goes on to the second", first.groups[0].chosen === "A" && first.at === 1 && first.ring && first.groups[1]?.chosen === null && same(first.groups.map((group) => group.digits > 0), [false, true, false]), { chosen: first.groups.map((group) => group.chosen), at: first.at, ring: first.ring });
+      await page.evaluate(`document.activeElement.dispatchEvent(new KeyboardEvent("keydown", { key: "1", repeat: true, bubbles: true })), true`);
+      const held = await read();
+      check("a digit held down is one answer, and does not answer the next question", held.at === 1 && same(held.groups.map((group) => group.chosen), ["A", null, null]), { at: held.at, chosen: held.groups.map((group) => group.chosen) });
       const early = await press("Enter");
       const second = await press("3");
       check("with two answers of three the confirmation is still off, and Enter sends nothing", !early.confirm.on && !second.confirm.on && second.confirm.name === missing(3) && second.at === 2 && second.ring && second.writes === null && same(await requests(), []), { confirm: second.confirm, at: second.at });
@@ -130,8 +133,8 @@ export const memo = {
       await page.evaluate(`document.querySelector(".memo-why").open = true, true`);
       await type(".memo-why textarea", "it is on the shelf");
       const reasoned = await read();
-      const spoken = "1: A; 2: the one of last year; 3: A\n\nit is on the shelf";
-      check("an answer in words is on one line, the reason after a blank one", ready.confirm.name === say("memo-confirm", { choice: "1: A; 2: …; 3: A" }) && reasoned.writes === `${prefix} ${spoken}`, { confirm: ready.confirm, writes: reasoned.writes });
+      const spoken = "1: A; 2: «the one of last year»; 3: A\n\nit is on the shelf";
+      check("an answer in words is on one line and in quotes, the reason after a blank one", ready.confirm.name === say("memo-confirm", { choice: "1: A; 2: …; 3: A" }) && reasoned.writes === `${prefix} ${spoken}`, { confirm: ready.confirm, writes: reasoned.writes });
       const long = await type(".memo-why textarea", "è".repeat(4_200));
       check("several fields together stay within what the core takes, in bytes: over it the confirmation is off and says why", !long.confirm.on && long.long === say("memo-too-long"), { confirm: long.confirm, long: long.long });
 
