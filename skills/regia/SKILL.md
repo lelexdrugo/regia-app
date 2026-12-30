@@ -131,7 +131,7 @@ Never public links (no Orca artifacts): briefings are local HTML.
 
 ## 5. Two languages, and the prototype
 
-**What you write for people is in their language.** This skill is in English. Issues, comments, memos, briefs, the dailies and every text meant for a person are written in the language the user chose; the commands, statuses and keys may stay in English or have an equivalent. The chat phrases of §2 have an Italian and an English form, and both work.
+**What you write for people is in their language.** Issues, comments, memos, briefs, the dailies and every text meant for a person are written in the language the user chose; the commands, statuses and keys may stay in English or have an equivalent. The chat phrases of §2 work in Italian and in English.
 
 **What stays in Italian, and until when.** The controller, its precheck and the checks look for some words letter by letter, in the prototype and in the binary alike. These stay in Italian in every language, as this skill quotes them, until the Python prototype is archived:
 - the openings of comments: «Decisione:», «Decisione richiesta:», «Consultazione:», «Worker bloccato:», «Fermo per limite o fatturazione:», «Parcheggiato:»; the author marker `<!-- regia:autore ruolo=… -->`, the signature «— il titolare, via chat» and the role values (`orchestratore`, `titolare`, `worker`, `chat`, `cronista`);
@@ -142,5 +142,7 @@ Never public links (no Orca artifacts): briefings are local HTML.
 The `regia` binary translates commands, options and JSON keys; text and data pass as the prototype writes them.
 
 **The other labels go by the name the tracker has.** Each base label has an Italian name, the one of the prototype's tracker, and an English id, which is its name on a tracker set up in English: `sessione` / `session`, `parcheggiato` / `parked`, `tipo:obiettivo` / `type:objective`, `maturità:abbozzo` / `maturity:draft`, `maturità:pronto` / `maturity:ready`. The `regia` commands write the name the tracker has, and the Italian one if it has both; when this skill has you write a label yourself (`gh issue edit … --add-label`), use the same name: `gh label list -R {{TRACKER_REPO}}` shows which. The prototype reads only the Italian names.
+
+`regia dailies start` runs on any machine, but opens an entry of the prototype's schedule: without it, it exits with 1 and opens nothing.
 
 **Only with the prototype** (§1). `python -m tools.ricognizione`, `python -m tools.cerca_idee`, `python -m tools.conversazioni`, `python -m tools.matrice`, `python tools/costo.py` and the moviola's `sync` and `build` (`python -m tools.moviola …`) have no `regia` command: they run from `<prototype>`, with their Italian subcommands and options, and so do the controller's scheduled operations (`<prototype>/config/controller.json`). Of the `regia` commands, `compact-decisions`, `lighten`, `task archive-children` and `budget --account` run only on the prototype, and say so without it. Every other `regia` command runs in the binary on any machine. Where the prototype is, `regia` needs `REGIA_HOME` set to it: it is how the binary finds the prototype and reads its policies and files (`policy`, `workers`, `moviola`). This skill writes «only with the prototype» before each of these; without it, answer whoever asks that it needs the Python prototype, which is not on this machine.

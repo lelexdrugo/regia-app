@@ -1,19 +1,19 @@
 # The dailies
 
-The dailies are the owner's daily review, like the dailies a film director watches every day. A regia session, in chat and with the owner present, does three things: it tells what happened on all the projects since last time, it lines up what is waiting for the owner ordered by how much it unblocks, and it asks one question at a time, applying the answers with the helper. You start it by hand with "regia: dailies" or "dailies" («regia: giornalieri», «giornalieri»), or the controller opens it. With "dailies X" (also "dailies X, Y"; «giornalieri X», «giornalieri X, Y») it does the same three things, but only on the projects named (§1, Perimeter). The controller always opens the full dailies:
+The dailies are the owner's daily review, like the dailies a film director watches every day. A regia session, in chat and with the owner present, does three things: it tells what happened on all the projects since last time, lines up what waits for the owner by how much it unblocks, and asks one question at a time, applying the answers with the helper. You start it by hand with "regia: dailies" or "dailies" («regia: giornalieri», «giornalieri»), or the controller opens it. With "dailies X" (also "dailies X, Y"; «giornalieri X», «giornalieri X, Y») it does the same only on the projects named (§1, Perimeter). The controller always opens the full dailies:
 
 - **On a schedule**, only with the prototype. The `giornalieri` entry of `<prototype>/config/controller.json` (`ora`, `giorni`, action `chat`, `prompt` «regia: giornalieri», `attiva`) opens an Orca chat waiting for the owner, once a day on the days set, at the first round of the controller after the hour. With `attiva: false` it does nothing. The chat opens only with Orca, never with `claude -p`: without Orca the entry stays «to open» (`to_open`; the text form prints «Da aprire a mano») and `regia brief` says so.
-- **On request**, only with the prototype too. `regia dailies start` opens the same chat now, even with the entry switched off; it is the command the app's button will call. Without Orca it exits with 1 and opens nothing.
+- **On request.** `regia dailies start` opens the same chat now, even with the entry switched off. Without that entry, so without the prototype, or without Orca, it exits with 1 and opens nothing.
 - **Only one chat waiting.** Neither the schedule nor the command opens a chat if the last one opened does not yet have its closing file (§7), that is no `AAAA-MM-GG-HHMM.md` in `.regia/giornalieri/` with a time equal to or after that of the launch. The scheduled operation skips that day and records `saltata-precedente-aperta` (the brief shows it); the command exits with 3, and `--force` opens it anyway.
 - **Never two on the same day.** After a `dailies start`, that day's scheduled operation does not start again.
 
-This is why the chat always closes with the file of §7, even if it is interrupted: it is what tells the controller it can open another one.
+So that chat always closes with the file of §7, even if interrupted: it tells the controller it can open another one.
 
-`<regia>` is `<prototype>` (SKILL §1), which holds the closing files; without it see §1 point 1 and §7. The commands run from there, each on one line.
+`<regia>`, which holds the closing files, is `<prototype>` (SKILL §1); without it, the folder of the project `{{DESK_PROJECT}}` (`regia projects --json`, field `folder`), if it is on this machine. The commands run from there, if there is one, each on one line.
 
 ## What you do and what you don't
 
-- **You answer, you don't replan.** No project lock, no `step start`, no steps or workers. You do not rewrite specs, `stato.md` or `decisioni.md`.
+- **You answer, you don't replan:** no lock, steps, workers or rewriting (§6).
 - **The questions touch only issues in Proposal or Decision.** The other items of the brief (Ready, In progress) go into the story, not into the questions.
 - **Every decision goes through the helper** (§5): a comment signed on behalf of the owner and the status change. Do not write on GitHub by hand.
 - Never public links. Links to issues are always complete and clickable (`https://github.com/{{TRACKER_REPO}}/issues/N`).
@@ -22,7 +22,7 @@ This is why the chat always closes with the file of §7, even if it is interrupt
 
 Use only what exists:
 
-0. **Perimeter.** The projects you talk about. With "dailies" it is the set of ids of `regia projects --json`. With "dailies X" (also "dailies X, Y") it is only the ids named. An id that is not in that list: stop and ask which project the owner meant, do not guess. From here on «the projects» means those of the perimeter; the others are not told, do not enter the queue and are not reviewed.
+0. **Perimeter.** The projects you talk about. With "dailies" it is the set of ids of `regia projects --json`. With "dailies X" (also "dailies X, Y") it is only the ids named. An id that is not in that list: stop and ask which project the owner meant, do not guess. From here on «the projects» are those of the perimeter; the others are not told, queued or reviewed.
 1. **Since last time, per project.** The `--since` of a project P is the name of the most recent file in `<regia>/.regia/giornalieri/` (`AAAA-MM-GG-HHMM.md`, UTC time, sorted by name) **that covers P**: a file covers P if it has no `Perimetro:` (Perimeter:) line, or if P is in its perimeter. The name becomes `--since AAAA-MM-GGTHH:MM:00Z`. If no file covers P (the first dailies, a project born later, or no `<regia>`), the `--since` of P is seven days ago (`AAAA-MM-GG`) and you say so in the story. It is computed for every project of the perimeter, and the values can differ.
    - **The perimeter of a file** is in its **first** line that starts with `Perimetro:` (the files of §7 write it in a fixed format, `Perimetro: X[, Y]`). You read the ids of `regia projects --json` that appear in that line as whole words (the hyphen is part of the id), **cutting the line at the first «(» or ««»**. Older files write it in prose, for example `Perimetro: **solo alpha** («regia: giornalieri alpha»)`: the cut leaves out the quoted prompt, so the perimeter is `alpha` and not `regia, alpha`. If no id is left after the cut, the line covers no project. Those files are not rewritten.
    - Note the current UTC time: it will name the closing file (§7).
@@ -37,7 +37,7 @@ Use only what exists:
 
 ## 2. Story
 
-Short, one block per project of the perimeter with news, in the order of `by_project`. If the projects' `--since` values differ (§1 point 1), a line at the top says so («alpha since 30/10, regia since 1/11, the others since 26/10»). For each project, three or four lines: what closed, what changed, which reports arrived (with the `tipo`: a `failed` or a `gate` is said). Every issue cited has the complete link. The projects without news go in a single line at the end («Still: …»). No walls of text: whoever wants the details opens the link.
+Short, one block per project of the perimeter with news, in the order of `by_project`. If the projects' `--since` values differ (§1 point 1), a line at the top says so («alpha since 30/10, regia since 1/11, the others since 26/10»). For each project, three or four lines: what closed, what changed, which reports arrived (with the `tipo`: a `failed` or a `gate` is said). Every issue cited has the complete link. The projects without news go in a single line at the end («Still: …»). No walls of text: the details are in the links.
 
 If the brief gives warnings (`dipendenze in ciclo`, `dipendenze lette solo in parte`, dossiers to fix), report them in one line after the story, as in the brief (SKILL §2).
 
@@ -48,17 +48,17 @@ The queue is `waiting_on_owner` (filtered on the perimeter, §1 point 2) **in th
 For each item:
 - `#N` with the link, the title, the status and the project;
 - `· sblocca 7 (9 con Inbox e Proposte) · catena 4` (unblocks 7, 9 with Inbox and Proposals, chain 4), as in the brief: `sblocca` counts only the approved downstream tasks (Approved, In progress, Decision), and the total in brackets appears only when it differs, so also with `sblocca 0`; with nothing downstream the suffix is missing. After it `· entro GG/MM` (by DD/MM) (or `· scaduto GG/MM`, overdue DD/MM) if the spec has a close due date; `· in ciclo` (in a cycle) if `cycle` is true;
-- how long it has been waiting (from `updated_at`): it is information, it does not change the order;
+- how long it has been waiting (from `updated_at`), which does not change the order;
 - the block **What it is about** (below);
 - 2–3 lines of the question, already resolved according to the self-sufficiency rule: the question, the options, the recommendation, taken from the memo (Decision) or from the spec (Proposal). If the item has several questions (§1.5), the queue lists them all, each with its options and its recommendation, and the block **What it is about** holds for all of them. If the memo has the options with a letter (`A) … · B) …`), you can offer, only with the prototype, the page with the matrix: `python -m tools.matrice --issue N` (from `<regia>`) writes it in `.regia/briefings/matrice-N.html` in the project's folder, prints the path and the owner opens it locally; with a table of criteria in the memo (criterion, weight, one score per option) it also computes the weighted totals. It is optional, and the page is not published.
 
 ### What it is about
 
-A memo with the **Contesto** (Context) line ([contracts.md](contracts.md), «Decision memo») can be understood on its own: the block starts from that line, rewritten only if it has an abbreviation, a jargon word or a path not resolved, if it names the project without saying what it is, or if it does not fit in two sentences. A memo without that line was written before the rule by someone who had just read the report, and writes for themselves: many questions can be understood only by opening the issue. The dailies do not copy the memo, they translate it. For each item write a block **What it is about.**, in plain words and **at most two sentences**:
+A memo with the **Contesto** (Context) line ([contracts.md](contracts.md), «Decision memo») can be understood on its own: the block starts from that line, rewritten only if it has an abbreviation, a jargon word or a path not resolved, if it names the project without saying what it is, or if it does not fit in two sentences. A memo without that line was written before the rule, by someone who had just read the report: many questions can be understood only by opening the issue. The dailies do not copy the memo, they translate it. For each item write a block **What it is about.**, in plain words and **at most two sentences**:
 - what the task wanted to achieve (from the Goal of the spec);
 - what came out of it (from the `riassunto` of the last report); if there is no report, «not done yet» or the outcome the spec gives as expected.
 
-In the queue (§3) the block is a normal message. In the question (§4) it goes **inside the text of the question** asked with the tool, together with the number of the issue and its complete link, and the complete links of the files needed to answer (self-sufficiency rule, below). Why (an observation of the owner): in Orca the text written before the box, in the same question session, is not visible, and neither is what had appeared before; the link inside the question is. Do not overturn this rule without new evidence.
+In the queue (§3) the block is a normal message. In the question (§4) it goes **inside the text of the question** asked with the tool, together with the number of the issue and its complete link, and the complete links of the files needed to answer (self-sufficiency rule, below). Why (the owner saw it): in Orca the text written before the box, in the same question session, is not visible, nor is what appeared before; the link inside the question is. Do not overturn this rule without new evidence.
 
 ### Self-sufficiency rule
 
@@ -73,13 +73,13 @@ Example, #7 question 2. As it was: «In the critic's replay 1.1, the dough of ca
 > **What it is about.** #7 wrote the rubric with which the teachers judge a card of alpha, the illustrated recipe cards for a cooking class: six criteria, from R1 to R6 (https://github.com/<owner>/<repo>/blob/main/evaluation/rubric.md), which an automatic critic applies before the teachers, tested on three existing cards. If R1, R2 or R3 fails (the step is not clear, the picture misleads, there is a technical error) the card is *rejected* and goes back to the outline, the sheet with the dish and the steps; if only R4, R5 or R6 fails (covers the lesson, pacing, style) it is *to be fixed*.
 > **Question 2.** In the card on bread dough, at step 4, the photo shows the dough already folded while the text says to fold it. The critic classified it as a picture defect (R5a, «a picture shows only what the step uses»: to be fixed); a technical error was expected (R3: rejected). A) It is fine as it is: the cards to be fixed are fixed anyway before they go to the teachers. B) Add to R3 the rule «a picture that shows the dish before or after the step the text describes counts as an error»; it costs redoing the test on that card.
 
-The queue and the story (§2) are normal messages that **end the turn** before the «Start» question: that message the owner sees. Then ask whether to start answering, with the structured question tool: **Start** (recommended), **Story only** (close with §7, without questions). The text of the question recalls in one line where to find the table of the queue («the table is in the message above»), in case the owner loses sight of it.
+The queue and the story (§2) are normal messages that **end the turn** before the «Start» question: that message the owner sees. Then ask whether to start answering, with the structured question tool: **Start** (recommended), **Story only** (close with §7, without questions). The text of the question recalls in one line where the table of the queue is («the table is in the message above»).
 
 ## 4. Questions
 
 One at a time, in the order of the queue, with the structured question tool (AskUserQuestion). The question is the one of the memo, **rewritten according to the self-sufficiency rule (§3)**; for a Proposal it is «Do you approve #N?» with the real question in the text.
 
-**All the context goes inside the text of the question**, not in the chat text before the tool (in Orca it is not visible, §3). The text of the question starts with the number of the issue and its **complete link**, then the block **What it is about.** of that item (§3, at most two sentences), then the question, and the complete links to the files needed to answer. An item with several questions (§1.5) repeats number, link and block, or the line that recalls them («Same #N, question 2», with the link), inside each one, and all the questions are asked: question 2 and 3, added later, are no less questions than the first. A message written between two questions is not a rule: it is not known whether it is visible. The text of the question and the labels of the options carry no unresolved abbreviations or paths.
+**All the context goes inside the text of the question**, not in the chat text before the tool (in Orca it is not visible, §3). The text of the question starts with the number of the issue and its **complete link**, then the block **What it is about.** of that item (§3, at most two sentences), then the question, and the complete links to the files needed to answer. An item with several questions (§1.5) repeats number, link and block, or the line that recalls them («Same #N, question 2», with the link), inside each one, and all the questions are asked, those added later too. A message written between two questions is not a rule: it is not known whether it is visible. The text of the question and the labels of the options carry no unresolved abbreviations or paths.
 
 **Options**, in this order:
 1. the memo's **recommendation**, first and marked «(recommended)»; for a Proposal the recommendation is Approve, unless the spec says otherwise;
@@ -93,9 +93,9 @@ The tool accepts **at most four options**, Other excluded. The recommendation an
 **Let's discuss it** opens a consultation: you discuss in chat, you read the files needed, and **nothing is applied**. At the end ask for one of three:
 - **decide**: you go back to the question with the same options;
 - **postpone**: the item stays in the queue;
-- **leave a note**: `regia comment N --body "Consultazione: …"` (Consultation:), without flags. It comes out signed `chat` and does not wake the controller: it is a trace, not a decision. It is the note of a consultation: the rules of SKILL §2 hold ("regia: consultation on X"), that is an **open** issue that will use what emerged (the item in the queue, if it is the one that applies the outcome; otherwise the one that applies it) and never a closed one.
+- **leave a note**: `regia comment N --body "Consultazione: …"` (Consultation:), without flags. It comes out signed `chat` and does not wake the controller: it is a trace, not a decision. The rules of SKILL §2 hold ("regia: consultation on X"): an **open** issue that will use what emerged (the item in the queue, if it applies the outcome; otherwise the one that does), never a closed one.
 
-**Exception, the deep-dive session.** If the memo is the three-way variant («**Decisione richiesta: approfondire …**», `references/deep-dive.md` §4), Let's discuss it does not open a consultation: propose opening «regia: approfondisci #N» / "regia: deep-dive #N" in a chat from the project's folder (or from the desk), and the item stays in the queue. The dailies do not conduct the session: it requires the lock, and here the lock is not taken. The three ways of the memo are applied like this, not as in §5:
+**Exception, the deep-dive session.** If the memo is the three-way variant («**Decisione richiesta: approfondire …**», `references/deep-dive.md` §4), Let's discuss it does not open a consultation: propose opening «regia: approfondisci #N» / "regia: deep-dive #N" in a chat from the project's folder (or from the desk), and the item stays in the queue. The dailies do not conduct the session: it requires the lock, not taken here. The three ways of the memo are applied like this, not as in §5:
 - **A) open the session:** no comment and no status change. Propose «regia: approfondisci #N» / "regia: deep-dive #N" as above; the item stays in the queue. Never Approved: a task waiting for the owner does not stay Approved + ready, or the controller would launch it with nobody in front of it (deep-dive §4).
 - **B) answer here:** ask the gaps of the memo one at a time, then a single comment with `--on-behalf-of-owner` («Decisione: risposte alle lacune: …», Decision: answers to the gaps: …) and **status unchanged**. The comment is an event: at the next step the orchestrator rewrites the spec and decides the status.
 - **C) proceed with the defaults:** as in §5 (comment and `approved`).
@@ -115,17 +115,17 @@ regia task status N approved
 - **«Don't do it»**: the answer to a Decision can be not to do the thing. It is not Approved, because nobody would do it: it stays a direct Discarded, with the same comment with the flag and then `regia task status N discarded`. **Before** the status, look at what the item was blocking: the open tasks of `regia task list --json` that have `N` in `blocked_by` (`task show N` does not show them). The Discarded closes a blocker, and without a trace those tasks would become free without anybody having decided it. List them in the closing file under «In coda» (In the queue) (§7): the next step relinks them or proposes them for discarding (protocol §1.2 point 7, «Losing alternatives»). The dailies do not relink on their own (§6).
 - After each answer check the outcome with `regia task show N --short` (the status in square brackets), then move on to the next question.
 
-If a command fails, stop on that item, tell the owner and do not retry by hand: the item stays in the queue.
+If a command fails, stop on that item, tell the owner, do not retry by hand: it stays in the queue.
 
 ## 6. What is not done
 
 - No `step start` nor `lock acquire`: the dailies do not replan.
 - No steps, workers or subagents that work on the tasks are launched.
-- The maturity is not changed, specs are not rewritten, the projects' `stato.md` and `decisioni.md` are not touched. If an answer requires rewriting the spec, it is a matter for the orchestrator's step, which reads the decision comment.
+- The maturity is not changed, specs are not rewritten, the projects' `stato.md` and `decisioni.md` are not touched. If an answer requires rewriting the spec, that is the orchestrator's step, which reads the decision comment.
 
 ## 7. Closing
 
-Every dailies closes by writing `<regia>/.regia/giornalieri/AAAA-MM-GG-HHMM.md`, with the UTC time noted at the start (§1). Even if it is interrupted halfway or the owner chooses Story only; without the prototype there is no `<regia>`: no file, and the last message says so. It contains (headings and line keys as below, in Italian: `Dal:` is since, `Perimetro:` the perimeter, «Racconto» the story, «Domande» the questions, «In coda» in the queue):
+Where there is a `<regia>`, every dailies closes by writing `<regia>/.regia/giornalieri/AAAA-MM-GG-HHMM.md`, with the UTC time noted at the start (§1), never over a file already there, even if it is interrupted halfway or the owner chooses Story only. Where there is none, make no file and no folder: the last message says so and what to do, close from the machine that has the desk's folder or, with no project `{{DESK_PROJECT}}`, make it ([new-project.md](new-project.md)). It contains (headings and line keys as below, in Italian: `Dal:` is since, `Perimetro:` the perimeter, «Racconto» the story, «Domande» the questions, «In coda» in the queue):
 
 ```markdown
 # Giornalieri AAAA-MM-GG HH:MM UTC
@@ -144,10 +144,10 @@ Perimetro: <X[, Y]>
 - #M <link> — was blocked by #N, discarded in this dailies (§5, «Don't do it»): to relink or propose for discarding
 ```
 
-- **`Perimetro:`** goes right under `Dal:`, with the ids of the projects reviewed separated by commas, only in the files of "dailies X". The full dailies does not write it: without the line, the file covers all the projects (§1 point 1). Do not write other lines starting with `Perimetro:` before this one, and do not add by hand the warning about which file to use as `--since`: the rule says it.
+- **`Perimetro:`** goes right under `Dal:`, with the ids of the projects reviewed separated by commas, only in the files of "dailies X". The full dailies does not write it: without the line, the file covers all the projects (§1 point 1). Write no other line starting with `Perimetro:` before it, nor by hand which file to use as `--since`: the rule says it.
 - **`Dal:`** carries the value if there is only one. If the projects have different `--since` values, one value per project and one for «altri» (others), for example `Dal: regia 2026-11-01T23:39:00Z; alpha 2026-10-30T21:24:00Z; altri 2026-10-26T11:47:00Z`. No rule reads this line: the `--since` comes from the file name.
-- The line of the discarded items under «In coda» appears only if there are any.
+- The line of the discarded under «In coda» appears only if there are any.
 
-Then commit and push the file alone, from the regia repo: `git fetch` and `git pull --ff-only`, `git add .regia/giornalieri/<file>`, commit, push. Do not use `regia checkpoint`: it would also commit `stato.md` and `decisioni.md`, which may contain the work of other sessions.
+Then commit and push the file alone, from `<regia>`: `git fetch` and `git pull --ff-only`, `git add .regia/giornalieri/<file>`, commit, push. Without a remote, no pull and no push; if `<regia>` is not a git repo, the file is enough. Not `regia checkpoint`: it would also commit `stato.md` and `decisioni.md`, which may hold other sessions' work.
 
 The final message lists what remains waiting for the owner (SKILL §3): the items postponed or not reached, with the link.

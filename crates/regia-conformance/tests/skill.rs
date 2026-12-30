@@ -93,7 +93,7 @@ enum Subject {
 
 /// Every exit code the skill declares, by file, a fragment of its line and the code, with whose it is: a declaration
 /// says "it" or "the command" as often as it names one, so each is read by hand once, and the code is checked.
-const EXIT_DECLARATIONS: [(&str, &str, u8, Subject); 14] = [
+const EXIT_DECLARATIONS: [(&str, &str, u8, Subject); 15] = [
     (
         "SKILL.md",
         "a project with no milestone exits with 1",
@@ -113,8 +113,14 @@ const EXIT_DECLARATIONS: [(&str, &str, u8, Subject); 14] = [
         Subject::Command("step start"),
     ),
     (
+        "SKILL.md",
+        "without it, it exits with 1 and opens nothing",
+        1,
+        Subject::Command("dailies start"),
+    ),
+    (
         "references/dailies.md",
-        "Without Orca it exits with 1",
+        "or without Orca, it exits with 1 and opens nothing",
         1,
         Subject::Command("dailies start"),
     ),
@@ -1522,6 +1528,16 @@ fn without_the_prototype_the_skill_renders_whole_and_says_so_before_each_command
     );
     let missing = unmarked(&without);
     assert!(missing.is_empty(), "{}", missing.join("\n"));
+    // The dailies' note goes in the desk's folder, as `notes_home` of the runtime puts the app's (#975).
+    let dailies = &without
+        .iter()
+        .find(|(file, _)| file == "references/dailies.md")
+        .unwrap()
+        .1;
+    assert!(
+        dailies.contains("without it, the folder of the project `desk`"),
+        "where the note goes without the prototype"
+    );
 
     let row = "| Only with the prototype (§5). Reconnaissance role";
     assert!(skill.contains(row));
