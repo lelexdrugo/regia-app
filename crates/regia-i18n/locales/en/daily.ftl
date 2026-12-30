@@ -85,7 +85,8 @@ daily-close = Close and save the note
 daily-close-note = The button saves a note of these dailies, with your answers and what you left for next time: on this computer, and in the online copy of the notes' folder, if it has one. It changes no task and writes no other file. Next time, “What happened” starts from this note.
 daily-close-file = In the folder of the notes, as the file { $name }: its name is the minute you opened the dailies, in UTC ({ $local } on this computer). If the folder has an online copy, Git first brings here what is newer there, then adds the note and sends the folder's history back.
 daily-close-where = Where the note goes
-daily-close-home = This computer has no folder for the notes, so the dailies can't be closed here.
+daily-close-home = The note goes in your desk's folder, and the app can't find it on this computer. The desk is the app's place for ideas that aren't a project yet. If yours is on another computer, close the dailies there. If you don't have one, write “{ -product }: make my desk” to an agent in a chat, then come back here.
+daily-close-home-first = The note goes in your desk's folder, and you don't have a desk yet. It's the app's place for ideas that aren't a project yet, and the app makes it with your first idea. Write one, then come back here to close the dailies.
 daily-close-wait = { $n ->
         [one] One of your answers is still on its way to the tracker. You can close as soon as it gets there, so the note includes it.
        *[other] { $n } of your answers are still on their way to the tracker. You can close as soon as they get there, so the note includes them.

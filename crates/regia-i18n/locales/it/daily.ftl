@@ -85,7 +85,8 @@ daily-close = Chiudi e salva la nota
 daily-close-note = Il pulsante salva una nota di questi giornalieri, con le tue risposte e ciò che hai lasciato per la prossima volta: su questo computer e, se la cartella delle note ha una copia online, anche lì. Non cambia nessun task e non scrive altri file. La prossima volta «Che cosa è successo» parte da questa nota.
 daily-close-file = Nella cartella delle note, come file { $name }: il nome è il minuto in cui hai aperto i giornalieri, in UTC (le { $local } su questo computer). Se la cartella ha una copia online, Git prima porta qui ciò che lì è più recente, poi aggiunge la nota e rimanda la storia della cartella.
 daily-close-where = Dove va la nota
-daily-close-home = Su questo computer non c'è una cartella per le note, quindi qui i giornalieri non si possono chiudere.
+daily-close-home = La nota va nella cartella della tua scrivania, e l'app non la trova su questo computer. La scrivania è il posto dell'app per le idee che non sono ancora un progetto. Se la tua è su un altro computer, chiudi i giornalieri lì. Se non ne hai una, scrivi «{ -product }: crea la mia scrivania» a un agente in una chat, poi torna qui.
+daily-close-home-first = La nota va nella cartella della tua scrivania, e non ne hai ancora una. È il posto dell'app per le idee che non sono ancora un progetto, e l'app la crea con la tua prima idea. Scrivila, poi torna qui a chiudere i giornalieri.
 daily-close-wait = { $n ->
         [one] Una tua risposta sta ancora andando al tracker. Potrai chiudere appena arriva, così la nota la comprende.
        *[other] { $n } tue risposte stanno ancora andando al tracker. Potrai chiudere appena arrivano, così la nota le comprende.

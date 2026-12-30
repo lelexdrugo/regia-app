@@ -1,7 +1,8 @@
 // The dailies' fixtures (#479): the brief's fixture as their queue, the story of daily.json, and a close that writes
 // nothing and answers as the core would, from the harness's decisions (`window.harnessDecided`). The calls are kept in
 // `window.harnessClosed`, for the proofs. `close=fail` makes the close refuse, as a note already there does;
-// `home=none` is a machine with no dossier; `worst` stretches every text and count. The dailies opened long ago, before
+// `home=none` is a computer with no folder for the notes, `home=first` one whose tracker has no project yet either, and
+// `sync=no_remote` a folder with no copy elsewhere (#975); `worst` stretches every text and count. The dailies opened long ago, before
 // anything the proofs do; with `disk=` (decisions.ts) they open at their first read instead, with the queue of that
 // moment, and stay so until they close, as the core keeps them (#968).
 import type { BriefView, ClosedView, DailyView, ReportView } from "../src/lib/bindings";
@@ -61,8 +62,11 @@ export function dailyOf(brief: BriefView | null, data: string, params: URLSearch
     ...base,
     about: base.about.map((entry) => ({ ...entry, url: `https://github.com/example/tracker/issues/${entry.number}` })),
     brief,
-    home: params.get("home") !== "none",
+    home: !params.has("home"),
   };
+  if (params.get("home") === "first") {
+    daily = { ...daily, since: [], last_note: null };
+  }
   if (data === "empty") {
     daily = { ...daily, stories: [], idle: [], unread: [], about: [] };
   } else if (data === "worst") {
@@ -97,12 +101,13 @@ export function dailyOf(brief: BriefView | null, data: string, params: URLSearch
               : asked.has(number)
                 ? "not applied"
                 : "not reached";
+      const alone = params.get("sync") === "no_remote";
       const text = [`# ${daily.note}`, "", ...numbers.map((number) => `- #${number} ${said(number)}`)].join("\n");
       return {
         note: daily.note,
         text,
-        sync: "pushed",
-        sha: "0123456789abcdef0123456789abcdef01234567",
+        sync: alone ? "no_remote" : "pushed",
+        sha: alone ? null : "0123456789abcdef0123456789abcdef01234567",
         reason: null,
         applied: decided.size,
         left: numbers.length - decided.size,
