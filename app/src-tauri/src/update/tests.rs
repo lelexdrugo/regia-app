@@ -4,18 +4,23 @@
 
 use std::cell::RefCell;
 use std::io::Cursor;
+use std::sync::Arc;
+use std::thread::JoinHandle;
+use std::time::{Duration, Instant};
 
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
 use minisign::KeyPair;
 use regia_update::{Answer, MANIFEST, OWNER, REPO, UpdateError};
 use serde_json::json;
-use tauri::App;
 use tauri::test::{MockRuntime, mock_builder};
+use tauri::{App, Resource};
 
 use super::*;
+use crate::controller::tests::{Answer as Gesture, Stand, actions, quitting_within};
+use crate::controller::{Action, Ended, Outcome, State};
 use crate::moviola::Moviola;
-use crate::settings::Store;
+use crate::settings::{Login, Store};
 
 /// A key made for one test, as `tauri signer generate` writes its public half.
 struct TestKey(KeyPair);
@@ -52,12 +57,16 @@ const PACKAGE: &str = "app_9.9.9_x64-setup.exe";
 const BASE: &str = "https://api.github.test";
 
 fn app() -> App<MockRuntime> {
+    app_with(crate::Console::quiet())
+}
+
+fn app_with(console: crate::Console) -> App<MockRuntime> {
     crate::builder(
         mock_builder(),
         crate::Managed {
             store: Store::new(None),
             moviola: Moviola::default(),
-            console: crate::Console::quiet(),
+            console,
             decisions: crate::decide::tests::quiet(),
             dailies: crate::daily::Dailies::new(std::sync::Arc::new(
                 crate::daily::tests::Notes::default(),
@@ -356,4 +365,216 @@ fn one_round_runs_at_a_time() {
     );
     drop(first);
     assert!(Turn::take().is_some(), "the turn was not given back");
+}
+
+// The controller at the exit for an update (#996) -------------------------------------------------------
+
+/// What [`Tripwire`] stops an exit with.
+const TRIPPED: &str = "the exit reached the app's cleanup";
+
+/// Stops an exit for an update at the app's cleanup, the last thing the app does before the plugin starts the
+/// installer: the cleanup drops it, and its panic unwinds out of `install`. So a test goes through the plugin's own
+/// `install`, and no installer starts.
+struct Tripwire;
+
+impl Resource for Tripwire {}
+
+impl Drop for Tripwire {
+    fn drop(&mut self) {
+        if !std::thread::panicking() {
+            std::panic::panic_any(TRIPPED);
+        }
+    }
+}
+
+/// The app on `stand`, its controller on and at its first round.
+fn app_at_work(stand: &Arc<Stand>) -> App<MockRuntime> {
+    at_work(stand, console_of(stand))
+}
+
+fn console_of(stand: &Arc<Stand>) -> crate::Console {
+    let login = Login::answered(|_| Err("no list of programs opened at login".to_owned()));
+    crate::Console::of(stand, Gesture::new(true), login)
+}
+
+fn at_work(stand: &Stand, console: crate::Console) -> App<MockRuntime> {
+    let app = app_with(console);
+    let host = app.state::<ControllerHost>();
+    let words = regia_i18n::Catalog::new(regia_i18n::Language::En);
+    host.start(Gesture::new(true).as_ref(), &words).unwrap();
+    assert_eq!(stand.residents(1), 1, "the controller is at work");
+    app
+}
+
+/// `bytes` offered to `app` as a newer release that waits for the click, signed by `signer` for an app that trusts
+/// `trusted`.
+fn waiting(app: &App<MockRuntime>, trusted: &TestKey, signer: &TestKey, bytes: &[u8]) -> Ready {
+    let signed = manifest("9.9.9", &url(), &signer.sign(bytes, Some("9.9.9")));
+    let (update, _) = offered(app.handle(), &trusted.public(), signed, &release())
+        .unwrap()
+        .expect("a newer release");
+    let bytes = bytes.to_vec();
+    Ready { update, bytes }
+}
+
+/// The app leaves for an update that verifies, until its [`Tripwire`]: on a thread of its own, as `install` has. Only on
+/// Windows does the plugin call `before_exit`, so elsewhere the test does.
+fn leave(app: &App<MockRuntime>) -> JoinHandle<Result<(), String>> {
+    let key = TestKey::new();
+    // The two letters every Windows program starts with: enough for the plugin to take it as an installer.
+    let ready = waiting(app, &key, &key, b"MZ, and no program");
+    app.resources_table().add(Tripwire);
+    let app = app.handle().clone();
+    std::thread::spawn(move || {
+        if cfg!(windows) {
+            return ready.install();
+        }
+        before_exit(&app);
+        Ok(())
+    })
+}
+
+fn left(leaving: JoinHandle<Result<(), String>>) {
+    let stopped = leaving.join().expect_err("the exit went past the cleanup");
+    assert_eq!(stopped.downcast_ref::<&str>(), Some(&TRIPPED));
+}
+
+/// #996: the app that leaves for an update stops its controller and gives its lock back, so the one the installer
+/// opens finds the controller as the owner left it: on, and at work again with no gesture.
+#[test]
+fn an_update_leaves_the_controller_to_the_next_app() {
+    let stand = Arc::new(Stand::new("update-exit"));
+    let app = app_at_work(&stand);
+    left(leave(&app));
+    let next = stand.host();
+    let status = next.boot().unwrap();
+    assert_eq!(
+        (status.state, status.ended),
+        (State::On, None),
+        "the next app's controller"
+    );
+    assert_eq!(stand.residents(2), 2, "at work again");
+    assert_eq!(
+        actions(&next),
+        [
+            (Action::Start, Outcome::Done),
+            (Action::Quit, Outcome::Done),
+            (Action::Start, Outcome::Done),
+        ]
+    );
+    next.quit();
+}
+
+/// #996: a round under way ends before the app leaves, and only then is the lock released.
+#[test]
+fn an_update_waits_for_the_round_under_way() {
+    let stand = Arc::new(Stand::new("update-round"));
+    let app = app_at_work(&stand);
+    let held = stand.hold_a_round();
+    let before = stand.rounds();
+    let leaving = leave(&app);
+    let host = app.state::<ControllerHost>();
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while !host.status().stopping {
+        assert!(
+            Instant::now() < deadline,
+            "the controller was not asked to stop"
+        );
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    std::thread::sleep(Duration::from_millis(200));
+    assert!(
+        !leaving.is_finished(),
+        "the app left in the middle of a round"
+    );
+    assert!(stand.holder().is_some(), "held while the round goes on");
+    held.open();
+    left(leaving);
+    assert_eq!(stand.rounds(), before + 1, "the round ended");
+    assert_eq!(stand.holder(), None, "released at the exit");
+}
+
+/// #996: a round longer than the limit does not keep the app: it leaves, and the next one finds the lock still held, as
+/// after a «Quit» in such a round. Its controller says who holds it, and waits for the owner.
+#[test]
+fn an_update_does_not_wait_past_the_limit() {
+    let stand = Arc::new(Stand::new("update-long-round"));
+    let limit = Duration::from_millis(500);
+    let mut console = console_of(&stand);
+    console.host = quitting_within(console.host, limit);
+    let app = at_work(&stand, console);
+    let held = stand.hold_a_round();
+    let before = Instant::now();
+    left(leave(&app));
+    let took = before.elapsed();
+    assert!(
+        took >= limit && took < Duration::from_secs(5),
+        "it left after {took:?}"
+    );
+    let holder = stand.holder();
+    assert!(holder.is_some(), "the round still holds the lock");
+    let next = stand.host();
+    let status = next.boot().unwrap();
+    assert_eq!(
+        (status.state, status.ended),
+        (State::Blocked, Some(Ended::Another(holder)))
+    );
+    assert_eq!(
+        actions(&next),
+        [
+            (Action::Start, Outcome::Done),
+            (Action::Quit, Outcome::Done),
+            (Action::Start, Outcome::Blocked),
+        ]
+    );
+    held.open();
+}
+
+/// #996: a package the plugin refuses, for its signature or for what is in it, ends nothing: the controller stays on.
+#[test]
+fn a_refused_package_leaves_the_controller_on() {
+    let stand = Arc::new(Stand::new("update-refused"));
+    let app = app_at_work(&stand);
+    let (ours, theirs) = (TestKey::new(), TestKey::new());
+    let mut refused = vec![waiting(&app, &ours, &theirs, b"a package")];
+    // Elsewhere the plugin would unpack it over the program that runs.
+    if cfg!(windows) {
+        let no_installer = waiting(&app, &ours, &ours, b"a package");
+        no_installer
+            .update
+            .verify(&no_installer.bytes)
+            .expect("it verifies: what is in it is wrong");
+        refused.push(no_installer);
+    }
+    for ready in refused {
+        assert!(ready.install().is_err());
+        let status = app.state::<ControllerHost>().status();
+        assert_eq!((status.state, status.stopping), (State::On, false));
+        assert!(stand.holder().is_some(), "it holds its lock");
+        stand.hold_a_round().open();
+    }
+    let host = app.state::<ControllerHost>();
+    assert_eq!(actions(&host), [(Action::Start, Outcome::Done)]);
+    host.quit();
+}
+
+/// #996: a paused controller is paused in the next app too.
+#[test]
+fn an_update_leaves_a_paused_controller_paused() {
+    let stand = Arc::new(Stand::new("update-paused"));
+    let app = app_at_work(&stand);
+    let host = app.state::<ControllerHost>();
+    host.pause().unwrap();
+    assert!(host.idle(Duration::from_secs(5)));
+    left(leave(&app));
+    let next = stand.host();
+    assert_eq!(next.boot().unwrap().state, State::Paused);
+    assert_eq!(stand.holder(), None);
+    assert_eq!(
+        actions(&next),
+        [
+            (Action::Start, Outcome::Done),
+            (Action::Pause, Outcome::Done),
+        ]
+    );
 }

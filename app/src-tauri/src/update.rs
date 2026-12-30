@@ -26,8 +26,10 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use regia_update::{Asset, Channel, PACKAGE_LIMIT, Release, Selector, Token, Transport, asset_for};
 use serde_json::Value;
-use tauri::{AppHandle, Runtime, Url};
+use tauri::{AppHandle, Manager, Runtime, Url};
 use tauri_plugin_updater::{Update, UpdaterExt};
+
+use crate::controller::ControllerHost;
 
 #[cfg(not(feature = "smoke"))]
 pub use native::{check, install};
@@ -78,7 +80,7 @@ impl Ready {
     }
 
     /// Verifies the package (the key of this build, the version its signature carries), then installs it. On
-    /// Windows the plugin starts the installer and ends this process.
+    /// Windows the plugin calls [`before_exit`], starts the installer and ends this process.
     pub fn install(self) -> Result<(), String> {
         self.update
             .install(&self.bytes)
@@ -130,6 +132,15 @@ fn endpoint() -> Url {
     Url::parse(&url).expect("a constant URL")
 }
 
+/// What the app does before the plugin ends it for an update, once the package is verified and unpacked: the controller
+/// stops at its round's end and releases its lock, waited for as «Quit» waits (ADR 0002, §2), or the app the installer
+/// opens would find it held (#996). Then Tauri's own cleanup, which is all the plugin's default does. Only Windows needs
+/// it: there the plugin ends the process itself, and elsewhere the restart passes through `RunEvent::Exit`.
+fn before_exit<R: Runtime>(app: &AppHandle<R>) {
+    app.state::<ControllerHost>().quit();
+    app.cleanup_before_exit();
+}
+
 /// The update the manifest offers this system, with the release's asset its URL names: `None` when the
 /// release is not newer (no downgrade, V21). A URL that is not https is refused (V21).
 pub fn offered<R: Runtime>(
@@ -138,8 +149,10 @@ pub fn offered<R: Runtime>(
     manifest: Value,
     release: &Release,
 ) -> Result<Option<(Update, Asset)>, String> {
+    let leaving = app.clone();
     let updater = app
         .updater_builder()
+        .on_before_exit(move || before_exit(&leaving))
         .pubkey(pubkey)
         .endpoints(vec![endpoint()])
         .and_then(|builder| builder.build())

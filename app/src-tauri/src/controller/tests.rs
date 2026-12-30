@@ -355,12 +355,18 @@ impl Confirm for Answer {
     }
 }
 
+/// `host`, whose «Quit» waits at most `limit` for a round.
+pub fn quitting_within(mut host: ControllerHost, limit: Duration) -> ControllerHost {
+    Arc::get_mut(&mut host.shared).unwrap().quit_wait = limit;
+    host
+}
+
 fn english() -> Catalog {
     Catalog::new(Language::En)
 }
 
 /// The journal's actions, with how each ended.
-fn actions(host: &ControllerHost) -> Vec<(Action, Outcome)> {
+pub fn actions(host: &ControllerHost) -> Vec<(Action, Outcome)> {
     host.journal()
         .iter()
         .map(|entry| match (&entry.action, &entry.outcome) {
@@ -1031,11 +1037,10 @@ fn quit_keeps_to_its_limit_with_a_start_waiting() {
     assert_eq!(QUIT_WAIT, Duration::from_secs(15));
     let stand = Arc::new(Stand::new("app-quit-waits"));
     consented(&stand);
-    let mut host = stand.host();
+    let host = stand.host();
     assert_eq!(host.shared.quit_wait, QUIT_WAIT);
     let limit = Duration::from_secs(1);
-    Arc::get_mut(&mut host.shared).unwrap().quit_wait = limit;
-    let host = Arc::new(host);
+    let host = Arc::new(quitting_within(host, limit));
     turn_on(&host).unwrap();
     let held = stand.hold_a_round();
     host.stop().unwrap();
