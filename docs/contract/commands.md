@@ -1092,6 +1092,12 @@ differences keeps them: [`brief`](#brief) (the native brief), [`budget`](#budget
 - **`--launcher fake` resumes nothing.** The prototype's `--lancio finto` resumes a suspended session for real. The
   product marks the attempt with no process: after two attempts the failed resumes count 2, and from the third round
   the session is among those to resume. Why: a fake launcher starts no process, a resume included.
+  The same holds for the resume message to a session of the app: the product does not send it, while the prototype's
+  `--lancio finto` sends it for real. The attempt is recorded all the same as `inviato`, with a null `messaggio` in
+  place of the message's id. On the live folder that attempt stays in the registry: the controller sends no other
+  message for that limit, and once ten minutes have passed a later round puts the session among those to resume by
+  hand, with the reason that the resume message was sent and had no answer, though nothing was sent. To try a round
+  without touching the live registry there is `--shadow`, which works on a copy (#769).
 - **`--shadow` and the sessions allowed to resume.** Where the live controller would resume a session of the opt-in
   file, the shadow reads it as an agents' app that does not answer, and decides to wait for it. Why: the shadow has no
   chat host; it is the one known case where the shadow does not decide as the live controller does.

@@ -270,6 +270,7 @@ fn controller_run(args: &RunArgs, catalog: &Catalog) -> Result<u8, String> {
         token_expiry,
         console: Arc::new(Terminal {
             language: Language::detect(),
+            dry,
         }),
         stop,
     };
@@ -367,16 +368,25 @@ fn report(exit: &Exit, catalog: &Catalog) {
 
 /// The resident's notices on the terminal, in the user's language: a round's summary and a wake-up on the standard
 /// output, the rest on the standard error, as the prototype prints them. The catalog is made per notice, which comes
-/// once a round: it is not shared between threads.
+/// once a round: it is not shared between threads. In a run that starts nothing the round's line ends by saying so: its
+/// parts read as a real round's (#769).
 struct Terminal {
     language: Language,
+    dry: bool,
 }
 
 impl Console for Terminal {
     fn notice(&self, notice: &Notice) {
         let catalog = Catalog::new(self.language);
         match notice {
-            Notice::Ticked(record) => println!("{}", round_line(&Summary::of(record), &catalog)),
+            Notice::Ticked(record) => {
+                let mut line = round_line(&Summary::of(record), &catalog);
+                if self.dry {
+                    line.push(' ');
+                    line.push_str(&catalog.message("controller-dry-run"));
+                }
+                println!("{line}");
+            }
             Notice::BudgetAlarm {
                 rounds,
                 since,
