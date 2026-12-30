@@ -565,7 +565,8 @@ async function forcedColours(page, harness, first, check) {
     `ground ${ground} for ${colours.Canvas}, node ${node} for ${colours.CanvasText}; the tokens' ${tokens[0]}`);
   check("forced colours: an icon of the transport keeps its button's text colour, not the ground's", ink === text && ink !== behind, `icon ${ink}, text ${text}, button ${behind}`);
   // The theme draws a transparent border too: a name's line is seen when it has a width and not the ground's colour.
-  // Chrome's Highlight has an alpha on Linux and none on Windows, so the colours are compared as numbers.
+  // Highlight can have an alpha, as Chrome 158 writes it on CI's Linux and Chrome 148 on Windows does not: the colours are
+  // compared as numbers.
   const { Highlight: highlight, Canvas: canvas } = colours.written;
   const unmarked = (cards) => failing(cards, (card) => [
     [card.borders.filter((border) => sameColour(border, highlight)).length === (card.chosen ? 4 : 0), "border"],
