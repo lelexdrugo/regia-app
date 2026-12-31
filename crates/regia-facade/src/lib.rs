@@ -2350,19 +2350,21 @@ mod tests {
 
     /// Where the prototype resolves an argument of the table that names a file or a folder (#908): in the folder it
     /// starts in, which the facade makes the caller's (`Caller`); in the dossier's folder, whatever folder it starts
-    /// in (`Dossier`); as it is written, which the facade makes absolute (`Absolute`); or, for `path`'s reference,
-    /// the caller's folder without `--project` and the project's dossier with it (`CallerOrProject`).
+    /// in (`Dossier`); as it is written, which the facade makes absolute (`Absolute`); for `path`'s reference, the
+    /// caller's folder without `--project` and the project's dossier with it (`CallerOrProject`); or nowhere, because
+    /// the binary has read the file by then, in the caller's folder, and passes its text (`Read`, #697).
     #[derive(Debug, Clone, Copy, PartialEq, Eq)]
     enum Base {
         Caller,
         Dossier,
         Absolute,
         CallerOrProject,
+        Read,
     }
 
     /// Every argument of the table that names a file or a folder, a positional by its place (`#1`), with where it is
     /// resolved: the review of #908, which the next test holds the table to.
-    const PATH_ARGUMENTS: [(&str, &str, Base); 15] = [
+    const PATH_ARGUMENTS: [(&str, &str, Base); 17] = [
         ("comment", "--body-file", Base::Caller),
         ("task new", "--body-file", Base::Caller),
         ("compact-decisions", "--folder", Base::Caller),
@@ -2372,6 +2374,8 @@ mod tests {
         ("step finish", "--file", Base::Dossier),
         ("step finish", "--reports-processed", Base::Dossier),
         ("project new", "--folder", Base::Absolute),
+        ("project new", "--objective-file", Base::Read),
+        ("project new", "--definition-of-done-file", Base::Read),
         ("init derive", "--destination", Base::Caller),
         ("init apply", "--destination", Base::Caller),
         ("lighten", "#1", Base::Caller),
@@ -2382,7 +2386,8 @@ mod tests {
 
     /// Each entry of [`PATH_ARGUMENTS`] is an argument of the table, every option whose name says it is a path is an
     /// entry, and each is resolved where the entry says: a `Caller` one starts the prototype in the caller's folder
-    /// with either form, a `Dossier` one alone does not, and an `Absolute` one is made absolute and does not either.
+    /// with either form, a `Dossier` one alone does not, an `Absolute` one is made absolute and does not either, and a
+    /// `Read` one is gone before the prototype starts.
     #[test]
     fn every_path_argument_of_the_table_is_resolved_where_the_review_says() {
         let table = Table::embedded();
@@ -2435,6 +2440,14 @@ mod tests {
                     }
                 }
                 Base::Dossier => assert!(!caller, "{command} {argument}"),
+                Base::Read => {
+                    assert!(!caller, "{command} {argument}");
+                    let read = |file: &str| Ok(format!("the text of {file}").into_bytes());
+                    let passed = table.texts_from_files(command, &args("x"), &read);
+                    let option = argument.strip_suffix("-file").unwrap();
+                    let text = format!("{option}=the text of x");
+                    assert_eq!(passed, Ok(strings(&[&text])), "{command} {argument}");
+                }
                 Base::Absolute => {
                     assert!(!caller, "{command} {argument}");
                     assert!(keeps_folders_as_written(command), "{command}");
@@ -2451,6 +2464,29 @@ mod tests {
                     assert!(!reads_the_callers_folder(command, &with_project));
                 }
             }
+        }
+    }
+
+    /// Only an option in the place of an option is one: a value that looks like it stays a value, and a command with no
+    /// such option reads no file.
+    #[test]
+    fn a_value_that_looks_like_a_file_s_option_stays_a_value() {
+        let table = Table::embedded();
+        let read = |file: &str| -> std::io::Result<Vec<u8>> { panic!("{file} is read") };
+        for (command, args) in [
+            (
+                "project new",
+                &["--title", "--objective-file", "--json"][..],
+            ),
+            (
+                "project new",
+                &["--title=--objective-file", "--objective", "o"],
+            ),
+            ("project set", &["--objective-file", "x"]),
+            ("comment", &["5", "--body-file", "x"]),
+        ] {
+            let args = strings(args);
+            assert_eq!(table.texts_from_files(command, &args, &read), Ok(args));
         }
     }
 
