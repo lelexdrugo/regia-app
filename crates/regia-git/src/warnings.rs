@@ -399,13 +399,14 @@ fn uncommitted(
         if has(Problem::FolderMissing) || has(Problem::NotARepo) {
             continue;
         }
-        // A git that failed here did not say whether the folder is the root, and may take its whole limit again.
+        // A git that failed here may not have said whether the folder is the root, and may take its whole limit again.
         let found = if has(Problem::GitFailed) {
             Uncommitted::NotRead
         } else {
             let status = runner.run(Path::new(folder), call::uncommitted());
-            if status.ok() {
-                Uncommitted::Files(entries(&status.stdout))
+            // A folder git cannot open is only a line on stderr, with exit code 0: what is in it was not counted.
+            if status.ok() && status.stderr.is_empty() {
+                Uncommitted::Files(paths(&status.stdout))
             } else {
                 Uncommitted::NotRead
             }
@@ -415,18 +416,19 @@ fn uncommitted(
     out
 }
 
-/// How many entries `git status --porcelain=v1 -z` gave. A rename or a copy, staged or not, is followed by its old
-/// path, which is no entry.
-fn entries(stdout: &str) -> u64 {
+/// How many files `git status --porcelain=v1 -z` names. A rename or a copy, staged or not, is followed by its old path,
+/// which does not count; a file git was told to forget and that is still there has two entries, and is one.
+fn paths(stdout: &str) -> u64 {
     let mut fields = stdout.split('\0').filter(|field| !field.is_empty());
-    let mut count = 0;
+    let mut found = BTreeSet::new();
     while let Some(entry) = fields.next() {
-        count += 1;
+        // Two letters and a space, then the path.
+        found.insert(entry.get(3..).unwrap_or(entry));
         if entry.chars().take(2).any(|code| matches!(code, 'R' | 'C')) {
             fields.next();
         }
     }
-    count
+    found.len() as u64
 }
 
 /// Whether a call's code is a git that did not answer in time or could not start: the prototype's `_GIT_GUASTO`.

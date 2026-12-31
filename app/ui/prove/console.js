@@ -358,6 +358,8 @@ function uncommitted(page, feed, say) {
     return [
       ...same(shown?.uncommitted, card.uncommitted ? [[String(card.uncommitted), say("console-dossier-uncommitted", { n: card.uncommitted })]] : [], "the files not committed"),
       ...same(shown?.text.includes(ok), inOrder, `«${ok}»`),
+      ...same(shown?.problems, card.dossier.map((warning) => warning.problem), "the warnings"),
+      ...same(shown?.text.includes(say("dossier-git-failed")), card.dossier.some((warning) => warning.problem === "git_failed"), "git did not answer"),
     ].map((problem) => `${card.project.slice(0, 20)}: ${problem}`);
   });
 }
@@ -762,13 +764,13 @@ export const console_ = {
     control("a console with no project", dossiers(empty, en));
 
     // #819: the files not committed, and «all in order» only where it is true: none, three, not read, seen only in a round;
-    // a number of four digits on the worst case.
+    // a number of four digits on the worst case, and a zero beside a warning.
     check("demo: the four cases are there", same(["beta", "delta", "epsilon", "zeta"].map((id) => demo.projects.cards.find((card) => card.project === id)?.uncommitted), [0, 3, null, null], "the fixture"));
     for (const language of ["en", "it"]) {
       const say = speaker(ui, language);
       const seen = language === "en" ? first : italian;
       check(`demo, ${language}: the files not committed, and «all in order» only on the card where it is true`, uncommitted(seen, demo, say));
-      check(`worst, ${language}: a number of four digits`, uncommitted(await read(`#/console?data=worst&lang=${language}`), fixtures.worst, say));
+      check(`worst, ${language}: a number of four digits, and a zero beside a warning`, uncommitted(await read(`#/console?data=worst&lang=${language}`), fixtures.worst, say));
       const before = Object.fromEntries(Object.entries(seen.cards).map(([id, card]) => [id, card.problems.length > 0 ? card : { ...card, uncommitted: [], text: `${id} ${say("console-dossier-ok")}` }]));
       const caught = uncommitted({ cards: before }, demo, say);
       control(`${language}: «all in order» wherever there is no warning, as before #819`, ["delta", "zeta"].every((id) => caught.some((problem) => problem.startsWith(`${id}: «`))) ? caught : []);

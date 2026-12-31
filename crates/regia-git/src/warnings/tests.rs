@@ -698,6 +698,12 @@ fn the_files_not_committed_are_counted_one_by_one() {
         &["status.showUntrackedFiles", "no"],
     );
     assert_eq!(count(), files(4), "whatever the user's status hides");
+    git(
+        &fixture.work,
+        &["rm", "-q", "--cached", "--"],
+        &["second.txt"],
+    );
+    assert_eq!(count(), files(5), "a file forgotten and still there");
 }
 
 /// A file renamed is one, staged or not, also for a user whose git does not look for renames.
@@ -731,6 +737,15 @@ fn what_git_did_not_count_is_not_a_zero() {
         Spy::new(|_, words| (words[0] == "status").then(|| timed_out("git status: no answer")));
     assert_eq!(counted(&broken, &[fixture.project()]), not_read);
     assert_eq!(broken.calls("status"), 1);
+
+    let partial = Spy::new(|_, words| {
+        (words[0] == "status").then(|| Run {
+            code: 0,
+            stdout: String::new(),
+            stderr: "warning: could not open directory 'shut/': Permission denied".to_owned(),
+        })
+    });
+    assert_eq!(counted(&partial, &[fixture.project()]), not_read);
 
     let silent = Spy::new(|_, _| Some(timed_out("no answer")));
     assert_eq!(counted(&silent, &[fixture.project()]), not_read);
