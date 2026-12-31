@@ -7,6 +7,12 @@ import { join } from "node:path";
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
+// How long a command waits for its answer before the proof fails, naming it: without a limit a browser stuck halfway
+// leaves the proof waiting for ever (#930). The slowest command of the proofs, access's walk of every moment at the
+// zoom of groups, took 7 s on a desktop with little else to do (31/12/2026), and a busy one has made that whole proof
+// four times slower. The limit is far above both: it is for a browser that will not answer, not for a slow one.
+const ANSWER_WITHIN = 180_000;
+
 // The named keys page.press knows: their code, key code and text, as Chrome's own keyboard sends them.
 const KEYS = {
   Tab: ["Tab", 9, ""],
@@ -101,7 +107,10 @@ export async function launch({ width, height, profiles, binary = findChrome(), h
   };
   const page = await attach(port, { browser: binary, close });
   if (!headed) {
-    await page.resize(width, height);
+    await page.resize(width, height).catch(async (error) => {
+      await page.close();
+      throw error;
+    });
   }
   return page;
 }
@@ -129,7 +138,8 @@ export async function attach(port, { browser, close }) {
   socket.onmessage = (event) => {
     const message = JSON.parse(event.data);
     if (message.id && waiting.has(message.id)) {
-      const { resolve, reject } = waiting.get(message.id);
+      const { resolve, reject, timer } = waiting.get(message.id);
+      clearTimeout(timer);
       waiting.delete(message.id);
       if (message.error) {
         reject(new Error(message.error.message));
@@ -148,10 +158,29 @@ export async function attach(port, { browser, close }) {
       listener(message.params);
     }
   };
+  // The first command left unanswered ends the page: it fails, and so does every command waiting or asked after it, at
+  // once, so a caller that goes on after a failed wait does not pay the limit again. The run fails too, even if the
+  // caller was the last to care.
+  let unanswered;
+  const giveUp = (method, params) => {
+    const asked = params.expression ? ` of ${params.expression.replace(/\s+/g, " ").slice(0, 200)}` : "";
+    unanswered = new Error(`the browser did not answer ${method}${asked} within ${ANSWER_WITHIN / 1000} s`);
+    process.exitCode = 1;
+    for (const { reject, timer } of waiting.values()) {
+      clearTimeout(timer);
+      reject(unanswered);
+    }
+    waiting.clear();
+  };
   const send = (method, params = {}) =>
     new Promise((resolve, reject) => {
+      if (unanswered) {
+        reject(unanswered);
+        return;
+      }
       const id = ++sequence;
-      waiting.set(id, { resolve, reject });
+      const timer = setTimeout(() => giveUp(method, params), ANSWER_WITHIN);
+      waiting.set(id, { resolve, reject, timer });
       socket.send(JSON.stringify({ id, method, params }));
     });
 
@@ -193,6 +222,9 @@ export async function attach(port, { browser, close }) {
         if (await page.evaluate(expression).catch(() => false)) {
           return;
         }
+        if (unanswered) {
+          throw unanswered;
+        }
         await sleep(10);
       }
       throw new Error(`timed out after ${ms} ms waiting for ${expression}`);
@@ -201,6 +233,9 @@ export async function attach(port, { browser, close }) {
       return (await send("Browser.getVersion")).product;
     },
     async close() {
+      for (const { timer } of waiting.values()) {
+        clearTimeout(timer);
+      }
       try {
         socket.close();
       } catch {
@@ -209,7 +244,12 @@ export async function attach(port, { browser, close }) {
       await close();
     },
   };
-  await send("Page.enable");
-  await send("Runtime.enable");
+  try {
+    await send("Page.enable");
+    await send("Runtime.enable");
+  } catch (error) {
+    await page.close();
+    throw error;
+  }
   return page;
 }
