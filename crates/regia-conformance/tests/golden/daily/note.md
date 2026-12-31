@@ -7,7 +7,9 @@ Dal: gamma 2026-11-13; altri 2026-11-19T07:00:00Z
 Nessun giornaliero prima, quindi da 2026-11-13, sette giorni fa: gamma
 
 ### alpha
-- Chiuse: #13 https://github.com/example/tracker/issues/13
+- Chiuse:
+  - #13 https://github.com/example/tracker/issues/13 — Ordinare i vasi, poi `annaffiare`
+  - #14 — Dipingere la panchina
 - Report: #12 gate — Due direzioni misurate; resta una scelta. (`.regia/report/2026-11-19-12-probe.md`)
 - Cambiate 1 · Commit 3 · Decisioni 1
 - In breve: Resta una scelta.

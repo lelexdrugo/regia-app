@@ -213,7 +213,10 @@ pub fn compose(
         None => Vec::new(),
     };
     let since = since_of(&ids, &notes, now);
-    let known = |number: u64| issues.iter().any(|(task, _)| task.number == number);
+    let title = |number: u64| {
+        let (task, _) = issues.iter().find(|(task, _)| task.number == number)?;
+        Some(task.title.as_str())
+    };
     let (mut stories, mut idle, mut unread) = (Vec::new(), Vec::new(), Vec::new());
     for (entry, start) in entries.iter().zip(&since) {
         let folder = Path::new(&entry.folder);
@@ -237,7 +240,7 @@ pub fn compose(
         ) {
             Ok(facts) => {
                 let story =
-                    daily::story_of(&facts, start.clone(), folder, &known, in_brief(folder));
+                    daily::story_of(&facts, start.clone(), folder, &title, in_brief(folder));
                 if story.has_news() {
                     stories.push(story);
                 } else {

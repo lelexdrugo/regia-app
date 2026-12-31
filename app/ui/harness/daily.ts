@@ -2,10 +2,11 @@
 // nothing and answers as the core would, from the harness's decisions (`window.harnessDecided`). The calls are kept in
 // `window.harnessClosed`, for the proofs. `close=fail` makes the close refuse, as a note already there does;
 // `home=none` is a computer with no folder for the notes, `home=first` one whose tracker has no project yet either, and
-// `sync=no_remote` a folder with no copy elsewhere (#975); `worst` stretches every text and count. The dailies opened long ago, before
+// `sync=no_remote` a folder with no copy elsewhere (#975); `closed=<n>` gives the first project that many tasks closed, twelve
+// at most, with long titles (#965); `worst` stretches every text and count. The dailies opened long ago, before
 // anything the proofs do; with `disk=` (decisions.ts) they open at their first read instead, with the queue of that
 // moment, and stay so until they close, as the core keeps them (#968).
-import type { BriefView, ClosedView, DailyView, ReportView } from "../src/lib/bindings";
+import type { BriefView, ClosedView, DailyView, IssueLinkView, ReportView } from "../src/lib/bindings";
 import { type DailySource, queue } from "../src/lib/daily.svelte";
 import story from "./daily.json";
 import type { Desk } from "./decisions";
@@ -30,7 +31,8 @@ function worst(daily: DailyView): DailyView {
     stories: projects.slice(0, 3).map((project, index) => ({
       project,
       since: daily.since[0]?.at ?? "2026-03-03T08:15:00Z",
-      closed: Array.from({ length: 40 }, (_, at) => ({ number: 2147483000 + at + index, url: null })),
+      // As long as the core lets a title be.
+      closed: Array.from({ length: 40 }, (_, at) => ({ number: 2147483000 + at + index, title: `${[...long("A task closed.")].slice(0, 199).join("")}…`, url: null })),
       changed: 2147483647,
       reports: (story.stories[0]?.reports ?? []).map((entry) => report(entry as ReportView)),
       commits: 2147483647,
@@ -57,7 +59,7 @@ export function dailyOf(brief: BriefView | null, data: string, params: URLSearch
     // The app's command rejects with the core's error, as text.
     return { read: () => Promise.reject(error), close: () => Promise.reject(error) };
   }
-  const base = story as unknown as Story;
+  const { many, ...base } = story as unknown as Story & { many: IssueLinkView[] };
   let daily: DailyView = {
     ...base,
     about: base.about.map((entry) => ({ ...entry, url: `https://github.com/example/tracker/issues/${entry.number}` })),
@@ -66,6 +68,10 @@ export function dailyOf(brief: BriefView | null, data: string, params: URLSearch
   };
   if (params.get("home") === "first") {
     daily = { ...daily, since: [], last_note: null };
+  }
+  const closed = params.get("closed");
+  if (closed !== null) {
+    daily = { ...daily, stories: daily.stories.map((each, index) => (index === 0 ? { ...each, closed: many.slice(0, Number(closed)) } : each)) };
   }
   if (data === "empty") {
     daily = { ...daily, stories: [], idle: [], unread: [], about: [] };

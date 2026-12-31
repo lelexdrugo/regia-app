@@ -5,9 +5,14 @@
   // own, so a task decided there is decided here, and never twice (#397/D10). Closing is a button that says it writes
   // the note; the end says what happened, after it happened (#439/D19, D28), and the next dailies start from that note
   // (#439/D23). Text of the tracker and of the reports is text, in elements marked data-raw (threat model §3.7).
+  //
+  // The story has the title of every task closed, ten a project and the others at one gesture (#965). After it comes what
+  // the brief warns of: the cycles and the dependencies read in part, which the read has, and how many project folders are
+  // to be fixed, from the brief's second phase (#450). That one takes long and is asked once the story is drawn: its line
+  // is there from the start, so the queue does not move when it answers, and says so when the check was not done.
   import { onMount, tick, untrack } from "svelte";
 
-  import type { AboutView, ClosedView, DailyView, ReportView, SinceView, TaskView } from "../lib/bindings";
+  import type { AboutView, ClosedView, DailyView, IssueLinkView, MachineSectionsView, ReportView, SinceView, TaskView } from "../lib/bindings";
   import { byProject, type DailySource, type Discussed, deferred, pending, queue } from "../lib/daily.svelte";
   import type { Decisions, Done, Reading } from "../lib/decisions.svelte";
   import { isUnavailable } from "../lib/demo/unavailable";
@@ -19,20 +24,31 @@
   interface Props {
     strings: Catalog;
     source: DailySource;
+    /** The brief's second phase (#450), for the project folders to fix: the brief lists them, this screen counts them. */
+    loadMachine: () => Promise<MachineSectionsView>;
     /** The decisions (#477): the brief's, the same rows. */
     decisions: Decisions;
     /** The tasks taken to a chat, kept by the shell. */
     discussed: Discussed;
     /** The task whose question is open (`#/daily/<n>`), or none for the story. */
     task?: number | null;
-    /** Called once the dailies, or their error, are in the DOM, and the question when one is open. */
+    /** Called once the dailies and the check of the folders, or the dailies' error, are in the DOM, and the question when
+     * one is open. */
     onsettled?: () => void;
   }
 
-  let { strings, source, decisions, discussed, task = null, onsettled }: Props = $props();
+  let { strings, source, loadMachine, decisions, discussed, task = null, onsettled }: Props = $props();
+
+  /** The tasks closed that a project shows at first. */
+  const CLOSED_SHOWN = 10;
 
   type State = { kind: "loading" } | { kind: "ready"; daily: DailyView } | { kind: "failed"; reason: string };
   let view: State = $state({ kind: "loading" });
+  /** The project folders to fix: `count` is the brief's own number, so the two screens say the same. */
+  type Folders = { kind: "checking" } | { kind: "ready"; count: number } | { kind: "failed" };
+  let folders: Folders = $state({ kind: "checking" });
+  /** Each read's number: an answer on the folders counts only for the read it follows. */
+  let reads = 0;
   type Closing = { kind: "open" } | { kind: "closing" } | { kind: "closed"; closed: ClosedView } | { kind: "failed"; reason: string };
   let closing: Closing = $state({ kind: "open" });
   let screen: HTMLElement | undefined = $state();
@@ -47,13 +63,16 @@
   let memoReady = false;
 
   function settle(): void {
-    if (view.kind !== "loading" && (task === null || memoReady)) {
+    const drawn = view.kind === "failed" || (view.kind === "ready" && folders.kind !== "checking");
+    if (drawn && (task === null || memoReady)) {
       onsettled?.();
     }
   }
 
   async function read(): Promise<void> {
+    const mine = ++reads;
     view = { kind: "loading" };
+    folders = { kind: "checking" };
     try {
       view = { kind: "ready", daily: await source.read() };
     } catch (error) {
@@ -61,6 +80,23 @@
     }
     await tick();
     settle();
+    if (view.kind === "ready") {
+      void readFolders(mine);
+    }
+  }
+
+  async function readFolders(mine: number): Promise<void> {
+    let answer: Folders;
+    try {
+      answer = { kind: "ready", count: (await loadMachine()).dossier.length };
+    } catch {
+      answer = { kind: "failed" };
+    }
+    if (mine === reads) {
+      folders = answer;
+      await tick();
+      settle();
+    }
   }
 
   $effect(() => {
@@ -92,6 +128,10 @@
 
   function about(number: number): AboutView | null {
     return view.kind === "ready" ? (view.daily.about.find((entry) => entry.number === number) ?? null) : null;
+  }
+
+  function numbers(list: number[]): string {
+    return list.map((number) => `#${number}`).join(", ");
   }
 
   function count(n: number): string {
@@ -194,6 +234,17 @@
   </span>
 {/snippet}
 
+{#snippet closedTasks(list: IssueLinkView[])}
+  <ul class="daily-closed">
+    {#each list as issue (issue.number)}
+      <li data-closed-task={issue.number}>
+        {#if issue.url}<ExternalLink {strings} url={issue.url} text={`#${issue.number}`} mono />{:else}<span class="issue">#{issue.number}</span>{/if}
+        <span class="daily-closed-title" data-raw>{issue.title}</span>
+      </li>
+    {/each}
+  </ul>
+{/snippet}
+
 <div class="screen" data-daily={view.kind} aria-busy={view.kind === "loading"} bind:this={screen}>
   {#if closing.kind === "closed"}
     {@const closed = closing.closed}
@@ -286,9 +337,16 @@
               <h3><span class="project" data-raw>{story.project}</span> <span class="note">{strings.message("daily-story-since", { when: when(story.since) })}</span></h3>
               <ul class="mini">
                 {#if story.closed.length > 0}
+                  {@const others = story.closed.slice(CLOSED_SHOWN)}
                   <li>
                     <span>{strings.message("daily-closed", { n: story.closed.length })}:</span>
-                    {#each story.closed as issue (issue.number)}{#if issue.url}<ExternalLink {strings} url={issue.url} text={`#${issue.number}`} mono />{:else}<span class="issue">#{issue.number}</span>{/if} {/each}
+                    {@render closedTasks(story.closed.slice(0, CLOSED_SHOWN))}
+                    {#if others.length > 0}
+                      <details class="daily-closed-others">
+                        <summary>{strings.message("daily-closed-others", { n: others.length })}</summary>
+                        {@render closedTasks(others)}
+                      </details>
+                    {/if}
                   </li>
                 {/if}
                 {#each story.reports as entry (entry.path)}
@@ -314,6 +372,23 @@
               {#if entry.reason === null}<span>{strings.message("daily-unread-folder")}</span>{:else}<span data-raw>{entry.reason}</span>{/if}
             </p>
           {/each}
+          {#if daily.brief.graph}
+            {@const { cycles, truncated } = daily.brief.graph}
+            <ul class="warnings">
+              {#each cycles as cycle, index (index)}
+                <li>{strings.message("brief-cycle", { reason: numbers(cycle) })}</li>
+              {/each}
+              {#if truncated.length > 0}<li>{strings.message("brief-truncated", { reason: numbers(truncated) })}</li>{/if}
+            </ul>
+          {/if}
+          <p class="daily-folders" role="status" data-folders={folders.kind}>
+            {#if folders.kind === "checking"}
+              {strings.message("daily-warn-checking")}
+            {:else if folders.kind === "failed" || folders.count > 0}
+              {folders.kind === "failed" ? strings.message("daily-warn-unchecked") : strings.message("daily-warn-dossiers", { n: folders.count })}
+              <a href={href("brief")}>{strings.message("daily-to-brief")}</a>
+            {/if}
+          </p>
         </section>
 
         <section class="qgroup daily-queue">

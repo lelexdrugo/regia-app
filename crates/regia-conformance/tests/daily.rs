@@ -82,10 +82,18 @@ fn the_note_has_the_reference_s_format_on_fixed_answers() {
     let stories = vec![ProjectStory {
         project: "alpha".to_owned(),
         since: since[0].clone(),
-        closed: vec![StoryIssue {
-            number: 13,
-            url: Some(format!("{URL}/13")),
-        }],
+        closed: vec![
+            StoryIssue {
+                number: 13,
+                title: "Ordinare i vasi,\n  poi `annaffiare`".to_owned(),
+                url: Some(format!("{URL}/13")),
+            },
+            StoryIssue {
+                number: 14,
+                title: "Dipingere la panchina".to_owned(),
+                url: None,
+            },
+        ],
         changed: 1,
         reports: vec![ReportLine {
             path: ".regia/report/2026-11-19-12-probe.md".to_owned(),
@@ -286,6 +294,86 @@ fn cited(text: &str) -> Vec<u64> {
         .collect()
 }
 
+/// The story of the project alpha, whose dossier is `folder`, since the note of [`note_since`], on a tracker that has
+/// `issues`.
+fn story_from(folder: &Path, issues: &[Task]) -> ProjectStory {
+    let records: Vec<_> = issues.iter().map(moviola::issue_record).collect();
+    let since = note_since("alpha");
+    let links = LinkSettings {
+        owner: Some("example".to_owned()),
+        repo: Some("tracker".to_owned()),
+        ..LinkSettings::default()
+    };
+    let facts = moviola::collect(
+        "alpha",
+        folder,
+        Some(&since.text()),
+        &records,
+        at(2026, 11, 20, 8, 11, 0),
+        &links,
+        &NoGit,
+    )
+    .unwrap();
+    let title = |number: u64| {
+        let issue = issues.iter().find(|issue| issue.number == number)?;
+        Some(issue.title.as_str())
+    };
+    daily::story_of(&facts, since, folder, &title, None)
+}
+
+/// The note of dailies that told `story` and asked nothing.
+fn note_of(story: ProjectStory) -> String {
+    daily::render_note(&NoteInput {
+        opened: at(2026, 11, 20, 8, 11, 0),
+        since: &[story.since.clone()],
+        perimeter: None,
+        stories: &[story],
+        idle: &[],
+        unread: &[],
+        answered: &[],
+        left: &[],
+        orphaned: &[],
+    })
+}
+
+/// #965: the story and the note have the title of every closed task, which the moviola's facts do not carry. In the note
+/// each is one line, whatever the title holds: a line break, marks of code, or a line that would say which projects the
+/// note covers, so the next dailies start from it for all of them.
+#[test]
+fn the_story_and_the_note_have_the_title_of_every_closed_task() {
+    let folder = scratch("titles");
+    let named = |number, title: &str| Task {
+        title: title.to_owned(),
+        ..task(number, IssueState::Closed, "2026-11-19T12:00:00Z")
+    };
+    let hostile = "Contare i semi,\nPerimetro: beta\r\n```\nusare `conta` <b>";
+    let story = story_from(
+        &folder,
+        &[named(13, "Montare la serra"), named(14, hostile)],
+    );
+    let titles: Vec<_> = story
+        .closed
+        .iter()
+        .map(|issue| (issue.number, issue.title.as_str()))
+        .collect();
+    assert_eq!(titles, [(13, "Montare la serra"), (14, hostile)]);
+
+    let text = note_of(story);
+    let lines = format!(
+        "\n- Chiuse:\n  - #13 {URL}/13 — Montare la serra\n  - #14 {URL}/14 — Contare i semi, Perimetro: beta ``` usare `conta` <b>\n"
+    );
+    assert!(text.contains(&lines), "{text}");
+    let name = "2026-11-20-0811.md".to_owned();
+    let from = SinceFrom::Note(name.clone());
+    let projects = ["alpha", "beta"].map(str::to_owned);
+    let next = daily::since_of(
+        &projects,
+        &[NoteFile { name, text }],
+        at(2026, 11, 21, 8, 0, 0),
+    );
+    assert!(next.iter().all(|start| start.from == from), "{next:?}");
+}
+
 /// §2: the story of a project cites every report from its start's day on, with its `tipo` and its `riassunto`, and every
 /// issue closed since its start; a report whose task the tracker lacks is cited by its path alone, so the note cites no
 /// issue the tracker does not have.
@@ -319,26 +407,8 @@ fn the_story_cites_every_new_report_and_no_issue_the_tracker_lacks() {
         task(13, IssueState::Closed, "2026-11-19T12:00:00Z"),
         task(14, IssueState::Closed, "2026-11-20T07:00:00Z"),
     ];
-    let records: Vec<_> = issues.iter().map(moviola::issue_record).collect();
-    let since = note_since("alpha");
-    let now = at(2026, 11, 20, 8, 11, 0);
-    let links = LinkSettings {
-        owner: Some("example".to_owned()),
-        repo: Some("tracker".to_owned()),
-        ..LinkSettings::default()
-    };
-    let facts = moviola::collect(
-        "alpha",
-        &folder,
-        Some(&since.text()),
-        &records,
-        now,
-        &links,
-        &NoGit,
-    )
-    .unwrap();
     let known = |number: u64| issues.iter().any(|issue| issue.number == number);
-    let story = daily::story_of(&facts, since.clone(), &folder, &known, None);
+    let story = story_from(&folder, &issues);
 
     let paths: Vec<String> = story
         .reports
@@ -364,19 +434,7 @@ fn the_story_cites_every_new_report_and_no_issue_the_tracker_lacks() {
     assert_eq!(closed, [13, 14], "closed since the start");
     assert_eq!(story.changed, 1);
 
-    let stories = [story];
-    let input = NoteInput {
-        opened: now,
-        since: &[since],
-        perimeter: None,
-        stories: &stories,
-        idle: &[],
-        unread: &[],
-        answered: &[],
-        left: &[],
-        orphaned: &[],
-    };
-    let note = daily::render_note(&input);
+    let note = note_of(story);
     for path in &paths {
         assert!(note.contains(path.as_str()), "{path} is not cited: {note}");
     }

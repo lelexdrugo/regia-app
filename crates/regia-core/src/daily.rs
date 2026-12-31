@@ -451,10 +451,12 @@ pub fn latest_report(folder: &Path, number: u64) -> Result<Option<ReportLine>, M
     }))
 }
 
-/// An issue the story cites: the tracker gave its number and address.
+/// An issue the story cites: the tracker gave its number, its title and its address.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct StoryIssue {
     pub number: u64,
+    /// As the tracker has it: the note and the view each make one line of it.
+    pub title: String,
     pub url: Option<String>,
 }
 
@@ -491,14 +493,15 @@ impl ProjectStory {
     }
 }
 
-/// The story of one project from its facts (`moviola::collect` from its start, #492): every closed issue, every report
-/// in the facts with its kind and summary, read in the dossier `folder`, and the counts. `known` says whether the
-/// tracker has an issue: a report's task it does not have is cited by the report's path alone.
-pub fn story_of(
+/// The story of one project from its facts (`moviola::collect` from its start, #492): every closed issue with its title,
+/// every report in the facts with its kind and summary, read in the dossier `folder`, and the counts. `title` gives an
+/// issue's title when the tracker has it: the facts carry none, as they keep the prototype's shape (#965), and a report's
+/// task the tracker does not have is cited by the report's path alone.
+pub fn story_of<'a>(
     facts: &Facts,
     since: ProjectSince,
     folder: &Path,
-    known: &dyn Fn(u64) -> bool,
+    title: &dyn Fn(u64) -> Option<&'a str>,
     in_brief: Option<InBrief>,
 ) -> ProjectStory {
     let number = |value: &crate::moviola::pyjson::Json| match value {
@@ -510,8 +513,10 @@ pub fn story_of(
         .closed
         .iter()
         .filter_map(|issue| {
+            let number = number(&issue.number)?;
             Some(StoryIssue {
-                number: number(&issue.number)?,
+                number,
+                title: title(number).unwrap_or_default().to_owned(),
                 url: issue.url.as_str().map(str::to_owned),
             })
         })
@@ -522,7 +527,9 @@ pub fn story_of(
         .map(|report| ReportLine {
             path: report.path.clone(),
             date: report.date.clone(),
-            task: u64::try_from(report.task).ok().filter(|task| known(*task)),
+            task: u64::try_from(report.task)
+                .ok()
+                .filter(|task| title(*task).is_some()),
             kind: report.kind.as_str().map(str::to_owned),
             summary: report_summary(folder, &report.path),
         })
@@ -664,12 +671,16 @@ fn since_line(since: &[ProjectSince]) -> String {
     }
 }
 
-/// A task as a line of the note names it: its number, then its address when there is one.
-fn item_head(item: &QueueItem) -> String {
-    match &item.url {
-        Some(url) => format!("#{} {url}", item.number),
-        None => format!("#{}", item.number),
+/// An issue as a line of the note names it: its number, then its address when there is one.
+fn issue_head(number: u64, url: Option<&str>) -> String {
+    match url {
+        Some(url) => format!("#{number} {url}"),
+        None => format!("#{number}"),
     }
+}
+
+fn item_head(item: &QueueItem) -> String {
+    issue_head(item.number, item.url.as_deref())
 }
 
 fn status_word(status: Status) -> String {
@@ -742,20 +753,21 @@ fn reply_text(reply: &Reply) -> String {
     format!("{answer}; {} {applied}", a.applied)
 }
 
-/// The story's lines of one project (§2).
+/// The story's lines of one project (§2): each closed task on a line of its own, all of them.
 fn story_lines(story: &ProjectStory, out: &mut Vec<String>) {
     let s = &words().story;
     out.push(format!("### {}", story.project));
     if !story.closed.is_empty() {
-        let closed: Vec<String> = story
-            .closed
-            .iter()
-            .map(|issue| match &issue.url {
-                Some(url) => format!("#{} {url}", issue.number),
-                None => format!("#{}", issue.number),
-            })
-            .collect();
-        out.push(format!("- {}: {}", s.closed, closed.join(", ")));
+        out.push(format!("- {}:", s.closed));
+        for issue in &story.closed {
+            let head = issue_head(issue.number, issue.url.as_deref());
+            let title = one_line(&issue.title);
+            out.push(if title.is_empty() {
+                format!("  - {head}")
+            } else {
+                format!("  - {head} — {title}")
+            });
+        }
     }
     for report in &story.reports {
         let mut line = format!("- {}:", s.reports);

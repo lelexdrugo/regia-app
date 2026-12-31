@@ -47,7 +47,7 @@
     catalogFor: (language: LanguageTag) => Catalog;
     product: string;
     load: () => Promise<BriefView>;
-    /** The brief's second phase (#450): the sections of this machine, read after the queue. */
+    /** The brief's second phase (#450): the sections of this machine, read after the queue, and after the dailies' story. */
     loadMachine: () => Promise<MachineSectionsView>;
     /** The memo's commands (#477): the app's, or the harness's fixtures. */
     decisionSource: DecisionSource;
@@ -435,7 +435,7 @@
     {:else if route.section === "brief"}
       <Brief strings={words} load={sources.load} loadMachine={sources.loadMachine} consoleSource={sources.consoleSource} {decisions} task={route.task} fieldsFirst={memoFieldsFirst} stay={open !== null && !open.tour.skipped} onsettled={drawn} />
     {:else if route.section === "daily"}
-      <Daily strings={words} source={sources.dailySource} {decisions} {discussed} task={route.task} onsettled={drawn} />
+      <Daily strings={words} source={sources.dailySource} loadMachine={sources.loadMachine} {decisions} {discussed} task={route.task} onsettled={drawn} />
     {:else if route.section === "moviola"}
       <Moviola
         strings={words}

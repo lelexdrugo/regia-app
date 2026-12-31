@@ -265,8 +265,8 @@ export function sampleOf(language: string, now: number): Sample {
         project: PROJECT,
         since: minute(last),
         closed: [
-          { number: 5, url: null },
-          { number: 6, url: null },
+          { number: 5, title: title(5), url: null },
+          { number: 6, title: title(6), url: null },
         ],
         changed: 3,
         reports: [report(5, "done", 1), report(DECISION, "gate", 1), report(PROPOSAL, "proposal", 0)],

@@ -9,7 +9,6 @@ daily-start = { $n ->
         [one] Answer { $n } question
        *[other] Answer { $n } questions
     }
-daily-only-story = Story only
 daily-story = What happened
 daily-story-empty = No news since last time.
 daily-still = Idle:
@@ -19,9 +18,9 @@ daily-closed = { $n ->
         [one] { $n } task closed
        *[other] { $n } tasks closed
     }
-daily-reports = { $n ->
-        [one] { $n } report
-       *[other] { $n } reports
+daily-closed-others = { $n ->
+        [one] Show the other one
+       *[other] Show the other { $n }
     }
 daily-commits = { $n ->
         [one] { $n } commit
@@ -32,27 +31,19 @@ report-failed = stopped
 report-done = done
 report-proposal = proposal
 daily-per-project = By project
-daily-warnings = Warnings
+# The project folders, after the story (#965): the number is the brief's, which lists them.
 daily-warn-dossiers = { $n ->
-        [one] { $n } dossier to fix.
-       *[other] { $n } dossiers to fix.
+        [one] { $n } project folder to fix.
+       *[other] { $n } project folders to fix.
     }
-daily-warn-off = { $n ->
-        [one] { $n } item off the tracker.
-       *[other] { $n } items off the tracker.
-    }
-daily-questions = One question at a time
+daily-warn-checking = Checking the project folders…
+daily-warn-unchecked = Couldn't check the project folders. The brief tries again when you open it.
 daily-progress = { $done } of { $total } answered
 daily-position = Question { $i } of { $total }
 daily-back-story = Back to the story
-daily-finish = Finish here
 daily-end-title = Dailies closed
 daily-end-sub = Decided: { $n }. Still in the queue: { $left }.
 daily-to-brief = Go to the brief
-daily-end-applied = Applied
-daily-end-none = No answer applied.
-daily-end-left = In the queue for next time
-daily-end-nothing = Nothing: you've emptied the queue.
 daily-end-file = The note
 daily-loading = Reading the story since last time…
 daily-error-lead = The dailies could not be read:

@@ -34,6 +34,11 @@ export const VIEWS = [
   "#/daily?data=demo&close=1",
   "#/daily?data=demo&close=1&sync=no_remote",
   "#/daily?data=demo&close=fail",
+  // The story (#965): twelve tasks closed with long titles, ten of them shown and then all; the check of the project
+  // folders still out, and failed.
+  "#/daily?data=demo&closed=12",
+  "#/daily?data=demo&closed=12&details=open",
+  ...["hold", "error"].map((machine) => `#/daily?data=demo&machine=${machine}`),
   // The moviola: the portfolio in each state, then each project's lanes, one with no milestone, one unknown.
   ...["empty", "error", "loading"].map((data) => `#/moviola?data=${data}`),
   ...["alpha", "beta", "gamma", "viewer", "frame", "nowhere"].map((project) => `#/moviola/${project}?data=demo`),
