@@ -625,9 +625,9 @@ fn on_macos_claude_is_unknown_without_reading_and_codex_reads_its_file() {
     );
 }
 
-/// The credentials follow the prototype's variable, else the service's folder. Codex's folder follows its variable;
-/// Claude's default folder is the home's, as the prototype's (#804 of the dossier), and `CLAUDE_CONFIG_DIR` names
-/// another account, read beside it; the token wake-up reads the default's expiry.
+/// The credentials follow the prototype's variable, else the service's folder. Each folder follows its service's
+/// variable: Claude's main account is the one of `CLAUDE_CONFIG_DIR`, whose expiry the token wake-up reads, and the
+/// home's folder is another account, read beside it (#927 of the dossier).
 #[test]
 fn the_credentials_follow_the_variable_then_the_service_folder() {
     let home = Home::new("folders");
@@ -670,8 +670,8 @@ fn the_credentials_follow_the_variable_then_the_service_folder() {
     assert!(
         probes_by_folder
             .claude_token_expiry()
-            .is_some_and(|expiry| expiry.starts_with("2026-11-11T11:00:00")),
-        "the default folder's expiry"
+            .is_some_and(|expiry| expiry.starts_with("2026-11-11T10:00:00")),
+        "the expiry of the variable's folder"
     );
     let nowhere = Env::from_pairs([("REGIA_CLAUDE_CREDENTIALS", home.dir.join("missing.json"))]);
     let missing = UsageProbes::new(ProbeConsent::Granted, nowhere, endpoints)
@@ -683,6 +683,73 @@ fn the_credentials_follow_the_variable_then_the_service_folder() {
     );
     let wake = WakeOutcome::with_expiry(|| missing.claude_token_expiry(), WakeOutcome::fake);
     assert_eq!(wake.token_expiry_before, None);
+}
+
+/// #927, Acceptance 3: with the sign-in of the variable's folder expired the usage is unknown, and the wake-up, whose
+/// session signs in from that folder, reads that folder's expiry before and after, never the one of the home's. An empty
+/// variable is no variable, for the reading as for the session.
+#[test]
+fn the_wake_up_reads_the_expiry_of_the_folder_its_session_renews() {
+    let home = Home::new("moved-wake-up");
+    let user = home.dir.join("user");
+    let moved = home.dir.join("moved");
+    let sign_in = |folder: &Path, expires_at: i64| {
+        std::fs::create_dir_all(folder).unwrap();
+        std::fs::write(
+            folder.join(".credentials.json"),
+            json!({"claudeAiOauth": {"accessToken": CLAUDE_CANARY, "expiresAt": expires_at * 1000, "subscriptionType": "pro"}}).to_string(),
+        )
+        .unwrap();
+    };
+    sign_in(&user.join(".claude"), NOW - 7 * 24 * 3600);
+    sign_in(&moved, NOW - 60);
+    let home_variable = if cfg!(windows) { "USERPROFILE" } else { "HOME" };
+    let endpoints = Recorded::new();
+    let reader = |variable: &Path| {
+        let env = Env::from_pairs([
+            (home_variable, user.as_os_str()),
+            ("CLAUDE_CONFIG_DIR", variable.as_os_str()),
+            ("REGIA_ORCA_DATI", "".as_ref()),
+        ]);
+        UsageProbes::new(ProbeConsent::Granted, env, endpoints.clone())
+            .with_clock(clock())
+            .on_platform(Platform::Other)
+    };
+    let probes = reader(&moved);
+    let before = probes.claude();
+    assert_eq!(
+        (before.status, before.reason.as_deref()),
+        (
+            UsageStatus::Unknown,
+            Some("token expired: Claude Code renews it, the probe does not")
+        )
+    );
+    assert!(endpoints.calls().is_empty(), "both tokens expired");
+    let outcome = WakeOutcome::with_expiry(
+        || probes.claude_token_expiry(),
+        || {
+            sign_in(&moved, NOW + 8 * 3600);
+            WakeOutcome::fake()
+        },
+    );
+    assert_eq!(
+        (
+            outcome.token_expiry_before.as_deref(),
+            outcome.token_expiry_after.as_deref(),
+            outcome.token_renewed
+        ),
+        (
+            Some("2026-11-11T01:59:00+00:00"),
+            Some("2026-11-11T10:00:00+00:00"),
+            true
+        )
+    );
+    assert_eq!(probes.claude().status, UsageStatus::Ok, "renewed, it reads");
+    assert_eq!(
+        reader(Path::new("")).claude_token_expiry().as_deref(),
+        Some("2026-11-04T02:00:00+00:00"),
+        "an empty variable leaves the home's folder"
+    );
 }
 
 /// Acceptance 4 of #463: after a reading with consent through the cache, no file of the app's
@@ -787,7 +854,7 @@ fn with_the_probes_refused_the_new_folders_stay_unopened() {
             (Some("default"), None),
             (
                 Some("ambiente"),
-                Some("the profile's credentials cannot be read")
+                Some("Claude's credentials cannot be read")
             ),
             (
                 Some("orca"),
