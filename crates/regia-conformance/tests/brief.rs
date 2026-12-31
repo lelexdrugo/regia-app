@@ -1075,10 +1075,13 @@ fn name_folder(answers: &mut Value, from: &Path, to: &Path) {
     }
 }
 
+/// `git` as a test prepares a repo with it: a write, so none of the settings of a read reach it. A clone is one, and with
+/// the download of a read forbidden (#820) a partial one could not fetch even the files it checks out.
 fn git(dir: &Path, args: &[&str]) -> String {
     let pin = regia_exec::Pin::resolve(regia_exec::Program::Git).expect("git");
     let args: Vec<String> = args.iter().map(|arg| (*arg).to_owned()).collect();
     let output = regia_exec::harness::program(&pin, &args, dir)
+        .writing()
         .run()
         .expect("git runs");
     let said = String::from_utf8_lossy(&output.stderr);
