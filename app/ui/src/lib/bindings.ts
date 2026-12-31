@@ -509,7 +509,7 @@ at: string,
  */
 note: string | null, };
 
-export type IssueLinkView = { number: number, url: string | null, };
+export type IssueLinkView = { number: number, title: string, url: string | null, };
 
 export type ReportView = { 
 /**

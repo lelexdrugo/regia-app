@@ -9,7 +9,6 @@ daily-start = { $n ->
         [one] Rispondi a { $n } domanda
        *[other] Rispondi a { $n } domande
     }
-daily-only-story = Solo il racconto
 daily-story = Che cosa è successo
 daily-story-empty = Nessuna novità dall'ultima volta.
 daily-still = Fermi:
@@ -19,9 +18,9 @@ daily-closed = { $n ->
         [one] { $n } task chiuso
        *[other] { $n } task chiusi
     }
-daily-reports = { $n ->
-        [one] { $n } report
-       *[other] { $n } report
+daily-closed-others = { $n ->
+        [one] Mostra l'altro
+       *[other] Mostra gli altri { $n }
     }
 daily-commits = { $n ->
         [one] { $n } commit
@@ -32,27 +31,19 @@ report-failed = interrotto
 report-done = fatto
 report-proposal = proposta
 daily-per-project = Per progetto
-daily-warnings = Avvisi
+# Le cartelle dei progetti, dopo il racconto (#965): il numero è quello del brief, che le elenca.
 daily-warn-dossiers = { $n ->
-        [one] { $n } dossier da sistemare.
-       *[other] { $n } dossier da sistemare.
+        [one] { $n } cartella di progetto da sistemare.
+       *[other] { $n } cartelle dei progetti da sistemare.
     }
-daily-warn-off = { $n ->
-        [one] { $n } voce fuori dal tracker.
-       *[other] { $n } voci fuori dal tracker.
-    }
-daily-questions = Una domanda alla volta
+daily-warn-checking = Sto controllando le cartelle dei progetti…
+daily-warn-unchecked = Impossibile controllare le cartelle dei progetti. Il brief ci riprova quando lo apri.
 daily-progress = { $done } su { $total } risposte
 daily-position = Domanda { $i } di { $total }
 daily-back-story = Torna al racconto
-daily-finish = Chiudi qui
 daily-end-title = Giornalieri chiusi
 daily-end-sub = Decise: { $n }. Restano in coda: { $left }.
 daily-to-brief = Vai al brief
-daily-end-applied = Applicate
-daily-end-none = Nessuna risposta applicata.
-daily-end-left = In coda per la prossima volta
-daily-end-nothing = Niente: hai svuotato la coda.
 daily-end-file = La nota
 daily-loading = Leggo il racconto dall'ultima volta…
 daily-error-lead = Non sono riuscito a leggere i giornalieri:

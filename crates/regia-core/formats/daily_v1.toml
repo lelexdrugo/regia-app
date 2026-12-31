@@ -25,7 +25,8 @@ empty = "Nessuna."
 # The message of the commit of the note alone, after the product's name: `<product>: <commit> YYYY-MM-DD-HHMM`.
 commit = "giornalieri"
 
-# The story's lines in the note, for each project with news (§2), then the idle ones and those not read.
+# The story's lines in the note, for each project with news (§2), then the idle ones and those not read. The closed tasks
+# go under `closed`, one a line: `  - #N <address> — <title>`.
 [story]
 closed = "Chiuse"
 changed = "Cambiate"

@@ -290,8 +290,8 @@ function brief(data: string, params: URLSearchParams, desk: Desk): () => Promise
 let held: (() => void)[] = [];
 
 /**
- * The brief's second phase for the address (#450): the fixture's dossiers and commitments outside the tracker, at
- * once; `machine=hold` waits until the proof calls `window.harnessRelease()`; `machine=error` is the command's
+ * The brief's second phase for the address (#450), which the dailies ask too (#965): the fixture's dossiers and
+ * commitments outside the tracker, at once; `machine=hold` waits until the proof calls `window.harnessRelease()`; `machine=error` is the command's
  * rejection. `unchecked=<cause>,…` adds what a check could not look at (#932), by its cause, `all` for each of them;
  * `why=<why>,…` gives git's entry the places of the reasons the core knows (#954) in place of its own, `all` every one of
  * them and its own; `details=open` opens what the source said. `offtracker=none` leaves the block with no finding.
@@ -570,7 +570,7 @@ let mounts = 0;
 function parts(route: string) {
   const [path = "", query = ""] = route.replace(/^#\/?/, "").split("?");
   const params = new URLSearchParams(query);
-  const fixture = ["data", "lang", "dir", "density", "save", "help", "quota", "sort", "theme", "notes", "list", "text", "confirm", "cause", "login", "update", "memo", "decide", "machine", "phases", "unchecked", "why", "details", "agent", "offtracker", "again", "host", "busy", "principal", "ideafail", "tabs", "inbox", "lines", "levers", "dailies", "programs", "dailiesfile", "github", "refused", "case", "delay", "configured", "tour", "demo", "tourfocus", "ends", "then", "disk", "slow", "endless", "proposal", "reads", "letgo", "controller", "stopped", "task", "link"].map((name) => params.get(name)).join("&");
+  const fixture = ["data", "lang", "dir", "density", "save", "help", "quota", "sort", "theme", "notes", "list", "text", "confirm", "cause", "login", "update", "memo", "decide", "machine", "phases", "unchecked", "why", "details", "agent", "offtracker", "again", "host", "busy", "principal", "ideafail", "tabs", "inbox", "lines", "levers", "dailies", "programs", "dailiesfile", "github", "refused", "case", "delay", "configured", "tour", "demo", "tourfocus", "ends", "then", "disk", "slow", "endless", "proposal", "reads", "letgo", "controller", "stopped", "task", "link", "closed"].map((name) => params.get(name)).join("&");
   return { view: path.split("/")[0] ?? "", query, params, fixture };
 }
 
@@ -707,9 +707,10 @@ async function show(): Promise<void> {
       await tick();
       drawn();
     }
-    // A brief whose second phase waits has drawn once its queue is in, or after two seconds without it (#450).
-    if (view === "brief" && params.get("machine") === "hold") {
-      const queued = () => (document.querySelector<HTMLElement>("[data-brief]")?.dataset["brief"] ?? "loading") !== "loading";
+    // A brief whose second phase waits has drawn once its queue is in, or after two seconds without it (#450), and so have
+    // the dailies, once their story is (#965).
+    if ((view === "brief" || view === "daily") && params.get("machine") === "hold") {
+      const queued = () => (document.querySelector<HTMLElement>(`[data-${view}]`)?.dataset[view] ?? "loading") !== "loading";
       for (let waited = 0; !queued() && waited < 2000; waited += 20) {
         await new Promise((resolve) => setTimeout(resolve, 20));
       }

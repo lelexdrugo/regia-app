@@ -790,7 +790,60 @@ h1 {
   vertical-align: bottom;
 }
 
+/* The tasks closed in the dailies' story (#965): each its number, then its title, which wraps under itself. What is said of
+   a link that did not open goes under both. */
+.daily-closed {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.mini .daily-closed li {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  align-items: baseline;
+  gap: 0 8px;
+  padding: 1px 0;
+  border-bottom: 0;
+}
+
+.daily-closed-title {
+  overflow-wrap: anywhere;
+}
+
+.daily-closed .link-note {
+  grid-column: 1 / -1;
+  order: 1;
+}
+
+.daily-closed-others summary {
+  padding: 3px 0;
+}
+
+/* What the brief warns of, after the story (#965). The line of the project folders keeps its height with nothing to say: the
+   queue under it does not move when the check answers. */
+.daily-story > .warnings {
+  margin-top: 6px;
+}
+
+.daily-folders {
+  min-height: var(--lh-body);
+  margin: 0;
+  padding: 0 8px;
+  color: var(--negative);
+}
+
+.daily-folders:is([data-folders="checking"], [data-folders="failed"]) {
+  color: var(--muted);
+}
+
+.daily-folders a {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
 /* What the source said, in a program's own words (#954): there for who asks, closed until then. */
+.daily-closed-others summary,
 .unchecked-details summary {
   width: fit-content;
   color: var(--muted);

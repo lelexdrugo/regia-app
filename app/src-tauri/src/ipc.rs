@@ -1214,11 +1214,12 @@ mod daily_views {
         pub note: Option<String>,
     }
 
-    /// An issue the story cites: its number, and its address when the tracker gave one.
+    /// An issue the story cites: its number, its title on one line, and its address when the tracker gave one.
     #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
     #[cfg_attr(test, derive(ts_rs::TS))]
     pub struct IssueLinkView {
         pub number: u64,
+        pub title: String,
         pub url: Option<String>,
     }
 
@@ -1343,6 +1344,7 @@ mod daily_views {
                 .iter()
                 .map(|issue| IssueLinkView {
                     number: issue.number,
+                    title: line(&issue.title),
                     url: issue.url.as_deref().map(address),
                 })
                 .collect(),
@@ -1726,6 +1728,15 @@ pub(crate) mod tests {
             .map(|about| about.url.as_deref())
             .collect();
         assert!(!about.is_empty() && about.iter().all(|url| *url == Some(long.as_str())));
+    }
+
+    /// #965: so does the title of a closed task, in the dailies' story, its marks of code and its markup left as text.
+    #[test]
+    fn a_closed_task_s_title_reaches_the_webview_on_one_line() {
+        let read =
+            crate::daily::tests::read_with_addresses("https://github.com/example/a/issues/12");
+        let closed = &DailyView::from(&read).stories[0].closed[0];
+        assert_eq!(closed.title, "Sow `beans` early‹U+202E› <b>not</b> late");
     }
 
     #[test]

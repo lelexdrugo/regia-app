@@ -72,7 +72,8 @@ pub(crate) fn read(now: Timestamp) -> DailyRead {
     }
 }
 
-/// The dailies of [`read`], with a story, where the address of every issue is `url` (#820).
+/// The dailies of [`read`], with a story, where the address of every issue is `url` (#820) and the task closed has a title
+/// on two lines, with marks of code, markup and a character that hides (#965).
 pub(crate) fn read_with_addresses(url: &str) -> DailyRead {
     let mut read = read(opened());
     for item in read.items.values_mut() {
@@ -87,6 +88,7 @@ pub(crate) fn read_with_addresses(url: &str) -> DailyRead {
         },
         closed: vec![StoryIssue {
             number: 12,
+            title: "Sow `beans` early\u{202E}\n<b>not</b> late".to_owned(),
             url: Some(url.to_owned()),
         }],
         changed: 0,
