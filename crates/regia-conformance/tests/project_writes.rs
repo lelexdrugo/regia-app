@@ -41,8 +41,8 @@ use regia_conformance::in_threads::in_threads;
 use regia_conformance::{
     Case, CliRun, FIXTURE_NOW, Recorded, fixed_now_driver, fixture_for_python, fixture_for_rust,
     fixtures_root, json_diff, lf, log_var, place_args, prepare_case_state, prepare_dossier,
-    prepare_state_dir, regia_binary, run_case_on_dossier, translate_python, unplace_json,
-    unplace_text, writes_log, writes_of_run, written_files,
+    prepare_state_dir, read_json, regia_binary, run_case_on_dossier, translate_python,
+    unplace_json, unplace_text, writes_log, writes_of_run, written_files,
 };
 use regia_core::{base_labels, scaffold_root_files};
 use regia_exec::{Pin, Program, python};
@@ -515,6 +515,56 @@ fn a_dossier_s_repo_is_only_ever_private() {
         private_only(&public).is_err(),
         "a public repo must fail the check"
     );
+}
+
+/// The repo of the dossier is made, then given its topic. A topic that `gh` refuses is a warning and nothing more:
+/// stopping there would leave a repo with no Objective, and the same command run again would find the repo there
+/// already. No recorded case has a `repo edit` that fails, so the answer is added to a copy of one: the fake `gh`
+/// fails a subcommand whose answer is not a text.
+#[test]
+fn a_topic_that_cannot_be_added_warns_and_the_objective_is_still_written() {
+    let recorded = Case::named("project-new-repo");
+    let dir = prepare_state_dir("topic-refused-case");
+    for entry in fs::read_dir(&recorded.dir).unwrap() {
+        let path = entry.unwrap().path();
+        fs::copy(&path, dir.join(path.file_name().unwrap())).unwrap();
+    }
+    let path = dir.join("responses.json");
+    let mut responses: Value = read_json(&path);
+    responses["cli"]["repo edit"] = json!([]);
+    fs::write(&path, responses.to_string()).unwrap();
+    let case = Case {
+        dir,
+        ..recorded.clone()
+    };
+    let run = native("topic-refused", &case);
+    assert_eq!(run.exit, Some(0), "{}", run.stderr);
+    let warning = Catalog::new(Language::It).message_with(
+        "project-new-topic-not-added",
+        "repo",
+        "example/gamma-dossier",
+    );
+    assert!(run.stderr.contains(&warning), "no warning: {}", run.stderr);
+    // The run makes the writes of the recording, in its order: the refused topic takes none of the later ones away.
+    let subcommands = |writes: &[Value]| -> Vec<String> {
+        let words = |write: &Value| format!("{} {}", write["argv"][0], write["argv"][1]);
+        writes.iter().map(words).collect()
+    };
+    let written = raw_writes(&run);
+    assert_eq!(subcommands(&written), subcommands(&recorded.writes()));
+    let at = |subcommand: [&str; 2]| {
+        written
+            .iter()
+            .position(|write| {
+                write["argv"][0] == subcommand[0] && write["argv"][1] == subcommand[1]
+            })
+            .unwrap_or_else(|| panic!("no `{subcommand:?}` in {written:?}"))
+    };
+    assert!(at(["repo", "create"]) < at(["issue", "create"]));
+    let objective = written[at(["issue", "create"])]["stdin"]
+        .as_str()
+        .unwrap_or_default();
+    assert!(objective.contains("An objective."), "{objective}");
 }
 
 /// #452, T3: `setup` in English creates the five labels with the names and descriptions of the English catalog, the
