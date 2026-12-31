@@ -83,14 +83,20 @@ fn an_identity_written_from_a_folder_with_no_repo_fails_and_changes_nothing() {
 }
 
 #[test]
-fn an_add_and_a_commit_from_a_folder_with_no_repo_fail_and_change_nothing() {
-    let (outer, inner) = repo_with_a_folder("commit");
+fn an_add_from_a_folder_with_no_repo_fails_and_stages_nothing() {
+    let (outer, inner) = repo_with_a_folder("add");
     fs::write(inner.join("note.txt"), "a note\n").expect("a file");
-    let head = done(&outer, &["rev-parse", "HEAD"]);
 
     let (added, _) = git(&inner, &["add", "--", "note.txt"]);
     assert!(!added, "git add found a repo");
     assert_eq!(done(&outer, &["diff", "--cached", "--name-only"]), "");
+    let _ = fs::remove_dir_all(outer.parent().expect("the root"));
+}
+
+#[test]
+fn a_commit_from_a_folder_with_no_repo_fails_and_makes_none() {
+    let (outer, inner) = repo_with_a_folder("commit");
+    let head = done(&outer, &["rev-parse", "HEAD"]);
 
     // `--allow-empty`, so that a commit that reaches the repo succeeds with nothing staged.
     let (committed, _) = git(&inner, &["commit", "-q", "--allow-empty", "-m", "second"]);
