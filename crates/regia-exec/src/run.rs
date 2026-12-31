@@ -95,9 +95,12 @@ const GIT: &[(&str, &str)] = &[("GIT_TERMINAL_PROMPT", "0"), ("GCM_INTERACTIVE",
 
 /// Set for the `git` calls that read, and for those only (rule 8, and the prototype's `_git`): no
 /// optional lock, literal pathspecs and no fsmonitor. `GIT_CONFIG_*` turns fsmonitor off without a `-c`
-/// in argv. A write ([`Launch::writing`]) does not get them, because they would reach the user's hooks
-/// and every `git` a hook starts: a hook with a glob would change its meaning.
+/// in argv. And no download (#819/V4): in a partial clone git fetches by itself an object that is missing,
+/// in the middle of a read, and a read here is local; it fails instead. A write ([`Launch::writing`]) does
+/// not get them, because they would reach the user's hooks and every `git` a hook starts: a hook with a
+/// glob would change its meaning.
 const GIT_READS: &[(&str, &str)] = &[
+    ("GIT_NO_LAZY_FETCH", "1"),
     ("GIT_OPTIONAL_LOCKS", "0"),
     ("GIT_LITERAL_PATHSPECS", "1"),
     ("GIT_CONFIG_COUNT", "1"),
@@ -293,8 +296,8 @@ impl Launch {
     }
 
     /// A `git` call that writes: fetch, merge, add, commit, push (`WRITES` of `regia-git`). It does not
-    /// get the settings of a read (no optional lock, no literal pathspecs, no fsmonitor off), which would
-    /// reach the user's hooks. Without it a call is a read. No other program reads it.
+    /// get the settings of a read (no optional lock, no literal pathspecs, no fsmonitor off, no download
+    /// forbidden), which would reach the user's hooks. Without it a call is a read. No other program reads it.
     #[must_use]
     pub fn writing(mut self) -> Self {
         self.writes = true;
@@ -872,6 +875,7 @@ mod tests {
             names(&launch.environment(Program::Git))
         };
         let settings = [
+            "GIT_NO_LAZY_FETCH",
             "GIT_OPTIONAL_LOCKS",
             "GIT_LITERAL_PATHSPECS",
             "GIT_CONFIG_COUNT",

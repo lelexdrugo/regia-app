@@ -229,8 +229,8 @@ pub mod gh {
 }
 
 /// Read-only `git`. The environment of a read of [`Program::Git`](crate::Program::Git) adds no prompt, no
-/// optional lock, literal pathspecs and no fsmonitor, without a `-c` in argv; a write does not get the
-/// last three ([`Launch::writing`](crate::Launch::writing)).
+/// download in a partial clone, no optional lock, literal pathspecs and no fsmonitor, without a `-c` in argv;
+/// a write gets only the first ([`Launch::writing`](crate::Launch::writing)).
 pub mod git {
     use crate::{Args, DossierPath, GitRef};
 
