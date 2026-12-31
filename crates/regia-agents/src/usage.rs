@@ -211,7 +211,7 @@ impl UsageProbes {
 
     /// Claude's windows from every account in use (#804 of the dossier): the home's folder, the folder of
     /// `CLAUDE_CONFIG_DIR` and the profiles of the launch surface with credentials, one reading per account and the
-    /// same organization once, never renewing a token. The main account ([`claude_main`]) must read; another one with no
+    /// same organization once, never renewing a token. The main account ([`main_folder`]) must read; another one with no
     /// credentials is skipped, and with an expired token is not in use. Each window is the worst account's; an account
     /// in use that cannot be read makes the windows unknown, and the reason names it.
     #[must_use]
@@ -224,9 +224,10 @@ impl UsageProbes {
             return ProviderUsage::unknown(provider, None, MACOS_CLAUDE, None);
         }
         let now = self.clock.now();
-        let (main, _) = claude_main(&granted.env);
+        let folders = claude_folders(&granted.env);
+        let main = main_folder(&folders).map_or(AccountOrigin::Default, |folder| folder.origin);
         let mut groups: Vec<Vec<Entry>> = Vec::new();
-        for (index, folder) in claude_folders(&granted.env).iter().enumerate() {
+        for (index, folder) in folders.iter().enumerate() {
             let Some(entry) = claude_entry(folder, main, index, now) else {
                 continue;
             };
@@ -407,7 +408,7 @@ impl UsageProbes {
     }
 
     /// When Claude's sign-in token expires, local time to the second: `expiresAt` alone, never the
-    /// token, of the main folder ([`claude_main`]), the account whose expired token makes the budget unknown (#804, D3)
+    /// token, of the main folder ([`main_folder`]), the account whose expired token makes the budget unknown (#804, D3)
     /// and the one the wake-up's session signs in with. The token wake-up compares it before and after (#190 of the
     /// dossier). `None` without consent, on macOS, or when it cannot be read.
     #[must_use]
@@ -416,8 +417,8 @@ impl UsageProbes {
             .granted
             .as_ref()
             .filter(|granted| granted.platform.probes_read_claude())?;
-        let (_, credentials) = claude_main(&granted.env);
-        let doc = read_json(credentials, "Claude").ok()?;
+        let folders = claude_folders(&granted.env);
+        let doc = read_json(main_folder(&folders)?.credentials.clone(), "Claude").ok()?;
         let ms = doc
             .get("claudeAiOauth")?
             .as_object()?
@@ -584,7 +585,7 @@ impl UsageProbes {
 
 /// Where a service's credentials are: the prototype's variable, else the file in the service's folder. Codex's
 /// folder follows its own variable (`CODEX_HOME`) and then the home. Claude's here is the home's, whatever
-/// `CLAUDE_CONFIG_DIR` says: which of the two is the main one is [`claude_main`]'s to say.
+/// `CLAUDE_CONFIG_DIR` says: which of the two is the main one is [`main_folder`]'s to say.
 fn credentials(env: &Env, service: ServiceId) -> Option<PathBuf> {
     let agent = AgentService::known(service);
     match service {
@@ -601,24 +602,6 @@ fn credentials(env: &Env, service: ServiceId) -> Option<PathBuf> {
             .map(PathBuf::from)
             .or_else(|| agent.credentials_file(env)),
     }
-}
-
-/// Claude's main account, as the origin of its folder and its credentials file: the one that the product's sessions and
-/// the token wake-up sign in with, since both pass `CLAUDE_CONFIG_DIR` on. It is that variable's folder when it is set
-/// and names another folder than the home's, otherwise the home's; with the prototype's variable of the credentials
-/// (the tests) it is that file. The prototype's is always the home's: a difference on purpose (#927 of the dossier).
-fn claude_main(env: &Env) -> (AccountOrigin, Option<PathBuf>) {
-    let service = AgentService::known(ServiceId::Claude);
-    let home = credentials(env, ServiceId::Claude);
-    if env.get(&prototype_env_var("CLAUDE_CREDENTIALS")).is_none()
-        && let Some(folder) = env.get(service.home_env())
-    {
-        let moved = PathBuf::from(folder).join(service.credentials_name());
-        if home.as_deref().map(same_file) != Some(same_file(&moved)) {
-            return (AccountOrigin::Environment, Some(moved));
-        }
-    }
-    (AccountOrigin::Default, home)
 }
 
 /// A folder of Claude Code's to read: where its credentials are, where its account's identity may be, and where it
@@ -687,6 +670,17 @@ fn claude_folders(env: &Env) -> Vec<ClaudeFolder> {
     folders
 }
 
+/// The folder of Claude's main account: the one the product's sessions and the token wake-up sign in with, since both
+/// pass `CLAUDE_CONFIG_DIR` on. It is that variable's when it is among the `folders`, that is when it is set and names
+/// another folder than the home's, and the home's otherwise. The prototype's is always the home's: a difference on
+/// purpose (#927 of the dossier).
+fn main_folder(folders: &[ClaudeFolder]) -> Option<&ClaudeFolder> {
+    folders
+        .iter()
+        .find(|folder| folder.origin == AccountOrigin::Environment)
+        .or_else(|| folders.first())
+}
+
 /// One key for a file reached two ways, the prototype's `_norma`: the absolute path with its links resolved as far as
 /// it exists, without case on Windows.
 fn same_file(path: &Path) -> String {
@@ -747,7 +741,7 @@ impl Entry {
 }
 
 /// A folder read locally. `None` for a folder other than the `main` one that has no credentials, or no token: it is
-/// skipped. A folder whose credentials do not read gives its failure; the main one's says why.
+/// skipped. A folder whose credentials do not read, or cannot be looked for, gives its failure; the main one's says why.
 fn claude_entry(
     folder: &ClaudeFolder,
     main: AccountOrigin,
@@ -776,12 +770,18 @@ fn claude_entry(
         });
         Some(entry)
     };
-    let Some(path) = folder.credentials.as_ref().filter(|path| path.is_file()) else {
-        return fail(
-            entry,
-            "Claude's credentials were not found".to_owned(),
-            true,
-        );
+    let looked = folder
+        .credentials
+        .as_ref()
+        .map(|path| (path, std::fs::metadata(path)));
+    let path = match looked {
+        Some((path, Ok(found))) if found.is_file() => path,
+        looked => {
+            // Not there, unless the system would not say: then someone may be signed in.
+            let absent = !matches!(&looked, Some((_, Err(error))) if !is_absent(error));
+            let reason = "Claude's credentials were not found".to_owned();
+            return fail(entry, reason, absent);
+        }
     };
     let doc = match read_json(Some(path.clone()), "Claude") {
         Ok(doc) => doc,
@@ -806,6 +806,12 @@ fn claude_entry(
             .is_some_and(|ms| ms / 1000.0 <= now.unix_secs_f64()),
         ..entry
     })
+}
+
+/// Whether the failure to look for a file says that it is not there.
+fn is_absent(error: &std::io::Error) -> bool {
+    use std::io::ErrorKind::{NotADirectory, NotFound};
+    matches!(error.kind(), NotFound | NotADirectory)
 }
 
 /// The fields of the signed-in account that the probes read: nothing else of it is kept, a name or an address never.
