@@ -203,7 +203,7 @@ brief-unchecked-git-not-a-repo = { $n ->
        *[other] The reason: these projects' folders aren't Git repositories, so Git keeps no history of their files. For each one: if it used to be a repository, restore it from its online copy; if it never was, open a terminal in the folder and type “git init”, and the files stay as they are. Then press Retry.
     }
 brief-unchecked-git-remote-silent = { $n ->
-        [one] The reason: this computer has only part of this project's history. Git asked its online repository for the rest and didn't get it. Check your connection, and that you can still open that repository, then press Retry.
-       *[other] The reason: this computer has only part of these projects' history. Git asked their online repositories for the rest and didn't get it. Check your connection, and that you can still open those repositories, then press Retry.
+        [one] The reason: this computer has only part of this project's history, and the app doesn't download the rest by itself. Open a terminal in the folder and type “git fetch --refetch --no-filter”: Git downloads what's missing from the online repository, and the files stay as they are. Then press Retry.
+       *[other] The reason: this computer has only part of these projects' history, and the app doesn't download the rest by itself. For each one, open a terminal in its folder and type “git fetch --refetch --no-filter”: Git downloads what's missing from the online repository, and the files stay as they are. Then press Retry.
     }
 brief-unchecked-details = Technical details

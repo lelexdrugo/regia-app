@@ -198,7 +198,7 @@ brief-unchecked-git-not-a-repo = { $n ->
        *[other] Il motivo: le cartelle di questi progetti non sono repository Git, quindi Git non tiene la cronologia dei loro file. Per ciascuna: se lo era, ripristinala dalla sua copia online; se non lo è mai stata, apri un terminale nella cartella e scrivi «git init», e i file restano come sono. Poi premi Riprova.
     }
 brief-unchecked-git-remote-silent = { $n ->
-        [one] Il motivo: su questo computer c'è solo una parte della cronologia di questo progetto. Git ha chiesto il resto al suo repository online e non l'ha avuto. Controlla la connessione, e di poter ancora aprire quel repository, poi premi Riprova.
-       *[other] Il motivo: su questo computer c'è solo una parte della cronologia di questi progetti. Git ha chiesto il resto ai loro repository online e non l'ha avuto. Controlla la connessione, e di poter ancora aprire quei repository, poi premi Riprova.
+        [one] Il motivo: su questo computer c'è solo una parte della cronologia di questo progetto, e l'app non scarica il resto da sola. Apri un terminale nella cartella e scrivi «git fetch --refetch --no-filter»: Git scarica ciò che manca dal repository online, e i file restano come sono. Poi premi Riprova.
+       *[other] Il motivo: su questo computer c'è solo una parte della cronologia di questi progetti, e l'app non scarica il resto da sola. Per ciascuno, apri un terminale nella sua cartella e scrivi «git fetch --refetch --no-filter»: Git scarica ciò che manca dal repository online, e i file restano come sono. Poi premi Riprova.
     }
 brief-unchecked-details = Dettagli tecnici
