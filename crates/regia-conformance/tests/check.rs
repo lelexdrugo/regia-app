@@ -20,9 +20,9 @@ use std::path::Path;
 
 use jiff::{SignedDuration, Timestamp};
 use regia_conformance::{
-    Case, CliRun, FIXTURE_NOW, Recorded, bin_dir, fixture_for_rust, json_diff, lf, place_args,
-    place_fake, placed_responses, prepare_case_state, prepare_dossier, read_json, regia_binary,
-    run_case_on_dossier, translate_python, unplace_json, unplace_text,
+    Case, CliRun, FIXTURE_NOW, Recorded, fixture_for_rust, json_diff, lf, place_args, place_fake,
+    placed_responses, prepare_case_state, prepare_dossier, read_json, regia_binary,
+    run_case_on_dossier, state_dir, translate_python, unplace_json, unplace_text,
 };
 use regia_core::checks;
 use regia_exec::Program;
@@ -366,9 +366,7 @@ const FAKE_ORCA: &str = env!("CARGO_BIN_EXE_fake-orca");
 fn renamed(name: &str, label: &str, beta: bool) -> Case {
     let case = Case::named(name);
     let project = checks::out_of_scope_project();
-    let dir = bin_dir()
-        .join("conformance-state")
-        .join(format!("{label}-case"));
+    let dir = state_dir(&format!("{label}-case"));
     if dir.exists() {
         fs::remove_dir_all(&dir).unwrap();
     }

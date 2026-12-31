@@ -9,7 +9,7 @@ use regia_conformance::{
     Case, SYNTHETIC_URLS, app_config_dir, bin_dir, fake_gh_for_run, fixture_for_rust, foreign_urls,
     foreign_urls_in_tree, json_diff, place_fake, placed_responses, prepare_case_state,
     prepare_dossier, prepare_state_dir, project_query, read_json, regia_binary, run_case,
-    run_case_on_dossier, run_rust, take_not_ported, translate_python, unplace_json,
+    run_case_on_dossier, run_rust, state_dir, take_not_ported, translate_python, unplace_json,
 };
 use regia_identity::{env_var, prototype_env_var};
 use serde_json::{Value, json};
@@ -916,9 +916,7 @@ fn second_phase_in_this_process() {
 fn every_check(label: &str) -> Case {
     let case = Case::named("full");
     let project = regia_core::checks::out_of_scope_project();
-    let dir = bin_dir()
-        .join("conformance-state")
-        .join(format!("{label}-case"));
+    let dir = state_dir(&format!("{label}-case"));
     if dir.exists() {
         fs::remove_dir_all(&dir).unwrap();
     }

@@ -21,7 +21,7 @@ use regia_core::{
     IssueState, RawIssue, Tracker, TrackerBinding, TrackerConfigV1, TrackerError, base_labels,
     status_option_names,
 };
-use regia_exec::{Args, Pin, Program, Text, python};
+use regia_exec::{Pin, Program, python};
 use regia_facade::PROTOTYPE_LIMITS;
 use regia_identity::prototype_env_var;
 use regia_runtime::{project_links, project_remote, registry_projects};
@@ -50,13 +50,13 @@ fn recorded(name: &str) -> Option<String> {
 }
 
 fn git(dir: &Path, words: &[&'static str], values: &[&str]) {
-    let args = words.iter().fold(Args::new(), |args, word| args.word(word));
-    let args = values
+    let pin = Pin::resolve(Program::Git).expect("git");
+    let args: Vec<String> = words
         .iter()
-        .fold(args, |args, value| args.value(&Text::parse(value).unwrap()));
-    let output = Pin::resolve(Program::Git)
-        .expect("git")
-        .launch(args, dir)
+        .chain(values)
+        .map(|arg| (*arg).to_owned())
+        .collect();
+    let output = regia_exec::harness::program(&pin, &args, dir)
         .run()
         .expect("git runs");
     assert!(

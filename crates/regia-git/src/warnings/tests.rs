@@ -51,6 +51,11 @@ fn git_or_none(dir: &Path, words: &[&'static str], values: &[&str]) -> Option<St
     let output = Pin::resolve(Program::Git)
         .expect("git")
         .launch(args, dir)
+        // Never above `dir`: from a repo that is missing, git would write in the one around the build (#1000).
+        .env(
+            "GIT_CEILING_DIRECTORIES",
+            dir.parent().expect("a folder above"),
+        )
         .run()
         .expect("git runs");
     output.status.success().then(|| {
