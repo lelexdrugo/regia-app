@@ -813,6 +813,24 @@ fn every_answer_is_in_one_note_and_in_no_other() {
     assert!(told_by_a_later_note > 150, "{told_by_a_later_note}");
 }
 
+/// #966: a Proposal approved, reproposed and approved again. The first answer is in no note, as a chat's note came between;
+/// the second has its row, which stays its own: the next note does not tell it again in the first one's place.
+#[test]
+fn an_answer_in_no_note_does_not_take_another_s_row() {
+    let mut review = Review::new("another-s-row");
+    review.has(4, Some("alpha"), Status::Proposal, &[]);
+    let hour = |h, mi| at(2026, 11, 10, h, mi, 0);
+    let approved = |at| answer(4, at, Choice::Approve, None);
+    let answers = [approved(hour(8, 30)), approved(hour(9, 40))];
+    review.keep("2026-11-10-0900.md", "# Giornalieri 2026-11-10 09:00 UTC\n");
+    let first = closing(&review.open(hour(9, 30)), &answers, &[], &[]);
+    let row = format!("- #4 {URL}/4 — Task 4 → Approva; applicato: stato Approvato");
+    assert_eq!(rows(&first.text, "## Domande"), [row]);
+    review.keep(&first.name, &first.text);
+    let next = closing(&review.open(hour(10, 0)), &answers, &[], &[]);
+    assert_eq!(rows(&next.text, "## Domande"), ["- #4"; 0], "{}", next.text);
+}
+
 #[cfg(windows)]
 const NULL_DEVICE: &str = "nul";
 #[cfg(not(windows))]
