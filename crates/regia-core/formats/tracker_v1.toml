@@ -154,12 +154,13 @@ irreversible_true = ["true", "sì", "si", "yes"]
 discarded = "Il task si scarta: il lavoro non si fa."
 
 # The proposal of a product's repo (#697): the issue and the memo that `product propose` writes. `marker` opens the hidden
-# line `<!-- <marker> <repo_key>=<owner>/<name> -->` of both, by which `product propose` finds the proposal that is open
+# line `<!-- <marker> <project_key>=<id> <repo_key>=<owner>/<name> -->` of both, by which `product propose` finds the proposal that is open
 # and `product create` knows the memo it may answer to. `spec` is the first block of the issue's body, with the project's
 # id for `project_placeholder`. `consultation` opens a comment that carries no decision, whoever signs it, as the
 # precheck reads it (`regia-controller/formats/precheck_v1.toml`, `[answers]`).
 [product]
 marker = "regia:prodotto"
+project_key = "progetto"
 repo_key = "repo"
 consultation = "Consultazione:"
 project_placeholder = "{project}"

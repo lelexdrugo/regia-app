@@ -52,6 +52,12 @@ pub enum ProductError {
     NoIssue(u64),
     #[error("#{0} has no proposal")]
     NoProposal(u64),
+    /// Its project or its repo is not the one the memo asked for: it was moved, or edited.
+    #[error("the proposal of #{0} changed")]
+    Changed(u64),
+    /// It has no status in the Project: `propose` did not finish it, or its status cannot be read.
+    #[error("#{0} has no status")]
+    NoStatus(u64),
     #[error("#{number}: {why:?}")]
     NoName { number: u64, why: NoName },
     #[error("#{0} is closed")]
@@ -104,6 +110,12 @@ impl ProductError {
             }
             ProductError::NoProposal(number) => {
                 say("product-no-proposal", &[("number", &number_of(number))])
+            }
+            ProductError::Changed(number) => {
+                say("product-changed", &[("number", &number_of(number))])
+            }
+            ProductError::NoStatus(number) => {
+                say("product-no-status", &[("number", &number_of(number))])
             }
             ProductError::Closed(number) => {
                 say("product-closed", &[("number", &number_of(number))])
@@ -216,6 +228,7 @@ fn memo_of(catalog: &Catalog, project: &str, repo: &str, objective: &str) -> Str
         )
     };
     product::memo(
+        project,
         repo,
         &ProposalWords {
             question: &say("product-memo-question"),
@@ -291,8 +304,8 @@ pub fn propose(
     let open = issues.iter().find_map(|issue| {
         let of_the_project =
             !issue.task.objective && issue.task.project.as_deref() == Some(project);
-        let repo = product::proposed_repo(&issue.body).filter(|_| of_the_project)?;
-        Some((issue, repo))
+        let marked = product::marked(&issue.body).filter(|_| of_the_project)?;
+        (marked.project == project).then_some((issue, marked.repo))
     });
     if let Some((issue, repo)) = open {
         let number = issue.task.number;
@@ -302,8 +315,14 @@ pub fn propose(
             .comments(number)?
             .ok_or(ProductError::NoIssue(number))?;
         let asked = last_memo(comments.iter().map(|comment| comment.body.as_str())).is_some();
-        // With its memo and a status, whatever the status, the proposal is the owner's to answer, or answered.
-        if asked && issue.placed {
+        // Once it has its memo, any status but the first is the owner's doing, or the answer's. The first can be the
+        // Project's own, which gives it to an issue that enters it.
+        let raw = reads
+            .issue(number)
+            .map_err(ProductError::Refused)?
+            .ok_or(ProductError::NoIssue(number))?;
+        let status = on.binding.resolve(raw)?.status;
+        if asked && !matches!(status, None | Some(Status::Inbox)) {
             return Ok(Proposed {
                 number,
                 repo,
@@ -475,6 +494,7 @@ pub fn create(
         .issue(number)
         .map_err(ProductError::Refused)?
         .ok_or(ProductError::NoIssue(number))?;
+    let asked = product::marked(&raw.body);
     let task = on.binding.resolve(raw)?;
     let project = task
         .project
@@ -486,6 +506,14 @@ pub fn create(
         .comments(number)?
         .ok_or(ProductError::NoIssue(number))?;
     let (proposal, answer) = product::answer(&comments).ok_or(ProductError::NoProposal(number))?;
+    // The issue and its memo say the same repo and the same project, and the issue is still of that project: the owner's
+    // letter is an answer to what they read, not to what it became.
+    let same = asked.is_some_and(|asked| {
+        asked.repo == proposal.repo && asked.project == proposal.project && asked.project == project
+    });
+    if !same {
+        return Err(ProductError::Changed(number));
+    }
     // The proposal names the owner it was made for: with another configuration it is not this tracker's to carry out.
     if product::own_repo(&proposal.repo, owner).as_deref() != Some(proposal.repo.as_str()) {
         return Err(ProductError::NotOwn {
@@ -500,6 +528,9 @@ pub fn create(
     } else {
         answer
     };
+    if task.status.is_none() && !discarded {
+        return Err(ProductError::NoStatus(number));
+    }
     let chosen = product::chosen_name(&proposal, &answer, given.as_deref().map(name_of))
         .map_err(|why| ProductError::NoName { number, why })?;
     let repo = own(&chosen, owner)?;
@@ -534,21 +565,45 @@ pub fn create(
         on.tracker
             .create_private_repo(&repo, &truncated(&description, REPO_DESCRIPTION))?;
     }
-    if let Some(body) = &registered.body {
-        on.tracker
-            .edit_body(objective.task.number, body)
-            .map_err(|error| ProductError::NotRegistered {
+    let write = registered.body.is_some();
+    let registered = if write {
+        add_to_the_registry(on, reads, objective.task.number, &repo).map_err(|reason| {
+            ProductError::NotRegistered {
                 repo: repo.clone(),
-                reason: error.to_string(),
-            })?;
-    }
+                reason,
+            }
+        })?
+    } else {
+        registered
+    };
     Ok(Created {
         objective: objective.task.number,
         created: found.is_none(),
-        registered: registered.body.is_some(),
+        registered: write,
         products: registered.products,
         folder: Registry::parse(&objective.body).folder().map(str::to_owned),
         project,
         repo,
     })
+}
+
+/// `repo` written among the products in the body of the Objective `number` as it is now: the tracker took a while to make
+/// the repo, and whoever wrote in the body in the meantime loses nothing.
+fn add_to_the_registry(
+    on: On<'_>,
+    reads: &dyn ProductReads,
+    number: u64,
+    repo: &str,
+) -> Result<product::Registered, String> {
+    let now = reads
+        .issue(number)?
+        .ok_or_else(|| format!("issue #{number} not found"))?;
+    let registered = product::register(&now.body, &on.config.owner, repo)
+        .map_err(|why| format!("the registry changed: {why:?}"))?;
+    if let Some(body) = &registered.body {
+        on.tracker
+            .edit_body(number, body)
+            .map_err(|error| error.to_string())?;
+    }
+    Ok(registered)
 }

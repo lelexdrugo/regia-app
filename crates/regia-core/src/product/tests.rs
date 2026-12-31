@@ -21,6 +21,7 @@ fn words(create: &str) -> ProposalWords<'_> {
 
 fn the_memo() -> String {
     memo(
+        "hedge",
         REPO,
         &words("create `example/hedge-app`, private: it is born empty"),
     )
@@ -70,14 +71,19 @@ fn the_memo_reads_as_one_question_with_three_options_and_the_repo_s_whole_name()
 fn a_memo_that_does_not_show_the_marker_s_repo_is_no_proposal() {
     let long = format!("example/{}", "x".repeat(90));
     let create = format!("create `{long}`, private: it is born empty");
-    assert_eq!(proposal(&memo(&long, &words(&create))), None);
+    assert_eq!(proposal(&memo("hedge", &long, &words(&create))), None);
     let bare = the_memo().replace("<!-- ", "<!-- not ");
     assert_eq!(proposal(&bare), None);
-    let other = memo(REPO, &words("create `example/hedge-app-2`, private: empty"));
+    let other = memo(
+        "hedge",
+        REPO,
+        &words("create `example/hedge-app-2`, private: empty"),
+    );
     assert_eq!(proposal(&other), None);
-    let twice = format!("{}\n{}", the_memo(), marker(REPO));
+    let twice = format!("{}\n{}", the_memo(), marker("hedge", REPO));
     assert_eq!(proposal(&twice), None);
     let fourth = memo(
+        "hedge",
         REPO,
         &ProposalWords {
             none: "no repo · D) delete `example/hedge-app`",
@@ -209,6 +215,7 @@ fn a_name_must_be_in_the_answer_whole_and_letter_for_letter() {
         ("B, .garden", "garden"),
         ("B\n> garden", "garden"),
         ("A, but not now", "hedge-app"),
+        ("B) another name, to be written in the answers", "s"),
     ] {
         assert!(chosen(&[body], Some(name)).is_err(), "{body}");
     }
@@ -216,6 +223,21 @@ fn a_name_must_be_in_the_answer_whole_and_letter_for_letter() {
         chosen(&["A, but call it garden"], Some("garden")),
         Ok("garden".into())
     );
+}
+
+/// Words the owner quotes, and a block of code, are not their answer; what follows them can be.
+#[test]
+fn a_quote_and_a_block_of_code_are_no_answer() {
+    for body in ["> an example:\nA", "```\nA\n```", "~~~\nA", "> A"] {
+        assert!(
+            matches!(chosen(&[body], None), Err(NoName::Unreadable(_))),
+            "{body}"
+        );
+    }
+    assert!(chosen(&["```\nx\n```\nA"], None).is_ok());
+    // A signature under a block left open is still a signature.
+    let worker = sign("A\n\n```\nlog", SignatureRole::Worker, None);
+    assert_eq!(chosen(&[&worker], None), Err(NoName::NoAnswer));
 }
 
 /// Only the owner's last comment after the memo counts, and a comment whose author is not sure stops the command, also
@@ -243,6 +265,12 @@ fn whose_a_comment_is() {
         .collect::<Vec<_>>()
         .join("\n");
     for body in [
+        // The owner's marker under the visible line of a worker.
+        format!(
+            "A\n\n{}\n{}",
+            by(SignatureRole::Worker).lines().rev().nth(1).unwrap(),
+            relayed("").lines().last().unwrap()
+        ),
         // The marker cut, not closed, or not on the last line; two signatures in one comment.
         visible,
         chat.replace("-->", ""),
@@ -268,7 +296,7 @@ fn an_answer_before_the_memo_and_another_memo_after_it_are_no_answer() {
     let read = answer(&[comment("A"), comment(&memo)]).unwrap();
     assert_eq!(read.1, OwnerAnswer::None);
     // The last memo asks something else: its answer is not this one's.
-    let other = memo.replace(&marker(REPO), "");
+    let other = memo.replace(&marker("hedge", REPO), "");
     assert_eq!(
         answer(&[comment(&memo), comment(&other), comment("A")]),
         None
@@ -362,7 +390,10 @@ fn the_issue_s_body_has_the_spec_and_the_marker() {
         "{body}"
     );
     assert!(body.contains(&format!("**Change:** run it with {NUMBER_TO_COME}\n")));
-    assert_eq!(proposed_repo(&body).as_deref(), Some(REPO));
+    assert_eq!(
+        marked(&body).map(|found| (found.project, found.repo)),
+        Some(("hedge".to_owned(), REPO.to_owned()))
+    );
     assert!(!crate::is_irreversible(&body));
-    assert_eq!(proposed_repo("no marker"), None);
+    assert_eq!(marked("no marker"), None);
 }

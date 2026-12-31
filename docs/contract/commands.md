@@ -448,7 +448,7 @@ the owner has answered; then it writes the memo, and last the status `decision`.
 question and three options: A creates `<owner>/<name>`, B asks for another name, to be written in the answer, C is no
 repo for now; the recommendation is A. It refuses a name that a repo has already, one of another owner, and one too long
 for the title of the option A to show whole. A project has one open proposal at a time, known by a hidden line in its
-body (`<!-- regia:prodotto repo=<owner>/<name> -->`, in the memo too): with one there, the command gives its number and
+body (`<!-- regia:prodotto progetto=<id> repo=<owner>/<name> -->`, in the memo too): with one there, the command gives its number and
 opens no other, and writes what an interrupted run left out.
 
 **`product create`** reads the issue's last memo, which must be one `product propose` wrote, and the owner's last comment
@@ -456,17 +456,21 @@ after it: one signed for the owner (`comment --on-behalf-of-owner`, the app), or
 site. A comment signed by a chat, a worker or an orchestrator is not theirs, and one that opens with «Consultazione:»
 decides nothing. In doubt it is a no: a comment with a part of a signature that does not read stops the command, and so
 does a last comment that is not an answer, whatever came before it. An answer starts with the option's letter, alone or
-before a mark (`A`, `A)`, `B: …`), after `Decisione:` or `Decision:` if it is there; quoted lines do not count.
+before a mark (`A`, `A)`, `B: …`), after `Decisione:` or `Decision:` if it is there; quotes and blocks of code do not
+count. The issue and its memo must still name one project and one repo, and the issue must be of that project: a
+proposal moved or edited is answered no more.
 
 - `A` alone, or with the option's own text, creates the name proposed.
 - `B`, or `A` with other words, needs `--name`, and the name must be in the answer, whole and letter for letter; the
   text of the option A counts for the name it proposes, the text of B for none.
-- `C`, a Decision discarded or closed, and any other answer: 1, and nothing is written.
+- `C`, a Decision discarded, with no status, or closed before the repo was created, and any other answer: 1, and
+  nothing is written.
 
 Then it creates the repo, always private and of the owner of `tracker.json`, adds it to the products of the registry
 after those that are there, and realigns the products' line of the dossier's `AGENTS.md` as `project set --products`
 does. All it can refuse for is read before the first write. Run again after a failure, it registers the repo that is
-there without creating one, only if GitHub gives it under that same name, and private; run again once done, it says so.
+there without creating one, only if GitHub gives it under that same name, and private; run again once done, it says so,
+also when the Decision is closed by then, and realigns `AGENTS.md` if it was not.
 
 **Output** with `--json`. `product propose`: `project`, `decision` (the issue's number), `repo`, `opened` (this run opened
 the issue), `completed` (this run finished one left half done), `url`. `product create`: `project`, `decision`,

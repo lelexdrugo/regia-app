@@ -33,6 +33,7 @@ const OBJECTIVE: u64 = 9;
 const DECISION: u64 = 10;
 
 /// The option of the Status field of each status the tests set, in `fixtures/brief/tracker.json`.
+const INBOX_OPTION: &str = "opt-a1";
 const DECISION_OPTION: &str = "opt-e5";
 const DISCARDED_OPTION: &str = "opt-g7";
 
@@ -309,6 +310,7 @@ impl Tracker {
     fn set_status(&mut self, number: u64, option: &str) {
         let name = match option {
             "opt-c3" => "Approvato",
+            INBOX_OPTION => "Inbox",
             DECISION_OPTION => "Decisione",
             DISCARDED_OPTION => "Scartato",
             other => panic!("a status the tests do not set: {other}"),
@@ -593,6 +595,27 @@ fn an_answer_to_another_question_creates_nothing() {
         .refused("the Objective");
 }
 
+/// The owner's letter answers the proposal they read: moved to another project, with another repo in the memo alone or
+/// with no status, it creates nothing.
+#[test]
+fn a_proposal_that_changed_after_the_answer_creates_nothing() {
+    let mut tracker = Tracker::with_proposal("changed-project");
+    tracker.say("A");
+    tracker.issue(DECISION)["labels"]["nodes"] = json!([{"name": "progetto:alpha"}]);
+    tracker.create(&[]).refused("moved to another project");
+
+    let mut tracker = Tracker::with_proposal("changed-memo");
+    tracker.say("A");
+    let memo = tracker.memo().replace(REPO, "example/garden");
+    tracker.comments()[0]["body"] = json!(memo);
+    tracker.create(&[]).refused("another repo in the memo");
+
+    let mut tracker = Tracker::with_proposal("no-status");
+    tracker.say("A");
+    tracker.issue(DECISION)["projectItems"] = json!({"nodes": []});
+    tracker.create(&[]).refused("no status");
+}
+
 /// A Decision that was discarded with its status alone, or closed, creates nothing, whatever was answered.
 #[test]
 fn a_decision_discarded_or_closed_creates_nothing() {
@@ -692,6 +715,26 @@ fn a_run_that_stopped_half_way_is_finished() {
     tracker.create(&[]).refused("no answer from GitHub");
 }
 
+/// The Objective read again after the repo is made: a product written in the meantime stays.
+#[test]
+fn a_product_added_while_the_repo_was_made_is_kept() {
+    let mut tracker = Tracker::with_proposal("meantime");
+    tracker.say("A");
+    let mut later = tracker.issue(OBJECTIVE).clone();
+    let body = tracker.body(OBJECTIVE);
+    later["body"] = json!(body.replace("example/old-lib", "example/old-lib, example/new-lib"));
+    // The issue read alone is the one of this list, which the read of the open issues does not see.
+    tracker.responses["all_pages"][0]["repository"]["issues"]["nodes"]
+        .as_array_mut()
+        .unwrap()
+        .push(later);
+    tracker.create(&[]).ok();
+    assert_eq!(
+        tracker.products(),
+        ["example/old-lib", "example/new-lib", REPO]
+    );
+}
+
 /// A registry the repo cannot be added to without losing something stops the command before the repo.
 #[test]
 fn a_registry_that_does_not_read_stops_the_command_before_the_repo() {
@@ -777,7 +820,8 @@ fn a_proposal_is_opened_once_and_finished_if_it_was_left_half_done() {
         {"when": {"o": DECISION_OPTION}, "message": "refused"}
     ]});
     assert_eq!(tracker.run(&propose).exit, 1);
-    tracker.issue(DECISION)["projectItems"] = json!({"nodes": []});
+    // The Project gives its first status to an issue that enters it.
+    tracker.set_status(DECISION, INBOX_OPTION);
     tracker.responses["mutation_errors"] = Value::Null;
     finished(&mut tracker, "status");
 }

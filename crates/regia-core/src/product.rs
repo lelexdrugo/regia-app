@@ -20,7 +20,7 @@ use std::sync::OnceLock;
 use regex::Regex;
 use serde::Deserialize;
 
-use crate::comment::{marker_role, names_the_signature, signature_role, without_signature};
+use crate::comment::{SignatureRole, names_the_signature, signature_role, without_signature};
 use crate::decision::discarded_line;
 use crate::memo::{MemoOption, MemoWords, answer_prefix, last_memo_at, memo_words, read_memo};
 use crate::project::registry_key_count;
@@ -45,6 +45,7 @@ struct File {
 #[derive(Deserialize)]
 struct ProductWords {
     marker: String,
+    project_key: String,
     repo_key: String,
     consultation: String,
     spec: String,
@@ -64,8 +65,9 @@ fn patterns() -> &'static Patterns {
         let words = file.product;
         Patterns {
             marker: Regex::new(&format!(
-                r"(?m)^<!-- {} {}=(\S+) -->[ \t]*\r?$",
+                r"(?m)^<!-- {} {}=(\S+) {}=(\S+) -->[ \t]*\r?$",
                 regex::escape(&words.marker),
+                regex::escape(&words.project_key),
                 regex::escape(&words.repo_key)
             ))
             .expect("a valid pattern"),
@@ -74,19 +76,33 @@ fn patterns() -> &'static Patterns {
     })
 }
 
-/// The hidden line that says a text proposes `repo`.
-fn marker(repo: &str) -> String {
+/// The hidden line that says a text proposes `repo` for `project`.
+fn marker(project: &str, repo: &str) -> String {
     let words = &patterns().words;
-    format!("<!-- {} {}={repo} -->", words.marker, words.repo_key)
+    format!(
+        "<!-- {} {}={project} {}={repo} -->",
+        words.marker, words.project_key, words.repo_key
+    )
 }
 
-/// The repo the marker of `text` names, `<owner>/<name>`, when it has exactly one: how the open proposal of a project is
-/// found, in any language.
+/// What a text of a proposal proposes, by its marker.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Marked {
+    pub project: String,
+    /// `<owner>/<name>`.
+    pub repo: String,
+}
+
+/// What the marker of `text` says, when it has exactly one: how the open proposal of a project is found, in any
+/// language.
 #[must_use]
-pub fn proposed_repo(text: &str) -> Option<String> {
+pub fn marked(text: &str) -> Option<Marked> {
     let mut found = patterns().marker.captures_iter(text);
-    let repo = found.next()?.get(1)?.as_str().to_owned();
-    found.next().is_none().then_some(repo)
+    let captures = found.next()?;
+    found.next().is_none().then(|| Marked {
+        project: captures[1].to_owned(),
+        repo: captures[2].to_owned(),
+    })
 }
 
 /// The sentences of the issue's body, in the user's language.
@@ -117,7 +133,7 @@ pub fn issue_body(project: &str, repo: &str, words: &SpecWords<'_>) -> String {
         words.constraints,
         words.ownership,
         words.acceptance,
-        marker(repo)
+        marker(project, repo)
     )
 }
 
@@ -135,9 +151,9 @@ pub struct ProposalWords<'a> {
     pub silence: &'a str,
 }
 
-/// The memo that asks the owner for `repo`, unsigned.
+/// The memo that asks the owner for `repo`, the code of `project`, unsigned.
 #[must_use]
-pub fn memo(repo: &str, words: &ProposalWords<'_>) -> String {
+pub fn memo(project: &str, repo: &str, words: &ProposalWords<'_>) -> String {
     let MemoWords {
         opening,
         context,
@@ -160,13 +176,14 @@ pub fn memo(repo: &str, words: &ProposalWords<'_>) -> String {
         words.none,
         words.advice,
         words.silence,
-        marker(repo)
+        marker(project, repo)
     )
 }
 
 /// A proposal as the owner sees it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Proposal {
+    pub project: String,
     /// `<owner>/<name>`.
     pub repo: String,
     /// A, B and C.
@@ -177,7 +194,7 @@ pub struct Proposal {
 /// options, nothing left unread, and the title of A with the full name of the marker's repo.
 #[must_use]
 pub fn proposal(text: &str) -> Option<Proposal> {
-    let repo = proposed_repo(text)?;
+    let Marked { project, repo } = marked(text)?;
     let read = read_memo(text).ok()?;
     let [question] = read.questions.as_slice() else {
         return None;
@@ -189,6 +206,7 @@ pub fn proposal(text: &str) -> Option<Proposal> {
         .first()
         .is_some_and(|create| create.title.contains(&repo) && has_name(&create.title, name, owner));
     (letters.eq(LETTERS) && read.unread.is_empty() && shown).then(|| Proposal {
+        project,
         repo,
         options: question.options.clone(),
     })
@@ -221,42 +239,59 @@ enum Author {
 }
 
 fn author(body: &str) -> Author {
-    let own = without_quotes(body);
     let consultation = patterns().words.consultation.as_str();
-    if own
+    if own_words(body)
         .trim_start_matches(|c| pystr::is_space(c) || c == '*')
         .starts_with(consultation)
     {
         return Author::Other;
     }
-    let owner = crate::comment::SignatureRole::Owner.word();
-    match signature_role(&own) {
+    // The signature is looked for in the whole body, a block of code left open included: a line that only starts with
+    // the mark of a quote is someone else's.
+    let lines: Vec<&str> = pystr::split_lines(pystr::rstrip(body))
+        .into_iter()
+        .filter(|line| !is_quote(line))
+        .collect();
+    let owner = SignatureRole::Owner.word();
+    let (role, above) = match signature_role(body) {
+        Some(role) => (Some(role), &lines[..lines.len().saturating_sub(1)]),
+        None => (None, &lines[..]),
+    };
+    match role {
         Some(role) if role != owner => Author::Other,
-        // Signed for the owner: no other signature may be inside.
-        Some(_) => {
-            let markers = pystr::split_lines(&own)
-                .into_iter()
-                .filter(|line| marker_role(pystr::strip(line)).is_some())
-                .count();
-            if markers == 1 && !names_the_signature(&without_signature(&own)) {
-                Author::Owner
-            } else {
-                Author::Unsure
-            }
-        }
-        // Written by hand on the site: nothing in it may look like a signature.
-        None if names_the_signature(&own) => Author::Unsure,
-        None => Author::Owner,
+        // Signed for the owner, or written by hand on the site: no other signature may be inside.
+        _ if names_the_signature(&above.join("\n")) => Author::Unsure,
+        _ => Author::Owner,
     }
 }
 
-/// `body` without the lines it quotes: they are someone else's words.
-fn without_quotes(body: &str) -> String {
-    pystr::split_lines(body)
-        .into_iter()
-        .filter(|line| !pystr::strip(line).starts_with('>'))
-        .collect::<Vec<_>>()
-        .join("\n")
+fn is_quote(line: &str) -> bool {
+    pystr::strip(line).starts_with('>')
+}
+
+/// What the author of `body` says in it: without the quotes, each up to the blank line that ends it, as Markdown reads
+/// them, and without the blocks of code.
+fn own_words(body: &str) -> String {
+    let mut kept = Vec::new();
+    let mut quoted = false;
+    let mut fence: Option<&str> = None;
+    for line in pystr::split_lines(body) {
+        let text = pystr::strip(line);
+        if let Some(mark) = fence {
+            if text.starts_with(mark) {
+                fence = None;
+            }
+            continue;
+        }
+        quoted = is_quote(line) || (quoted && !text.is_empty());
+        fence = ["```", "~~~"]
+            .into_iter()
+            .find(|mark| text.starts_with(mark));
+        if !quoted && fence.is_none() {
+            kept.push(line);
+        }
+    }
+    kept.join("\n")
 }
 
 /// The proposal of an issue, from its last memo, and the owner's last answer after it. The order is the tracker's: an
@@ -300,8 +335,8 @@ fn is_mark(c: char) -> bool {
 /// The option a comment of the owner chooses. The letter counts alone or before a mark (`A`, `A)`, `A, …`, `A: …`,
 /// `A — …`): «A» is a word in Italian and in English, so «A new name» chooses nothing.
 fn read_answer(body: &str, options: &[MemoOption]) -> OwnerAnswer {
-    let own = without_signature(&without_quotes(body));
-    if own.contains(discarded_line()) {
+    let own = own_words(&without_signature(body));
+    if body.contains(discarded_line()) {
         return OwnerAnswer::Discarded;
     }
     let unreadable = || OwnerAnswer::Unreadable(first_line(&own));
@@ -326,7 +361,8 @@ fn read_answer(body: &str, options: &[MemoOption]) -> OwnerAnswer {
     let echo = [option.text.as_str(), option.title.as_str()]
         .into_iter()
         .filter(|text| !text.is_empty())
-        .find_map(|text| rest.strip_prefix(text));
+        .find_map(|text| rest.strip_prefix(text))
+        .filter(|after| !after.starts_with(of_a_name));
     let words = pystr::strip(echo.unwrap_or(rest));
     let says_nothing = words.chars().all(|c| is_mark(c) || c == '.');
     OwnerAnswer::Option {
@@ -410,15 +446,21 @@ pub fn chosen_name(
     }
 }
 
+/// A character a repo's name can go on with; a full stop is one too, and [`has_name`] tells it from the end of a
+/// sentence.
+fn of_a_name(c: char) -> bool {
+    c.is_alphanumeric() || matches!(c, '_' | '-')
+}
+
 /// Whether `text` has the repo's name `name`, whole and letter for letter: alone, or after `<owner>/`. `app` is not in
 /// `my-app`, nor in `app.js`, nor in `else/app`.
 fn has_name(text: &str, name: &str, owner: &str) -> bool {
-    let of_a_name = |c: char| c.is_alphanumeric() || matches!(c, '.' | '_' | '-');
+    let part = |c: char| of_a_name(c) || c == '.';
     let ends = |rest: &str| {
         let mut chars = rest.chars();
         match chars.next() {
             // A full stop ends a sentence, or goes on with the name.
-            Some('.') => !chars.next().is_some_and(|c| of_a_name(c) || c == '/'),
+            Some('.') => !chars.next().is_some_and(|c| part(c) || c == '/'),
             Some(c) => !of_a_name(c) && c != '/',
             None => true,
         }
@@ -428,12 +470,12 @@ fn has_name(text: &str, name: &str, owner: &str) -> bool {
             let at = path
                 .char_indices()
                 .rev()
-                .take_while(|(_, c)| of_a_name(*c))
+                .take_while(|(_, c)| part(*c))
                 .last()
                 .map_or(path.len(), |(at, _)| at);
             path[at..].eq_ignore_ascii_case(owner)
         }
-        None => !before.ends_with(of_a_name),
+        None => !before.ends_with(part),
     };
     !name.is_empty()
         && text
