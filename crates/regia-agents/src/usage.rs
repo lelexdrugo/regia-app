@@ -51,12 +51,12 @@ pub const PROBES_OFF: &str = "the usage probes are off: the user did not consent
 /// Where macOS keeps Claude Code's sign-in is not proven, so the probe does not look there.
 pub const MACOS_CLAUDE: &str =
     "where Claude Code keeps its credentials on macOS is not proven: the probe does not read them";
-/// The reason of an account other than the default one whose token expired: nobody works on it now, so it is left out
-/// of the worst (#804 of the dossier).
+/// The reason of an account other than the main one whose token expired: nobody works on it now, so it is left out of
+/// the worst (#804 of the dossier).
 pub const NOT_IN_USE: &str = "not in use (token expired)";
-/// The reason of the default folder whose token expired: the token wake-up starts from it (#190 of the dossier).
+/// The reason of the main folder whose token expired: the token wake-up starts from it (#190 of the dossier).
 const CLAUDE_EXPIRED: &str = "token expired: Claude Code renews it, the probe does not";
-/// The reason of a folder other than the default one whose credentials are there and do not read.
+/// The reason of a folder other than the main one whose credentials are there and do not read.
 const PROFILE_UNREADABLE: &str = "the profile's credentials cannot be read";
 /// The reason of a window of the aggregate that an account read did not give.
 const WINDOW_NOT_READ: &str = "window not read";
@@ -209,10 +209,11 @@ impl UsageProbes {
         }
     }
 
-    /// Claude's windows from every account in use (#804 of the dossier): the default folder, the folder of
+    /// Claude's windows from every account in use (#804 of the dossier): the home's folder, the folder of
     /// `CLAUDE_CONFIG_DIR` and the profiles of the launch surface with credentials, one reading per account and the
-    /// same organization once, never renewing a token. Each window is the worst account's; an account in use that
-    /// cannot be read makes the windows unknown, and the reason names it.
+    /// same organization once, never renewing a token. The main account ([`claude_main`]) must read; another one with no
+    /// credentials is skipped, and with an expired token is not in use. Each window is the worst account's; an account
+    /// in use that cannot be read makes the windows unknown, and the reason names it.
     #[must_use]
     pub fn claude(&self) -> ProviderUsage {
         let provider = ServiceId::Claude.id();
@@ -223,9 +224,10 @@ impl UsageProbes {
             return ProviderUsage::unknown(provider, None, MACOS_CLAUDE, None);
         }
         let now = self.clock.now();
+        let (main, _) = claude_main(&granted.env);
         let mut groups: Vec<Vec<Entry>> = Vec::new();
         for (index, folder) in claude_folders(&granted.env).iter().enumerate() {
-            let Some(entry) = claude_entry(folder, index, now) else {
+            let Some(entry) = claude_entry(folder, main, index, now) else {
                 continue;
             };
             match groups.iter_mut().find(|group| group[0].key == entry.key) {
@@ -235,7 +237,7 @@ impl UsageProbes {
         }
         let accounts: Vec<Account> = groups
             .into_iter()
-            .map(|group| self.group_account(granted, group, now))
+            .map(|group| self.group_account(granted, group, main, now))
             .collect();
         if accounts.is_empty() {
             return ProviderUsage::unknown(
@@ -248,23 +250,39 @@ impl UsageProbes {
         aggregate(provider, accounts)
     }
 
-    /// The account of the folders of one organization: the first one's failure, else a reading with the first valid
-    /// token, else the default folder expired (unknown, for the wake-up), else not in use.
-    fn group_account(&self, granted: &Granted, mut group: Vec<Entry>, now: WallTime) -> Account {
+    /// The account of the folders of one organization: the first one's failure, else a reading with a valid token, the
+    /// `main` folder's before the others', else the main folder expired (unknown, for the wake-up), else not in use.
+    ///
+    /// The account of the variable's folder keeps that origin when another folder's token reads it: the reading then
+    /// says which account is the main one ([`Accounts::main_origin`]). The home's takes the origin of the folder that
+    /// read it, as the prototype's.
+    fn group_account(
+        &self,
+        granted: &Granted,
+        mut group: Vec<Entry>,
+        main: AccountOrigin,
+        now: WallTime,
+    ) -> Account {
         if let Some(error) = group[0].error.clone() {
             return group[0].account(AccountStatus::Unknown, Some(error));
         }
-        if let Some(valid) = group.iter().position(|entry| !entry.expired) {
-            let entry = group.swap_remove(valid);
+        let of_main = group.iter().position(|entry| entry.origin == main);
+        let valid = of_main
+            .filter(|&index| !group[index].expired)
+            .or_else(|| group.iter().position(|entry| !entry.expired));
+        if let Some(valid) = valid {
+            let mut entry = group.swap_remove(valid);
+            if of_main.is_some() && main == AccountOrigin::Environment {
+                entry.origin = main;
+            }
             return self.claude_account(granted, entry, now);
         }
-        if group
-            .iter()
-            .any(|entry| entry.origin == AccountOrigin::Default)
-        {
-            return group[0].account(AccountStatus::Unknown, Some(CLAUDE_EXPIRED.to_owned()));
+        match of_main {
+            Some(index) => {
+                group[index].account(AccountStatus::Unknown, Some(CLAUDE_EXPIRED.to_owned()))
+            }
+            None => group[0].account(AccountStatus::NotInUse, Some(NOT_IN_USE.to_owned())),
         }
-        group[0].account(AccountStatus::NotInUse, Some(NOT_IN_USE.to_owned()))
     }
 
     /// One reading of the endpoint with an account's token: its windows, or why they are unknown.
@@ -389,16 +407,17 @@ impl UsageProbes {
     }
 
     /// When Claude's sign-in token expires, local time to the second: `expiresAt` alone, never the
-    /// token, of the default folder, the account whose expired token makes the budget unknown (#804, D3). The token
-    /// wake-up compares it before and after (#190 of the dossier). `None` without consent, on macOS, or when it
-    /// cannot be read.
+    /// token, of the main folder ([`claude_main`]), the account whose expired token makes the budget unknown (#804, D3)
+    /// and the one the wake-up's session signs in with. The token wake-up compares it before and after (#190 of the
+    /// dossier). `None` without consent, on macOS, or when it cannot be read.
     #[must_use]
     pub fn claude_token_expiry(&self) -> Option<String> {
         let granted = self
             .granted
             .as_ref()
             .filter(|granted| granted.platform.probes_read_claude())?;
-        let doc = read_json(credentials(&granted.env, ServiceId::Claude), "Claude").ok()?;
+        let (_, credentials) = claude_main(&granted.env);
+        let doc = read_json(credentials, "Claude").ok()?;
         let ms = doc
             .get("claudeAiOauth")?
             .as_object()?
@@ -564,9 +583,8 @@ impl UsageProbes {
 }
 
 /// Where a service's credentials are: the prototype's variable, else the file in the service's folder. Codex's
-/// folder follows its own variable (`CODEX_HOME`) and then the home. Claude's is its default folder, the home's
-/// whatever `CLAUDE_CONFIG_DIR` says, as the prototype's: the variable names another account's folder
-/// ([`claude_folders`]).
+/// folder follows its own variable (`CODEX_HOME`) and then the home. Claude's here is the home's, whatever
+/// `CLAUDE_CONFIG_DIR` says: which of the two is the main one is [`claude_main`]'s to say.
 fn credentials(env: &Env, service: ServiceId) -> Option<PathBuf> {
     let agent = AgentService::known(service);
     match service {
@@ -585,6 +603,24 @@ fn credentials(env: &Env, service: ServiceId) -> Option<PathBuf> {
     }
 }
 
+/// Claude's main account, as the origin of its folder and its credentials file: the one that the product's sessions and
+/// the token wake-up sign in with, since both pass `CLAUDE_CONFIG_DIR` on. It is that variable's folder when it is set
+/// and names another folder than the home's, otherwise the home's; with the prototype's variable of the credentials
+/// (the tests) it is that file. The prototype's is always the home's: a difference on purpose (#927 of the dossier).
+fn claude_main(env: &Env) -> (AccountOrigin, Option<PathBuf>) {
+    let service = AgentService::known(ServiceId::Claude);
+    let home = credentials(env, ServiceId::Claude);
+    if env.get(&prototype_env_var("CLAUDE_CREDENTIALS")).is_none()
+        && let Some(folder) = env.get(service.home_env())
+    {
+        let moved = PathBuf::from(folder).join(service.credentials_name());
+        if home.as_deref().map(same_file) != Some(same_file(&moved)) {
+            return (AccountOrigin::Environment, Some(moved));
+        }
+    }
+    (AccountOrigin::Default, home)
+}
+
 /// A folder of Claude Code's to read: where its credentials are, where its account's identity may be, and where it
 /// was found. Its paths never leave the process.
 struct ClaudeFolder {
@@ -593,7 +629,7 @@ struct ClaudeFolder {
     identity: Vec<PathBuf>,
 }
 
-/// The folders of Claude's accounts, in order (the prototype's `_cartelle_claude`): the default one, the folder of
+/// The folders of Claude's accounts, in order (the prototype's `_cartelle_claude`): the home's, the folder of
 /// `CLAUDE_CONFIG_DIR`, the profiles of the launch surface with credentials, which only its adapter finds. With the
 /// prototype's variable of the credentials (the tests) the default is that file and the others come only from the
 /// prototype's variable of the folders: neither the machine's variable nor its profiles enter a test. A folder
@@ -710,10 +746,15 @@ impl Entry {
     }
 }
 
-/// A folder read locally. `None` for a folder other than the default one that has no credentials, or no token: it is
-/// skipped. A folder whose credentials do not read gives its failure; the default one's says why, as before.
-fn claude_entry(folder: &ClaudeFolder, index: usize, now: WallTime) -> Option<Entry> {
-    let default = folder.origin == AccountOrigin::Default;
+/// A folder read locally. `None` for a folder other than the `main` one that has no credentials, or no token: it is
+/// skipped. A folder whose credentials do not read gives its failure; the main one's says why.
+fn claude_entry(
+    folder: &ClaudeFolder,
+    main: AccountOrigin,
+    index: usize,
+    now: WallTime,
+) -> Option<Entry> {
+    let is_main = folder.origin == main;
     let entry = Entry {
         origin: folder.origin,
         plan: None,
@@ -725,10 +766,10 @@ fn claude_entry(folder: &ClaudeFolder, index: usize, now: WallTime) -> Option<En
         error: None,
     };
     let fail = |mut entry: Entry, reason: String, skip: bool| {
-        if !default && skip {
+        if !is_main && skip {
             return None;
         }
-        entry.error = Some(if default {
+        entry.error = Some(if is_main {
             reason
         } else {
             PROFILE_UNREADABLE.to_owned()
@@ -819,8 +860,8 @@ fn account_name(id: &AccountId) -> String {
 
 /// Claude's reading from the accounts read (the prototype's `aggrega_claude`): each window is the worst account's,
 /// the used most, with its reset; on a tie, the first. An account in use that cannot be read makes both windows
-/// unknown, and the reason names it, unless it is the default folder, whose reason stays as before; a window an
-/// account read does not give is unknown. An account not in use is left out, and the note says so.
+/// unknown, and the reason names it, unless it is the main account, whose reason stands alone; a window an account
+/// read does not give is unknown. An account not in use is left out, and the note says so.
 fn aggregate(provider: &str, accounts: Vec<Account>) -> ProviderUsage {
     let used: Vec<&Account> = accounts
         .iter()
@@ -836,6 +877,7 @@ fn aggregate(provider: &str, accounts: Vec<Account>) -> ProviderUsage {
         .copied()
         .filter(|account| account.status == AccountStatus::Ok)
         .collect();
+    let main = Accounts::main_origin(&accounts);
     let mut windows = Vec::new();
     let (mut worst, mut worst_7d) = (None, None);
     for (name, _) in WINDOWS {
@@ -844,7 +886,7 @@ fn aggregate(provider: &str, accounts: Vec<Account>) -> ProviderUsage {
                 .iter()
                 .map(|account| {
                     let reason = account.reason.as_deref().unwrap_or_default();
-                    if account.id.is_default() {
+                    if account.id.is_from(main) {
                         reason.to_owned()
                     } else {
                         format!("{}: {reason}", account_name(&account.id))

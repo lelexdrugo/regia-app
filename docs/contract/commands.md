@@ -698,8 +698,18 @@ organization once, each window the worst account's, with `accounts`, `worst`, `w
 `REGIA_CLAUDE_CREDENTIALS` (the tests) the other folders come only from `REGIA_CLAUDE_CARTELLE`. The cache keeps them
 whoever wrote it, and the text prints a line per account and the worst's, from a live reading or with `--cache`.
 Where the native output differs from the prototype's: the `reason` and `note` sentences are in English; Codex's
-credentials follow `CODEX_HOME` when `REGIA_CODEX_AUTH` is not set; and on macOS Claude reads `unknown` without
-reading its credentials.
+credentials follow `CODEX_HOME` when `REGIA_CODEX_AUTH` is not set; on macOS Claude reads `unknown` without
+reading its credentials; and with `CLAUDE_CONFIG_DIR` the main account is another one, as follows.
+
+**Claude's main account (#927).** It is the one that must read: without credentials, or with its token expired, Claude
+is `unknown`, the token wake-up compares that token's expiry, and the cache tolerates that account's failure alone. For
+the binary it is the one the sessions it starts sign in with: the folder of `CLAUDE_CONFIG_DIR` when that names another
+folder than the home's `.claude`, which is then an account like the profiles (skipped with no credentials, `not_in_use`
+with an expired token, `unknown` when it is in use and does not read). For the prototype it is always the home's. The
+order of `accounts` and the values of `origin` are the same on both sides, but for one organization in both folders: the
+binary sends the variable's token first and gives that account the variable's `origin`, also when another folder's token
+reads it. The cache serves an old reading for the variable's account only if that reading had read an account from there.
+Without the variable, or when it names the home's folder itself, the two read the same.
 
 ### `policy`
 

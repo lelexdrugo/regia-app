@@ -7,6 +7,10 @@
 //! contract (English here, Italian there): of a reason, what must match is that there is one and which accounts it
 //! names. No token, no full organization, no name, no address and no path of a case reaches any output or the cache.
 //! No real credentials are read and no endpoint is asked.
+//!
+//! With `CLAUDE_CONFIG_DIR` naming another folder than the home's the two differ on purpose (#927): there the product's
+//! main account is the variable's, and the prototype's stays the home's. The table has one such case, `home-folders`,
+//! where every folder reads and the outcome is the same; those where it is not are in this file, with no recording.
 
 use std::convert::Infallible;
 use std::path::{Path, PathBuf};
@@ -239,15 +243,27 @@ struct Native {
     stored: String,
 }
 
-/// `test` names the folder of the test that asks, so tests running at once never share one.
-fn native(test: &str, case: &Value, now: i64, threshold: f64) -> Native {
-    let base = PathBuf::from(env!("CARGO_TARGET_TMPDIR"))
+/// Where `case` lays out its folders and its cache. `test` names the folder of the test that asks, so tests running at
+/// once never share one.
+fn base_of(test: &str, case: &Value) -> PathBuf {
+    PathBuf::from(env!("CARGO_TARGET_TMPDIR"))
         .join("budget-accounts")
         .join(test)
-        .join(case["name"].as_str().unwrap());
+        .join(case["name"].as_str().unwrap())
+}
+
+/// `case` laid out in fresh folders, and read once.
+fn native(test: &str, case: &Value, now: i64, threshold: f64) -> Native {
+    let base = base_of(test, case);
     let env = lay_out(case, &base, now);
+    round(&base, env, &case["answers"], now, threshold)
+}
+
+/// One reading at `now` of the folders that `env` names, through the cache in `base`, which keeps what an earlier round
+/// left there.
+fn round(base: &Path, env: Env, answers: &Value, now: i64, threshold: f64) -> Native {
     let answers = Answers {
-        answers: case["answers"].as_object().unwrap().clone(),
+        answers: answers.as_object().unwrap().clone(),
         calls: Arc::default(),
     };
     let claude = UsageProbes::new(ProbeConsent::Granted, env, answers.clone())
@@ -331,34 +347,40 @@ fn every_case_of_the_table_gives_the_prototype_s_outcome() {
             ),
             "{name}: the gate at {threshold}"
         );
-        let outputs = [
-            ours.claude.to_v1().unwrap().to_string(),
-            serde_json::to_string(&ours.claude).unwrap(),
-            format!("{:?}", ours.claude),
-            ours.gate.1.to_string(),
-            ours.stored.clone(),
-        ];
-        let organizations = case["folders"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .filter_map(|folder| folder["organization"].as_str());
-        let secrets: Vec<String> = case["answers"]
-            .as_object()
-            .unwrap()
-            .keys()
-            .cloned()
-            .chain(organizations.map(str::to_owned))
-            .chain(NEVER_OUT.iter().map(|text| (*text).to_owned()))
-            .chain(["budget-accounts".to_owned(), ".credentials".to_owned()])
-            .collect();
-        for output in &outputs {
-            for secret in &secrets {
-                assert!(
-                    !output.contains(secret.as_str()),
-                    "{name}: `{secret}` came out"
-                );
-            }
+        assert_nothing_leaks(case, &ours);
+    }
+}
+
+/// No token, whole organization, name, address or path of `case` in any output of `ours`, the cache included.
+fn assert_nothing_leaks(case: &Value, ours: &Native) {
+    let name = case["name"].as_str().unwrap();
+    let outputs = [
+        ours.claude.to_v1().unwrap().to_string(),
+        serde_json::to_string(&ours.claude).unwrap(),
+        format!("{:?}", ours.claude),
+        ours.gate.1.to_string(),
+        ours.stored.clone(),
+    ];
+    let organizations = case["folders"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|folder| folder["organization"].as_str());
+    let secrets: Vec<String> = case["answers"]
+        .as_object()
+        .unwrap()
+        .keys()
+        .cloned()
+        .chain(organizations.map(str::to_owned))
+        .chain(NEVER_OUT.iter().map(|text| (*text).to_owned()))
+        .chain(["budget-accounts".to_owned(), ".credentials".to_owned()])
+        .collect();
+    for output in &outputs {
+        for secret in &secrets {
+            assert!(
+                !output.contains(secret.as_str()),
+                "{name}: `{secret}` came out"
+            );
         }
     }
 }
@@ -392,6 +414,306 @@ fn with_two_accounts_at_95_and_10_the_gate_stops_as_the_prototype_s() {
         ours.gate.1
     );
     assert_eq!(ours.gate.1["account"], python["detail"]["account"]);
+}
+
+/// 2026-11-11T02:00:00Z, the table's, and its threshold.
+const NOW: i64 = 1_794_362_400;
+const THRESHOLD: f64 = 75.0;
+
+/// A folder of a case of #927, at `place` (`environment`, the folder `CLAUDE_CONFIG_DIR` names; `default`, the home's;
+/// `orca`, a profile), of the account `letter`, whose token expires in `expires_in_s`.
+fn folder(place: &str, letter: char, expires_in_s: i64) -> Value {
+    json!({"where": place, "name": "p-one", "token": token(place, letter), "plan": "pro", "in": "credentials",
+        "organization": format!("0000000{letter}-1111-4111-8111-00000000000{letter}"), "expires_in_s": expires_in_s})
+}
+
+fn token(place: &str, letter: char) -> String {
+    format!("canary-{place}-{letter}-never-printed")
+}
+
+/// An answer with `used` per cent in both windows.
+fn used(used: f64) -> Value {
+    json!({"five_hour": {"utilization": used, "resets_at": "2026-11-11T05:30:00+00:00"},
+        "seven_day": {"utilization": used, "resets_at": "2026-11-16T09:00:00+00:00"}})
+}
+
+/// A case with the folders in the home: `answers` by the place and the letter of the token they answer.
+fn moved(name: &str, folders: &[Value], answers: &[(&str, char, Value)]) -> Value {
+    let answers: Map<String, Value> = answers
+        .iter()
+        .map(|(place, letter, answer)| (token(place, *letter), answer.clone()))
+        .collect();
+    json!({"name": name, "home": true, "folders": folders, "answers": answers})
+}
+
+/// Each account's origin, status and shortened organization, in the reading's order.
+fn accounts(claude: &ProviderUsage) -> Vec<(String, String, Option<String>)> {
+    let english = serde_json::to_value(claude).unwrap();
+    let text = |value: &Value| value.as_str().map(str::to_owned);
+    english["accounts"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|account| {
+            (
+                text(&account["origin"]).unwrap(),
+                text(&account["status"]).unwrap(),
+                text(&account["organization"]),
+            )
+        })
+        .collect()
+}
+
+fn account(origin: &str, status: &str, letter: char) -> (String, String, Option<String>) {
+    (
+        origin.to_owned(),
+        status.to_owned(),
+        Some(format!("0000000{letter}")),
+    )
+}
+
+/// #927, Acceptance 1: who keeps Claude only in the folder of `CLAUDE_CONFIG_DIR` has a budget that reads, and the gate
+/// decides on its share.
+#[test]
+fn with_claude_only_in_the_variable_s_folder_the_gate_decides_on_its_share() {
+    for (name, share, open) in [("alone-under", 40.0, true), ("alone-over", 90.0, false)] {
+        let case = moved(
+            name,
+            &[folder("environment", 'b', 3600)],
+            &[("environment", 'b', used(share))],
+        );
+        let ours = native("variable", &case, NOW, THRESHOLD);
+        assert_eq!(
+            (ours.gate.0, &ours.gate.1["claude_5h_pct"]),
+            (open, &json!(share)),
+            "{name}: {}",
+            ours.gate.1
+        );
+        assert_eq!(
+            accounts(&ours.claude),
+            [account("ambiente", "ok", 'b')],
+            "{name}: the home's folder is not there, and is skipped"
+        );
+        assert_eq!(ours.calls, [token("environment", 'b')], "{name}");
+        assert_nothing_leaks(&case, &ours);
+    }
+}
+
+/// #927, Acceptance 2: the sign-in left behind in the home's folder expired. It is not in use, and does not hold the
+/// budget of the variable's folder.
+#[test]
+fn an_expired_sign_in_left_in_the_home_is_not_in_use() {
+    let case = moved(
+        "left-behind",
+        &[
+            folder("default", 'a', -86_400),
+            folder("environment", 'b', 3600),
+        ],
+        &[("environment", 'b', used(40.0))],
+    );
+    let ours = native("variable", &case, NOW, THRESHOLD);
+    assert_eq!(
+        (ours.gate.0, &ours.gate.1["claude_5h_pct"]),
+        (true, &json!(40.0)),
+        "{}",
+        ours.gate.1
+    );
+    assert_eq!(
+        accounts(&ours.claude),
+        [
+            account("default", "not_in_use", 'a'),
+            account("ambiente", "ok", 'b')
+        ]
+    );
+    assert_eq!(ours.calls, [token("environment", 'b')]);
+    assert_nothing_leaks(&case, &ours);
+}
+
+/// #927, Acceptance 4: both in use, the worst of the two decides, whichever folder it is in.
+#[test]
+fn with_both_folders_in_use_the_worst_decides_whichever_it_is() {
+    for (name, home, variable, worst) in [
+        ("worst-in-the-variable", 10.0, 95.0, "pro 0000000b"),
+        ("worst-in-the-home", 95.0, 10.0, "pro 0000000a"),
+    ] {
+        let case = moved(
+            name,
+            &[
+                folder("default", 'a', 3600),
+                folder("environment", 'b', 3600),
+            ],
+            &[
+                ("default", 'a', used(home)),
+                ("environment", 'b', used(variable)),
+            ],
+        );
+        let ours = native("variable", &case, NOW, THRESHOLD);
+        assert_eq!(
+            (ours.gate.0, &ours.gate.1),
+            (false, &json!({"claude_5h_pct": 95.0, "account": worst})),
+            "{name}"
+        );
+        assert_nothing_leaks(&case, &ours);
+    }
+}
+
+/// #927, Change 1 and 2: the variable's folder is the one that must read. Expired, never signed in or garbled, the
+/// budget is unknown even with the home's folder in use; the home's folder in use must read too.
+#[test]
+fn a_folder_in_use_that_does_not_read_leaves_the_budget_unknown() {
+    let not_read =
+        |place: &str, credentials: &str| json!({"where": place, "credentials": credentials});
+    let home = || folder("default", 'a', 3600);
+    for (name, folders, reason) in [
+        (
+            "variable-expired",
+            [home(), folder("environment", 'b', -60)],
+            "token expired: Claude Code renews it, the probe does not",
+        ),
+        (
+            "variable-never-signed-in",
+            [home(), not_read("environment", "absent")],
+            "Claude's credentials were not found",
+        ),
+        (
+            "variable-garbled",
+            [home(), not_read("environment", "garbled")],
+            "Claude's credentials cannot be read",
+        ),
+        (
+            "home-garbled",
+            [
+                not_read("default", "garbled"),
+                folder("environment", 'b', 3600),
+            ],
+            "account ? (?): the profile's credentials cannot be read",
+        ),
+    ] {
+        let case = moved(
+            name,
+            &folders,
+            &[
+                ("default", 'a', used(10.0)),
+                ("environment", 'b', used(10.0)),
+            ],
+        );
+        let ours = native("variable", &case, NOW, THRESHOLD);
+        assert_eq!(
+            (ours.gate.0, &ours.gate.1["claude_5h_pct"]),
+            (false, &Value::Null),
+            "{name}: {}",
+            ours.gate.1
+        );
+        assert_eq!(ours.claude.reason.as_deref(), Some(reason), "{name}");
+        assert_nothing_leaks(&case, &ours);
+    }
+}
+
+/// #927: one organization in both folders is one account, the main one. The variable's token is the one sent, so what
+/// was left in the home cannot fail for it; expired, the other's serves, and the account is still the variable's.
+#[test]
+fn one_organization_in_both_folders_is_the_main_account() {
+    for (name, variable_expires_in_s, sent) in [
+        ("same-valid", 3600, "environment"),
+        ("same-expired", -60, "default"),
+    ] {
+        let case = moved(
+            name,
+            &[
+                folder("default", 'a', 3600),
+                folder("environment", 'a', variable_expires_in_s),
+            ],
+            &[(sent, 'a', used(40.0))],
+        );
+        let ours = native("variable", &case, NOW, THRESHOLD);
+        assert!(ours.gate.0, "{name}: {}", ours.gate.1);
+        assert_eq!(ours.calls, [token(sent, 'a')], "{name}");
+        assert_eq!(
+            accounts(&ours.claude),
+            [account("ambiente", "ok", 'a')],
+            "{name}"
+        );
+    }
+}
+
+/// #927, Acceptance 5 and Change 3: what an old reading may stand for, five minutes later. The home's sign-in, expired
+/// in the old reading, is valid again and does not read: the old reading knew nothing of it, so it goes and the gate
+/// closes. The variable's folder failing is the main account's failure, tolerated as the home's is without the
+/// variable. The role stays with the variable's folder when the token that reads its account is a profile's.
+#[test]
+fn an_old_reading_stands_for_the_main_account_only() {
+    let refused = || json!({"http": 429});
+    let left = || folder("default", 'a', -86_400);
+    let back = || folder("default", 'a', 3600);
+    let main = || folder("environment", 'b', 3600);
+    for (name, others, returned, home_answer, main_answer, kept) in [
+        (
+            "home-back-unread",
+            vec![main()],
+            back(),
+            refused(),
+            used(40.0),
+            false,
+        ),
+        (
+            "main-failed",
+            vec![main()],
+            left(),
+            refused(),
+            refused(),
+            true,
+        ),
+        (
+            "home-back-unread-main-through-a-profile",
+            vec![folder("environment", 'b', -60), folder("orca", 'b', 3600)],
+            back(),
+            refused(),
+            used(40.0),
+            false,
+        ),
+    ] {
+        let folders: Vec<Value> = std::iter::once(left()).chain(others).collect();
+        let first = moved(
+            name,
+            &folders,
+            &[("environment", 'b', used(40.0)), ("orca", 'b', used(40.0))],
+        );
+        let base = base_of("rounds", &first);
+        let env = lay_out(&first, &base, NOW);
+        let before = round(&base, env.clone(), &first["answers"], NOW, THRESHOLD);
+        assert!(before.gate.0, "{name}: {}", before.gate.1);
+        assert_eq!(
+            accounts(&before.claude)[0],
+            account("default", "not_in_use", 'a'),
+            "{name}"
+        );
+
+        let home = base.join("home");
+        write_folder(
+            &home.join(".claude"),
+            &returned,
+            NOW,
+            Some(&home.join(".claude.json")),
+        );
+        let answers = moved(
+            name,
+            &folders,
+            &[
+                ("default", 'a', home_answer),
+                ("environment", 'b', main_answer.clone()),
+                ("orca", 'b', main_answer),
+            ],
+        );
+        let after = round(&base, env, &answers["answers"], NOW + 301, THRESHOLD);
+        let expected = if kept { json!(40.0) } else { Value::Null };
+        assert_eq!(
+            (after.gate.0, &after.gate.1["claude_5h_pct"]),
+            (kept, &expected),
+            "{name}: {}",
+            after.gate.1
+        );
+        assert_nothing_leaks(&answers, &after);
+    }
 }
 
 /// Acceptance 2 of #898, the other way: the cache the product writes, read by the prototype's own `sonda_cache`, keeps

@@ -334,10 +334,10 @@ impl Serialize for TokenState {
 /// Where an account's credentials were found, as the probes name it in a reading.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum AccountOrigin {
-    /// The default folder: the one whose expired token the token wake-up renews, so its failure keeps the
-    /// aggregate unknown.
+    /// The service's folder in the home.
     Default,
-    /// The folder the service's own variable names.
+    /// The folder the service's own variable names, when it is another one. In a reading of the probes its account is
+    /// always there, and it is the main one ([`Accounts::main_origin`]).
     Environment,
     /// A profile of the launch surface.
     Profile,
@@ -393,10 +393,10 @@ impl AccountId {
         }
     }
 
-    /// Whether this is the default folder's account.
+    /// Whether this account's credentials were found there.
     #[must_use]
-    pub fn is_default(&self) -> bool {
-        self.origin.as_deref() == Some(AccountOrigin::Default.value())
+    pub fn is_from(&self, origin: AccountOrigin) -> bool {
+        self.origin.as_deref() == Some(origin.value())
     }
 }
 
@@ -414,8 +414,8 @@ pub enum AccountStatus {
     Ok,
     /// It is in use and could not be read: the aggregate's windows are unknown, and the reason names it.
     Unknown,
-    /// Its token expired, and it is not the default folder's: nobody works on it now, so it is left out of the
-    /// worst.
+    /// Its token expired, and it is not the main account ([`Accounts::main_origin`]): nobody works on it now, so it is
+    /// left out of the worst.
     NotInUse,
 }
 
@@ -555,6 +555,22 @@ pub struct Accounts {
 }
 
 impl Accounts {
+    /// Where the main account of a reading of the probes is: the one the product's own sessions sign in with, and
+    /// whose expired token the token wake-up renews, so its failure keeps the aggregate unknown and its reason stands
+    /// without its name. It is the account of the service's variable when that names another folder than the home's,
+    /// and the home's otherwise (#927 of the dossier). The prototype's is always the home's.
+    #[must_use]
+    pub fn main_origin(accounts: &[Account]) -> AccountOrigin {
+        if accounts
+            .iter()
+            .any(|account| account.id.is_from(AccountOrigin::Environment))
+        {
+            AccountOrigin::Environment
+        } else {
+            AccountOrigin::Default
+        }
+    }
+
     /// The organizations, shortened, of the accounts read.
     fn read_organizations(&self) -> Vec<&str> {
         self.accounts
@@ -566,16 +582,25 @@ impl Accounts {
     }
 
     /// The prototype's `_account_non_coperti` (#804, D1): whether this reading, which is not ok, has an account that
-    /// is not the default folder's and could not be read, and that `valid` did not read: absent there, or not in use.
-    /// A valid reading that ignored that account's use must not stand for it, so the cache drops it and the gate sees
-    /// the budget unknown instead of an old worst without that account. The default folder's failure is tolerated,
-    /// as before.
+    /// could not be read, and that `valid` did not read: absent there, or not in use. A valid reading that ignored that
+    /// account's use must not stand for it, so the cache drops it and the gate sees the budget unknown instead of an
+    /// old worst without that account. The failure of the main account ([`Accounts::main_origin`]) is tolerated: the
+    /// home's as before, whatever `valid` read; the variable's when `valid` read an account from there, because one of
+    /// before the variable was set knows nothing of it.
     #[must_use]
     pub fn not_covered_by(&self, valid: Option<&Accounts>) -> bool {
         let read = valid.map(Accounts::read_organizations).unwrap_or_default();
+        let main = Accounts::main_origin(&self.accounts);
+        let main_tolerated = main == AccountOrigin::Default
+            || valid.is_some_and(|valid| {
+                valid
+                    .accounts
+                    .iter()
+                    .any(|account| account.status == AccountStatus::Ok && account.id.is_from(main))
+            });
         self.accounts.iter().any(|account| {
             account.status == AccountStatus::Unknown
-                && !account.id.is_default()
+                && !(main_tolerated && account.id.is_from(main))
                 && account
                     .id
                     .organization
@@ -1125,7 +1150,7 @@ mod tests {
                 .and_then(|worst| worst.organization.as_deref()),
             Some("0000000b")
         );
-        assert!(accounts.accounts[0].id.is_default());
+        assert!(accounts.accounts[0].id.is_from(AccountOrigin::Default));
         let english = serde_json::to_value(&decision).unwrap();
         assert_eq!(english["worst"]["plan"], "enterprise");
         assert_eq!(english["worst_7d"]["organization"], "0000000a");
@@ -1202,5 +1227,85 @@ mod tests {
         assert!(failed(Some("0000000b"), AccountOrigin::Profile).not_covered_by(None));
         assert!(!failed(Some("0000000b"), AccountOrigin::Profile).not_covered_by(valid));
         assert!(!failed(Some("0000000c"), AccountOrigin::Default).not_covered_by(valid));
+    }
+
+    /// #927: the tolerance is the main account's, whichever folder it is in. With an account of the variable's folder in
+    /// the reading that is the main one: its failure is tolerated by a valid reading that read that folder, under
+    /// another organization too, and the home's is not any more.
+    #[test]
+    fn the_tolerated_failure_is_the_main_account_s() {
+        use AccountOrigin::{Default, Environment};
+        use AccountStatus::{NotInUse, Ok, Unknown};
+        let accounts = |list: &[(AccountOrigin, AccountStatus, Option<&str>)]| Accounts {
+            accounts: list
+                .iter()
+                .map(|(origin, status, organization)| Account {
+                    id: AccountId {
+                        organization: organization.map(str::to_owned),
+                        plan: None,
+                        origin: Some(origin.value().to_owned()),
+                    },
+                    status: *status,
+                    extra_usage_local: None,
+                    extra_usage: None,
+                    windows: Vec::new(),
+                    reason: None,
+                })
+                .collect(),
+            ..Accounts::default()
+        };
+        let (a, b, c) = (Some("0000000a"), Some("0000000b"), Some("0000000c"));
+        let with_the_variable = accounts(&[(Default, NotInUse, a), (Environment, Ok, b)]);
+        let before_the_variable = accounts(&[(Default, Ok, a)]);
+        for (failed, valid, not_covered) in [
+            (
+                [(Default, NotInUse, a), (Environment, Unknown, b)],
+                &with_the_variable,
+                false,
+            ),
+            (
+                [(Default, NotInUse, a), (Environment, Unknown, c)],
+                &with_the_variable,
+                false,
+            ),
+            (
+                [(Default, NotInUse, a), (Environment, Unknown, None)],
+                &with_the_variable,
+                false,
+            ),
+            (
+                [(Default, Unknown, a), (Environment, Ok, b)],
+                &with_the_variable,
+                true,
+            ),
+            (
+                [(Default, Unknown, None), (Environment, Ok, b)],
+                &with_the_variable,
+                true,
+            ),
+            (
+                [(Default, Unknown, a), (Environment, Ok, b)],
+                &before_the_variable,
+                false,
+            ),
+            (
+                [(Default, Ok, a), (Environment, Unknown, b)],
+                &before_the_variable,
+                true,
+            ),
+            (
+                [(Default, Ok, a), (Environment, Unknown, None)],
+                &before_the_variable,
+                true,
+            ),
+        ] {
+            assert_eq!(
+                accounts(&failed).not_covered_by(Some(valid)),
+                not_covered,
+                "{failed:?}"
+            );
+        }
+        let failed = accounts(&[(Environment, Unknown, b)]);
+        assert!(failed.not_covered_by(None), "nothing valid stands for it");
     }
 }
