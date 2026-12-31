@@ -229,10 +229,27 @@ impl Locked {
 }
 
 #[cfg(unix)]
+impl Locked {
+    /// A folder nobody may enter: what is in it cannot even be looked for.
+    fn new_folder(path: &Path) -> Locked {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o000)).unwrap();
+        assert!(
+            std::fs::metadata(path.join("any"))
+                .is_err_and(|error| error.kind() == std::io::ErrorKind::PermissionDenied),
+            "running as root: no permission bit keeps the folder closed, so this test proves nothing"
+        );
+        Locked {
+            path: path.to_path_buf(),
+        }
+    }
+}
+
+#[cfg(unix)]
 impl Drop for Locked {
     fn drop(&mut self) {
         use std::os::unix::fs::PermissionsExt;
-        let _ = std::fs::set_permissions(&self.path, std::fs::Permissions::from_mode(0o600));
+        let _ = std::fs::set_permissions(&self.path, std::fs::Permissions::from_mode(0o700));
     }
 }
 
@@ -750,6 +767,36 @@ fn the_wake_up_reads_the_expiry_of_the_folder_its_session_renews() {
         Some("2026-11-04T02:00:00+00:00"),
         "an empty variable leaves the home's folder"
     );
+}
+
+/// #927, D4 of its review: with the variable's folder as the main one, the home's is skipped when nobody signed in there,
+/// and not when the system refuses to look: then somebody may have, and the usage is unknown.
+#[cfg(unix)]
+#[test]
+fn a_home_folder_that_may_not_be_entered_is_not_an_absent_one() {
+    let home = Home::new("closed-home-folder");
+    let user = home.dir.join("user");
+    let default = user.join(".claude");
+    std::fs::create_dir_all(&default).unwrap();
+    let env = Env::from_pairs([
+        ("HOME", user.as_os_str()),
+        ("CLAUDE_CONFIG_DIR", home.dir.as_os_str()),
+        ("REGIA_ORCA_DATI", "".as_ref()),
+    ]);
+    let probes = UsageProbes::new(ProbeConsent::Granted, env, Recorded::new())
+        .with_clock(clock())
+        .on_platform(Platform::Other);
+    assert_eq!(probes.claude().status, UsageStatus::Ok, "nobody signed in");
+    let closed = Locked::new_folder(&default);
+    let claude = probes.claude();
+    assert_eq!(
+        (claude.status, claude.reason.as_deref()),
+        (
+            UsageStatus::Unknown,
+            Some("account ? (?): the profile's credentials cannot be read")
+        )
+    );
+    drop(closed);
 }
 
 /// Acceptance 4 of #463: after a reading with consent through the cache, no file of the app's

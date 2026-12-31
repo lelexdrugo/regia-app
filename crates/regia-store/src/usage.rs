@@ -584,29 +584,40 @@ impl Accounts {
     /// The prototype's `_account_non_coperti` (#804, D1): whether this reading, which is not ok, has an account that
     /// could not be read, and that `valid` did not read: absent there, or not in use. A valid reading that ignored that
     /// account's use must not stand for it, so the cache drops it and the gate sees the budget unknown instead of an
-    /// old worst without that account. The failure of the main account ([`Accounts::main_origin`]) is tolerated: the
-    /// home's as before, whatever `valid` read; the variable's when `valid` read an account from there, because one of
-    /// before the variable was set knows nothing of it.
+    /// old worst without that account.
+    ///
+    /// The failure of the main account ([`Accounts::main_origin`]) is tolerated. With the home's as the main one in both
+    /// readings, always, as before. With the variable's in either (#927 of the dossier) the two may be of different
+    /// accounts, so more is asked: `valid` read the main account's organization, or, when the failure does not say which
+    /// it is, an account of the same folder; and it read every other account that reads now.
     #[must_use]
     pub fn not_covered_by(&self, valid: Option<&Accounts>) -> bool {
         let read = valid.map(Accounts::read_organizations).unwrap_or_default();
         let main = Accounts::main_origin(&self.accounts);
-        let main_tolerated = main == AccountOrigin::Default
-            || valid.is_some_and(|valid| {
-                valid
-                    .accounts
-                    .iter()
-                    .any(|account| account.status == AccountStatus::Ok && account.id.is_from(main))
+        let home_in_both = main == AccountOrigin::Default
+            && valid.is_none_or(|valid| {
+                Accounts::main_origin(&valid.accounts) == AccountOrigin::Default
             });
+        let main_read = valid.is_some_and(|valid| {
+            valid
+                .accounts
+                .iter()
+                .any(|account| account.status == AccountStatus::Ok && account.id.is_from(main))
+        });
         self.accounts.iter().any(|account| {
-            account.status == AccountStatus::Unknown
-                && !(main_tolerated && account.id.is_from(main))
-                && account
-                    .id
-                    .organization
-                    .as_deref()
-                    .filter(|organization| !organization.is_empty())
-                    .is_none_or(|organization| !read.contains(&organization))
+            let is_main = account.id.is_from(main);
+            let organization = account
+                .id
+                .organization
+                .as_deref()
+                .filter(|organization| !organization.is_empty());
+            let not_read = organization.map(|organization| !read.contains(&organization));
+            match account.status {
+                AccountStatus::NotInUse => false,
+                AccountStatus::Unknown if is_main && home_in_both => false,
+                AccountStatus::Unknown => not_read.unwrap_or(!(is_main && main_read)),
+                AccountStatus::Ok => !home_in_both && not_read.unwrap_or(false),
+            }
         })
     }
 }
@@ -1229,9 +1240,8 @@ mod tests {
         assert!(!failed(Some("0000000c"), AccountOrigin::Default).not_covered_by(valid));
     }
 
-    /// #927: the tolerance is the main account's, whichever folder it is in. With an account of the variable's folder in
-    /// the reading that is the main one: its failure is tolerated by a valid reading that read that folder, under
-    /// another organization too, and the home's is not any more.
+    /// #927: the tolerance is the main account's, whichever folder it is in, and an old reading stands only for the
+    /// accounts it read: across a change of the variable, or of the account signed in to its folder, it does not.
     #[test]
     fn the_tolerated_failure_is_the_main_account_s() {
         use AccountOrigin::{Default, Environment};
@@ -1255,54 +1265,93 @@ mod tests {
             ..Accounts::default()
         };
         let (a, b, c) = (Some("0000000a"), Some("0000000b"), Some("0000000c"));
-        let with_the_variable = accounts(&[(Default, NotInUse, a), (Environment, Ok, b)]);
-        let before_the_variable = accounts(&[(Default, Ok, a)]);
-        for (failed, valid, not_covered) in [
+        let moved = accounts(&[(Default, NotInUse, a), (Environment, Ok, b)]);
+        let home_only = accounts(&[(Default, Ok, a)]);
+        let cases: [(&str, &[_], &Accounts, bool); 13] = [
             (
-                [(Default, NotInUse, a), (Environment, Unknown, b)],
-                &with_the_variable,
+                "the main one failed",
+                &[(Default, NotInUse, a), (Environment, Unknown, b)],
+                &moved,
                 false,
             ),
             (
-                [(Default, NotInUse, a), (Environment, Unknown, c)],
-                &with_the_variable,
+                "the main one does not say who it is",
+                &[(Environment, Unknown, None)],
+                &moved,
                 false,
             ),
             (
-                [(Default, NotInUse, a), (Environment, Unknown, None)],
-                &with_the_variable,
+                "another account signed in to its folder",
+                &[(Environment, Unknown, c)],
+                &moved,
+                true,
+            ),
+            (
+                "the home's is back and failed",
+                &[(Default, Unknown, a), (Environment, Ok, b)],
+                &moved,
+                true,
+            ),
+            (
+                "the home's is back, unreadable",
+                &[(Default, Unknown, None), (Environment, Ok, b)],
+                &moved,
+                true,
+            ),
+            (
+                "the home's is back and reads, the main one failed",
+                &[(Default, Ok, a), (Environment, Unknown, b)],
+                &moved,
+                true,
+            ),
+            (
+                "the variable is new, and its folder failed",
+                &[(Default, Ok, a), (Environment, Unknown, b)],
+                &home_only,
+                true,
+            ),
+            (
+                "the variable is new, and its folder is unreadable",
+                &[(Default, Ok, a), (Environment, Unknown, None)],
+                &home_only,
+                true,
+            ),
+            (
+                "the variable is new, on the same organization",
+                &[(Environment, Unknown, a)],
+                &home_only,
                 false,
             ),
             (
-                [(Default, Unknown, a), (Environment, Ok, b)],
-                &with_the_variable,
+                "the variable is gone, and the home's failed",
+                &[(Default, Unknown, a)],
+                &moved,
                 true,
             ),
             (
-                [(Default, Unknown, None), (Environment, Ok, b)],
-                &with_the_variable,
+                "the variable is gone, and the home's is unreadable",
+                &[(Default, Unknown, None)],
+                &moved,
                 true,
             ),
             (
-                [(Default, Unknown, a), (Environment, Ok, b)],
-                &before_the_variable,
+                "no variable in either, another account in the home",
+                &[(Default, Unknown, c)],
+                &home_only,
                 false,
             ),
             (
-                [(Default, Ok, a), (Environment, Unknown, b)],
-                &before_the_variable,
-                true,
+                "no variable in either, a new profile reads",
+                &[(Default, Unknown, a), (AccountOrigin::Profile, Ok, c)],
+                &home_only,
+                false,
             ),
-            (
-                [(Default, Ok, a), (Environment, Unknown, None)],
-                &before_the_variable,
-                true,
-            ),
-        ] {
+        ];
+        for (what, failed, valid, not_covered) in cases {
             assert_eq!(
-                accounts(&failed).not_covered_by(Some(valid)),
+                accounts(failed).not_covered_by(Some(valid)),
                 not_covered,
-                "{failed:?}"
+                "{what}"
             );
         }
         let failed = accounts(&[(Environment, Unknown, b)]);

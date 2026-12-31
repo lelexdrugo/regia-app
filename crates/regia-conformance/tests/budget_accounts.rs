@@ -10,7 +10,8 @@
 //!
 //! With `CLAUDE_CONFIG_DIR` naming another folder than the home's the two differ on purpose (#927): there the product's
 //! main account is the variable's, and the prototype's stays the home's. The table has one such case, `home-folders`,
-//! where every folder reads and the outcome is the same; those where it is not are in this file, with no recording.
+//! where every account in use reads and the outcome is the same; those where it is not are in this file, with no
+//! recording.
 
 use std::convert::Infallible;
 use std::path::{Path, PathBuf};
@@ -636,17 +637,19 @@ fn one_organization_in_both_folders_is_the_main_account() {
     }
 }
 
-/// #927, Acceptance 5 and Change 3: what an old reading may stand for, five minutes later. The home's sign-in, expired
-/// in the old reading, is valid again and does not read: the old reading knew nothing of it, so it goes and the gate
-/// closes. The variable's folder failing is the main account's failure, tolerated as the home's is without the
-/// variable. The role stays with the variable's folder when the token that reads its account is a profile's.
+/// #927, Acceptance 5 and Change 3: what an old reading may stand for, five minutes later, when the new one is unknown.
+/// The home's sign-in, expired in the old reading, is valid again: the old reading knew nothing of it, so it goes and the
+/// gate closes, whether the home's reads now or not. The variable's folder failing is the main account's failure,
+/// tolerated as the home's is without the variable. The role stays with the variable's folder when the token that reads
+/// its account is a profile's.
 #[test]
 fn an_old_reading_stands_for_the_main_account_only() {
     let refused = || json!({"http": 429});
-    let left = || folder("default", 'a', -86_400);
     let back = || folder("default", 'a', 3600);
     let main = || folder("environment", 'b', 3600);
-    for (name, others, returned, home_answer, main_answer, kept) in [
+    let garbled = json!({"where": "environment", "credentials": "garbled"});
+    // The folders besides the home's, the one that changes, then what the home's and the main account's tokens answer.
+    for (name, others, changed, home_answer, main_answer, kept) in [
         (
             "home-back-unread",
             vec![main()],
@@ -656,11 +659,27 @@ fn an_old_reading_stands_for_the_main_account_only() {
             false,
         ),
         (
+            "home-back-read-main-failed",
+            vec![main()],
+            back(),
+            used(95.0),
+            refused(),
+            false,
+        ),
+        (
             "main-failed",
             vec![main()],
-            left(),
+            main(),
             refused(),
             refused(),
+            true,
+        ),
+        (
+            "main-unreadable",
+            vec![main()],
+            garbled,
+            refused(),
+            used(40.0),
             true,
         ),
         (
@@ -672,7 +691,9 @@ fn an_old_reading_stands_for_the_main_account_only() {
             false,
         ),
     ] {
-        let folders: Vec<Value> = std::iter::once(left()).chain(others).collect();
+        let folders: Vec<Value> = std::iter::once(folder("default", 'a', -86_400))
+            .chain(others)
+            .collect();
         let first = moved(
             name,
             &folders,
@@ -683,18 +704,21 @@ fn an_old_reading_stands_for_the_main_account_only() {
         let before = round(&base, env.clone(), &first["answers"], NOW, THRESHOLD);
         assert!(before.gate.0, "{name}: {}", before.gate.1);
         assert_eq!(
-            accounts(&before.claude)[0],
-            account("default", "not_in_use", 'a'),
+            accounts(&before.claude),
+            [
+                account("default", "not_in_use", 'a'),
+                account("ambiente", "ok", 'b')
+            ],
             "{name}"
         );
 
         let home = base.join("home");
-        write_folder(
-            &home.join(".claude"),
-            &returned,
-            NOW,
-            Some(&home.join(".claude.json")),
-        );
+        if changed["where"] == "default" {
+            let identity = home.join(".claude.json");
+            write_folder(&home.join(".claude"), &changed, NOW, Some(&identity));
+        } else {
+            write_folder(&base.join("environment"), &changed, NOW, None);
+        }
         let answers = moved(
             name,
             &folders,
@@ -705,6 +729,11 @@ fn an_old_reading_stands_for_the_main_account_only() {
             ],
         );
         let after = round(&base, env, &answers["answers"], NOW + 301, THRESHOLD);
+        assert_eq!(
+            after.claude.status,
+            regia_store::UsageStatus::Unknown,
+            "{name}: the new reading itself"
+        );
         let expected = if kept { json!(40.0) } else { Value::Null };
         assert_eq!(
             (after.gate.0, &after.gate.1["claude_5h_pct"]),
