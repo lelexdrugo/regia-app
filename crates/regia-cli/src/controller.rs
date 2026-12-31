@@ -491,6 +491,13 @@ mod tests {
         );
         assert_eq!(
             (
+                config.options.step_limit_s,
+                config.options.precheck_timeout_s
+            ),
+            (10.0, 5.0)
+        );
+        assert_eq!(
+            (
                 config.options.model.as_ref().map(ModelId::as_str),
                 config.options.effort
             ),

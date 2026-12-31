@@ -12,6 +12,7 @@
 //! the chronicler, on the machine's clock finds it too old and asks the provider again. The variables of the credentials
 //! name files that do not exist, so there is no token to ask with.
 
+use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -20,6 +21,7 @@ use regia_conformance::{
     FIXTURE_NOW, StateRow, app_config_dir, bin_dir, fixture_for_rust, fixtures_root, place_fake,
     prepare_state_dir, read_json, regia_binary, state_rows, write_state,
 };
+use regia_core::moviola::{due_variables, issues_variable};
 use regia_exec::Program;
 use regia_exec::harness::launch;
 use regia_identity::{env_var, prototype_env_var};
@@ -32,8 +34,10 @@ fn exe(name: &str) -> String {
     format!("{name}{}", std::env::consts::EXE_SUFFIX)
 }
 
-fn slashed(path: &Path) -> String {
-    path.display().to_string().replace('\\', "/")
+/// `path` inside a string of a JSON text.
+fn in_json(path: &Path) -> String {
+    let quoted = json!(path).to_string();
+    quoted[1..quoted.len() - 1].to_owned()
 }
 
 /// An operation due at any hour of any day.
@@ -147,7 +151,7 @@ impl Fixture {
         let mut answers: Value = serde_json::from_str(
             &file("responses.json")
                 .to_string()
-                .replace("{dossier}", &slashed(&dossier)),
+                .replace("{dossier}", &in_json(&dossier)),
         )
         .unwrap();
         let fields = answers.as_object_mut().unwrap();
@@ -225,7 +229,22 @@ impl Fixture {
             &self.responses,
             &self.run,
         );
+        // What the shell of whoever runs the tests may set, and a round would follow out of this folder: another file of
+        // issues, other credentials, a file of the precheck's times, a probe that never ends.
+        let (stall, rounds) = due_variables();
+        let launch = [
+            env_var("PRECHECK_TIMES"),
+            prototype_env_var("CLAUDE_CARTELLE"),
+            "REGIA_PROBE_MODE".to_owned(),
+            issues_variable().to_owned(),
+            stall.to_owned(),
+            rounds.to_owned(),
+        ]
+        .iter()
+        .fold(launch, |launch, name| launch.without(name));
         let output = launch
+            // The maintenance cleans the product's cache, which on Linux this variable moves and elsewhere the home.
+            .env("XDG_CACHE_HOME", self.run.join("cache"))
             .env(&prototype_env_var("HOME"), &self.home)
             .env(&env_var("LANG"), "en")
             .env("CLAUDE_CONFIG_DIR", self.run.join("claude"))
@@ -309,26 +328,26 @@ fn started_on<'a>(row: &'a Value, error: &str) -> &'a str {
 /// agents' app first, for the chat too, and falls back to a process; `orca` does not fall back.
 #[test]
 fn the_launcher_is_where_everything_starts() {
-    // The maintenance only counts on its first day: here it has had one.
+    // The maintenance only counts on its first day: here it has had one, two days before, whatever the machine's zone.
     let counted = StateRow {
         kind: "cursore".to_owned(),
         key: "controller:operazioni".to_owned(),
-        doc: json!({"valore": {"v": 1, "ops": {"pulizia": {"giorno": "2026-01-09", "esito": "a-secco", "t": "2026-01-09T09:00:00Z"}}},
-                    "aggiornato": "2026-01-09T09:00:00.000+00:00"}),
+        doc: json!({"valore": {"v": 1, "ops": {"pulizia": {"giorno": "2026-01-08", "esito": "a-secco", "t": "2026-01-08T09:00:00Z"}}},
+                    "aggiornato": "2026-01-08T09:00:00.000+00:00"}),
     };
     let all = [
         operation("giornalieri", "chat"),
         operation("cronista", "cronista"),
         operation("pulizia", "manutenzione"),
     ];
-    for (label, options, sessions, chat, maintenance, asks_the_app) in [
+    let mut calls = BTreeMap::new();
+    for (label, options, sessions, chat, maintenance) in [
         (
             "fake",
             &["--launcher", "fake"][..],
             "finto",
             "finto",
             "a-secco",
-            false,
         ),
         (
             "cli",
@@ -336,16 +355,14 @@ fn the_launcher_is_where_everything_starts() {
             "a process",
             "nowhere",
             "eseguita",
-            false,
         ),
-        ("default", &[], "a process", "the app", "eseguita", true),
+        ("default", &[], "a process", "the app", "eseguita"),
         (
             "auto",
             &["--launcher", "auto"],
             "a process",
             "the app",
             "eseguita",
-            true,
         ),
         (
             "orca",
@@ -353,7 +370,6 @@ fn the_launcher_is_where_everything_starts() {
             "the app",
             "the app",
             "eseguita",
-            true,
         ),
     ] {
         let fixture = Fixture::new(&format!("launcher-{label}"), "work").scheduled(&all);
@@ -378,14 +394,20 @@ fn the_launcher_is_where_everything_starts() {
             maintenance,
             "{label}: {line}"
         );
-        // With `auto` the app is asked first, whatever takes the session in the end.
-        assert_eq!(
-            !round.host_calls.is_empty(),
-            asks_the_app,
-            "{label}: {:?}",
-            round.host_calls
-        );
+        calls.insert(label, round.host_calls.len());
     }
+    // The errors of `orca` say that the app was asked for all four, the chat, the chronicler's two and the step: with `auto`
+    // it is asked as many times, before the processes, and with `fake` and `cli` never.
+    let asked = calls["orca"];
+    assert!(asked > 0);
+    let expected = [
+        ("auto", asked),
+        ("cli", 0),
+        ("default", asked),
+        ("fake", 0),
+        ("orca", asked),
+    ];
+    assert_eq!(calls, BTreeMap::from(expected));
 }
 
 /// `--project` reaches the precheck, which finds alpha's work only when alpha is asked for, and the chronicler.
@@ -543,6 +565,17 @@ fn the_fixed_clock_reaches_the_precheck_and_the_chronicler() {
     );
     assert_eq!(round.operation("cronista")["azione"], "valutata", "{line}");
     assert_eq!(cache(), before, "nobody asked the provider again");
+    let rows = state_rows(&fixture.run);
+    let written = rows
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|row| row["key"] == "controller:operazioni")
+        .unwrap_or_else(|| panic!("no cursor of the operations: {rows}"));
+    assert_eq!(
+        written["doc"]["aggiornato"], "2026-01-10T09:00:00.000+00:00",
+        "the state's clock"
+    );
     if Platform::current().probes_read_claude() {
         assert_eq!(line["budget"]["claude_5h_pct"], 20.0, "{line}");
     }
