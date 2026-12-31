@@ -23,6 +23,7 @@ import type {
   FirstProjectStep,
   IdeaView,
   LeversView,
+  LinkOutcome,
   MachineSectionsView,
   PolicyView,
   ProjectLeversSetView,
@@ -157,6 +158,12 @@ export function deferGate(number: number, specHash: string): Promise<DoneView> {
 /** «Copy for chat»: the core composes the pack and writes it to the clipboard; the webview never reads it. */
 export function copyContextPack(number: number): Promise<void> {
   return invoke<void>("copy_context_pack", { task_ref: number });
+}
+
+/** Opens a link's address in the system's browser (#820). The core checks the address again, and asks in the system's own
+ * window before a page outside github.com; the answer says whether it opened. */
+export function openExternalLink(url: string): Promise<LinkOutcome> {
+  return invoke<LinkOutcome>("open_external_link", { url });
 }
 
 /** The dailies (#479): the open ones, or read now, with the story since the last note and the queue. Rejects with the

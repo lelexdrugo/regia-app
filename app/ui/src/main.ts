@@ -34,6 +34,7 @@ import {
   leaveIdea,
   listProjects,
   listSessions,
+  openExternalLink,
   openSession,
   stopSession,
   setBudgetLevers,
@@ -110,7 +111,9 @@ async function start(): Promise<void> {
         stop: stopSession,
         list: listSessions,
       },
+      openLink: openExternalLink,
       host: info.host,
+      ghUrl: info.gh_url,
       setupSource: { status: getSetupStatus, run: runSetupStep, first: runFirstProjectStep },
       configured: info.configured,
       // The guided demo (#845): opened by a click only, on the sample project, with no command of the app.

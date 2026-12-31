@@ -44,6 +44,7 @@
     "allow-get-github",
     "allow-get-setup-status",
     "allow-run-setup-step",
-    "allow-run-first-project-step"
+    "allow-run-first-project-step",
+    "allow-open-external-link"
   ]
 }

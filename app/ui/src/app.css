@@ -81,6 +81,45 @@ kbd {
   white-space: nowrap;
 }
 
+/* A link that opens in the system's browser (#820): a button that reads as the text around it. If it does not open, what
+   is said of it is a box of its own under it, with the address to select whole. */
+button.link {
+  padding: 0;
+  font: inherit;
+  color: inherit;
+  text-align: start;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  overflow-wrap: anywhere;
+  background: none;
+  border: 0;
+  cursor: pointer;
+}
+
+button.link.mono {
+  font-family: var(--font-mono);
+}
+
+.link-host {
+  color: var(--muted);
+}
+
+.link-note {
+  display: block;
+  margin-top: 4px;
+  padding: 6px 8px;
+  font-size: var(--fs-small);
+  font-weight: 400;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  background: var(--raised);
+  border-radius: var(--radius-control);
+}
+
+.link-address {
+  user-select: all;
+}
+
 .note {
   color: var(--muted);
 }
@@ -1603,11 +1642,6 @@ a.reel-name:hover {
   padding: 6px 8px;
   background: var(--raised);
   border-radius: var(--radius-control);
-}
-
-.frame-address {
-  overflow-wrap: anywhere;
-  user-select: all;
 }
 
 .frame-around {

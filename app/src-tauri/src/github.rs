@@ -172,7 +172,7 @@ impl Github {
             } => (
                 TrackerState::Configured,
                 Some(crate::ipc::line(&format!("{owner}/{repo}"))),
-                project_url.map(|url| crate::ipc::line(&url)),
+                project_url.map(|url| crate::ipc::address(&url)),
                 None,
             ),
             Tracker::NotConfigured => (TrackerState::NotConfigured, None, None, None),
@@ -317,6 +317,23 @@ mod tests {
                 .is_some_and(|reason| !reason.contains('\u{202e}')),
             "the reason is made visible: {broken:?}"
         );
+    }
+
+    /// #820: the board's address is whole, however long.
+    #[test]
+    fn the_board_s_address_is_whole() {
+        let long = format!(
+            "https://github.com/users/example-owner/projects/7?{}",
+            "a".repeat(300)
+        );
+        let tracker = Tracker::Configured {
+            owner: "example-owner".to_owned(),
+            repo: "example-tracker".to_owned(),
+            project_url: Some(long.clone()),
+        };
+        let told = Told::new(Account::Missing, tracker, Duration::ZERO);
+        let view = Github::new(told, Duration::from_secs(5)).view(&catalog());
+        assert_eq!(view.project_url, Some(long));
     }
 
     /// A gh that does not answer within the wait: the area says it is late at once, without stopping it; the next ask

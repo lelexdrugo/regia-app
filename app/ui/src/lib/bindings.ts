@@ -21,7 +21,11 @@ host: boolean,
 /**
  * This machine has a tracker's configuration, readable or not (#483): without one the app opens the guided setup.
  */
-configured: boolean, };
+configured: boolean, 
+/**
+ * Where gh is downloaded, for the setup of a machine without it (#820).
+ */
+gh_url: string, };
 
 export type UpdateCheck = { "kind": "up_to_date" } | { "kind": "ready", version: string, } | { "kind": "busy" } | { "kind": "unavailable" } | { "kind": "failed", reason: string, };
 
@@ -150,7 +154,11 @@ whole: TextView,
 /**
  * When the memo's comment was written, as the tracker says.
  */
-at: string | null, context: string | null, fact: string | null, gaps: string | null, proofs: string | null, criterion: string | null, advice: string | null, silence: string | null, };
+at: string | null, 
+/**
+ * The template's fields, as they were written, their words and their links apart (#820).
+ */
+context: Array<TextPart> | null, fact: Array<TextPart> | null, gaps: Array<TextPart> | null, proofs: Array<TextPart> | null, criterion: Array<TextPart> | null, advice: string | null, silence: Array<TextPart> | null, };
 
 export type QuestionView = { 
 /**
@@ -414,6 +422,10 @@ export type Inline = { "kind": "text", text: string, } | { "kind": "emphasis", c
 export type LinkTarget = { "kind": "external", url: string, host: string, confirm: boolean, } | { "kind": "refused", reason: LinkRefusal, };
 
 export type LinkRefusal = "invalid" | "scheme" | "credentials" | "too_long";
+
+export type TextPart = { "kind": "words", text: string, } | { "kind": "link", text: string, url: string, host: string | null, };
+
+export type LinkOutcome = { "kind": "opened" } | { "kind": "refused", reason: LinkRefusal, } | { "kind": "declined" } | { "kind": "failed", reason: string, };
 
 export type Settings = { direction: Direction, density: Density, 
 /**
@@ -972,7 +984,12 @@ needs_desk: boolean,
  * The id the installed copies name, when no project can have it and the field gives no other (#846): the screen
  * says so, and nothing changes it but the owner.
  */
-desk_unusable: string | null, };
+desk_unusable: string | null, 
+/**
+ * The page of the tracker's board, as this machine's configuration names it (#820): the last step opens it, for the
+ * views only the owner can make.
+ */
+board_url: string | null, };
 
 export type SetupStep = "apply_plan" | "grant_probes" | "refuse_probes";
 

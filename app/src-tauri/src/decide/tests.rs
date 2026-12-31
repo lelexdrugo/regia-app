@@ -9,7 +9,9 @@ use std::sync::{Arc, Mutex};
 use jiff::{SignedDuration, Timestamp};
 use regia_core::decision::{self, Answer, ApplyError, Plan, Written};
 use regia_core::time::{self, Zone};
-use regia_core::{Brief, BriefTask, DueMark, IssueState, Status, Task, read_memo, spec_hash};
+use regia_core::{
+    Brief, BriefTask, DueMark, IssueState, Status, Task, TextPart, read_memo, spec_hash,
+};
 use regia_i18n::{Catalog, Language};
 use regia_runtime::{DecideError, DecisionRequest, TaskDetail};
 
@@ -756,9 +758,56 @@ fn a_proposal_is_answered_in_words_and_a_decision_is_discarded_with_its_answer()
     }
 }
 
+/// The evidence of a memo with the four kinds of #820: a link with words, an address in full, a path, and a link the core
+/// does not open.
+const EVIDENCE: &str = "the [plan](https://github.com/example/garden/issues/7), \
+    https://github.com/example/garden/blob/main/shed.md, `{dati}/SHED-1/sizes.csv` and [press](javascript:alert(1))";
+
+/// [`MEMO`] with [`EVIDENCE`] in place of its own.
+fn linked_memo() -> String {
+    let memo = detail(5, Status::Decision, Some(MEMO))
+        .memo
+        .expect("the memo");
+    let own = memo.fields.proofs.expect("its evidence");
+    let text = MEMO.replacen(&own, EVIDENCE, 1);
+    assert!(text.contains(EVIDENCE));
+    text
+}
+
+/// #820, acceptance 4: the core splits the memo's evidence into words and links. The first two of the four are links; the
+/// path and the link it does not open stay as they were written, in the words.
+#[test]
+fn the_evidence_of_a_memo_has_its_links_apart() {
+    let view = TaskDetailView::from(&detail(5, Status::Decision, Some(&linked_memo())));
+    let words = |text: &str| TextPart::Words {
+        text: text.to_owned(),
+    };
+    let link = |text: &str, url: &str, host: Option<&str>| TextPart::Link {
+        text: text.to_owned(),
+        url: url.to_owned(),
+        host: host.map(str::to_owned),
+    };
+    let file = "https://github.com/example/garden/blob/main/shed.md";
+    assert_eq!(
+        view.memo.expect("the memo").proofs.expect("the evidence"),
+        [
+            words("the "),
+            link(
+                "plan",
+                "https://github.com/example/garden/issues/7",
+                Some("github.com")
+            ),
+            words(", "),
+            link(file, file, None),
+            words(", `{dati}/SHED-1/sizes.csv` and [press](javascript:alert(1))"),
+        ]
+    );
+}
+
 /// The memos the interface's proofs render, by name: those of the corpus as this build reads them, one whose questions 1
-/// and 2 have the same number, and one with an option of more than 120 characters.
+/// and 2 have the same number, one with an option of more than 120 characters, and one with links in its evidence.
 fn harness_memos() -> String {
+    let linked = linked_memo();
     let same = corpus!("three-questions").replacen("\n2. ", "\n1. ", 1);
     let long = MEMO.replacen("drop the cache now", LONG_OPTION, 1);
     let memos: BTreeMap<&str, crate::ipc::MemoView> = [
@@ -770,6 +819,7 @@ fn harness_memos() -> String {
         ("open-points", corpus!("open-points")),
         ("same-number", &same),
         ("long-option", &long),
+        ("links", &linked),
     ]
     .into_iter()
     .map(|(name, text)| {

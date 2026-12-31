@@ -71,12 +71,7 @@ const COMMANDS_OF_THE_MODEL: [&str; 45] = [
 
 /// The commands of the model that are not written yet. A build declares all the others, no more and no fewer: the task
 /// that writes one of these takes its name out of here.
-const NOT_WRITTEN_YET: [&str; 4] = [
-    "get_project",
-    "get_document",
-    "open_external_link",
-    "export_diagnostics",
-];
+const NOT_WRITTEN_YET: [&str; 3] = ["get_project", "get_document", "export_diagnostics"];
 
 /// The only core permissions the model admits (§3.3), and only once a view listens to the core's events.
 const CORE_PERMISSIONS: [&str; 2] = ["core:event:allow-listen", "core:event:allow-unlisten"];

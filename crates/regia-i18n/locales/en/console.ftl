@@ -1,7 +1,7 @@
 ### The console: the controller, its steps and the quota.
 
 console-title = Console
-console-project = Show the address of the GitHub board
+console-project = Open the GitHub board
 console-start = Turn the controller on
 console-stop = Stop the controller
 console-col-when = When

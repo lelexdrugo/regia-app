@@ -7,6 +7,7 @@
   // was opened from. Text of the agents and the tracker sits in elements marked data-raw, never as markup (§3.7).
   import { onMount, tick } from "svelte";
 
+  import ExternalLink from "../lib/content/ExternalLink.svelte";
   import type { SessionEntryView, SessionMode, SessionRecordView, SessionView, TranscriptSource } from "../lib/bindings";
   import type { Catalog } from "../lib/i18n";
   import { backHref, type From } from "../lib/route";
@@ -173,7 +174,7 @@
       <dd data-raw>{shown ? shown.service : view.principal}</dd>
       {#if view.url}
         <dt>{strings.message("session-issue")}</dt>
-        <dd class="mono" data-raw>{view.url}</dd>
+        <dd><ExternalLink {strings} url={view.url} mono /></dd>
       {/if}
     </dl>
     {#if shown && shown.service !== view.principal}

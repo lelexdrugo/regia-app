@@ -4,7 +4,8 @@
   // before the fields, so a long memo keeps them in the first screen (1024×700). A digit chooses, the arrows move
   // between the options (they are radios), Enter confirms; nothing is written for eight seconds, and `z` undoes
   // (lib/decisions.svelte.ts). «What it will write» is the core's plan, with the owner's reason after it (#439/D27).
-  // Text of the tracker is text, in elements marked data-raw (threat model §3.7). The same pane is the dailies'
+  // Text of the tracker is text, in elements marked data-raw (threat model §3.7); the title opens the issue on GitHub, and
+  // the links the core found in the fields open too (#820). The same pane is the dailies'
   // question (#479): there it lives at the dailies' address, offers «Next» on a task already answered and says the end
   // of the queue (#439/D20), and «Let's discuss it» copies the context for a chat and goes on.
   //
@@ -23,8 +24,12 @@
 
   import type { OptionView, PlanView, TaskDetailView, TextView } from "../../lib/bindings";
   import type { Decisions, Done, GateRequest, Reading } from "../../lib/decisions.svelte";
+  import ExternalLink from "../../lib/content/ExternalLink.svelte";
+  import LinkNote from "../../lib/content/LinkNote.svelte";
+  import Words from "../../lib/content/Words.svelte";
   import { isUnavailable } from "../../lib/demo/unavailable";
   import type { Catalog } from "../../lib/i18n";
+  import { opensLinks, Press } from "../../lib/links.svelte";
   import { href, taskHref } from "../../lib/route";
 
   interface Props {
@@ -71,6 +76,9 @@
     onedge,
     ondiscuss,
   }: Props = $props();
+
+  /** The title's link to the issue: what is said of it goes under the heading, not in it. */
+  const heading = new Press(opensLinks());
 
   /** The longest `answer_text` the core takes, in bytes (`MAX_ANSWER_BYTES`, threat model §3.4). */
   const ANSWER_BYTES = 8192;
@@ -396,16 +404,16 @@
 {#snippet fields(task: TaskDetailView)}
   {@const memo = task.memo}
   {#if memo}
-    {#each [["memo-context", memo.context], [proposal ? "proposal-fact" : "memo-fact", memo.fact], ["memo-gaps", memo.gaps], ["memo-criterion", memo.criterion], ["memo-proofs", memo.proofs]] as [label, text] (label)}
-      {#if text}
+    {#each [["memo-context", memo.context], [proposal ? "proposal-fact" : "memo-fact", memo.fact], ["memo-gaps", memo.gaps], ["memo-criterion", memo.criterion], ["memo-proofs", memo.proofs]] as const as [label, text] (label)}
+      {#if text?.length}
         <section class="memo-field">
-          <h3>{strings.message(label ?? "")}</h3>
-          <p class="memo-text" data-raw>{text}</p>
+          <h3>{strings.message(label)}</h3>
+          <p class="memo-text"><Words {strings} parts={text} /></p>
         </section>
       {/if}
     {/each}
-    {#if memo.silence}
-      <p class="memo-silence"><span>{strings.message("memo-silence-label")}</span> <span data-raw>{memo.silence}</span></p>
+    {#if memo.silence?.length}
+      <p class="memo-silence"><span>{strings.message("memo-silence-label")}</span> <Words {strings} parts={memo.silence} /></p>
     {/if}
   {/if}
   {#if task.blocks.length > 0}
@@ -591,7 +599,8 @@
   <header class="titlerow">
     <div class="titlerow-main">
       <p class="memo-back"><a href={back?.href ?? href("brief")}>{strings.message(back?.label ?? "memo-back")}</a></p>
-      <h1 tabindex="-1"><span class="issue">#{number}</span> {#if task}<span data-raw>{task.title}</span>{/if}</h1>
+      <h1 tabindex="-1"><span class="issue">#{number}</span> {#if task?.url}<ExternalLink {strings} url={task.url} text={task.title} press={heading} />{:else if task}<span data-raw>{task.title}</span>{/if}</h1>
+      {#if task?.url}<LinkNote {strings} press={heading} url={task.url} />{/if}
       {#if task}
         <p class="titlerow-sub">
           {#if task.status}<span class="pill {task.status === 'decision' ? 'accent' : 'neutral'}">{strings.message(`state-${task.status}`)}</span>{/if}

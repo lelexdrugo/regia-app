@@ -716,7 +716,7 @@ export const console_ = {
         ["a blocked start, tried again", "data=blocked&confirm=yes", [[action("resume"), row(...ON)]]],
         ["a failed one, not", "data=failed", [[action("resume"), `${row(...BLOCKED)} && ${mine(2)}`]]],
         ["the others", "data=demo", [
-          ["button[data-url]", "document.querySelector('[data-console] .frame-address') !== null"],
+          ["button[data-url]", "window.harnessOpened.length > 0"],
           ["button[data-failures]", "document.querySelector('[data-failures]').getAttribute('aria-pressed') === 'true'"],
           ["button[data-failures]", "document.querySelector('[data-failures]').getAttribute('aria-pressed') === 'false'"],
           ["button[data-older]", "document.querySelector('[data-older]').getAttribute('aria-disabled') === 'true'"],

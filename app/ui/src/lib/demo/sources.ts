@@ -1,12 +1,14 @@
 // The guided demo's sources (#845): the sources the app's screens are always given, read from the sample project
 // (sample.ts) and never from the core. Nothing here calls a command of the app: an action changes only this
 // opening's memory (a decision is «written», the controller pauses, an idea is left), or is refused as not
-// available in the demo: copying for a chat, closing the dailies, which writes a note in the person's folder, and a
-// session, which starts an agent. Each opening starts from the sample anew, the same for everyone.
+// available in the demo: copying for a chat, closing the dailies, which writes a note in the person's folder, a session,
+// which starts an agent, and a link, which opens the browser. Each opening starts from the sample anew, the same for
+// everyone.
 import type { BriefView, ConsoleFeedView, ControllerAction, ControllerStateView, ControllerStatusView, IdeaView, JournalView, MachineSectionsView } from "../bindings";
 import type { ConsoleSource } from "../console";
 import type { DailySource } from "../daily.svelte";
 import type { DecisionSource } from "../decisions.svelte";
+import type { OpenLink } from "../links.svelte";
 import type { MoviolaSource } from "../moviola/types";
 import type { SessionSource } from "../session";
 import { FIRST_IDEA, instant, PROJECT, type Sample, sampleLanguage, sampleOf } from "./sample";
@@ -28,6 +30,7 @@ export interface DemoSources {
   moviola: MoviolaSource;
   consoleSource: ConsoleSource;
   sessionSource: SessionSource;
+  openLink: OpenLink;
   quota: DemoQuota;
 }
 
@@ -171,6 +174,8 @@ export const sampleDemo: DemoFactory = (language) => {
     moviola,
     consoleSource,
     sessionSource,
+    // The sample's links have no address; one that had would open nothing here (#820).
+    openLink: () => Promise.reject(new Unavailable()),
     quota: { service: "claude", used: 34, threshold: 75 },
   };
 };

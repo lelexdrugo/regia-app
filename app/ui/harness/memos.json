@@ -39,13 +39,23 @@
       "truncated": false
     },
     "at": "2026-12-21T08:00:00Z",
-    "context": "The hall is booked, and three points are open.",
+    "context": [
+      {
+        "kind": "words",
+        "text": "The hall is booked, and three points are open."
+      }
+    ],
     "fact": null,
     "gaps": null,
     "proofs": null,
     "criterion": null,
     "advice": "A.",
-    "silence": "resto fermo"
+    "silence": [
+      {
+        "kind": "words",
+        "text": "resto fermo"
+      }
+    ]
   },
   "first-unlettered": {
     "question": "what grows in the synthetic garden this spring?",
@@ -108,13 +118,23 @@
       "truncated": false
     },
     "at": "2026-12-21T08:00:00Z",
-    "context": "The beds are empty, and the seeds are bought in March.",
+    "context": [
+      {
+        "kind": "words",
+        "text": "The beds are empty, and the seeds are bought in March."
+      }
+    ],
     "fact": null,
     "gaps": null,
     "proofs": null,
     "criterion": null,
     "advice": null,
-    "silence": "resto fermo"
+    "silence": [
+      {
+        "kind": "words",
+        "text": "resto fermo"
+      }
+    ]
   },
   "lettered-and-not": {
     "question": "which lamp goes in the synthetic lighthouse?",
@@ -155,13 +175,123 @@
       "truncated": false
     },
     "at": "2026-12-21T08:00:00Z",
-    "context": "The old lamp went out in November, and two others are in the store.",
+    "context": [
+      {
+        "kind": "words",
+        "text": "The old lamp went out in November, and two others are in the store."
+      }
+    ],
     "fact": null,
     "gaps": null,
     "proofs": null,
     "criterion": null,
     "advice": "A, the stairs are dry only in summer.",
-    "silence": "both stay empty."
+    "silence": [
+      {
+        "kind": "words",
+        "text": "both stay empty."
+      }
+    ]
+  },
+  "links": {
+    "question": "keep the cache of the synthetic reports?",
+    "questions": [
+      {
+        "number": null,
+        "title": "keep the cache of the synthetic reports?",
+        "options": [
+          {
+            "letter": "A",
+            "title": "drop the cache now",
+            "detail": "",
+            "recommended": false,
+            "writes": {
+              "comment": "Decisione: A) drop the cache now",
+              "status": "approved"
+            }
+          },
+          {
+            "letter": "B",
+            "title": "keep it for a week",
+            "detail": "the reports load at once and a week is enough to compare",
+            "recommended": true,
+            "writes": {
+              "comment": "Decisione: B) keep it for a week",
+              "status": "approved"
+            }
+          },
+          {
+            "letter": "C",
+            "title": "drop it",
+            "detail": "",
+            "recommended": false,
+            "writes": {
+              "comment": "Decisione: C) drop it",
+              "status": "approved"
+            }
+          }
+        ],
+        "advice": null
+      }
+    ],
+    "unread": [],
+    "whole": {
+      "text": "**Decisione richiesta: keep the cache of the synthetic reports?**\n- **Contesto:** The task wanted faster reports; the cache works.\n- **Fatto:** The cache is 40 MB.\n  It is rebuilt every night.\n- **Prove:** the [plan](https://github.com/example/garden/issues/7), https://github.com/example/garden/blob/main/shed.md, `{dati}/SHED-1/sizes.csv` and [press](javascript:alert(1))\n- *(se serve)* **Criterio:** disk against speed\n- **Opzioni:** A) drop the cache now · B) keep it for a week: the reports load at once and a week is enough to compare · C) drop it\n- **Consiglio:** B, because a week is enough to compare.\n- **Se non rispondi:** resto fermo",
+      "truncated": false
+    },
+    "at": "2026-12-21T08:00:00Z",
+    "context": [
+      {
+        "kind": "words",
+        "text": "The task wanted faster reports; the cache works."
+      }
+    ],
+    "fact": [
+      {
+        "kind": "words",
+        "text": "The cache is 40 MB.\nIt is rebuilt every night."
+      }
+    ],
+    "gaps": null,
+    "proofs": [
+      {
+        "kind": "words",
+        "text": "the "
+      },
+      {
+        "kind": "link",
+        "text": "plan",
+        "url": "https://github.com/example/garden/issues/7",
+        "host": "github.com"
+      },
+      {
+        "kind": "words",
+        "text": ", "
+      },
+      {
+        "kind": "link",
+        "text": "https://github.com/example/garden/blob/main/shed.md",
+        "url": "https://github.com/example/garden/blob/main/shed.md",
+        "host": null
+      },
+      {
+        "kind": "words",
+        "text": ", `{dati}/SHED-1/sizes.csv` and [press](javascript:alert(1))"
+      }
+    ],
+    "criterion": [
+      {
+        "kind": "words",
+        "text": "disk against speed"
+      }
+    ],
+    "advice": "B, because a week is enough to compare.",
+    "silence": [
+      {
+        "kind": "words",
+        "text": "resto fermo"
+      }
+    ]
   },
   "long-option": {
     "question": "keep the cache of the synthetic reports?",
@@ -210,13 +340,40 @@
       "truncated": false
     },
     "at": "2026-12-21T08:00:00Z",
-    "context": "The task wanted faster reports; the cache works.",
-    "fact": "The cache is 40 MB.\nIt is rebuilt every night.",
+    "context": [
+      {
+        "kind": "words",
+        "text": "The task wanted faster reports; the cache works."
+      }
+    ],
+    "fact": [
+      {
+        "kind": "words",
+        "text": "The cache is 40 MB.\nIt is rebuilt every night."
+      }
+    ],
     "gaps": null,
-    "proofs": "https://github.com/example/tracker/issues/7",
-    "criterion": "disk against speed",
+    "proofs": [
+      {
+        "kind": "link",
+        "text": "https://github.com/example/tracker/issues/7",
+        "url": "https://github.com/example/tracker/issues/7",
+        "host": null
+      }
+    ],
+    "criterion": [
+      {
+        "kind": "words",
+        "text": "disk against speed"
+      }
+    ],
     "advice": "B, because a week is enough to compare.",
-    "silence": "resto fermo"
+    "silence": [
+      {
+        "kind": "words",
+        "text": "resto fermo"
+      }
+    ]
   },
   "open-points": {
     "question": "how did the synthetic kites fly?",
@@ -230,13 +387,23 @@
       "truncated": false
     },
     "at": "2026-12-21T08:00:00Z",
-    "context": "The kites are back in their boxes, and the page about the day has two gaps.",
+    "context": [
+      {
+        "kind": "words",
+        "text": "The kites are back in their boxes, and the page about the day has two gaps."
+      }
+    ],
     "fact": null,
     "gaps": null,
     "proofs": null,
     "criterion": null,
     "advice": null,
-    "silence": "the page stays with its gaps."
+    "silence": [
+      {
+        "kind": "words",
+        "text": "the page stays with its gaps."
+      }
+    ]
   },
   "plain-list": {
     "question": "does the synthetic bakery open on Mondays?",
@@ -279,13 +446,28 @@
       "truncated": false
     },
     "at": "2026-12-21T08:00:00Z",
-    "context": "The oven is still warm from Sunday night, and the street is quiet until noon.",
-    "fact": "on the last Monday it sold:\n1. forty loaves before nine;\n2. six cakes, all of them to the school;\n3. nothing after one o'clock.",
+    "context": [
+      {
+        "kind": "words",
+        "text": "The oven is still warm from Sunday night, and the street is quiet until noon."
+      }
+    ],
+    "fact": [
+      {
+        "kind": "words",
+        "text": "on the last Monday it sold:\n1. forty loaves before nine;\n2. six cakes, all of them to the school;\n3. nothing after one o'clock."
+      }
+    ],
     "gaps": null,
     "proofs": null,
     "criterion": null,
     "advice": "A, the loaves pay for the morning.",
-    "silence": "it stays closed."
+    "silence": [
+      {
+        "kind": "words",
+        "text": "it stays closed."
+      }
+    ]
   },
   "same-number": {
     "question": "how does the synthetic catalogue go out?",
@@ -374,13 +556,23 @@
       "truncated": false
     },
     "at": "2026-12-21T08:00:00Z",
-    "context": "The catalogue is ready and needs three choices before it goes out.",
+    "context": [
+      {
+        "kind": "words",
+        "text": "The catalogue is ready and needs three choices before it goes out."
+      }
+    ],
     "fact": null,
     "gaps": null,
     "proofs": null,
     "criterion": null,
     "advice": null,
-    "silence": "resto fermo"
+    "silence": [
+      {
+        "kind": "words",
+        "text": "resto fermo"
+      }
+    ]
   },
   "three-questions": {
     "question": "how does the synthetic catalogue go out?",
@@ -469,12 +661,22 @@
       "truncated": false
     },
     "at": "2026-12-21T08:00:00Z",
-    "context": "The catalogue is ready and needs three choices before it goes out.",
+    "context": [
+      {
+        "kind": "words",
+        "text": "The catalogue is ready and needs three choices before it goes out."
+      }
+    ],
     "fact": null,
     "gaps": null,
     "proofs": null,
     "criterion": null,
     "advice": null,
-    "silence": "resto fermo"
+    "silence": [
+      {
+        "kind": "words",
+        "text": "resto fermo"
+      }
+    ]
   }
 }

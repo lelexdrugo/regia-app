@@ -16,6 +16,7 @@
   import { STEPS, stepIndex, Tour } from "./lib/demo/tour.svelte";
   import type { Catalog } from "./lib/i18n";
   import { type LeversSource, quotaOf } from "./lib/levers";
+  import { type OpenLink, provideLinks } from "./lib/links.svelte";
   import { draw, type Look, type Saving } from "./lib/look";
   import type { ListMode } from "./lib/moviola/listbox";
   import type { MoviolaSource } from "./lib/moviola/types";
@@ -73,12 +74,16 @@
     consoleSource: ConsoleSource;
     /** The ideas and the sessions on a task (#478): the app's commands, or the harness's fixtures. */
     sessionSource: SessionSource;
+    /** Opens a link's address in the system's browser (#820): the app's command, or the harness's record of it. */
+    openLink: OpenLink;
     /** The host app of the sessions is on this machine (`get_app_info`): its tabs' setting shows (R06). */
     host?: boolean;
     /** The guided setup's commands (#483): the app's, or the harness's fixtures. */
     setupSource?: SetupSource | null;
     /** This machine had a tracker's configuration at start (`get_app_info`): the setup may be left before its end. */
     configured?: boolean;
+    /** Where gh is downloaded (`get_app_info`): the setup of a machine without it opens that page (#820). */
+    ghUrl?: string | null;
     /** The guided demo's sources (#845): the sample project's (lib/demo/sources.ts), or a harness's control. None
      * offers no demo. */
     demo?: DemoFactory | null;
@@ -95,7 +100,7 @@
     onsettled?: () => void;
   }
 
-  let { strings, catalogFor, product, load, loadMachine, decisionSource, dailySource, memoFieldsFirst = false, endless = false, settings, save, quota = null, levers = null, updates = null, moviola, consoleSource, sessionSource, host = false, setupSource = null, configured = true, demo = null, tour = null, tourFocus = true, observeTheme = true, listMode = "window", onsettled }: Props =
+  let { strings, catalogFor, product, load, loadMachine, decisionSource, dailySource, memoFieldsFirst = false, endless = false, settings, save, quota = null, levers = null, updates = null, moviola, consoleSource, sessionSource, openLink, host = false, setupSource = null, configured = true, ghUrl = null, demo = null, tour = null, tourFocus = true, observeTheme = true, listMode = "window", onsettled }: Props =
     $props();
 
   // The principal's quota, from the levers' read: only with the owner's consent to the probes, read at start,
@@ -167,6 +172,9 @@
   let discussed: Discussed = $derived(open ? open.discussed : ownDiscussed);
   /** What the screens read: the app's own sources, or the demo's while it is open. */
   let sources = $derived(open ? open.sources : { load, loadMachine, moviola, consoleSource, sessionSource, dailySource });
+
+  // A link of any screen under this shell (#820): the demo's opens nothing.
+  provideLinks((url) => (open ? open.sources.openLink(url) : openLink(url)));
 
   function speak(next: Catalog): void {
     words = next;
@@ -479,6 +487,7 @@
       {levers}
       {save}
       {configured}
+      {ghUrl}
       ondemo={demo ? openDemo : null}
       bind:main
       onsettled={drawn}

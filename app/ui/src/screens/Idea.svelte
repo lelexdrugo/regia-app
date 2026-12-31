@@ -6,6 +6,7 @@
   // words (the shell's keyboard, App.svelte).
   import { onMount, tick, untrack } from "svelte";
 
+  import ExternalLink from "../lib/content/ExternalLink.svelte";
   import type { IdeaView } from "../lib/bindings";
   import type { Catalog } from "../lib/i18n";
   import type { ProjectSummary } from "../lib/moviola/types";
@@ -104,7 +105,7 @@
         {left.again ? strings.message("idea-left-again", { n: left.number }) : strings.message("idea-left", { n: left.number })}
       </h2>
       <p class="idea-left-title" data-raw>{left.title}</p>
-      {#if left.url}<p class="mono note" data-raw>{left.url}</p>{/if}
+      {#if left.url}<p class="note"><ExternalLink {strings} url={left.url} mono /></p>{/if}
       {#if left.warning}<p class="note" data-raw>{left.warning}</p>{/if}
       {#if left.session_error}
         <p class="note" role="alert">{strings.message("idea-session-failed", { reason: left.session_error })}</p>

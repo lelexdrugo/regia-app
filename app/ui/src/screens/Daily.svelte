@@ -12,6 +12,7 @@
   import type { Decisions, Done, Reading } from "../lib/decisions.svelte";
   import { isUnavailable } from "../lib/demo/unavailable";
   import type { Catalog } from "../lib/i18n";
+  import ExternalLink from "../lib/content/ExternalLink.svelte";
   import { dailyHref, href, setupHref } from "../lib/route";
   import Memo from "./brief/Memo.svelte";
 
@@ -287,7 +288,7 @@
                 {#if story.closed.length > 0}
                   <li>
                     <span>{strings.message("daily-closed", { n: story.closed.length })}:</span>
-                    {#each story.closed as issue (issue.number)}<span class="issue">#{issue.number}</span> {/each}
+                    {#each story.closed as issue (issue.number)}{#if issue.url}<ExternalLink {strings} url={issue.url} text={`#${issue.number}`} mono />{:else}<span class="issue">#{issue.number}</span>{/if} {/each}
                   </li>
                 {/if}
                 {#each story.reports as entry (entry.path)}
@@ -347,7 +348,7 @@
                     {#if what?.goal}<span class="daily-clamp" data-raw>{what.goal}</span>{/if}
                     {#if what?.report}{@render report(what.report)}{/if}
                     {#if !what?.goal && !what?.report}<span class="note">{strings.message("daily-about-none")}</span>{/if}
-                    {#if what?.url}<span class="mono daily-address" data-raw>{what.url}</span>{/if}
+                    {#if what?.url}<span class="daily-address"><ExternalLink {strings} url={what.url} mono /></span>{/if}
                   </div>
                 </li>
               {/each}

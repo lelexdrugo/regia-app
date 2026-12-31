@@ -77,6 +77,7 @@ fn managed(console: crate::Console) -> crate::Managed {
         )),
         sessions: crate::session::tests::quiet(),
         programs: crate::programs::tests::quiet(),
+        links: crate::links_of_this_machine(),
     }
 }
 
