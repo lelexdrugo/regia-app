@@ -804,6 +804,7 @@ impl<'a> Told<'a> {
             _ => None,
         };
         let comment = address.map(|url| format!("{} {url}", words().answer.comment));
+        let applied = format!("; {} ", words().answer.applied);
         let (dated, _) = words()
             .answer
             .given
@@ -814,11 +815,11 @@ impl<'a> Told<'a> {
                 return false;
             };
             if let Some(comment) = &comment {
-                // The address to its end: the first digits of a longer one are another comment's.
-                return row.match_indices(comment).any(|(start, _)| {
-                    let rest = &row[start + comment.len()..];
-                    rest.is_empty() || rest.starts_with(',')
-                });
+                // In what was written, which comes after the owner's words: they may quote another's. And the address to its
+                // end: the first digits of a longer one are another comment's.
+                let written = row.rsplit_once(&applied).map(|(_, written)| written);
+                let rest = written.and_then(|written| written.strip_prefix(comment.as_str()));
+                return rest.is_some_and(|rest| rest.is_empty() || rest.starts_with(','));
             }
             row.strip_suffix(&said).is_some_and(|title| {
                 if title.contains(dated) {

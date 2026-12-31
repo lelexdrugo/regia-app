@@ -455,12 +455,13 @@ pub fn closing(
     };
     let (mut earlier, mut freed_before) = (Vec::new(), Vec::new());
     for (task, answer) in untold(read, before) {
-        // The task may have come back since: answered again, in the queue, or open as anything but the question a read too
-        // early still has. Then nothing is free.
+        // The task may have come back since: answered again, in the queue, at work or done. Then its discard freed nothing.
+        // A read too early to have it discarded still has it waiting.
         let discarded = answer.discards()
             && !queue.contains(&task.number)
-            && (task.state == IssueState::Closed
-                || task.status.is_some_and(Status::waits_on_owner))
+            && task
+                .status
+                .is_none_or(|status| status == Status::Discarded || status.waits_on_owner())
             && !answers.iter().any(|later| {
                 later.number == task.number && later.at > answer.at && later.reached()
             });
@@ -552,7 +553,8 @@ pub fn commit_message(name: &str) -> String {
     format!("{PRODUCT_NAME}: {} {stamp}", daily::words().note.commit)
 }
 
-/// Writes the note `text`, named `name`, in `folder`, only if no note has that name; `make` makes the folder first.
+/// Writes the note `text`, named `name`, in `folder`, only if no note has that name, all of it or nothing; `make` makes the
+/// folder first.
 fn put(
     folder: &Path,
     name: &str,
@@ -565,8 +567,11 @@ fn put(
             .write(true)
             .create_new(true)
             .open(folder.join(name))?;
-        file.write_all(text.as_bytes())?;
-        file.sync_all()
+        let written = file.write_all(text.as_bytes());
+        written.and_then(|()| file.sync_all()).inspect_err(|_| {
+            // Half a note would close these dailies, and the answers it lacks would be in no other (#966).
+            let _ = fs::remove_file(folder.join(name));
+        })
     };
     write().map_err(|source| {
         let name = name.to_owned();

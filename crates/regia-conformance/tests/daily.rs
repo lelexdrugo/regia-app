@@ -583,12 +583,14 @@ fn the_note_has_the_answers_left_without_one_since_each_project_s_start() {
     review.has(14, beta, Approved, &[]);
     review.has(19, None, Approved, &[]);
     review.has(18, alpha, Proposal, &[]);
-    // Discarded; discarded, then approved in a chat; asked again; discarded so late that the read has it waiting.
+    // Discarded; discarded, then approved in a chat; asked again; discarded so late that the read has it waiting;
+    // discarded, then taken up again and done.
     for (number, status) in [
         (31, Discarded),
         (32, Approved),
         (33, Proposal),
         (34, Proposal),
+        (35, Done),
     ] {
         review.has(number, alpha, status, &[]);
         review.has(number + 10, alpha, Approved, &[number]);
@@ -626,6 +628,7 @@ fn the_note_has_the_answers_left_without_one_since_each_project_s_start() {
         discard(32, 18, Some(5)),
         discard(33, 19, None),
         discard(34, 20, None),
+        discard(35, 20, None),
         // While these dailies are open: not in their queue, so the next note's.
         answer(26, day(20, 14), Choice::Approve, None),
     ];
@@ -670,6 +673,7 @@ fn the_note_has_the_answers_left_without_one_since_each_project_s_start() {
             ),
             row(33, 19, "Scarta; applicato: stato Scartato"),
             row(34, 20, "Scarta; applicato: stato Scartato"),
+            row(35, 20, "Scarta; applicato: stato Scartato"),
         ]
     );
     let left = |number, why: &str| format!("- #{number} {URL}/{number} — {why}");
@@ -742,7 +746,10 @@ fn every_answer_is_in_one_note_and_in_no_other() {
                 _ => {
                     let number = [1, 2, 12][draw(3) as usize];
                     comments += 1;
-                    let quoted = format!("come in {URL}/{number}#issuecomment-{}", comments - 1);
+                    let quoted = format!(
+                        "vedi commento {URL}/{number}#issuecomment-{}, grazie",
+                        comments - 1
+                    );
                     let given = match draw(7) {
                         0 | 1 => answer(number, now, Choice::Approve, None),
                         2 => answer(number, now, Choice::Discard, None),
@@ -829,6 +836,20 @@ fn an_answer_in_no_note_does_not_take_another_s_row() {
     review.keep(&first.name, &first.text);
     let next = closing(&review.open(hour(10, 0)), &answers, &[], &[]);
     assert_eq!(rows(&next.text, "## Domande"), ["- #4"; 0], "{}", next.text);
+
+    // Two answers in the same dailies: their note has the newest, whose address begins as the other's, and the next one
+    // has the other.
+    let mut review = Review::new("another-s-address");
+    review.has(4, Some("alpha"), Status::Decision, &[]);
+    review.keep("2026-11-10-0900.md", "# Giornalieri 2026-11-10 09:00 UTC\n");
+    let chosen = |mi, n| answer(4, hour(9, mi), Choice::Option("B".to_owned()), Some(n));
+    let answers = [chosen(41, 1), chosen(42, 12)];
+    for (open, address) in [(hour(9, 30), "-12,"), (hour(10, 0), "-1,")] {
+        let note = closing(&review.open(open), &answers, &[], &[]);
+        review.keep(&note.name, &note.text);
+        let told = rows(&note.text, "## Domande");
+        assert!(told.len() == 1 && told[0].contains(address), "{told:?}");
+    }
 }
 
 #[cfg(windows)]
