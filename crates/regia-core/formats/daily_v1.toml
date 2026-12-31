@@ -49,6 +49,9 @@ nothing = "niente"
 other = "Altro"
 approve = "Approva"
 discard = "Scarta"
+# A Decision discarded, which goes with an answer (#972): then the option's letter, or a colon and the owner's words. A
+# Proposal's discard has no comment, and the notes already written know it by `discard` alone, to the letter (#966).
+discard_answer = "Scarta, risposta"
 defer = "Rimanda"
 discuss = "Discutiamone, con il contesto copiato per la chat"
 comment = "commento"
@@ -66,6 +69,8 @@ given = "(risposta data il {date})"
 not_applied = "non applicata"
 # A task whose blocker the dailies discarded (§5, «Non farlo»): the next step links it again or proposes to discard it.
 orphaned = "era bloccata da #{n}, scartata in questo giornaliero: da ricollegare o proporre da scartare"
+# The same, for a blocker discarded before these dailies opened (#966): the day is in UTC, as in `given`.
+orphaned_before = "era bloccata da #{n}, scartata il {date}: da ricollegare o proporre da scartare"
 
 # What a task wants, for «Di che si tratta» (§3): the paragraph a spec opens with one of these bold labels, the first
 # found; without one, the first paragraph after the spec's YAML block.

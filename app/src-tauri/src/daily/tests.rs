@@ -634,6 +634,104 @@ fn the_answers_of_dailies_cut_short_are_in_the_next_note_and_in_no_other() {
     assert_eq!(rows(&closed.unwrap().text), Vec::<String>::new());
 }
 
+/// A discard as the journal keeps it, `minutes` after the dailies opened, of a task that asked as `asked`: a Proposal's has
+/// no comment, whatever else its line has.
+fn discard(
+    minutes: i64,
+    number: u64,
+    asked: StatusView,
+    option: Option<&str>,
+    words: Option<&str>,
+    outcome: DecidedOutcome,
+) -> String {
+    let status = (outcome == DecidedOutcome::Written).then_some(StatusView::Discarded);
+    let kept = line(
+        minutes,
+        number,
+        GateDecision::Discard,
+        option,
+        outcome,
+        status,
+        words,
+    );
+    let mut kept: serde_json::Value = serde_json::from_str(&kept).unwrap();
+    kept["question"] = serde_json::json!({ "status": asked, "spec_hash": "", "updated_at": "" });
+    if asked == StatusView::Proposal {
+        kept["comment_url"] = serde_json::Value::Null;
+    }
+    kept.to_string()
+}
+
+/// #966, acceptance 9: from the journal's line to the note, a Decision discarded has the answer that went with it (#972),
+/// a letter or words, as one answered has: before these dailies or in them, and with nothing written too.
+#[test]
+fn a_decision_discarded_has_its_answer_in_the_note() {
+    let notes = Arc::new(Notes::default());
+    let dailies = dailies(&notes, &Arc::new(Mutex::new(opened())));
+    dailies.open(&quiet()).unwrap();
+    let (gate, written) = (StatusView::Decision, DecidedOutcome::Written);
+    let own = Some("none\nof **them**");
+    let journal = [
+        discard(-30, 60, gate, Some("A"), None, written),
+        discard(2, 21, gate, Some("B"), None, written),
+        discard(3, 53, gate, None, own, written),
+        discard(4, 18, gate, Some("C"), None, DecidedOutcome::Declined),
+    ];
+    let closed = dailies.close(&decisions("daily-discarded", &journal), &[], &[]);
+    let text = closed.unwrap().text;
+    let words = &regia_core::daily::words().answer;
+    let (said, day) = (&words.discard_answer, day("2026-03-04"));
+    let sent = format!("; {} {} ", words.applied, words.comment);
+    let kept = format!("; {} {}: {}", words.applied, words.nothing, words.declined);
+    for (number, row) in [
+        (60, format!(" {day} → {said} A{sent}")),
+        (21, format!(" a → {said} B{sent}")),
+        (53, format!(" → {said}: none of them{sent}")),
+        (18, format!(" → {said} C{kept}")),
+    ] {
+        let rows = lines_of(&text, &format!("- #{number} "));
+        assert!(rows[0].contains(&row), "#{number}, {row:?}: {text}");
+    }
+}
+
+/// The golden note of the conformance tests, whose row of #60 is a Proposal's discard, to the letter as the notes already
+/// written have it.
+const NOTE: &str = include_str!(concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/../../crates/regia-conformance/tests/golden/daily/note.md"
+));
+
+/// #966, acceptance 10: a Proposal is discarded with no comment, so a note already written has it by its row's words alone.
+/// They are the same whatever the journal's line has, a letter and words too, and the next note does not tell it again.
+#[test]
+fn a_proposal_discarded_that_a_note_has_is_not_in_the_next() {
+    let row = NOTE.lines().find(|row| row.starts_with("- #60 ")).unwrap();
+    let (_, said) = row.split_once(" → ").unwrap();
+    let (letter, own) = (Some("A"), Some("not now"));
+    let line = discard(
+        -20,
+        60,
+        StatusView::Proposal,
+        letter,
+        own,
+        DecidedOutcome::Written,
+    );
+    let journal = decisions("daily-proposal", &[line]);
+    for (note, told) in [(NOTE.to_owned(), 0), (NOTE.replace(row, ""), 1)] {
+        let notes = Arc::new(Notes::default());
+        let name = "2026-03-04-0900.md".to_owned();
+        notes.written.lock().unwrap().push((name, note));
+        let dailies = dailies(&notes, &Arc::new(Mutex::new(opened())));
+        dailies.open(&quiet()).unwrap();
+        let text = dailies.close(&journal, &[], &[]).unwrap().text;
+        let mut rows = lines_of(&text, "- #60 ");
+        rows.retain(|row| row.contains(" → "));
+        assert_eq!(rows.len(), told, "{text}");
+        let same = rows.iter().all(|row| row.ends_with(&format!(" → {said}")));
+        assert!(same, "{text}");
+    }
+}
+
 /// #966: the desk found again on dailies already open (#975) comes with its notes, and no answer they have is told again.
 #[test]
 fn the_folder_found_later_comes_with_its_notes() {

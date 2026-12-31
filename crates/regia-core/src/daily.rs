@@ -84,6 +84,7 @@ pub struct AnswerWords {
     pub other: String,
     pub approve: String,
     pub discard: String,
+    pub discard_answer: String,
     pub defer: String,
     pub discuss: String,
     pub comment: String,
@@ -97,6 +98,7 @@ pub struct AnswerWords {
     pub not_applied: String,
     pub given: String,
     pub orphaned: String,
+    pub orphaned_before: String,
 }
 
 #[derive(Debug, Deserialize)]
@@ -555,7 +557,12 @@ pub enum Choice {
     /// An answer in the owner's words, as they gave it.
     Words(String),
     Approve,
+    /// A Proposal discarded, which no answer goes with.
     Discard,
+    /// A Decision discarded, with the letter of one of its memo's options (#972).
+    DiscardOption(String),
+    /// A Decision discarded, with an answer in the owner's words (#972).
+    DiscardWords(String),
 }
 
 /// What the core wrote for a decision, as its journal keeps it.
@@ -633,8 +640,9 @@ pub struct NoteInput<'a> {
     pub answered: &'a [(QueueItem, Reply)],
     /// The tasks still in the queue, in its order.
     pub left: &'a [(QueueItem, Left)],
-    /// The open tasks a task discarded in these answers was blocking, with that task's number (§5, «Non farlo»).
-    pub orphaned: &'a [(QueueItem, u64)],
+    /// The open tasks a task discarded in these answers was blocking, with that task's number (§5, «Non farlo»), and the
+    /// instant of the discard when it is of before the dailies (#966).
+    pub orphaned: &'a [(QueueItem, u64, Option<Timestamp>)],
 }
 
 /// `Dal:` (§7): one value when every project has the same start; else one value per project, and the most common one
@@ -701,22 +709,26 @@ fn reply_text(reply: &Reply) -> String {
             format!("{head}: {reason}")
         }
     };
+    // The owner's words after `head`, or `bare` when nothing is left of them.
+    let in_words = |head: &str, bare: &str, text: &str| {
+        let text = shorten(&plain(text), GOAL_ROOM);
+        if text.is_empty() {
+            bare.to_owned()
+        } else {
+            format!("{head}: {text}")
+        }
+    };
     let (answer, applied) = match reply {
         Reply::Deferred => (a.defer.clone(), a.nothing.clone()),
         Reply::Discussed => (a.discuss.clone(), a.nothing.clone()),
         Reply::Decided { choice, applied } => {
             let answer = match choice {
                 Choice::Option(letter) => letter.clone(),
-                Choice::Words(text) => {
-                    let text = shorten(&plain(text), GOAL_ROOM);
-                    if text.is_empty() {
-                        a.other.clone()
-                    } else {
-                        format!("{}: {text}", a.other)
-                    }
-                }
+                Choice::Words(text) => in_words(&a.other, &a.other, text),
                 Choice::Approve => a.approve.clone(),
                 Choice::Discard => a.discard.clone(),
+                Choice::DiscardOption(letter) => format!("{} {letter}", a.discard_answer),
+                Choice::DiscardWords(text) => in_words(&a.discard_answer, &a.discard, text),
             };
             let applied = match applied {
                 Applied::Written {
@@ -756,10 +768,14 @@ fn reply_text(reply: &Reply) -> String {
     format!("{answer}; {} {applied}", a.applied)
 }
 
+/// The UTC day of `at`.
+fn utc_day(at: Timestamp) -> String {
+    at.strftime("%Y-%m-%d").to_string()
+}
+
 /// The day of an answer given before the dailies that tell it opened (#966).
 fn given_on(at: Timestamp) -> String {
-    let day = at.strftime("%Y-%m-%d").to_string();
-    words().answer.given.replace("{date}", &day)
+    words().answer.given.replace("{date}", &utc_day(at))
 }
 
 /// A row of the questions: the task, the day when the answer is of before the dailies, and the answer.
@@ -790,7 +806,8 @@ impl<'a> Told<'a> {
 
     /// Whether a note has the answer `reply` to task `number`, given at `at`. An answer with a comment is the one whose
     /// comment has that address. A Proposal approved or discarded has none: it is the row with the same choice and the
-    /// same writes, so an attempt that wrote nothing is not taken for it. A task may have that answer twice, so a row
+    /// same writes, so an attempt that wrote nothing is not taken for it. The words of those two choices never change, or
+    /// the next note would tell again what the notes already written have. A task may have that answer twice, so a row
     /// stands for one answer and is used up: ask for all of them, oldest first. A row with a day tells an answer of that
     /// day, one without an answer given since its dailies opened.
     pub fn take(&mut self, number: u64, reply: &Reply, at: Timestamp) -> bool {
@@ -968,12 +985,13 @@ pub fn render_note(input: &NoteInput<'_>) -> String {
         };
         out.push(format!("- {} — {why}", item_head(item)));
     }
-    for (item, blocker) in input.orphaned {
-        out.push(format!(
-            "- {} — {}",
-            item_head(item),
-            a.orphaned.replace("{n}", &blocker.to_string())
-        ));
+    for (item, blocker, before) in input.orphaned {
+        let why = match before {
+            Some(at) => a.orphaned_before.replace("{date}", &utc_day(*at)),
+            None => a.orphaned.clone(),
+        };
+        let why = why.replace("{n}", &blocker.to_string());
+        out.push(format!("- {} — {why}", item_head(item)));
     }
     let mut text = out.join("\n");
     text.push('\n');

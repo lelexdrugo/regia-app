@@ -449,9 +449,9 @@ pub fn closing(
     let (since, before): (Vec<&Answer>, Vec<&Answer>) = answers
         .iter()
         .partition(|answer| answer.at.as_second() >= read.opened.as_second());
-    let freed = |number: u64| {
+    let freed = |number: u64, before: Option<Timestamp>| {
         let blocked = waiting_on(&read.tasks, number).into_iter();
-        blocked.map(move |task| (item(task), number))
+        blocked.map(move |task| (item(task), number, before))
     };
     let (mut earlier, mut freed_before) = (Vec::new(), Vec::new());
     for (task, answer) in untold(read, before) {
@@ -466,7 +466,7 @@ pub fn closing(
                 later.number == task.number && later.at > answer.at && later.reached()
             });
         if discarded {
-            freed_before.extend(freed(task.number));
+            freed_before.extend(freed(task.number, Some(answer.at)));
         }
         earlier.push((item(task), answer.reply(), answer.at));
     }
@@ -481,7 +481,7 @@ pub fn closing(
         if let Some(answer) = of_task.find(|answer| answer.reached()) {
             applied += 1;
             if answer.discards() {
-                orphaned.extend(freed(number));
+                orphaned.extend(freed(number, None));
             }
             answered.push((item.clone(), answer.reply()));
         } else if discussed.contains(&number) {

@@ -31,7 +31,8 @@ report-failed = stopped
 report-done = done
 report-proposal = proposal
 daily-per-project = By project
-# The project folders, after the story (#965): the number is the brief's, which lists them.
+# The project folders, after the story (#965): the number counts the projects with something to fix, not the warnings,
+# which the brief lists one by one (#966).
 daily-warn-dossiers = { $n ->
         [one] { $n } project folder to fix.
        *[other] { $n } project folders to fix.

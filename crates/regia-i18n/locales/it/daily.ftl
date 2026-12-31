@@ -31,7 +31,8 @@ report-failed = interrotto
 report-done = fatto
 report-proposal = proposta
 daily-per-project = Per progetto
-# Le cartelle dei progetti, dopo il racconto (#965): il numero è quello del brief, che le elenca.
+# Le cartelle dei progetti, dopo il racconto (#965): il numero conta i progetti con qualcosa da sistemare, non gli avvisi,
+# che il brief elenca uno per uno (#966).
 daily-warn-dossiers = { $n ->
         [one] { $n } cartella di progetto da sistemare.
        *[other] { $n } cartelle dei progetti da sistemare.

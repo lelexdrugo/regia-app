@@ -208,15 +208,23 @@ fn status(view: StatusView) -> Status {
     }
 }
 
-/// A line of the journal as the note says it: the choice, and what was written. A deferral is no answer (#968): the note
-/// has it from the queue.
+/// A line of the journal as the note says it: the choice, and what was written. A Decision is discarded with an answer
+/// (#972), and the note says that too (#966). A Proposal is discarded with none, whatever its line has: with no comment,
+/// the notes already written know it by the discard's word alone ([`regia_core::daily::Told::take`]). A deferral is no
+/// answer (#968): the note has it from the queue.
 fn answer(entry: &Entry) -> Option<Answer> {
     let done = &entry.done;
+    let words = || entry.words.clone().unwrap_or_default();
+    // With nothing written there is no comment to tell them apart: the question the owner saw does.
+    let asked = entry.question.as_ref().and_then(|question| question.status);
+    let gate = done.comment_url.is_some() || asked == Some(StatusView::Decision);
     let choice = match (done.decision, &done.option) {
         (DoneDecision::Approve, _) => Choice::Approve,
-        (DoneDecision::Discard, _) => Choice::Discard,
+        (DoneDecision::Discard, _) if !gate => Choice::Discard,
+        (DoneDecision::Discard, Some(letter)) => Choice::DiscardOption(letter.clone()),
+        (DoneDecision::Discard, None) => Choice::DiscardWords(words()),
         (DoneDecision::Answer, Some(letter)) => Choice::Option(letter.clone()),
-        (DoneDecision::Answer, None) => Choice::Words(entry.words.clone().unwrap_or_default()),
+        (DoneDecision::Answer, None) => Choice::Words(words()),
         (DoneDecision::Defer, _) => return None,
     };
     let reason = || done.reason.clone().unwrap_or_default();

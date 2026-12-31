@@ -68,9 +68,9 @@ fn note_since(project: &str) -> ProjectSince {
     }
 }
 
-/// §7 on fixed answers: every kind of answer the app can give, each with what was written, one of before the dailies with
-/// its day in UTC (#966), and every kind of task left in the queue, a decision that reached nothing among them (§5),
-/// compared with the golden note line by line.
+/// §7 on fixed answers: every kind of answer the app can give, each with what was written, two of before the dailies with
+/// their day in UTC (#966), and every kind of task left in the queue, a decision that reached nothing among them (§5),
+/// compared with the golden note line by line. The app's own tests read its row of a Proposal discarded.
 #[test]
 fn the_note_has_the_reference_s_format_on_fixed_answers() {
     let opened = at(2026, 11, 20, 8, 11, 37);
@@ -117,14 +117,25 @@ fn the_note_has_the_reference_s_format_on_fixed_answers() {
         comment_url: comment(number, n),
         status: Some(status),
     };
-    let earlier = vec![(
-        item(11, "Contare i semi"),
-        Reply::Decided {
-            choice: Choice::Option("A".to_owned()),
-            applied: written(11, 5, Status::Approved),
-        },
-        at(2026, 11, 19, 23, 59, 59),
-    )];
+    let discarded = at(2026, 11, 18, 23, 59, 59);
+    let earlier = vec![
+        (
+            item(10, "Spostare il compost"),
+            Reply::Decided {
+                choice: Choice::DiscardWords("non serve,\n  **per ora**".to_owned()),
+                applied: written(10, 6, Status::Discarded),
+            },
+            discarded,
+        ),
+        (
+            item(11, "Contare i semi"),
+            Reply::Decided {
+                choice: Choice::Option("A".to_owned()),
+                applied: written(11, 5, Status::Approved),
+            },
+            at(2026, 11, 19, 23, 59, 59),
+        ),
+    ];
     let answered = vec![
         (
             item(12, "Scegliere la direzione"),
@@ -145,8 +156,18 @@ fn the_note_has_the_reference_s_format_on_fixed_answers() {
         (
             item(18, "Unire gli importatori"),
             Reply::Decided {
-                choice: Choice::Discard,
+                choice: Choice::DiscardOption("A".to_owned()),
                 applied: written(18, 3, Status::Discarded),
+            },
+        ),
+        (
+            item(60, "Riparare il cancello"),
+            Reply::Decided {
+                choice: Choice::Discard,
+                applied: Applied::Written {
+                    comment_url: None,
+                    status: Some(Status::Discarded),
+                },
             },
         ),
         (
@@ -173,7 +194,10 @@ fn the_note_has_the_reference_s_format_on_fixed_answers() {
         (item(20, "Cancellare l'archivio"), Left::NotApplied),
         (item(21, "Leggere i report"), Left::NotReached),
     ];
-    let orphaned = vec![(item(22, "Aspetta gli importatori"), 18)];
+    let orphaned = vec![
+        (item(22, "Aspetta gli importatori"), 18, None),
+        (item(23, "Aspetta il compost"), 10, Some(discarded)),
+    ];
     let unread = vec![("gamma".to_owned(), daily::words().story.no_folder.clone())];
     let input = NoteInput {
         opened,
@@ -543,10 +567,9 @@ impl Review {
 
 /// The answer to task `number` that approves it, or discards it, with the comment `n` or with none.
 fn answer(number: u64, at: Timestamp, choice: Choice, n: Option<u32>) -> Answer {
-    let status = if choice == Choice::Discard {
-        Status::Discarded
-    } else {
-        Status::Approved
+    let status = match choice {
+        Choice::Discard | Choice::DiscardOption(_) | Choice::DiscardWords(_) => Status::Discarded,
+        _ => Status::Approved,
     };
     Answer {
         number,
@@ -569,6 +592,7 @@ fn rows<'a>(note: &'a str, heading: &str) -> Vec<&'a str> {
 /// each, and before these dailies; one half written too, and one about a task of no project, which starts where a note
 /// covers them all. What reached nothing is not there. The open tasks a discard freed are in the queue's section: not when
 /// the task it was about is open again, in this queue or at work, but also when the read is too early to have it closed.
+/// Each says the day of a discard of before, and one made in these dailies says so (acceptance 11).
 #[test]
 fn the_note_has_the_answers_left_without_one_since_each_project_s_start() {
     use Status::{Approved, Discarded, Done, Proposal};
@@ -584,13 +608,14 @@ fn the_note_has_the_answers_left_without_one_since_each_project_s_start() {
     review.has(19, None, Approved, &[]);
     review.has(18, alpha, Proposal, &[]);
     // Discarded; discarded, then approved in a chat; asked again; discarded so late that the read has it waiting;
-    // discarded, then taken up again and done.
+    // discarded, then taken up again and done; discarded in these dailies.
     for (number, status) in [
         (31, Discarded),
         (32, Approved),
         (33, Proposal),
         (34, Proposal),
         (35, Done),
+        (36, Proposal),
     ] {
         review.has(number, alpha, status, &[]);
         review.has(number + 10, alpha, Approved, &[number]);
@@ -606,7 +631,8 @@ fn the_note_has_the_answers_left_without_one_since_each_project_s_start() {
         comment_url: comment(14, 3),
         reason: reason.clone(),
     };
-    let discard = |number, d, n| answer(number, day(d, 12), Choice::Discard, n);
+    let discard = |number, d, choice, n| answer(number, day(d, 12), choice, n);
+    let (letter, said) = ("A".to_owned(), "non\nserve".to_owned());
     let answers = [
         answer(20, at(2026, 11, 10, 7, 59, 59), Choice::Approve, None),
         answer(12, day(10, 8), Choice::Option("B".to_owned()), Some(1)),
@@ -624,11 +650,12 @@ fn the_note_has_the_answers_left_without_one_since_each_project_s_start() {
                 None,
             )
         },
-        discard(31, 17, Some(4)),
-        discard(32, 18, Some(5)),
-        discard(33, 19, None),
-        discard(34, 20, None),
-        discard(35, 20, None),
+        discard(31, 17, Choice::DiscardOption(letter), Some(4)),
+        discard(32, 18, Choice::DiscardWords(said), Some(5)),
+        discard(33, 19, Choice::Discard, None),
+        discard(34, 20, Choice::Discard, None),
+        discard(35, 20, Choice::Discard, None),
+        answer(36, day(20, 14), Choice::Discard, None),
         // While these dailies are open: not in their queue, so the next note's.
         answer(26, day(20, 14), Choice::Approve, None),
     ];
@@ -664,37 +691,43 @@ fn the_note_has_the_answers_left_without_one_since_each_project_s_start() {
             row(
                 31,
                 17,
-                &format!("Scarta; applicato: {}, stato Scartato", comment(31, 4))
+                &format!(
+                    "Scarta, risposta A; applicato: {}, stato Scartato",
+                    comment(31, 4)
+                )
             ),
             row(
                 32,
                 18,
-                &format!("Scarta; applicato: {}, stato Scartato", comment(32, 5))
+                &format!(
+                    "Scarta, risposta: non serve; applicato: {}, stato Scartato",
+                    comment(32, 5)
+                )
             ),
             row(33, 19, "Scarta; applicato: stato Scartato"),
             row(34, 20, "Scarta; applicato: stato Scartato"),
             row(35, 20, "Scarta; applicato: stato Scartato"),
+            format!("- #36 {URL}/36 — Task 36 → Scarta; applicato: stato Scartato"),
         ]
     );
     let left = |number, why: &str| format!("- #{number} {URL}/{number} — {why}");
-    let freed = |by| {
-        format!(
-            "era bloccata da #{by}, scartata in questo giornaliero: da ricollegare o proporre da scartare"
-        )
+    let freed = |by, when: &str| {
+        format!("era bloccata da #{by}, scartata {when}: da ricollegare o proporre da scartare")
     };
     assert_eq!(
         rows(&closed.text, "## In coda"),
         [
             left(18, "non raggiunta"),
             left(33, "non raggiunta"),
-            left(41, &freed(31)),
-            left(44, &freed(34)),
+            left(46, &freed(36, "in questo giornaliero")),
+            left(41, &freed(31, "il 2026-11-17")),
+            left(44, &freed(34, "il 2026-11-20")),
         ]
     );
     assert_eq!(
         (closed.applied, closed.left),
-        (0, 2),
-        "none is of these dailies"
+        (1, 2),
+        "one alone is of these dailies"
     );
 }
 
@@ -753,7 +786,11 @@ fn every_answer_is_in_one_note_and_in_no_other() {
                     let given = match draw(7) {
                         0 | 1 => answer(number, now, Choice::Approve, None),
                         2 => answer(number, now, Choice::Discard, None),
-                        3 => answer(number, now, Choice::Option("B".to_owned()), Some(comments)),
+                        3 => {
+                            let kind =
+                                [Choice::Option, Choice::DiscardOption][comments as usize % 2];
+                            answer(number, now, kind("B".to_owned()), Some(comments))
+                        }
                         4 => answer(number, now, Choice::Words(quoted), Some(comments)),
                         5 => Answer {
                             applied: Applied::Declined,
@@ -764,7 +801,7 @@ fn every_answer_is_in_one_note_and_in_no_other() {
                                 comment_url: comment(number, comments),
                                 reason: "no".to_owned(),
                             },
-                            ..answer(number, now, Choice::Discard, None)
+                            ..answer(number, now, Choice::DiscardWords(quoted), None)
                         },
                     };
                     answers.push(given);
