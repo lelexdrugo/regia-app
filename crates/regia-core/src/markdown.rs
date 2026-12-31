@@ -461,7 +461,8 @@ pub enum TextPart {
         text: String,
     },
     /// A link the core may open: `url` is the address [`check_link`] wrote, which comes back to be checked again. `host`
-    /// is there when the text does not say it, for the view to show it beside: a text cannot pass for another page.
+    /// is there when the text does not say where the link goes, for the view to show it beside: the address's host, or the
+    /// whole address when the text is itself another address. A text cannot pass for another page.
     Link {
         text: String,
         url: String,
@@ -557,6 +558,19 @@ fn link_part(text: String, url: String, host: String) -> TextPart {
     } else {
         text
     };
+    let written = text.trim();
+    let names_another = ["https://", "http://"].iter().any(|scheme| {
+        written
+            .get(..scheme.len())
+            .is_some_and(|start| start.eq_ignore_ascii_case(scheme))
+    }) && !matches!(check_link(written), LinkTarget::External { url: own, .. } if own == url);
+    if names_another {
+        return TextPart::Link {
+            host: Some(url.clone()),
+            text,
+            url,
+        };
+    }
     let start = format!("https://{host}");
     let said = text
         .get(..start.len())
@@ -970,15 +984,23 @@ mod tests {
         for (written, shown) in [
             (
                 "[https://github.com/a](https://example.invalid/b)",
-                "‹https://github.com/a|https://example.invalid/b|example.invalid›",
+                "‹https://github.com/a|https://example.invalid/b|https://example.invalid/b›",
             ),
             (
                 "[https://github.com.example.invalid/a](https://github.com/b)",
-                "‹https://github.com.example.invalid/a|https://github.com/b|github.com›",
+                "‹https://github.com.example.invalid/a|https://github.com/b|https://github.com/b›",
             ),
             (
                 "https://g\u{456}thub.com/a",
                 "‹https://g\u{456}thub.com/a|https://xn--gthub-n2e.com/a|xn--gthub-n2e.com›",
+            ),
+            (
+                "[https://github.com/a/issues/7](https://github.com/a/issues/8)",
+                "‹https://github.com/a/issues/7|https://github.com/a/issues/8|https://github.com/a/issues/8›",
+            ),
+            (
+                "[https://GitHub.com/a](https://github.com/a)",
+                "‹https://GitHub.com/a|https://github.com/a|›",
             ),
             (
                 "[](https://github.com/a)",
