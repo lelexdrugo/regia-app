@@ -74,7 +74,8 @@ arg_value!(
     Effort,
     DossierPath,
     AbsolutePath,
-    Text
+    Text,
+    WebAddress
 );
 
 /// A GitHub issue number, from 1 to 2³¹ − 1, the range of GraphQL's `Int`.
@@ -430,8 +431,81 @@ impl Text {
     }
 }
 
+/// An `https://` address for the system's browser (threat model §3.7, point 6), as `regia_core`'s `check_link` writes it.
+/// This is the second lock, on what would change its meaning on the way: another scheme, which the system would hand to
+/// another program; a name before the host, which hides the host; and a character no address has (RFC 3986), such as the
+/// space, the quote or the backslash, which would end the quoted argument the system makes of it.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct WebAddress(String);
+
+impl WebAddress {
+    const KIND: &str = "address";
+    /// The longest address, as `check_link`'s.
+    pub const MAX: usize = 2048;
+
+    pub fn parse(text: &str) -> Result<Self, InvalidValue> {
+        common(Self::KIND, text, Self::MAX)?;
+        let Some(rest) = text.strip_prefix("https://") else {
+            return refuse(Self::KIND, "is not https");
+        };
+        let authority = rest.split(['/', '?', '#']).next().unwrap_or_default();
+        if authority.is_empty() {
+            return refuse(Self::KIND, "has no host");
+        }
+        if authority.contains('@') {
+            return refuse(Self::KIND, "has a name before its host");
+        }
+        only(Self::KIND, text, |c| {
+            c.is_ascii_alphanumeric() || "-._~:/?#[]@!$&'()*+,;=%".contains(c)
+        })?;
+        Ok(Self(text.to_owned()))
+    }
+
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
 #[cfg(test)]
 mod tests {
+    /// Nothing but an https address, whole, with a host in sight and no character that could end the argument it becomes.
+    #[test]
+    fn an_address_is_https_with_a_host_and_only_an_address_s_characters() {
+        for good in [
+            "https://github.com/owner/repo/issues/1",
+            "https://example.invalid/a_(b)?q=1&r=%5C#part",
+            "https://[::1]:8443/",
+        ] {
+            assert_eq!(WebAddress::parse(good).unwrap().as_str(), good);
+        }
+        let longest = format!("https://x/{}", "a".repeat(WebAddress::MAX - 10));
+        assert!(WebAddress::parse(&longest).is_ok());
+        for bad in [
+            "",
+            "http://github.com/",
+            "HTTPS://github.com/",
+            "file:///etc/passwd",
+            "javascript:alert(1)",
+            "-a",
+            "--new-window=https://github.com/",
+            "https://",
+            "https:///path",
+            "https://user@github.com/",
+            "https://github.com:x@example.invalid/",
+            "https://github.com/a b",
+            "https://github.com/\"",
+            "https://github.com/?a\\",
+            "https://github.com/?a|b",
+            "https://github.com/?a^b",
+            "https://github.com/#`a`",
+            "https://github.com/\n",
+            "https://github.com/\u{202e}",
+            &format!("{longest}a"),
+        ] {
+            assert!(WebAddress::parse(bad).is_err(), "{bad:?}");
+        }
+    }
+
     use super::*;
     use proptest::prelude::*;
 

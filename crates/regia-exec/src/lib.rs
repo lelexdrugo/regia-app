@@ -17,6 +17,7 @@ use std::fmt;
 use std::path::PathBuf;
 use std::time::Duration;
 
+pub mod browser;
 pub mod confirmed;
 mod run;
 mod search;
@@ -28,7 +29,7 @@ pub use run::{Detached, Launch, Limits, Output, secret_shaped};
 pub use search::{Pin, Search, usual_folders};
 pub use values::{
     AbsolutePath, ArgValue, DossierPath, Effort, GitRef, InvalidValue, IssueNumber, ModelId,
-    RepoSlug, Text,
+    RepoSlug, Text, WebAddress,
 };
 
 /// The programs regia may start, and nothing else. No shell is on the list.
@@ -43,10 +44,13 @@ pub enum Program {
     /// The system's terminal, for a session the owner leads (#478, R10): Windows Terminal, macOS's `open` of
     /// Terminal, Linux's `x-terminal-emulator`. Its arguments come from [`terminal::open`] only.
     Terminal,
+    /// What opens an address in the system's browser (#820): macOS's `open`, Linux's `xdg-open`, from [`browser::open`]
+    /// only. Windows has none, because there the system opens it itself.
+    Browser,
 }
 
 impl Program {
-    pub const ALL: [Program; 7] = [
+    pub const ALL: [Program; 8] = [
         Program::Gh,
         Program::Git,
         Program::Python,
@@ -54,10 +58,12 @@ impl Program {
         Program::Codex,
         Program::Orca,
         Program::Terminal,
+        Program::Browser,
     ];
 
-    /// The programs the owner confirms in the app (threat model T06): all but the system's terminal, whose own
-    /// confirmation is not in this version. The agent a terminal starts is one of these, and is checked as it opens.
+    /// The programs the owner confirms in the app (threat model T06): all but the system's terminal and the opener of its
+    /// browser, whose own confirmation is not in this version. The agent a terminal starts is one of these, and is checked
+    /// as it opens.
     pub const GUARDED: [Program; 6] = [
         Program::Gh,
         Program::Git,
@@ -81,6 +87,7 @@ impl Program {
             Program::Codex => "codex",
             Program::Orca => "orca",
             Program::Terminal => "terminal",
+            Program::Browser => "browser",
         }
     }
 
@@ -97,6 +104,9 @@ impl Program {
             Program::Terminal if cfg!(windows) => &["wt"],
             Program::Terminal if cfg!(target_os = "macos") => &["open"],
             Program::Terminal => &["x-terminal-emulator"],
+            Program::Browser if cfg!(windows) => &[],
+            Program::Browser if cfg!(target_os = "macos") => &["open"],
+            Program::Browser => &["xdg-open"],
         }
     }
 
