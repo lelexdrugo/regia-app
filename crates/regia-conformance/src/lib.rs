@@ -732,15 +732,18 @@ pub fn read_json<T: for<'de> Deserialize<'de>>(path: &Path) -> T {
 pub fn state_dir(label: &str) -> PathBuf {
     let root = bin_dir().join("conformance-state");
     let exe = env::current_exe().expect("current executable");
-    // Cargo builds a test as `deps/<file>-<hash>`.
-    let file = exe
-        .parent()
-        .filter(|folder| folder.ends_with("deps"))
-        .and_then(|_| exe.file_stem()?.to_str()?.rsplit_once('-'));
-    match file {
-        Some((file, _)) => root.join(file).join(label),
+    match test_file(&exe) {
+        Some(file) => root.join(file).join(label),
         None => root.join(label),
     }
+}
+
+/// The test file `exe` was built from: Cargo names a test's binary `<file>-<16 hex digits>`, whether it puts it in
+/// `deps` or, as its newer layout of `target/` does, in a folder of `build`, so the folder says nothing. A tool of
+/// `src/bin` has no such ending.
+fn test_file(exe: &Path) -> Option<&str> {
+    let (file, hash) = exe.file_stem()?.to_str()?.rsplit_once('-')?;
+    (hash.len() == 16 && hash.bytes().all(|byte| byte.is_ascii_hexdigit())).then_some(file)
 }
 
 /// A state folder with only the synthetic `tracker.json`, outside the temp folder (the prototype
@@ -2552,6 +2555,24 @@ mod tests {
             .find(|(key, _)| key == name)
             .map(|(_, value)| value.clone())
             .unwrap_or_else(|| panic!("{name} is not set"))
+    }
+
+    /// The name of a test file is read off its binary in both layouts of Cargo's `target/`; a tool of `src/bin` is
+    /// none. The toolchain of one machine builds only one of the two layouts.
+    #[test]
+    fn a_test_binary_says_its_file_in_both_layouts() {
+        let hash = "0123456789abcdef";
+        for (exe, file) in [
+            (format!("target/debug/deps/state-{hash}.exe"), Some("state")),
+            (
+                format!("target/debug/build/some-crate/{hash}/out/project_field-{hash}"),
+                Some("project_field"),
+            ),
+            ("target/debug/app-smoke.exe".to_owned(), None),
+            ("target/debug/store-probe".to_owned(), None),
+        ] {
+            assert_eq!(test_file(Path::new(&exe)), file, "{exe}");
+        }
     }
 
     /// `extra` setting `PATH`, as the live run of `tests/facade.rs` does, must not take the stand-in for git
