@@ -17,7 +17,7 @@ mod words;
 
 use regia_conformance::in_threads::in_threads;
 use regia_conformance::{
-    Case, CliRun, Recorded, bin_dir, fixtures_root, json_diff, lf, run_case_on_dossier,
+    Case, CliRun, Recorded, fixtures_root, json_diff, lf, run_case_on_dossier, state_dir,
     translate_python, unplace_json, unplace_text,
 };
 use regia_identity::env_var;
@@ -224,7 +224,7 @@ fn a_checkpoint_leaves_the_lock_to_whoever_holds_it() {
     let label = "native-lock-held";
     let run = native(label, &case, Vec::new());
     assert!(native_differences(&case, &run).is_empty());
-    let state: PathBuf = bin_dir().join("conformance-state").join(label);
+    let state: PathBuf = state_dir(label);
     let rows = state_rows(&state);
     let expected: Vec<(String, String, String)> = case
         .spec

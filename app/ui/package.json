@@ -9,7 +9,7 @@
   "scripts": {
     "build": "vite build",
     "check": "svelte-check --tsconfig ./tsconfig.json --fail-on-warnings",
-    "harness": "vite build --config vite.harness.config.ts",
+    "harness": "node harness/tag.js && vite build --config vite.harness.config.ts",
     "prove": "npm run harness && node prove/index.js"
   },
   "dependencies": {
