@@ -4,7 +4,7 @@ use std::sync::OnceLock;
 
 use serde::Deserialize;
 
-pub(crate) const FORMAT: &str = include_str!("../../formats/resume_v1.toml");
+use crate::formats::RESUME_V1 as FORMAT;
 
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]

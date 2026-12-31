@@ -13,6 +13,7 @@ pub mod brief;
 pub mod checks;
 mod chronicler;
 pub mod clock;
+pub mod composition;
 pub mod console;
 pub mod dailies;
 pub mod daily;

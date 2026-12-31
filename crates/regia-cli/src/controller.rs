@@ -3,9 +3,8 @@
 //!
 //! - **Its arguments** exit 1 when they do not hold, as the prototype's wrong usage does; the other commands keep the
 //!   2 of clap.
-//! - **The surfaces**, by `--launcher`: a step on a surface that starts something, or on nothing with `fake`. A scheduled chat
-//!   opens only where its owner sees it, the format's surface: never with `cli`, whose chat stays to open, and on
-//!   nothing with `fake`. The token's expiry is read around a wake-up that starts a session, never around a fake one.
+//! - **The resident is wired** by `regia_runtime::composition`, as the app's is (#821): here are only the options, which
+//!   say what differs from the app's. `--launcher` names the surface of the steps, `fake` the one that starts nothing.
 //! - **`--shadow`** runs on a fresh copy of the state folder, beside it, and launches nothing: every surface is `Dry`.
 //! - **The clock** is the machine's. `REGIA_NOW` fixes it for a run of one round only: with the clock standing still
 //!   the wait between two rounds would never end.
@@ -18,25 +17,15 @@ use std::sync::Arc;
 
 use clap::builder::PossibleValuesParser;
 use clap::{Parser, Subcommand};
-use regia_agents::{
-    ChatHost, Cli, DryMessenger, Env, Https, LaunchSurface, Messenger, NoChatHost, Policy, Role,
-    SurfaceKind, UsageProbes, chat_host, messenger,
-};
-use regia_controller::engine::native::{NativePrecheck, Processes, TrackerFolders, random_id};
+use regia_agents::{Policy, Role, SurfaceKind};
 use regia_controller::interrupt::stop_on_interrupt;
-use regia_controller::resident::{
-    Config, Console, Exit, HostPorts, Notice, Resident, StopSleep, Summary,
-};
-use regia_controller::resume::{CliResumer, DryResumer, Resume, Resumer, Settings, app_sender};
-use regia_controller::schedule::{
-    ChatAgent, ChatSurface, Maintenance, Operations, Source, StoreSchedule, chat_surface_kind,
-};
+use regia_controller::resident::{Config, Console, Exit, Notice, Summary};
 use regia_controller::shadow;
 use regia_exec::{Effort, ModelId};
 use regia_i18n::{Catalog, Language};
 use regia_identity::env_var;
-use regia_runtime::dossier_dir;
-use regia_store::{ManualClock, Store, SystemClock, default_folder};
+use regia_runtime::composition::{Composition, ResumeOptions, compose};
+use regia_store::default_folder;
 
 use crate::clock::Clock;
 use crate::reads::parse;
@@ -157,22 +146,6 @@ fn launchers() -> Vec<&'static str> {
         .collect()
 }
 
-/// A surface of `kind` on this process's environment, shared by the rounds: the agents' own, which names its surfaces
-/// so this command names none.
-fn surface_of(kind: SurfaceKind, env: &Env) -> Arc<dyn LaunchSurface + Send + Sync> {
-    Arc::from(regia_agents::surface(kind, env.clone()))
-}
-
-/// Where a scheduled chat opens with the steps on `kind`, as the prototype's launcher of chats: nowhere with `cli`,
-/// whose session would have nobody in front of it; on nothing with `Dry`; otherwise on the format's surface.
-fn chat_kind(kind: SurfaceKind) -> Option<SurfaceKind> {
-    match kind {
-        SurfaceKind::Dry => Some(SurfaceKind::Dry),
-        SurfaceKind::Cli => None,
-        _ => chat_surface_kind(),
-    }
-}
-
 /// `controller run`.
 fn controller_run(args: &RunArgs, catalog: &Catalog) -> Result<u8, String> {
     let settings = regia_runtime::agent_settings()?;
@@ -221,124 +194,29 @@ fn controller_run(args: &RunArgs, catalog: &Catalog) -> Result<u8, String> {
     } else {
         live
     };
-    config.folder.clone_from(&folder);
-    let store_clock: Arc<dyn regia_store::Clock> = match fixed {
-        Some(at) => Arc::new(ManualClock::fixed(at)),
-        None => Arc::new(SystemClock),
-    };
-    let store = Store::at(&folder).map_err(|error| error.to_string())?;
-    let store = match fixed {
-        Some(at) => store.with_clock(ManualClock::fixed(at)),
-        None => store,
-    };
-    let env = Env::of_this_process();
+    config.folder = folder;
     let dry = args.shadow || args.launcher == FAKE;
-    let kind = if dry {
+    let surface = if dry {
         SurfaceKind::Dry
     } else {
         SurfaceKind::parse(&args.launcher).unwrap_or(SurfaceKind::Auto)
     };
-    let chat = chat_kind(kind).map_or(ChatSurface::None, |chat| {
-        ChatSurface::Open(surface_of(chat, &env))
+    let console = Arc::new(Terminal {
+        language: Language::detect(),
+        dry,
     });
-    let token_expiry: Option<Arc<dyn Fn() -> Option<String> + Send + Sync>> = (!dry).then(|| {
-        let env = env.clone();
-        Arc::new(move || UsageProbes::new(consent, env.clone(), Https::new()).claude_token_expiry())
-            as Arc<dyn Fn() -> Option<String> + Send + Sync>
-    });
-    let stop = stop_on_interrupt()?;
-    let agent = ChatAgent {
-        service: config.options.service,
-        model: config.options.model.clone(),
-        effort: config.options.effort,
-    };
-    let ports = HostPorts {
-        store: store.clone(),
-        clock: store_clock,
-        sleep: Arc::new(StopSleep::new(Arc::clone(&stop))),
-        precheck: Arc::new(NativePrecheck {
-            fixed,
-            folder: Some(folder.clone()),
-        }),
-        folders: Arc::new(TrackerFolders {
-            folder: Some(folder.clone()),
-        }),
-        liveness: Arc::new(Processes::new()),
-        surface: surface_of(kind, &env),
-        ids: Arc::new(random_id),
-        consent,
-        token_expiry,
-        console: Arc::new(Terminal {
-            language: Language::detect(),
-            dry,
-        }),
-        stop,
-    };
-    let pid = config.pid;
-    let mut resident = Resident::new(config, ports);
-    if !args.no_resume {
-        resident =
-            resident.with_before_precheck(Box::new(resume_of(args, &folder, &env, dry, pid)));
-    }
-    let state = Arc::new(StoreSchedule::new(store, resident.holder().clone()));
-    let home = dossier_dir();
-    let source = args
-        .config
-        .clone()
-        .map_or_else(|| Source::of_home(home.as_deref()), Source::File);
-    // A run that starts nothing changes nothing: its maintenance only counts (#471).
-    let maintenance = if dry {
-        Maintenance::live(&folder).always_dry()
-    } else {
-        Maintenance::live(&folder)
-    };
-    // The chronicler's sessions start where the steps' do: on nothing, for a run that starts nothing (#493).
-    let chronicler = regia_runtime::chronicler_of(
-        &policy,
-        surface_of(kind, &env),
-        &folder,
+    let parts = Composition {
         fixed,
-        args.projects.clone(),
-    );
-    let operations = Operations::new(source, state, chat)
-        .with_home(home)
-        .with_agent(agent)
-        .with_maintenance(maintenance)
-        .with_chronicler(chronicler);
-    let exit = resident.with_before_precheck(Box::new(operations)).run();
+        resume: (!args.no_resume).then(|| ResumeOptions {
+            opt_in: args.opt_in.clone(),
+            only_project: args.only_project_of_resumed,
+        }),
+        operations: args.config.clone(),
+        ..Composition::new(config, surface, stop_on_interrupt()?, console)
+    };
+    let exit = compose(parts, &policy, consent)?.run();
     report(&exit, catalog);
     Ok(exit.code())
-}
-
-/// The resume of the sessions the usage limit stopped (#470), the first hook of a round, on the state folder `folder`. A
-/// run that starts nothing resumes nothing, asks no app and sends no message: a session the regia did not start stays
-/// the owner's. A session of the app is woken by a message from the app's own label (#576).
-fn resume_of(args: &RunArgs, folder: &std::path::Path, env: &Env, dry: bool, pid: u32) -> Resume {
-    let (resumer, host, messenger): (Arc<dyn Resumer>, Arc<dyn ChatHost>, Arc<dyn Messenger>) =
-        if dry {
-            (
-                Arc::new(DryResumer),
-                Arc::new(NoChatHost),
-                Arc::new(DryMessenger),
-            )
-        } else {
-            (
-                Arc::new(CliResumer::new(
-                    Cli::new(env.clone()).with_state(folder.to_path_buf()),
-                )),
-                Arc::from(chat_host()),
-                Arc::from(messenger()),
-            )
-        };
-    let settings = Settings {
-        opt_in: args.opt_in.clone(),
-        only_project: args.only_project_of_resumed,
-        sender: Some(app_sender()),
-    };
-    Resume::new(folder, env.clone(), resumer, host)
-        .with_settings(settings)
-        .with_messenger(messenger)
-        .with_pid(pid)
 }
 
 /// What the user reads of a resident's exit.
@@ -653,24 +531,9 @@ mod tests {
         );
     }
 
-    /// `test_il_lanciatore_di_chat_dipende_dall_adapter`: the fake launcher's chat starts nothing, the `cli` one opens no
-    /// chat, and with every other launcher the chat is on the format's surface, never on `auto`, whose fallback is a
-    /// session with nobody in front (which surface that is, is a case of `tests/controller_schedule.rs`).
+    /// `auto` first, as the default, then the surfaces that start something, then the launcher that starts nothing.
     #[test]
-    fn the_chat_s_surface_follows_the_launcher() {
-        assert_eq!(chat_kind(SurfaceKind::Dry), Some(SurfaceKind::Dry));
-        assert_eq!(chat_kind(SurfaceKind::Cli), None);
-        let chat = chat_surface_kind().expect("the format's surface of a chat");
-        assert!(!matches!(
-            chat,
-            SurfaceKind::Auto | SurfaceKind::Cli | SurfaceKind::Dry
-        ));
-        for kind in SurfaceKind::ALL
-            .into_iter()
-            .filter(|kind| !matches!(kind, SurfaceKind::Cli | SurfaceKind::Dry))
-        {
-            assert_eq!(chat_kind(kind), Some(chat), "{kind:?}");
-        }
+    fn the_launchers_are_the_surfaces_and_the_fake_one() {
         assert_eq!(launchers().first().copied(), Some("auto"));
         assert_eq!(
             (launchers().len(), launchers().last().copied()),
