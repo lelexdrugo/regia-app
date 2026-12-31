@@ -793,7 +793,7 @@ path relative to the worktree, or the external target's whole path), `external` 
 
 | Command | Prototype | Arguments | Exit |
 |---|---|---|---|
-| `dailies start` | `giornalieri avvia` | `--force` (`--forza`) | 0 launched; 3 the previous chat has no closing file and `--force` is missing; 1 Orca is not there, or the launch fell after its effect |
+| `dailies start` | `giornalieri avvia` | `--force` (`--forza`) | 0 launched; 3 the previous chat has no closing file and `--force` is missing; 1 Orca is not there, the launch fell after its effect, or the scheduled operations have no chat entry `giornalieri` (nothing is written) |
 
 Opens now the chat of the dailies in Orca, with the prompt, folder, model and adapter of the controller's
 `giornalieri` operation. A write, in the routing group `writes`. **Output** with `--json`, one object: `ok`,
