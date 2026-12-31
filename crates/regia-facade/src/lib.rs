@@ -66,6 +66,23 @@ pub enum FacadeError {
     BadJson(serde_json::Error),
 }
 
+/// Why a text could not be taken from the file an option names ([`Table::texts_from_files`]). Nothing has run.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum TextFileError {
+    #[error("{option}: {file}: {reason}")]
+    Unreadable {
+        option: String,
+        file: String,
+        reason: String,
+    },
+    #[error("{option}: {file} is empty")]
+    Empty { option: String, file: String },
+    #[error("{option}: no file named")]
+    NoFile { option: String },
+    #[error("{option} and {file_option} give the same text")]
+    Twice { option: String, file_option: String },
+}
+
 /// A table file that does not load, or a table whose files do not fit together.
 #[derive(Debug, thiserror::Error)]
 #[error("facade table, {file}: {problem}")]
@@ -149,6 +166,9 @@ struct ArgSpec {
     /// Its value translates through this enum when it is one of its words, and passes as it is
     /// otherwise: a free value with a word of its own, such as `none`.
     keywords: Option<String>,
+    /// It names a UTF-8 file whose text is the value of this other option of the command. The binary reads it before it
+    /// chooses the engine ([`Table::texts_from_files`]), so neither engine knows the option.
+    text_of: Option<String>,
 }
 
 impl Arg {
@@ -182,6 +202,13 @@ impl Arg {
         match self {
             Arg::Rename(_) => None,
             Arg::Spec(spec) => spec.keywords.as_deref(),
+        }
+    }
+
+    fn text_of(&self) -> Option<&str> {
+        match self {
+            Arg::Rename(_) => None,
+            Arg::Spec(spec) => spec.text_of.as_deref(),
         }
     }
 }
@@ -376,6 +403,16 @@ impl Table {
                         format!(
                             "argument `{argument}` of `{name}` is not an option, or names an unknown enum"
                         ),
+                    );
+                }
+                let text_of_nothing = spec.text_of().is_some_and(|option| {
+                    let same = |of: &Arg| of.to() == spec.to() && of.text_of().is_none();
+                    spec.flag() || spec.many() || !command.args.get(option).is_some_and(same)
+                });
+                if text_of_nothing {
+                    return problem(
+                        file,
+                        format!("argument `{argument}` of `{name}` is the text of no option"),
                     );
                 }
                 if spec.flag() && spec.many() {
@@ -635,6 +672,83 @@ impl Table {
             .chain(entry.python.iter().cloned())
             .chain(rest)
             .collect())
+    }
+
+    /// `args` of `command` with the text of a file in place of each option that names one (`--objective-file <file>`
+    /// becomes `--objective=<text>`), so that whichever engine answers is given the text as if it were written on the
+    /// line. The joined form takes a text that starts with a dash. Line ends become `\n`, and the blanks at the end go:
+    /// they are the file's, not the text's. `read` gives the bytes of a file named by the caller.
+    ///
+    /// # Errors
+    ///
+    /// A file that does not read, or with no text; and the same text asked for twice, on the line and by a file.
+    pub fn texts_from_files(
+        &self,
+        command: &str,
+        args: &[String],
+        read: &dyn Fn(&str) -> std::io::Result<Vec<u8>>,
+    ) -> Result<Vec<String>, TextFileError> {
+        let Some(entry) = self.commands.get(command) else {
+            return Ok(args.to_vec());
+        };
+        if entry.args.values().all(|arg| arg.text_of().is_none()) {
+            return Ok(args.to_vec());
+        }
+        let mut out = Vec::with_capacity(args.len());
+        // Each text's option, for each time it is given, and the file's option when it came from one.
+        let mut given: Vec<(&str, Option<&str>)> = Vec::new();
+        let mut rest = args.iter();
+        while let Some(arg) = rest.next() {
+            let (name, joined) = match arg.split_once('=') {
+                Some((name, value)) => (name, Some(value)),
+                None => (arg.as_str(), None),
+            };
+            let Some((name, spec)) = entry.args.get_key_value(name) else {
+                out.push(arg.clone());
+                continue;
+            };
+            let Some(option) = spec.text_of() else {
+                given.push((name, None));
+                out.push(arg.clone());
+                if joined.is_none() && !spec.flag() {
+                    out.extend(rest.next().cloned());
+                }
+                continue;
+            };
+            let file = joined
+                .or_else(|| rest.next().map(String::as_str))
+                .filter(|file| !file.is_empty())
+                .ok_or_else(|| TextFileError::NoFile {
+                    option: name.clone(),
+                })?;
+            let unreadable = |reason: String| TextFileError::Unreadable {
+                option: name.clone(),
+                file: file.to_owned(),
+                reason,
+            };
+            let bytes = read(file).map_err(|error| unreadable(error.to_string()))?;
+            let text = String::from_utf8(bytes).map_err(|error| unreadable(error.to_string()))?;
+            let text = text.trim_start_matches('\u{feff}').replace("\r\n", "\n");
+            let text = text.replace('\r', "\n");
+            if text.trim().is_empty() {
+                return Err(TextFileError::Empty {
+                    option: name.clone(),
+                    file: file.to_owned(),
+                });
+            }
+            given.push((option, Some(name)));
+            out.push(format!("{option}={}", text.trim_end()));
+        }
+        for (option, file_option) in &given {
+            let times = given.iter().filter(|(other, _)| other == option).count();
+            if let Some(file_option) = file_option.filter(|_| times > 1) {
+                return Err(TextFileError::Twice {
+                    option: (*option).to_owned(),
+                    file_option: file_option.to_owned(),
+                });
+            }
+        }
+        Ok(out)
     }
 
     /// The value of an option: through its enum, item by item for a list, or as it is unless it is one

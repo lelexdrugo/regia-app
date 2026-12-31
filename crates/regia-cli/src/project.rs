@@ -24,10 +24,10 @@ use regia_core::{
     registry_key_count, registry_marker, registry_with, repo_argument, scaffold_root_files, sign,
 };
 use regia_exec::{DossierPath, Text};
-use regia_facade::Table;
+use regia_facade::{Table, TextFileError};
 use regia_git::{FirstPush, Git, LinkError, Linked, PushStep};
 use regia_github::{GhTracker, repo_url};
-use regia_i18n::Catalog;
+use regia_i18n::{Arg, Catalog};
 use regia_identity::PROTOTYPE_NAME;
 use regia_runtime::project::{
     self, DEFAULT_AUTO, DEFAULT_COLOR, DEFAULT_PRIORITY, DEFAULT_WIP, NewProject, On, OpenIssue,
@@ -523,11 +523,8 @@ fn set(args: &SetArgs, catalog: &Catalog) -> Result<u8, String> {
         Some(_) => Some(realign_agents(after.folder(), &products, args.dry_run)?),
         None => None,
     };
-    if let Some(Err(reason)) = &agents {
-        eprintln!(
-            "{}",
-            catalog.message_with("project-agents-not-realigned", "reason", &reason.reason)
-        );
+    if let Some(agents) = &agents {
+        agents_warning(agents, catalog);
     }
     if args.json {
         let mut out = json!({
@@ -573,40 +570,94 @@ fn set(args: &SetArgs, catalog: &Catalog) -> Result<u8, String> {
             catalog.message_with("project-set-levers-changed", "changes", &changed)
         );
     }
-    if let Some(Ok(done)) = &agents
-        && let Some(action) = done.action
+    if let Some(line) = agents
+        .as_ref()
+        .and_then(|agents| agents_line(agents, &id, catalog))
     {
-        let action = catalog.message(match action {
-            ProductsLine::Replaced => "project-agents-replaced",
-            ProductsLine::Added => "project-agents-added",
-            ProductsLine::Removed => "project-agents-removed",
-        });
-        let tail = if args.dry_run {
-            format!(" {}", catalog.message("project-set-dry-run"))
-        } else {
-            format!(
-                "; {}",
-                catalog.message_with("project-agents-not-committed", "project", &id)
-            )
-        };
-        println!(
-            "  {}{tail}",
-            catalog.message_with("project-agents-line", "action", &action)
-        );
+        println!("{line}");
     }
     Ok(0)
 }
 
+/// On stderr, that the products' line of `AGENTS.md` was not realigned, and why.
+pub(crate) fn agents_warning(agents: &Result<AgentsDone, AgentsNotDone>, catalog: &Catalog) {
+    if let Err(not_done) = agents {
+        eprintln!(
+            "{}",
+            catalog.message_with("project-agents-not-realigned", "reason", &not_done.reason)
+        );
+    }
+}
+
+/// The text's line on what was done to the products' line of `AGENTS.md`, if anything was.
+pub(crate) fn agents_line(
+    agents: &Result<AgentsDone, AgentsNotDone>,
+    project: &str,
+    catalog: &Catalog,
+) -> Option<String> {
+    let done = agents.as_ref().ok()?;
+    let action = catalog.message(match done.action? {
+        ProductsLine::Replaced => "project-agents-replaced",
+        ProductsLine::Added => "project-agents-added",
+        ProductsLine::Removed => "project-agents-removed",
+    });
+    let tail = if done.dry_run {
+        format!(" {}", catalog.message("project-set-dry-run"))
+    } else {
+        format!(
+            "; {}",
+            catalog.message_with("project-agents-not-committed", "project", project)
+        )
+    };
+    Some(format!(
+        "  {}{tail}",
+        catalog.message_with("project-agents-line", "action", &action)
+    ))
+}
+
+/// The sentence of a text that could not be taken from its file.
+pub(crate) fn text_file_message(error: &TextFileError, catalog: &Catalog) -> String {
+    let say = |id: &str, args: &[(&str, &str)]| {
+        let args: Vec<(&str, Arg<'_>)> = args
+            .iter()
+            .map(|(name, value)| (*name, Arg::Text(value)))
+            .collect();
+        catalog.message_args(id, &args)
+    };
+    match error {
+        TextFileError::Unreadable {
+            option,
+            file,
+            reason,
+        } => say(
+            "project-text-file-unreadable",
+            &[("option", option), ("file", file), ("reason", reason)],
+        ),
+        TextFileError::Empty { option, file } => say(
+            "project-text-file-empty",
+            &[("option", option), ("file", file)],
+        ),
+        TextFileError::NoFile { option } => say("project-text-no-file", &[("option", option)]),
+        TextFileError::Twice {
+            option,
+            file_option,
+        } => say(
+            "project-text-twice",
+            &[("option", option), ("file-option", file_option)],
+        ),
+    }
+}
+
 /// The products' line of the dossier's `AGENTS.md`, realigned: the file, and what was done to its line, none when it
 /// says the products already.
-struct AgentsDone {
+pub(crate) struct AgentsDone {
     file: String,
     action: Option<ProductsLine>,
     dry_run: bool,
 }
 
 /// Why the line was not realigned, and the file when the folder is there.
-struct AgentsNotDone {
+pub(crate) struct AgentsNotDone {
     file: Option<String>,
     reason: String,
 }
@@ -614,7 +665,7 @@ struct AgentsNotDone {
 /// `riallinea_prodotti`: the products' line of the `AGENTS.md` in the project's folder realigned with `products`,
 /// written unless `dry_run`; the reason when the folder, the file or its field is missing. Only a failure to read or
 /// write the file is an error.
-fn realign_agents(
+pub(crate) fn realign_agents(
     folder: Option<&str>,
     products: &[String],
     dry_run: bool,
@@ -658,7 +709,7 @@ fn realign_agents(
 }
 
 /// The output's account of the products' line: the file, the outcome, the action and the reason.
-fn agents_json(agents: &Result<AgentsDone, AgentsNotDone>) -> serde_json::Value {
+pub(crate) fn agents_json(agents: &Result<AgentsDone, AgentsNotDone>) -> serde_json::Value {
     match agents {
         Ok(done) => json!({
             "file": done.file,

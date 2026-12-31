@@ -21,6 +21,10 @@ output = "project_new"
 "--playbook" = "--playbook"
 "--objective" = "--obiettivo"
 "--definition-of-done" = "--fatto"
+# The two texts from a file, which the binary reads before it chooses the engine: the prototype has no such option, and
+# gets the text in the option of `to`.
+"--objective-file" = { to = "--obiettivo", text_of = "--objective" }
+"--definition-of-done-file" = { to = "--fatto", text_of = "--definition-of-done" }
 "--mandate" = "--mandato"
 "--priority" = "--priorita"
 "--wip" = "--wip"

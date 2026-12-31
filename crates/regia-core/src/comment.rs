@@ -226,6 +226,18 @@ pub fn marker_role(line: &str) -> Option<String> {
         .map(|role| role.as_str().to_owned())
 }
 
+/// Whether `text` has anything of a signature of the regia: the marker's name, wherever it is, or a visible line of one
+/// of its roles. For a command that needs the owner's own words: a marker that does not read, or one that is not on the
+/// last line, leaves the author in doubt.
+pub(crate) fn names_the_signature(text: &str) -> bool {
+    let words = &signature().words;
+    let visible = format!("— {}", words.visible_role_prefix);
+    text.contains(words.marker.as_str())
+        || pystr::split_lines(text)
+            .into_iter()
+            .any(|line| pystr::strip(line).starts_with(&visible))
+}
+
 /// `body` without the signature, its visible line and its marker (`_senza_firma`).
 pub fn without_signature(body: &str) -> String {
     let mut lines = pystr::split_lines(pystr::rstrip(body));

@@ -13,7 +13,7 @@ mod timing;
 mod write;
 
 pub use checks::LabelComments;
-pub use init::GhInit;
+pub use init::{GhInit, NamedRepo};
 pub use project::repo_url;
 pub use timing::{CallOutcome, CallRecord};
 

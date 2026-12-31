@@ -22,6 +22,7 @@ pub mod github;
 pub mod idea;
 pub mod levers;
 mod moviola;
+pub mod product;
 pub mod programs;
 pub mod project;
 pub mod session;

@@ -12,6 +12,7 @@ mod init;
 mod moviola;
 mod plan;
 mod policy;
+mod product;
 mod project;
 mod reads;
 mod self_update;
@@ -83,6 +84,12 @@ enum Commands {
     Controller {
         #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
         args: Vec<String>,
+    },
+    /// The repo of a project's code: proposed to the owner in a Decision, then created, private, once they have answered.
+    /// Native only: the prototype has no such command.
+    Product {
+        #[command(subcommand)]
+        command: product::ProductCommand,
     },
     /// The moviola's commands that write: `moviola consolidate`. Native only: the prototype has them in a module of its
     /// own, which the facade does not start. The JSON is printed always; an error exits 1, a wrong argument 2.
@@ -341,6 +348,7 @@ fn run(cli: Cli, catalog: &Catalog) -> Result<ExitCode, String> {
         Commands::Policy { command } => policy::run(command, catalog),
         Commands::Workers(args) => workers::run(&args, catalog),
         Commands::Controller { args } => controller::run(&args, catalog).map(ExitCode::from),
+        Commands::Product { command } => product::run(&command, catalog),
         Commands::Moviola { command } => moviola::run(command, catalog),
         Commands::SelfUpdate(args) => self_update::run(&args, catalog),
         Commands::External(argv) => {
@@ -350,6 +358,10 @@ fn run(cli: Cli, catalog: &Catalog) -> Result<ExitCode, String> {
                     argv.first().map_or("", String::as_str)
                 ));
             };
+            // Before the engine is chosen: neither knows the options that name a file.
+            let args = &table
+                .texts_from_files(&command, args, &|file| std::fs::read(file))
+                .map_err(|error| project::text_file_message(&error, catalog))?;
             let native = NATIVE_THROUGH_THE_TABLE.contains(&command.as_str());
             match route(&table, &command, native, catalog)? {
                 Some(prototype) => passthrough(&table, &prototype, &command, args, catalog),

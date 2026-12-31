@@ -52,6 +52,14 @@ pub struct GhInit {
     limit: limit::Calls,
 }
 
+/// A repo by the name GitHub gives it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NamedRepo {
+    /// `<owner>/<name>`.
+    pub full_name: String,
+    pub private: bool,
+}
+
 impl Default for GhInit {
     fn default() -> Self {
         Self::new()
@@ -97,6 +105,43 @@ impl GhInit {
             )
         };
         self.run(description, args)
+    }
+
+    /// `gh api repos/<owner>/<repo>`: the repo as GitHub describes it.
+    fn repo_object(&mut self, owner: &str, repo: &str) -> Result<Map<String, Value>, InitError> {
+        let text = self.get(&format!("repos/{}", slug(owner, repo)?.as_str()), false)?;
+        match parse(&text)? {
+            Value::Object(object) => Ok(object),
+            _ => Err(InitError::Unreadable(
+                "the repo is not an object".to_owned(),
+            )),
+        }
+    }
+
+    /// The repo that answers to `owner/repo` now, `None` when GitHub has none, or none this user sees. GitHub follows a
+    /// repo that was renamed or given away, so the name it answers with can be another, and another owner's (#697).
+    ///
+    /// # Errors
+    ///
+    /// `gh` that does not answer, and an answer that does not say the name or the visibility.
+    pub fn repo_named(&mut self, owner: &str, repo: &str) -> Result<Option<NamedRepo>, InitError> {
+        let object = match self.repo_object(owner, repo) {
+            Err(InitError::Gh {
+                not_found: true, ..
+            }) => return Ok(None),
+            read => read?,
+        };
+        let full_name = object.get("full_name").and_then(Value::as_str);
+        let private = object.get("private").and_then(Value::as_bool);
+        let (Some(full_name), Some(private)) = (full_name, private) else {
+            return Err(InitError::Unreadable(
+                "the repo says no name or no visibility".to_owned(),
+            ));
+        };
+        Ok(Some(NamedRepo {
+            full_name: full_name.to_owned(),
+            private,
+        }))
     }
 
     /// The owner's Projects, page after page: each page is logged in `calls` first, then asked through the
@@ -188,11 +233,7 @@ impl InitReads for GhInit {
     }
 
     fn repository(&mut self, owner: &str, repo: &str) -> Result<RepoFacts, InitError> {
-        let text = self.get(&format!("repos/{}", slug(owner, repo)?.as_str()), false)?;
-        let value = parse(&text)?;
-        let object = value
-            .as_object()
-            .ok_or_else(|| InitError::Unreadable("the repo is not an object".to_owned()))?;
+        let object = self.repo_object(owner, repo)?;
         let text_of = |value: Option<&Value>| value.and_then(Value::as_str).map(str::to_owned);
         Ok(RepoFacts {
             private: truthy(object.get("private")),

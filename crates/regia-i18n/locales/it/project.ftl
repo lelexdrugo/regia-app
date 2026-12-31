@@ -98,3 +98,71 @@ project-mirror-to-write-list = da scrivere: { $items }
 project-mirror-more = … e altre { $count }
 project-mirror-failed = fallito #{ $number }
 project-mirror-failures = { $count } falliti: ripassa `{ -product } project mirror`
+
+## `product propose` and `product create` (#697): the repo of a project's code. The memo and the issue are written on the
+## tracker in the user's language; the names of the memo's fields and of the spec's are the format's, not these. The title
+## of the option that creates (`product-memo-create`) ends at its first colon and must hold the repo's name; the other
+## two options have no title apart, so no colon, dash or full stop.
+
+product-issue-title = Il repo del codice: { $repo }
+product-issue-goal = Il progetto { $project } ha del software che non ha ancora un repo. Il commento con la domanda propone un nome: il repo nasce solo dopo la risposta del titolare.
+product-issue-target = l'Obiettivo del progetto (#{ $objective }), con il suo registro, e l'`AGENTS.md` del dossier.
+product-issue-change = quando il titolare ha risposto, lancia `{ -product } product create --decision { $number }`. Con la risposta A il comando crea `{ $repo }`, privato, e lo aggiunge ai prodotti del progetto. Se il titolare ha scelto un altro nome, o ha aggiunto parole sue, leggile e aggiungi `--name <nome>`, con il nome scritto come nella risposta. Se ha scelto C non c'è nulla da creare: `{ -product } task status { $number } discarded`.
+product-issue-constraints = nessun repo senza la risposta del titolare, e sempre privato. Il repo nasce vuoto: il clone e il primo commit spettano al primo task che ci lavora.
+product-issue-ownership = il repo nuovo, i prodotti nel registro del progetto e la loro riga nell'`AGENTS.md` del dossier.
+product-issue-acceptance = `{ -product } projects` elenca il repo fra i prodotti di { $project }, e lo stesso comando, rilanciato, dice che è già fatto.
+
+product-memo-question = creare il repo privato `{ $repo }` per il codice di { $project }?
+product-memo-context = Il progetto { $project } ha del software che non ha ancora un repo. La regia può prepararlo, ma solo con il tuo sì.
+product-memo-fact = finora non è stato creato nulla, e il nome proposto è libero.
+product-memo-create = creare `{ $repo }`, privato: nasce vuoto ed entra fra i prodotti del progetto
+product-memo-other-name = un altro nome, da scrivere nella risposta
+product-memo-none = nessun repo per ora
+product-memo-advice = perché tiene il codice separato dai documenti, e nessun altro lo vede. Per dire di sì basta la lettera A.
+product-memo-silence = resto fermo, e il repo non nasce
+
+product-repo-description = Il codice di { $title }
+
+## `product propose`, on stdout: one line, `#<number> <proposed | proposed-already | proposed-finished>`.
+
+product-proposed = in Decisione: il repo privato { $repo } aspetta la risposta del titolare; finora non è stato creato nulla
+product-proposed-already = è già la proposta aperta di { $project }, per il repo { $repo }: non ne apro un'altra
+product-proposed-finished = era rimasta a metà e ora è completa, in Decisione: il repo privato { $repo } aspetta la risposta del titolare
+
+## `product create`, on stdout: `<created | registered | done>`, then the line of the products and of `AGENTS.md`.
+
+product-created = repo privato { $repo } creato e aggiunto ai prodotti di { $project }
+product-created-only = repo privato { $repo } creato; era già fra i prodotti di { $project }
+product-registered = il repo privato { $repo } c'era già: aggiunto ai prodotti di { $project }
+product-done = già fatto: il repo privato { $repo } c'è, ed è fra i prodotti di { $project }
+product-products = prodotti: { $products }
+
+## Why nothing was proposed, or nothing created, on stderr.
+
+product-not-own = «{ $value }» non è un nome di repo di { $owner }: serve <nome>, con lettere, cifre, punti e trattini, o { $owner }/<nome>
+product-unknown-project = progetto sconosciuto: «{ $project }»
+product-repo-exists = il repo { $repo } esiste già: nessuna proposta. Se è il codice del progetto, aggiungilo con `{ -product } project set --products`; altrimenti proponi un altro nome con --name
+product-name-too-long = il nome { $repo } è troppo lungo per comparire intero nella domanda al titolare: proponine uno più corto con --name
+product-unfinished = la proposta è la #{ $number }, ma è rimasta a metà ({ $reason }): rilancia lo stesso comando per completarla
+product-no-issue = la issue #{ $number } non esiste
+product-no-proposal = la #{ $number } non ha una proposta di `{ -product } product propose` a cui rispondere: nessun repo creato
+product-closed = la #{ $number } è chiusa: nessun repo creato. Se serve ancora, riaprila
+product-no-answer = la #{ $number } aspetta ancora la risposta del titolare: nessun repo creato
+product-discarded = la #{ $number } è stata scartata: nessun repo creato
+product-declined = sulla #{ $number } il titolare ha scelto di non avere un repo per ora: nessun repo creato
+product-answer-unreadable = l'ultima risposta sulla #{ $number } non comincia con A, B o C, oppure non è chiaro di chi sia: «{ $answer }». Nessun repo creato: chiedi al titolare di rispondere con la lettera
+product-name-needed = la risposta sulla #{ $number } non è la sola lettera A: «{ $answer }». Nessun repo creato: leggila, e se chiede un repo rilancia con --name e il nome scritto come nella risposta
+product-name-not-in-the-answer = il nome «{ $name }» non compare nella risposta sulla #{ $number }: nessun repo creato
+product-no-registry = l'Obiettivo di { $project } non ha il registro del progetto: nessun repo creato
+product-products-twice = il registro di { $project } ha due righe dei prodotti: nessun repo creato. Correggilo a mano nell'Obiettivo
+product-products-unreadable = i prodotti nel registro di { $project } non si leggono («{ $value }»): nessun repo creato. Correggili con `{ -product } project set --products`
+product-repo-public = il repo { $repo } esiste ed è pubblico: non lo aggiungo ai prodotti e non lo tocco
+product-repo-moved = { $repo } ora porta a { $found }: non lo aggiungo ai prodotti e non lo tocco
+product-not-registered = il repo { $repo } c'è, ma non è ancora fra i prodotti ({ $reason }): rilancia lo stesso comando per aggiungerlo
+
+## `project new --objective-file` and `--definition-of-done-file`, on stderr: nothing was written.
+
+project-text-file-unreadable = { $option }: il file { $file } non si legge ({ $reason })
+project-text-file-empty = { $option }: il file { $file } è vuoto
+project-text-twice = { $option } e { $file-option } danno lo stesso testo: usane una sola, una volta sola
+project-text-no-file = { $option }: manca il nome del file

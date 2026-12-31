@@ -27,21 +27,21 @@ struct File {
     memo: MemoWords,
 }
 
-/// The memo's words, as format v1 writes them.
+/// The memo's words, as format v1 writes them. Those a memo is written with are for `product` too.
 #[derive(Debug, Clone, Deserialize)]
-struct MemoWords {
-    opening: String,
+pub(crate) struct MemoWords {
+    pub(crate) opening: String,
     question: String,
-    options: String,
-    recommendation: String,
+    pub(crate) options: String,
+    pub(crate) recommendation: String,
     proposal: String,
-    silence: String,
+    pub(crate) silence: String,
     numbered_question: String,
     first_level: Vec<String>,
-    context: String,
-    fact: String,
+    pub(crate) context: String,
+    pub(crate) fact: String,
     gaps: String,
-    proofs: String,
+    pub(crate) proofs: String,
     criterion: String,
     answer_prefix: String,
     irreversible_key: String,
@@ -178,6 +178,11 @@ fn patterns() -> &'static Patterns {
     })
 }
 
+/// The memo's words, for the memo the product writes itself.
+pub(crate) fn memo_words() -> &'static MemoWords {
+    &patterns().words
+}
+
 /// The words that open the comment of the owner's answer, in format v1.
 pub fn answer_prefix() -> &'static str {
     &patterns().words.answer_prefix
@@ -253,14 +258,21 @@ pub enum MemoError {
 /// The memo among `bodies`, in their order: the last one that opens with the request's line, left whitespace aside
 /// (`memo_da_issue`).
 pub fn last_memo<'a>(bodies: impl IntoIterator<Item = &'a str>) -> Option<&'a str> {
-    let opening = patterns().words.opening.as_str();
-    bodies
+    bodies.into_iter().filter(|body| opens_a_memo(body)).last()
+}
+
+/// The place of [`last_memo`] among `bodies`: what comes after it can be its answer.
+pub(crate) fn last_memo_at<'a>(bodies: impl IntoIterator<Item = &'a str>) -> Option<usize> {
+    let memos = bodies
         .into_iter()
-        .filter(|body| {
-            body.trim_start_matches(pystr::is_space)
-                .starts_with(opening)
-        })
-        .last()
+        .enumerate()
+        .filter(|(_, body)| opens_a_memo(body));
+    memos.last().map(|(at, _)| at)
+}
+
+fn opens_a_memo(body: &str) -> bool {
+    body.trim_start_matches(pystr::is_space)
+        .starts_with(patterns().words.opening.as_str())
 }
 
 /// `domanda_del_memo`: the question of the request's line.

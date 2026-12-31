@@ -25,6 +25,7 @@ accepts `--json` and ignores it (D3 A); the brief's `to_resume` says `host_comma
 | [Tracker commands](#tracker-commands) | `brief`, `projects`, `project *`, `task *`, `plan`, `comment`, `setup`, `init` | #441 (F6) |
 | [State, dossier and budget](#state-dossier-and-budget) | `lock *`, `lease *`, `step *`, `checkpoint`, `declare`, `check`, `budget`, `compact-decisions`, `lighten`, `dailies start` | #442 (F7) |
 | [Names with no Python equivalent](#names-with-no-python-equivalent) | `controller run`, `moviola export`, `agents show`, `launch` | #442 (F7), with the names of #460 (F19) |
+| [`product propose` and `product create`](#product-propose-and-product-create) | `product propose`, `product create` | #697, names provisional |
 | [`moviola consolidate`](#moviola-consolidate) | `moviola consolidate` | #491, names decided (Decision A, 16/12) |
 | [`moviola due`, `collect`, `record`, `commit`](#moviola-due-moviola-collect-moviola-record-and-moviola-commit) | `moviola due`, `moviola collect`, `moviola record *`, `moviola commit` | names ratified on 23/12 |
 
@@ -44,7 +45,7 @@ Of the two commands of the facade's engine (#440), `lock renew` is in its group 
   (`crates/regia-facade/table/groups.toml`); on a machine without it a native command runs in the binary, and any
   other fails with a sentence that says so. `REGIA_ENGINE` forces one side ([Variables](#variables)). The commands
   with no line in the table (`agents show`, `launch`, `policy`, `workers`, `controller run`, `moviola`,
-  `self-update`) run only in the binary.
+  `product`, `self-update`) run only in the binary.
 - **Data are never translated.** Project ids, report names, the providers `claude` and `codex`, the windows `5h` and
   `7d`, and every sentence of the prototype (`reason`, `why`, `text`, `note`) pass as they are, in the prototype's
   language. The table translates by shape, not by name (`conformita.md` §8.4). Natively, the `reason` of `lock`,
@@ -64,7 +65,7 @@ Of the two commands of the facade's engine (#440), `lock renew` is in its group 
   what sessions work on, which the moviola reads to split a session into stretches: `lock acquire`, `renew`,
   `release`; `lease acquire`, `heartbeat`, `release`; `step start`, `renew`, `finish`; `comment`; `declare`; `project
   new`; `task new`, `status`, `maturity`, `block`, `unblock`, `parent`, `move`. The reads, `lock status`, `lease
-  list`, `checkpoint`, `project set` and `project mirror` write none. The line is written once the arguments pass the
+  list`, `checkpoint`, `project set`, `project mirror` and `product` write none. The line is written once the arguments pass the
   checks of the prototype's parser and, for a tracker command, once `tracker.json` is read, before the command runs: a
   refusal or a failure after that still leaves it (but `declare` checks the project's id before it writes). It goes to
   `dichiarazioni/<session>.<pid>.jsonl` in the state folder, one file per session and process, only appended to until
@@ -88,7 +89,7 @@ Of the two commands of the facade's engine (#440), `lock renew` is in its group 
 |---|---|
 | 0 | done; also `lock status` on a held lock, `check` with findings, `budget` with an unknown value, `step finish` whose checks or dossier failed (the outcome says so), `checkpoint` whose push failed |
 | 1 | error: a wrong argument to a command of the facade table, through the facade and natively (but natively `init`: 2), a step that cannot close (`step finish` on your lock with no step open), a `checkpoint` that could not even try (a project with no folder), a `declare` with no session id, a key or value the table does not know, `workers` when the agents' app does not answer, `controller run` on arguments that do not hold |
-| 2 | a wrong argument to a command the binary's own parser reads (`brief`, `budget`, `agents show`, `launch`, `policy`, `workers`, `self-update`, `moviola`), and to `init` natively, as the prototype's parser exits; an override `policy set` does not write, and an unknown project for `policy proposals`; `path` outside a dossier without `--project`; `compact-decisions` with no dossier; `lighten` on a folder that is not the root of a git worktree |
+| 2 | a wrong argument to a command the binary's own parser reads (`brief`, `budget`, `agents show`, `launch`, `policy`, `workers`, `self-update`, `moviola`, `product`), and to `init` natively, as the prototype's parser exits; an override `policy set` does not write, and an unknown project for `policy proposals`; `path` outside a dossier without `--project`; `compact-decisions` with no dossier; `lighten` on a folder that is not the root of a git worktree |
 | 3 | **refused** (`regia`): a lock or a lease that is someone else's, a lock busy for more than 3 s, `step start` on a lock held by another orchestrator, `controller run` while another controller is active, `dailies start` while the previous chat has no closing file, `init derive` on a different file at the destination, `init apply` on a copy of the skill it did not write |
 | 4 | `init derive` and `init apply`: the tracker is not ready, or an item blocks every write |
 | 5 | `init apply`: a write failed |
@@ -220,7 +221,7 @@ entry, the id, `#` and the Objective's number, the title, the status in brackets
 
 | Command | Prototype | Arguments | Exit |
 |---|---|---|---|
-| `project new` | `progetto new` | `--id`, `--title` (`--titolo`), `--folder` (`--cartella`), `--playbook`, `--objective` (`--obiettivo`), `--definition-of-done` (`--fatto`), `--mandate` (`--mandato`), `--priority`, `--wip`, `--auto-defaults` (`--default-automatici`, `no` or hours), `--color` (`--colore`), `--repo`, `--products` | 0; 1 |
+| `project new` | `progetto new` | `--id`, `--title` (`--titolo`), `--folder` (`--cartella`), `--playbook`, `--objective` (`--obiettivo`) or `--objective-file`, `--definition-of-done` (`--fatto`) or `--definition-of-done-file`, `--mandate` (`--mandato`), `--priority`, `--wip`, `--auto-defaults` (`--default-automatici`, `no` or hours), `--color` (`--colore`), `--repo`, `--products` | 0; 1 |
 | `project set` | `progetto set` | `--project`, `--repo`, `--products`, `--locations` (`--sedi`), `--wip`, `--priority`, `--dry-run` | 0; 1 |
 | `project mirror` | `progetto riempi` | `--dry-run`, `--pause` (`--pausa`, seconds between two writes) | 0; 1 when an item could not be written, in JSON too |
 
@@ -232,6 +233,13 @@ registry, and pass as they are; an unknown alias, an absolute path or one that l
 any call. A relative `--folder` of `project new` is the caller's: the facade makes it absolute, because the registry
 keeps the folder as it is written and the other commands start the prototype in the dossier's root (#908); the native
 `project new` records it absolute by the same rule (#878).
+
+**The two texts of `project new` from a file** (#697, names provisional): `--objective-file <file>` and
+`--definition-of-done-file <file>` take the place of the option on the line. The binary reads the file, a relative one
+from the caller's folder, before it chooses the engine, and passes its text as if it were on the line, so the option
+works on both engines and the prototype never sees it. The file is UTF-8; `\r\n` becomes `\n`, and the blanks at its end
+go. A file that does not read or has no text, and a text given twice (on the line and by a file, or by two files), are
+errors, 1, before any call. In the table such an option has `text_of`, the option whose value the text is.
 
 **`project new`**: `project` (`progetto`), `objective`, `scaffold` (the files written in `.regia/`), and with
 `--repo` `repo`, `git` (`init` or `existing`: whether the folder was a repo already), `first_push`
@@ -423,6 +431,48 @@ file changed or never written by it stays, with the whole skill, exit 3, unless 
 each copy the render and removes the rest. A copy of another version or other values is replaced without asking. A
 second run writes nothing, and `--dry-run` lists the files. The prototype's installer puts its Italian skill back
 over the product's, record included; the product then keeps it without the option.
+
+### `product propose` and `product create`
+
+The repo of a project's code (#697): the owner is asked for it in a Decision, and it is created, private, only once they
+have answered. Native only, as `policy`; the names are **provisional**. The word is not `project` because a `project` of
+the binary's own parser would hide `project new` and `project set`, which go through the table.
+
+| Command | Prototype | Arguments | Exit |
+|---|---|---|---|
+| `product propose` | none | `--project` (required), `--name` (the project's id without it) | 0, also when the project's proposal is open already; 1 nothing proposed, or the issue is there and something after it failed; 2 a wrong argument |
+| `product create` | none | `--decision` (the issue's number, required), `--name` | 0, also when it was done already; 1 no clear answer, or a repo or a registry that does not allow it, with nothing written; or the repo is there and the registry could not be written; 2 a wrong argument |
+
+**`product propose`** opens an issue under the project's Objective, ready, with a whole spec and the command to run once
+the owner has answered; then it writes the memo, and last the status `decision`. It creates no repo. The memo has one
+question and three options: A creates `<owner>/<name>`, B asks for another name, to be written in the answer, C is no
+repo for now; the recommendation is A. It refuses a name that a repo has already, one of another owner, and one too long
+for the title of the option A to show whole. A project has one open proposal at a time, known by a hidden line in its
+body (`<!-- regia:prodotto repo=<owner>/<name> -->`, in the memo too): with one there, the command gives its number and
+opens no other, and writes what an interrupted run left out.
+
+**`product create`** reads the issue's last memo, which must be one `product propose` wrote, and the owner's last comment
+after it: one signed for the owner (`comment --on-behalf-of-owner`, the app), or one with no signature, written on the
+site. A comment signed by a chat, a worker or an orchestrator is not theirs, and one that opens with «Consultazione:»
+decides nothing. In doubt it is a no: a comment with a part of a signature that does not read stops the command, and so
+does a last comment that is not an answer, whatever came before it. An answer starts with the option's letter, alone or
+before a mark (`A`, `A)`, `B: …`), after `Decisione:` or `Decision:` if it is there; quoted lines do not count.
+
+- `A` alone, or with the option's own text, creates the name proposed.
+- `B`, or `A` with other words, needs `--name`, and the name must be in the answer, whole and letter for letter; the
+  text of the option A counts for the name it proposes, the text of B for none.
+- `C`, a Decision discarded or closed, and any other answer: 1, and nothing is written.
+
+Then it creates the repo, always private and of the owner of `tracker.json`, adds it to the products of the registry
+after those that are there, and realigns the products' line of the dossier's `AGENTS.md` as `project set --products`
+does. All it can refuse for is read before the first write. Run again after a failure, it registers the repo that is
+there without creating one, only if GitHub gives it under that same name, and private; run again once done, it says so.
+
+**Output** with `--json`. `product propose`: `project`, `decision` (the issue's number), `repo`, `opened` (this run opened
+the issue), `completed` (this run finished one left half done), `url`. `product create`: `project`, `decision`,
+`objective`, `repo`, `created` (this run created it), `registered` (this run added it to the products), `products` (all of
+them), `agents_md` as in [`project`](#project), or null when the file could not be written, which is a warning. Neither
+records a line in the sessions' log.
 
 ### The ratified names of the tracker commands
 

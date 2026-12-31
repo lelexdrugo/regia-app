@@ -28,12 +28,18 @@ const SKILL: &str = "skills/regia";
 
 /// An option written apart after a call, which belongs to another command of the same sentence, or a call that names
 /// a group of commands with a placeholder: by file, command and option, read by hand (#861).
-const REVIEWED: [(&str, &str, Option<&str>, &str); 6] = [
+const REVIEWED: [(&str, &str, Option<&str>, &str); 7] = [
     (
         "references/chronicler.md",
         "moviola",
         Some("--project"),
         "`<command>` is a placeholder: every subcommand of `moviola` takes `--project` (its `--help`, each)",
+    ),
+    (
+        "references/new-project.md",
+        "product create",
+        Some("--products"),
+        "the option of `project new`, the command of the same step, named after it",
     ),
     (
         "references/protocol.md",
@@ -69,7 +75,7 @@ const REVIEWED: [(&str, &str, Option<&str>, &str); 6] = [
 
 /// Options of other programs that the skill names alone in a code span, on a line with no call: by name, with the
 /// program (#861).
-const FOREIGN_OPTIONS: [(&str, &str); 7] = [
+const FOREIGN_OPTIONS: [(&str, &str); 6] = [
     (
         "--uscita",
         "of the dossier's Python tools run by hand (`tools.moviola esporta`, `tools.ricognizione materiale`)",
@@ -78,7 +84,6 @@ const FOREIGN_OPTIONS: [(&str, &str); 7] = [
     ("--keep-open", "of Orca's `orchestration worker-start`"),
     ("--terminal", "of Orca's CLI"),
     ("--run", "of Orca's `orchestration worker-start`"),
-    ("--name", "of Orca's `worktree create`"),
     ("--task-title", "of Orca's `orchestration worker-start`"),
 ];
 

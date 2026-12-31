@@ -19,6 +19,7 @@ pub mod moviola;
 pub mod pack;
 pub mod plan;
 pub mod policy;
+pub mod product;
 pub mod project;
 pub mod project_field;
 pub mod pystr;
