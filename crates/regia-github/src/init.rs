@@ -694,8 +694,7 @@ fn described(query: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    use std::sync::mpsc;
-    use std::time::Duration;
+    use std::time::Instant;
 
     use super::*;
     use crate::tests::reply;
@@ -722,39 +721,28 @@ mod tests {
     }
 
     /// #672: a page of the owner's Projects takes a place among the running calls, as the tracker's reads
-    /// and writes do, because it goes through the adapter's one run of `gh api graphql`. With one place,
-    /// held here, the read does not start `gh` until it is given back. The wait for "it did not start" can
-    /// only pass too soon on a slow machine, never fail for it.
+    /// and writes do, because it goes through the adapter's one run of `gh api graphql`. With one place, no
+    /// second one can be taken while the launch of `gh` runs, and it can once the read is over. Nothing here
+    /// waits on a clock or on a thread: that a call which finds no place waits for one is `limit`'s test.
     #[test]
-    fn a_page_of_projects_waits_for_a_place_and_gives_it_back() {
+    fn a_page_of_projects_holds_a_place_while_gh_runs_and_gives_it_back() {
         let limit = limit::Calls::new(1);
+        let free = || limit.start_until(Instant::now()).is_some();
         let mut calls = Vec::new();
-        let place = limit.start();
-        let (started, hear) = mpsc::channel();
-        std::thread::scope(|scope| {
-            let read = scope.spawn(|| {
-                GhInit::projects_through("example", &mut calls, &limit, |body| {
-                    started.send(body).unwrap();
-                    Ok(reply(true, &page(1, None), ""))
-                })
-            });
-            assert!(
-                hear.recv_timeout(Duration::from_millis(50)).is_err(),
-                "the read ran without a place"
-            );
-            drop(place);
-            let body = hear.recv().expect("the read runs once it has a place");
+        let read = GhInit::projects_through("example", &mut calls, &limit, |body| {
+            assert!(!free(), "the read ran without a place");
             let request = json!({"query": PROJECTS_QUERY, "variables": {"o": "example"}});
             assert_eq!(serde_json::from_str::<Value>(&body).unwrap(), request);
-            assert_eq!(read.join().unwrap(), Ok(Some(vec![project(1)])));
+            Ok(reply(true, &page(1, None), ""))
         });
+        assert_eq!(read, Ok(Some(vec![project(1)])));
         assert_eq!(calls.len(), 1, "{calls:?}");
-        // The place was given back, even by a read whose launch failed: taking it again would wait for ever
-        // otherwise.
+        assert!(free(), "the read kept its place");
+        // The place is given back by a read whose launch failed too.
         let down = || InitError::Unavailable("down".to_owned());
         let failed = GhInit::projects_through("example", &mut calls, &limit, |_| Err(down()));
         assert_eq!(failed, Err(down()));
-        drop(limit.start());
+        assert!(free(), "the failed read kept its place");
     }
 
     /// A page after the first names its cursor, in the request and in the log as the prototype logs it, and
