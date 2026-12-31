@@ -923,9 +923,11 @@ impl Fixture {
         fs::write(anchor_file(&config), anchor.file_text()).unwrap();
     }
 
-    /// The fake `gh` left with no answers: it fails, and says why on its stderr, on several lines.
-    fn without_answers(&self) {
-        fs::remove_file(&self.responses).unwrap();
+    /// The fake `gh` with `value` under `key` of its answers.
+    fn answering(&self, key: &str, value: Value) {
+        let mut answers: Value = read_json(&self.responses);
+        answers[key] = value;
+        fs::write(&self.responses, answers.to_string()).unwrap();
     }
 
     /// A live round that launches nothing, and the sentence it left in the log, the same in the state file.
@@ -964,9 +966,12 @@ impl Fixture {
     }
 }
 
-/// The words of `text`, whatever the blanks between them.
-fn words(text: &str) -> Vec<&str> {
-    text.split_whitespace().collect()
+/// What the failing fake `gh` says on its stderr, on two lines, longer than the precheck's own line keeps.
+fn refusal() -> String {
+    format!(
+        "HTTP 502: the kettle is empty{}\n  fill it, then ask again",
+        " and cold".repeat(40)
+    )
 }
 
 /// Acceptance 1: a `tracker.json` the app's anchor does not match, on long paths. The log and the state file have the
@@ -996,40 +1001,45 @@ fn a_failed_precheck_s_whole_sentence_is_in_the_log_and_in_the_state_file() {
 fn a_failed_gh_s_words_are_on_the_round_s_line() {
     for (language, label) in [("en", "error"), ("it", "errore")] {
         let fixture = Fixture::alone(&format!("why-gh-{language}"));
-        fixture.without_answers();
+        fixture.answering("fail", json!({"error": refusal(), "exit": 1}));
         let (sentence, line) = fixture.failed_round(language);
+        let whole = format!("tracker unavailable: gh api graphql: {}", refusal());
+        assert_eq!(sentence, whole);
+        let said = whole.replace("\n  ", " ");
         assert!(
-            sentence.contains("gh api graphql: ") && sentence.lines().count() > 1,
-            "{sentence}"
+            line.ends_with(&format!(
+                " error/tracker -> attesa-errore [{label}: {said}]"
+            )),
+            "{line}"
         );
-        let (_, said) = line
-            .split_once(&format!(" error/tracker -> attesa-errore [{label}: "))
-            .unwrap_or_else(|| panic!("{line}"));
-        assert_eq!(words(said.strip_suffix(']').unwrap()), words(&sentence));
     }
 }
 
 /// Acceptance 2: a read that never started because the time was over, a call to `gh` that hangs, and an error of `gh`
-/// leave three sentences. The tick's deadline is the precheck's argument, as no round has an option for it; each detail
-/// is shorter than the format's cut, so it is the whole sentence the log gets.
+/// leave three sentences. The tick's deadline is the precheck's argument, as no round has an option for it. The first
+/// two are shorter than the format's cut, so the detail read here is the whole sentence a round would log.
 #[test]
 fn a_deadline_a_hung_gh_and_an_error_of_gh_read_differently() {
     let fixture = Fixture::alone("why-three");
     let never = fixture.precheck_detail("0", "en");
-    let mut answers: Value = read_json(&fixture.responses);
-    answers["hang"] = json!({"issues 0": 60});
-    fs::write(&fixture.responses, answers.to_string()).unwrap();
-    // On a loaded machine the call can come too late to start: that run says nothing of a hung one.
+    fixture.answering("hang", json!({"issues 0": 60}));
+    // On a loaded machine the call can come too late to start, or to say that it hangs: that run proves nothing.
+    let calls = fixture.run.join("fake-gh").join("calls.log");
     let hung = (0..3)
         .map(|_| fixture.precheck_detail("8", "en"))
-        .find(|detail| *detail != never)
-        .expect("a call that started");
-    fixture.without_answers();
+        .find(|_| {
+            fs::read_to_string(&calls)
+                .unwrap_or_default()
+                .lines()
+                .any(|call| call == "issues 0 hang")
+        })
+        .expect("a call that hung");
+    fixture.answering("fail", json!({"error": refusal(), "exit": 1}));
     let refused = fixture.precheck_detail("30", "en");
     println!("never started: {never}\nhung: {hung}\nrefused: {refused}");
-    assert!(never.contains("deadline ran out"), "{never}");
-    assert!(hung.contains("did not finish within"), "{hung}");
-    assert!(refused.contains("gh api graphql: "), "{refused}");
+    assert_eq!(never, "the tick's deadline ran out");
+    assert!(hung.contains("gh did not finish within"), "{hung}");
+    assert!(refused.contains("HTTP 502"), "{refused}");
     for detail in [&never, &hung] {
         assert!(detail.chars().count() < 300, "{detail}");
     }

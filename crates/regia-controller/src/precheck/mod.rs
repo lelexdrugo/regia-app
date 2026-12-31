@@ -298,8 +298,8 @@ impl Fault {
     }
 }
 
-/// The most an error's sentence may be, in characters (#768): what to do comes last in it, so the cap is far past the
-/// longest one, and only keeps an enormous answer of `gh` out of the controller's log.
+/// The most an error's sentence may be, in characters (#768). What to do comes last in it, so the cap is far past a
+/// sentence on long paths; it keeps an enormous one, as an answer of `gh` can be, out of the controller's log.
 const ERROR_LENGTH: usize = 2_000;
 
 /// What a tick decided: the reason, whose outcome it belongs to, the cursors of the projects observed
