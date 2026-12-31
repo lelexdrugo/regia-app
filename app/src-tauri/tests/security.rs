@@ -69,6 +69,15 @@ const COMMANDS_OF_THE_MODEL: [&str; 45] = [
     "run_first_project_step",
 ];
 
+/// The commands of the model that are not written yet. A build declares all the others, no more and no fewer: the task
+/// that writes one of these takes its name out of here.
+const NOT_WRITTEN_YET: [&str; 4] = [
+    "get_project",
+    "get_document",
+    "open_external_link",
+    "export_diagnostics",
+];
+
 /// The only core permissions the model admits (§3.3), and only once a view listens to the core's events.
 const CORE_PERMISSIONS: [&str; 2] = ["core:event:allow-listen", "core:event:allow-unlisten"];
 
@@ -393,6 +402,18 @@ fn command_list_problems(s: &Sources) -> Vec<String> {
                 "{command} is not a command of the threat model's §3.4"
             ));
         }
+        if NOT_WRITTEN_YET.contains(&command.as_str()) {
+            problems.push(format!(
+                "{command} is declared and listed as not written yet"
+            ));
+        }
+    }
+    for command in admitted_commands() {
+        if !NOT_WRITTEN_YET.contains(&command) && !release.iter().any(|name| name == command) {
+            problems.push(format!(
+                "{command} is a command of the model that no build declares"
+            ));
+        }
     }
     problems
 }
@@ -467,6 +488,38 @@ fn v02_fails_when_one_list_drifts() {
             "V02 misses {name}"
         );
     }
+}
+
+/// The list is exact both ways: a command taken away by mistake from all three places agrees with itself and is still
+/// missed, and one that gets written has to leave the list of those not written yet.
+#[test]
+fn v02_fails_when_a_command_goes_or_one_not_written_arrives() {
+    let mut gone = sources();
+    let build = gone.build.replacen(", \"get_brief\"", "", 1);
+    assert_ne!(build, gone.build, "the alteration must change build.rs");
+    gone.build = build;
+    assert_eq!(gone.main.matches("        get_brief,").count(), 3);
+    gone.main = gone.main.replace("        get_brief,", "");
+    let permissions = gone.capability["permissions"].as_array_mut().unwrap();
+    permissions.retain(|permission| permission != "allow-get-brief");
+    assert_eq!(
+        command_list_problems(&gone),
+        ["get_brief is a command of the model that no build declares"]
+    );
+
+    let mut arrived = sources();
+    arrived.build =
+        arrived
+            .build
+            .replacen("\"get_app_info\"", "\"get_app_info\", \"get_project\"", 1);
+    arrived.main = arrived
+        .main
+        .replace("generate_handler![", "generate_handler![get_project, ");
+    grant(&mut arrived.capability, "allow-get-project");
+    assert_eq!(
+        command_list_problems(&arrived),
+        ["get_project is declared and listed as not written yet"]
+    );
 }
 
 // V05 ----------------------------------------------------------------------------------------------------
