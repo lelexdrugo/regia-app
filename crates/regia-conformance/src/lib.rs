@@ -125,7 +125,7 @@ pub fn bin_dir() -> PathBuf {
         })
         .unwrap_or_else(|| {
             panic!(
-                "{wanted} not found above {}: run `cargo build --workspace` first",
+                "{wanted} not found above {}: run `cargo build -p regia-cli` first",
                 exe.display()
             )
         })
@@ -727,10 +727,27 @@ pub fn read_json<T: for<'de> Deserialize<'de>>(path: &Path) -> T {
     serde_json::from_str(&text).unwrap_or_else(|error| panic!("{}: {error}", path.display()))
 }
 
+/// Where the state folder of `label` is. A test file has its own, under the name of its binary, so that two files
+/// with one label never share a folder, not even when they run at once. The tools of `src/bin` have no such name.
+pub fn state_dir(label: &str) -> PathBuf {
+    let root = bin_dir().join("conformance-state");
+    let exe = env::current_exe().expect("current executable");
+    // Cargo builds a test as `deps/<file>-<hash>`.
+    let file = exe
+        .parent()
+        .filter(|folder| folder.ends_with("deps"))
+        .and_then(|_| exe.file_stem()?.to_str()?.rsplit_once('-'));
+    match file {
+        Some((file, _)) => root.join(file).join(label),
+        None => root.join(label),
+    }
+}
+
 /// A state folder with only the synthetic `tracker.json`, outside the temp folder (the prototype
-/// refuses it) and under `target/`, so nothing from the machine leaks in and nothing dirties the repo.
+/// refuses it) and under `target/`, so nothing from the machine leaks in and nothing dirties the repo. It is
+/// [`state_dir`]'s, emptied.
 pub fn prepare_state_dir(label: &str) -> PathBuf {
-    let dir = bin_dir().join("conformance-state").join(label);
+    let dir = state_dir(label);
     if dir.exists() {
         fs::remove_dir_all(&dir).expect("clean state folder");
     }

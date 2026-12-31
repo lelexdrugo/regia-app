@@ -55,7 +55,8 @@ use std::time::{Duration, Instant, SystemTime};
 use regia_conformance::in_threads::in_threads;
 use regia_conformance::{
     FIXTURE_NOW, GitDouble, StateRow, fixture_for_python, fixture_for_rust, fixtures_root,
-    git_double_env, log_var, read_json, state_rows, workspace_root, write_state, writes_of_run,
+    git_double_env, log_var, read_json, state_dir, state_rows, workspace_root, write_state,
+    writes_of_run,
 };
 use regia_core::SignatureRole;
 use regia_exec::harness::Running;
@@ -1905,9 +1906,7 @@ fn run_ticks(
         .comments
         .clone()
         .unwrap_or_else(|| case.file.comments.clone());
-    let dossier = bin_dir()
-        .join("conformance-state")
-        .join(format!("{}-dossier", prepared.label));
+    let dossier = state_dir(&format!("{}-dossier", prepared.label));
     for tick in &ticks_of(run) {
         minutes += tick.minutes;
         let now = if run.ticks.is_empty() {
@@ -2352,12 +2351,7 @@ fn a_state_folder_inside_the_temporary_one_is_refused() {
         output.status.code(),
     );
     let created = refused.exists();
-    for dir in [
-        state.clone(),
-        bin_dir()
-            .join("conformance-state")
-            .join(format!("{label}-dossier")),
-    ] {
+    for dir in [state.clone(), state_dir(&format!("{label}-dossier"))] {
         let _ = fs::remove_dir_all(dir);
     }
     assert_eq!(
