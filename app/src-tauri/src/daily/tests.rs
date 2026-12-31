@@ -6,7 +6,7 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
 use jiff::SignedDuration;
-use regia_core::daily::{QueueItem, ReportLine};
+use regia_core::daily::{ProjectSince, ProjectStory, QueueItem, ReportLine, SinceFrom, StoryIssue};
 use regia_runtime::daily::{About, Outcome, Unread};
 
 use super::*;
@@ -70,6 +70,32 @@ pub(crate) fn read(now: Timestamp) -> DailyRead {
         items,
         blocking: BTreeMap::from([(53, vec![item(70, "waits for 53")])]),
     }
+}
+
+/// The dailies of [`read`], with a story, where the address of every issue is `url` (#820).
+pub(crate) fn read_with_addresses(url: &str) -> DailyRead {
+    let mut read = read(opened());
+    for item in read.items.values_mut() {
+        item.url = Some(url.to_owned());
+    }
+    read.stories = vec![ProjectStory {
+        project: "alpha".to_owned(),
+        since: ProjectSince {
+            project: "alpha".to_owned(),
+            at: opened(),
+            from: SinceFrom::Week,
+        },
+        closed: vec![StoryIssue {
+            number: 12,
+            url: Some(url.to_owned()),
+        }],
+        changed: 0,
+        reports: Vec::new(),
+        commits: 0,
+        decisions: 0,
+        in_brief: None,
+    }];
+    read
 }
 
 /// A source of paper: the dailies of [`read`], and a home that keeps the notes it is given.

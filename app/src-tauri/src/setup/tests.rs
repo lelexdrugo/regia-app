@@ -376,3 +376,31 @@ fn a_desk_the_installed_skill_names_is_said_when_no_project_can_have_it() {
     assert!(view.desk_unusable.is_none());
     assert_eq!(setup.desk().as_deref(), Some("desk"));
 }
+
+/// #820: the setup has the board's page as the configuration names it, and whole; a machine without one has none.
+#[test]
+fn the_board_s_page_is_the_configuration_s() {
+    let url = format!(
+        "https://github.com/users/example/projects/7?{}",
+        "a".repeat(300)
+    );
+    let bare = machine("board");
+    assert_eq!(board_of(&bare), None);
+    let home = bare
+        .home
+        .as_deref()
+        .expect("a folder of the test's own")
+        .join("dossier");
+    fs::create_dir_all(home.join("config")).unwrap();
+    let config = serde_json::json!({
+        "owner": "example", "repo": "tracker", "project_id": "PVT_1", "status_field_id": "F_1", "status_options": {},
+        "project_url": url
+    });
+    fs::write(home.join("config/tracker.json"), config.to_string()).unwrap();
+    let configured = Machine {
+        regia_home: Some(home),
+        ..bare
+    };
+    let view = Setup::new(Arc::new(Stand::new(configured, true))).read(None, Language::En);
+    assert_eq!(view.board_url, Some(url));
+}

@@ -6,6 +6,7 @@
   import { tick, untrack } from "svelte";
 
   import type { Density, LanguageTag, ProgramsView, Settings as Saved, SettingsChange, SetupAnswer, SetupItemView, SetupStep, SetupView } from "../lib/bindings";
+  import ExternalLink from "../lib/content/ExternalLink.svelte";
   import type { Catalog } from "../lib/i18n";
   import type { LeversSource } from "../lib/levers";
   import type { Look } from "../lib/look";
@@ -31,6 +32,8 @@
     save: (change: SettingsChange) => Promise<Saved>;
     /** This machine had a tracker's configuration at start: the setup may be left before its end, back to the app. */
     configured?: boolean;
+    /** Where gh is downloaded, for a machine without it (#820): the address is the core's. */
+    ghUrl?: string | null;
     /** Opens the guided demo on a sample project (#845), from the last step, beside the way to the control room. */
     ondemo?: (() => void) | null;
     /** The setup's main element, for the shell's focus and skip link. */
@@ -38,7 +41,7 @@
     onsettled?: (() => void) | undefined;
   }
 
-  let { strings, catalogFor, product, step, look, onlook, onlanguage, source, levers, save, configured = true, ondemo = null, main = $bindable(), onsettled }: Props = $props();
+  let { strings, catalogFor, product, step, look, onlook, onlanguage, source, levers, save, configured = true, ghUrl = null, ondemo = null, main = $bindable(), onsettled }: Props = $props();
 
   const READS: readonly SetupStepId[] = ["github", "tracker", "services", "finish"];
   const SCOPES: readonly SetupItemView["scope"][] = ["environment", "tracker", "local", "manual"];
@@ -345,6 +348,7 @@
         {/if}
         {#if ghFound === false}
           <p class="warning">{strings.message("setup-tools-gh-where")}</p>
+          {#if ghUrl}<p><ExternalLink {strings} url={ghUrl} text={strings.message("setup-tools-gh-open")} raw={false} /></p>{/if}
           <p><button type="button" class="btn quiet" onclick={recheckTools}>{strings.message("setup-tools-recheck")}</button></p>
         {/if}
         <p class="note">{strings.message("setup-tools-codex")}</p>
@@ -579,7 +583,7 @@
               {#if viewsItem}
                 <li class="check">
                   <span class="check-mark todo" aria-hidden="true">!</span>
-                  <span class="check-body"><b data-raw>{viewsItem.name}</b><span class="faint" data-raw>{viewsItem.detail}</span></span>
+                  <span class="check-body"><b data-raw>{viewsItem.name}</b><span class="faint" data-raw>{viewsItem.detail}</span>{#if view?.board_url}<span><ExternalLink {strings} url={view.board_url} text={strings.message("setup-finish-board")} raw={false} /></span>{/if}</span>
                 </li>
               {/if}
             </ul>

@@ -646,7 +646,7 @@ impl Sessions {
             title: line(&subject.title),
             project: subject.project.as_deref().map(line),
             status: subject.status.map(StatusView::from),
-            url: subject.url.as_deref().map(line),
+            url: subject.url.as_deref().map(crate::ipc::address),
             prompt: session_prompt(purpose_of(subject.status), number, catalog),
             host: self.host,
             principal: self.machine.principal().id().to_owned(),
@@ -913,7 +913,7 @@ impl Sessions {
         let mut view = IdeaView {
             number: left.number,
             title: line(&left.title),
-            url: left.url.as_deref().map(line),
+            url: left.url.as_deref().map(crate::ipc::address),
             again: false,
             warning: warning.as_deref().map(line),
             session: None,

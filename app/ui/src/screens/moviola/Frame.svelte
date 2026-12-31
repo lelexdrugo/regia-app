@@ -3,11 +3,12 @@
   // the design brief: the summary first (#409, R17), then the why, what changed, the open decisions, the risks and
   // the next step; then the milestone's process and how it got there, by task, from the aggregates (R05); then the
   // references and the moments around it. Every text of the frame is the chronicler's or an agent's: it reaches
-  // the DOM as text, in data-raw, and a `<` stays a character. A `#N`, an issue, a commit or the Project is a button,
-  // never an <a href> (threat model §3.7); the app has no command yet that opens the browser
-  // (`open_external_link`), so the button shows the address the core resolved, to copy.
+  // the DOM as text, in data-raw, and a `<` stays a character. A `#N`, an issue, a commit or the Project opens on GitHub,
+  // in the system's browser, at the address the core resolved (threat model §3.7): the app has no screen of its own with a
+  // whole issue (#820).
   import { tick } from "svelte";
 
+  import ExternalLink from "../../lib/content/ExternalLink.svelte";
   import type { Catalog } from "../../lib/i18n";
   import type { Frame, Notes, Run } from "../../lib/moviola/frame";
   import type { Model } from "../../lib/moviola/model";
@@ -29,15 +30,13 @@
 
   let { strings, model, frame, notes, snapshot, onselect, onclose }: Props = $props();
 
-  // The address of the last link pressed, and the chat package asked for, until another moment opens.
-  let opened: string | null = $state(null);
+  // The chat package asked for, until another moment opens.
   let packText: string | null = $state(null);
   let packArea: HTMLTextAreaElement | undefined = $state();
   let shown = "";
   $effect.pre(() => {
     if (frame.node.milestone.id !== shown) {
       shown = frame.node.milestone.id;
-      opened = null;
       packText = null;
     }
   });
@@ -102,8 +101,7 @@
 {#snippet runs(line: Run[])}
   {#each line as run, i (i)}
     {#if run.url}
-      {@const url = run.url}
-      <button type="button" class="link" data-raw data-url={url} onclick={() => (opened = url)}>{run.text}</button>
+      <ExternalLink {strings} url={run.url} text={run.text} />
     {:else}
       <span data-raw>{run.text}</span>
     {/if}
@@ -296,8 +294,7 @@
       <dd>
         {#each frame.links.issue as issue, i (i)}
           {#if issue.url}
-            {@const url = issue.url}
-            <button type="button" class="link" data-raw data-url={url} onclick={() => (opened = url)}>{issue.text}</button>
+            <ExternalLink {strings} url={issue.url} text={issue.text} />
           {:else}
             <code data-raw>{issue.text}</code>
           {/if}
@@ -309,8 +306,7 @@
       <dd>
         {#each frame.links.commit as commit, i (i)}
           {#if commit.url}
-            {@const url = commit.url}
-            <button type="button" class="link mono" data-raw data-url={url} onclick={() => (opened = url)}>{commit.text}</button>
+            <ExternalLink {strings} url={commit.url} text={commit.text} mono />
           {:else}
             <code data-raw>{commit.hash || commit.text}</code>
           {/if}
@@ -335,14 +331,7 @@
       </dd>
     </dl>
     {#if frame.projectUrl}
-      {@const url = frame.projectUrl}
-      <p><button type="button" class="link" data-url={url} onclick={() => (opened = url)}>{strings.message("moviola-tracker-project")}</button></p>
-    {/if}
-    {#if opened}
-      <p class="frame-note" role="status">
-        <span>{strings.message("moviola-link-note")}</span>
-        <span class="mono frame-address" data-raw>{opened}</span>
-      </p>
+      <p><ExternalLink {strings} url={frame.projectUrl} text={strings.message("moviola-tracker-project")} raw={false} /></p>
     {/if}
   </section>
 

@@ -136,11 +136,10 @@ moviola-issues = Issue
 moviola-commits = Commit
 moviola-reports = Report
 moviola-not-here = non presente su questo computer
-moviola-tracker-project = Mostra l'indirizzo della bacheca su GitHub
+moviola-tracker-project = Apri la bacheca su GitHub
 moviola-notes-loading = Caricamento delle note…
 moviola-notes-failed = Impossibile leggere le note:
 moviola-notes-none = Nessuna nota per questo momento.
-moviola-link-note = Copia l'indirizzo per aprirlo nel browser:
 
 ## La ricerca di un momento (#487): una parola, un #numero; Esc la svuota, Invio apre il primo trovato.
 

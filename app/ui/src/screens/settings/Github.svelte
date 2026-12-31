@@ -6,6 +6,7 @@
   import { onMount, tick } from "svelte";
 
   import type { GithubView } from "../../lib/bindings";
+  import ExternalLink from "../../lib/content/ExternalLink.svelte";
   import type { Catalog } from "../../lib/i18n";
   import type { LeversSource } from "../../lib/levers";
   import { setupHref } from "../../lib/route";
@@ -75,7 +76,7 @@
         {#if view.tracker === "configured" && view.repo}
           <p>{strings.message("settings-github-repo", { repo: view.repo })}</p>
           {#if view.project_url}
-            <p class="note">{strings.message("settings-github-project", { url: view.project_url })}</p>
+            <p class="note">{strings.message("settings-github-project")} <ExternalLink {strings} url={view.project_url} /></p>
           {/if}
         {:else if view.tracker === "unreadable"}
           <p class="warning">{strings.message("settings-github-unreadable", { reason: view.reason ?? "" })}</p>

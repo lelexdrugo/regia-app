@@ -136,11 +136,10 @@ moviola-issues = Issues
 moviola-commits = Commits
 moviola-reports = Reports
 moviola-not-here = not on this computer
-moviola-tracker-project = Show the address of the GitHub board
+moviola-tracker-project = Open the GitHub board
 moviola-notes-loading = Loading notes…
 moviola-notes-failed = Couldn't read the notes:
 moviola-notes-none = No notes for this moment.
-moviola-link-note = Copy the address to open it in your browser:
 
 ## The search of a moment (#487): a word, a #number; Esc empties it, Enter opens the first found.
 

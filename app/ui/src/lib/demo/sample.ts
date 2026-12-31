@@ -13,6 +13,7 @@ import type {
   StepView,
   TaskDetailView,
   TaskView,
+  TextPart,
   WordView,
 } from "../bindings";
 import type { LinkedMilestone, MilestoneKind, ProjectSummary, Snapshot, Timeline, Health } from "../moviola/types";
@@ -164,6 +165,8 @@ export function sampleOf(language: string, now: number): Sample {
       writes: { comment: `${prefix} ${letter}) ${name}`, status: "approved" },
     };
   };
+  /** A field of a memo as the core splits it: the sample's have no link. */
+  const words = (text: string): TextPart[] => [{ kind: "words", text }];
   /** The whole text of a sample memo: what its fields say, a paragraph each. */
   const whole = (...parts: string[]) => ({ text: parts.join("\n\n"), truncated: false });
   const hash = (number: number): string => number.toString(16).padStart(64, "0");
@@ -202,13 +205,13 @@ export function sampleOf(language: string, now: number): Sample {
             say("memo-7-advice"),
           ),
           at: ago(26 * 60),
-          context: say("memo-7-context"),
-          fact: say("memo-7-fact"),
+          context: words(say("memo-7-context")),
+          fact: words(say("memo-7-fact")),
           gaps: null,
-          proofs: say("memo-7-proofs"),
-          criterion: say("memo-7-criterion"),
+          proofs: words(say("memo-7-proofs")),
+          criterion: words(say("memo-7-criterion")),
           advice: say("memo-7-advice"),
-          silence: say("memo-7-silence"),
+          silence: words(say("memo-7-silence")),
         },
         blocks: [
           { number: 9, title: title(9), status: "approved" },
@@ -226,13 +229,13 @@ export function sampleOf(language: string, now: number): Sample {
           unread: [],
           whole: whole(say("memo-8-question"), say("memo-8-context"), say("memo-8-fact"), say("memo-8-advice")),
           at: ago(5 * 60),
-          context: say("memo-8-context"),
-          fact: say("memo-8-fact"),
+          context: words(say("memo-8-context")),
+          fact: words(say("memo-8-fact")),
           gaps: null,
           proofs: null,
           criterion: null,
           advice: say("memo-8-advice"),
-          silence: say("memo-8-silence"),
+          silence: words(say("memo-8-silence")),
         },
         approve: { comment: null, status: "approved" },
         discard: { comment: null, status: "discarded" },

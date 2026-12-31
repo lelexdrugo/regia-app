@@ -11,6 +11,7 @@
 
   import type { AgentView, ConsoleFeedView, ControllerAction, ControllerStatusView, DossierView, SessionRecordView } from "../lib/bindings";
   import { clock, moment, problem } from "../lib/brief";
+  import ExternalLink from "../lib/content/ExternalLink.svelte";
   import { type ConsoleSource, duration, ENDED_SHOWN, inUse, PAGE, REFRESH_MS, said, saidState, stepsOf } from "../lib/console";
   import type { Catalog } from "../lib/i18n";
   import { sessionHref } from "../lib/route";
@@ -48,7 +49,6 @@
   let rounds: number | null = $state(null);
   let acting: ControllerAction | null = $state(null);
   let refused: string | null = $state(null);
-  let opened: string | null = $state(null);
   let marker = $derived(feed ? "ready" : failure !== null ? "failed" : "loading");
 
   let screen: HTMLElement | null = $state(null);
@@ -289,14 +289,7 @@
           {/if}
           <p class="note">{strings.message("console-close-note")}</p>
           {#if feed.project_url}
-            {@const url = feed.project_url}
-            <p><button type="button" class="link" data-url={url} onclick={() => (opened = url)}>{strings.message("console-project")}</button></p>
-            {#if opened}
-              <p class="frame-note" role="status">
-                <span>{strings.message("moviola-link-note")}</span>
-                <span class="mono frame-address" data-raw>{opened}</span>
-              </p>
-            {/if}
+            <p><ExternalLink {strings} url={feed.project_url} text={strings.message("console-project")} raw={false} /></p>
           {/if}
         </div>
       </section>

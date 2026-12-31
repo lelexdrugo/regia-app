@@ -93,6 +93,14 @@ impl Fake {
     }
 }
 
+/// The address of issue `number`, longer than a title: the views give it whole (#820).
+pub fn issue_url(number: u64) -> String {
+    format!(
+        "https://tracker.invalid/issues/{number}?{}",
+        "a".repeat(300)
+    )
+}
+
 fn task(number: u64, status: Option<Status>) -> Task {
     Task {
         number,
@@ -109,7 +117,7 @@ fn task(number: u64, status: Option<Status>) -> Task {
         sub_issues: Vec::new(),
         blocked_by: Vec::new(),
         blocked_by_total: 0,
-        url: format!("https://tracker.invalid/issues/{number}"),
+        url: issue_url(number),
         updated_at: "2026-11-02T08:00:00Z".to_owned(),
         created_at: None,
         closed_at: None,
@@ -126,7 +134,7 @@ impl Machine for Fake {
         Ok(Target {
             task: task(number, *self.status.lock().unwrap()),
             folder: self.folder.lock().unwrap().clone(),
-            url: Some(format!("https://tracker.invalid/issues/{number}")),
+            url: Some(issue_url(number)),
         })
     }
 
@@ -256,7 +264,7 @@ impl Machine for Fake {
             number: 9,
             title: regia_runtime::idea::title_of(text).unwrap_or_default(),
             parent: 1,
-            url: Some("https://tracker.invalid/issues/9".to_owned()),
+            url: Some(issue_url(9)),
             field_warning: None,
             folder: self.folder.lock().unwrap().clone(),
         })

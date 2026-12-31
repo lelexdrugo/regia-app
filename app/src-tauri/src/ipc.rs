@@ -5,7 +5,9 @@
 use std::collections::BTreeMap;
 
 use regia_core::checks::Unchecked;
-use regia_core::{Brief, BriefTask, Finding, Status, normalize_title};
+use regia_core::{
+    Brief, BriefTask, Finding, LinkTarget, Status, check_link, normalize, normalize_title,
+};
 use regia_runtime::MachineSections;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
@@ -26,6 +28,8 @@ pub struct AppInfo {
     pub host: bool,
     /// This machine has a tracker's configuration, readable or not (#483): without one the app opens the guided setup.
     pub configured: bool,
+    /// Where gh is downloaded, for the setup of a machine without it (#820).
+    pub gh_url: String,
 }
 
 /// What a check for updates found (`check_for_update`, #812, #834). The webview hears no URL, no manifest and no
@@ -633,6 +637,16 @@ pub(crate) fn line(text: &str) -> String {
     normalize_title(text).text
 }
 
+/// An address, whole (#820): [`line`] would cut it at 200 characters, and a cut address passes the check and opens another
+/// page. It is the one the check writes, which has nothing hidden; one that the core would not open is shown as it is, its
+/// hidden characters made visible, and pressing it says why it does not open.
+pub(crate) fn address(url: &str) -> String {
+    match check_link(url) {
+        LinkTarget::External { url, .. } => url,
+        LinkTarget::Refused { .. } => normalize(url),
+    }
+}
+
 fn task(entry: &BriefTask) -> TaskView {
     let metrics = entry.metrics;
     TaskView {
@@ -817,11 +831,13 @@ mod decisions {
     use regia_core::daily::data_last;
     use regia_core::decision::{self, Answer, Plan, Verdict};
     use regia_core::memo::answer_prefix;
-    use regia_core::{Memo, MemoOption, Task, normalize, normalize_document};
+    use regia_core::{
+        Memo, MemoOption, Task, TextPart, normalize, normalize_document, split_links,
+    };
     use regia_runtime::TaskDetail;
     use serde::{Deserialize, Serialize};
 
-    use super::{StatusView, line};
+    use super::{StatusView, address, line};
 
     /// A task with its memo (`get_task`). `spec_hash` is the version the owner sees: `decide_gate` writes only while
     /// the task still has it (threat model T17).
@@ -887,13 +903,14 @@ mod decisions {
         pub whole: TextView,
         /// When the memo's comment was written, as the tracker says.
         pub at: Option<String>,
-        pub context: Option<String>,
-        pub fact: Option<String>,
-        pub gaps: Option<String>,
-        pub proofs: Option<String>,
-        pub criterion: Option<String>,
+        /// The template's fields, as they were written, their words and their links apart (#820).
+        pub context: Option<Vec<TextPart>>,
+        pub fact: Option<Vec<TextPart>>,
+        pub gaps: Option<Vec<TextPart>>,
+        pub proofs: Option<Vec<TextPart>>,
+        pub criterion: Option<Vec<TextPart>>,
         pub advice: Option<String>,
-        pub silence: Option<String>,
+        pub silence: Option<Vec<TextPart>>,
     }
 
     /// A question and its options, in the memo's order. The recommended one is marked, never chosen in advance.
@@ -1026,6 +1043,11 @@ mod decisions {
         field.map(|text| normalize(text))
     }
 
+    /// A field of the memo with its links apart: the page never looks for one itself (threat model §3.7).
+    fn linked(field: Option<&String>) -> Option<Vec<TextPart>> {
+        field.map(|text| split_links(&normalize(text)))
+    }
+
     fn plan_view(plan: Result<Plan, decision::Refusal>) -> Option<PlanView> {
         plan.ok().map(|plan| PlanView {
             comment: plan.comment.map(|comment| normalize(&comment)),
@@ -1105,13 +1127,13 @@ mod decisions {
                 detail.memo_text.as_deref().unwrap_or_default(),
             )),
             at: detail.memo_at.clone(),
-            context: text(fields.context.as_ref()),
-            fact: text(fields.fact.as_ref()),
-            gaps: text(fields.gaps.as_ref()),
-            proofs: text(fields.proofs.as_ref()),
-            criterion: text(fields.criterion.as_ref()),
+            context: linked(fields.context.as_ref()),
+            fact: linked(fields.fact.as_ref()),
+            gaps: linked(fields.gaps.as_ref()),
+            proofs: linked(fields.proofs.as_ref()),
+            criterion: linked(fields.criterion.as_ref()),
             advice: text(fields.advice.as_ref()),
-            silence: text(fields.silence.as_ref()),
+            silence: linked(fields.silence.as_ref()),
         }
     }
 
@@ -1127,7 +1149,7 @@ mod decisions {
                     .as_deref()
                     .filter(|project| !project.is_empty())
                     .map(line),
-                url: detail.url.clone(),
+                url: detail.url.as_deref().map(address),
                 body: Some(text_view(&data_last(&detail.body)))
                     .filter(|body| !body.text.trim().is_empty()),
                 memo: detail.memo.as_ref().map(|memo| memo_view(detail, memo)),
@@ -1153,7 +1175,7 @@ mod daily_views {
     use regia_runtime::daily::{About, Closing, DailyRead, DossierSync, Outcome, Unread};
     use serde::Serialize;
 
-    use super::{BriefView, line};
+    use super::{BriefView, address, line};
 
     /// The dailies as they opened (`get_daily`).
     #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -1321,7 +1343,7 @@ mod daily_views {
                 .iter()
                 .map(|issue| IssueLinkView {
                     number: issue.number,
-                    url: issue.url.as_deref().map(line),
+                    url: issue.url.as_deref().map(address),
                 })
                 .collect(),
             changed: count(story.changed),
@@ -1335,7 +1357,7 @@ mod daily_views {
     fn about(number: u64, url: Option<&str>, about: &About) -> AboutView {
         AboutView {
             number,
-            url: url.map(line),
+            url: url.map(address),
             goal: about.goal.as_deref().map(line),
             report: about.report.as_ref().map(report),
         }
@@ -1409,7 +1431,7 @@ pub(crate) mod tests {
 
     use regia_core::checks::{UncheckedCause, UncheckedPlace, UncheckedWhy};
     use regia_core::markdown::{Block, Document, Inline, corpus};
-    use regia_core::{LinkRefusal, LinkTarget, parse_document};
+    use regia_core::{LinkRefusal, TextPart, parse_document};
     use ts_rs::{Config, TS};
 
     use super::*;
@@ -1422,6 +1444,7 @@ pub(crate) mod tests {
         OverrideView, PolicySource, PolicyView, ProjectLeversSetView, ProjectLeversView, Service,
         ServiceRowView, ServicesView,
     };
+    use crate::links::LinkOutcome;
     use crate::programs::{
         ProgramChange, ProgramState, ProgramView, ProgramsAnswer, ProgramsOutcome, ProgramsView,
     };
@@ -1517,6 +1540,8 @@ pub(crate) mod tests {
             Inline::decl(&config),
             LinkTarget::decl(&config),
             LinkRefusal::decl(&config),
+            TextPart::decl(&config),
+            LinkOutcome::decl(&config),
             Settings::decl(&config),
             SettingsChange::decl(&config),
             Direction::decl(&config),
@@ -1673,6 +1698,34 @@ pub(crate) mod tests {
         std::fs::write(harness_path("corpus.json"), harness_corpus()).unwrap();
         let documents = harness_documents(&read_harness("documents.json"));
         std::fs::write(harness_path("documents.json"), documents).unwrap();
+    }
+
+    /// #820, acceptance 5: an address longer than a title is whole in every view that carries one, and one the core would
+    /// not open hides nothing.
+    #[test]
+    fn an_address_is_whole_and_hides_nothing() {
+        let long = format!("https://github.com/example/{}", "a".repeat(300));
+        assert_eq!(address(&long), long);
+        assert_ne!(line(&long), long, "a title is cut");
+        assert_eq!(
+            address("https://GitHub.com/a b"),
+            "https://github.com/a%20b"
+        );
+        assert_eq!(
+            address("http://a.invalid/\u{202E}x"),
+            "http://a.invalid/‹U+202E›x"
+        );
+
+        let read = crate::daily::tests::read_with_addresses(&long);
+        let view = DailyView::from(&read);
+        let closed = &view.stories[0].closed[0];
+        assert_eq!(closed.url.as_deref(), Some(long.as_str()), "a closed issue");
+        let about: Vec<_> = view
+            .about
+            .iter()
+            .map(|about| about.url.as_deref())
+            .collect();
+        assert!(!about.is_empty() && about.iter().all(|url| *url == Some(long.as_str())));
     }
 
     #[test]

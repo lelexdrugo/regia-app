@@ -33,6 +33,7 @@ setup-tools-title = What's on this computer
 setup-tools-lead = These are the programs the app starts for you. gh is needed; the others are optional.
 setup-tools-lead-missing = gh, the program that talks to GitHub, is missing. Install it, then check again.
 setup-tools-gh-where = Install gh from cli.github.com, then check again. The others stay as they are.
+setup-tools-gh-open = Open cli.github.com
 setup-tools-recheck = Check again
 setup-tools-blocked = gh is needed to continue.
 setup-tools-codex = If you use Codex, version 0.180.0 or later is advised. An older one works, but each agent it runs starts twice.
@@ -124,6 +125,7 @@ setup-item-project-field = Field for your projects
 setup-item-label = Label { $name }
 setup-item-skill = Skill for the agents
 setup-item-views = Board views
+setup-finish-board = Open the board on GitHub
 # The details of the plan the app says its own way, where the terminal's name a command or an option.
 setup-detail-repo-public = { $repo } exists but is public, and the setup does not make it private by itself. To go on, make it private on GitHub (Settings → Danger Zone → Change visibility), then check again.
 setup-detail-skill-install = The setup installs it with the rest of the list.

@@ -16,6 +16,7 @@ mod decide;
 mod github;
 mod ipc;
 mod levers;
+mod links;
 #[cfg(feature = "measure")]
 mod measure;
 mod moviola;
@@ -56,11 +57,15 @@ use crate::daily::Dailies;
 use crate::decide::Decisions;
 use crate::ipc::{AppInfo, BriefView, MachineSectionsView, UpdateCheck};
 use crate::levers::Levers;
+use crate::links::Links;
 use crate::moviola::Moviola;
 use crate::navigation::AppOrigin;
 use crate::programs::Programs;
 use crate::session::Sessions;
 use crate::settings::{Login, Settings, SettingsChange, Store};
+
+/// Where gh is downloaded: the page the setup's step of the programs opens when it is missing (#820).
+const GH_URL: &str = "https://cli.github.com/";
 
 /// Product, version, language and system. The webview renders the catalog itself, with Fluent: this
 /// tells it which language.
@@ -80,6 +85,7 @@ fn get_app_info(
         smoke: cfg!(feature = "smoke"),
         host: sessions.host_installed(),
         configured: setup.configured(),
+        gh_url: GH_URL.to_owned(),
     }
 }
 
@@ -464,6 +470,23 @@ fn github_of_this_machine() -> github::Github {
     github::Github::new(Arc::new(Nothing), github::WAIT)
 }
 
+/// The links of this machine (#820): its browser, and the system's window before a page outside github.com. A smoke run's
+/// opens no browser, and its window says no.
+#[cfg(not(any(test, feature = "smoke")))]
+fn links_of_this_machine() -> Links {
+    Links::new(Arc::new(links::SystemBrowser))
+}
+
+#[cfg(all(feature = "smoke", not(test)))]
+fn links_of_this_machine() -> Links {
+    Links::new(Arc::new(links::NoBrowser)).with_confirm(Arc::new(controller::Refuse))
+}
+
+#[cfg(test)]
+fn links_of_this_machine() -> Links {
+    Links::new(Arc::new(links::NoBrowser))
+}
+
 /// The guided setup of this machine (#483): its folders, its gh and the system's window. A smoke run's are the run's
 /// own folders and its fake gh, and its window says yes, so `app-smoke` sees the writes; a test's read a machine of
 /// their own under `target/`, with no gh.
@@ -534,6 +557,7 @@ struct Managed {
     dailies: Dailies,
     sessions: Sessions,
     programs: Programs,
+    links: Links,
 }
 
 /// The updater plugin is registered for the core alone: no capability grants `updater:*`, so the ACL refuses
@@ -549,6 +573,7 @@ fn builder<R: Runtime>(builder: tauri::Builder<R>, state: Managed) -> tauri::Bui
         dailies,
         sessions,
         programs,
+        links,
     } = state;
     let builder = builder
         .manage(store)
@@ -561,6 +586,7 @@ fn builder<R: Runtime>(builder: tauri::Builder<R>, state: Managed) -> tauri::Bui
         .manage(dailies)
         .manage(MachineRead::default())
         .manage(sessions)
+        .manage(links)
         .manage(levers_of_this_machine())
         .manage(dailies_chat_of_this_machine())
         .manage(github_of_this_machine())
@@ -591,6 +617,7 @@ fn builder<R: Runtime>(builder: tauri::Builder<R>, state: Managed) -> tauri::Bui
         decide::decide_gate,
         decide::defer_gate,
         decide::copy_context_pack,
+        links::open_external_link,
         daily::get_daily,
         daily::close_daily,
         get_machine_sections,
@@ -638,6 +665,7 @@ fn builder<R: Runtime>(builder: tauri::Builder<R>, state: Managed) -> tauri::Bui
         decide::decide_gate,
         decide::defer_gate,
         decide::copy_context_pack,
+        links::open_external_link,
         daily::get_daily,
         daily::close_daily,
         get_machine_sections,
@@ -683,6 +711,7 @@ fn builder<R: Runtime>(builder: tauri::Builder<R>, state: Managed) -> tauri::Bui
         decide::decide_gate,
         decide::defer_gate,
         decide::copy_context_pack,
+        links::open_external_link,
         daily::get_daily,
         daily::close_daily,
         get_machine_sections,
@@ -849,6 +878,7 @@ fn main() {
             dailies: dailies_of_this_machine(),
             sessions: sessions_of_this_machine(),
             programs,
+            links: links_of_this_machine(),
         },
     )
     .setup(|app| {
@@ -1121,6 +1151,26 @@ mod acl {
         dailies: Dailies,
         sessions: Sessions,
     ) -> WebviewWindow<MockRuntime> {
+        window_of_links(
+            store,
+            moviola,
+            console,
+            decisions,
+            dailies,
+            sessions,
+            links_of_this_machine(),
+        )
+    }
+
+    fn window_of_links(
+        store: Store,
+        moviola: Moviola,
+        console: Console,
+        decisions: Decisions,
+        dailies: Dailies,
+        sessions: Sessions,
+        links: Links,
+    ) -> WebviewWindow<MockRuntime> {
         let app = builder(
             mock_builder(),
             Managed {
@@ -1131,6 +1181,7 @@ mod acl {
                 dailies,
                 sessions,
                 programs: crate::programs::tests::quiet(),
+                links,
             },
         )
         .build(tauri::generate_context!())
@@ -1499,6 +1550,88 @@ mod acl {
         }
     }
 
+    /// #820, called as the page calls it, on a browser of paper: github.com opens once and asks nothing; another host is
+    /// asked about with its whole address, and with a no nothing opens; an address longer than a title opens whole; what is
+    /// no https address, hides its host or is too long is refused with its reason; a page of another origin opens nothing.
+    #[test]
+    fn a_link_opens_through_the_ipc_and_only_after_the_core_s_checks() {
+        use crate::links::tests::{Asked, Paper};
+        let page = |confirm: Arc<Asked>| {
+            let paper = Arc::new(Paper::default());
+            let window = window_of_links(
+                Store::new(None),
+                Moviola::default(),
+                Console::quiet(),
+                crate::decide::tests::quiet(),
+                quiet_dailies(),
+                crate::session::tests::quiet(),
+                Links::new(paper.clone()).with_confirm(confirm),
+            );
+            (window, paper)
+        };
+        let press = |window: &WebviewWindow<MockRuntime>, url: &str| {
+            invoke(
+                window,
+                "open_external_link",
+                json!({ "url": url }),
+                origin(),
+            )
+            .unwrap()
+        };
+        let no = Asked::new(false);
+        let (window, paper) = page(no.clone());
+        let issue = "https://github.com/example/garden/issues/7";
+        assert_eq!(press(&window, issue), json!({ "kind": "opened" }));
+        assert_eq!(paper.opened(), [issue], "once");
+        assert!(no.texts().is_empty(), "github.com is not asked about");
+
+        let elsewhere = "https://example.invalid/a?b=c";
+        assert_eq!(press(&window, elsewhere), json!({ "kind": "declined" }));
+        assert_eq!(paper.opened(), [issue], "a no opens nothing");
+        assert!(no.texts().len() == 1 && no.texts()[0].contains(elsewhere));
+
+        for (written, reason) in [
+            ("http://github.com/", "scheme"),
+            ("file:///etc/passwd", "scheme"),
+            ("javascript:alert(1)", "scheme"),
+            ("https://github.com:secret@example.invalid/", "credentials"),
+            (
+                &format!("https://github.com/{}", "a".repeat(2_048)),
+                "too_long",
+            ),
+            ("garden", "invalid"),
+            ("", "invalid"),
+        ] {
+            assert_eq!(
+                press(&window, written),
+                json!({ "kind": "refused", "reason": reason }),
+                "{written}"
+            );
+        }
+        assert_eq!(paper.opened(), [issue]);
+        assert_eq!(no.texts().len(), 1, "what is refused is not asked about");
+        for wrong in [json!({}), json!({ "url": 7 }), json!({ "url": [issue] })] {
+            assert!(invoke(&window, "open_external_link", wrong, origin()).is_err());
+        }
+        assert_refused(
+            invoke(
+                &window,
+                "open_external_link",
+                json!({ "url": issue }),
+                "https://example.invalid",
+            ),
+            "open_external_link from another page",
+        );
+        assert_eq!(paper.opened(), [issue]);
+
+        let yes = Asked::new(true);
+        let (window, paper) = page(yes.clone());
+        let long = format!("https://example.invalid/{}", "path/".repeat(80));
+        assert_eq!(press(&window, &long), json!({ "kind": "opened" }));
+        assert_eq!(paper.opened(), [long.as_str()], "whole");
+        assert!(yes.texts()[0].contains(&long));
+    }
+
     /// The decisions through the IPC (#477, V10): the memo's pane, a decision written after the core's checks, and «Copy
     /// for chat» on a clipboard of paper with the core's pack and the configuration's address. Arguments of another
     /// shape are refused before the core and write nothing; extra fields are ignored, never a panic; a remote page
@@ -1662,6 +1795,9 @@ mod acl {
         );
         let view = invoke(&window, "get_session", json!({ "task_ref": 4 }), origin())
             .expect("get_session is allowed");
+        // Longer than a title, and whole in both (#820).
+        assert_eq!(left["url"], json!(crate::session::tests::issue_url(9)));
+        assert_eq!(view["url"], json!(crate::session::tests::issue_url(4)));
         assert!(view["prompt"].as_str().unwrap().contains("#4"), "{view}");
         assert_eq!(
             (view["busy"].clone(), view["host"].clone()),

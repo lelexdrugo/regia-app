@@ -33,6 +33,7 @@ setup-tools-title = Che cosa c'è su questo computer
 setup-tools-lead = Sono i programmi che l'app avvia per te. Serve gh; gli altri sono facoltativi.
 setup-tools-lead-missing = Manca gh, il programma che parla con GitHub. Installalo, poi ricontrolla.
 setup-tools-gh-where = Installa gh da cli.github.com, poi ricontrolla. Gli altri restano come sono.
+setup-tools-gh-open = Apri cli.github.com
 setup-tools-recheck = Ricontrolla
 setup-tools-blocked = Serve gh per continuare.
 setup-tools-codex = Se usi Codex, è consigliata la versione 0.180.0 o più recente. Con una più vecchia funziona, ma ogni agente che avvia parte due volte.
@@ -124,6 +125,7 @@ setup-item-project-field = Campo dei tuoi progetti
 setup-item-label = Etichetta { $name }
 setup-item-skill = Skill per gli agenti
 setup-item-views = Viste della bacheca
+setup-finish-board = Apri la bacheca su GitHub
 # I dettagli del piano che l'app dice a modo suo, dove quelli del terminale nominano un comando o un'opzione.
 setup-detail-repo-public = { $repo } esiste ma è pubblico, e il setup non lo rende privato da solo. Per proseguire rendilo privato su GitHub (Settings → Danger Zone → Change visibility), poi ricontrolla.
 setup-detail-skill-install = Il setup la installa insieme al resto dell'elenco.

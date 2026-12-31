@@ -74,6 +74,7 @@ function viewOf(kind: string, machine: Machine, desk: string | null): SetupView 
     desk,
     needs_desk: false,
     desk_unusable: kind === "unusable" && desk === null ? "Desk_1" : null,
+    board_url: machine.applied ? `https://github.com/users/example/projects/${worst ? "7?".padEnd(260, "wide") : "7"}` : null,
   };
   const welcome = step("welcome", []);
   if (kind === "nogh" || kind === "unconfirmed") {

@@ -13,14 +13,14 @@
 // `memo=<name>` gives every Decision but the session's a memo of the core's corpus, as the core reads it (memos.json,
 // #969): several questions, numbered points that are no question. Two controls of prove/memo.js go after its name:
 // `:position`, a core that numbers the questions by their place, and `:untold`, one that says nothing of the points left
-// out. `memo=none` gives them no memo: their question is in the task's text (#972).
+// out. `:unsplit` is one of prove/links.js: a core that finds no link in the fields (#820). `memo=none` gives them no memo: their question is in the task's text (#972).
 //
 // `proposal=<shape>` is what the Proposals are (#972). Each has a text of its own, with markup and Markdown that stay
 // characters: `long`, one of 16,000 characters; `empty`, none; `letters`, a memo with three options in a comment; `many`,
 // one that asks several questions; `session`, one that asks for a session with the owner, and `session-letters` with its
 // three roads. `reads=held` refuses the first read of a task and makes each later one wait for `window.harnessRead()`, one
 // at a time; with `reads=failing` the last of two is refused, and with `reads=moved` it finds another version.
-import type { BriefView, DecidedOutcome, DoneView, MemoView, OptionView, PlanView, StatusView, TaskDetailView, TaskView, TextView } from "../src/lib/bindings";
+import type { BriefView, DecidedOutcome, DoneView, MemoView, OptionView, PlanView, StatusView, TaskDetailView, TaskView, TextPart, TextView } from "../src/lib/bindings";
 import type { DecisionSource, GateRequest } from "../src/lib/decisions.svelte";
 import format from "./decisions.json";
 import memos from "./memos.json";
@@ -66,6 +66,15 @@ function issueText(length = 0): TextView {
   return { text: text(), truncated: false };
 }
 
+/** A field as the core splits it: words with no link among them, or a lone address. */
+function words(text: string): TextPart[] {
+  return [{ kind: "words", text }];
+}
+
+function address(url: string): TextPart[] {
+  return [{ kind: "link", text: url, url, host: null }];
+}
+
 function plan(status: StatusView | null, comment: string | null): PlanView {
   return { comment, status };
 }
@@ -85,6 +94,7 @@ function corpusMemo(asked: string | null): MemoView | null {
     ...memo,
     questions: memo.questions.map((question, index) => (control === "position" ? { ...question, number: index + 1 } : question)),
     unread: control === "untold" ? [] : memo.unread,
+    proofs: control === "unsplit" && memo.proofs ? words(memo.proofs.map((part) => part.text).join("")) : memo.proofs,
   };
 }
 
@@ -115,13 +125,13 @@ function detailOf(task: TaskView, corpus: MemoView | null, memoless: boolean, sh
     unread: [],
     whole: { text: [question, context, fact, ...options.map((option) => `${option.letter}) ${option.title}`)].join("\n\n"), truncated: false },
     at: "2026-12-21T08:00:00Z",
-    context,
-    fact,
-    gaps: session ? "the budget\nthe deadline\nwho reviews" : null,
-    proofs: "https://github.com/example/tracker/issues/7",
-    criterion: "reading against speed",
+    context: words(context),
+    fact: words(fact),
+    gaps: session ? words("the budget\nthe deadline\nwho reviews") : null,
+    proofs: address("https://github.com/example/tracker/issues/7"),
+    criterion: words("reading against speed"),
     advice: "B, because it reads better.",
-    silence: "I stay put.",
+    silence: words("I stay put."),
   };
   const asked = (): MemoView | null => {
     if (decision) {

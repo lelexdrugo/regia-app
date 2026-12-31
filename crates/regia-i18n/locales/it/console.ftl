@@ -1,7 +1,7 @@
 ### The console: the controller, its steps and the quota.
 
 console-title = Console
-console-project = Mostra l'indirizzo della bacheca su GitHub
+console-project = Apri la bacheca su GitHub
 console-start = Accendi il controller
 console-stop = Ferma il controller
 console-col-when = Quando

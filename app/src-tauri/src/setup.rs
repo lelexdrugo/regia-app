@@ -202,6 +202,9 @@ pub struct SetupView {
     /// The id the installed copies name, when no project can have it and the field gives no other (#846): the screen
     /// says so, and nothing changes it but the owner.
     pub desk_unusable: Option<String>,
+    /// The page of the tracker's board, as this machine's configuration names it (#820): the last step opens it, for the
+    /// views only the owner can make.
+    pub board_url: Option<String>,
 }
 
 /// What the webview may ask the setup to do: a closed list, without parameters.
@@ -693,7 +696,20 @@ fn view_of(
                 .filter(|desk| DeskProject::parse(desk).is_err())
                 .map(|desk| crate::ipc::line(&desk)),
         },
+        board_url: board_of(machine),
     }
+}
+
+/// The board's page in the configuration every command reads on `machine`; none without one, or when it names none.
+fn board_of(machine: &Machine) -> Option<String> {
+    TrackerConfigV1::load(
+        machine.state_dir.as_deref(),
+        machine.regia_home.as_deref(),
+        machine.config_dir.as_deref(),
+    )
+    .ok()?
+    .project_url
+    .map(|url| crate::ipc::address(&url))
 }
 
 /// The view while gh is not confirmed: the tools step says so, and nothing after it is checked.
@@ -734,6 +750,7 @@ fn unconfirmed_view(change: &Change, desk: Option<&DeskProject>) -> SetupView {
         desk: desk.map(|desk| desk.as_str().to_owned()),
         needs_desk: false,
         desk_unusable: None,
+        board_url: None,
     }
 }
 

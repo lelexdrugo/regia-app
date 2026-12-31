@@ -28,6 +28,7 @@ import type {
 import type { ConsoleSource } from "../src/lib/console";
 import DocumentView from "../src/lib/content/Document.svelte";
 import { type Catalog, catalog } from "../src/lib/i18n";
+import type { OpenLink } from "../src/lib/links.svelte";
 import { DENSITIES, DIRECTIONS, draw } from "../src/lib/look";
 import type { ListMode } from "../src/lib/moviola/listbox";
 import type { MoviolaSource, ProjectSummary, Snapshot, Timeline } from "../src/lib/moviola/types";
@@ -73,6 +74,8 @@ declare global {
     /** Every command of the app something asked for, through Tauri's own `invoke`: the harness has no core, so the
      * guided demo's proof (#845) can count them. */
     harnessInvoked?: string[];
+    /** Every address the page asked to open in the browser, in order (#820), for prove/links.js: nothing opens here. */
+    harnessOpened?: string[];
     /** Every call to the harness's own sources, `source.method`: the guided demo must call none of them (#845). */
     harnessOuter?: string[];
   }
@@ -87,6 +90,29 @@ window.harnessInvoked = [];
     return Promise.reject(new Error(`the harness has no core: ${command}`));
   },
 };
+
+window.harnessOpened = [];
+/** The browser of paper: it keeps the address, and answers what `link=` asks: `failed`, `refused`, `declined`, `lost` for a
+ * core that does not answer, or `held`, which never does; it opens otherwise. */
+function openLinkOf(params: URLSearchParams): OpenLink {
+  return async (url) => {
+    window.harnessOpened?.push(url);
+    switch (params.get("link")) {
+      case "failed":
+        return { kind: "failed", reason: "no browser on this machine" };
+      case "refused":
+        return { kind: "refused", reason: "scheme" };
+      case "declined":
+        return { kind: "declined" };
+      case "lost":
+        throw new Error("the core did not answer");
+      case "held":
+        return new Promise(() => {});
+      default:
+        return { kind: "opened" };
+    }
+  };
+}
 
 window.harnessOuter = [];
 /** `source` with each of its methods counted in `window.harnessOuter` before it answers. */
@@ -544,7 +570,7 @@ let mounts = 0;
 function parts(route: string) {
   const [path = "", query = ""] = route.replace(/^#\/?/, "").split("?");
   const params = new URLSearchParams(query);
-  const fixture = ["data", "lang", "dir", "density", "save", "help", "quota", "sort", "theme", "notes", "list", "text", "confirm", "cause", "login", "update", "memo", "decide", "machine", "phases", "unchecked", "why", "details", "agent", "offtracker", "again", "host", "busy", "principal", "ideafail", "tabs", "inbox", "lines", "levers", "dailies", "programs", "dailiesfile", "github", "refused", "case", "delay", "configured", "tour", "demo", "tourfocus", "ends", "then", "disk", "slow", "endless", "proposal", "reads", "letgo", "controller", "stopped", "task"].map((name) => params.get(name)).join("&");
+  const fixture = ["data", "lang", "dir", "density", "save", "help", "quota", "sort", "theme", "notes", "list", "text", "confirm", "cause", "login", "update", "memo", "decide", "machine", "phases", "unchecked", "why", "details", "agent", "offtracker", "again", "host", "busy", "principal", "ideafail", "tabs", "inbox", "lines", "levers", "dailies", "programs", "dailiesfile", "github", "refused", "case", "delay", "configured", "tour", "demo", "tourfocus", "ends", "then", "disk", "slow", "endless", "proposal", "reads", "letgo", "controller", "stopped", "task", "link"].map((name) => params.get(name)).join("&");
   return { view: path.split("/")[0] ?? "", query, params, fixture };
 }
 
@@ -661,6 +687,8 @@ async function show(): Promise<void> {
       consoleSource: counted("consoleSource", consoleOf(data, params)),
       sessionSource: counted("sessionSource", sessionsOf(params)),
       setupSource: counted("setupSource", setupOf(params)),
+      openLink: countedCall("openLink", openLinkOf(params)),
+      ghUrl: "https://cli.github.com/",
       // The guided demo (#845): `tour=<step>` opens it at that step from the start, on the address given, for the
       // catalog's and the limits' views; `demo=leak` and `tourfocus=off` are its proof's negative controls.
       demo: demoOf(params),

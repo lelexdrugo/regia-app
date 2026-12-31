@@ -60,14 +60,15 @@ async function waitFrame(page, moment) {
   return read(page);
 }
 
-/** Presses the first link of the section headed `heading` with text `text`, and reads the address the frame shows. */
+/** Presses the first link of the section headed `heading` with text `text`, and reads the address it asked to open. */
 const press = (page, heading, text) =>
   page.evaluate(`(() => {
     const section = [...document.querySelectorAll(${JSON.stringify(FRAME)} + " section")].find((s) => s.querySelector("h3")?.textContent.trim() === ${JSON.stringify(heading)});
     const button = section && [...section.querySelectorAll("button.link[data-url]")].find((b) => b.textContent.trim() === ${JSON.stringify(text)});
     if (!button) return null;
+    window.harnessOpened.length = 0;
     button.click();
-    return new Promise((resolve) => requestAnimationFrame(() => resolve(document.querySelector(".frame-address")?.textContent.trim() ?? null)));
+    return new Promise((resolve) => requestAnimationFrame(() => resolve(window.harnessOpened.length === 1 ? window.harnessOpened[0] : null)));
   })()`);
 
 const click = (page, selector) => page.evaluate(`document.querySelector(${JSON.stringify(selector)})?.click(), true`);
