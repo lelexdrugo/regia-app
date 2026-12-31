@@ -649,7 +649,8 @@ pub mod harness {
     //! - [`program`]: an external program of the closed list as the product starts it, at its
     //!   pinned path with the allow-list of its kind, on the harness's own arguments: an oracle
     //!   script, the prototype through a driver, the prototype's controller. The arguments are not
-    //!   typed because they are the test's, not data.
+    //!   typed because they are the test's, not data. A `git` started this way never climbs above the
+    //!   folder it starts in: see [`program`].
     //! - [`start`]: a run the test drives while it goes on.
 
     use std::ffi::OsStr;
@@ -658,14 +659,26 @@ pub mod harness {
     use std::process::Stdio;
 
     pub use crate::run::Running;
-    use crate::{ExecError, Launch, Pin};
+    use crate::{ExecError, Launch, Pin, Program};
 
     pub fn launch(binary: &Path, args: &[String], cwd: &Path) -> Launch {
         Launch::harness(binary, args, cwd)
     }
 
+    /// A `git` started here finds a repo only in `cwd` itself (#1000). Elsewhere it climbs the folders until it
+    /// finds one: from a test's repo that is missing or gone it would reach the repo the build folder is in, and
+    /// write there. So `cwd` has to be the root of the repo, or a bare repo; a subfolder of it finds nothing.
     pub fn program(pin: &Pin, args: &[String], cwd: &Path) -> Launch {
-        Launch::untyped(pin.clone(), args, cwd)
+        let launch = Launch::untyped(pin.clone(), args, cwd);
+        if pin.program() != Program::Git {
+            return launch;
+        }
+        // Git ignores a relative entry, and never stops at the folder it starts in: the one above it.
+        let folder = std::path::absolute(cwd).expect("the folder of a test's git");
+        let above = folder
+            .parent()
+            .expect("a test's git does not start at a root");
+        launch.env("GIT_CEILING_DIRECTORIES", above)
     }
 
     /// Starts a run and hands it over, for a process that holds something until it is told to
