@@ -9,8 +9,8 @@
 //! leaves the call in the fake's log.
 //!
 //! The usage in the probes' cache was read at the fixtures' instant, with the user's consent given: a precheck, or a gate of
-//! the chronicler, on the machine's clock finds it too old, and starts nothing. It would ask the provider again, and the
-//! variables of the credentials name files that do not exist, so there is no token to ask with.
+//! the chronicler, on the machine's clock finds it too old and asks the provider again. The variables of the credentials
+//! name files that do not exist, so there is no token to ask with.
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -18,7 +18,7 @@ use std::path::{Path, PathBuf};
 use regia_agents::{Platform, claude_slug};
 use regia_conformance::{
     FIXTURE_NOW, StateRow, app_config_dir, bin_dir, fixture_for_rust, fixtures_root, place_fake,
-    prepare_state_dir, read_json, regia_binary, write_state,
+    prepare_state_dir, read_json, regia_binary, state_rows, write_state,
 };
 use regia_exec::Program;
 use regia_exec::harness::launch;
@@ -515,31 +515,35 @@ fn the_operations_come_from_the_file_of_the_option() {
     );
 }
 
-/// `REGIA_NOW` reaches the precheck and the chronicler's gate, not only the round: each reads the usage of the fixtures'
-/// instant as fresh. Where the probes never read Claude no usage is read, and only the round's instant is left to see.
+/// `REGIA_NOW` reaches the precheck and the chronicler's gate, not only the round. The precheck says its instant, and starts
+/// a step only on a usage it reads as fresh. The gate takes an old usage of the same window too, so what tells its clock is
+/// the cache: on the machine's clock it asks the provider again, and the instant of that attempt stays in the row. Where the
+/// probes never read Claude nobody asks, and only the round's and the precheck's instants are left to see.
 #[test]
 fn the_fixed_clock_reaches_the_precheck_and_the_chronicler() {
-    let round = Fixture::new("clock", "work")
-        .scheduled(&[operation("cronista", "cronista")])
-        .round(&["--launcher", "fake"]);
-    assert_eq!(round.line["t"], FIXTURE_NOW);
+    let fixture = Fixture::new("clock", "work").scheduled(&[operation("cronista", "cronista")]);
+    let cache = || -> Vec<Value> {
+        let rows = state_rows(&fixture.run);
+        let rows = rows.as_array().unwrap().iter();
+        rows.filter(|row| row["kind"] == "cache").cloned().collect()
+    };
+    let before = cache();
+    assert_eq!(before.len(), 1);
+    let round = fixture.round(&["--launcher", "fake"]);
+    let line = &round.line;
+    assert_eq!(
+        (&line["t"], &line["precheck"]["t"]),
+        (&json!(FIXTURE_NOW), &json!(FIXTURE_NOW)),
+        "{line}"
+    );
     assert_eq!(
         round.launched(),
         [("alpha", "finto")],
-        "the precheck's usage: {}",
-        round.line
+        "the precheck's usage: {line}"
     );
-    assert_eq!(
-        round.operation("cronista")["azione"],
-        "valutata",
-        "the chronicler's usage: {}",
-        round.line
-    );
+    assert_eq!(round.operation("cronista")["azione"], "valutata", "{line}");
+    assert_eq!(cache(), before, "nobody asked the provider again");
     if Platform::current().probes_read_claude() {
-        assert_eq!(
-            round.line["budget"]["claude_5h_pct"], 20.0,
-            "{}",
-            round.line
-        );
+        assert_eq!(line["budget"]["claude_5h_pct"], 20.0, "{line}");
     }
 }
