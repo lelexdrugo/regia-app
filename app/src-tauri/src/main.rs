@@ -13,6 +13,7 @@ mod controller;
 mod dailies;
 mod daily;
 mod decide;
+mod dialog;
 mod github;
 mod ipc;
 mod levers;
@@ -836,10 +837,9 @@ fn not_opened(store: &Store, error: &tauri::Error) {
     });
     let end = move || {
         if let Some(text) = text {
-            rfd::MessageDialog::new()
+            dialog::message(&text)
                 .set_level(rfd::MessageLevel::Error)
                 .set_title(regia_identity::PRODUCT_NAME)
-                .set_description(text)
                 .set_buttons(rfd::MessageButtons::Ok)
                 .show();
         }

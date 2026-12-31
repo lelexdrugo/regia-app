@@ -1064,10 +1064,9 @@ impl<R: tauri::Runtime> Native<R> {
         let window = self.app.get_webview_window("main");
         let (title, text) = (title.to_owned(), text.to_owned());
         let shown = self.app.run_on_main_thread(move || {
-            let mut dialog = rfd::AsyncMessageDialog::new()
+            let mut dialog = crate::dialog::async_message(&text)
                 .set_level(rfd::MessageLevel::Warning)
                 .set_title(title)
-                .set_description(text)
                 .set_buttons(buttons);
             if let Some(window) = window
                 .as_ref()

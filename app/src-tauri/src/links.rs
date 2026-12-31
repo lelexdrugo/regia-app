@@ -119,10 +119,7 @@ impl Links {
                     ("url", Arg::Text(address.as_str())),
                 ],
             );
-            if !confirm.confirm(
-                &catalog.message("content-link-confirm-title"),
-                &as_dialog_text(&text),
-            ) {
+            if !confirm.confirm(&catalog.message("content-link-confirm-title"), &text) {
                 return LinkOutcome::Declined;
             }
         }
@@ -132,17 +129,6 @@ impl Links {
                 reason: normalize_title(&reason).text,
             },
         }
-    }
-}
-
-/// The question as the system's window must get it. On Linux `rfd` 0.17 hands the text to GTK as a `printf` format, where a
-/// `%` starts a directive, and an address is full of them (`%20`): doubled, each is the `%` it was. The other systems take the
-/// text as it is.
-fn as_dialog_text(text: &str) -> String {
-    if cfg!(target_os = "linux") {
-        text.replace('%', "%%")
-    } else {
-        text.to_owned()
     }
 }
 

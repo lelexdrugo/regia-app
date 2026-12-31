@@ -210,10 +210,10 @@ fn one_link_at_a_time() {
     );
 }
 
-/// An encoded address reaches the window as text on every system: on Linux its `%` are doubled, because GTK reads the text as
-/// a format, and what the browser gets is never touched.
+/// An encoded address leaves here as it is written, and the window's own point doubles its `%` once where GTK reads them
+/// (#1002): doubled here too, a `%20` would be seen as `%%20`. What the browser gets is never touched.
 #[test]
-fn an_encoded_address_is_text_for_the_system_s_window() {
+fn an_encoded_address_is_doubled_once_for_the_system_s_window() {
     let paper = Arc::new(Paper::default());
     let links = Links::new(paper.clone());
     let yes = Asked::new(true);
@@ -222,11 +222,14 @@ fn an_encoded_address_is_text_for_the_system_s_window() {
         links.open(url, yes.as_ref(), &catalog()),
         LinkOutcome::Opened
     );
-    let shown = if cfg!(target_os = "linux") {
+    let asked = yes.texts().concat();
+    assert!(asked.contains(url), "{asked}");
+    let held = if cfg!(target_os = "linux") {
         "https://example.invalid/a%%20b%%n%%s"
     } else {
         url
     };
-    assert!(yes.texts()[0].contains(shown), "{:?}", yes.texts());
+    let window = crate::dialog::as_rfd_takes_it(&asked);
+    assert!(window.contains(held), "{window}");
     assert_eq!(paper.opened(), [url]);
 }
