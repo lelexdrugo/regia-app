@@ -3,7 +3,8 @@ name: ci
 # The repo is public, so its jobs on GitHub's standard runners are not billed. A push to main that
 # touches the build runs Linux and Windows. macOS runs only by hand, as it did when the repo was private
 # and its minutes cost about ten times Linux's: one job that runs app-smoke, the usage probes' tests and
-# the budget, the controller crate's tests, two cases of the precheck and the tests of the dates, and nothing else. A run by hand can also pick a single engine (`only`), to check
+# the budget, the controller crate's tests, two cases of the precheck, the tests of the dates and of the
+# chronicler's consent, and nothing else. A run by hand can also pick a single engine (`only`), to check
 # WebKitGTK or WKWebView with one job alone. Spike branches trigger nothing. The supply-chain, MSRV
 # and release jobs run on Linux only: they read the lockfiles or build for the same targets. The format
 # job reads no dependency and builds nothing: it runs first by being quick, and `only: format` runs it
@@ -119,7 +120,7 @@ jobs:
           df -h /
       - name: Build CLI, app and tools
         run: cargo build --workspace --locked
-      - name: Only regia-exec starts a process (V12)
+      - name: "Only regia-exec starts a process, and only regia_core::time asks for the machine's zone (V12, #669)"
         run: cargo clippy --workspace --all-targets --locked -- -D clippy::disallowed-methods
       - name: Test, with the brief's conformance, regia-exec's checks and the app's (V01-V05, V08-V10, V27, V28)
         run: cargo test --workspace --locked
@@ -285,6 +286,10 @@ jobs:
       - name: The dates the product reads, writes and shows, and the machine's zone
         if: ${{ !cancelled() }}
         run: cargo test -p regia-conformance --test dates --locked
+      # macOS does not read Claude's usage, so two cases of the chronicler's gate expect another answer here (#880).
+      - name: The chronicler's gate follows the consent in the user's settings
+        if: ${{ !cancelled() }}
+        run: cargo test -p regia-conformance --test chronicler_consent --locked
 
   # The app as it ships with its `measure` feature, on a synthetic tracker: the runner has no account that reads a real
   # one. It proves that the tool runs in each engine and sees a known slowdown there; its numbers are not a reference.
