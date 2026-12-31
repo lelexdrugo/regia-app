@@ -97,7 +97,8 @@ impl From<StateError> for TickError {
 }
 
 /// A run of the precheck, as the prototype's `esegui_precheck` gives it: the exit code (none when the run did
-/// not end), the outcome line with its keys in order, and the error of a run that did not end.
+/// not end), the outcome line with its keys in order, and the error: why a run did not end, or the whole sentence of
+/// one that ended in error, which its line cuts (#768). The decision looks at the exit code, never at the error.
 #[derive(Debug, Clone, PartialEq)]
 pub struct PrecheckRun {
     pub exit: Option<i32>,
@@ -107,7 +108,7 @@ pub struct PrecheckRun {
 
 impl PrecheckRun {
     /// A run that ended with `exit` and printed `stdout`: its line is the last line that starts with `{` and
-    /// reads as JSON.
+    /// reads as JSON. It has no error: what was printed holds only the line's cut detail.
     #[must_use]
     pub fn from_output(exit: Option<i32>, stdout: &str) -> PrecheckRun {
         let line = stdout

@@ -426,9 +426,19 @@ impl Console for Terminal {
     }
 }
 
-/// A round as the prototype's summary line has it: the round and its instant, the precheck, the decision, then the
-/// launches, the resumes, the resume's messages to the app's sessions, the wait for a suspended session, the
-/// operations that did something, the token's wake-up and the wake from a suspension.
+/// `text` on one line: each line break, with the blanks around it, and each run of other control characters is a space.
+fn on_one_line(text: &str) -> String {
+    text.split(char::is_control)
+        .map(str::trim)
+        .filter(|part| !part.is_empty())
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+/// A round as the prototype's summary line has it: the round and its instant, the precheck, the decision, why the
+/// precheck failed when it did (#768), which the prototype's does not say, then the launches, the resumes, the resume's
+/// messages to the app's sessions, the wait for a suspended session, the operations that did something, the token's
+/// wake-up and the wake from a suspension.
 fn round_line(summary: &Summary, catalog: &Catalog) -> String {
     let text = |value: &Option<String>| value.clone().unwrap_or_else(|| "-".to_owned());
     let mut line = format!(
@@ -451,6 +461,18 @@ fn round_line(summary: &Summary, catalog: &Catalog) -> String {
         None => line.push_str(&catalog.message("controller-no-precheck")),
     }
     line.push_str(&format!(" -> {}", text(&summary.decision)));
+    if let Some(error) = summary
+        .precheck
+        .as_ref()
+        .and_then(|seen| seen.error.as_ref())
+    {
+        line.push(' ');
+        line.push_str(&catalog.message_with(
+            "controller-precheck-error",
+            "error",
+            &on_one_line(error),
+        ));
+    }
     if !summary.launched.is_empty() {
         let launched: Vec<String> = summary
             .launched
@@ -665,6 +687,7 @@ mod tests {
                 exit: Some(0),
                 outcome: Some("new-activity".to_owned()),
                 reason: Some("ready".to_owned()),
+                error: None,
             }),
             decision: Some("launch".to_owned()),
             launched: vec![("alpha".to_owned(), "cli".to_owned())],
@@ -700,6 +723,34 @@ mod tests {
         assert_eq!(
             round_line(&bare, &Catalog::new(Language::En)),
             "round 2 2026-10-22T07:00:00Z: precheck not run -> launch [wake-up: failed (-)]"
+        );
+    }
+
+    /// #768: why the precheck failed, after the decision and on one line, in both languages.
+    #[test]
+    fn a_failed_precheck_s_sentence_is_on_the_round_s_line() {
+        let summary = Summary {
+            round: 5,
+            t: "2026-10-22T07:00:00Z".to_owned(),
+            precheck: Some(PrecheckSummary {
+                exit: Some(1),
+                outcome: Some("error".to_owned()),
+                reason: Some("tracker".to_owned()),
+                error: Some("the lamp is out\r\n  the  spare\tis upstairs\n".to_owned()),
+            }),
+            decision: Some("wait".to_owned()),
+            operations: vec![("dailies".to_owned(), "launched".to_owned())],
+            ..Summary::default()
+        };
+        assert_eq!(
+            round_line(&summary, &Catalog::new(Language::En)),
+            "round 5 2026-10-22T07:00:00Z: precheck exit 1 error/tracker -> wait \
+             [error: the lamp is out the  spare is upstairs] [operations: dailies launched]"
+        );
+        let italian = round_line(&summary, &Catalog::new(Language::It));
+        assert!(
+            italian.contains(" -> wait [errore: the lamp is out the  spare is upstairs] ["),
+            "{italian}"
         );
     }
 

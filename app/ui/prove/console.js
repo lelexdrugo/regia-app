@@ -2,8 +2,8 @@
 // the rounds and the owner's actions newest first, in the order they happened, each saying who did it: a new entry
 // goes on top and nothing else moves, and a filter keeps one or the other (N19); the count of failures shows only
 // them, at one click (N20); a round says what it did and why in the catalog's words, and a word the catalog does not
-// know as the controller wrote it (N21), a step's state too (#949); under «Agents at work» only the steps not finished, with
-// their count, and the finished ones counted apart in a closed list (#932); the quota says what is left and when it resets,
+// know as the controller wrote it (N21), a step's state too (#949); why the precheck failed stands whole in the round's
+// details, on its lines (#768); under «Agents at work» only the steps not finished, with their count, and the finished ones counted apart in a closed list (#932); the quota says what is left and when it resets,
 // and «not measured» when the probes are refused, never a missing value (N11); a project's card shows its dossier
 // (N1); the warnings are the
 // brief's, with the same causes (#476/V11); the agent named is the one the controller started with, and beside it the one
@@ -140,7 +140,7 @@ function inWords(ui, language, page, demo) {
     [42, reasons["new_activity-ready"]],
     [42, actions["launched"]],
     [42, actions["skipped_alive"]],
-    [43, decisions["precheck_broken"]],
+    [43, decisions["error"]],
     [43, reasons["error-tracker"]],
     [44, words["console-round-failed"]],
     [44, round(44)?.error],
@@ -153,6 +153,14 @@ function inWords(ui, language, page, demo) {
     [48, reasons["idle-budget"]],
   ];
   return wanted.filter(([number, text]) => !text || !shown[number]?.includes(text)).map(([number, text]) => `round ${number} lacks "${text}"`);
+}
+
+/** #768: why the precheck failed, whole, in the round's details and on the lines the controller wrote it on. */
+function whyItFailed(shown, error) {
+  return [
+    ...(error?.includes("\n") ? [] : ["the fixture's sentence stands on one line"]),
+    ...(shown.includes(error) ? [] : [`${JSON.stringify(shown)} lacks ${JSON.stringify(error)}`]),
+  ];
 }
 
 /** #949: each step's state in the catalog's words, one it does not know as the controller wrote it; and a word of the
@@ -561,6 +569,20 @@ export const console_ = {
     const italian = await read("#/console?data=demo&lang=it");
     check("demo, it: each round in the catalog's words, an unknown word as written", inWords(ui, "it", italian, demo));
     control("the rounds of the English page in the Italian words", inWords(ui, "it", first, demo));
+
+    // #768: why the precheck failed, read as the page draws it, once the round's details are open.
+    const why = demo.rounds.find((round) => round.round === 43).precheck.error;
+    const DETAILS = `(() => {
+      const details = document.querySelector('[data-console] li[data-round="43"] details');
+      if (details) details.open = true;
+      return [...(details?.querySelectorAll("p") ?? [])].map((line) => line.innerText);
+    })()`;
+    for (const language of ["en", "it"]) {
+      await read(`#/console?data=demo&lang=${language}`);
+      const lines = await page.evaluate(DETAILS);
+      check(`demo, ${language}: the details say why the precheck failed, on its lines`, whyItFailed(lines, why));
+      control(`${language}: the sentence run together on one line`, whyItFailed(lines.map((line) => line.replace(/\s+/g, " ")), why));
+    }
     check("demo, en: each step's state in the catalog's words, an unknown word as written", stepsInWords(ui, "en", first, demo));
     check("demo, it: each step's state in the catalog's words, an unknown word as written", stepsInWords(ui, "it", italian, demo));
     control("the format's own word for a step's state", stepsInWords(ui, "en", { steps: demo.steps.map(({ state }) => state.word) }, demo));

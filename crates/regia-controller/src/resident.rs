@@ -193,6 +193,8 @@ pub struct PrecheckSummary {
     pub exit: Option<i64>,
     pub outcome: Option<String>,
     pub reason: Option<String>,
+    /// Why it failed, as the log has it: it can stand on several lines (#768).
+    pub error: Option<String>,
 }
 
 /// The token's wake-up of a tick, as its summary names it.
@@ -243,6 +245,7 @@ impl Summary {
                 exit: precheck.get(&k.exit).and_then(Value::as_i64),
                 outcome: text(precheck.get(&k.outcome)),
                 reason: text(precheck.get(&k.reason)),
+                error: text(precheck.get(&k.error)),
             });
         let launched = record
             .get(&r.launched)

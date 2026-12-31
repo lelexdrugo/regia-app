@@ -173,7 +173,7 @@ console-reason = { $name ->
     [idle-work_in_progress] work is in progress
     [terminal_state-objective_done] the objective is done
     [terminal_state-stall] the project is stalled
-    [error-tracker] the tracker didn't respond: the computer may be offline
+    [error-tracker] the tracker didn't answer in time, or returned an error: the details have the exact message
     [error-runtime] the runtime failed
     [error-unreadable] a file couldn't be read
     [error-internal] an internal error
