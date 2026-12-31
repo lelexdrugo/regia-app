@@ -14,10 +14,11 @@ use std::sync::Arc;
 
 use regia_core::{Tracker, TrackerConfigV1};
 use regia_github::GhTracker;
+use regia_i18n::{Catalog, Language};
 use regia_identity::{cache_dir, config_dir, prototype_env_var};
 use regia_store::{
-    CompactionPolicy, WallTime, WorkPolicy, clean_work, compact_declarations, log_folder,
-    work_folder,
+    CompactionPolicy, WallTime, WorkError, WorkPolicy, clean_work, compact_declarations,
+    log_folder, work_folder,
 };
 use serde_json::{Value, json};
 
@@ -110,7 +111,7 @@ impl Maintenance {
                         "kept_reparse": done.kept_reparse, "skipped": done.skipped,
                     }),
                     Err(error) => {
-                        errors.push(error.to_string());
+                        errors.push(work_error(&error));
                         Value::Null
                     }
                 }
@@ -122,6 +123,19 @@ impl Maintenance {
             work,
             errors,
         }
+    }
+}
+
+/// An error of the work's cleaning as the user reads it: the closed tasks that do not read are said in the catalog's
+/// words, in the language of the sentence that follows them (#768, #767/V1); any other error as it is.
+fn work_error(error: &WorkError) -> String {
+    match error {
+        WorkError::Closures(why) => Catalog::new(Language::detect()).message_with(
+            "controller-maintenance-closures",
+            "error",
+            why,
+        ),
+        other => other.to_string(),
     }
 }
 

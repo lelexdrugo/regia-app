@@ -1115,6 +1115,12 @@ differences keeps them: [`brief`](#brief) (the native brief), [`budget`](#budget
 - **The errors of the scheduled operations' configuration**, in the round's line of `controller.log` (the key
   `operazioni_config`): English sentences in the product, Italian in the prototype. Why: the product's sentences come
   from its catalog.
+- **Why the precheck failed.** When the precheck ends in error, the round's line in `controller.log` and
+  `controller-stato.json` also have, under `precheck`, the key `errore`: the whole sentence, on as many lines as it
+  has, up to 2,000 characters. The prototype writes that key only for a precheck that gave no usable answer. The line
+  of `controller run` has the same sentence, on one line, after the decision. Why: the detail in the precheck's own
+  line stays cut at 300 characters, as the format has it, and without the sentence a timeout and a refusal of the
+  tracker read the same (#768).
 
 **The app's moviola**, which reads the files the prototype's viewer reads.
 

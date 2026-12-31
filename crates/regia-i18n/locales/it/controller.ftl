@@ -7,6 +7,8 @@
 controller-round = giro { $round }
 controller-precheck = precheck exit { $exit }
 controller-no-precheck = precheck non eseguito
+# Dopo la decisione, perché il precheck è fallito, su una riga sola (#768).
+controller-precheck-error = [errore: { $error }]
 controller-operations = [operazioni: { $list }]
 # "[sveglia: <esito>]": l'esito è "ok" o "fallita (<errore>)", poi ", token rinnovato".
 controller-wake = [sveglia: { $outcome }]
@@ -47,3 +49,5 @@ controller-suspended-until = [sospese fino a { $until }]
 # Il motivo in da-riprendere.json di una sessione dell'app il cui tentativo di messaggio il registro ha scartato per più
 # giri di fila (#764): il record salvato cambiava fra la lettura e il salvataggio, e il messaggio non partiva.
 controller-resume-not-kept = messaggio di ripresa mai partito: il registro ha scartato il tentativo per { $rounds } giri di fila (il record salvato cambiava fra la lettura e il salvataggio), serve il titolare
+# L'errore della manutenzione, nel registro e nel file di stato (#768).
+controller-maintenance-closures = impossibile leggere i task chiusi: { $error }
