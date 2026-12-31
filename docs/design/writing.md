@@ -40,7 +40,7 @@ An error answers, in this order and only as far as it's useful:
 1. what didn't happen: "Couldn't check for updates.";
 2. what to do: "Try again later." or a button that does it.
 
-Don't show raw error text, codes, URLs or stack traces as the message. Log them (the core writes them to its log) and keep the screen in the person's language. Don't blame the person and don't guess a cause you can't know.
+Don't show raw error text, codes, URLs or stack traces as the message. Log them (the core writes them to its log) and keep the screen in the person's language. The one exception is the dialog shown when the app can't open, which gives the error as it is, on its own line ([patterns.md](patterns.md#native-dialogs), "Native dialogs"). Don't blame the person and don't guess a cause you can't know.
 
 ### Empty and loading states
 - **Empty:** say what will be here and, when there's one, the next step: "No moments yet." Distinguish "nothing yet" from "nothing matches" and from "couldn't read".
