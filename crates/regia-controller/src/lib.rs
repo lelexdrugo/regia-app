@@ -13,8 +13,10 @@
 //!   `formats/operations_v1.toml`.
 //! - [`shadow`]: the shadow run's fresh copy of the state folder, so a run that launches nothing never writes
 //!   the live files; [`interrupt`]: Ctrl+C for a command line's resident.
+//! - [`formats`]: the texts of the format files, for whoever reads the controller's files outside this crate.
 
 pub mod engine;
+pub mod formats;
 pub mod interrupt;
 pub mod precheck;
 pub mod resident;

@@ -1,13 +1,14 @@
 //! The app's controller and its console (#481, F38 of the dossier's plan): the resident controller on a thread of
 //! the app, wired as `controller run` wires it, and the readers of what the controller leaves on this machine.
 //!
-//! - **The composition** is the command's (`regia-cli`'s `controller.rs`): [`Wiring::Live`] is `controller run`,
-//!   [`Wiring::Dry`] is `controller run --launcher fake`, which starts nothing, resumes nothing and sends nothing. A
-//!   test replaces the precheck, the registry's folders, the clock and the wait ([`ResidentSpec`]); nothing else.
+//! - **The composition** is the command's, the same code ([`crate::composition`]), without its options: [`Wiring::Live`]
+//!   is `controller run`, [`Wiring::Dry`] is `controller run --launcher fake`, which starts nothing, resumes nothing and
+//!   sends nothing. A test replaces the precheck, the registry's folders, the clock and the wait ([`ResidentSpec`]);
+//!   nothing else.
 //! - **The readers** turn the controller's files into typed values: the log's rounds ([`rounds`]), the warnings of
 //!   its state file as the brief has them ([`controller_warnings`], the prototype's `avvisi_controller`), the steps
 //!   registry ([`steps`]), the locks ([`locks`]), the budget ([`budget`]) and the dossiers' state ([`dossier`]).
-//! - **The format's words are data.** They come from the controller's own format files, read here as they are, so
+//! - **The format's words are data.** They come from the controller's own format files, whose texts its crate gives, so
 //!   these sources name none of them; a reader gives the format's English name of each word ([`Word`]), which the
 //!   console says through its catalog, and the word itself for the details.
 
@@ -19,29 +20,19 @@ use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
 
 use jiff::Timestamp;
-use regia_agents::{
-    ChatHost, Cli, DryMessenger, Env, Https, LaunchSurface, Messenger, NoChatHost, Policy, Role,
-    SurfaceKind, UsageProbes, chat_host, messenger,
-};
-use regia_controller::engine::native::{
-    NativePrecheck, Processes, TrackerFolders, new_record, random_id,
-};
+use regia_agents::{Env, Https, Policy, Role, SurfaceKind, UsageProbes};
+use regia_controller::engine::native::new_record;
 use regia_controller::engine::{LaunchedStep, Options, StepReceipt};
-use regia_controller::resident::{Config, HostPorts, Resident, StopSleep};
-use regia_controller::resume::{
-    CliResumer, DryResumer, Resume, Resumer, Settings as ResumeSettings, app_sender, release,
-    releases,
-};
-use regia_controller::schedule::{
-    ChatAgent, ChatSurface, Maintenance, Operations, Source, StoreSchedule, chat_surface_kind,
-};
+use regia_controller::formats;
+use regia_controller::resident::{Config, Resident};
+use regia_controller::resume::{release, releases};
 use regia_core::time;
 use regia_core::{Registry, Status, Tracker, TrackerBinding, TrackerConfigV1};
 use regia_git::{DossierProject, WarningsRequest, dossier_warnings, uncommitted_files};
 use regia_github::GhTracker;
 use regia_identity::{config_dir, state_dir};
 pub use regia_store::Store;
-use regia_store::{CursorName, LockStatus, MIN_INTERVAL_S, ProjectId, SystemClock};
+use regia_store::{CursorName, LockStatus, MIN_INTERVAL_S, ProjectId};
 use serde_json::{Map, Value, json};
 use toml::Table;
 
@@ -51,12 +42,13 @@ pub use regia_controller::resident::{Console, Exit, Notice, Sleep};
 pub use regia_git::{Problem, Uncommitted, Warning};
 pub use regia_store::{ManualClock, Reading, UsageStatus, WallTime, Window};
 
+use crate::composition::{Composition, Replaced, compose};
 use crate::dossier_dir;
 
 // ---------------------------------------------------------------------------------------------------------------
 // The format's words.
 
-/// The controller's four format files, as its crate reads them.
+/// The controller's four format files, the texts its crate reads.
 struct Format {
     controller: Table,
     precheck: Table,
@@ -67,18 +59,10 @@ struct Format {
 fn format() -> &'static Format {
     static FORMAT: OnceLock<Format> = OnceLock::new();
     FORMAT.get_or_init(|| Format {
-        controller: parse(include_str!(
-            "../../regia-controller/formats/controller_v1.toml"
-        )),
-        precheck: parse(include_str!(
-            "../../regia-controller/formats/precheck_v1.toml"
-        )),
-        operations: parse(include_str!(
-            "../../regia-controller/formats/operations_v1.toml"
-        )),
-        resume: parse(include_str!(
-            "../../regia-controller/formats/resume_v1.toml"
-        )),
+        controller: parse(formats::CONTROLLER_V1),
+        precheck: parse(formats::PRECHECK_V1),
+        operations: parse(formats::OPERATIONS_V1),
+        resume: parse(formats::RESUME_V1),
     })
 }
 
@@ -311,19 +295,6 @@ pub const WORKER_PERMISSIONS: [(&str, &str); 2] = [
     ("codex", "--dangerously-bypass-approvals-and-sandbox"),
 ];
 
-fn surface_of(kind: SurfaceKind, env: &Env) -> Arc<dyn LaunchSurface + Send + Sync> {
-    Arc::from(regia_agents::surface(kind, env.clone()))
-}
-
-/// The command's rule: a scheduled chat opens on nothing with `Dry`, and on the format's surface otherwise.
-fn chat_kind(kind: SurfaceKind) -> Option<SurfaceKind> {
-    match kind {
-        SurfaceKind::Dry => Some(SurfaceKind::Dry),
-        SurfaceKind::Cli => None,
-        _ => chat_surface_kind(),
-    }
-}
-
 /// The resident of `spec`, with the hooks of `controller run`: the resume of the sessions the usage limit stopped,
 /// then the scheduled operations. It reads and writes nothing until it runs.
 ///
@@ -333,114 +304,28 @@ fn chat_kind(kind: SurfaceKind) -> Option<SurfaceKind> {
 pub fn resident(spec: ResidentSpec, settings: AgentSettings) -> Result<Resident, String> {
     let consent = settings.probe_consent();
     let policy = Policy::new(settings).map_err(|error| error.to_string())?;
-    let folder = spec.folder.clone();
-    let mut config = Config::new(folder.clone());
+    let mut config = Config::new(spec.folder);
     config.rounds = spec.rounds;
     config.interval_s = spec.interval_s.unwrap_or(config.interval_s);
     config.options = config
         .options
         .clone()
         .assigned(&policy.assign(Role::Replanning, None));
-    let dry = spec.wiring == Wiring::Dry;
-    let env = Env::of_this_process();
-    let kind = if dry {
-        SurfaceKind::Dry
-    } else {
-        SurfaceKind::Auto
+    let surface = match spec.wiring {
+        Wiring::Live => SurfaceKind::Auto,
+        Wiring::Dry => SurfaceKind::Dry,
     };
-    let chat = chat_kind(kind).map_or(ChatSurface::None, |chat| {
-        ChatSurface::Open(surface_of(chat, &env))
-    });
-    let token_expiry: Option<Arc<dyn Fn() -> Option<String> + Send + Sync>> = (!dry).then(|| {
-        let env = env.clone();
-        Arc::new(move || UsageProbes::new(consent, env.clone(), Https::new()).claude_token_expiry())
-            as Arc<dyn Fn() -> Option<String> + Send + Sync>
-    });
-    let store = Store::at(&folder).map_err(|error| error.to_string())?;
-    let (store, clock): (Store, Arc<dyn regia_store::Clock>) = match &spec.clock {
-        Some(clock) => (store.with_clock(clock.clone()), Arc::new(clock.clone())),
-        None => (store, Arc::new(SystemClock)),
+    let parts = Composition {
+        home: spec.home,
+        replaced: Replaced {
+            precheck: spec.precheck,
+            folders: spec.folders,
+            clock: spec.clock,
+            sleep: spec.sleep,
+        },
+        ..Composition::new(config, surface, spec.stop, spec.console)
     };
-    let sleep = spec
-        .sleep
-        .unwrap_or_else(|| Arc::new(StopSleep::new(Arc::clone(&spec.stop))));
-    let precheck = spec.precheck.unwrap_or_else(|| {
-        Arc::new(NativePrecheck {
-            fixed: None,
-            folder: Some(folder.clone()),
-        })
-    });
-    let folders = spec.folders.unwrap_or_else(|| {
-        Arc::new(TrackerFolders {
-            folder: Some(folder.clone()),
-        })
-    });
-    let agent = ChatAgent {
-        service: config.options.service,
-        model: config.options.model.clone(),
-        effort: config.options.effort,
-    };
-    let ports = HostPorts {
-        store: store.clone(),
-        clock,
-        sleep,
-        precheck,
-        folders,
-        liveness: Arc::new(Processes::new()),
-        surface: surface_of(kind, &env),
-        ids: Arc::new(random_id),
-        consent,
-        token_expiry,
-        console: spec.console,
-        stop: spec.stop,
-    };
-    let pid = config.pid;
-    let resident = Resident::new(config, ports)
-        .with_before_precheck(Box::new(resume_of(&folder, &env, dry, pid)));
-    let state = Arc::new(StoreSchedule::new(store, resident.holder().clone()));
-    let source = Source::of_home(spec.home.as_deref());
-    let maintenance = if dry {
-        Maintenance::live(&folder).always_dry()
-    } else {
-        Maintenance::live(&folder)
-    };
-    let chronicler =
-        crate::chronicler_of(&policy, surface_of(kind, &env), &folder, None, Vec::new());
-    let operations = Operations::new(source, state, chat)
-        .with_home(spec.home)
-        .with_agent(agent)
-        .with_maintenance(maintenance)
-        .with_chronicler(chronicler);
-    Ok(resident.with_before_precheck(Box::new(operations)))
-}
-
-/// The command's resume, with the opt-in file beside the state and the app's own label for its messages.
-fn resume_of(folder: &Path, env: &Env, dry: bool, pid: u32) -> Resume {
-    let (resumer, host, messenger): (Arc<dyn Resumer>, Arc<dyn ChatHost>, Arc<dyn Messenger>) =
-        if dry {
-            (
-                Arc::new(DryResumer),
-                Arc::new(NoChatHost),
-                Arc::new(DryMessenger),
-            )
-        } else {
-            (
-                Arc::new(CliResumer::new(
-                    Cli::new(env.clone()).with_state(folder.to_path_buf()),
-                )),
-                Arc::from(chat_host()),
-                Arc::from(messenger()),
-            )
-        };
-    let settings = ResumeSettings {
-        opt_in: None,
-        only_project: false,
-        sender: Some(app_sender()),
-    };
-    Resume::new(folder, env.clone(), resumer, host)
-        .with_settings(settings)
-        .with_messenger(messenger)
-        .with_pid(pid)
+    compose(parts, &policy, consent)
 }
 
 // ---------------------------------------------------------------------------------------------------------------
