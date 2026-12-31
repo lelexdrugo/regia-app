@@ -209,3 +209,24 @@ fn one_link_at_a_time() {
         ["https://example.invalid/", "https://github.com/x"]
     );
 }
+
+/// An encoded address reaches the window as text on every system: on Linux its `%` are doubled, because GTK reads the text as
+/// a format, and what the browser gets is never touched.
+#[test]
+fn an_encoded_address_is_text_for_the_system_s_window() {
+    let paper = Arc::new(Paper::default());
+    let links = Links::new(paper.clone());
+    let yes = Asked::new(true);
+    let url = "https://example.invalid/a%20b%n%s";
+    assert_eq!(
+        links.open(url, yes.as_ref(), &catalog()),
+        LinkOutcome::Opened
+    );
+    let shown = if cfg!(target_os = "linux") {
+        "https://example.invalid/a%%20b%%n%%s"
+    } else {
+        url
+    };
+    assert!(yes.texts()[0].contains(shown), "{:?}", yes.texts());
+    assert_eq!(paper.opened(), [url]);
+}

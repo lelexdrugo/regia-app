@@ -93,8 +93,9 @@ fn start(pin: &Pin, address: &WebAddress, settled: Duration) -> Result<(), Brows
             None => thread::sleep(TICK),
         }
     }
-    // Open, and still there: this thread only reaps it when it ends, and never ends it.
-    thread::spawn(move || {
+    // Open, and still there: this thread only reaps it when it ends, and never ends it. Without the thread it is not reaped
+    // until the app ends, and the browser is open all the same.
+    let _ = thread::Builder::new().spawn(move || {
         let _ = opener.wait();
     });
     Ok(())
