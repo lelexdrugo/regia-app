@@ -1,9 +1,11 @@
 // The story of the dailies (#965), in both languages. Every task closed has its title beside its number, as text and in the
 // core's order; past ten the others come with one gesture, by the keys alone, and the focus stays where it was. After the
 // story, what the brief warns of: the cycle and the dependencies read in part, in the brief's own words, and how many
-// project folders are to be fixed, with the way to the brief. With nothing wrong there is no line, and with that check not
-// done the line says so. The story and the queue never wait for it, and the queue does not move when it answers.
-// The negative controls: the numbers alone, as before; every task there from the start; no word of the check not done.
+// project folders are to be fixed, one a project whatever its warnings (#966), with the way to the brief. With nothing wrong
+// there is no line, and with that check not done the line says so. The story and the queue never wait for it, and the queue
+// does not move when it answers.
+// The negative controls: the numbers alone, as before; every task there from the start; the warnings counted in place of
+// the folders; no word of the check not done.
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
@@ -79,6 +81,9 @@ export const daily = {
       const toFix = ["ready", line("daily-warn-dossiers", { n: 2 }), "#/brief"];
       const after = (seen, warnings, folders) => [...equal(seen.warnings, warnings, "the plan"), ...equal(seen.folders, folders, "the folders")];
       check("a cycle, a dependency read in part and two folders: three lines", after(await at("demo"), plan, toFix));
+      const warned = await at("demo&branches=1");
+      check("three warnings on two projects: two folders", after(warned, plan, toFix));
+      controls.push(["a folder for each warning", after(warned, plan, ["ready", line("daily-warn-dossiers", { n: 3 }), "#/brief"])]);
       check("nothing wrong: no line", after(await at("one"), [], ["ready", "", null]));
       const unchecked = ["failed", line("daily-warn-unchecked"), "#/brief"];
       check("the folders not checked: the line says so", after(await at("demo&machine=error"), plan, unchecked));

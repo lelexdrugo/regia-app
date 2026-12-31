@@ -1,7 +1,8 @@
 //! The dailies (#479, F36) against the skill's reference `giornalieri.md` in the dossier (§1.1, §2, §7): the closing
 //! note's format on fixed answers, as a golden file whose deterministic fields are the item, the choice and the minute;
 //! each project's start from the notes that cover it; the story of a dossier, which cites every new report and no issue
-//! the tracker lacks; the commit of the note alone, on a temporary repo with a bare remote, never written twice; and
+//! the tracker lacks; the answers left without a note, which the next one has, each once (#966); the commit of the note
+//! alone, on a temporary repo with a bare remote, never written twice; and
 //! where the note goes (#975): the prototype's folder, or the desk's without it, read and written as the app does.
 //! Nothing here reads the real tracker or a real dossier: the fixtures are synthetic (ADR 0001 §12).
 
@@ -18,14 +19,16 @@ use regia_core::daily::{
 };
 use regia_core::init::SKILL_RECORD;
 use regia_core::moviola::{self, LinkSettings, ProjectGit};
-use regia_core::{IssueState, Status, Task};
+use regia_core::{
+    BriefOptions, IssueState, RawIssue, Status, Task, TrackerBinding, TrackerConfigV1,
+};
 use regia_exec::{Pin, Program};
 use regia_identity::prototype_env_var;
 use regia_runtime::daily::{
-    CloseError, NotesHome, Outcome, closing, commit_message, read_dailies, write_note,
-    write_note_in,
+    Answer, CloseError, DailyRead, NotesHome, Outcome, closing, commit_message, compose,
+    notes_folder, read_dailies, write_note, write_note_in,
 };
-use regia_runtime::setup::embedded_skills;
+use regia_runtime::setup::{Machine, embedded_skills};
 use serde_json::{Value, json};
 
 const URL: &str = "https://github.com/example/tracker/issues";
@@ -65,8 +68,9 @@ fn note_since(project: &str) -> ProjectSince {
     }
 }
 
-/// §7 on fixed answers: every kind of answer the app can give, each with what was written, and every kind of task left
-/// in the queue, a decision that reached nothing among them (§5), compared with the golden note line by line.
+/// §7 on fixed answers: every kind of answer the app can give, each with what was written, one of before the dailies with
+/// its day in UTC (#966), and every kind of task left in the queue, a decision that reached nothing among them (§5),
+/// compared with the golden note line by line.
 #[test]
 fn the_note_has_the_reference_s_format_on_fixed_answers() {
     let opened = at(2026, 11, 20, 8, 11, 37);
@@ -113,6 +117,14 @@ fn the_note_has_the_reference_s_format_on_fixed_answers() {
         comment_url: comment(number, n),
         status: Some(status),
     };
+    let earlier = vec![(
+        item(11, "Contare i semi"),
+        Reply::Decided {
+            choice: Choice::Option("A".to_owned()),
+            applied: written(11, 5, Status::Approved),
+        },
+        at(2026, 11, 19, 23, 59, 59),
+    )];
     let answered = vec![
         (
             item(12, "Scegliere la direzione"),
@@ -170,6 +182,7 @@ fn the_note_has_the_reference_s_format_on_fixed_answers() {
         stories: &stories,
         idle: &["beta".to_owned()],
         unread: &unread,
+        earlier: &earlier,
         answered: &answered,
         left: &left,
         orphaned: &orphaned,
@@ -325,11 +338,12 @@ fn story_from(folder: &Path, issues: &[Task]) -> ProjectStory {
 fn note_of(story: ProjectStory) -> String {
     daily::render_note(&NoteInput {
         opened: at(2026, 11, 20, 8, 11, 0),
-        since: &[story.since.clone()],
+        since: std::slice::from_ref(&story.since),
         perimeter: None,
-        stories: &[story],
+        stories: std::slice::from_ref(&story),
         idle: &[],
         unread: &[],
+        earlier: &[],
         answered: &[],
         left: &[],
         orphaned: &[],
@@ -443,6 +457,360 @@ fn the_story_cites_every_new_report_and_no_issue_the_tracker_lacks() {
     for number in numbers {
         assert!(known(number), "#{number} is not in the tracker: {note}");
     }
+}
+
+/// A tracker of paper, whose dailies open and close with the functions the app calls and the notes of a folder.
+struct Review {
+    home: PathBuf,
+    binding: TrackerBinding,
+    issues: Vec<RawIssue>,
+}
+
+impl Review {
+    fn new(label: &str) -> Review {
+        let config = TrackerConfigV1::read(&fixtures_dir().join("tracker.json")).unwrap();
+        Review {
+            home: scratch(label),
+            binding: TrackerBinding::new(&config).unwrap(),
+            issues: Vec::new(),
+        }
+    }
+
+    /// The tracker has task `number` too, waiting for `blockers`.
+    fn has(&mut self, number: u64, project: Option<&str>, status: Status, blockers: &[u64]) {
+        let closed = matches!(status, Status::Done | Status::Discarded);
+        self.issues.push(RawIssue {
+            number,
+            title: format!("Task {number}"),
+            state: if closed {
+                IssueState::Closed
+            } else {
+                IssueState::Open
+            },
+            state_reason: None,
+            body: String::new(),
+            url: format!("{URL}/{number}"),
+            updated_at: "2026-11-09T09:00:00Z".to_owned(),
+            created_at: None,
+            closed_at: None,
+            labels: project
+                .map(|id| format!("progetto:{id}"))
+                .into_iter()
+                .collect(),
+            parent: None,
+            sub_issues: Vec::new(),
+            blocked_by: blockers
+                .iter()
+                .map(|by| (*by, IssueState::Closed))
+                .collect(),
+            blocked_by_total: blockers.len() as u64,
+            status_option_id: self.binding.option_id(status).map(str::to_owned),
+            field_values: Vec::new(),
+        });
+    }
+
+    fn open(&self, now: Timestamp) -> DailyRead {
+        let machine = Machine {
+            home: None,
+            state_dir: None,
+            config_dir: None,
+            regia_home: Some(self.home.clone()),
+        };
+        let (links, options) = (LinkSettings::default(), BriefOptions::default());
+        let issues = self.issues.clone();
+        compose(
+            issues,
+            &self.binding,
+            "example",
+            &links,
+            &NoGit,
+            &machine,
+            &options,
+            now,
+        )
+        .unwrap()
+    }
+
+    /// Writes a note where the next dailies look for it, never over one already there.
+    fn keep(&self, name: &str, text: &str) {
+        let folder = notes_folder(&self.home);
+        fs::create_dir_all(&folder).unwrap();
+        if !folder.join(name).exists() {
+            fs::write(folder.join(name), text).unwrap();
+        }
+    }
+}
+
+/// The answer to task `number` that approves it, or discards it, with the comment `n` or with none.
+fn answer(number: u64, at: Timestamp, choice: Choice, n: Option<u32>) -> Answer {
+    let status = if choice == Choice::Discard {
+        Status::Discarded
+    } else {
+        Status::Approved
+    };
+    Answer {
+        number,
+        at,
+        choice,
+        applied: Applied::Written {
+            comment_url: n.and_then(|n| comment(number, n)),
+            status: Some(status),
+        },
+    }
+}
+
+/// The rows of a section of a note.
+fn rows<'a>(note: &'a str, heading: &str) -> Vec<&'a str> {
+    let lines = note.lines().skip_while(|line| *line != heading).skip(1);
+    lines.take_while(|line| line.starts_with("- ")).collect()
+}
+
+/// #966, acceptance 1 and 3 to 5: the note has the answers given since the start of each project, which is another for
+/// each, and before these dailies; one half written too, and one about a task of no project, which starts where a note
+/// covers them all. What reached nothing is not there. The open tasks a discard freed are in the queue's section: not when
+/// the task it was about is open again, in this queue or at work, but also when the read is too early to have it closed.
+#[test]
+fn the_note_has_the_answers_left_without_one_since_each_project_s_start() {
+    use Status::{Approved, Discarded, Done, Proposal};
+    let mut review = Review::new("left-without");
+    review.keep("2026-11-10-0800.md", "# Giornalieri 2026-11-10 08:00 UTC\n");
+    review.keep("2026-11-15-0900.md", "# Giornalieri\n\nPerimetro: beta\n");
+    let (alpha, beta) = (Some("alpha"), Some("beta"));
+    for number in [12, 20, 26] {
+        review.has(number, alpha, Approved, &[]);
+    }
+    review.has(13, beta, Approved, &[]);
+    review.has(14, beta, Approved, &[]);
+    review.has(19, None, Approved, &[]);
+    review.has(18, alpha, Proposal, &[]);
+    // Discarded; discarded, then approved in a chat; asked again; discarded so late that the read has it waiting.
+    for (number, status) in [
+        (31, Discarded),
+        (32, Approved),
+        (33, Proposal),
+        (34, Proposal),
+    ] {
+        review.has(number, alpha, status, &[]);
+        review.has(number + 10, alpha, Approved, &[number]);
+        review.has(number + 20, alpha, Done, &[number]);
+    }
+    let day = |d, h| at(2026, 11, d, h, 0, 0);
+    let refused = |applied| Answer {
+        applied,
+        ..answer(18, day(14, 9), Choice::Approve, None)
+    };
+    let reason = "the status was not written".to_owned();
+    let half = Applied::Partial {
+        comment_url: comment(14, 3),
+        reason: reason.clone(),
+    };
+    let discard = |number, d, n| answer(number, day(d, 12), Choice::Discard, n);
+    let answers = [
+        answer(20, at(2026, 11, 10, 7, 59, 59), Choice::Approve, None),
+        answer(12, day(10, 8), Choice::Option("B".to_owned()), Some(1)),
+        answer(13, day(12, 10), Choice::Option("A".to_owned()), Some(2)),
+        answer(19, day(13, 10), Choice::Approve, None),
+        refused(Applied::Declined),
+        refused(Applied::Changed),
+        refused(Applied::Failed { reason }),
+        Answer {
+            applied: half,
+            ..answer(
+                14,
+                day(16, 23),
+                Choice::Words("una\nsettimana".to_owned()),
+                None,
+            )
+        },
+        discard(31, 17, Some(4)),
+        discard(32, 18, Some(5)),
+        discard(33, 19, None),
+        discard(34, 20, None),
+        // While these dailies are open: not in their queue, so the next note's.
+        answer(26, day(20, 14), Choice::Approve, None),
+    ];
+    let mut read = review.open(day(20, 13));
+    // As the app takes a task just answered out of the queue (#968).
+    read.brief
+        .waiting_on_owner
+        .retain(|entry| entry.task.number != 34);
+    let closed = closing(&read, &answers, &[], &[]);
+    let row = |number, d, said: &str| {
+        format!(
+            "- #{number} {URL}/{number} — Task {number} (risposta data il 2026-11-{d}) → {said}"
+        )
+    };
+    let comment = |number, n| format!("commento {URL}/{number}#issuecomment-{n}");
+    assert_eq!(
+        rows(&closed.text, "## Domande"),
+        [
+            row(
+                12,
+                10,
+                &format!("B; applicato: {}, stato Approvato", comment(12, 1))
+            ),
+            row(19, 13, "Approva; applicato: stato Approvato"),
+            row(
+                14,
+                16,
+                &format!(
+                    "Altro: una settimana; applicato: {}, stato non scritto: the status was not written",
+                    comment(14, 3)
+                )
+            ),
+            row(
+                31,
+                17,
+                &format!("Scarta; applicato: {}, stato Scartato", comment(31, 4))
+            ),
+            row(
+                32,
+                18,
+                &format!("Scarta; applicato: {}, stato Scartato", comment(32, 5))
+            ),
+            row(33, 19, "Scarta; applicato: stato Scartato"),
+            row(34, 20, "Scarta; applicato: stato Scartato"),
+        ]
+    );
+    let left = |number, why: &str| format!("- #{number} {URL}/{number} — {why}");
+    let freed = |by| {
+        format!(
+            "era bloccata da #{by}, scartata in questo giornaliero: da ricollegare o proporre da scartare"
+        )
+    };
+    assert_eq!(
+        rows(&closed.text, "## In coda"),
+        [
+            left(18, "non raggiunta"),
+            left(33, "non raggiunta"),
+            left(41, &freed(31)),
+            left(44, &freed(34)),
+        ]
+    );
+    assert_eq!(
+        (closed.applied, closed.left),
+        (0, 2),
+        "none is of these dailies"
+    );
+}
+
+/// #966: on sequences drawn at random from fixed seeds, every answer that reached the tracker is in one note and in no
+/// other, whatever came between: dailies closed, or cut short by the app's end or by new ones; answers from the dailies
+/// or from the brief, to tasks in their queue or not, before they open and in the same minute; the same Proposal approved
+/// again; attempts that reach nothing; words that quote another answer's comment; a close refused because a note has that
+/// minute. A chat's note moves the start on, so an answer of before it may be in none; still none is there twice.
+#[test]
+fn every_answer_is_in_one_note_and_in_no_other() {
+    let mut told_by_a_later_note = 0;
+    for seed in 1..=80_u64 {
+        let chat = seed % 2 == 0;
+        // Xorshift: the same draws at every run.
+        let mut state = seed.wrapping_mul(0x9E37_79B9_7F4A_7C15);
+        let mut draw = |below: u64| {
+            state ^= state << 13;
+            state ^= state >> 7;
+            state ^= state << 17;
+            state % below
+        };
+        let mut review = Review::new(&format!("sequences/{seed}"));
+        review.keep("2026-11-10-0800.md", "# Giornalieri 2026-11-10 08:00 UTC\n");
+        let mut now = at(2026, 11, 10, 8, 0, 0);
+        let mut open: Option<DailyRead> = None;
+        let mut answers: Vec<Answer> = Vec::new();
+        let mut comments = 0;
+        for step in 0..=40 {
+            let seconds = [1, 15, 70, 4_000, 40_000][draw(5) as usize];
+            now += jiff::SignedDuration::from_secs(if step == 40 { 120 } else { seconds });
+            match if step == 40 { 0 } else { draw(9) } {
+                0 | 1 => {
+                    review.issues.clear();
+                    for number in [1, 2, 12] {
+                        let waits = [Status::Proposal, Status::Approved][draw(2) as usize];
+                        review.has(number, Some("alpha"), waits, &[]);
+                    }
+                    open = Some(review.open(now));
+                }
+                2 => open = None,
+                3 if chat => review.keep(&daily::note_name(now), "# Giornalieri\n\n## Domande\n"),
+                3 | 4 => {
+                    if let Some(read) = open.take() {
+                        let note = closing(&read, &answers, &[], &[]);
+                        told_by_a_later_note += note.text.matches("(risposta data il ").count();
+                        review.keep(&note.name, &note.text);
+                    }
+                }
+                _ => {
+                    let number = [1, 2, 12][draw(3) as usize];
+                    comments += 1;
+                    let quoted = format!("come in {URL}/{number}#issuecomment-{}", comments - 1);
+                    let given = match draw(7) {
+                        0 | 1 => answer(number, now, Choice::Approve, None),
+                        2 => answer(number, now, Choice::Discard, None),
+                        3 => answer(number, now, Choice::Option("B".to_owned()), Some(comments)),
+                        4 => answer(number, now, Choice::Words(quoted), Some(comments)),
+                        5 => Answer {
+                            applied: Applied::Declined,
+                            ..answer(number, now, Choice::Approve, None)
+                        },
+                        _ => Answer {
+                            applied: Applied::Partial {
+                                comment_url: comment(number, comments),
+                                reason: "no".to_owned(),
+                            },
+                            ..answer(number, now, Choice::Discard, None)
+                        },
+                    };
+                    answers.push(given);
+                }
+            }
+        }
+        let read = open.expect("the last step opens the dailies");
+        let last = closing(&read, &answers, &[], &[]);
+        review.keep(&last.name, &last.text);
+
+        let notes = daily::read_notes(&notes_folder(&review.home)).unwrap();
+        let told: Vec<&str> = notes
+            .iter()
+            .flat_map(|note| rows(&note.text, "## Domande"))
+            .collect();
+        for given in &answers {
+            let head = format!("- #{} ", given.number);
+            let of_task = told.iter().filter(|row| row.starts_with(&head));
+            let (count, want) = match &given.applied {
+                Applied::Written {
+                    comment_url: None, ..
+                } => {
+                    let same = |other: &&Answer| {
+                        (other.number, &other.choice, &other.applied)
+                            == (given.number, &given.choice, &given.applied)
+                    };
+                    let said = match given.choice {
+                        Choice::Approve => " → Approva; applicato: stato Approvato",
+                        _ => " → Scarta; applicato: stato Scartato",
+                    };
+                    let count = of_task.filter(|row| row.ends_with(said)).count();
+                    (count, answers.iter().filter(same).count())
+                }
+                Applied::Written {
+                    comment_url: Some(url),
+                    ..
+                }
+                | Applied::Partial {
+                    comment_url: Some(url),
+                    ..
+                } => {
+                    let said = format!("; applicato: commento {url}, ");
+                    (of_task.filter(|row| row.contains(&said)).count(), 1)
+                }
+                _ => continue,
+            };
+            assert!(
+                count == want || (chat && count < want),
+                "seed {seed}: {count} rows for {want} answers: {given:?}\n{notes:#?}"
+            );
+        }
+    }
+    assert!(told_by_a_later_note > 150, "{told_by_a_later_note}");
 }
 
 #[cfg(windows)]

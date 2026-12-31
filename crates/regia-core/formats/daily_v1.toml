@@ -59,6 +59,9 @@ changed = "cambiata nel frattempo"
 deferred = "rimandata"
 discussed = "da discutere"
 not_reached = "non raggiunta"
+# The day of an answer given before these dailies opened, which no note had (#966): in UTC, as the heading and `Dal:`,
+# after the task's title and before the arrow.
+given = "(risposta data il {date})"
 # Decided, and nothing reached the tracker: declined, changed meanwhile or failed (§5: the task stays in the queue).
 not_applied = "non applicata"
 # A task whose blocker the dailies discarded (§5, «Non farlo»): the next step links it again or proposes to discard it.

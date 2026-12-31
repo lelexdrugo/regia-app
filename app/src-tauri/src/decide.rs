@@ -90,7 +90,7 @@ pub struct Entry {
 }
 
 impl Entry {
-    fn at(&self) -> Option<Timestamp> {
+    pub(crate) fn at(&self) -> Option<Timestamp> {
         time::rfc3339(&self.done.at).map(|at| at.timestamp())
     }
 

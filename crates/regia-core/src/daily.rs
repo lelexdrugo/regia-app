@@ -12,7 +12,7 @@
 //!   «in brief»;
 //! - «what it is about» (§3): the spec's goal ([`goal_of`]) and the summary of the task's newest report
 //!   ([`latest_report`]);
-//! - the closing note (§7, [`render_note`]).
+//! - the closing note (§7, [`render_note`]), and which answers the notes already have ([`Told`], #966).
 //!
 //! The words of format v1 are in `formats/daily_v1.toml`. Where it differs from the chat: the story is the facts, not
 //! prose an agent writes, so an acronym or a path may stay as the report wrote it (S10's default); a report's task the
@@ -95,6 +95,7 @@ pub struct AnswerWords {
     pub discussed: String,
     pub not_reached: String,
     pub not_applied: String,
+    pub given: String,
     pub orphaned: String,
 }
 
@@ -626,11 +627,13 @@ pub struct NoteInput<'a> {
     pub idle: &'a [String],
     /// The projects whose facts did not read, with why.
     pub unread: &'a [(String, String)],
+    /// The answers given before the dailies opened that no note has (#966), oldest first, each with its instant.
+    pub earlier: &'a [(QueueItem, Reply, Timestamp)],
     /// The questions answered, in the queue's order.
     pub answered: &'a [(QueueItem, Reply)],
     /// The tasks still in the queue, in its order.
     pub left: &'a [(QueueItem, Left)],
-    /// The open tasks a task discarded here was blocking, with that task's number (§5, «Non farlo»).
+    /// The open tasks a task discarded in these answers was blocking, with that task's number (§5, «Non farlo»).
     pub orphaned: &'a [(QueueItem, u64)],
 }
 
@@ -753,6 +756,82 @@ fn reply_text(reply: &Reply) -> String {
     format!("{answer}; {} {applied}", a.applied)
 }
 
+/// The day of an answer given before the dailies that tell it opened (#966).
+fn given_on(at: Timestamp) -> String {
+    let day = at.strftime("%Y-%m-%d").to_string();
+    words().answer.given.replace("{date}", &day)
+}
+
+/// A row of the questions: the task, the day when the answer is of before the dailies, and the answer.
+fn answer_row(item: &QueueItem, given: Option<Timestamp>, reply: &Reply) -> String {
+    let mut title = one_line(&item.title);
+    if let Some(at) = given {
+        title = format!("{title} {}", given_on(at));
+    }
+    format!("- {} — {title} → {}", item_head(item), reply_text(reply))
+}
+
+/// The rows of some notes that tell an answer, each with its note's minute, so that no answer is told twice (#966). A
+/// note is named by the minute its dailies opened, where the next ones start, so its own answers come after its name.
+pub struct Told<'a>(Vec<(Timestamp, &'a str)>);
+
+impl<'a> Told<'a> {
+    pub fn of(notes: &'a [NoteFile]) -> Told<'a> {
+        let mut rows = Vec::new();
+        for note in notes {
+            let Some(minute) = note_minute(&note.name) else {
+                continue;
+            };
+            let answers = note.text.lines().filter(|row| row.starts_with("- #"));
+            rows.extend(answers.map(|row| (minute, row)));
+        }
+        Told(rows)
+    }
+
+    /// Whether a note has the answer `reply` to task `number`, given at `at`. An answer with a comment is the one whose
+    /// comment has that address. A Proposal approved or discarded has none: it is the row with the same choice and the
+    /// same writes, so an attempt that wrote nothing is not taken for it. A task may have that answer twice, so a row
+    /// stands for one answer and is used up: ask for all of them, oldest first. A row with a day tells an answer of that
+    /// day, one without an answer given since its dailies opened.
+    pub fn take(&mut self, number: u64, reply: &Reply, at: Timestamp) -> bool {
+        let head = format!("- #{number} ");
+        let said = format!(" → {}", reply_text(reply));
+        let address = match reply {
+            Reply::Decided {
+                applied: Applied::Written { comment_url, .. } | Applied::Partial { comment_url, .. },
+                ..
+            } => comment_url.as_deref(),
+            _ => None,
+        };
+        let comment = address.map(|url| format!("{} {url}", words().answer.comment));
+        let (dated, _) = words()
+            .answer
+            .given
+            .split_once("{date}")
+            .unwrap_or_default();
+        let found = self.0.iter().position(|(minute, row)| {
+            let Some(row) = row.strip_prefix(&head) else {
+                return false;
+            };
+            if let Some(comment) = &comment {
+                // The address to its end: the first digits of a longer one are another comment's.
+                return row.match_indices(comment).any(|(start, _)| {
+                    let rest = &row[start + comment.len()..];
+                    rest.is_empty() || rest.starts_with(',')
+                });
+            }
+            row.strip_suffix(&said).is_some_and(|title| {
+                if title.contains(dated) {
+                    title.ends_with(&given_on(at))
+                } else {
+                    at >= *minute
+                }
+            })
+        });
+        found.map(|row| self.0.remove(row)).is_some()
+    }
+}
+
 /// The story's lines of one project (§2): each closed task on a line of its own, all of them.
 fn story_lines(story: &ProjectStory, out: &mut Vec<String>) {
     let s = &words().story;
@@ -802,8 +881,8 @@ fn story_lines(story: &ProjectStory, out: &mut Vec<String>) {
 }
 
 /// The closing note (§7): the heading with the minute, `Dal:`, the perimeter line for the dailies of some projects
-/// alone, the story by project, the questions answered, and what stays in the queue. Every line has the issue's address
-/// when the tracker gave one.
+/// alone, the story by project, the questions answered, those of before the dailies first (#966), and what stays in the
+/// queue. Every line has the issue's address when the tracker gave one.
 pub fn render_note(input: &NoteInput<'_>) -> String {
     let w = words();
     let (note, story) = (&w.note, &w.story);
@@ -864,16 +943,14 @@ pub fn render_note(input: &NoteInput<'_>) -> String {
         out.push(String::new());
     }
     out.push(note.questions.clone());
-    if input.answered.is_empty() {
+    if input.earlier.is_empty() && input.answered.is_empty() {
         out.push(note.empty.clone());
     }
+    for (item, reply, at) in input.earlier {
+        out.push(answer_row(item, Some(*at), reply));
+    }
     for (item, reply) in input.answered {
-        out.push(format!(
-            "- {} — {} → {}",
-            item_head(item),
-            one_line(&item.title),
-            reply_text(reply)
-        ));
+        out.push(answer_row(item, None, reply));
     }
     out.push(String::new());
     out.push(note.queue.clone());

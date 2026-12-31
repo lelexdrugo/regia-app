@@ -6,7 +6,8 @@
 //! close, so the note says what was shown and takes its name from the minute they opened (the reference's §7). The
 //! questions are the memo's pane of #477 with its decisions, the same in the brief and here: the note takes the answers
 //! from the decisions' journal, never from the webview, which sends only the numbers of the tasks it deferred or took to
-//! a chat, each checked against the queue. The note is written once, never over another one, in the folder that read
+//! a chat, each checked against the queue. Dailies the app's end or another day cut short leave their answers there, and
+//! the next note has them (#966). The note is written once, never over another one, in the folder that read
 //! found (#975: the prototype's, or the desk's without it), and committed alone; the webview knows only whether there
 //! is one, and with none the dailies do not close. The
 //! queue is without the tasks answered just before the dailies opened, whose answer the read was too early to know, and
@@ -114,8 +115,8 @@ impl Dailies {
 
     /// The dailies open, or read now when none are: those opened on an earlier day of this machine are read again, as
     /// today's. With no folder for their note (#975) they stay as they opened, answers and minute, and only the folder is
-    /// looked for again, with a read of the tracker: the desk may have been made since, as the screen says to do. Two
-    /// calls at once read once.
+    /// looked for again, with the notes in it and a read of the tracker: the desk may have been made since, as the screen
+    /// says to do. Two calls at once read once.
     fn open(&self, decisions: &Decisions) -> Result<DailyView, BriefError> {
         let now = (self.now)();
         let mut open = self.open.lock().unwrap_or_else(PoisonError::into_inner);
@@ -125,8 +126,10 @@ impl Dailies {
             view
         };
         if let Some(read) = open.as_mut().filter(|read| same_day(read.opened, now)) {
-            if read.home.is_none() {
-                read.home = self.source.read(now).ok().and_then(|again| again.home);
+            if read.home.is_none()
+                && let Ok(again) = self.source.read(now)
+            {
+                (read.home, read.notes) = (again.home, again.notes);
             }
             return Ok(view(read));
         }
@@ -137,9 +140,10 @@ impl Dailies {
         Ok(view)
     }
 
-    /// Writes the note of the dailies open: the journal's decisions since they opened, `deferred` and `discussed`
-    /// checked against their queue. Once the note is written, or found there already, the dailies are closed: the next
-    /// `get_daily` reads new ones, which start from that note. A note not written leaves them open, to try again.
+    /// Writes the note of the dailies open: the journal's decisions, those since they opened and those of before that no
+    /// note has, `deferred` and `discussed` checked against their queue. Once the note is written, or found there
+    /// already, the dailies are closed: the next `get_daily` reads new ones, which start from that note. A note not
+    /// written leaves them open, to try again.
     fn close(
         &self,
         decisions: &Decisions,
@@ -153,7 +157,7 @@ impl Dailies {
         let deferred = numbers(deferred, read)?;
         let discussed = numbers(discussed, read)?;
         let answers: Vec<Answer> = decisions
-            .since(read.opened)
+            .since(Timestamp::MIN)
             .iter()
             .filter_map(answer)
             .collect();
@@ -232,6 +236,7 @@ fn answer(entry: &Entry) -> Option<Answer> {
     };
     Some(Answer {
         number: done.number,
+        at: entry.at()?,
         choice,
         applied,
     })

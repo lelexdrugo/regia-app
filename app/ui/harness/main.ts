@@ -291,7 +291,8 @@ let held: (() => void)[] = [];
 
 /**
  * The brief's second phase for the address (#450), which the dailies ask too (#965): the fixture's dossiers and
- * commitments outside the tracker, at once; `machine=hold` waits until the proof calls `window.harnessRelease()`; `machine=error` is the command's
+ * commitments outside the tracker, at once; `branches=<n>` adds to the first project of the dossiers' warnings that many
+ * branches not pushed, a warning each (#966); `machine=hold` waits until the proof calls `window.harnessRelease()`; `machine=error` is the command's
  * rejection. `unchecked=<cause>,…` adds what a check could not look at (#932), by its cause, `all` for each of them;
  * `why=<why>,…` gives git's entry the places of the reasons the core knows (#954) in place of its own, `all` every one of
  * them and its own; `details=open` opens what the source said. `offtracker=none` leaves the block with no finding.
@@ -316,7 +317,10 @@ function machine(data: string, params: URLSearchParams): () => Promise<MachineSe
     const unchecked = Object.values(fixtures.unchecked)
       .filter(({ cause }) => asked.includes(cause) || asked.includes("all"))
       .map((entry) => (entry.cause === "git" && known.length > 0 ? { ...entry, places: whys.includes("all") ? [...known, ...entry.places] : known } : entry));
-    return { dossier: view.dossier, outside_tracker: params.get("offtracker") === "none" ? {} : view.outside_tracker, unchecked };
+    const branches = view.dossier.slice(0, 1).flatMap((first) =>
+      Array.from({ length: Number(params.get("branches") ?? 0) }, (_, at) => ({ ...first, problem: "branch_not_pushed" as const, branch: `side-${at + 1}`, ahead: null })),
+    );
+    return { dossier: [...view.dossier, ...branches], outside_tracker: params.get("offtracker") === "none" ? {} : view.outside_tracker, unchecked };
   };
   if (kind === "hold" || again !== null) {
     // A new mount's: what an earlier one left waiting is nobody's now.
@@ -570,7 +574,7 @@ let mounts = 0;
 function parts(route: string) {
   const [path = "", query = ""] = route.replace(/^#\/?/, "").split("?");
   const params = new URLSearchParams(query);
-  const fixture = ["data", "lang", "dir", "density", "save", "help", "quota", "sort", "theme", "notes", "list", "text", "confirm", "cause", "login", "update", "memo", "decide", "machine", "phases", "unchecked", "why", "details", "agent", "offtracker", "again", "host", "busy", "principal", "ideafail", "tabs", "inbox", "lines", "levers", "dailies", "programs", "dailiesfile", "github", "refused", "case", "delay", "configured", "tour", "demo", "tourfocus", "ends", "then", "disk", "slow", "endless", "proposal", "reads", "letgo", "controller", "stopped", "task", "link", "closed"].map((name) => params.get(name)).join("&");
+  const fixture = ["data", "lang", "dir", "density", "save", "help", "quota", "sort", "theme", "notes", "list", "text", "confirm", "cause", "login", "update", "memo", "decide", "machine", "phases", "unchecked", "why", "details", "agent", "offtracker", "again", "host", "busy", "principal", "ideafail", "tabs", "inbox", "lines", "levers", "dailies", "programs", "dailiesfile", "github", "refused", "case", "delay", "configured", "tour", "demo", "tourfocus", "ends", "then", "disk", "slow", "endless", "proposal", "reads", "letgo", "controller", "stopped", "task", "link", "closed", "branches"].map((name) => params.get(name)).join("&");
   return { view: path.split("/")[0] ?? "", query, params, fixture };
 }
 

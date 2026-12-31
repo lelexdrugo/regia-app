@@ -18,6 +18,7 @@ Fermi: beta
 Non letti: gamma (cartella non trovata su questa macchina)
 
 ## Domande
+- #11 https://github.com/example/tracker/issues/11 — Contare i semi (risposta data il 2026-11-19) → A; applicato: commento https://github.com/example/tracker/issues/11#issuecomment-5, stato Approvato
 - #12 https://github.com/example/tracker/issues/12 — Scegliere la direzione → B; applicato: commento https://github.com/example/tracker/issues/12#issuecomment-1, stato Approvato
 - #15 https://github.com/example/tracker/issues/15 — Fissare il tetto → Altro: una settimana basta davvero; applicato: commento https://github.com/example/tracker/issues/15#issuecomment-2, stato Approvato
 - #16 https://github.com/example/tracker/issues/16 — Pubblicare la prova → Rimanda; applicato: niente

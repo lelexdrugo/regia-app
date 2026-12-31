@@ -6,11 +6,14 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
 use jiff::SignedDuration;
-use regia_core::daily::{ProjectSince, ProjectStory, QueueItem, ReportLine, SinceFrom, StoryIssue};
+use regia_core::IssueState;
+use regia_core::daily::{
+    NoteFile, ProjectSince, ProjectStory, QueueItem, ReportLine, SinceFrom, StoryIssue,
+};
 use regia_runtime::daily::{About, Outcome, Unread};
 
 use super::*;
-use crate::decide::tests::{Paper as Desk, Recorded, folder, quiet};
+use crate::decide::tests::{Paper as Desk, Recorded, folder, quiet, task};
 use crate::decide::{Decisions, JOURNAL};
 use crate::ipc::{DoneView, GateDecision, NoteSync};
 
@@ -57,18 +60,26 @@ pub(crate) fn read(now: Timestamp) -> DailyRead {
             report: Some(report),
         },
     )]);
+    let mut blocked = task(70, Status::Approved, "waits for 53");
+    blocked.blocked_by = vec![(53, IssueState::Open)];
+    let waiting = brief.waiting_on_owner.iter();
+    let tasks = waiting
+        .map(|entry| entry.task.clone())
+        .chain([blocked])
+        .collect();
     DailyRead {
         brief,
         opened: now,
         home: Some(NotesHome::Prototype(PathBuf::from("home"))),
         last_note: None,
+        notes: Vec::new(),
         since: Vec::new(),
         stories: Vec::new(),
         idle: vec!["beta".to_owned()],
         unread: vec![("gamma".to_owned(), Unread::NoFolder)],
         about,
         items,
-        blocking: BTreeMap::from([(53, vec![item(70, "waits for 53")])]),
+        tasks,
     }
 }
 
@@ -100,7 +111,7 @@ pub(crate) fn read_with_addresses(url: &str) -> DailyRead {
     read
 }
 
-/// A source of paper: the dailies of [`read`], and a home that keeps the notes it is given.
+/// A source of paper: the dailies of [`read`], and a home that keeps the notes it is given, which the next read finds.
 pub(crate) struct Notes {
     pub(crate) reads: AtomicUsize,
     /// The folder of the notes the next read finds.
@@ -127,8 +138,17 @@ impl Default for Notes {
 impl Source for Notes {
     fn read(&self, now: Timestamp) -> Result<DailyRead, BriefError> {
         self.reads.fetch_add(1, Ordering::SeqCst);
+        let home = self.home.lock().unwrap().clone().map(NotesHome::Desk);
+        let mut notes = Vec::new();
+        if home.is_some() {
+            for (name, text) in self.written.lock().unwrap().iter() {
+                let (name, text) = (name.clone(), text.clone());
+                notes.push(NoteFile { name, text });
+            }
+        }
         Ok(DailyRead {
-            home: self.home.lock().unwrap().clone().map(NotesHome::Desk),
+            home,
+            notes,
             ..read(now)
         })
     }
@@ -232,7 +252,7 @@ fn the_dailies_stay_open_until_their_note_is_written() {
     let decisions = decisions(
         "daily-open",
         &[
-            // Before the dailies opened: not theirs.
+            // Before the dailies opened, and in no note: theirs too, with its day, and not among those they count (#966).
             line(
                 -60,
                 60,
@@ -296,8 +316,12 @@ fn the_dailies_stay_open_until_their_note_is_written() {
     let (name, text) = &written[0];
     assert_eq!((name.as_str(), text), (closed.note.as_str(), &closed.text));
     let sixty = lines_of(text, "- #60 ");
-    assert_eq!(sixty.len(), 1, "{text}");
-    assert!(sixty[0].contains(" → B; "), "the newest answer: {text}");
+    assert_eq!(sixty.len(), 2, "{text}");
+    assert!(
+        sixty[0].contains(&format!("{} → A; ", day("2026-03-04"))),
+        "the answer of before: {text}"
+    );
+    assert!(sixty[1].contains("b → B; "), "the newest answer: {text}");
     let failed = lines_of(text, "- #21 ");
     assert!(
         failed.len() == 2 && failed[0].contains("a week is enough"),
@@ -322,8 +346,8 @@ fn the_dailies_stay_open_until_their_note_is_written() {
         .collect();
     assert_eq!(
         order,
-        ["60", "21", "53", "18", "21", "18", "50", "70"],
-        "the queue's order: {text}"
+        ["60", "60", "21", "53", "18", "21", "18", "50", "70"],
+        "the answer of before, then the queue's order: {text}"
     );
 
     assert_eq!(
@@ -517,8 +541,128 @@ fn the_dailies_of_an_earlier_day_are_read_again() {
     assert_eq!(next.note, "2026-03-05-0930.md");
 }
 
-/// #968: a task answered just before the dailies opened, which their read still has waiting, is not in their queue nor in
-/// their note; one that asks something else is.
+/// The day of an answer given before the dailies whose note has it, as the note says it.
+fn day(date: &str) -> String {
+    let given = &regia_core::daily::words().answer.given;
+    given.replace("{date}", date)
+}
+
+/// #966, acceptance 1, 2 and 4: the app ends with the dailies open, and the next note has the answers given in them, each
+/// with its day, a Proposal approved with no comment too; what did not reach the tracker is not among them, and none
+/// counts as these dailies'. The note after that has none again, and neither do dailies opened just after others closed
+/// with their own answers.
+#[test]
+fn the_answers_of_dailies_cut_short_are_in_the_next_note_and_in_no_other() {
+    let notes = Arc::new(Notes::default());
+    let clock = Arc::new(Mutex::new(opened()));
+    let answer = |minutes, number, outcome, status| {
+        let decision = GateDecision::Answer;
+        line(minutes, number, decision, Some("B"), outcome, status, None)
+    };
+    let approved = Some(StatusView::Approved);
+    let approve = |minutes, outcome, status| {
+        let line = line(
+            minutes,
+            21,
+            GateDecision::Approve,
+            None,
+            outcome,
+            status,
+            None,
+        );
+        let mut line: serde_json::Value = serde_json::from_str(&line).unwrap();
+        line["comment_url"] = serde_json::Value::Null;
+        line.to_string()
+    };
+    let first = [
+        answer(2, 60, DecidedOutcome::Written, approved),
+        approve(3, DecidedOutcome::Declined, None),
+        approve(4, DecidedOutcome::Written, approved),
+        answer(5, 18, DecidedOutcome::Failed, None),
+        answer(6, 50, DecidedOutcome::Changed, None),
+        answer(7, 53, DecidedOutcome::Declined, None),
+    ];
+    let rows = |text: &str| -> Vec<String> {
+        let words = &regia_core::daily::words().note;
+        let questions = text.split_once(words.questions.as_str()).unwrap().1;
+        let questions = questions.split_once(words.queue.as_str()).unwrap().0;
+        lines_of(questions, "- #")
+            .into_iter()
+            .map(str::to_owned)
+            .collect()
+    };
+    let words = &regia_core::daily::words().answer;
+
+    dailies(&notes, &clock).open(&quiet()).unwrap();
+    // The app ends: a new one, on the same journal, the day after.
+    *clock.lock().unwrap() += SignedDuration::from_hours(24);
+    let next = dailies(&notes, &clock);
+    next.open(&quiet()).unwrap();
+    let closed = next.close(&decisions("daily-cut", &first), &[], &[]);
+    let closed = closed.unwrap();
+    let told = rows(&closed.text);
+    assert_eq!(told.len(), 2, "{}", closed.text);
+    let (day, status) = (day("2026-03-04"), &words.status);
+    assert!(
+        told[0].starts_with("- #60 ")
+            && told[0].contains(&format!(" b {day} → B; "))
+            && told[0].contains("/60#issuecomment-1, "),
+        "{told:?}"
+    );
+    assert!(
+        told[1].starts_with("- #21 ")
+            && told[1].contains(&format!(" a {day} → {}; ", words.approve))
+            && told[1].contains(&format!("{} {status} ", words.applied)),
+        "{told:?}"
+    );
+    assert_eq!((closed.applied, closed.left), (0, 5), "none is of these");
+
+    // The next dailies have an answer of their own, and close with it.
+    *clock.lock().unwrap() += SignedDuration::from_mins(1);
+    next.open(&quiet()).unwrap();
+    let mut then = first.to_vec();
+    then.push(approve(24 * 60 + 2, DecidedOutcome::Written, approved));
+    let closed = next.close(&decisions("daily-own", &then), &[], &[]);
+    let told = rows(&closed.unwrap().text);
+    assert!(
+        told.len() == 1 && told[0].contains(&format!(" a → {}; ", words.approve)),
+        "their own, and nothing of before: {told:?}"
+    );
+    *clock.lock().unwrap() += SignedDuration::from_mins(2);
+    next.open(&quiet()).unwrap();
+    let closed = next.close(&decisions("daily-after", &then), &[], &[]);
+    assert_eq!(rows(&closed.unwrap().text), Vec::<String>::new());
+}
+
+/// #966: the desk found again on dailies already open (#975) comes with its notes, and no answer they have is told again.
+#[test]
+fn the_folder_found_later_comes_with_its_notes() {
+    let notes = Arc::new(Notes::default());
+    let clock = Arc::new(Mutex::new(opened()));
+    let answer = line(
+        2,
+        60,
+        GateDecision::Answer,
+        Some("B"),
+        DecidedOutcome::Written,
+        Some(StatusView::Approved),
+        None,
+    );
+    let journal = decisions("daily-found", &[answer]);
+    let dailies = dailies(&notes, &clock);
+    dailies.open(&quiet()).unwrap();
+    dailies.close(&journal, &[], &[]).unwrap();
+    let home = notes.home.lock().unwrap().take();
+    *clock.lock().unwrap() += SignedDuration::from_mins(5);
+    assert!(!dailies.open(&quiet()).unwrap().home);
+    *notes.home.lock().unwrap() = home;
+    assert!(dailies.open(&quiet()).unwrap().home);
+    let text = dailies.close(&journal, &[], &[]).unwrap().text;
+    assert_eq!(lines_of(&text, "- #60 ").len(), 1, "in the queue: {text}");
+}
+
+/// #968: a task answered just before the dailies opened, which their read still has waiting, is not in their queue; one
+/// that asks something else is. The note has that answer either way (#966).
 #[test]
 fn a_task_answered_just_before_is_not_asked_in_the_dailies() {
     use crate::decide::tests::{MEMO, app, detail};
@@ -555,6 +699,8 @@ fn a_task_answered_just_before_is_not_asked_in_the_dailies() {
             "{}",
             closed.text
         );
-        assert_eq!(closed.text.contains("- #60 "), waits, "{}", closed.text);
+        let sixty = lines_of(&closed.text, "- #60 ");
+        assert_eq!(sixty.len(), 1 + usize::from(waits), "{}", closed.text);
+        assert!(sixty[0].contains(&day("2026-03-04")), "{}", closed.text);
     }
 }

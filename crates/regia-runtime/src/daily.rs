@@ -12,9 +12,10 @@ use std::path::{Path, PathBuf};
 
 use jiff::Timestamp;
 use regia_core::daily::{
-    self, Applied, Choice, GOAL_ROOM, InBrief, Left, NoteInput, ProjectSince, ProjectStory,
-    QueueItem, Reply, ReportLine, since_of,
+    self, Applied, Choice, GOAL_ROOM, InBrief, Left, NoteFile, NoteInput, ProjectSince,
+    ProjectStory, QueueItem, Reply, ReportLine, Told, since_of,
 };
+use regia_core::decision::waiting_on;
 use regia_core::moviola::{self, LinkSettings, ProjectGit};
 use regia_core::{
     Brief, BriefOptions, IssueState, RawIssue, Registry, Status, Task, Tracker, TrackerBinding,
@@ -73,6 +74,8 @@ pub struct DailyRead {
     pub home: Option<NotesHome>,
     /// The newest note, by name: the start of the projects it covers.
     pub last_note: Option<String>,
+    /// The notes of `home`, by name: where each project starts, and the answers they have already (#966).
+    pub notes: Vec<NoteFile>,
     /// Each project's start, in the registry's order.
     pub since: Vec<ProjectSince>,
     /// The stories of the projects with news, in the registry's order.
@@ -83,8 +86,9 @@ pub struct DailyRead {
     pub about: BTreeMap<u64, About>,
     /// The tasks of the queue as the note names them, by number.
     pub items: BTreeMap<u64, QueueItem>,
-    /// The open tasks each task of the queue blocks, by its number (§5, «Non farlo»).
-    pub blocking: BTreeMap<u64, Vec<QueueItem>>,
+    /// The tracker's tasks, open and closed: an answer given before may be about any of them (#966), and an open one may
+    /// wait for a task the owner discards (§5, «Non farlo»).
+    pub tasks: Vec<Task>,
 }
 
 /// The notes' folder in `home`, the folder that holds them.
@@ -202,7 +206,7 @@ pub fn compose(
         .filter(|(task, _)| task.state == IssueState::Open)
         .map(|(task, _)| task.clone())
         .collect();
-    let brief = build_brief(open.clone(), binding, options);
+    let brief = build_brief(open, binding, options);
     let entries = registry(&issues, owner).map_err(|error| {
         BriefError::Tracker(regia_core::TrackerError::Unavailable(error.to_string()))
     })?;
@@ -259,7 +263,6 @@ pub fn compose(
     };
     let mut about = BTreeMap::new();
     let mut items = BTreeMap::new();
-    let mut blocking = BTreeMap::new();
     for waiting in brief.waiting_on_owner.iter().chain(&brief.session) {
         let number = waiting.task.number;
         let body = issues
@@ -276,27 +279,20 @@ pub fn compose(
             },
         );
         items.insert(number, item(&waiting.task));
-        let blocked: Vec<QueueItem> = open
-            .iter()
-            .filter(|task| task.blocked_by.iter().any(|(by, _)| *by == number))
-            .map(item)
-            .collect();
-        if !blocked.is_empty() {
-            blocking.insert(number, blocked);
-        }
     }
     Ok(DailyRead {
         brief,
         opened: now,
         home,
         last_note: notes.last().map(|note| note.name.clone()),
+        notes,
         since,
         stories,
         idle,
         unread,
         about,
         items,
-        blocking,
+        tasks: issues.into_iter().map(|(task, _)| task).collect(),
     })
 }
 
@@ -338,8 +334,37 @@ pub fn read_dailies(now: Timestamp) -> Result<DailyRead, BriefError> {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Answer {
     pub number: u64,
+    /// When, to the second.
+    pub at: Timestamp,
     pub choice: Choice,
     pub applied: Applied,
+}
+
+impl Answer {
+    /// Whether it reached the tracker: all of it, or its comment alone.
+    fn reached(&self) -> bool {
+        matches!(
+            self.applied,
+            Applied::Written { .. } | Applied::Partial { .. }
+        )
+    }
+
+    fn discards(&self) -> bool {
+        matches!(
+            self.applied,
+            Applied::Written {
+                status: Some(Status::Discarded),
+                ..
+            }
+        )
+    }
+
+    fn reply(&self) -> Reply {
+        Reply::Decided {
+            choice: self.choice.clone(),
+            applied: self.applied.clone(),
+        }
+    }
 }
 
 /// The queue of the dailies, in the order the brief shows it (§3): the waiting tasks that need no session, then those
@@ -364,57 +389,100 @@ pub struct Closing {
     /// The note's name: the UTC minute the dailies opened.
     pub name: String,
     pub text: String,
-    /// The decisions that reached the tracker, all of them or their comment alone.
+    /// The decisions of these dailies that reached the tracker, all of them or their comment alone: not those of before,
+    /// which the note has too (#966).
     pub applied: usize,
     /// The tasks still in the queue.
     pub left: usize,
 }
 
-/// Whether a decision reached the tracker: all of it, or its comment alone.
-fn reached(applied: &Applied) -> bool {
-    matches!(applied, Applied::Written { .. } | Applied::Partial { .. })
+/// The answers given before the dailies `read` opened that no note has, oldest first, each with its task (#966): those of
+/// dailies that never closed, because the app ended or another day came, and those given in the brief. `before` are the
+/// journal's until then: only what reached the tracker counts, and only after the start of the task's project, the
+/// newest note that covers it or a week ago, as its story does.
+///
+/// The journal is of this computer alone. An answer given elsewhere, in a chat or on another computer, is on the tracker,
+/// and the note does not look for it. A chat's note does not look here either: it moves the start on, and an answer given
+/// in the app before it stays out of every note.
+fn untold<'a>(read: &'a DailyRead, mut before: Vec<&'a Answer>) -> Vec<(&'a Task, &'a Answer)> {
+    before.retain(|answer| answer.reached());
+    before.sort_by_key(|answer| answer.at);
+    // Against every note, and from the journal's first answer. The dailies whose note has an answer may have opened
+    // before a chat's, whose note is the start by then; and an answer of long ago must find its own row, not leave it to
+    // the same one given again.
+    let mut told = Told::of(&read.notes);
+    before.retain(|answer| !told.take(answer.number, &answer.reply(), answer.at));
+    let mut starts: BTreeMap<&str, Timestamp> = BTreeMap::new();
+    before
+        .into_iter()
+        .filter_map(|answer| {
+            let task = read
+                .tasks
+                .iter()
+                .find(|task| task.number == answer.number)?;
+            // A task of no project starts at the newest note that covers them all.
+            let project = task.project.as_deref().unwrap_or_default();
+            let start = *starts
+                .entry(project)
+                .or_insert_with(|| since_of(&[project.to_owned()], &read.notes, read.opened)[0].at);
+            (answer.at >= start).then_some((task, answer))
+        })
+        .collect()
 }
 
-/// The closing note of `read`, the dailies as they opened (§7). `answers` are the journal's decisions since then,
-/// oldest first; `deferred` and `discussed` are the tasks the owner deferred or took to a chat. A task's answer is, in
-/// this order: the newest decision that reached the tracker, so an attempt the core refused after it (changed
-/// meanwhile, or no longer waiting: a task is never decided twice) does not hide it, and neither does a deferral
-/// (#439/D10); the chat; the deferral; the newest decision that reached nothing, declined, changed or failed. Every
-/// task but the first kind stays in the queue (§5), as the webview counts it (#439/D22). A number that is not in the
-/// queue is not the dailies': the note leaves it out.
+/// The closing note of `read`, the dailies as they opened (§7). `answers` are all the journal's decisions, oldest first:
+/// those since the dailies opened are theirs, and of those before the note tells what no note has ([`untold`]).
+/// `deferred` and `discussed` are the tasks the owner deferred or took to a chat. A task's answer is, in this order: the
+/// newest decision that reached the tracker, so an attempt the core refused after it (changed meanwhile, or no longer
+/// waiting: a task is never decided twice) does not hide it, and neither does a deferral (#439/D10); the chat; the
+/// deferral; the newest decision that reached nothing, declined, changed or failed. Every task but the first kind stays
+/// in the queue (§5), as the webview counts it (#439/D22). A number that is not in the queue is not the dailies': the
+/// note leaves it out, and the next one has it.
 pub fn closing(
     read: &DailyRead,
     answers: &[Answer],
     deferred: &[u64],
     discussed: &[u64],
 ) -> Closing {
+    let queue = queue(&read.brief);
+    // To the second, as the journal has them.
+    let (since, before): (Vec<&Answer>, Vec<&Answer>) = answers
+        .iter()
+        .partition(|answer| answer.at.as_second() >= read.opened.as_second());
+    let freed = |number: u64| {
+        let blocked = waiting_on(&read.tasks, number).into_iter();
+        blocked.map(move |task| (item(task), number))
+    };
+    let (mut earlier, mut freed_before) = (Vec::new(), Vec::new());
+    for (task, answer) in untold(read, before) {
+        // The task may have come back since: answered again, in the queue, or open as anything but the question a read too
+        // early still has. Then nothing is free.
+        let discarded = answer.discards()
+            && !queue.contains(&task.number)
+            && (task.state == IssueState::Closed
+                || task.status.is_some_and(Status::waits_on_owner))
+            && !answers.iter().any(|later| {
+                later.number == task.number && later.at > answer.at && later.reached()
+            });
+        if discarded {
+            freed_before.extend(freed(task.number));
+        }
+        earlier.push((item(task), answer.reply(), answer.at));
+    }
     let (mut answered, mut left, mut orphaned, mut applied) =
         (Vec::new(), Vec::new(), Vec::new(), 0);
-    for number in queue(&read.brief) {
+    for number in queue {
         let Some(item) = read.items.get(&number) else {
             continue;
         };
-        let mut of_task = answers
-            .iter()
-            .rev()
-            .filter(|answer| answer.number == number);
+        let mut of_task = since.iter().rev().filter(|answer| answer.number == number);
         let attempt = of_task.clone().next();
-        let decided = |answer: &Answer| Reply::Decided {
-            choice: answer.choice.clone(),
-            applied: answer.applied.clone(),
-        };
-        if let Some(answer) = of_task.find(|answer| reached(&answer.applied)) {
+        if let Some(answer) = of_task.find(|answer| answer.reached()) {
             applied += 1;
-            if let Applied::Written {
-                status: Some(Status::Discarded),
-                ..
-            } = answer.applied
-            {
-                for blocked in read.blocking.get(&number).into_iter().flatten() {
-                    orphaned.push((blocked.clone(), number));
-                }
+            if answer.discards() {
+                orphaned.extend(freed(number));
             }
-            answered.push((item.clone(), decided(answer)));
+            answered.push((item.clone(), answer.reply()));
         } else if discussed.contains(&number) {
             answered.push((item.clone(), Reply::Discussed));
             left.push((item.clone(), Left::Discussed));
@@ -422,12 +490,13 @@ pub fn closing(
             answered.push((item.clone(), Reply::Deferred));
             left.push((item.clone(), Left::Deferred));
         } else if let Some(answer) = attempt {
-            answered.push((item.clone(), decided(answer)));
+            answered.push((item.clone(), answer.reply()));
             left.push((item.clone(), Left::NotApplied));
         } else {
             left.push((item.clone(), Left::NotReached));
         }
     }
+    orphaned.extend(freed_before);
     let unread: Vec<(String, String)> = read
         .unread
         .iter()
@@ -446,6 +515,7 @@ pub fn closing(
         stories: &read.stories,
         idle: &read.idle,
         unread: &unread,
+        earlier: &earlier,
         answered: &answered,
         left: &left,
         orphaned: &orphaned,

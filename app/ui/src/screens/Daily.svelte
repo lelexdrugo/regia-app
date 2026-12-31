@@ -44,7 +44,7 @@
 
   type State = { kind: "loading" } | { kind: "ready"; daily: DailyView } | { kind: "failed"; reason: string };
   let view: State = $state({ kind: "loading" });
-  /** The project folders to fix: `count` is the brief's own number, so the two screens say the same. */
+  /** The project folders to fix: `count` is of folders, one a project, where the brief lists each of their warnings (#966). */
   type Folders = { kind: "checking" } | { kind: "ready"; count: number } | { kind: "failed" };
   let folders: Folders = $state({ kind: "checking" });
   /** Each read's number: an answer on the folders counts only for the read it follows. */
@@ -88,7 +88,7 @@
   async function readFolders(mine: number): Promise<void> {
     let answer: Folders;
     try {
-      answer = { kind: "ready", count: (await loadMachine()).dossier.length };
+      answer = { kind: "ready", count: new Set((await loadMachine()).dossier.map((warning) => warning.project)).size };
     } catch {
       answer = { kind: "failed" };
     }
