@@ -30,7 +30,7 @@ alive = "passi_vivi"
 postpone_errors = "rinvio_errore"
 
 # What the tick keeps of the precheck's run: its exit, the outcome and reason of its line, its `t`, and the
-# error of a run that gave no line.
+# error: why a run gave no line that can be used, or the whole sentence of one that ended in error (#768).
 [record.precheck_keys]
 exit = "exit"
 outcome = "outcome"

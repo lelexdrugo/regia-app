@@ -426,9 +426,11 @@ impl Console for Terminal {
     }
 }
 
-/// `text` on one line: each line break, with the blanks around it, and each run of other control characters is a space.
+/// `text` on one line of a terminal: with no escape sequence and no character that reorders or hides the others, each
+/// line break or tab, with the blanks around it, is a space.
 fn on_one_line(text: &str) -> String {
-    text.split(char::is_control)
+    regia_core::normalize(text)
+        .split(['\n', '\t'])
         .map(str::trim)
         .filter(|part| !part.is_empty())
         .collect::<Vec<_>>()
@@ -736,7 +738,10 @@ mod tests {
                 exit: Some(1),
                 outcome: Some("error".to_owned()),
                 reason: Some("tracker".to_owned()),
-                error: Some("the lamp is out\r\n  the  spare\tis upstairs\n".to_owned()),
+                error: Some(
+                    "the \u{1b}[31mlamp\u{1b}[0m is out\r\n  the  spare\tis\u{2028}up\u{202e}stairs\n"
+                        .to_owned(),
+                ),
             }),
             decision: Some("wait".to_owned()),
             operations: vec![("dailies".to_owned(), "launched".to_owned())],
@@ -745,11 +750,11 @@ mod tests {
         assert_eq!(
             round_line(&summary, &Catalog::new(Language::En)),
             "round 5 2026-10-22T07:00:00Z: precheck exit 1 error/tracker -> wait \
-             [error: the lamp is out the  spare is upstairs] [operations: dailies launched]"
+             [error: the lamp is out the  spare is up‹U+202E›stairs] [operations: dailies launched]"
         );
         let italian = round_line(&summary, &Catalog::new(Language::It));
         assert!(
-            italian.contains(" -> wait [errore: the lamp is out the  spare is upstairs] ["),
+            italian.contains(" -> wait [errore: the lamp is out the  spare is up‹U+202E›stairs] ["),
             "{italian}"
         );
     }
