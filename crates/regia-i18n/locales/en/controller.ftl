@@ -7,6 +7,8 @@
 controller-round = round { $round }
 controller-precheck = precheck exit { $exit }
 controller-no-precheck = precheck not run
+# After the decision, why the precheck failed, on one line (#768).
+controller-precheck-error = [error: { $error }]
 controller-operations = [operations: { $list }]
 # "[wake-up: <outcome>]": the outcome is "ok" or "failed (<error>)", then ", token renewed".
 controller-wake = [wake-up: { $outcome }]
@@ -47,3 +49,5 @@ controller-suspended-until = [suspended until { $until }]
 # The reason in da-riprendere.json of a session of the app whose message's attempt the registry dropped for several
 # rounds in a row (#764): the stored record changed between the read and the save, and the message never went.
 controller-resume-not-kept = resume message never sent: the registry dropped its attempt for { $rounds } rounds in a row (the stored record changed between the read and the save), the owner is needed
+# The maintenance's error, in the log and in the state file (#768).
+controller-maintenance-closures = the closed tasks could not be read: { $error }

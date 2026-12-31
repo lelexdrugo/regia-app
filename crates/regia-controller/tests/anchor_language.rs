@@ -88,8 +88,11 @@ fn the_precheck_and_the_tick_s_folders_say_the_anchor_s_error_in_the_catalog_s_w
         let (exit, line) = Verdict::of_fault(&Fault::internal(sentence.clone())).line(now);
         assert_eq!(
             run,
-            PrecheckRun::from_output(Some(i32::from(exit)), &line),
-            "the precheck's line, in {tag}"
+            PrecheckRun {
+                error: Some(sentence.clone()),
+                ..PrecheckRun::from_output(Some(i32::from(exit)), &line)
+            },
+            "the precheck's line, and beside it the whole sentence (#768), in {tag}"
         );
         let payload = run.line.as_ref().and_then(|line| line.get("payload"));
         assert_eq!(

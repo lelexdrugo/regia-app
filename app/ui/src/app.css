@@ -2172,8 +2172,10 @@ a.reel-name:hover {
   gap: 8px;
 }
 
+/* A failed precheck's sentence can stand on several lines, which are kept (#768). */
 .console-details p {
   margin: 2px 0 0;
+  white-space: pre-wrap;
   font-size: var(--fs-small);
   overflow-wrap: anywhere;
 }

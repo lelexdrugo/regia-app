@@ -298,23 +298,31 @@ impl Fault {
     }
 }
 
+/// The most an error's sentence may be, in characters (#768): what to do comes last in it, so the cap is far past the
+/// longest one, and only keeps an enormous answer of `gh` out of the controller's log.
+const ERROR_LENGTH: usize = 2_000;
+
 /// What a tick decided: the reason, whose outcome it belongs to, the cursors of the projects observed
-/// (`null` for an error), and the payload.
+/// (`null` for an error), the payload, and the sentence of an error.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Verdict {
     pub reason: Reason,
     pub cursor: Json,
     pub payload: Json,
+    /// An error's sentence up to [`ERROR_LENGTH`], beside the payload, whose detail the format cuts much shorter
+    /// (#768). It is not in the outcome line.
+    pub error: Option<String>,
 }
 
 impl Verdict {
-    /// The verdict of a fault: an error, with its detail.
+    /// The verdict of a fault: an error, with its detail in the payload and its sentence beside it.
     #[must_use]
     pub fn of_fault(fault: &Fault) -> Verdict {
         Verdict {
             reason: fault.reason,
             cursor: Json::Null,
             payload: error_payload(&fault.detail),
+            error: Some(fault.detail.chars().take(ERROR_LENGTH).collect()),
         }
     }
 
@@ -339,4 +347,26 @@ pub fn diagnostic(parts: &[(&str, String)]) -> String {
         line.push_str(&format!(" {name}={value}"));
     }
     line
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// #768: the sentence is whole where the format's detail is cut, and one past the cap is cut at the cap. Neither
+    /// changes the outcome line.
+    #[test]
+    fn an_error_s_sentence_is_whole_up_to_its_cap() {
+        let short = v1::format().line.detail_length;
+        for (length, kept) in [
+            (short + 1, short + 1),
+            (ERROR_LENGTH, ERROR_LENGTH),
+            (ERROR_LENGTH + 1, ERROR_LENGTH),
+        ] {
+            let sentence = "é".repeat(length);
+            let verdict = Verdict::of_fault(&Fault::tracker(sentence.clone()));
+            assert_eq!(verdict.error, Some("é".repeat(kept)), "{length} characters");
+            assert_eq!(verdict.payload, error_payload(&sentence));
+        }
+    }
 }

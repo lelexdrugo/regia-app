@@ -16,6 +16,8 @@
 //!   attempt being sent.
 //! - #769: the line of a round that starts nothing, by `--shadow` or by `--launcher fake`, ends by saying so; a live
 //!   round's does not.
+//! - #768: a precheck that fails leaves its whole sentence in the round's line of the log, in the state file and, on one
+//!   line, in the terminal; a read that never started, a hung `gh` and an error of `gh` leave three of them.
 
 use std::collections::BTreeMap;
 use std::fs;
@@ -24,11 +26,12 @@ use std::path::{Path, PathBuf};
 
 use regia_agents::claude_slug;
 use regia_conformance::{
-    FIXTURE_NOW, StateRow, bin_dir, fixture_for_rust, fixtures_root, prepare_state_dir, read_json,
-    regia_binary, write_state,
+    FIXTURE_NOW, StateRow, app_config_dir, bin_dir, fixture_for_rust, fixtures_root,
+    prepare_state_dir, read_json, regia_binary, write_state,
 };
 use regia_controller::engine::native::new_record;
 use regia_controller::engine::{LaunchedStep, StepReceipt};
+use regia_core::{TrackerAnchor, anchor_file};
 use regia_exec::Program;
 use regia_exec::harness::launch;
 use regia_identity::{env_var, prototype_env_var};
@@ -257,12 +260,14 @@ impl Fixture {
     /// start a beating probe, by its variable and first on the path; by its variable, the agents' app is the fake
     /// `orca`, whose reads are the precheck's and no launch.
     fn command(&self, args: &[&str], language: &str) -> Ran {
+        self.program(&regia_binary(), args, language)
+    }
+
+    /// [`command`](Self::command) with another binary of the product.
+    fn program(&self, binary: &Path, args: &[&str], language: &str) -> Ran {
         let args: Vec<String> = args.iter().map(|arg| (*arg).to_owned()).collect();
-        let (launch, _) = fixture_for_rust(
-            launch(&regia_binary(), &args, &self.run),
-            &self.responses,
-            &self.run,
-        );
+        let (launch, _) =
+            fixture_for_rust(launch(binary, &args, &self.run), &self.responses, &self.run);
         let path = std::env::join_paths(std::iter::once(self.probes.clone()).chain(
             std::env::split_paths(&std::env::var_os("PATH").unwrap_or_default()),
         ))
@@ -882,4 +887,150 @@ fn a_shadow_round_sends_no_resume_message_to_a_stopped_step_of_the_app() {
     );
     let out = stdout(&run);
     assert!(round_line(&out).ends_with(DRY_RUN[0].1), "{out}");
+}
+
+// ---------- #768: why the precheck failed ----------
+
+/// The command the anchor's sentence ends with, what to do about it, in either language.
+const ANCHOR_AGAIN: &str = "init derive";
+
+impl Fixture {
+    /// A fixture whose live folder a round of this run may take, with no operation due.
+    fn alone(label: &str) -> Fixture {
+        let fixture = Fixture::new(label);
+        fixture.without_the_live_controller();
+        fs::write(
+            fixture.home.join("config").join("controller.json"),
+            json!({"operazioni": []}).to_string(),
+        )
+        .unwrap();
+        fixture
+    }
+
+    /// The app's anchor names another owner than the fixture's `tracker.json`: the tracker is never asked.
+    fn anchored_elsewhere(&self) {
+        let tracker: Value = read_json(&self.live.join("tracker.json"));
+        let text = |key: &str| tracker[key].as_str().unwrap().to_owned();
+        let anchor = TrackerAnchor {
+            owner: "example-other".to_owned(),
+            repo: text("repo"),
+            project_number: tracker["project_number"].as_u64().unwrap(),
+            project_id: text("project_id"),
+            statuses: None,
+        };
+        let config = app_config_dir(&self.run);
+        fs::create_dir_all(&config).unwrap();
+        fs::write(anchor_file(&config), anchor.file_text()).unwrap();
+    }
+
+    /// The fake `gh` left with no answers: it fails, and says why on its stderr, on several lines.
+    fn without_answers(&self) {
+        fs::remove_file(&self.responses).unwrap();
+    }
+
+    /// A live round that launches nothing, and the sentence it left in the log, the same in the state file.
+    fn failed_round(&self, language: &str) -> (String, String) {
+        let args = [
+            "controller",
+            "run",
+            "--once",
+            "--launcher",
+            "cli",
+            "--no-wake",
+        ];
+        let run = self.command(&args, language);
+        assert_eq!(run.code, Some(0), "{}\n{}", stdout(&run), stderr(&run));
+        let line = last_line(&self.live);
+        assert_eq!(
+            (&line["decisione"], &line["precheck"]["exit"]),
+            (&json!("attesa-errore"), &json!(1)),
+            "{line}"
+        );
+        let status: Value = read_json(&self.live.join("controller-stato.json"));
+        assert_eq!(status["precheck"], line["precheck"], "the state file's");
+        let sentence = line["precheck"]["errore"].as_str();
+        let sentence = sentence.unwrap_or_else(|| panic!("no sentence: {line}"));
+        (sentence.to_owned(), round_line(&stdout(&run)).to_owned())
+    }
+
+    /// The detail of the precheck's own line, which the format cuts, with `deadline_s` seconds for the tick.
+    fn precheck_detail(&self, deadline_s: &str, language: &str) -> String {
+        let binary = bin_dir().join(format!("precheck{}", std::env::consts::EXE_SUFFIX));
+        let run = self.program(&binary, &["--scadenza-s", deadline_s], language);
+        let out = stdout(&run);
+        let line: Value = serde_json::from_str(out.lines().last().unwrap()).unwrap();
+        assert_eq!(line["outcome"], "error", "{line}");
+        line["payload"]["dettaglio"].as_str().unwrap().to_owned()
+    }
+}
+
+/// The words of `text`, whatever the blanks between them.
+fn words(text: &str) -> Vec<&str> {
+    text.split_whitespace().collect()
+}
+
+/// Acceptance 1: a `tracker.json` the app's anchor does not match, on long paths. The log and the state file have the
+/// sentence to its last line, what to do, where the precheck's own line has its first 300 characters.
+#[test]
+fn a_failed_precheck_s_whole_sentence_is_in_the_log_and_in_the_state_file() {
+    for language in ["en", "it"] {
+        let fixture = Fixture::alone(&format!(
+            "why-{language}-in-a-folder-whose-name-is-long-enough-to-push-what-to-do-out-of-the-cut"
+        ));
+        fixture.anchored_elsewhere();
+        let (sentence, line) = fixture.failed_round(language);
+        let last = sentence.lines().last().unwrap();
+        assert!(last.contains(ANCHOR_AGAIN), "{sentence}");
+        let detail = fixture.precheck_detail("30", language);
+        assert_eq!(detail.chars().count(), 300, "{detail}");
+        assert!(
+            sentence.starts_with(&detail) && !detail.contains(ANCHOR_AGAIN),
+            "{sentence}"
+        );
+        assert!(line.contains(last.trim()), "{line}");
+    }
+}
+
+/// Acceptance 4: `gh` fails, and the round's line has what it said on one line, after the decision, in both languages.
+#[test]
+fn a_failed_gh_s_words_are_on_the_round_s_line() {
+    for (language, label) in [("en", "error"), ("it", "errore")] {
+        let fixture = Fixture::alone(&format!("why-gh-{language}"));
+        fixture.without_answers();
+        let (sentence, line) = fixture.failed_round(language);
+        assert!(
+            sentence.contains("gh api graphql: ") && sentence.lines().count() > 1,
+            "{sentence}"
+        );
+        let (_, said) = line
+            .split_once(&format!(" error/tracker -> attesa-errore [{label}: "))
+            .unwrap_or_else(|| panic!("{line}"));
+        assert_eq!(words(said.strip_suffix(']').unwrap()), words(&sentence));
+    }
+}
+
+/// Acceptance 2: a read that never started because the time was over, a call to `gh` that hangs, and an error of `gh`
+/// leave three sentences. The tick's deadline is the precheck's argument, as no round has an option for it; each detail
+/// is shorter than the format's cut, so it is the whole sentence the log gets.
+#[test]
+fn a_deadline_a_hung_gh_and_an_error_of_gh_read_differently() {
+    let fixture = Fixture::alone("why-three");
+    let never = fixture.precheck_detail("0", "en");
+    let mut answers: Value = read_json(&fixture.responses);
+    answers["hang"] = json!({"issues 0": 60});
+    fs::write(&fixture.responses, answers.to_string()).unwrap();
+    // On a loaded machine the call can come too late to start: that run says nothing of a hung one.
+    let hung = (0..3)
+        .map(|_| fixture.precheck_detail("8", "en"))
+        .find(|detail| *detail != never)
+        .expect("a call that started");
+    fixture.without_answers();
+    let refused = fixture.precheck_detail("30", "en");
+    println!("never started: {never}\nhung: {hung}\nrefused: {refused}");
+    assert!(never.contains("deadline ran out"), "{never}");
+    assert!(hung.contains("did not finish within"), "{hung}");
+    assert!(refused.contains("gh api graphql: "), "{refused}");
+    for detail in [&never, &hung] {
+        assert!(detail.chars().count() < 300, "{detail}");
+    }
 }

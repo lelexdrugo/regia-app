@@ -1073,6 +1073,7 @@ fn tick(sources: &dyn Sources, options: &Options, now: WallTime) -> Result<Verdi
         reason,
         cursor: Json::List(cursor),
         payload,
+        error: None,
     })
 }
 

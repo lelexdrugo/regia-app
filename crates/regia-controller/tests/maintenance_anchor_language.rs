@@ -60,7 +60,8 @@ fn the_maintenance_says_the_anchor_s_error_in_the_catalog_s_words() {
         // SAFETY: as above.
         unsafe { std::env::set_var(env_var("LANG"), tag) };
         assert_eq!(Language::detect(), language);
-        let sentence = config_message(&error, &Catalog::new(language));
+        let catalog = Catalog::new(language);
+        let sentence = config_message(&error, &catalog);
         assert_ne!(
             sentence,
             error.to_string(),
@@ -72,9 +73,12 @@ fn the_maintenance_says_the_anchor_s_error_in_the_catalog_s_words() {
             .run(now, true);
         assert_eq!(
             run.errors,
-            vec![WorkError::Closures(sentence).to_string()],
+            vec![catalog.message_with("controller-maintenance-closures", "error", &sentence)],
             "the maintenance's errors, in {tag}"
         );
+        // The words in front of the sentence are the language's too (#768), not the store's English.
+        let store = WorkError::Closures(String::new()).to_string();
+        assert!(!run.errors[0].starts_with(&store), "{}", run.errors[0]);
         assert!(task.exists(), "nothing removed");
     }
 }

@@ -45,9 +45,10 @@ const RETRY_PAUSE_S: f64 = 2.0;
 /// the whole end fifteen.
 const CLOSING: Duration = Duration::from_secs(6);
 
-/// The precheck of this crate, in this process: the same reads and line as the `precheck` command. The
-/// tick's deadline is checked between the reads of the tracker, and each call to the tracker ends by it, a hung
-/// one too (#912, which closes #465/V5); `timeout_s` has no process to stop.
+/// The precheck of this crate, in this process: the same reads and line as the `precheck` command, and beside the line
+/// the whole sentence of an error, which the line cuts (#768). The tick's deadline is checked between the reads of the
+/// tracker, and each call to the tracker ends by it, a hung one too (#912, which closes #465/V5); `timeout_s` has no
+/// process to stop.
 #[derive(Debug, Clone, Default)]
 pub struct NativePrecheck {
     /// The clock of the reads, when a run fixes it.
@@ -69,7 +70,10 @@ impl Precheck for NativePrecheck {
             Err(detail) => Verdict::of_fault(&Fault::internal(detail)),
         };
         let (exit, line) = verdict.line(now);
-        PrecheckRun::from_output(Some(i32::from(exit)), &line)
+        PrecheckRun {
+            error: verdict.error,
+            ..PrecheckRun::from_output(Some(i32::from(exit)), &line)
+        }
     }
 }
 
