@@ -291,7 +291,11 @@ fn a_project_s_card_shows_its_dossier() {
         warning(None, "projects/orphan", rt::Problem::FolderMissing),
     ];
     let view = projects_view(
-        Some(Ok((vec!["gamma".to_owned(), "alpha".to_owned()], warnings))),
+        Some(Ok(rt::Dossiers {
+            projects: vec!["gamma".to_owned(), "alpha".to_owned()],
+            warnings,
+            uncommitted: BTreeMap::from([("gamma".to_owned(), Uncommitted::Files(0))]),
+        })),
         &[],
     );
     assert!(view.read && view.error.is_none());
@@ -312,11 +316,71 @@ fn a_project_s_card_shows_its_dossier() {
     );
     assert_eq!(view.cards[0].dossier[0].ahead, Some(2));
     assert!(view.cards[1].dossier.is_empty(), "a dossier in order");
+    assert_eq!(view.cards[1].uncommitted, Some(0), "a dossier in order");
     assert!(!projects_view(None, &[]).read, "not read yet");
     let failed = projects_view(Some(Err("the tracker does not answer".to_owned())), &[]);
     assert_eq!(
         (failed.read, failed.error.as_deref()),
         (true, Some("the tracker does not answer"))
+    );
+}
+
+/// #819: a card has the count of the files not committed, a zero too. A count git did not give is git's failure, said
+/// once; a project nobody looked at, seen only in a round or with no folder in the registry, has neither, so no screen
+/// can take it for one in order.
+#[test]
+fn a_card_has_a_count_only_when_git_gave_it() {
+    let projects = ["clean", "changed", "unread", "silent", "nowhere"];
+    let round = rt::Round {
+        kind: rt::RoundKind::Tick,
+        t: None,
+        round: None,
+        decision: None,
+        precheck: None,
+        projects: vec![rt::ProjectSeen {
+            project: "visited".to_owned(),
+            ..rt::ProjectSeen::default()
+        }],
+        launched: Vec::new(),
+        error: None,
+        budget_alarm: false,
+        line: String::new(),
+    };
+    let found = rt::Dossiers {
+        projects: projects.map(str::to_owned).to_vec(),
+        warnings: vec![warning(
+            Some("silent"),
+            "projects/silent",
+            rt::Problem::GitFailed,
+        )],
+        uncommitted: [
+            ("clean", Uncommitted::Files(0)),
+            ("changed", Uncommitted::Files(3)),
+            ("unread", Uncommitted::NotRead),
+            ("silent", Uncommitted::NotRead),
+        ]
+        .map(|(id, count)| (id.to_owned(), count))
+        .into(),
+    };
+    let view = projects_view(Some(Ok(found)), &[round]);
+    let cards: Vec<(&str, Option<u64>, Vec<DossierProblem>)> = view
+        .cards
+        .iter()
+        .map(|card| {
+            let problems = card.dossier.iter().map(|shown| shown.problem).collect();
+            (card.project.as_str(), card.uncommitted, problems)
+        })
+        .collect();
+    assert_eq!(
+        cards,
+        [
+            ("changed", Some(3), vec![]),
+            ("clean", Some(0), vec![]),
+            ("nowhere", None, vec![]),
+            ("silent", None, vec![DossierProblem::GitFailed]),
+            ("unread", None, vec![DossierProblem::GitFailed]),
+            ("visited", None, vec![]),
+        ]
     );
 }
 

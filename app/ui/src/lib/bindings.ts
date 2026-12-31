@@ -354,7 +354,12 @@ reset: string | null, reset_in_s: number | null, reason: string | null, };
 
 export type WindowState = "open" | "not_open" | "unknown";
 
-export type ProjectCardView = { project: string, dossier: Array<DossierView>, last: ProjectRowView | null, last_t: string | null, };
+export type ProjectCardView = { project: string, dossier: Array<DossierView>, 
+/**
+ * How many files the dossier has not committed; `null` when nobody counted them, so a dossier is in order only
+ * with a zero here and no warning.
+ */
+uncommitted: number | null, last: ProjectRowView | null, last_t: string | null, };
 
 export type ProjectsView = { 
 /**

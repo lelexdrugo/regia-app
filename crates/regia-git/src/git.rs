@@ -388,6 +388,17 @@ pub(crate) mod call {
         )
     }
 
+    /// What is not committed in the whole repo, untracked files one by one, separated by NUL. A renamed file is one entry
+    /// whatever `status.renames` says.
+    pub fn uncommitted() -> Args {
+        Args::new()
+            .word("status")
+            .word("--porcelain=v1")
+            .word("-z")
+            .word("--untracked-files=all")
+            .word("--find-renames")
+    }
+
     pub fn add(paths: &[DossierPath]) -> Args {
         with_literal_paths(Args::new().word("add"), paths)
     }

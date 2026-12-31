@@ -571,6 +571,9 @@ mod console_views {
     pub struct ProjectCardView {
         pub project: String,
         pub dossier: Vec<DossierView>,
+        /// How many files the dossier has not committed; `null` when nobody counted them, so a dossier is in order only
+        /// with a zero here and no warning.
+        pub uncommitted: Option<u64>,
         pub last: Option<ProjectRowView>,
         pub last_t: Option<String>,
     }

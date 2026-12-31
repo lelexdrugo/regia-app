@@ -17,7 +17,8 @@
 //!
 //! [`dossier_warnings`] is the prototype's `avvisi_dossier`, what the brief and the precheck say of each project's
 //! dossier, its workers' branches and its products' clones: local git only, each call within a deadline, and a
-//! failure of git a warning of its project.
+//! failure of git a warning of its project. [`uncommitted_files`] counts beside them what each dossier has not
+//! committed, for the console alone.
 
 mod dossier;
 mod git;
@@ -31,6 +32,6 @@ pub use dossier::{
 pub use git::{Git, GitDate, LOCAL_TIMEOUT, Run, TIMEOUT, Unlisted};
 pub use link::{FirstPush, LinkError, Linked, PushStep, first_push, is_repo, link, other_origin};
 pub use warnings::{
-    DossierProject, Problem, Warning, WarningsRequest, dossier_warnings, dossier_warnings_with,
-    product_clones,
+    DossierProject, Problem, Uncommitted, Warning, WarningsRequest, dossier_warnings,
+    dossier_warnings_with, product_clones, uncommitted_files,
 };

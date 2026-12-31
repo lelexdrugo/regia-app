@@ -10,7 +10,7 @@ use std::time::{Duration, Instant};
 
 use regia_i18n::Catalog;
 use regia_runtime::console::{
-    self as rt, Reading, UsageStatus, WORKER_PERMISSIONS, Warning, Window,
+    self as rt, Reading, Uncommitted, UsageStatus, WORKER_PERMISSIONS, Warning, Window,
 };
 use tauri::{AppHandle, Runtime, State};
 
@@ -42,8 +42,8 @@ const DOSSIER_DEADLINE: Duration = Duration::from_secs(20);
 /// The slow reads of the feed.
 pub trait Reads: Send + Sync {
     fn budget(&self, folder: &Path) -> Result<Reading, String>;
-    /// The registry's projects, and their dossiers' warnings.
-    fn dossier(&self) -> Result<(Vec<String>, Vec<Warning>), String>;
+    /// The registry's projects, their dossiers' warnings and the files not committed.
+    fn dossier(&self) -> Result<rt::Dossiers, String>;
     fn project_url(&self) -> Option<String>;
 }
 
@@ -62,7 +62,7 @@ impl Reads for MachineReads {
         rt::budget(&store, consent)
     }
 
-    fn dossier(&self) -> Result<(Vec<String>, Vec<Warning>), String> {
+    fn dossier(&self) -> Result<rt::Dossiers, String> {
         rt::dossier(DOSSIER_DEADLINE)
     }
 
@@ -83,8 +83,8 @@ impl Reads for QuietReads {
         Ok(rt::budget_refused())
     }
 
-    fn dossier(&self) -> Result<(Vec<String>, Vec<Warning>), String> {
-        Ok((Vec::new(), Vec::new()))
+    fn dossier(&self) -> Result<rt::Dossiers, String> {
+        Ok(rt::Dossiers::default())
     }
 
     fn project_url(&self) -> Option<String> {
@@ -92,7 +92,7 @@ impl Reads for QuietReads {
     }
 }
 
-type Dossiers = Result<(Vec<String>, Vec<Warning>), String>;
+type Dossiers = Result<rt::Dossiers, String>;
 
 #[derive(Default)]
 struct Cache {
@@ -539,30 +539,54 @@ fn dossier_view(warning: &Warning) -> DossierView {
 }
 
 /// One card a project, by name (N19): the registry's projects and the ones the rounds looked at, each with its
-/// dossier's warnings and what the newest round did with it.
+/// dossier's warnings, how many files it has not committed, and what the newest round did with it. A count git did not
+/// give is said as git's failure, once a card; a dossier nobody looked at has neither count nor failure.
 fn projects_view(dossier: Option<Dossiers>, rounds: &[rt::Round]) -> ProjectsView {
-    let (read, error, ids, warnings) = match dossier {
-        None => (false, None, Vec::new(), Vec::new()),
-        Some(Err(error)) => (true, Some(error), Vec::new(), Vec::new()),
-        Some(Ok((ids, warnings))) => (true, None, ids, warnings),
+    let (read, error, found) = match dossier {
+        None => (false, None, rt::Dossiers::default()),
+        Some(Err(error)) => (true, Some(error), rt::Dossiers::default()),
+        Some(Ok(found)) => (true, None, found),
     };
     let blank = |project: &str| ProjectCardView {
         project: project.to_owned(),
         dossier: Vec::new(),
+        uncommitted: None,
         last: None,
         last_t: None,
     };
     let mut cards: BTreeMap<String, ProjectCardView> = BTreeMap::new();
-    for id in &ids {
+    for id in &found.projects {
         cards.entry(id.clone()).or_insert_with(|| blank(id));
     }
-    for warning in &warnings {
+    for warning in &found.warnings {
         let view = dossier_view(warning);
         cards
             .entry(view.project.clone())
             .or_insert_with(|| blank(&view.project))
             .dossier
             .push(view);
+    }
+    for (id, uncommitted) in &found.uncommitted {
+        let card = cards.entry(id.clone()).or_insert_with(|| blank(id));
+        match uncommitted {
+            Uncommitted::Files(count) => card.uncommitted = Some(*count),
+            Uncommitted::NotRead => {
+                if !card
+                    .dossier
+                    .iter()
+                    .any(|shown| shown.problem == DossierProblem::GitFailed)
+                {
+                    card.dossier.push(DossierView {
+                        project: id.clone(),
+                        folder: String::new(),
+                        problem: DossierProblem::GitFailed,
+                        branch: None,
+                        ahead: None,
+                        detail: None,
+                    });
+                }
+            }
+        }
     }
     for round in rounds.iter().rev() {
         for seen in round
@@ -674,7 +698,8 @@ pub fn feed(
     })
 }
 
-#[tauri::command]
+/// Off the main thread: it waits for the controller's lock and reads the agents' settings.
+#[tauri::command(async)]
 pub fn get_controller_status(host: State<'_, ControllerHost>) -> ControllerStatusView {
     status_view(&host, &host.status())
 }

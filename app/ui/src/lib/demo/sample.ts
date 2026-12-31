@@ -445,7 +445,7 @@ export function sampleOf(language: string, now: number): Sample {
     projects: {
       read: true,
       error: null,
-      cards: [{ project: PROJECT, dossier: [], last: { project: PROJECT, outcome: null, reason: null, action: word("launched"), error: null }, last_t: ago(20) }],
+      cards: [{ project: PROJECT, dossier: [], uncommitted: 0, last: { project: PROJECT, outcome: null, reason: null, action: word("launched"), error: null }, last_t: ago(20) }],
     },
     project_url: null,
     refused: [],

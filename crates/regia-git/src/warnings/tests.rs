@@ -660,6 +660,127 @@ fn no_fetch_and_no_network() {
     );
 }
 
+// ---------- the files not committed ----------
+
+/// The count of each of `projects`, after their warnings, through `runner`.
+fn counted(runner: &dyn Runner, projects: &[DossierProject]) -> BTreeMap<String, Uncommitted> {
+    let request = request(projects, &BTreeSet::new());
+    let warnings = warnings(runner, &request);
+    uncommitted(runner, &request, &warnings)
+}
+
+fn files(count: u64) -> BTreeMap<String, Uncommitted> {
+    BTreeMap::from([("p".to_owned(), Uncommitted::Files(count))])
+}
+
+/// Each file once: changed, staged, and new one by one in a folder that is new too; an ignored one is none. A dossier
+/// clean, or with commits not pushed only, has zero.
+#[test]
+fn the_files_not_committed_are_counted_one_by_one() {
+    let fixture = Fixture::new("uncommitted");
+    let count = || counted(&Patient::new(), &[fixture.project()]);
+    commit(&fixture.work, "second.txt");
+    assert_eq!(count(), files(0), "a commit not pushed is committed");
+    write(&fixture.work, "first.txt", "changed\n");
+    assert_eq!(count(), files(1), "changed");
+    write(&fixture.work, "staged.txt", "staged\n");
+    git(&fixture.work, &["add", "--"], &["staged.txt"]);
+    assert_eq!(count(), files(2), "staged");
+    write(&fixture.work, "fresh/one.txt", "one\n");
+    write(&fixture.work, "fresh/two.txt", "two\n");
+    assert_eq!(count(), files(4), "two new files in a new folder");
+    write(&fixture.work, ".git/info/exclude", "*.tmp\n");
+    write(&fixture.work, "fresh/three.tmp", "three\n");
+    assert_eq!(count(), files(4), "an ignored file");
+    git(
+        &fixture.work,
+        &["config"],
+        &["status.showUntrackedFiles", "no"],
+    );
+    assert_eq!(count(), files(4), "whatever the user's status hides");
+}
+
+/// A file renamed is one, staged or not, also for a user whose git does not look for renames.
+#[test]
+fn a_renamed_file_counts_once() {
+    let fixture = Fixture::new("renamed");
+    let count = || counted(&Patient::new(), &[fixture.project()]);
+    commit(&fixture.work, "second.txt");
+    git(&fixture.work, &["mv", "--"], &["first.txt", "moved.txt"]);
+    assert_eq!(count(), files(1), "staged");
+    git(&fixture.work, &["config"], &["status.renames", "false"]);
+    assert_eq!(count(), files(1), "staged, renames off");
+    fs::rename(
+        fixture.work.join("second.txt"),
+        fixture.work.join("later.txt"),
+    )
+    .expect("a rename");
+    git(&fixture.work, &["add", "-N", "--"], &["later.txt"]);
+    assert_eq!(count(), files(2), "and another one not staged");
+}
+
+/// A git that fails is not a zero. A folder that is no repo, or is inside another one, is not looked at, nor is a project
+/// with no folder: none has a count, and git is not asked for one.
+#[test]
+fn what_git_did_not_count_is_not_a_zero() {
+    let fixture = Fixture::new("not-read");
+    write(&fixture.work, "inner/new.txt", "new\n");
+    let not_read = BTreeMap::from([("p".to_owned(), Uncommitted::NotRead)]);
+
+    let broken =
+        Spy::new(|_, words| (words[0] == "status").then(|| timed_out("git status: no answer")));
+    assert_eq!(counted(&broken, &[fixture.project()]), not_read);
+    assert_eq!(broken.calls("status"), 1);
+
+    let silent = Spy::new(|_, _| Some(timed_out("no answer")));
+    assert_eq!(counted(&silent, &[fixture.project()]), not_read);
+    assert_eq!(silent.calls("status"), 0, "it is not waited for twice");
+
+    let at = |folder: Option<PathBuf>| DossierProject {
+        folder: folder.map(|folder| folder.display().to_string()),
+        ..fixture.project()
+    };
+    for folder in [
+        Some(fixture.work.join("inner")),
+        Some(fixture.root.join("no")),
+        None,
+    ] {
+        let spy = Spy::watching();
+        assert_eq!(
+            counted(&spy, &[at(folder.clone())]),
+            BTreeMap::new(),
+            "{folder:?}"
+        );
+        assert_eq!(spy.calls("status"), 0, "{folder:?}");
+    }
+
+    let past = WarningsRequest {
+        deadline: Some(Instant::now()),
+        ..request(&[fixture.project()], &BTreeSet::new())
+    };
+    assert_eq!(uncommitted_files(&past, &[]), not_read, "a deadline spent");
+}
+
+/// The count is one read more, of the index as it is: no other call, no write.
+#[test]
+fn the_count_is_one_call_after_the_warnings() {
+    let fixture = Fixture::new("one-call");
+    write(&fixture.work, "new.txt", "new\n");
+    let alone = Spy::watching();
+    alone.warnings(&[fixture.project()], &BTreeSet::new());
+    let before = alone.seen.borrow().len();
+    let spy = Spy::watching();
+    let index = fs::read(fixture.work.join(".git/index")).expect("the index");
+    assert_eq!(counted(&spy, &[fixture.project()]), files(1));
+    let seen = spy.seen.borrow();
+    assert_eq!(seen.len(), before + 1);
+    assert_eq!(seen[before].1[0], "status", "the last one");
+    assert_eq!(
+        fs::read(fixture.work.join(".git/index")).expect("the index"),
+        index
+    );
+}
+
 // ---------- the workers' branches ----------
 
 /// A worker's branch a commit ahead of its remote, or never pushed; nothing at the remote's commit.

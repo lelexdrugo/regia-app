@@ -5,7 +5,7 @@
 // know as the controller wrote it (N21), a step's state too (#949); why the precheck failed stands whole in the round's
 // details, on its lines (#768); under «Agents at work» only the steps not finished, with their count, and the finished ones counted apart in a closed list (#932); the quota says what is left and when it resets,
 // and «not measured» when the probes are refused, never a missing value (N11); a project's card shows its dossier
-// (N1); the warnings are the
+// (N1), with the files not committed, and says «all in order» only when it was read and is (#819); the warnings are the
 // brief's, with the same causes (#476/V11); the agent named is the one the controller started with, and beside it the one
 // the settings name since, with what to do about it (#954); a start that waits for the run under way is said, with what
 // calls it off (#958), one run alone by a button of its own (#960); the owner's actions say what happened, a run called off
@@ -62,6 +62,7 @@ const READ = `(() => {
     })),
     cards: Object.fromEntries(inside("li[data-project]").map((card) => [card.dataset.project, {
       problems: [...card.querySelectorAll("[data-dossier]")].map((line) => line.dataset.dossier),
+      uncommitted: [...card.querySelectorAll("[data-uncommitted]")].map((line) => [line.dataset.uncommitted, text(line)]),
       text: text(card),
     }])),
     places: inside("li[data-lock]").map(text),
@@ -345,6 +346,20 @@ function dossiers(page, en) {
     ...(page.cards.beta?.text.includes(en["console-dossier-ok"]) ? [] : ["beta: not in order"]),
     ...same(page.cards.gamma?.problems, ["folder_missing"], "gamma"),
   ];
+}
+
+/** #819: each card with the line of its files not committed when there are any, and «all in order» only with a zero that
+ * was read and no warning: not on a count git did not give, nor on a project seen only in a round. */
+function uncommitted(page, feed, say) {
+  const ok = say("console-dossier-ok");
+  return feed.projects.cards.flatMap((card) => {
+    const shown = page.cards[card.project];
+    const inOrder = card.dossier.length === 0 && card.uncommitted === 0;
+    return [
+      ...same(shown?.uncommitted, card.uncommitted ? [[String(card.uncommitted), say("console-dossier-uncommitted", { n: card.uncommitted })]] : [], "the files not committed"),
+      ...same(shown?.text.includes(ok), inOrder, `«${ok}»`),
+    ].map((problem) => `${card.project.slice(0, 20)}: ${problem}`);
+  });
 }
 
 /** #476/V11: the console's warnings are the brief's, with the same causes, in the same order. */
@@ -745,6 +760,20 @@ export const console_ = {
     // N1: a project's card shows its dossier, from the brief's source.
     check("demo: each card with its dossier", dossiers(first, en));
     control("a console with no project", dossiers(empty, en));
+
+    // #819: the files not committed, and «all in order» only where it is true: none, three, not read, seen only in a round;
+    // a number of four digits on the worst case.
+    check("demo: the four cases are there", same(["beta", "delta", "epsilon", "zeta"].map((id) => demo.projects.cards.find((card) => card.project === id)?.uncommitted), [0, 3, null, null], "the fixture"));
+    for (const language of ["en", "it"]) {
+      const say = speaker(ui, language);
+      const seen = language === "en" ? first : italian;
+      check(`demo, ${language}: the files not committed, and «all in order» only on the card where it is true`, uncommitted(seen, demo, say));
+      check(`worst, ${language}: a number of four digits`, uncommitted(await read(`#/console?data=worst&lang=${language}`), fixtures.worst, say));
+      const before = Object.fromEntries(Object.entries(seen.cards).map(([id, card]) => [id, card.problems.length > 0 ? card : { ...card, uncommitted: [], text: `${id} ${say("console-dossier-ok")}` }]));
+      const caught = uncommitted({ cards: before }, demo, say);
+      control(`${language}: «all in order» wherever there is no warning, as before #819`, ["delta", "zeta"].every((id) => caught.some((problem) => problem.startsWith(`${id}: «`))) ? caught : []);
+    }
+    control("the count of the English page in the Italian words", uncommitted(first, demo, speaker(ui, "it")).filter((problem) => problem.startsWith("delta: the files")));
 
     // #476/V11: the same warning, the same cause, in the brief and in the console.
     const briefDemo = await read("#/brief?data=demo&lang=en");

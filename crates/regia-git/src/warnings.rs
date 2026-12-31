@@ -265,6 +265,30 @@ pub fn dossier_warnings_with(
     warnings(&calls, request)
 }
 
+/// What a dossier has not committed: how many files are changed, staged or new, each counted once and the ignored ones
+/// left out; or that git did not say.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Uncommitted {
+    Files(u64),
+    NotRead,
+}
+
+/// The files not committed in each project's dossier, by the project's id, with the user's git. `warnings` are the
+/// request's, read before: they say which folders are the root of a repo, so a count asks git once. A project is
+/// missing here when its dossier was not looked at: no id, no folder in the registry, or a folder that is no repo.
+///
+/// The count is no [`Warning`]: the brief and the precheck do not have it.
+pub fn uncommitted_files(
+    request: &WarningsRequest,
+    warnings: &[Warning],
+) -> BTreeMap<String, Uncommitted> {
+    let calls = Calls {
+        git: Git::resolve().map_err(|error| error.to_string()),
+        deadline: request.deadline,
+    };
+    uncommitted(&calls, request, warnings)
+}
+
 /// Where the warnings' calls of git go: the user's git within the deadline, or a stand-in in a test.
 trait Runner {
     fn run(&self, folder: &Path, args: Args) -> Run;
@@ -352,6 +376,57 @@ fn warnings(runner: &dyn Runner, request: &WarningsRequest) -> Vec<Warning> {
         }
     }
     out
+}
+
+fn uncommitted(
+    runner: &dyn Runner,
+    request: &WarningsRequest,
+    warnings: &[Warning],
+) -> BTreeMap<String, Uncommitted> {
+    let mut out = BTreeMap::new();
+    for project in &request.projects {
+        let folder = project.folder.as_deref().map(py_strip);
+        let (Some(id), Some(folder)) = (&project.id, folder.filter(|folder| !folder.is_empty()))
+        else {
+            continue;
+        };
+        let has = |problem: Problem| {
+            warnings.iter().any(|warning| {
+                warning.problem == problem && warning.repo.is_none() && warning.folder == folder
+            })
+        };
+        // In a folder that is not the root, git would count the files of a repo further up.
+        if has(Problem::FolderMissing) || has(Problem::NotARepo) {
+            continue;
+        }
+        // A git that failed here did not say whether the folder is the root, and may take its whole limit again.
+        let found = if has(Problem::GitFailed) {
+            Uncommitted::NotRead
+        } else {
+            let status = runner.run(Path::new(folder), call::uncommitted());
+            if status.ok() {
+                Uncommitted::Files(entries(&status.stdout))
+            } else {
+                Uncommitted::NotRead
+            }
+        };
+        out.insert(id.clone(), found);
+    }
+    out
+}
+
+/// How many entries `git status --porcelain=v1 -z` gave. A rename or a copy, staged or not, is followed by its old
+/// path, which is no entry.
+fn entries(stdout: &str) -> u64 {
+    let mut fields = stdout.split('\0').filter(|field| !field.is_empty());
+    let mut count = 0;
+    while let Some(entry) = fields.next() {
+        count += 1;
+        if entry.chars().take(2).any(|code| matches!(code, 'R' | 'C')) {
+            fields.next();
+        }
+    }
+    count
 }
 
 /// Whether a call's code is a git that did not answer in time or could not start: the prototype's `_GIT_GUASTO`.

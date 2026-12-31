@@ -37,7 +37,7 @@ use regia_controller::schedule::{
 };
 use regia_core::time;
 use regia_core::{Registry, Status, Tracker, TrackerBinding, TrackerConfigV1};
-use regia_git::{DossierProject, WarningsRequest, dossier_warnings};
+use regia_git::{DossierProject, WarningsRequest, dossier_warnings, uncommitted_files};
 use regia_github::GhTracker;
 use regia_identity::{config_dir, state_dir};
 pub use regia_store::Store;
@@ -48,7 +48,7 @@ use toml::Table;
 pub use regia_agents::{ProbeConsent, Settings as AgentSettings};
 pub use regia_controller::engine::{Folders, Precheck, PrecheckRun};
 pub use regia_controller::resident::{Console, Exit, Notice, Sleep};
-pub use regia_git::{Problem, Warning};
+pub use regia_git::{Problem, Uncommitted, Warning};
 pub use regia_store::{ManualClock, Reading, UsageStatus, WallTime, Window};
 
 use crate::dossier_dir;
@@ -1356,14 +1356,25 @@ pub fn budget_refused() -> Reading {
     UsageProbes::new(ProbeConsent::Refused, Env::of_this_process(), Https::new()).read()
 }
 
+/// The state of the registry's dossiers.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Dossiers {
+    /// The registry's projects.
+    pub projects: Vec<String>,
+    pub warnings: Vec<Warning>,
+    /// The files not committed, by project. A project whose dossier was not looked at is missing.
+    pub uncommitted: BTreeMap<String, Uncommitted>,
+}
+
 /// The state of each project's dossier: the warnings of `regia-git` for the registry's projects, the same source
-/// the brief's «Dossier da sistemare» reads (#450), within `deadline`. The tasks in progress keep their workers'
-/// branches out of the warnings.
+/// the brief's «Dossier da sistemare» reads (#450), then how many files each has not committed (#819), which the
+/// brief does not say; both within `deadline`, the counts last so that they take no time from the warnings. The
+/// tasks in progress keep their workers' branches out of the warnings.
 ///
 /// # Errors
 ///
 /// A tracker's configuration or a tracker that does not read.
-pub fn dossier(deadline: Duration) -> Result<(Vec<String>, Vec<Warning>), String> {
+pub fn dossier(deadline: Duration) -> Result<Dossiers, String> {
     let config = TrackerConfigV1::load(
         state_dir().as_deref(),
         dossier_dir().as_deref(),
@@ -1390,7 +1401,13 @@ pub fn dossier(deadline: Duration) -> Result<(Vec<String>, Vec<Warning>), String
         in_progress,
         owner: Some(config.owner.clone()),
     };
-    Ok((ids, dossier_warnings(&request)))
+    let warnings = dossier_warnings(&request);
+    let uncommitted = uncommitted_files(&request, &warnings);
+    Ok(Dossiers {
+        projects: ids,
+        warnings,
+        uncommitted,
+    })
 }
 
 /// The dossiers of the registry's Objectives, with the keys the precheck reads of each (`[dossier]` of its format),

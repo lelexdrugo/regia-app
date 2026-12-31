@@ -118,6 +118,10 @@ console-projects-empty = Ancora nessun progetto.
 console-projects-reading = Caricamento dei progetti…
 console-projects-error = Impossibile leggere i progetti:
 console-dossier-ok = tutto in ordine
+console-dossier-uncommitted = { $n ->
+    [one] { $n } file non committato
+   *[other] { $n } file non committati
+}
 console-project-last = Ultima novità: { $what }
 dossier-branch-not-pushed = un branch di un worker non inviato
 dossier-product-without-clone = un repository di prodotto non clonato su questo computer

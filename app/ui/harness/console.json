@@ -471,6 +471,7 @@
        "detail": null
       }
      ],
+     "uncommitted": 1,
      "last": {
       "project": "alpha",
       "outcome": null,
@@ -486,6 +487,7 @@
     {
      "project": "beta",
      "dossier": [],
+     "uncommitted": 0,
      "last": {
       "project": "beta",
       "outcome": null,
@@ -510,6 +512,7 @@
        "detail": null
       }
      ],
+     "uncommitted": null,
      "last": {
       "project": "gamma",
       "outcome": null,
@@ -521,6 +524,45 @@
       "error": null
      },
      "last_t": "2026-11-12T08:02:00Z"
+    },
+    {
+     "project": "delta",
+     "dossier": [],
+     "uncommitted": 3,
+     "last": null,
+     "last_t": null
+    },
+    {
+     "project": "epsilon",
+     "dossier": [
+      {
+       "project": "epsilon",
+       "folder": "projects/epsilon",
+       "problem": "git_failed",
+       "branch": null,
+       "ahead": null,
+       "detail": null
+      }
+     ],
+     "uncommitted": null,
+     "last": null,
+     "last_t": null
+    },
+    {
+     "project": "zeta",
+     "dossier": [],
+     "uncommitted": null,
+     "last": {
+      "project": "zeta",
+      "outcome": null,
+      "reason": null,
+      "action": {
+       "name": "skipped_alive",
+       "word": "saltato-passo-vivo"
+      },
+      "error": null
+     },
+     "last_t": "2026-11-12T07:15:00Z"
     }
    ]
   },
@@ -859,6 +901,7 @@
        "detail": null
       }
      ],
+     "uncommitted": 1,
      "last": {
       "project": "alpha",
       "outcome": null,
@@ -874,6 +917,7 @@
     {
      "project": "beta",
      "dossier": [],
+     "uncommitted": 0,
      "last": {
       "project": "beta",
       "outcome": null,
@@ -898,6 +942,7 @@
        "detail": null
       }
      ],
+     "uncommitted": null,
      "last": {
       "project": "gamma",
       "outcome": null,
@@ -1096,6 +1141,7 @@
        "detail": null
       }
      ],
+     "uncommitted": 1,
      "last": {
       "project": "alpha",
       "outcome": null,
@@ -1111,6 +1157,7 @@
     {
      "project": "beta",
      "dossier": [],
+     "uncommitted": 0,
      "last": {
       "project": "beta",
       "outcome": null,
@@ -1135,6 +1182,7 @@
        "detail": null
       }
      ],
+     "uncommitted": null,
      "last": {
       "project": "gamma",
       "outcome": null,
@@ -1401,6 +1449,7 @@
        "detail": null
       }
      ],
+     "uncommitted": 1,
      "last": {
       "project": "alpha",
       "outcome": null,
@@ -1416,6 +1465,7 @@
     {
      "project": "beta",
      "dossier": [],
+     "uncommitted": 0,
      "last": {
       "project": "beta",
       "outcome": null,
@@ -1440,6 +1490,7 @@
        "detail": null
       }
      ],
+     "uncommitted": null,
      "last": {
       "project": "gamma",
       "outcome": null,
@@ -10344,6 +10395,7 @@
        "detail": "<img src=x onerror=\"window.__pwned=1\"> <script>window.__pwned=1</script>"
       }
      ],
+     "uncommitted": 4096,
      "last": {
       "project": "historical-photo-archive-of-the-north-east-territorial-section-with-a-very-long-name-1",
       "outcome": null,
@@ -10400,6 +10452,7 @@
        "detail": "<img src=x onerror=\"window.__pwned=1\"> <script>window.__pwned=1</script>"
       }
      ],
+     "uncommitted": 4096,
      "last": {
       "project": "historical-photo-archive-of-the-north-east-territorial-section-with-a-very-long-name-2",
       "outcome": null,
@@ -10456,6 +10509,7 @@
        "detail": "<img src=x onerror=\"window.__pwned=1\"> <script>window.__pwned=1</script>"
       }
      ],
+     "uncommitted": 4096,
      "last": {
       "project": "historical-photo-archive-of-the-north-east-territorial-section-with-a-very-long-name-3",
       "outcome": null,
@@ -10512,6 +10566,7 @@
        "detail": "<img src=x onerror=\"window.__pwned=1\"> <script>window.__pwned=1</script>"
       }
      ],
+     "uncommitted": 4096,
      "last": {
       "project": "historical-photo-archive-of-the-north-east-territorial-section-with-a-very-long-name-4",
       "outcome": null,
@@ -10568,6 +10623,7 @@
        "detail": "<img src=x onerror=\"window.__pwned=1\"> <script>window.__pwned=1</script>"
       }
      ],
+     "uncommitted": 4096,
      "last": {
       "project": "historical-photo-archive-of-the-north-east-territorial-section-with-a-very-long-name-5",
       "outcome": null,
@@ -10624,6 +10680,7 @@
        "detail": "<img src=x onerror=\"window.__pwned=1\"> <script>window.__pwned=1</script>"
       }
      ],
+     "uncommitted": 4096,
      "last": {
       "project": "historical-photo-archive-of-the-north-east-territorial-section-with-a-very-long-name-6",
       "outcome": null,
@@ -10680,6 +10737,7 @@
        "detail": "<img src=x onerror=\"window.__pwned=1\"> <script>window.__pwned=1</script>"
       }
      ],
+     "uncommitted": 4096,
      "last": {
       "project": "historical-photo-archive-of-the-north-east-territorial-section-with-a-very-long-name-7",
       "outcome": null,
@@ -10736,6 +10794,7 @@
        "detail": "<img src=x onerror=\"window.__pwned=1\"> <script>window.__pwned=1</script>"
       }
      ],
+     "uncommitted": 4096,
      "last": {
       "project": "historical-photo-archive-of-the-north-east-territorial-section-with-a-very-long-name-8",
       "outcome": null,
@@ -10792,6 +10851,7 @@
        "detail": "<img src=x onerror=\"window.__pwned=1\"> <script>window.__pwned=1</script>"
       }
      ],
+     "uncommitted": 4096,
      "last": {
       "project": "historical-photo-archive-of-the-north-east-territorial-section-with-a-very-long-name-9",
       "outcome": null,
@@ -10848,6 +10908,7 @@
        "detail": "<img src=x onerror=\"window.__pwned=1\"> <script>window.__pwned=1</script>"
       }
      ],
+     "uncommitted": 4096,
      "last": {
       "project": "historical-photo-archive-of-the-north-east-territorial-section-with-a-very-long-name-10",
       "outcome": null,
@@ -10904,6 +10965,7 @@
        "detail": "<img src=x onerror=\"window.__pwned=1\"> <script>window.__pwned=1</script>"
       }
      ],
+     "uncommitted": 4096,
      "last": {
       "project": "historical-photo-archive-of-the-north-east-territorial-section-with-a-very-long-name-11",
       "outcome": null,
@@ -10960,6 +11022,7 @@
        "detail": "<img src=x onerror=\"window.__pwned=1\"> <script>window.__pwned=1</script>"
       }
      ],
+     "uncommitted": 4096,
      "last": {
       "project": "historical-photo-archive-of-the-north-east-territorial-section-with-a-very-long-name-12",
       "outcome": null,

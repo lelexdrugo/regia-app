@@ -348,7 +348,7 @@
               <li data-project={card.project}>
                 <span class="mini-head">
                   <span class="project" data-raw title={card.project}>{card.project}</span>
-                  {#if card.dossier.length === 0 && feed.projects.read && !feed.projects.error}
+                  {#if card.dossier.length === 0 && card.uncommitted === 0}
                     <span class="pill positive">{strings.message("console-dossier-ok")}</span>
                   {/if}
                 </span>
@@ -361,6 +361,9 @@
                     {#if warning.detail}<span class="mini-detail" data-raw>{warning.detail}</span>{/if}
                   </span>
                 {/each}
+                {#if card.uncommitted}
+                  <span class="mini-what" data-uncommitted={card.uncommitted}>{strings.message("console-dossier-uncommitted", { n: card.uncommitted })}</span>
+                {/if}
                 {#if card.last}
                   {@const action = said("console-row-action", card.last.action, strings)}
                   <span class="mini-detail">
