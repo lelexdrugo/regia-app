@@ -108,8 +108,24 @@ const GIT_READS: &[(&str, &str)] = &[
     ("GIT_CONFIG_VALUE_0", "false"),
 ];
 
-/// Inherited by the system's terminal and by no other program: what a window needs to show on a Linux desktop.
-const TERMINAL: &[&str] = &["DISPLAY", "WAYLAND_DISPLAY", "XAUTHORITY"];
+/// Inherited by the system's terminal, by the opener of its browser and by no other program: what a window needs to show
+/// on a Linux desktop.
+const WINDOW: &[&str] = &["DISPLAY", "WAYLAND_DISPLAY", "XAUTHORITY"];
+
+/// Inherited by the opener of the browser and by no other program: which desktop `xdg-open` is on, and the folders where
+/// the desktop keeps the browser the user chose. Never `BROWSER`, which names a command that it would start instead.
+const DESKTOP: &[&str] = &[
+    "XDG_CURRENT_DESKTOP",
+    "XDG_SESSION_DESKTOP",
+    "XDG_SESSION_TYPE",
+    "XDG_DATA_DIRS",
+    "XDG_CONFIG_DIRS",
+    "DESKTOP_SESSION",
+    "KDE_FULL_SESSION",
+    "KDE_SESSION_VERSION",
+    "GNOME_DESKTOP_SESSION_ID",
+    "MATE_DESKTOP_SESSION_ID",
+];
 
 /// Inherited by `git` and by no other program: the agent's socket, which a push over SSH asks, and the
 /// folder of gpg, which a signed commit reads. A socket and a folder are not secrets (rule 4).
@@ -158,10 +174,11 @@ fn inherits(program: Program, name: &OsStr) -> bool {
             Program::Orca => false,
             // A window of the system: its display, and the agents' folders the session started in it reads.
             Program::Terminal => {
-                TERMINAL.contains(&name.as_str())
+                WINDOW.contains(&name.as_str())
                     || name == "CLAUDE_CONFIG_DIR"
                     || name == "CODEX_HOME"
             }
+            Program::Browser => WINDOW.contains(&name.as_str()) || DESKTOP.contains(&name.as_str()),
         }
 }
 
@@ -170,7 +187,9 @@ fn forced(program: Program, writes: bool) -> Vec<(&'static str, &'static str)> {
         Program::Gh | Program::Python => &[GH],
         Program::Git if writes => &[GIT],
         Program::Git => &[GIT, GIT_READS],
-        Program::Claude | Program::Codex | Program::Orca | Program::Terminal => &[],
+        Program::Claude | Program::Codex | Program::Orca | Program::Terminal | Program::Browser => {
+            &[]
+        }
     };
     list.concat()
 }
@@ -458,6 +477,14 @@ impl Detached {
     /// The exit status once the program has ended, `None` while it runs.
     pub fn try_wait(&mut self) -> Result<Option<ExitStatus>, ExecError> {
         self.child.try_wait().map_err(|source| ExecError::Spawn {
+            program: self.label.clone(),
+            source,
+        })
+    }
+
+    /// Waits for the program to end by itself, and reaps it.
+    pub fn wait(&mut self) -> Result<ExitStatus, ExecError> {
+        self.child.wait().map_err(|source| ExecError::Spawn {
             program: self.label.clone(),
             source,
         })
@@ -913,6 +940,29 @@ mod tests {
                     "{program} and {name}"
                 );
             }
+        }
+    }
+
+    /// #820: the opener of the browser shows its window and knows the desktop; no other program knows the desktop, and
+    /// none gets `BROWSER`, a command that `xdg-open` would start in place of the browser the user chose.
+    #[test]
+    fn only_the_browser_s_opener_knows_the_desktop_and_none_is_told_a_command_for_it() {
+        for program in Program::ALL {
+            for name in DESKTOP {
+                assert_eq!(
+                    inherits(program, OsStr::new(name)),
+                    program == Program::Browser,
+                    "{program} and {name}"
+                );
+            }
+            for name in WINDOW {
+                assert_eq!(
+                    inherits(program, OsStr::new(name)),
+                    matches!(program, Program::Browser | Program::Terminal),
+                    "{program} and {name}"
+                );
+            }
+            assert!(!inherits(program, OsStr::new("BROWSER")), "{program}");
         }
     }
 

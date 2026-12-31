@@ -57,15 +57,35 @@ pub fn check_link(written: &str) -> LinkTarget {
     let Some(host) = url.host_str().filter(|host| !host.is_empty()) else {
         return refused(LinkRefusal::Invalid);
     };
-    if url.as_str().len() > URL_LIMIT {
+    let address = encoded(url.as_str());
+    if address.len() > URL_LIMIT {
         return refused(LinkRefusal::TooLong);
     }
     let confirm = host != TRUSTED_HOST || url.port().is_some();
     LinkTarget::External {
-        url: url.as_str().to_owned(),
+        url: address,
         host: host.to_owned(),
         confirm,
     }
+}
+
+/// `url` as the parser wrote it, with the characters no address has (RFC 3986) encoded there too: the parser encodes a
+/// space or a quote, and leaves these as they are in a query or after the `#`. A backslash at the end of an address would
+/// take away the closing quote of the command line a system makes for its browser.
+fn encoded(url: &str) -> String {
+    let mut out = String::with_capacity(url.len());
+    for c in url.chars() {
+        match c {
+            '\\' => out.push_str("%5C"),
+            '^' => out.push_str("%5E"),
+            '`' => out.push_str("%60"),
+            '{' => out.push_str("%7B"),
+            '|' => out.push_str("%7C"),
+            '}' => out.push_str("%7D"),
+            c => out.push(c),
+        }
+    }
+    out
 }
 
 /// The host an image would have loaded from, for its placeholder; none for `data:` and the like.
@@ -147,6 +167,36 @@ mod tests {
                 other => panic!("{written}: {other:?}"),
             }
         }
+    }
+
+    /// #820: what the core opens is the address it wrote itself, of RFC 3986's characters only, and it reads the same when
+    /// it comes back from the page.
+    #[test]
+    fn the_address_has_only_an_address_s_characters_and_checks_the_same_again() {
+        for (written, address) in [
+            (
+                "https://github.com/a b\"<c>?q=\\ ^`{|}'#\\ ^`{|}",
+                "https://github.com/a%20b%22%3Cc%3E?q=%5C%20%5E%60%7B%7C%7D%27#%5C%20%5E%60%7B%7C%7D",
+            ),
+            ("https://github.com/?a\\", "https://github.com/?a%5C"),
+            (
+                "https://github.com\\@example.invalid/",
+                "https://github.com/@example.invalid/",
+            ),
+            (
+                "https://github.com/caff\u{e8}",
+                "https://github.com/caff%C3%A8",
+            ),
+        ] {
+            let LinkTarget::External { url, confirm, .. } = check_link(written) else {
+                panic!("{written}")
+            };
+            assert_eq!((url.as_str(), confirm), (address, false), "{written}");
+            assert_eq!(check_link(&url), check_link(written), "{written}");
+        }
+        // The encoding counts for the limit: the address as it is opened is never longer.
+        let grown = format!("https://github.com/?{}", "\\".repeat(URL_LIMIT / 2));
+        assert_eq!(refusal(&grown), Some(LinkRefusal::TooLong));
     }
 
     #[test]

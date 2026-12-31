@@ -356,8 +356,10 @@ mod tests {
             "the last one counts"
         );
         assert_eq!(judge(&[stale, Confirmed::of(&pin)], &pin), None);
-        assert_eq!(Program::GUARDED.len(), Program::ALL.len() - 1);
-        assert!(!Program::GUARDED.contains(&Program::Terminal));
+        assert_eq!(Program::GUARDED.len(), Program::ALL.len() - 2);
+        for outside in [Program::Terminal, Program::Browser] {
+            assert!(!Program::GUARDED.contains(&outside), "{outside}");
+        }
     }
 
     #[test]

@@ -5,7 +5,9 @@
 //! would add a kind the tree does not have (strikethrough, task lists, footnotes, math) stay off, so their
 //! markup reads as the text it is.
 
-use pulldown_cmark::{Event, Options, Parser, Tag};
+use std::ops::Range;
+
+use pulldown_cmark::{Event, Options, Parser, Tag, TagEnd};
 use serde::Serialize;
 
 use crate::link::{LinkTarget, check_link, image_host};
@@ -450,6 +452,126 @@ fn block_text(block: &Block) -> String {
     }
 }
 
+/// A piece of a text that a view shows as it was written (#820): words, or one of its links.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum TextPart {
+    Words {
+        text: String,
+    },
+    /// A link the core may open: `url` is the address [`check_link`] wrote, which comes back to be checked again. `host`
+    /// is there when the text does not say it, for the view to show it beside: a text cannot pass for another page.
+    Link {
+        text: String,
+        url: String,
+        host: Option<String>,
+    },
+}
+
+/// `text` as it was written, with its links apart: `[words](address)`, as Markdown reads it, and an address written out in
+/// full. All the rest keeps its characters, markup included: a path, and a link the core does not open (`javascript:`,
+/// `http:`), which stays as its author wrote it.
+pub fn split_links(text: &str) -> Vec<TextPart> {
+    let mut parts = Vec::new();
+    let mut done = 0;
+    // The link being read, and how many are open inside it: one can be in the description of an image of its text.
+    let mut open: Option<(Range<usize>, LinkTarget, String)> = None;
+    let mut inside = 0_usize;
+    for (event, range) in Parser::new_ext(text, Options::empty()).into_offset_iter() {
+        match (event, &mut open) {
+            (Event::Start(Tag::Link { dest_url, .. }), None) => {
+                open = Some((range, check_link(&dest_url), String::new()));
+            }
+            (Event::Start(Tag::Link { .. }), Some(_)) => inside += 1,
+            (Event::End(TagEnd::Link), _) if inside > 0 => inside -= 1,
+            (Event::End(TagEnd::Link), _) => {
+                if let Some((range, LinkTarget::External { url, host, .. }, words)) = open.take()
+                    && range.start >= done
+                {
+                    addresses(&text[done..range.start], &mut parts);
+                    parts.push(link_part(words, url, host));
+                    done = range.end;
+                }
+            }
+            (Event::Text(words) | Event::Code(words), Some((.., text))) => text.push_str(&words),
+            (Event::SoftBreak | Event::HardBreak, Some((.., text))) => text.push(' '),
+            _ => {}
+        }
+    }
+    addresses(&text[done..], &mut parts);
+    parts
+}
+
+/// The addresses written out in full in `text`, each as a link, and the words around them.
+fn addresses(text: &str, parts: &mut Vec<TextPart>) {
+    let words = |text: &str, parts: &mut Vec<TextPart>| {
+        if !text.is_empty() {
+            parts.push(TextPart::Words {
+                text: text.to_owned(),
+            });
+        }
+    };
+    let (mut done, mut from) = (0, 0);
+    while let Some(found) = text[from..].find("https://") {
+        let start = from + found;
+        let end = start + address_length(&text[start..]);
+        from = end;
+        // The end of a longer word is no address.
+        if text[..start].ends_with(char::is_alphanumeric) {
+            continue;
+        }
+        if let LinkTarget::External { url, host, .. } = check_link(&text[start..end]) {
+            words(&text[done..start], parts);
+            parts.push(link_part(text[start..end].to_owned(), url, host));
+            done = end;
+        }
+    }
+    words(&text[done..], parts);
+}
+
+/// How many bytes of `text`, which starts with an address, are the address: as far as a space or a character no address has,
+/// without the punctuation of the sentence it is in. A closing bracket is the address's only when its opening one is.
+fn address_length(text: &str) -> usize {
+    let (mut round, mut square) = (0_usize, 0_usize);
+    let mut end = 0;
+    for (at, c) in text.char_indices() {
+        match c {
+            '(' => round += 1,
+            '[' => square += 1,
+            ')' if round > 0 => round -= 1,
+            ']' if square > 0 => square -= 1,
+            c if c.is_alphanumeric() || "-._~:/?#@!$&'*+,;=%".contains(c) => {}
+            _ => break,
+        }
+        if !".,:;!?'*_~([".contains(c) {
+            end = at + c.len_utf8();
+        }
+    }
+    end
+}
+
+fn link_part(text: String, url: String, host: String) -> TextPart {
+    let text = if text.trim().is_empty() {
+        url.clone()
+    } else {
+        text
+    };
+    let start = format!("https://{host}");
+    let said = text
+        .get(..start.len())
+        .is_some_and(|written| written.eq_ignore_ascii_case(&start))
+        && matches!(
+            text[start.len()..].chars().next(),
+            None | Some('/' | '?' | '#')
+        );
+    TextPart::Link {
+        text,
+        url,
+        host: (!said).then_some(host),
+    }
+}
+
 /// The hostile corpus of the threat model's V07, the one source for the core's tests, the app's smoke run
 /// and the frontend's DOM proof. Test data: compiled in only with the `corpus` feature.
 #[cfg(any(test, feature = "corpus"))]
@@ -763,6 +885,139 @@ mod tests {
                 ..
             }
         ));
+    }
+
+    /// The parts as one text: the words as they are, a link as `‹text|address|host›`, the host only when it is shown.
+    fn parts(text: &str) -> String {
+        split_links(text)
+            .into_iter()
+            .map(|part| match part {
+                TextPart::Words { text } => text,
+                TextPart::Link { text, url, host } => {
+                    format!("‹{text}|{url}|{}›", host.unwrap_or_default())
+                }
+            })
+            .collect()
+    }
+
+    /// #820: a link with words and an address in full are links; a path and a link the core does not open stay as they were
+    /// written, and so does all the markup around them.
+    #[test]
+    fn a_text_is_split_into_its_words_and_its_links() {
+        let path = "{data}/SHED-1/sizes.csv";
+        let written = format!(
+            "- **Plan** of the [shed](https://github.com/example/garden/issues/7), in `{path}`\n- <b>page</b> \
+             https://github.com/example/garden/blob/main/shed.md.\n- [press](javascript:alert(1)) or \
+             http://example.invalid/"
+        );
+        assert_eq!(
+            parts(&written),
+            format!(
+                "- **Plan** of the ‹shed|https://github.com/example/garden/issues/7|github.com›, in `{path}`\n- \
+                 <b>page</b> ‹https://github.com/example/garden/blob/main/shed.md|\
+                 https://github.com/example/garden/blob/main/shed.md|›.\n- [press](javascript:alert(1)) or \
+                 http://example.invalid/"
+            )
+        );
+        assert_eq!(split_links(""), []);
+        assert_eq!(parts("no address\n\n  here "), "no address\n\n  here ");
+    }
+
+    /// Where an address in a sentence ends, one for each rule.
+    #[test]
+    fn an_address_in_a_sentence_ends_before_the_sentence_s_own_marks() {
+        let one = |url: &str| format!("‹{url}|{url}|›");
+        for (written, address) in [
+            (
+                "See https://example.invalid/a.",
+                "https://example.invalid/a",
+            ),
+            ("(https://example.invalid/a)", "https://example.invalid/a"),
+            (
+                "https://example.invalid/a_(b)",
+                "https://example.invalid/a_(b)",
+            ),
+            ("**https://example.invalid/a**", "https://example.invalid/a"),
+            ("«https://example.invalid/a»", "https://example.invalid/a"),
+            ("`https://example.invalid/a`", "https://example.invalid/a"),
+            ("| https://example.invalid/a|b", "https://example.invalid/a"),
+            (
+                "https://example.invalid/?a=1&b=2, or",
+                "https://example.invalid/?a=1&b=2",
+            ),
+            ("<https://example.invalid/a>", "https://example.invalid/a"),
+            (
+                "![x](https://example.invalid/a.png)",
+                "https://example.invalid/a.png",
+            ),
+        ] {
+            assert!(parts(written).contains(&one(address)), "{}", parts(written));
+        }
+        for plain in [
+            "xhttps://example.invalid/",
+            "https://",
+            "https://.",
+            "http://a.invalid/",
+        ] {
+            assert_eq!(parts(plain), plain);
+        }
+    }
+
+    /// The host is beside a text that does not say it, however the text tries to pass for another page: the address is the
+    /// core's own, and it is the one that opens.
+    #[test]
+    fn a_text_that_names_another_page_has_its_host_beside_it() {
+        for (written, shown) in [
+            (
+                "[https://github.com/a](https://example.invalid/b)",
+                "‹https://github.com/a|https://example.invalid/b|example.invalid›",
+            ),
+            (
+                "[https://github.com.example.invalid/a](https://github.com/b)",
+                "‹https://github.com.example.invalid/a|https://github.com/b|github.com›",
+            ),
+            (
+                "https://g\u{456}thub.com/a",
+                "‹https://g\u{456}thub.com/a|https://xn--gthub-n2e.com/a|xn--gthub-n2e.com›",
+            ),
+            (
+                "[](https://github.com/a)",
+                "‹https://github.com/a|https://github.com/a|›",
+            ),
+            (
+                "[![mark](https://example.invalid/m.png)](https://github.com/a)",
+                "‹mark|https://github.com/a|github.com›",
+            ),
+        ] {
+            assert_eq!(parts(written), shown, "{written}");
+        }
+        // Refused as a whole: the address in its words is one of its own, and says where it goes.
+        assert_eq!(
+            parts("[https://github.com/a](javascript:alert(1))"),
+            "[‹https://github.com/a|https://github.com/a|›](javascript:alert(1))"
+        );
+    }
+
+    /// Every link of the hostile corpus: whatever the text, the words and the links' own words are the text's, and each
+    /// address is one the check writes the same again.
+    #[test]
+    fn the_hostile_corpus_splits_into_text_and_addresses_the_check_wrote() {
+        for case in corpus::cases() {
+            let text = crate::text::normalize(&case.text());
+            for part in split_links(&text) {
+                match part {
+                    TextPart::Words { text: words } => {
+                        assert!(text.contains(&words), "{}", case.name);
+                    }
+                    TextPart::Link { url, .. } => {
+                        let LinkTarget::External { url: again, .. } = check_link(&url) else {
+                            panic!("{}: {url}", case.name)
+                        };
+                        assert_eq!(again, url, "{}", case.name);
+                    }
+                }
+            }
+        }
     }
 
     #[test]

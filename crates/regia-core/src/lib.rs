@@ -48,7 +48,7 @@ pub use decision::{
 pub use due::{DueMark, IgnoredDue, parse_date};
 pub use graph::{GraphOrder, Metrics, graph_order};
 pub use link::{LinkRefusal, LinkTarget, check_link};
-pub use markdown::{Block, Document, Inline, parse_document};
+pub use markdown::{Block, Document, Inline, TextPart, parse_document, split_links};
 pub use memo::{
     Memo, MemoError, MemoFields, MemoOption, Question, is_irreversible, last_memo, read_memo,
 };
